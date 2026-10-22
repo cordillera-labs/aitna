@@ -5740,7 +5740,10 @@ measurement that built it:
   `v = 1 − y` over a raster whose first row is `y = 0`. A comparison image of
   Aitna's own function, baked without that mirror, read ꟻLIP 0.105 against the
   GLB; with the mirror it read 0.015. A random field shows no mirror to the
-  eye, so a comparison must apply it on purpose.
+  eye, so a comparison must apply it on purpose. **Fixed 2026-10-21:** a
+  SOLID atlas stores glTF `v` as it is (`aitna_core::atlas`, no `1 − v`), and
+  a TILE bakes a procedural leaf with `v` up (`texbake::bake_tile`), so the
+  GLB shows `f(u, v)`. An image leaf keeps its row order.
 - **At 0 EV the Standard view transform clips a light material to white.**
   Every lit face of a pale finish clips, and the clip hides the texture on it.
   The measurement renders at −1 EV. At 0 EV the `grid` pattern also showed no
@@ -5749,3 +5752,55 @@ measurement that built it:
 - **The release CLI can lack `export`.** `rust/target/release/aitna` is built
   on demand, so an old build answers `unknown command "export"`. Build it
   (`cargo build --release -p aitna-cli`) before an export comparison.
+
+## A numpy bake of the 3-D kernels is bit-exact only in the twin's operation order (2026-10-21)
+
+`aitna/texfield.py` runs the 3-D kernels on Python floats and on Blender's numpy
+arrays, and both must give the Rust value to the last bit, because the hash is
+the pattern's layout. They do (500 random points per kernel, |Δ| = 0), under two
+conditions the code keeps on purpose:
+
+- **The hash stays in integers.** The array path widens each lattice index to
+  `uint64` (`_NumpyOps.u32`) and masks to 32 bits after each product, which is
+  `u32::wrapping_mul` in `texbake::hash3`. A float detour (an index kept as
+  `float64` and multiplied) loses bits past 2⁵³.
+- **The float operations keep their order.** The gradient dot is
+  `(gx·dx + gy·dy) + gz·dz` in all three implementations. A `np.dot` or an
+  `einsum` re-associates the sum and rounds differently, and the tie cases of
+  `floor` and of the checker parity then move.
+
+The array path computes each axis's hash product once per lattice index
+(`_perlin3_np`, the `voronoi_f1_3` fast path). That re-orders integer work only,
+which is exact. `grammar_freeze/texture_equiv.py` grades Rust against the scalar
+path.
+
+## An EEVEE render here takes about 95 s at 1024 px and 64 samples (2026-10-21)
+
+This machine has no GPU, so EEVEE renders through software GL. The render-parity
+measurement size (1024 × 839, 64 TAA samples) took 90–105 s per image; one
+asset in two views and two variants takes about 7 minutes. The gate
+(`aitna/bpy/test_render_parity.py`) renders at 768 px and 16 samples, where an
+asset takes 1–3 minutes including its bakes. A and B take the same samples, so
+the sample noise is common to both and does not move ΔE00 by itself
+(`rp_plain`: mean 0.09, p95 0.48 at both sizes).
+
+## The EXACT boolean scrambles the texture-space attribute (2026-10-21)
+
+`realize.py::_boolean` applies Blender's EXACT boolean modifier. The result does
+NOT carry the `aitna_tex` POINT attribute (R18) of the operand `b` onto the
+vertices that came from `b`: each takes the value of some other vertex, or zero.
+A two-box repro (`box ∖ box`, both with `aitna_tex = co`) gives 8 wrong vertices
+of 16, and the remove-doubles pass after it does not change the count. The
+shader read that attribute before 2026-10-21 too, so the reference drew every
+boolean-made part with a broken texture space; nobody saw it, because a random
+field with a wrong coordinate still looks like a random field.
+`worn_tool_chest` (`box ∖ pockets`) showed it once both realizers drew one field:
+long streaks in Blender, a smooth field in the GLB (ΔE00 p95 6.3).
+
+**The repair:** `_boolean` fits ONE affine map `aitna_tex = T·(co, 1)` on each
+operand before the modifier (`_tex_affine`, exact to 1e-7). When the two maps
+agree — every operand in one part's modelling frame, or under one placement —
+the result takes `T` again on every vertex (`_set_tex_affine`). Two different
+maps keep the solver's values; no corpus asset has that case. The Rust realizer
+has no such bug: it keeps a texture map per triangle (`Mesh::texture_space`).
+

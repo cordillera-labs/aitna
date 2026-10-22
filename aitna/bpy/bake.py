@@ -1,0 +1,740 @@
+"""The Blender reference's texture bake: a procedural channel becomes an IMAGE.
+
+The composed-surface-appearance plan (§10.2, ruling S10) has the reference draw
+the SAME field as the GLB: `aitna/texfield.py`, the one Python definition of
+each pattern kernel, and not Blender's native pattern nodes. A channel that
+holds a procedural leaf is baked to an image and read through an Image node:
+
+  * `box`, `generated`, `triplanar` (the SOLID reading). The material's
+    channels are baked per texel on a unique unwrap over every polygon that
+    carries the material (`bake_pending`), the twin of
+    `rust/aitna-core/src/atlas.rs`, and read through the UV map `aitna_bake`.
+  * `chart` (the 2-D reading). The unit cell of the tree is baked once and
+    repeated through the `aitna_chart` UV map, as the GLB's tile
+    (`texbake::bake_node_tile`).
+  * a single flush decal (the 2-D reading). The footprint rectangle is baked
+    once, as the GLB's decal composite reads it (`texbake::bake_decal_stack`).
+
+A tree that holds image leaves only keeps the native image nodes
+(`render.py::_tex_tree_color_socket`): an image is not a field this module owns.
+
+The bake uses the numpy that Blender ships (`texfield.numpy_ops`). The language
+core stays stdlib-only: this module runs only inside Blender.
+
+The image node carries the analytic record of the recipe it holds (the custom
+property `aitna_texture`), the record `material_equiv` reads in place of the
+native graph it used to walk (`_texture_info`).
+"""
+from __future__ import annotations
+
+import json
+import math
+
+import bpy
+import numpy as np
+
+from .. import texfield as TF
+from . import geo as G
+
+BAKE_UV = "aitna_bake"
+CHART_UV = "aitna_chart"
+MARGIN = 4                      # `atlas::MARGIN`
+MIN_PX = 256                    # `atlas::MIN_PX`
+SUBSAMPLES = 2                  # `atlas::SUBSAMPLES`
+AUTO_MAX_PX = 1024              # `texbake::AUTO_MAX_PX`
+TILE_PX = 256                   # `texbake::PX`
+DECAL_MARGIN = 1.25             # `finish::DECAL_MARGIN`
+CHUNK = 1 << 18                 # points per numpy evaluation
+
+O = TF.numpy_ops(np)
+
+# The pending SOLID bakes: one record per image, filled by `bake_pending`.
+_JOBS: list = []
+# Set by a caller (the render-parity gate) to fix every atlas size.
+FIXED_PX = None
+# True: bake the pixels even for a render that does not show them (a Workbench
+# render shows the flat base colour). The Blender GLB export sets it.
+ALWAYS = False
+
+
+def reset():
+    """Forget the pending bakes (a new scene)."""
+    _JOBS.clear()
+
+
+# ============================================================ the trees ==
+
+class _Grid:
+    """An image leaf's samples as numpy arrays: linear values through the leaf's
+    decode, row 0 the TOP row of the file (`texbake::ImageGrid`)."""
+
+    def __init__(self, img, decode):
+        w, h = img.size
+        px = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(px)
+        a = px.reshape(h, w, 4)[::-1, :, :3].astype(np.float64)   # top row first
+        # bpy reads an 8-bit image as its stored bytes / 255; quantize so the
+        # decode matches the 8-bit table of `texbake::ImageGrid`.
+        a = np.round(a * 255.0) / 255.0
+        if decode != "linear":
+            a = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+        self.w, self.h, self.a = w, h, a
+
+    def _texel(self, i, j):
+        return self.a[np.mod(j, self.h), np.mod(i, self.w)]
+
+    def sample_with(self, o, filt, x, y):
+        x = np.where(np.isfinite(x), x, 0.0)
+        y = np.where(np.isfinite(y), y, 0.0)
+        u, v = x * self.w, y * self.h
+        if filt == "nearest":
+            c = self._texel(np.floor(u).astype(np.int64), np.floor(v).astype(np.int64))
+        else:
+            fu, fv = u - 0.5, v - 0.5
+            u0, v0 = np.floor(fu), np.floor(fv)
+            tx, ty = (fu - u0)[:, None], (fv - v0)[:, None]
+            i0, j0 = u0.astype(np.int64), v0.astype(np.int64)
+            r0 = self._texel(i0, j0) + (self._texel(i0 + 1, j0) - self._texel(i0, j0)) * tx
+            r1 = (self._texel(i0, j0 + 1)
+                  + (self._texel(i0 + 1, j0 + 1) - self._texel(i0, j0 + 1)) * tx)
+            c = r0 + (r1 - r0) * ty
+        return [c[:, 0], c[:, 1], c[:, 2]]
+
+
+def _leaf_dict(t):
+    return {"pattern": t.pattern, "scale": t.scale, "pitch": t.pitch,
+            "colours": [list(c) for c in (t.colours or [])],
+            "range": list(t.range) if t.range is not None else None,
+            "image": t.image}
+
+
+def tree_of(t, bdir, load_image, decode="srgb"):
+    """The `texfield` node tuple of a channel value (a `TextureDef`, a `TexOp`,
+    a number or a 3-tuple). `load_image(spec, bdir, decode)` loads a bpy image
+    or returns None; an image that does not load is the magenta marker, as in
+    `texbake::node_from_value`."""
+    if isinstance(t, G.TextureDef):
+        if t.image:
+            dec = getattr(t, "decode", None) or decode
+            img = load_image(t.image, bdir, dec)
+            if img is None or not img.size[0]:
+                return ("leaf", TF.spec_of(_leaf_dict(t), metric=False))
+            return ("image", _Grid(img, dec), getattr(t, "filter", "linear") or "linear")
+        return ("leaf", TF.spec_of(_leaf_dict(t), metric=False))
+    if isinstance(t, bool):
+        raise ValueError(f"a texture argument cannot be a boolean: {t!r}")
+    if isinstance(t, (int, float)):
+        return ("const", [float(t)] * 3)
+    if isinstance(t, (tuple, list)) and len(t) == 3:
+        return ("const", [float(c) for c in t])
+    if isinstance(t, G.TexOp):
+        if t.op in ("mix", "mul", "add", "sub"):
+            dec = ["linear" if (t.op == "mix" and i == 2) else decode
+                   for i in range(len(t.args))]
+            return (t.op,) + tuple(tree_of(a, bdir, load_image, d)
+                                   for a, d in zip(t.args, dec))
+        sub = tree_of(t.args[0], bdir, load_image,
+                      decode if t.op == "remap" else "linear")
+        return (t.op, sub, float(t.args[1]), float(t.args[2]))
+    raise ValueError(f"a texture value of type {type(t).__name__} has no bake")
+
+
+def has_pattern(t) -> bool:
+    """True when the channel value holds a procedural leaf."""
+    if isinstance(t, G.TextureDef):
+        return not t.image
+    if isinstance(t, G.TexOp):
+        return any(has_pattern(a) for a in t.args)
+    return False
+
+
+def _has_leaf(node) -> bool:
+    k = node[0]
+    if k in ("leaf", "image"):
+        return True
+    if k == "const":
+        return False
+    return any(_has_leaf(c) for c in node[1:] if isinstance(c, tuple))
+
+
+def _walk(node):
+    yield node
+    for c in node[1:]:
+        if isinstance(c, tuple):
+            yield from _walk(c)
+
+
+def auto_resolution(spec) -> int:
+    """`texbake::auto_resolution`."""
+    per = {"noise": 48.0, "wave": 48.0, "grid": 40.0, "dots": 40.0,
+           "voronoi": 40.0}.get(spec["kind"], 28.0)
+    need = max(math.ceil(spec["scale"] * per), TILE_PX)
+    n = int(min(need, AUTO_MAX_PX))
+    p = 1
+    while p < n:
+        p <<= 1
+    return min(max(p, TILE_PX), AUTO_MAX_PX)
+
+
+def tile_px(node) -> int:
+    """`realize.rs::tree_px`: the largest leaf resolution of a tree."""
+    px = 1
+    for n in _walk(node):
+        if n[0] == "leaf":
+            px = max(px, FIXED_PX or auto_resolution(n[1]))
+        elif n[0] == "image":
+            px = max(px, n[1].w, n[1].h)
+    return min(max(px, 1), 4096)
+
+
+def density(node, span) -> float:
+    """`atlas::density`: the texel density (texels per metre) a tree asks for on
+    a part whose texture-space bounding box has the span `span`."""
+    pos = [s for s in span if s > 1e-12]
+    longest = max(max(pos) if pos else 0.0, 1e-6)
+    shortest = min(pos) if pos else longest
+    d = MIN_PX / longest
+    for n in _walk(node):
+        if n[0] == "leaf":
+            spec = n[1]
+            per = {"noise": 48.0, "wave": 48.0, "grid": 40.0, "dots": 40.0,
+                   "voronoi": 40.0}.get(spec["kind"], 28.0)
+            rep = (1.0 / max(spec["scale"], 1e-12) if spec.get("metric")
+                   else shortest / max(spec["scale"], 1e-12))
+            d = max(d, per / max(rep, 1e-9))
+        elif n[0] == "image":
+            d = max(d, max(n[1].w, n[1].h) / max(shortest, 1e-9))
+    return d
+
+
+def _eval(node, uv, puv, solid=None):
+    """The tree at arrays of samples, in chunks: an (n, 3) linear array."""
+    n = len(uv[0])
+    out = np.empty((n, 3))
+    for a in range(0, n, CHUNK):
+        b = min(n, a + CHUNK)
+        sl = slice(a, b)
+        s = TF.Sample((uv[0][sl], uv[1][sl]), (puv[0][sl], puv[1][sl]),
+                      None if solid is None else
+                      ([solid[0][k][sl] for k in range(3)],
+                       [solid[1][k][sl] for k in range(3)],
+                       [solid[2][k][sl] for k in range(3)]))
+        c = TF.sample_at(O, node, s)
+        for k in range(3):
+            out[sl, k] = c[k]
+    return out
+
+
+def _lum(c):
+    return 0.2126 * c[:, 0] + 0.7152 * c[:, 1] + 0.0722 * c[:, 2]
+
+
+# ====================================================== the image nodes ==
+
+def _new_image(name, n, colour):
+    img = bpy.data.images.new(name, n, n, alpha=False, float_buffer=True)
+    try:
+        img.colorspace_settings.name = "Linear Rec.709" if colour else "Non-Color"
+    except TypeError:
+        img.colorspace_settings.name = "Non-Color"
+    return img
+
+
+def _write_image(img, rgb_top_first):
+    """Write an (n, n, 3) linear array, row 0 the TOP row, into `img`."""
+    n = rgb_top_first.shape[0]
+    if tuple(img.size) != (n, n):
+        img.scale(n, n)
+    rgba = np.ones((n, n, 4), dtype=np.float32)
+    rgba[:, :, :3] = rgb_top_first[::-1]                 # Blender stores the bottom row first
+    img.pixels.foreach_set(rgba.ravel())
+    img.update()
+    try:
+        img.pack()
+    except Exception:
+        pass
+
+
+def _image_node(nt, img, uv_map, extension, record):
+    uvn = nt.nodes.new("ShaderNodeUVMap")
+    uvn.uv_map = uv_map
+    node = nt.nodes.new("ShaderNodeTexImage")
+    node.image = img
+    node.interpolation = "Linear"
+    node.extension = extension
+    node.label = "aitna_bake"
+    node["aitna_texture"] = json.dumps(record)
+    nt.links.new(uvn.outputs["UV"], node.inputs["Vector"])
+    return node
+
+
+def _bake_kind(kind):
+    """The value a bake writes: `colour` (linear RGB), `scalar` (the luminance as
+    a grey) or `height` (the luminance as a grey, for the Bump node)."""
+    return kind
+
+
+def solid_socket(nt, value, kind, uv_mode, bdir, load_image, record):
+    """A SOLID channel: an image node over the `aitna_bake` UV map, and a pending
+    bake (`bake_pending`). Returns the image's colour socket."""
+    decode = "srgb" if kind == "colour" else "linear"
+    node_tree = tree_of(value, bdir, load_image, decode)
+    img = _new_image(f"aitna_bake_{kind}", 4, kind == "colour")
+    node = _image_node(nt, img, BAKE_UV, "EXTEND", record)
+    _JOBS.append({"image": img, "tree": node_tree, "kind": kind, "uv_mode": uv_mode,
+                  "group": nt.as_pointer()})
+    return node.outputs["Color"]
+
+
+def chart_socket(nt, value, kind, bdir, load_image, record):
+    """A `uv:chart` channel: the unit-cell TILE of the tree, repeated through
+    the `aitna_chart` UV map (`texbake::bake_node_tile`): a texel at row `j`
+    reads the procedural coordinate `v = 1 − (j + ½)/px` and the image row `j`.
+    Returns the image's colour socket."""
+    decode = "srgb" if kind == "colour" else "linear"
+    node_tree = tree_of(value, bdir, load_image, decode)
+    px = tile_px(node_tree)
+    ss = 1 if px >= 1024 else 2
+    idx = (np.arange(px * ss) + 0.5) / (px * ss)
+    xx, yy = np.meshgrid(idx, idx)
+    x, y = xx.ravel(), yy.ravel()
+    c = _eval(node_tree, (x, y), (x, 1.0 - y))
+    c = c.reshape(px, ss, px, ss, 3).mean(axis=(1, 3))
+    if kind != "colour":
+        lum = _lum(c.reshape(-1, 3)).reshape(px, px)
+        c = np.repeat(lum[:, :, None], 3, axis=2)
+    img = _new_image(f"aitna_tile_{kind}", px, kind == "colour")
+    _write_image(img, c)
+    gradient = node_tree[0] == "leaf" and node_tree[1]["kind"] == "gradient"
+    node = _image_node(nt, img, CHART_UV, "EXTEND" if gradient else "REPEAT", record)
+    return node.outputs["Color"]
+
+
+def footprint_socket(nt, value, kind, uv_name, decal, bdir, load_image, record):
+    """A single flush decal's channel: the 2-D reading over the footprint
+    rectangle `[−hw·M, hw·M] × [−hh·M, hh·M]` (M = `DECAL_MARGIN`) of the
+    footprint UV map `uv_name`, in model units, as `texbake::bake_decal_stack`
+    reads it. Returns the image's colour socket."""
+    decode = "srgb" if kind == "colour" else "linear"
+    node_tree = tree_of(value, bdir, load_image, decode)
+    hw = max(float(decal["hw"]), 1e-6) * DECAL_MARGIN
+    hh = max(float(decal["hh"]), 1e-6) * DECAL_MARGIN
+    px = tile_px(node_tree)
+    idx = (np.arange(px) + 0.5) / px
+    xx, yy = np.meshgrid(idx, idx)
+    lu = -hw + xx.ravel() * 2.0 * hw
+    lv = hh - yy.ravel() * 2.0 * hh                      # row 0 is the top
+    c = _eval(node_tree, (xx.ravel(), yy.ravel()), (lu, lv)).reshape(px, px, 3)
+    if kind != "colour":
+        lum = _lum(c.reshape(-1, 3)).reshape(px, px)
+        c = np.repeat(lum[:, :, None], 3, axis=2)
+    img = _new_image(f"aitna_decal_{kind}", px, kind == "colour")
+    _write_image(img, c)
+    uvn = nt.nodes.new("ShaderNodeUVMap")
+    uvn.uv_map = uv_name
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    mapping.vector_type = "POINT"
+    mapping.inputs["Location"].default_value = (0.5, 0.5, 0.0)
+    mapping.inputs["Scale"].default_value = (0.5 / hw, 0.5 / hh, 1.0)
+    nt.links.new(uvn.outputs["UV"], mapping.inputs["Vector"])
+    node = nt.nodes.new("ShaderNodeTexImage")
+    node.image = img
+    node.interpolation = "Linear"
+    node.extension = "EXTEND"
+    node.label = "aitna_bake"
+    node["aitna_texture"] = json.dumps(record)
+    nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
+    return node.outputs["Color"]
+
+
+# ============================================================ the unwrap ==
+# The twin of `rust/aitna-core/src/atlas.rs`, on the Blender mesh. The GLB
+# writer lays out TRIANGLES; Blender stores one UV per face corner (loop), so
+# this layout keeps each POLYGON whole: a polygon's group is the dominant axis
+# of its normal, and its triangles go to one chart together.
+
+def _group(n):
+    ax, ay, az = abs(n[0]), abs(n[1]), abs(n[2])
+    axis = 0 if (ax >= ay and ax >= az) else (1 if ay >= az else 2)
+    return axis, n[axis] >= 0.0
+
+
+def _proj(p, axis):
+    if axis == 0:
+        return (p[1], p[2])
+    if axis == 1:
+        return (p[0], p[2])
+    return (p[0], p[1])
+
+
+def _area2(t):
+    return ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1])
+            - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1]))
+
+
+def _overlaps(a, b, eps):
+    """`atlas::overlaps`: the separating-axis test of two 2-D triangles."""
+    for tri in (a, b):
+        for k in range(3):
+            p, q = tri[k], tri[(k + 1) % 3]
+            nx, ny = q[1] - p[1], p[0] - q[0]
+            ln = math.hypot(nx, ny)
+            if ln == 0.0:
+                continue
+            da = [(c[0] * nx + c[1] * ny) / ln for c in a]
+            db = [(c[0] * nx + c[1] * ny) / ln for c in b]
+            if max(da) <= min(db) + eps or max(db) <= min(da) + eps:
+                return False
+    return True
+
+
+class _Chart:
+    __slots__ = ("part", "polys", "lo", "hi", "cells")
+
+    def __init__(self, part):
+        self.part, self.polys = part, []
+        self.lo, self.hi = [math.inf, math.inf], [-math.inf, -math.inf]
+        self.cells = {}
+
+
+def _pack(charts, dens, lam, n):
+    """`atlas::pack`: shelf placement at the scale `lam`, or None."""
+    m = 2 * MARGIN
+    dims = []
+    for c in charts:
+        k = dens[c.part] * lam
+        w = max(math.ceil((c.hi[0] - c.lo[0]) * k), 1)
+        h = max(math.ceil((c.hi[1] - c.lo[1]) * k), 1)
+        dims.append((n + 1, n + 1) if (w > n or h > n) else (w + m, h + m))
+    order = sorted(range(len(charts)), key=lambda i: (-dims[i][1], i))
+    at = [(0, 0)] * len(charts)
+    x = y = shelf = 0
+    for i in order:
+        w, h = dims[i]
+        if w > n:
+            return None
+        if x + w > n:
+            y += shelf
+            x = shelf = 0
+        at[i] = (x, y)
+        x += w
+        shelf = max(shelf, h)
+    return at if y + shelf <= n else None
+
+
+def layout(polys, dens, fixed, max_px):
+    """Lay out `polys` (each `{"part", "pos": [loop positions], "tris": [(a, b,
+    c) loop indices], "n": normal}`). Returns `(size, corner_px, charts, folds)`:
+    the atlas size and, per polygon, the pixel coordinate of each loop."""
+    groups = {}
+    for i, p in enumerate(polys):
+        axis, sign = _group(p["n"])
+        groups.setdefault((p["part"], axis, sign), []).append(i)
+    flat = [None] * len(polys)
+    charts = []
+    folds = 0
+    poly_chart = [0] * len(polys)
+    for key in sorted(groups):
+        part, axis, _ = key
+        ids = groups[key]
+        glo, ghi = [math.inf, math.inf], [-math.inf, -math.inf]
+        for i in ids:
+            q = [_proj(v, axis) for v in polys[i]["pos"]]
+            flat[i] = q
+            for c in q:
+                for a in range(2):
+                    glo[a] = min(glo[a], c[a])
+                    ghi[a] = max(ghi[a], c[a])
+        ext = max(ghi[0] - glo[0], ghi[1] - glo[1], 1e-12)
+        eps = 1e-9 * ext
+        g = min(max(math.ceil(math.sqrt(len(ids))), 1), 128)
+        cell = ext / g
+        first = len(charts)
+        for i in ids:
+            q = flat[i]
+            tris = [(q[a], q[b], q[c]) for a, b, c in polys[i]["tris"]]
+            lo = [min(c[0] for c in q), min(c[1] for c in q)]
+            hi = [max(c[0] for c in q), max(c[1] for c in q)]
+            cs = [(cx, cy)
+                  for cx in range(math.floor((lo[0] - glo[0]) / cell),
+                                  math.floor((hi[0] - glo[0]) / cell) + 1)
+                  for cy in range(math.floor((lo[1] - glo[1]) / cell),
+                                  math.floor((hi[1] - glo[1]) / cell) + 1)]
+            live = [t for t in tris if abs(_area2(t)) > 1e-24 * ext * ext]
+            home = None
+            for ci in range(first, len(charts)):
+                ch = charts[ci]
+                clash = False
+                if live:
+                    seen = set()
+                    for cc in cs:
+                        for j in ch.cells.get(cc, ()):
+                            if j in seen:
+                                continue
+                            seen.add(j)
+                            other = [(flat[j][a], flat[j][b], flat[j][c])
+                                     for a, b, c in polys[j]["tris"]]
+                            if any(_overlaps(t, u, eps) for t in live for u in other):
+                                clash = True
+                                break
+                        if clash:
+                            break
+                if not clash:
+                    home = ci
+                    break
+            if home is None:
+                if len(charts) > first:
+                    folds += 1
+                charts.append(_Chart(part))
+                home = len(charts) - 1
+            ch = charts[home]
+            ch.polys.append(i)
+            poly_chart[i] = home
+            for a in range(2):
+                ch.lo[a] = min(ch.lo[a], lo[a])
+                ch.hi[a] = max(ch.hi[a], hi[a])
+            for cc in cs:
+                ch.cells.setdefault(cc, []).append(i)
+    if fixed:
+        n = fixed
+    else:
+        area = sum(((c.hi[0] - c.lo[0]) * dens[c.part] + 2 * MARGIN)
+                   * ((c.hi[1] - c.lo[1]) * dens[c.part] + 2 * MARGIN) for c in charts)
+        side = max(int(min(math.ceil(math.sqrt(area) * 1.25), max_px)), 1)
+        n = 1
+        while n < side:
+            n <<= 1
+        n = min(max(n, MIN_PX), max(max_px, MIN_PX))
+    hi, tries = 1.0, 0
+    while _pack(charts, dens, hi, n) is not None and tries < 64:
+        hi *= 2.0
+        tries += 1
+    lo = 0.0
+    for _ in range(48):
+        mid = 0.5 * (lo + hi)
+        if _pack(charts, dens, mid, n) is not None:
+            lo = mid
+        else:
+            hi = mid
+    lam = lo
+    at = _pack(charts, dens, lam, n) or [(0, 0)] * len(charts)
+    corner = [None] * len(polys)
+    for ci, c in enumerate(charts):
+        k = dens[c.part] * lam
+        ox, oy = at[ci]
+        for i in c.polys:
+            corner[i] = [(ox + MARGIN + (q[0] - c.lo[0]) * k,
+                          oy + MARGIN + (q[1] - c.lo[1]) * k) for q in flat[i]]
+    return n, corner, len(charts), folds
+
+
+def _dilate(v, ok):
+    """`atlas::dilate`: MARGIN rings of the mean of set 8-neighbours, then the
+    mean of every set texel."""
+    n = v.shape[0]
+    for _ in range(MARGIN):
+        acc = np.zeros_like(v)
+        cnt = np.zeros((n, n))
+        pad_v = np.pad(v * ok[:, :, None], ((1, 1), (1, 1), (0, 0)))
+        pad_o = np.pad(ok.astype(float), 1)
+        for dj in (-1, 0, 1):
+            for di in (-1, 0, 1):
+                acc += pad_v[1 + dj:1 + dj + n, 1 + di:1 + di + n]
+                cnt += pad_o[1 + dj:1 + dj + n, 1 + di:1 + di + n]
+        grow = (~ok) & (cnt > 0)
+        if not grow.any():
+            break
+        v[grow] = acc[grow] / cnt[grow][:, None]
+        ok = ok | grow
+    if ok.any():
+        v[~ok] = v[ok].mean(axis=0)
+    return v
+
+
+# ============================================================== the pass ==
+
+def _images_of(mat):
+    if mat is None or not mat.use_nodes or mat.node_tree is None:
+        return set()
+    return {n.image.as_pointer() for n in mat.node_tree.nodes
+            if n.type == "TEX_IMAGE" and n.image is not None}
+
+
+def _tex_frame(ob, tex):
+    """The texture-space bounding box `(lo, span)` of the object (`tex_frame`)."""
+    lo = tex.min(axis=0)
+    span = tex.max(axis=0) - lo
+    return lo, span
+
+
+def bake_pending(objs, pixels=True):
+    """Bake every pending SOLID image on the polygons that carry it: lay out one
+    atlas per material (and its decal copies), write the `aitna_bake` UV map on
+    those polygons, and fill each image. Returns one record per atlas
+    (`{"material", "size", "charts", "folds"}`). With `pixels` false the pass
+    does nothing, and each image stays a 4 × 4 placeholder."""
+    jobs, _JOBS[:] = list(_JOBS), []
+    if not jobs or not pixels:
+        return []
+    by_group = {}
+    for j in jobs:
+        by_group.setdefault(j["group"], []).append(j)
+    meshes = [o for o in objs if o.type == "MESH" and o.data is not None]
+    out = []
+    for group, gjobs in by_group.items():
+        want = {j["image"].as_pointer() for j in gjobs}
+        polys = []                  # per polygon: (object index, polygon index)
+        recs = []
+        parts = []
+        part_of = {}
+        for oi, ob in enumerate(meshes):
+            me = ob.data
+            slots = [si for si, m in enumerate(me.materials) if _images_of(m) & want]
+            if not slots:
+                continue
+            me.calc_loop_triangles()
+            nv = len(me.vertices)
+            co = np.empty(nv * 3)
+            me.vertices.foreach_get("co", co)
+            co = co.reshape(nv, 3)
+            a = me.attributes.get("aitna_tex")
+            if a is not None and a.domain == "POINT" and len(a.data) == nv:
+                tex = np.empty(nv * 3)
+                a.data.foreach_get("vector", tex)
+                tex = tex.reshape(nv, 3)
+            else:
+                tex = co
+            lo, span = _tex_frame(ob, tex)
+            part_of[oi] = len(parts)
+            parts.append({"ob": ob, "co": co, "tex": tex, "lo": lo, "span": span})
+            loop_vert = np.empty(len(me.loops), dtype=np.int64)
+            me.loops.foreach_get("vertex_index", loop_vert)
+            tris_of = {}
+            for lt in me.loop_triangles:
+                tris_of.setdefault(lt.polygon_index, []).append(tuple(lt.loops))
+            sset = set(slots)
+            for p in me.polygons:
+                if p.material_index not in sset:
+                    continue
+                loops = list(p.loop_indices)
+                where = {li: k for k, li in enumerate(loops)}
+                tris = [(where[a], where[b], where[c]) for a, b, c in tris_of.get(p.index, [])]
+                pos = [tuple(co[loop_vert[li]]) for li in loops]
+                polys.append((oi, p.index))
+                recs.append({"part": part_of[oi], "pos": pos, "tris": tris,
+                             "n": tuple(p.normal), "loops": loops,
+                             "verts": [int(loop_vert[li]) for li in loops]})
+        if not recs:
+            continue
+        dens = [0.0] * len(parts)
+        for pi, pr in enumerate(parts):
+            dens[pi] = max((density(j["tree"], pr["span"]) for j in gjobs), default=1.0)
+        n, corner, nch, folds = layout(recs, dens, FIXED_PX, AUTO_MAX_PX)
+        # the UV map: Blender's v runs up the image.
+        for (oi, _), r, c in zip(polys, recs, corner):
+            me = meshes[oi].data
+            uvl = me.uv_layers.get(BAKE_UV) or me.uv_layers.new(name=BAKE_UV)
+            for li, (x, y) in zip(r["loops"], c):
+                uvl.data[li].uv = (x / n, 1.0 - y / n)
+        _bake_group(gjobs, recs, corner, parts, n)
+        name = next((m.name for ob in meshes for m in ob.data.materials
+                     if m is not None and m.node_tree is not None
+                     and m.node_tree.as_pointer() == group), "?")
+        out.append({"material": name, "size": n, "charts": nch, "folds": folds})
+    return out
+
+
+def _bake_group(gjobs, recs, corner, parts, n):
+    """The coverage and the per-texel field of one atlas, for each of its images."""
+    ss = SUBSAMPLES
+    cover = np.full((n, n), -1, dtype=np.int64)
+    # one row per triangle: its polygon, its three loop positions in the polygon
+    tri_poly, tri_k = [], []
+    for pi, r in enumerate(recs):
+        for t in r["tris"]:
+            tri_poly.append(pi)
+            tri_k.append(t)
+    px = np.array([[corner[p][k] for k in t] for p, t in zip(tri_poly, tri_k)],
+                  dtype=np.float64).reshape(-1, 3, 2)
+    for ti in range(len(px)):
+        t = px[ti]
+        a = ((t[1, 0] - t[0, 0]) * (t[2, 1] - t[0, 1])
+             - (t[2, 0] - t[0, 0]) * (t[1, 1] - t[0, 1]))
+        if abs(a) <= 1e-18:
+            continue
+        i0 = max(int(math.floor(t[:, 0].min() - 0.5)), 0)
+        j0 = max(int(math.floor(t[:, 1].min() - 0.5)), 0)
+        i1 = min(int(math.ceil(t[:, 0].max() - 0.5)), n - 1)
+        j1 = min(int(math.ceil(t[:, 1].max() - 0.5)), n - 1)
+        if i1 < i0 or j1 < j0:
+            continue
+        jj, ii = np.mgrid[j0:j1 + 1, i0:i1 + 1]
+        l = _bary(t, a, ii + 0.5, jj + 0.5)
+        inside = (l[0] >= -1e-9) & (l[1] >= -1e-9) & (l[2] >= -1e-9)
+        free = cover[j0:j1 + 1, i0:i1 + 1] == -1
+        sel = inside & free
+        cover[j0:j1 + 1, i0:i1 + 1][sel] = ti
+    jj, ii = np.nonzero(cover >= 0)
+    tid = cover[jj, ii]
+    # the corner attributes of each covered texel's triangle
+    tex = np.empty((len(px), 3, 3))
+    uvv = np.empty((len(px), 3, 2))
+    lo = np.empty((len(px), 3))
+    span = np.empty((len(px), 3))
+    for ti, (pi, t) in enumerate(zip(tri_poly, tri_k)):
+        r = recs[pi]
+        pr = parts[r["part"]]
+        vs = [r["verts"][k] for k in t]
+        tex[ti] = pr["tex"][vs]
+        lo[ti], span[ti] = pr["lo"], pr["span"]
+        uvv[ti] = _uv_view(tex[ti], pr["lo"], pr["span"], gjobs[0]["uv_mode"])
+    acc = {id(j): np.zeros((len(tid), 3)) for j in gjobs}
+    for sj in range(ss):
+        for si in range(ss):
+            x = ii + (si + 0.5) / ss
+            y = jj + (sj + 0.5) / ss
+            t = px[tid]
+            a = ((t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1])
+                 - (t[:, 2, 0] - t[:, 0, 0]) * (t[:, 1, 1] - t[:, 0, 1]))
+            l = _bary_v(t, a, x, y)
+            p = [sum(l[k] * tex[tid, k, c] for k in range(3)) for c in range(3)]
+            u = [sum(l[k] * uvv[tid, k, c] for k in range(3)) for c in range(2)]
+            sol = (p, [lo[tid, c] for c in range(3)], [span[tid, c] for c in range(3)])
+            for j in gjobs:
+                acc[id(j)] += _eval(j["tree"], u, u, sol)
+    for j in gjobs:
+        v = np.zeros((n, n, 3))
+        c = acc[id(j)] / (ss * ss)
+        if j["kind"] != "colour":
+            c = np.repeat(_lum(c)[:, None], 3, axis=1)
+        v[jj, ii] = c
+        ok = cover >= 0
+        v = _dilate(v, ok.copy())
+        _write_image(j["image"], v)
+
+
+def _uv_view(tex, lo, span, uv_mode):
+    """The image coordinate of a triangle's corners: `texbake::box_uv` (or
+    `generated_uv`) of the texture-space corners, as column and row from the
+    top of the file."""
+    g = np.where(span > 1e-12, (tex - lo) / np.where(span > 1e-12, span, 1.0), 0.5)
+    if uv_mode == "generated":
+        return np.stack([g[:, 0], 1.0 - g[:, 1]], axis=1)
+    e1, e2 = tex[1] - tex[0], tex[2] - tex[0]
+    nrm = np.cross(e1, e2)
+    ax = np.abs(nrm)
+    axis = 0 if (ax[0] >= ax[1] and ax[0] >= ax[2]) else (1 if ax[1] >= ax[2] else 2)
+    u, v = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[axis]
+    return np.stack([g[:, u], 1.0 - g[:, v]], axis=1)
+
+
+def _bary(t, a, x, y):
+    def e(u, v):
+        return (v[0] - u[0]) * (y - u[1]) - (x - u[0]) * (v[1] - u[1])
+    return (e(t[1], t[2]) / a, e(t[2], t[0]) / a, e(t[0], t[1]) / a)
+
+
+def _bary_v(t, a, x, y):
+    def e(u, v):
+        return (v[:, 0] - u[:, 0]) * (y - u[:, 1]) - (x - u[:, 0]) * (v[:, 1] - u[:, 1])
+    return (e(t[:, 1], t[:, 2]) / a, e(t[:, 2], t[:, 0]) / a, e(t[:, 0], t[:, 1]) / a)

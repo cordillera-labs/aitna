@@ -1168,6 +1168,12 @@ def _boolean(a, b, op):
     # attribute on both sides and interpolates it onto the cut faces
     _ensure_tex(a)
     _ensure_tex(b)
+    # The EXACT solver does not carry a POINT attribute of the operand `b` onto
+    # the result: it writes another vertex's value or zero (RESEARCH, "The
+    # EXACT boolean scrambles the texture-space attribute"). When both operands
+    # map position to texture space by ONE affine map, the result takes that
+    # map again.
+    fa, fb = _tex_affine(a), _tex_affine(b)
     mod = a.modifiers.new("bool", "BOOLEAN")
     mod.operation = {"union": "UNION", "diff": "DIFFERENCE",
                      "intersect": "INTERSECT"}[op]
@@ -1176,7 +1182,50 @@ def _boolean(a, b, op):
     _apply_mod(a, mod)
     bpy.data.objects.remove(b, do_unlink=True)
     _clean_coincident(a)
+    if fa is not None and fb is not None and _affine_close(fa, fb):
+        _set_tex_affine(a, fa)
     return a
+
+
+def _tex_affine(obj):
+    """The affine map `T` (a 3 × 4 nested list) with `aitna_tex = T·(co, 1)` at
+    every vertex of `obj`, or None when no one map fits to 1e-7."""
+    a = _tex_attr(obj)
+    me = obj.data
+    n = len(me.vertices)
+    if a is None or n == 0:
+        return None
+    co = [0.0] * (3 * n)
+    tx = [0.0] * (3 * n)
+    me.vertices.foreach_get("co", co)
+    a.data.foreach_get("vector", tx)
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    X = np.hstack([np.array(co).reshape(n, 3), np.ones((n, 1))])
+    Y = np.array(tx).reshape(n, 3)
+    T, *_ = np.linalg.lstsq(X, Y, rcond=None)
+    if np.abs(X @ T - Y).max() > 1e-7:
+        return None
+    return T.T.tolist()
+
+
+def _affine_close(f, g, tol=1e-7):
+    return all(abs(f[i][j] - g[i][j]) <= tol for i in range(3) for j in range(4))
+
+
+def _set_tex_affine(obj, t):
+    a = _tex_attr(obj)
+    me = obj.data
+    if a is None:
+        return
+    n = len(me.vertices)
+    co = [0.0] * (3 * n)
+    me.vertices.foreach_get("co", co)
+    out = []
+    for i in range(n):
+        p = co[3 * i:3 * i + 3]
+        out.extend(t[r][0] * p[0] + t[r][1] * p[1] + t[r][2] * p[2] + t[r][3]
+                   for r in range(3))
+    a.data.foreach_set("vector", out)
 
 
 def _bevel_selective(obj, width, sel, mat, segments=1):

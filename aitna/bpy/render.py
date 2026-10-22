@@ -33,6 +33,7 @@ from aitna.checker import scan_suppressions          # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
 from aitna.bpy import geo as G                       # noqa: E402
+from aitna.bpy import bake as BK                     # noqa: E402
 from aitna import rigmath as _rigmath                # noqa: E402
 from aitna.bpy import curve as _curve                # noqa: E402
 from aitna import relation_resolution                # noqa: E402
@@ -497,6 +498,54 @@ def _is_tex(v):
     return isinstance(v, (G.TextureDef, G.TexOp))
 
 
+def _tex_record(t, bdir=None):
+    """The analytic record of a channel's texture, in `material_equiv`'s schema:
+    the twin of `finish.rs::tex_info` for a leaf, and the kind `tree` for a
+    composed texture. A baked image node carries it (`bake.py`), because the
+    image no longer holds the recipe as nodes."""
+    if isinstance(t, G.TexOp):
+        return {"kind": "tree", "scale": None, "colors": None}
+    pitch = t.pitch if t.pitch else None
+    s = (1.0 / max(pitch, 1e-6)) if pitch else max(float(t.scale), 1e-4)
+    cols = [list(map(float, c)) for c in (t.colours or [])]
+    base, accent = ((cols[0], cols[1]) if len(cols) >= 2
+                    else ([0.75, 0.75, 0.75], [0.18, 0.18, 0.18]))
+    two = [base, accent]
+    pat = t.pattern or "checker"
+    if pat in ("checker", "grid", "dots", "voronoi"):
+        out = {"kind": pat, "scale": s, "colors": two}
+    elif pat == "wave":
+        out = {"kind": "wave", "scale": s / math.pi, "colors": two}
+    elif pat == "noise":
+        out = {"kind": "noise", "scale": s, "colors": two if len(cols) >= 2 else None}
+    else:
+        out = {"kind": "gradient", "scale": None, "colors": two if len(cols) >= 2 else None}
+    rng = getattr(t, "range", None)
+    if rng is not None:
+        lo, hi = float(rng[0]), float(rng[1])
+        if out["kind"] in ("checker", "grid", "dots", "voronoi", "wave") and len(cols) < 2:
+            out["colors"] = [[lo, lo, lo], [hi, hi, hi]]
+        else:
+            out["range"] = [lo, hi]
+    return out
+
+
+def _baked_socket(nt, value, kind, uv_mode, bdir, uv_name=None, decal=None):
+    """The colour socket of a channel that holds a PROCEDURAL leaf: an image of
+    Aitna's own field (`bake.py`), never a native pattern node (composed-
+    surface-appearance plan §10.2). `kind` is `colour`, `scalar` or `height`.
+    `uv:box`, `generated` and `triplanar` bake per texel on the material's
+    unwrap; `uv:chart` bakes the unit cell; a single decal bakes its footprint.
+    A distributed decal (`decal` None in decal mode) takes the SOLID bake."""
+    rec = _tex_record(value, bdir)
+    if uv_mode == "chart":
+        return BK.chart_socket(nt, value, kind, bdir, _load_image, rec)
+    if uv_mode == "decal" and decal is not None:
+        return BK.footprint_socket(nt, value, kind, uv_name or _DECAL_UV, decal, bdir,
+                                   _load_image, rec)
+    return BK.solid_socket(nt, value, kind, uv_mode, bdir, _load_image, rec)
+
+
 def _rgb_node(nt, c):
     """An RGB node that holds the constant colour `c` (a 3-tuple, linear)."""
     node = nt.nodes.new("ShaderNodeRGB")
@@ -624,11 +673,15 @@ def _tex_tree_scalar_socket(nt, t, bdir, uv_mode="box", uv_name=None):
     return bw.outputs["Val"]
 
 
-def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box", uv_name=None):
+def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box", uv_name=None, decal=None):
     """A TextureDef in the `normal` channel → a Bump node driving the BSDF Normal
     (height from the texture's luminance; a cheap tangentless bump, no baked normal
-    map needed). Silently skips if the texture can't be built."""
-    col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name, decode="linear")  # a height is data
+    map needed). A procedural height is a baked image (`_baked_socket`). Silently
+    skips if the texture can't be built."""
+    if BK.has_pattern(tex):
+        col = _baked_socket(nt, tex, "height", uv_mode, bdir, uv_name, decal)
+    else:
+        col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name, decode="linear")  # data
     if col is None:
         return
     bw = nt.nodes.new("ShaderNodeRGBToBW")
@@ -673,12 +726,13 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
             pass
 
 
-def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
+def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, decal=None):
     """Write a MaterialDef's PBR channels onto one Principled BSDF node (the EEVEE/
     Cycles graph); return the scalar/colour sockets to keyframe (for channel
     animation). Shared by `_write_mdef` (the whole material) and the decal builder
     (which needs two BSDFs — base + decal — in one tree). `uv_name` overrides the
-    footprint UV layer for a decal-mode texture (one per stacked mark)."""
+    footprint UV layer for a decal-mode texture (one per stacked mark), and
+    `decal` is that mark's footprint (`hw`, `hh`) for a baked procedural leaf."""
     mdef = G.complete(mdef)                        # `∅` channels take their defaults (plan §6)
     is_tex = _is_tex(mdef.base_colour)
     # The checker refuses a composed texture on `normal:` and `emission:`
@@ -691,9 +745,13 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
     if bsdf is not None:
         if is_tex:
             if frame is None:                      # image maps: wired once, not per frame
-                sock = (_tex_tree_color_socket(nt, mdef.base_colour, bdir, uv_mode, uv_name)
-                        if isinstance(mdef.base_colour, G.TexOp)
-                        else _tex_color_socket(nt, mdef.base_colour, bdir, uv_mode, uv_name))
+                bc = mdef.base_colour
+                if BK.has_pattern(bc):
+                    sock = _baked_socket(nt, bc, "colour", uv_mode, bdir, uv_name, decal)
+                elif isinstance(bc, G.TexOp):
+                    sock = _tex_tree_color_socket(nt, bc, bdir, uv_mode, uv_name)
+                else:
+                    sock = _tex_color_socket(nt, bc, bdir, uv_mode, uv_name)
                 if sock is not None:
                     nt.links.new(sock, bsdf.inputs["Base Color"])
         else:
@@ -705,9 +763,15 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
             val = getattr(mdef, chan)
             if _is_tex(val):
                 if frame is None:
-                    s = (_tex_tree_scalar_socket(nt, val, bdir, uv_mode, uv_name)
-                         if isinstance(val, G.TexOp)
-                         else _tex_scalar_socket(nt, val, bdir, uv_mode, uv_name))
+                    if BK.has_pattern(val):
+                        bw = nt.nodes.new("ShaderNodeRGBToBW")
+                        nt.links.new(_baked_socket(nt, val, "scalar", uv_mode, bdir,
+                                                   uv_name, decal), bw.inputs["Color"])
+                        s = bw.outputs["Val"]
+                    elif isinstance(val, G.TexOp):
+                        s = _tex_tree_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+                    else:
+                        s = _tex_scalar_socket(nt, val, bdir, uv_mode, uv_name)
                     tgt = next((bsdf.inputs.get(nm) for nm in sock_names
                                 if bsdf.inputs.get(nm)), None)
                     if s is not None and tgt is not None:
@@ -715,7 +779,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
             else:
                 keyed.append(_set_input(bsdf, sock_names, val))
         if isinstance(getattr(mdef, "normal", None), G.TextureDef) and frame is None:
-            _wire_normal_map(nt, bsdf, mdef.normal, bdir, uv_mode, uv_name)
+            _wire_normal_map(nt, bsdf, mdef.normal, bdir, uv_mode, uv_name, decal)
         keyed.append(_set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission))
         keyed.append(_set_input(bsdf, ("IOR",), mdef.ior))
         keyed.append(_set_input(bsdf, ("Alpha",), mdef.alpha))
@@ -1113,7 +1177,7 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
     decal_bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
     if single:
         fp = dict(rep); fp["axis"] = axis
-        _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv_name)
+        _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv_name, fp)
         mask = _decal_mask_socket(nt, fp, uv_name)
         bc = getattr(decal_mdef, "base_colour", None)
         if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
@@ -1727,6 +1791,8 @@ MAIN_SHAPE = None  # entry-point shape name (filename stem), set in main
 # sub-shape finishes (so drive_materials can rebuild that list per frame by ordinal).
 _ANIM_MAT_PLAN = []
 _ANIM_SUB_FIN = []
+# One record per SOLID atlas of the last build (`bake.bake_pending`).
+BAKE_ATLASES = []
 
 
 def main_shape(nodes, name=None):
@@ -1740,6 +1806,7 @@ def main_shape(nodes, name=None):
 
 def build(nodes, params):
     sd = main_shape(nodes)
+    BK.reset()
     # one pass: geometry + rig are harvested together off the evaluated value
     # (instanced sub-shape rigs ride their Group{rig}; folds drop them).
     E.EVAL_SKIPS.clear()
@@ -1790,6 +1857,11 @@ def build(nodes, params):
     rest = [f for f in finishes
             if not (f.cycle and f.target[0] == "part" and f.target[1] in group_parts)]
     fin_mat, _fin_miss = apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join))
+    # The SOLID bakes (`bake.py`): one atlas per material over every polygon that
+    # carries it, now that every finish has painted. A Workbench render shows the
+    # flat base colour only, so it skips the pixels (`bake.ALWAYS` forces them).
+    global BAKE_ATLASES
+    BAKE_ATLASES = BK.bake_pending(objs, pixels=SHADED or BK.ALWAYS)
     # Material-channel-animation plan: for each finish (indexed by its ORDINAL in the
     # full, value-invariant `finishes` list = sub-shape ++ own), the bpy material(s) it
     # painted and whether it is a cycle. drive_materials re-evals `finishes` per frame

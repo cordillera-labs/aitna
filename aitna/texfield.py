@@ -342,9 +342,45 @@ LATTICE_OFFSET = 0.5
 WAVE_CYCLES = 10.0 / (PI * PI)
 
 
+def _fin(o, h):
+    """The finalizer of `hash3`: the mixing after the three products."""
+    h = h ^ (h >> 13)
+    h = _mul32(o, h, 1274126177)
+    return h ^ (h >> 16)
+
+
+def _perlin3_np(o, x, y, z):
+    """`perlin3` over arrays, with each axis's hash product computed once per
+    lattice index. The integers are those of `hash3`, so the result is the same
+    to the last bit."""
+    xi, yi, zi = o.floor(x), o.floor(y), o.floor(z)
+    fx, fy, fz = x - xi, y - yi, z - zi
+    ix, iy, iz = o.as_int(xi), o.as_int(yi), o.as_int(zi)
+    hx = [_mul32(o, o.u32(ix + a), 374761393) for a in (0, 1)]
+    hy = [_mul32(o, o.u32(iy + a), 668265263) for a in (0, 1)]
+    hz = [_mul32(o, o.u32(iz + a), 2246822519) for a in (0, 1)]
+    gx = o.np.asarray(GX, dtype=float)
+    gy = o.np.asarray(GY, dtype=float)
+    gz = o.np.asarray(GZ, dtype=float)
+
+    def g(a, b, c, dx, dy, dz):
+        k = (_fin(o, hx[a] ^ hy[b] ^ hz[c]) % 12).astype(o.np.int64)
+        return gx[k] * dx + gy[k] * dy + gz[k] * dz
+
+    u, v, w = fade(fx), fade(fy), fade(fz)
+    x00 = _lerp(g(0, 0, 0, fx, fy, fz), g(1, 0, 0, fx - 1.0, fy, fz), u)
+    x10 = _lerp(g(0, 1, 0, fx, fy - 1.0, fz), g(1, 1, 0, fx - 1.0, fy - 1.0, fz), u)
+    x01 = _lerp(g(0, 0, 1, fx, fy, fz - 1.0), g(1, 0, 1, fx - 1.0, fy, fz - 1.0), u)
+    x11 = _lerp(g(0, 1, 1, fx, fy - 1.0, fz - 1.0),
+                g(1, 1, 1, fx - 1.0, fy - 1.0, fz - 1.0), u)
+    return _lerp(_lerp(x00, x10, v), _lerp(x01, x11, v), w)
+
+
 def perlin3(o, x, y, z):
     """Gradient noise on the unit lattice of ℝ³, in about [-1, 1]
     (`texbake::perlin3`)."""
+    if o.numpy:
+        return _perlin3_np(o, x, y, z)
     xi, yi, zi = o.floor(x), o.floor(y), o.floor(z)
     fx, fy, fz = x - xi, y - yi, z - zi
     ix, iy, iz = o.as_int(xi), o.as_int(yi), o.as_int(zi)
@@ -387,6 +423,27 @@ def voronoi_f1_3(o, x, y, z, randomness):
     from `rand3` at salts 2, 3 and 4 (`texbake::voronoi_f1_3`)."""
     cx, cy, cz = o.as_int(o.floor(x)), o.as_int(o.floor(y)), o.as_int(o.floor(z))
     best = None
+    if o.numpy:
+        # the hash products of each axis, once per (salt, offset): the integers
+        # of `rand3`, so the result is the same to the last bit.
+        hx = {(sa, d): _mul32(o, o.u32(cx + d + sa * 7919), 374761393)
+              for sa in (2, 3, 4) for d in (-1, 0, 1)}
+        hy = {(sa, d): _mul32(o, o.u32(cy + d - sa * 104729), 668265263)
+              for sa in (2, 3, 4) for d in (-1, 0, 1)}
+        hz = {(sa, d): _mul32(o, o.u32(cz + d + sa * 15731), 2246822519)
+              for sa in (2, 3, 4) for d in (-1, 0, 1)}
+        fcx, fcy, fcz = cx.astype(float), cy.astype(float), cz.astype(float)
+        for dz in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    r = [_fin(o, hx[(sa, dx)] ^ hy[(sa, dy)] ^ hz[(sa, dz)]) / 4294967296.0
+                         for sa in (2, 3, 4)]
+                    px = (fcx + dx) + 0.5 + randomness * (r[0] - 0.5)
+                    py = (fcy + dy) + 0.5 + randomness * (r[1] - 0.5)
+                    pz = (fcz + dz) + 0.5 + randomness * (r[2] - 0.5)
+                    d = (px - x) * (px - x) + (py - y) * (py - y) + (pz - z) * (pz - z)
+                    best = d if best is None else o.minimum(best, d)
+        return o.sqrt(best)
     for dz in (-1, 0, 1):
         for dy in (-1, 0, 1):
             for dx in (-1, 0, 1):
@@ -427,9 +484,15 @@ def solid_coord(o, spec, p, lo, span):
     s = spec["scale"]
     if spec.get("metric"):
         g = p
+    elif o.numpy:
+        np = o.np
+        g = []
+        for k in range(3):
+            sp = np.asarray(span[k], dtype=float)
+            flat = sp <= 1e-12
+            g.append(np.where(flat, 0.5, (p[k] - lo[k]) / np.where(flat, 1.0, sp)))
     else:
-        g = [((p[k] - lo[k]) / span[k]) if span[k] > 1e-12 else (p[k] * 0.0 + 0.5)
-             for k in range(3)]
+        g = [((p[k] - lo[k]) / span[k]) if span[k] > 1e-12 else 0.5 for k in range(3)]
     return [g[1] * s, g[2] * s, g[0] * s]
 
 

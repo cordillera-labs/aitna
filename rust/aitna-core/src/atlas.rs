@@ -61,6 +61,11 @@ pub const MARGIN: u32 = 4;
 /// The smallest automatic atlas.
 pub const MIN_PX: u32 = 256;
 
+/// The sub-samples per texel axis of a bake: 2 × 2 at every atlas size. A hard
+/// mask (a narrow `smoothstep`) aliases at one sample per texel, and two
+/// realizers whose texel centres differ alias differently.
+pub const SUBSAMPLES: u32 = 2;
+
 /// One triangle of the material.
 #[derive(Clone, Debug)]
 pub struct Tri {
@@ -417,7 +422,7 @@ impl Atlas {
         f: impl Fn(&Tri, [f64; 3], [f64; 2]) -> [f64; 3],
     ) -> Vec<[f64; 3]> {
         let n = self.size as usize;
-        let ss = if self.size >= 1024 { 1 } else { 2 };
+        let ss = SUBSAMPLES;
         let mut out = vec![[0.0f64; 3]; n * n];
         let mut set = vec![false; n * n];
         let mut cache: Option<(usize, [[f64; 2]; 3], f64)> = None;
