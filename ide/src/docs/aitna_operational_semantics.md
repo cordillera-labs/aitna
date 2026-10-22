@@ -2127,12 +2127,11 @@ angle is scale-invariant** (only its pivot moves). The factor is read off the ax
 
 ### 7.1 Exact values
 
-**Status.** This section is normative for the IR 6.0 development switch ON
-(`AITNA_IR6=1`; `aitna/ir6.py`, `aitna_core::ir6`). It becomes the only
-behaviour at the IR 6.0 release commit. With the switch OFF, every number is an
-f64 and the wire is 5.x. The design is `agent-plans/2026-10-19-zfight-visibility-precision.md`,
-Part 2; the direction is DECISIONS, "The value layer is EXACT; a float is a
-lowering".
+**Status.** This section is normative: IR 6.0 released the exact value
+layer (2026-10-22). The design is
+`agent-plans/2026-10-19-zfight-visibility-precision.md`, Part 2; the direction
+is DECISIONS, "The value layer is EXACT; a float is a lowering", and the wire
+form of joints and anchors is ruling Q16.
 
 **The number.** A numeric value is EXACT or INEXACT. An exact value is a
 polynomial in `π`, `x = Σ c_k π^k`, whose coefficients are rationals or elements
@@ -2271,7 +2270,9 @@ positions are:
   the lowering.
 
 Every other number on the wire is the lowering of its value. A 6.0 reader
-accepts only 6.x; a 5.x reader accepts only 5.x. The parity fixture
+accepts only 6.x. A 5.x wire is valid 6.0 content (every number is an INEXACT
+f64, and a `Mat4` keeps `m`), so `migrate_wire` / `AssetIR::migrate` change
+only its header. The parity fixture
 `grammar_freeze/exact_lowering_cases.json` pins the canonical forms, the
 lowering and the chains in both kernels (`aitna/test_exactnum.py`,
 `rust/aitna-core/tests/exactnum_parity.rs`).

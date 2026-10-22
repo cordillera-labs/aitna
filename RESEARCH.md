@@ -5872,3 +5872,19 @@ J.7.1. The 14 `B-ZFIGHT` pins that stay with `AITNA_IR6=1` are not one class.
   leaves a doubled -Z face in z = 0.28. The solid has none.
 - **The strut caps are six pairs, not two.** All the struts of one span share the
   end-cap plane. The reference and the port report 1 of 6 (ON), the 5.x path 5 of 6.
+
+## The IR 6.0 release: a test that compares the serde form is not a wire test (2026-10-22)
+
+The Rust IR holds an exact value as a `$x` side record next to its lowering,
+and only `wire6::emit` writes the 6.0 wire form, where the exact value stands
+in the field's place and a `Mat4` is its chain. While the switch existed,
+the goldens were 5.x, so a test that compared `serde_json::to_value(&ir)`
+with a golden compared the wire by accident. At the release three such sites
+went red against the regolded goldens: `eval_geo` (171 tests), the geo round
+trip of `tests/ir_wire.rs`, and `ide::ir_envelope` with its `geo_hash`
+(against the service fixture of `ide_envelope_equiv`). Each now writes or
+reads through `wire6::emit` / `wire6::read`. **The rule:** a consumer that
+compares or hashes the wire takes the wire form, never the serde form. The
+IDE envelope matters beyond the test: the wasm `ir_wire` hands the asset to
+the JavaScript, which must see what the service sends.
+

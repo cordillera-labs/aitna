@@ -35,10 +35,9 @@ older work: the 2026-08-18 state of play is not re-verified.
   that work. DECISIONS 2026-10-21 supersedes the callable part of #22.
 
 **Next work (Alex picks the order):**
-1. **`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).** BUILT behind the
-   switch on `zfight/part2-exact-values` (PR #28), with Q13 to Q15 and exact
-   joints (Q16, recommendation taken). Only the release commit remains:
-   `tools/ir6_release_regold.sh` lists its code half and its regold.
+1. **`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).** RELEASED
+   2026-10-22 on `zfight/ir6-release` (stacked on PR #32 and #28): SHIPPED on
+   merge. Its open defects are Part 3's (plan §J.7, the probes hold them).
 2. **Texture-sort step 3, the `Colour` sort.** An r50 author wanted a sort
    name for an `(r, g, b)` tuple. Needs its spelling ratified first.
 3. **Smaller items:** the false `W-ANIM-MATERIAL` on an Ease map with an
@@ -197,10 +196,10 @@ not re-survey the rest of the work.
   changes an output; Python costs 1.12×, Rust 1.24×. Q13, Q14 and Q15 RULED
   and BUILT 2026-10-22, with the pre-release items (rational-string params at
   every entry point, the wasm switch, the exact `where` fold, Rust `hash` /
-  `rand`). Exact joint pivots, axes and rests BUILT 2026-10-22 (open
-  question Q16, its recommendation taken), and the IDE checked in a browser
-  with `?ir6=1`. NEXT: a ruling on Q16, then the IR 6.0 release commit (with
-  any S9 constructs; `tools/ir6_release_regold.sh`).
+  `rand`). Exact joint pivots, axes and rests BUILT 2026-10-22 (Q16 RULED
+  (b), beside). **RELEASED as IR 6.0 2026-10-22** (branch
+  `zfight/ir6-release`; plan §J.8): the switch is deleted and the wire
+  goldens regolded.
 - **Ruled 2026-10-20:** Q10. The value layer is EXACT and a float is a lowering
   (DECISIONS). Measured (plan §J.4): no language-level tie in the corpus;
   rationals cost about 9.4× in Python, almost all in the relief arrangement;

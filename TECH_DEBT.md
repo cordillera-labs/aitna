@@ -2450,8 +2450,8 @@ checkers, with a sem boundary case that pins the silence.
 ## The exact value layer's Part 2: what the first scope leaves out (2026-10-21)
 
 Part 2 of `agent-plans/2026-10-19-zfight-visibility-precision.md` ships the
-exact value layer behind the IR 6.0 switch (`spec/aitna_operational_semantics.md`
-§7.1). It carries these gaps on purpose:
+exact value layer as IR 6.0 (released 2026-10-22;
+`spec/aitna_operational_semantics.md` §7.1). It carries these gaps on purpose:
 
 1. **Frame values are exact in part only.** Ruling Q15 made the stamp
    `Frame` binder, `frame(...)` / `pivot(...)` of exact inputs, and
@@ -2466,12 +2466,8 @@ exact value layer behind the IR 6.0 switch (`spec/aitna_operational_semantics.md
    a `fn` result reaches it as a geo path, so the Python evaluator lowers it
    too (`evaluator.exact_target_expr`). `telescoping_mast` is such a case.
    **The exit:** an exact `segment` value in the Rust evaluator (`eval.rs`).
-3. **The IDE switch is a URL flag.** The wasm export `ir6_set` turns the
-   switch ON, and `?ir6=1` on the IDE URL names the workers `ir6`
-   (`rust/aitna-wasm/tests/ir6.rs` pins the export). The browser check of
-   2026-10-22 (plan §J.6) compiled, realized, posed and exported five
-   examples OFF and ON with equal results within the lowering. **The exit:**
-   the release commit, which deletes the switch, the export and the flag.
+3. ~~**The IDE switch is a URL flag.**~~ CLOSED by the IR 6.0 release
+   (2026-10-22): the switch, the wasm export and the flag are deleted.
 4. **The IDE's JavaScript reads no exact value.** It reads a joint's
    lowering (`pivot` / `axis` / `rest`, beside the exact record `x`) and
    `part.geo.$` only; geometry goes through `aitna-wasm`, which reads the 6.0

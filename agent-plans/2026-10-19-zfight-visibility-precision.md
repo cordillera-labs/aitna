@@ -8,10 +8,10 @@ ratified. Part 0.1 SHIPPED** (#13, with the
 follow-up #14). **Part 1 is IMPLEMENTED, not ratified** (2026-10-20, branch
 `worktree-agent-acdd5805cb7f00110`): the number type in both kernels, its
 constants and its parity fixture, as a standalone module that nothing calls
-yet (§E Part 1, §J.5). **Part 2 is IMPLEMENTED behind the IR 6.0
-development switch, OFF by default, not released** (2026-10-21, branch
-`zfight/part2-exact-values`; §E Part 2, §J.6): the release commit that turns
-6.0 on and regolds is prepared, not made (ruling S9). **Part 0.2 is BLOCKED** until the within-part rule is designed
+yet (§E Part 1, §J.5). **Part 2 is RELEASED as IR 6.0** (approved by
+Alex 2026-10-22; built on `zfight/part2-exact-values`, PR #28, the release on
+`zfight/ir6-release`; §E Part 2, §J.6, §J.8): SHIPPED on merge. The
+development switch is deleted. **Part 0.2 is BLOCKED** until the within-part rule is designed
 to meet the goal of a useful authoring lint (Alex, 2026-10-19; §D.2); its direction is ruled (Q11). Revised
 after design review round 1 (PR #11; §H) and round 2 (PR #15; §I), and with
 the measurements of §J. Do not implement a Part without checking this line
@@ -620,6 +620,10 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   candidates were for a SHADOW (no room in Rust's `Val` types; a silent loss
   through a Python `float` subclass). Under the ratified approach they become
   the type swap and the explicit lowering points of item 1.
+
+  **RELEASED as IR 6.0 (2026-10-22, branch `zfight/ir6-release`; §J.8):**
+  `IR_MAJOR` = 6 in both kernels, the switch below deleted, the wire
+  goldens regolded. The rest of this paragraph is the history of the build.
 
   **IMPLEMENTED 2026-10-21 behind the IR 6.0 development switch, not
   released** (branch `zfight/part2-exact-values`; §J.6 has the measurements).
@@ -1727,3 +1731,36 @@ holds `RELEASED = False`. The 6.0 release commit sets it to `True`: the `off`
 column is not run, and `check()` names every `off` entry the commit must delete.
 The rows whose only wrong side was `off` (`twin_cylinders`, `cleat_flush_rail`)
 then pass with no other edit.
+
+### J.8 The IR 6.0 release (2026-10-22)
+
+Branch `zfight/ir6-release`, from `zfight/review-divergences` (PR #32). Four
+commits: the code half, the regold, the `geo_review_equiv` re-pin, and these
+docs.
+
+**The code half.** `IR_MAJOR` = 6 in both kernels. The switch is deleted:
+`aitna/ir6.py`, `aitna_core::ir6`, every `enabled()` (its f64 branch removed),
+the wasm `ir6_set` / `ir6_enabled` exports and the IDE's `?ir6=1` flag.
+`migrate_wire` / `AssetIR::migrate` read a 5.x wire by its header; the 5.x
+fixtures are the 5.0 goldens of `hinge_walker` and `tex_image_probe`
+(`aitna/golden/ir_wire_5x_fixtures/`). The migration checks compare with the
+fresh compile LOWERED to f64, up to one rounding per exact value (the 3.x
+`hazard_bollard` fixture has 1 such value). The path-migration contract gains
+a second pinned, tolerance-free table, `travel_path_lowering_deltas.json` (53
+samples). The `review.rs` test wires carry the 6.0 header; `eval_geo`, the
+geo round trip of `ir_wire.rs` and `ide::ir_envelope` / `geo_hash` read and
+write the 6.0 wire form. The `weld_probe` GLB digest is re-pinned.
+`zfight_probes.py` has `RELEASED = True` and no `off` entries.
+
+**The regold.** 13 + 92 IR goldens and the 4 IDE fixtures; `rigmath_golden.json`
+keeps its bytes. Lowered to f64, no golden changes structure (no tie changes
+an output, ruling Q7); 83 lower to their 5.x values and 22 re-round values,
+by at most 2.22e-15 (the commit message lists them by value class).
+
+**The re-pin.** Rows 1 to 4 of §J.7 drop; rows 5 to 8 stay as
+`shared-false-negative` (both sides wrong, so the pin is silent and is not
+counted stale; the probe `strut_caps` holds it); rows 9 and 10 are added as
+`vertex-rounding`; `iris_hatch` becomes `realizer` and `tower_crane`
+`reference-artifact` (§J.7.1). Baselines: standard pass 294, known 27, fail 0;
+animation pass 291, known 38, fail 0.
+
