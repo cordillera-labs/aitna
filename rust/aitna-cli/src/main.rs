@@ -659,7 +659,9 @@ fn cmd_textures(args: &[String]) -> ExitCode {
 /// `aitna textures --tree <cases.json>` — grade the TEXTURE TREE evaluator.
 ///
 /// The input is `{"base_dir": "…", "cases": [{"name", "tree", "px", "color",
-/// "points": [[x, y], …]}]}`. The output is ONE JSON line,
+/// "points": [[x, y], …]}]}`. A case with `"solid": {"lo": [3], "span": [3]}`
+/// takes the SOLID reading: its points are `[x, y, z]` texture-space positions
+/// (`texbake::sample_node_at`). The output is ONE JSON line,
 /// `{"aitna_texture_trees": 1, "cases": [{"name", "values", "w", "h", "rgb",
 /// "notes"}]}`. `values` holds `sample_node` at each point, as exact `f64`s.
 /// `rgb` is `bake_node` at `px`, base64. A tree the builder refuses carries
@@ -696,6 +698,16 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
                 continue;
             }
         };
+        // A SOLID case carries the part's texture-space bounding box; its
+        // points are 3-D texture-space positions, and an image leaf reads the
+        // first two coordinates.
+        let vec3 = |v: Option<&serde_json::Value>| -> Option<[f64; 3]> {
+            let a = v?.as_array()?;
+            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+        };
+        let solid = case
+            .get("solid")
+            .and_then(|b| Some((vec3(b.get("lo"))?, vec3(b.get("span"))?)));
         let values: Vec<[f64; 3]> = case
             .get("points")
             .and_then(serde_json::Value::as_array)
@@ -703,9 +715,23 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
             .unwrap_or_default()
             .iter()
             .map(|p| {
-                let x = p.get(0).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-                let y = p.get(1).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-                texbake::sample_node(&node, x, y)
+                let c = |k: usize| p.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                let (x, y) = (c(0), c(1));
+                match solid {
+                    Some((lo, span)) => texbake::sample_node_at(
+                        &node,
+                        &texbake::Sample {
+                            uv: [x, y],
+                            puv: [x, y],
+                            solid: Some(texbake::SolidAt {
+                                p: [x, y, c(2)],
+                                lo,
+                                span,
+                            }),
+                        },
+                    ),
+                    None => texbake::sample_node(&node, x, y),
+                }
             })
             .collect();
         let px = case
