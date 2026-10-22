@@ -37,6 +37,9 @@ Three layers:
   3d. exact values   — aitna.test_exact       (EQUAL/APART/UNDECIDED == the
                                                 Rust port, case for case)
   4. geometry B-*    — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
+  5. render parity   — aitna.bpy.test_render_parity (RUNS IN BLENDER: the reference
+                                                against the Rust GLB, ΔE00 per pixel;
+                                                needs `cargo build --release -p aitna-cli`)
 Exit code is nonzero if any layer fails.
 """
 import importlib
@@ -170,7 +173,9 @@ def main(argv):
     if "--no-geo" not in argv:
         for label, marker, script in (
                 ("geometry (Blender)", "geometry (B-*) tests:", "test_geo.py"),
-                ("rig parity (Blender)", "rig parity tests:", "test_rig_parity.py")):
+                ("rig parity (Blender)", "rig parity tests:", "test_rig_parity.py"),
+                ("render parity (Blender)", "render parity tests:",
+                 "test_render_parity.py")):
             r = subprocess.run([BLENDER, "-b", "-P",
                                 os.path.join(HERE, "bpy", script)], cwd=SKILL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -201,8 +206,8 @@ def main(argv):
                         print(l)
                 results.append((label, r.returncode))
     else:
-        skipped = ["geometry (Blender)", "rig parity (Blender)"]
-        print("Blender suites (geometry, rig parity): SKIPPED (--no-geo)")
+        skipped = ["geometry (Blender)", "rig parity (Blender)", "render parity (Blender)"]
+        print("Blender suites (geometry, rig parity, render parity): SKIPPED (--no-geo)")
 
     print("=" * 60)
     bad = [n for n, rc in results if rc != 0]
