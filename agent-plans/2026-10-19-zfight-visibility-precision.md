@@ -13,7 +13,7 @@ development switch, OFF by default, not released** (2026-10-21, branch
 `zfight/part2-exact-values`; §E Part 2, §J.6): the release commit that turns
 6.0 on and regolds is prepared, not made (ruling S9). **Part 3 is SURVEYED and
 DESIGNED, not ratified** (2026-10-22, branch `zfight/part3-survey`; §E Part 3,
-§K): its open questions are Q17 to Q24. **Part 0.2 is BLOCKED** until the within-part rule is designed
+§K): its open questions are Q17 to Q25. **Part 0.2 is BLOCKED** until the within-part rule is designed
 to meet the goal of a useful authoring lint (Alex, 2026-10-19; §D.2); its direction is ruled (Q11). Revised
 after design review round 1 (PR #11; §H) and round 2 (PR #15; §I), and with
 the measurements of §J. Do not implement a Part without checking this line
@@ -414,7 +414,10 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
 per-triangle reference to the input triangle. The id is constant across a
 kernel face because the PORT makes it so, in `per_face_ids`, to keep the
 kernel output unchanged. §K.5 keeps that rule and gives a merged face a
-MERGED record in place of a first-wins id.)
+MERGED record in place of a first-wins id. §K.8 also narrows the list at the
+head of this section: the facets of a curved prim DO have an exact plane, in
+`Q(ζ_N)` of the segment count, and a bevel flat keeps its input plane; only
+the bevel strips and corners are new.)
 
 ## D. The interim, before Part 1
 
@@ -743,8 +746,10 @@ MERGED record in place of a first-wins id.)
   the plane id in the same `face_id` channel as `(prov, tex)`, and a kernel
   face that holds two exact planes gets one MERGED record, which the review
   resolves per triangle. Under the design every row of §J.7 gets its true
-  verdict (§K.6). The design needs no new wire field. The work breakdown is
-  §K.7, and the open questions are Q17 to Q24 (§F).
+  verdict, except row 12, which also needs the Part 0.2 exposure
+  test, and seven rows that other work owns (§K.6: a realizer fix, the parked
+  charted frame, Part 0.2). The design needs no new wire field. The work
+  breakdown is §K.7, and the open questions are Q17 to Q25 (§F).
 - **Part 4 — visibility models.** Verify each row of §C.3, measure `raytrace`
   and `sdf`, and define the render-target input of §C.5. The built-in targets
   are NAMED consumers, because an author knows the engine, not its depth
@@ -881,8 +886,9 @@ The questions below were opened by the Part 3 survey and design (§K,
   `K` for the normative segment count, and the message says that the two
   tessellations coincide. **Recommendation: (b).** Both kernels use the same
   segment counts, so two equal cylinders on one axis DO z-fight in every
-  consumer (§J.7 row 1). Different tessellations of one curved surface stay
-  with the parked Q5.
+  consumer (§J.7 row 1), and so do a 32-gon and its quarter turn (§J.7.1 row
+  11; §J.7.3 item 1 reaches the same conclusion). Different tessellations of
+  one curved surface stay with the parked Q5.
 - **Q19. The exact vertex lowering.** A leaf vertex whose local position and
   matrix are exact is lowered ONCE from its exact image
   (`Mat4::xform_point_x`, then the correctly rounded lowering), so equal
@@ -930,6 +936,12 @@ The questions below were opened by the Part 3 survey and design (§K,
   of `realize.py::_clean_coincident` (`1e-6`, or `_COARSE_WELD = 5e-5` when it
   is gated) plus one f32 step. Each value is a constant beside the code that
   causes it, and the review reads it from there.
+- **Q25. The landing order with Part 0.2** (§J.7.2 item (d), §K.7). Carrying
+  the plane value through a union cures the mixed precision of §J.7.1 rows 13
+  to 15, 22 and 23, and turns row 12 (`block_and_tackle`, a sealed cavity) into
+  a Rust false positive. **Recommendation:** slice 3.3 (the kernel carry) lands
+  with or after the scene-level exposure test of Part 0.2. Slices 3.1 and 3.2
+  can land first; they do not move row 12.
 
 ## G. Angle-unit suffixes (a language-surface question, 2026-10-19)
 
@@ -1828,8 +1840,9 @@ then pass with no other edit.
 **Status: SURVEYED and DESIGNED, not ratified.** Branch `zfight/part3-survey`,
 from `zfight/part2-exact-values`. Alex made Part 3 the next `B-ZFIGHT` work on
 2026-10-22, because Part 3 is where the precision defects of §J.7 get fixed.
-§J.7 is on the branch `zfight/review-divergences`, and §K.6 repeats the rows it
-needs. No code changed. The measurements used a temporary counter in `csg.rs`
+§J.7 came from the branch `zfight/review-divergences` (PR #32), merged here.
+§K.6 decides all 24 rows of §J.7 and §J.7.1, and §K.8 takes up each scope
+finding of §J.7.3. No code changed. The measurements used a temporary counter in `csg.rs`
 (not committed) and a static script over the 6.0 wires, both in the session
 scratch area. The numbers below are the record.
 
@@ -2034,9 +2047,12 @@ The canonical form of an exact plane divides `n` and `d` by `|n_i|`, where
 `n_i` is the first nonzero component of `n`. The sign of `n_i` is decidable in
 `K` (§C.2), so the division keeps the orientation. With the Q14 reduction, two
 equal oriented planes then write equal bytes, and the table interns them by
-those bytes. A table belongs to one mesh, not to the asset. The review compares
-entries by their canonical bytes, not by index, so the two kernels need not
-intern in one order.
+those bytes. A table belongs to one mesh, not to the asset. **The review
+compares the plane VALUE (the canonical bytes), never the index.** So the two
+kernels need not intern in one order, and two faces from different generating
+prims with one plane are one plane: `strider_mech`'s `shin` is
+`shin_bone ∪ foot_pad`, and its box faces have the plane values of
+`shin_bone`'s (§J.7.1 rows 22, 23). An index names a table row, nothing more.
 
 **D2. The builders state their planes.** Each builder that makes a planar face
 states the plane of that face in its own exact parameters, read from `Prim.x`,
@@ -2154,8 +2170,27 @@ id. The advisory can print the exact plane in the 6.0 canonical form (Part 5).
 | 9 | `bench_grinder` `spindle` + `wheel` | z-fight | the shaft cap is `x = 23/100` (the `cyl` cap under an exact quarter turn); the wheel face is `x = 43/200 + 3/200 = 23/100` exactly, and `bevel` carries it on the inset; one plane; the realized overlap is the shaft disc, much wider than the realizer error | D2, D3, D5 (bevel insets) |
 | 10 | `conveyor_tee` `junction_cap` + `out_rail_a`, `out_rail_b` | no z-fight | both top faces are `z = 1/10`: one plane; the exact rectangles meet on the line `y = 7/50`, so the exact region has area 0 and the review is silent; with D3 the floats also agree (`round(7/50)` on both sides) | D3 (exact vertex lowering), D6.3 |
 
+The 14 rows of §J.7.1:
+
+| # | Pair | Truth | How the design decides it | Needs |
+|---|---|---|---|---|
+| 11 | `align_probe` `stud_centred` + `stud_flat` | z-fight | a quarter turn maps the 32-gon onto itself, so the exact facet planes (in `Q(ζ_N)`, `N = lcm(4, 64)`) are equal values; the realized facets overlap over z in [0, 0.06]; the part below the slab top is the exposure question of §J.7.2 | D2 facets (Q18), D3 |
+| 12 | `block_and_tackle` `hook` + `lower_block` | silent (a sealed cavity) | the shank cap and the cavity floor have one plane value, z = −151/100; the union carries the cap's plane through the kernel; so the review FIRES, a false positive, until the exposure test of §J.7.2 reads the scene | D4, and Part 0.2 together (Q25) |
+| 13 | `booster_tile` `base_plate` + `border_recess` | z-fight | both tops are z = 3/100 by value; the union's f32 float `0.029999999329447746` no longer matters, because the kernel carries the plane value | D3, D4 |
+| 14, 15 | `draped_cable` `clamps` + `post_left`, `post_right` | z-fight | both are z = 23/25 by value; the union `post_*` carries it through the kernel | D3, D4 |
+| 16 | `iris_hatch` `blade_ring` + `rim` | silent | the planes are equal values, and the region decides; the faces are not exact leaf polygons (a bevel flat), so the region is mesh-level and the Rust realizer's wrong flat still overlaps; NOT decided by Part 3 | a realizer fix (`mesh_equiv`) |
+| 17–21 | `sphere_grid_probe` `grid_studs` | z-fight (12 pairs) | the stud frames come from a chart, so their matrices are inexact and the faces are INEXACT; the review stays mesh-level, as today; with an exact charted frame, the four studs at a pole are one square turned by quarter turns, so the plane values are equal | the parked exact charted frame (DEFERRED, "An exact frame for `@ (u, v)` on a prim face"), then D2, D3 |
+| 22, 23 | `strider_mech` `legs__*__shin` + `legs__*__shin_bone` | z-fight | the union `shin` carries the box planes of its operand `shin_bone`; equal VALUES, though two generating prims | D1 (value, not index), D4 |
+| 24 | `tower_crane` `base_static` (within one part) | silent | a within-part question on Blender's doubled seam; Part 3 does not change the within-part rule | Part 0.2 |
+
 The pair `b_cyl` + `c_unknown` of `truss_probe`, which every side misses today,
 is a z-fight by the argument of rows 5 to 8, and D7 decides it the same way.
+
+Of the 24 rows, the design decides 16 correctly by itself (1 to 11, 13 to 15,
+22 and 23), one only together with Part 0.2 (12), and
+leaves 7 to other work: 16 (a realizer fix), 17 to 21 (the exact charted frame)
+and 24 (Part 0.2). (Rows 1 to 4 are right today with the switch ON; the design
+keeps them right.)
 The probes in `grammar_freeze/zfight_probes/` (branch `zfight/review-divergences`)
 are the acceptance tests: each STRICT expected failure that names Part 3 must
 change to a pass.
@@ -2181,3 +2216,46 @@ change to a pass.
 7. **3.7 The reach report:** a tool that prints, per asset, the planar faces by
    class (EXACT, MERGED, INEXACT and the reason), so that §K.4 is measured on
    the realized meshes and not estimated from the wire.
+
+**The landing order with Part 0.2 (Q25).** Slice 3.3 makes the union faces
+carry their plane values, which cures the mixed precision of rows 13 to 15, 22
+and 23, and turns row 12 (`block_and_tackle`, a sealed cavity) into a Rust
+false positive. So 3.3 lands in the same release as the exposure test of
+§J.7.2, or after it. Slices 3.1 and 3.2 do not touch row 12: the `hook` face is
+still a kernel f32 value in them.
+
+**The dependency on the parked charted frame.** Rows 17 to 21 need the exact
+frame of DEFERRED "An exact frame for `@ (u, v)` on a prim face". Part 3 does
+not wait for it: those faces stay INEXACT, and the review stays mesh-level for
+them, as today. The DEFERRED trigger gains this use.
+
+### K.8 The scope findings of §J.7.3, item by item
+
+1. **Facet planes.** Agreed, and already the design (D2, Q18): a facet plane is
+   exact in `Q(ζ_N)`, `N = lcm(4, 2n)` for `n` segments (its normal is at
+   azimuth `1/4 − (k + 1/2)/n` turns and its offset is `r cos(π/n)`), composed
+   with the exact chain. §C.6's list ("prim facets at the segment resolution of
+   a curved prim" have no generating plane) is therefore too weak; this section
+   supersedes that item of the list. The segment count must then be part of the
+   denotation or a normative constant: today it is a constant of each builder
+   (`48` in `bm_cone`), the same in both kernels. The resolution plan
+   (`2026-08-01-resolution-invariant-denotation.md`) owns where it lives.
+2. **A plane value, not an id.** Agreed, and the design compares the canonical
+   VALUE (D1). The kernel carries an index only to find the value again. A
+   bevel flat keeps the plane of its input face (D5: the insets copy the plane
+   index), so a bevel is "no generating plane" for its strips and corners only.
+3. **The charted frame.** Agreed: a NEW dependency of Part 3 on a parked item,
+   for the faces placed through a chart (rows 17 to 21). §K.7 records it, and
+   Part 3 ships without it.
+4. **Regions.** Agreed for every face that is not an exact leaf polygon: the
+   region of such a face stays a mesh fact (D6.3), and row 16 is a realizer
+   defect that no plane fixes. The design goes one step further for exact leaf
+   polygons, whose region it decides exactly (row 10, a shared edge). Q20 asks
+   for the ruling on that step.
+5. **The strut frame.** The design needs neither constructive reals nor an
+   exact frame for the CAPS: their plane is `d · x = d · p`, from the end points
+   alone (D7). The SIDES need the exact rotation, by field operations and
+   square roots with no `acos`; agreed that this is a change to the strut
+   construction of `connect` in the value layer.
+6. **Mixed precision and Part 0.2.** Agreed: the plane value is the cure, since
+   it does not read the stored floats, and the landing order is Q25.
