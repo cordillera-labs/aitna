@@ -1,11 +1,11 @@
 {
-  "aitna_ir": 5,
+  "aitna_ir": 6,
   "aitna_ir_minor": 0,
   "anchors": [
     {
       "axis": [
         0.0,
-        0.15999999999999998,
+        0.16,
         0.0
       ],
       "axis_end_x_source_ref": null,
@@ -46,7 +46,37 @@
       "up": null,
       "up_x_source_ref": null,
       "up_y_source_ref": null,
-      "up_z_source_ref": null
+      "up_z_source_ref": null,
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "4/25"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "origin": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "51/200"
+          ],
+          [
+            "rat",
+            "3/20"
+          ]
+        ]
+      }
     }
   ],
   "channels": [],

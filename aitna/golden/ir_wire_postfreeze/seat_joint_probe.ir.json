@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 5,
+  "aitna_ir": 6,
   "aitna_ir_minor": 0,
   "anchors": [
     {
@@ -49,12 +49,70 @@
       },
       "up": [
         0.0,
-        -0.0,
+        0.0,
         1.0
       ],
       "up_x_source_ref": null,
       "up_y_source_ref": null,
-      "up_z_source_ref": null
+      "up_z_source_ref": null,
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "origin": [
+          [
+            "rat",
+            "1/5"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "right": [
+          [
+            "rat",
+            "-1"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "up": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1"
+          ]
+        ]
+      }
     }
   ],
   "channels": [],
@@ -237,6 +295,12 @@
         "line": 101,
         "name": "swing",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
+      },
+      "x": {
+        "rest": [
+          "rat",
+          "0"
+        ]
       }
     },
     {
@@ -298,6 +362,12 @@
         "line": 103,
         "name": "tilt",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
+      },
+      "x": {
+        "rest": [
+          "rat",
+          "0"
+        ]
       }
     }
   ],
@@ -312,7 +382,10 @@
           "$": "Prim",
           "kind": "disc",
           "params": {
-            "r": 0.05
+            "r": [
+              "rat",
+              "1/20"
+            ]
           }
         },
         "rail": {
@@ -380,14 +453,32 @@
           "kind": "box",
           "params": {
             "max": [
-              0.12,
-              0.12,
-              0.05
+              [
+                "rat",
+                "3/25"
+              ],
+              [
+                "rat",
+                "3/25"
+              ],
+              [
+                "rat",
+                "1/20"
+              ]
             ],
             "min": [
-              -0.12,
-              -0.12,
-              -0.05
+              [
+                "rat",
+                "-3/25"
+              ],
+              [
+                "rat",
+                "-3/25"
+              ],
+              [
+                "rat",
+                "-1/20"
+              ]
             ]
           }
         },
@@ -463,14 +554,32 @@
           "kind": "box",
           "params": {
             "max": [
-              0.25,
-              0.08,
-              0.06
+              [
+                "rat",
+                "1/4"
+              ],
+              [
+                "rat",
+                "2/25"
+              ],
+              [
+                "rat",
+                "3/50"
+              ]
             ],
             "min": [
-              -0.25,
-              -0.08,
-              -0.06
+              [
+                "rat",
+                "-1/4"
+              ],
+              [
+                "rat",
+                "-2/25"
+              ],
+              [
+                "rat",
+                "-3/50"
+              ]
             ]
           }
         },
