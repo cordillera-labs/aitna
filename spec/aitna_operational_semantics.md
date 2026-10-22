@@ -2160,6 +2160,10 @@ kernels are `aitna/exactnum.py` and `rust/aitna-core/src/exactnum.rs`.
 - A copy index, a count, an omitted parameter default (`0`) and the result of
   `floor` and `ceil` are exact integers. A `param_values` entry is exact when
   it is a rational STRING (`"1/10"`) or an integer; an f64 entry is INEXACT.
+  Every API entry point takes this form: the Python API, the CLI `--params`,
+  the wasm `params_json` and the IDE envelopes
+  (`aitna_core::compile::params_from_json`). With the switch OFF, a rational
+  string is its lowering.
 - An operation with an INEXACT operand is INEXACT: it lowers the exact
   operand and computes in f64.
 
@@ -2182,9 +2186,34 @@ exact when it is a rational multiple of `π`, and it is stored in TURNS
 and `map` lay exact frames. A product of two exact matrices is exact, and its
 chain is the two chains in order; a product with an inexact matrix is INEXACT.
 A prim's params, an extrude's height and a revolve's angle keep their exact
-values. Every other geometric value is INEXACT in the first scope: a frame
-VALUE (a binder, an anchor, `f.origin`), a chart coordinate and everything a
-chart samples, a seat, an AABB anchor (`@ center`).
+values.
+
+**Exact frames (ruling Q15).** A frame value carries its exact
+`(origin, normal, up, right)` beside its lowering when the IR names it
+exactly:
+
+- the `Frame` binder of a layout copy (`ring(…) of { f: Frame -> … }`) whose
+  matrix is exact;
+- `frame(origin:, normal:, up:)` and `pivot(p, about:)` of exact inputs. The
+  frame is `n = normal / |normal|`; the reference is `up`, else `+Z` when
+  `|n_z| < 0.9` (decided on the lowering), else `+X`;
+  `right = (ref × n) / |ref × n|` and `up = n × right`. A norm that is not
+  exact makes the frame INEXACT;
+- `solid @ center` and `about: center`, from the exact bounds of a box, a
+  quad, a cylinder, a prism, a cone, a sphere, a disc, an n-gon, an annulus, a
+  sector, and of an exact transform, a group, a weld, a bevel, a boolean, a
+  smooth union, a loft or an extrude of them.
+
+The consumers that read the exact frame are `move(f.origin)`, a frame's
+`.origin`, a vector position and `rotate(a, F)`; every other consumer reads
+the lowering. Every other geometric value is INEXACT in the first scope: an
+anchor node, a chart coordinate and everything a chart samples (`@ (u, v)` on
+a prim face), a seat, and a joint's pivot, axis and rest.
+
+**The checker folds on the value layer.** With the switch ON, `W-WHERE-REST`
+folds a `where` predicate at the rest values with the exact literals,
+constants, arithmetic, comparisons and math functions above, so the lint
+decides a tie as the evaluator does: `where 0.1 + 0.2 == 0.3` holds at rest.
 
 **The wire (IR 6.0).** An exact value is a tagged expression over the closed
 node set `rat`, `turns`, `pi`, `sqrt`, `cospi`, `sinpi`, `add`, `mul`, `neg`,
@@ -2194,10 +2223,19 @@ canonical form: a rational is one `rat`; otherwise the value is the left-nested
 `add` of its terms, by ascending power of `π` and then by the field basis
 `(mask, e)`, and a term is the left-nested `mul` of `["rat", q]`,
 `["cospi", ["rat", 2e/N]]` (when `e ≠ 0`), `["sqrt", ["rat", p]]` for each prime
-of the mask, ascending, and `k` times `["pi"]`. An exact angle at an angle
+of the mask, ascending, and `k` times `["pi"]`. Before it writes a coefficient,
+the producer REDUCES it to the smallest field of the family that holds it
+(ruling Q14, `exact_field.reduce`): the candidates are the fields
+`ℚ(ζ_N')(√P')` with `N'` a divisor of `N` that is 1 or a multiple of 4, and
+`P'` a set of the primes of `P` and the primes `N` covers (2 when
+`8 | N`), none of which `N'` covers; the producer takes
+the first in the order (degree, `N'`, `P'`) whose lifted basis holds the
+coefficient as a rational combination. So two equal values write the same
+bytes: `sqrt(2)` and `2 cos(π/4)` are both `["sqrt", ["rat", "2"]]`. An exact angle at an angle
 position (a `rot` factor, a revolve's angle, a sector's `a0`/`a1`) is
-`["turns", ["rat", t]]` when it is a rational turn. An INEXACT value is a JSON
-number. The exact positions are:
+`["turns", ["rat", t]]` when it is a rational turn. An INEXACT value is a bare JSON
+number (ruling Q13); a reader refuses a node outside the closed set. The exact
+positions are:
 
 - `Mat4`: `{"$": "Mat4", "x": [factor, …]}`, the chain, in place of `m`. A
   factor is `["translate", e, e, e]`, `["scale", e, e, e]`,

@@ -11,8 +11,12 @@
 #      true (the ON behaviour is the only behaviour);
 #   3. `ir.migrate_wire` / `AssetIR::migrate` read a 5.x wire (only the header
 #      changes: a 5.x number is an INEXACT f64, a `Mat4` keeps `m`);
-#   4. the `review.rs` test wires and the `rotation_pivot` expectations
-#      rewritten (the plan's §J.6 lists why);
+#   4. the `review.rs` test wires rewritten as 6.0 (the plan's §J.6 lists
+#      why; `rotation_pivot` passes ON since ruling Q15, 2026-10-22);
+#   5. the wasm export `ir6_set`, the IDE's `?ir6=1` flag and
+#      `rust/aitna-wasm/tests/ir6.rs` deleted with the switch;
+#   6. the `weld_probe` digest of `rust/aitna-wasm/tests/realize_glb.rs`
+#      re-pinned (the GLB moves with the 9 values the lowering re-rounds);
 #
 # or BEFORE it, with the switch forced ON, to preview the diff (the default
 # below sets AITNA_IR6=1 for that). Every golden is a contract: review the

@@ -5759,3 +5759,28 @@ the IR 6.0 switch) met four traps. Each one cost a kernel divergence that
   `Mat4()`; the Rust port used the f64 constant `Mat4::IDENT` there, and an
   exact product with it is inexact. `Mat4::ident()` is the value-layer identity;
   `Mat4::IDENT` stays for the realizer and the review, which compute in f64.
+
+## The exact value layer: three things that bit the Q13–Q15 round (2026-10-22)
+
+The rulings Q13, Q14 and Q15 and the pre-release items of `B-ZFIGHT` Part 2
+met three traps. Each one was a kernel divergence or a lost diagnostic.
+
+- **An exact helper must not replace a shared f64 helper.** Ruling Q15 needs
+  the exact centroid of `about: center`. `Env._geo_centroid` also feeds
+  `chart.py`, which the Rust port computes in f64; an exact `_geo_centroid`
+  made the Python chart exact and the kernels diverged. The exact bounds are a
+  SEPARATE function (`_geo_aabb_x`, `_geo_centroid_x`; `geom::geo_aabb_x`),
+  called only from the consumers of the first scope.
+- **A post-walk check in `sem.rs` must point at its statement.** The Rust
+  `check_where_rest` called `self.err`, which takes the current span. That
+  span is the same for every `where` of a shape, and `emit` deduplicates on
+  `(code, span.start, msg)`, so two false predicates gave ONE `W-WHERE-REST`
+  where the reference (`err(..., st)`) gives two. No corpus case had two. The
+  check now calls `err_at(st.span, …)`.
+- **`true` and `false` fold as FLOATS in the checker.** `vocab.BOOLS` maps
+  them to `1.0` and `0.0`, and `_scalar_folder` reads `BOOLS` after
+  `CONSTS`, so the exact `where` fold keeps them INEXACT, although the
+  evaluator's `exactnum.const` makes them exact. A Rust twin that reuses the
+  evaluator's constant table (`eval.rs::const_num`) makes them exact and can
+  decide a tie the other way. The fold's table is the checker's, not the
+  evaluator's (`sem.rs::const_name_x`).

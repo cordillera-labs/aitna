@@ -637,11 +637,33 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   number `Exact` / `Num`, its lowering, its canonical wire form),
   `rust/aitna-core/src/wire6.rs` (the `$x` side records and the 6.0 rewrite),
   the exact `Mat4` in `aitna/bpy/geo.py` and `rust/aitna-core/src/mat4.rs`.
-  The fixture: `grammar_freeze/exact_lowering_cases.json` (62 cases,
+  The fixture: `grammar_freeze/exact_lowering_cases.json` (70 cases,
   `grammar_freeze/gen_exact_lowering.py`), graded by `aitna/test_exactnum.py`
   (in the Python gate) and `rust/aitna-core/tests/exactnum_parity.rs`. With
   the switch ON, `grammar_freeze/ir_equiv` gives 432 / 432 shapes byte-exact
   between the kernels.
+
+  **The rulings Q13, Q14 and Q15, BUILT 2026-10-22** (same branch, same
+  switch; DECISIONS, "The exact value layer's wire form and its frames"):
+  Q13, an INEXACT value is a bare JSON number and a reader refuses an
+  `inexact` node; Q14, `exact_field.reduce` writes each coefficient in the
+  smallest field that holds it, so equal values write equal bytes (the
+  fixture's `equal_bytes` groups); Q15, the stamp `Frame` binder,
+  `frame(...)` / `pivot(...)` of exact inputs and `solid @ center` /
+  `about: center` are exact frames, which closes the `rotation_pivot`
+  mismatch with the switch ON. The second half of Q15, `@ (u, v)` on a prim
+  face, is NOT built: it reads a chart, and charts are a lowering in the first
+  scope (TECH_DEBT, "The exact value layer's Part 2", item 1).
+
+  **The pre-release items, BUILT 2026-10-22:** the API entry points take a
+  rational-string parameter (`compile::params_from_json`, read by the CLI
+  `--params`, the wasm entry points, `ide.rs` and `synthesize.rs`); the wasm
+  module honours the switch (`ir6_set`, `?ir6=1` in the IDE); the checker's
+  `W-WHERE-REST` folds on the value layer; and the Rust evaluator calls
+  `hash` and `rand` (`exactnum::hash01_num` / `rand_num`), which it did not
+  call before. The IDE's JavaScript needs no change: it reads no exact
+  position. Still OPEN before the release: joint pivots, axes and rests exact
+  on the wire (they read anchors; TECH_DEBT item 2).
 
   **What the build decided beyond the plan text** (judgement calls, not
   ratified):
@@ -1313,8 +1335,9 @@ on the deep shape; the corpus does not contain it.
 ### J.6 Part 2 as built: parity, reach, ties, cost and the regold (2026-10-21)
 
 **Parity.** With the IR 6.0 switch ON, `grammar_freeze/ir_equiv` gives 432 /
-432 shapes byte-exact between the two kernels (the same count as OFF), and the
-62 cases of `grammar_freeze/exact_lowering_cases.json` give identical
+432 shapes byte-exact between the two kernels (the same count as OFF; again
+after Q13 to Q15, 2026-10-22), and the 70 cases of
+`grammar_freeze/exact_lowering_cases.json` give identical
 canonical forms, lowerings, signs, floors, rounds, results and chain lowerings
 in both kernels. `mesh_equiv_gate` (release) passes OFF and ON.
 
@@ -1384,6 +1407,20 @@ The slowest Python shapes: `stamp_seal` 3.43 → 3.55 s, `dist_mark_probe`
   the lowering only, until frames and AABB anchors are exact (Q15).
 - `same_source_equiv --strict` and `clippy -D warnings` pass ON and OFF.
 
+**The gates after Q13 to Q15 and the pre-release items (2026-10-22).** OFF,
+every gate is green with no regold: the Python gate, `test_rig_parity`,
+`test_geo` 191 / 192 (the radial seeds, as on `main`), `same_source_equiv
+--strict`, `ir_equiv --gate`, the oracle, clippy, `cargo test --workspace`
+apart from `geo_review_equiv_gate`, which runs out of its time budget in a
+debug build (it passes in release), and `mesh_equiv_gate` (release). ON, the
+Python suites are as above (`run_tests` 822, `test_eval` 1 071,
+`test_exactnum` with the new checks). `cargo test --workspace` ON: 960
+passed, 191 failed: `eval_geo` 171, `review` unit tests 13, `wire_migration`
+2, `ir_wire` 1, `ide_envelope_equiv` 1, `geo_review_equiv_gate` 2 (the debug
+time budget, as OFF), and one more than before, `aitna-wasm`'s
+`realize_glb` byte pin of `weld_probe` (the GLB moves with the 9 values the
+lowering re-rounds). `rotation_pivot` passes ON (ruling Q15).
+
 **The regold of the release commit** (`tools/ir6_release_regold.sh`; measured
 by running it in a copy of the tree):
 
@@ -1397,9 +1434,11 @@ No other golden changes: `rigmath_golden.json`, `fmath_golden.json`, the AST and
 conformance corpora, `grammar_freeze/exact_cases.json` and the ratchet
 baselines of `ir_equiv`, `mesh_equiv` and the Blender gates keep their bytes
 and counts. Besides the regold, the code half of the release must (1) set
-`IR_MAJOR = 6` in both kernels and delete the switch, (2) make `migrate_wire`
-/ `AssetIR::migrate` read a 5.x wire (a 5.x wire is valid 6.0 content: every
+`IR_MAJOR = 6` in both kernels and delete the switch (with the wasm export
+`ir6_set` and the IDE's `?ir6=1` flag), (2) make `migrate_wire` /
+`AssetIR::migrate` read a 5.x wire (a 5.x wire is valid 6.0 content: every
 number is an INEXACT f64 and a `Mat4` keeps `m`; only the header changes), (3)
-rewrite the `review.rs` test wires and the `rotation_pivot` expectations, and
-(4) teach the IDE's JavaScript to read a chain, or route it through
-`aitna-wasm` (TECH_DEBT, "The exact value layer's Part 2", item 4).
+rewrite the `review.rs` test wires as 6.0, and (4) re-pin the `weld_probe`
+digest of `rust/aitna-wasm/tests/realize_glb.rs`. The `rotation_pivot`
+expectations need no change since Q15, and the IDE's JavaScript reads no
+exact position (TECH_DEBT, "The exact value layer's Part 2", item 4).

@@ -2453,29 +2453,30 @@ Part 2 of `agent-plans/2026-10-19-zfight-visibility-precision.md` ships the
 exact value layer behind the IR 6.0 switch (`spec/aitna_operational_semantics.md`
 §7.1). It carries these gaps on purpose:
 
-1. **Frame values are INEXACT.** A `Frame` binder, an anchor, `f.origin`, an
-   `@` anchor and a seat lower to f64, although ruling Q9 says a frame the IR
-   names exactly stays exact. The Rust `Val::Frame` holds f64 arrays. **The
-   exit:** plan Q15 (the stamp binder first, then `@` on a prim face).
-2. **Joint pivots, axes and rests are lowerings.** They come from frames and
-   anchors (item 1), and the 6.0 wire writes them as f64. **The exit:** with
-   item 1.
-3. **The Rust API takes f64 parameters only.** `compile_static_with_params`
-   and `exactnum::param_value` read a rational string, but the CLI's
-   `--params`, the wasm entry points and `ide.rs` still parse a map of f64, so a
-   rational string reaches only the Python API (ruling Q9). **The exit:** read
-   each map through `exactnum::param_value` when the 6.0 release lands.
-4. **The wasm build is always OFF.** `ir6::enabled()` reads no environment on
-   wasm32, and the IDE's JavaScript reads no 6.0 wire (`ide/`). **The exit:**
-   the release commit, which removes the switch; the IDE's wire reader then
-   needs the chain lowering or a call into `aitna-wasm`.
-5. **The checker's `where` fold computes in f64** (`checker.py`,
-   `_scalar_folder`; `sem.rs`). It is a lint, not the value layer, so a lint
-   can disagree with the evaluator on a tie. **The exit:** fold with
-   `exactnum` when the switch is ON.
-6. **`hash` and `rand` are exact in Python only.** The Rust evaluator has no
-   `hash`/`rand` call (no corpus asset uses one); the Python exact versions
-   quantize the exact input. **The exit:** port both with `exactnum::hash01_num`
-   (written, not yet called).
-7. **The field is not reduced** (Part 1, item 1), so the 6.0 wire bytes of an
-   irrational value depend on its construction (plan Q14).
+1. **Frame values are exact in part only.** Ruling Q15 made the stamp
+   `Frame` binder, `frame(...)` / `pivot(...)` of exact inputs, and
+   `solid @ center` / `about: center` exact (spec §7.1, "Exact frames"). An
+   anchor NODE, a chart coordinate (`@ (u, v)` on a prim face, so the second
+   half of Q15), a seat and every other frame consumer still read the
+   lowering. **The exit:** an exact chart for the planar faces first (a
+   `planar` chart of an exact prim is affine in `(u, v)`), then the anchor
+   nodes.
+2. **Joint pivots, axes and rests are lowerings.** The joint layer
+   (`compile.rs`, `eval_joints` in `aitna/ir.py`) reads its pivot and axis from
+   anchors (`axis`, `segment`, `point`) and frames, and the 6.0 wire writes
+   them as f64. An exact pivot needs the anchor nodes of item 1 exact, an
+   exact side record on the joint node, and the JS pose port
+   (`ide/src/pose.mjs`) to read it. **The exit:** with item 1; it changes the
+   rig golden, so it belongs in the release regold.
+3. **The IDE with the switch ON is not checked in a browser.** The wasm
+   export `ir6_set` turns the switch ON (`?ir6=1` on the IDE URL names the
+   workers `ir6`), and a host test pins the export
+   (`rust/aitna-wasm/tests/ir6.rs`). The wasm32 build compiles; the bundle was
+   not generated, because the local `wasm-bindgen` CLI (0.2.126) does not match
+   `Cargo.lock` (0.2.129). **The exit:** the release commit, which deletes the
+   switch, the export and the URL flag, and runs `npm test` on the bundle.
+4. **The IDE's JavaScript reads no exact value.** It reads the joints (f64 on
+   the 6.0 wire) and `part.geo.$` only; geometry goes through `aitna-wasm`,
+   which reads the 6.0 wire itself. A JS consumer of `Mat4.m` would meet `x`
+   (the chain) on a 6.0 wire. **The exit:** none until a JS consumer reads a
+   matrix; it then calls into `aitna-wasm`.

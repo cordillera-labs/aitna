@@ -35,8 +35,9 @@ older work: the 2026-08-18 state of play is not re-verified.
   that work. DECISIONS 2026-10-21 supersedes the callable part of #22.
 
 **Next work (Alex picks the order):**
-1. **`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).** Not blocked. IR 6.0
-   is reserved for it.
+1. **`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).** BUILT behind the
+   switch on `zfight/part2-exact-values`, with Q13 to Q15. Open before the
+   release commit: exact joint pivots, axes and rests (TECH_DEBT).
 2. **Texture-sort step 3, the `Colour` sort.** An r50 author wanted a sort
    name for an `(r, g, b)` tuple. Needs its spelling ratified first.
 3. **Smaller items:** the false `W-ANIM-MATERIAL` on an Ease map with an
@@ -192,9 +193,12 @@ not re-survey the rest of the work.
   default), not released:** Part 2, the exact value layer, in both kernels
   (branch `zfight/part2-exact-values`; plan §E Part 2, §J.6; spec §7.1). ON,
   432 / 432 shapes are byte-exact between the kernels and no corpus tie
-  changes an output; Python costs 1.12×, Rust 1.24×. NEXT: the IR 6.0
-  release commit (with any S9 constructs; `tools/ir6_release_regold.sh`),
-  and the open Q13 to Q15.
+  changes an output; Python costs 1.12×, Rust 1.24×. Q13, Q14 and Q15 RULED
+  and BUILT 2026-10-22, with the pre-release items (rational-string params at
+  every entry point, the wasm switch, the exact `where` fold, Rust `hash` /
+  `rand`). NEXT: exact joint pivots (TECH_DEBT, "The exact value layer's
+  Part 2", item 2), then the IR 6.0 release commit (with any S9 constructs;
+  `tools/ir6_release_regold.sh`).
 - **Ruled 2026-10-20:** Q10. The value layer is EXACT and a float is a lowering
   (DECISIONS). Measured (plan §J.4): no language-level tie in the corpus;
   rationals cost about 9.4× in Python, almost all in the relief arrangement;
