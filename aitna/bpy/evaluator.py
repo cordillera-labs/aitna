@@ -2209,7 +2209,9 @@ class Env:
                 shape = spec.head if spec.head in ("box", "cyl") else "box"
                 if spec.pos:
                     thick = float(self.eval(spec.pos[-1]))
-        items = [self._strut(fa.pos, fb.pos, thick, shape)
+        # a frame position is INEXACT in the first scope of `B-ZFIGHT` Part 2
+        # (TECH_DEBT, "frame values are inexact"): an explicit lowering point
+        items = [self._strut(XN.lower(fa.pos), XN.lower(fb.pos), thick, shape)
                  for fa, fb in zip(a.frames, b.frames)]
         return G.Group(items)
 
@@ -3811,7 +3813,12 @@ class Env:
         copy — the bore_roller/vent_collar corpus bug). A closed loop of n items is
         step 1/n (endpoint-exclusive), matching `ring`'s `k/count`. A PROPER sub-arc
         of a periodic axis (not the full span) keeps posts at both ends — its
-        endpoints are distinct points."""
+        endpoints are distinct points.
+
+        A chart coordinate is INEXACT in the first scope of `B-ZFIGHT` Part 2
+        (a chart samples a realized surface), so the spec is lowered here: an
+        explicit lowering point, the same one the Rust port computes in f64."""
+        spec, anchor = XN.lower(spec), XN.lower(anchor)
         if count <= 1:
             return [anchor]
 
@@ -4031,12 +4038,12 @@ class Env:
 
     def _eval_closure_body_at(self, closure: A.Closure, idx: int):
         """Evaluate a distribution closure body with its index binder in scope.
-        A sort-less (or `index`-sorted) first param binds `float(idx)` — the same
+        A sort-less (or `index`-sorted) first param binds the index (`exactnum.num(idx)`) — the same
         back-compat rule the seat stamper uses (`of { i -> … }`). The `Frame` binder
         stays parts-only in v1 (rejected on a mark closure by the checker, §13.E)."""
         scope = {}
         if closure.params:
-            scope[closure.params[0][0]] = float(idx)
+            scope[closure.params[0][0]] = XN.num(idx)
         self.push(scope)
         try:
             return self.eval(closure.body)
@@ -4256,7 +4263,7 @@ class Env:
         for idx in range(count):
             scope = {}
             if closure.params:
-                scope[closure.params[0][0]] = float(idx)
+                scope[closure.params[0][0]] = XN.num(idx)
             self.push(scope)
             rec = None
             try:
