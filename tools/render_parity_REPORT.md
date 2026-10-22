@@ -136,3 +136,36 @@ box projection itself makes the seams and mirrors in item 4.
 
 Plates (A | B | ꟻLIP heat map, per asset × view × cause) are outside git:
 `/tmp/claude-1337/claude-1000/-home-sonic-Projects-Alex-aitna/87578ef1-4ef5-405c-a85c-35cb1bf71d65/scratchpad/render_parity/`.
+
+## After steps 1–5 (2026-10-22)
+
+Branch `appearance/solid-parity` (composed-surface-appearance plan §14.1). Both
+realizers now bake one Aitna-owned field per texel, so the variants above are
+gone. Same scene and size as above (1024 px, 64 samples, −1 EV), measured with
+`aitna/bpy/test_render_parity.py -- --res 1024 --samples 64`. A → B, ΔE00 mean /
+p95 per object pixel; the criterion (§1) is mean ≤ 1, p95 ≤ 2.
+
+| asset | normal, before | normal, after | close, before | close, after |
+|---|---|---|---|---|
+| rp_plain (scene check) | 0.09 / 0.5 | 0.09 / 0.48 | 0.01 / 0.0 | 0.01 / 0.00 |
+| rp_box_patterns | 8.65 / 30.0 | 0.26 / 0.89 | 5.69 / 25.9 | 0.27 / 0.87 |
+| tex_patterns_probe | 9.56 / 27.0 | 0.22 / 0.89 | 8.38 / 25.3 | 0.27 / 0.93 |
+| tex_ring_probe | 28.73 / 55.4 | 0.26 / 0.80 | 17.23 / 34.9 | 0.29 / 0.81 |
+| brushed_steel_panel | 0.71 / 1.8 | 0.60 / 1.27 | 1.42 / 3.4 | 0.64 / 1.35 |
+| camo_supply_crate | 3.39 / 9.0 | 0.27 / 0.64 | 1.73 / 3.8 | 0.30 / 0.62 |
+| checker_tile_floor | 1.16 / 7.7 | 0.25 / 0.94 | 1.22 / 1.2 | 0.22 / 0.75 |
+| chipped_fire_extinguisher | 1.14 / 5.8 | 0.42 / 1.88 | 0.80 / 1.2 | 0.30 / 1.16 |
+| grimy_workbench | 4.19 / 11.8 | 0.40 / 0.78 | 4.22 / 11.5 | 0.41 / 0.74 |
+| rusty_water_tank | 12.40 / 41.2 | 0.21 / 0.59 | 13.51 / 41.4 | 0.19 / 0.57 |
+| rusty_water_tank_v2 | 17.67 / 43.9 | 0.33 / 0.65 | 18.96 / 43.9 | 0.32 / 0.61 |
+| woodland_camo_jerrycan | 10.15 / 26.4 | 0.76 / 1.19 | 8.26 / 26.0 | 0.58 / 0.96 |
+| worn_tool_chest | 2.66 / 6.7 | 0.21 / 0.56 | 2.95 / 7.3 | 0.22 / 0.57 |
+
+All 26 rows meet the criterion. `hazard_bollard` and `rusted_oil_drum` stay out
+of the slice: their GLB defects are not texture causes (TECH_DEBT). Three fixes
+outside the plan's steps were needed on the way, and each is recorded:
+`camo_supply_crate`'s GLB is imported at its rest pose (the importer poses an
+animated lid at the scene frame); the EXACT boolean scrambled the reference's
+texture-space attribute (`worn_tool_chest`, RESEARCH); and the bake takes 2 × 2
+sub-samples at every size, because a narrow `smoothstep` mask aliased
+differently in the two rasters (`chipped_fire_extinguisher`).
