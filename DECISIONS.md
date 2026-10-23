@@ -4864,3 +4864,24 @@ OUTWARD").
   now writes the negative value, so the asset keeps its shape (TECH_DEBT
   and the commit that regolds them hold the table).
 
+## The live-edit pipeline target and order (RATIFIED by Alex 2026-10-22)
+
+Alex ruled P1–P5 of `agent-plans/2026-10-22-live-edit-pipeline.md` (§8). The
+plan holds the reasons.
+
+- **P1 (amended).** The target is a new render less than 1 s after an edit, at
+  the 95th percentile of the corpus, in the IDE's wasm build, timed from the
+  END of the edit debounce to the first frame of the new mesh. The debounce is
+  UX timing, outside the target. The reference machine is the self-hosted
+  runner `phobos` (`zebes` is the alternative). Heavy classes (SDF meshing,
+  large bakes) get their own stated budgets.
+- **P2.** Analysis runs beside the render on ONE exact arithmetic. The
+  lowering rounds each exact value once; there is no second float arithmetic.
+- **P3.** A blocking defect found after the render started: the live preview
+  keeps the last good render and marks it stale; a file export is withheld.
+- **P4.** Parallelism uses a pool of workers first; wasm threads only where the
+  host can set cross-origin isolation headers.
+- **P5.** The order: instrument and ratchet, cheap wins, caches at the stage
+  boundaries, the worker pool, the heavy kernels, then query-based
+  incremental compilation only if the target is still missed. A cached or
+  parallel build equals a clean serial build bit for bit.
