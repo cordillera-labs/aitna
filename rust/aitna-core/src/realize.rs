@@ -1350,6 +1350,23 @@ fn open_profile_points(prof: Option<&Geo>) -> Option<(Vec<Vec3>, bool)> {
     Some((pts, closed))
 }
 
+/// True when every edge of the triangle soup has exactly two incident
+/// triangles, so the mesh is a closed surface with no boundary edge.
+fn is_closed_surface(m: &Mesh) -> bool {
+    use std::collections::HashMap;
+    if m.tris.is_empty() {
+        return false;
+    }
+    let mut count: HashMap<(u32, u32), u32> = HashMap::new();
+    for t in &m.tris {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let key = if a < b { (a, b) } else { (b, a) };
+            *count.entry(key).or_insert(0) += 1;
+        }
+    }
+    count.values().all(|&n| n == 2)
+}
+
 /// Lathe a profile about Z — the port of the Blender `SCREW` modifier the
 /// reference drives (`realize.py`, the `Revolve` arm): `steps = CYL_SEG`,
 /// `axis = Z`, `use_merge_vertices = True`.
@@ -1433,14 +1450,21 @@ fn bm_revolve(prof: Option<&Geo>, angle: f64, steps: usize) -> Result<Mesh, Stri
         last.reverse();
         m.face(&last);
     }
-    // NO `orient_outward` here. The reference drives the Blender SCREW modifier
-    // and never recalculates normals afterwards, so a lathed body's winding is
-    // whatever the MERIDIAN DIRECTION and the rotation sense give it — for a
-    // meridian traced bottom-outward-up (the corpus idiom) that is an INWARD
-    // winding and a NEGATIVE divergence volume. The goldens record that
-    // negative volume, so forcing outward here is a divergence, not a fix.
-    // Measured: `turned_vase::vase_body` matches the reference vertex for
-    // vertex and quad for quad once the flip is removed (RESEARCH).
+    // The quads above wind as `∂meridian × ∂ring`, where `∂ring` follows the
+    // sign of `angle`. The spec front of a revolved sheet is `∂p1 × ∂p2` with
+    // `p1` = the sweep angle, right-hand about +Z, and `p2` = the meridian
+    // parameter (op-sem §3.4), so the front is `θ̂ × ∂meridian` whatever the
+    // sign of `angle`. For `angle < 0` the quads already wind that way; for
+    // `angle > 0` they wind the other way, and the flip below corrects it.
+    // A lathe that closes (a full turn, or a sector capped by a closed
+    // meridian) denotes a SOLID instead, and a solid winds OUTWARD whatever the
+    // meridian direction or the rotation sense: the signed volume decides.
+    // RESEARCH, "A revolved solid winds OUTWARD".
+    if is_closed_surface(&m) {
+        m.orient_outward();
+    } else if angle > 0.0 {
+        m.flip();
+    }
     Ok(m)
 }
 
@@ -2890,6 +2914,55 @@ mod tests {
         assert_eq!(m.pos[0], [0.0, 0.0, 0.0]);
         let m = bm_revolve(Some(&near(0.0101)), 2.0 * core::f64::consts::PI, 48).expect("revolve");
         assert_eq!(m.pos.len(), 96);
+    }
+
+    /// A closed lathe winds OUTWARD for every meridian direction and rotation
+    /// sense. An open lathe faces the spec front `θ̂ × ∂meridian`.
+    #[test]
+    fn a_lathe_winds_by_the_spec_front_in_every_direction_and_sense() {
+        let loop_pts = |pts: serde_json::Value| Geo::Path { pts, pieces: Vec::new() };
+        let up = serde_json::json!([
+            [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]
+        ]);
+        let down = serde_json::json!([
+            [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]
+        ]);
+        let tau = 2.0 * core::f64::consts::PI;
+        for pts in [up, down] {
+            for angle in [tau, -tau] {
+                let m = bm_revolve(Some(&loop_pts(pts.clone())), angle, 48).expect("revolve");
+                assert!(is_closed_surface(&m));
+                let v = m.signed_volume();
+                // a 48-gon cylinder of radius 1 and height 1
+                assert!(v > 3.1 && v < core::f64::consts::PI, "volume {v} for {pts} at {angle}");
+            }
+        }
+        // an open meridian is a sheet: its front is `θ̂ × ∂meridian` (op-sem
+        // §3.4), whatever the sign of the angle. A facet near angle 0 sits at
+        // +X, where `θ̂ = +Y`, so an upward meridian faces +X (outward) and a
+        // downward meridian faces -X (inward).
+        let radial_front = |pts: serde_json::Value, angle: f64| {
+            let m = bm_revolve(Some(&loop_pts(pts)), angle, 48).expect("revolve");
+            assert!(!is_closed_surface(&m));
+            let (mut sum, mut n) = (0i64, 0i64);
+            for t in &m.tris {
+                let (a, b, c) = (m.pos[t[0] as usize], m.pos[t[1] as usize], m.pos[t[2] as usize]);
+                let nx = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]);
+                let ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+                let cen = [(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0];
+                sum += if cen[0] * nx + cen[1] * ny > 0.0 { 1 } else { -1 };
+                n += 1;
+            }
+            (sum, n)
+        };
+        let upm = serde_json::json!([[1.0, 0.0, 0.0], [1.0, 0.0, 1.0]]);
+        let downm = serde_json::json!([[1.0, 0.0, 1.0], [1.0, 0.0, 0.0]]);
+        for angle in [tau, -tau, core::f64::consts::PI, -core::f64::consts::PI] {
+            let (s, n) = radial_front(upm.clone(), angle);
+            assert_eq!(s, n, "an upward meridian must face outward at {angle}");
+            let (s, n) = radial_front(downm.clone(), angle);
+            assert_eq!(s, -n, "a downward meridian must face inward at {angle}");
+        }
     }
 
     #[test]

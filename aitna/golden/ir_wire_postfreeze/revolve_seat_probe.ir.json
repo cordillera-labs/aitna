@@ -36,9 +36,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 78,
-        "end_line": 42,
+        "end_line": 43,
         "kind": "part",
-        "line": 41,
+        "line": 42,
         "name": "bore_pads",
         "path": "aitna/eval/programs/revolve_seat_probe.aitna"
       }
@@ -52,7 +52,7 @@
       "attach_parent": null,
       "geo": {
         "$": "Extrude",
-        "height": 0.02,
+        "height": -0.02,
         "profile": {
           "$": "Revolve",
           "angle": 6.283185307179586,
@@ -251,10 +251,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 36,
-        "end_line": 29,
+        "end_col": 38,
+        "end_line": 30,
         "kind": "part",
-        "line": 29,
+        "line": 30,
         "name": "wall",
         "path": "aitna/eval/programs/revolve_seat_probe.aitna"
       }
@@ -335,9 +335,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 26,
-        "end_line": 30,
+        "end_line": 31,
         "kind": "part",
-        "line": 30,
+        "line": 31,
         "name": "vase_pad",
         "path": "aitna/eval/programs/revolve_seat_probe.aitna"
       }
@@ -346,7 +346,7 @@
       "attach_parent": null,
       "geo": {
         "$": "Extrude",
-        "height": 0.02,
+        "height": -0.02,
         "profile": {
           "$": "Xf",
           "child": {
@@ -424,10 +424,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 51,
-        "end_line": 36,
+        "end_col": 53,
+        "end_line": 37,
         "kind": "part",
-        "line": 36,
+        "line": 37,
         "name": "frustum_wall",
         "path": "aitna/eval/programs/revolve_seat_probe.aitna"
       }
@@ -508,9 +508,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 26,
-        "end_line": 37,
+        "end_line": 38,
         "kind": "part",
-        "line": 37,
+        "line": 38,
         "name": "cone_pad",
         "path": "aitna/eval/programs/revolve_seat_probe.aitna"
       }
@@ -591,9 +591,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 78,
-        "end_line": 42,
+        "end_line": 43,
         "kind": "part",
-        "line": 41,
+        "line": 42,
         "name": "bore_pads",
         "path": "aitna/eval/programs/revolve_seat_probe.aitna"
       }
@@ -674,9 +674,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 78,
-        "end_line": 42,
+        "end_line": 43,
         "kind": "part",
-        "line": 41,
+        "line": 42,
         "name": "bore_pads",
         "path": "aitna/eval/programs/revolve_seat_probe.aitna"
       }
@@ -757,9 +757,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 78,
-        "end_line": 42,
+        "end_line": 43,
         "kind": "part",
-        "line": 41,
+        "line": 42,
         "name": "bore_pads",
         "path": "aitna/eval/programs/revolve_seat_probe.aitna"
       }
