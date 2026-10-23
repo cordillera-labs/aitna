@@ -52,9 +52,13 @@ older work: the 2026-08-18 state of play is not re-verified.
    `agent-plans/2026-10-21-composed-surface-appearance.md` covers the fix
    and the whole layered-material feature (solid patterns with a frame, a
    pattern library, geometry fields, material `mix`/`layer`). S1–S11 are
-   RATIFIED (2026-10-21). Steps 1–5 close the parity gap with no new syntax
-   and are in progress. They do not wait for IR 6.0: IR 6.0 is released
-   without the composed-appearance wire constructs, so those take a later release.
+   RATIFIED (2026-10-21). Steps 1–5 (branch `appearance/solid-parity`)
+   close the parity gap with no new syntax: both realizers bake one
+   Aitna-owned field per texel, and `aitna/bpy/test_render_parity.py` holds
+   the slice under ΔE00 mean ≤ 1, p95 ≤ 2. Four build decisions wait on
+   Alex (plan §14.1, OPEN-A to OPEN-D). Step 6 (frames, `uv:` on a leaf) is
+   next. IR 6.0 is released without the composed-appearance wire
+   constructs, so those take a later release.
 1. **`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).** RELEASED
    2026-10-22 on `zfight/ir6-release` (stacked on PR #32 and #28): SHIPPED on
    merge. Its open defects are Part 3's (plan §J.7, the probes hold them).

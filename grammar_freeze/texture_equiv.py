@@ -133,165 +133,55 @@ SS = 2                   # must match `texbake`'s supersampling factor
 
 
 # ============================================================ the reference ==
-# A statement-for-statement twin of `rust/aitna-core/src/texbake.rs`. Keep the
-# two in step: a change to one is a change to the contract, and the contract
-# lives in that module's documentation.
+# The kernels live in `aitna/texfield.py`: ONE Python definition, which the
+# Blender reference also bakes through (composed-surface-appearance plan §6.2).
+# It is a statement-for-statement twin of `rust/aitna-core/src/texbake.rs`. The
+# names below keep this file's own vocabulary for its graders and for
+# `tools/render_parity.py`.
+
+from aitna import texfield as TF                           # noqa: E402
+
+_S = TF.SCALAR
+_METRIC_TILE = TF.METRIC_TILE
+spec_of = TF.spec_of
+
 
 def _hash2(x: int, y: int) -> int:
-    h = ((x & 0xFFFFFFFF) * 374761393) & 0xFFFFFFFF
-    h ^= ((y & 0xFFFFFFFF) * 668265263) & 0xFFFFFFFF
-    h ^= h >> 13
-    h = (h * 1274126177) & 0xFFFFFFFF
-    return (h ^ (h >> 16)) & 0xFFFFFFFF
+    return TF.hash2(_S, x, y)
 
 
 def _rand01(x: int, y: int, salt: int) -> float:
-    return _hash2((x + salt * 7919) & 0xFFFFFFFF,
-                  (y - salt * 104729) & 0xFFFFFFFF) / 4294967296.0
-
-
-def _fade(t: float) -> float:
-    return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
-
-
-def _wrap(c: int, period: int) -> int:
-    return c % period if period > 0 else c
+    return TF.rand01(_S, x, y, salt)
 
 
 def _perlin(x: float, y: float, period: int) -> float:
-    xi, yi = math.floor(x), math.floor(y)
-    fx, fy = x - xi, y - yi
-    ix, iy = int(xi), int(yi)
-
-    def grad(cx: int, cy: int, dx: float, dy: float) -> float:
-        a = _rand01(_wrap(cx, period), _wrap(cy, period), 1) * math.tau
-        return math.cos(a) * dx + math.sin(a) * dy
-
-    u, v = _fade(fx), _fade(fy)
-    n00 = grad(ix, iy, fx, fy)
-    n10 = grad(ix + 1, iy, fx - 1.0, fy)
-    n01 = grad(ix, iy + 1, fx, fy - 1.0)
-    n11 = grad(ix + 1, iy + 1, fx - 1.0, fy - 1.0)
-    a = n00 + u * (n10 - n00)
-    b = n01 + u * (n11 - n01)
-    return a + v * (b - a)
+    return TF.perlin2(_S, x, y, period)
 
 
 def _fbm(x: float, y: float, period: int) -> float:
-    s = 0.0
-    amp = 1.0
-    norm = 0.0
-    f = 1.0
-    for octave in range(4):
-        s += amp * _perlin(x * f, y * f, period << octave)
-        norm += amp
-        amp *= 0.5
-        f *= 2.0
-    return min(1.0, max(0.0, 0.5 + 0.5 * s / norm))
+    return TF.fbm2(_S, x, y, period)
 
 
 def _voronoi_f1(x: float, y: float, randomness: float, period: int) -> float:
-    cx, cy = int(math.floor(x)), int(math.floor(y))
-    best = float("inf")
-    for dy in (-1, 0, 1):
-        for dx in (-1, 0, 1):
-            gx, gy = cx + dx, cy + dy
-            hx, hy = _wrap(gx, period), _wrap(gy, period)
-            px = gx + 0.5 + randomness * (_rand01(hx, hy, 2) - 0.5)
-            py = gy + 0.5 + randomness * (_rand01(hx, hy, 3) - 0.5)
-            d = (px - x) ** 2 + (py - y) ** 2
-            if d < best:
-                best = d
-    return math.sqrt(best)
+    return TF.voronoi_f1_2(_S, x, y, randomness, period)
 
 
 def _smoothstep(e0: float, e1: float, x: float) -> float:
-    t = min(1.0, max(0.0, (x - e0) / max(e1 - e0, 1e-12)))
-    return t * t * (3.0 - 2.0 * t)
+    return TF.smoothstep(_S, e0, e1, x)
 
 
-def _mix3(a, b, t):
-    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
-
-
-# kind → (cells per tile, lattice period): `texbake::metric_tile`'s table.
-_METRIC_TILE = {"checker": (2.0, 0), "grid": (1.0, 0), "dots": (8.0, 8),
-                "voronoi": (8.0, 8), "noise": (8.0, 8),
-                "wave": (math.pi * math.pi / 10.0, 0)}
-
-
-def spec_of(tdef: dict, metric: bool = True) -> dict:
-    """A `TextureDef` wire record reduced to what the rasterizer reads —
-    `texbake::spec_from_def`. Returns None for an image-backed texture (the
-    raster is the file's, not this rasterizer's). `metric=False` is
-    `region_spec_from_def`: a `pitch:` leaf is `1 / pitch` repeats over the
-    region, with no seamless tile."""
-    pitch = tdef.get("pitch")
-    if pitch:
-        scale = 1.0 / max(float(pitch), 1e-6)
-    else:
-        scale = max(float(tdef.get("scale") or 1.0), 1e-4)
-    colors = [list(map(float, c)) for c in (tdef.get("colours") or []) if c]
-    two_tone = len(colors) >= 2
-    base, accent = (colors[0], colors[1]) if two_tone else ([0.75, 0.75, 0.75],
-                                                            [0.18, 0.18, 0.18])
-    rng = tdef.get("range")
-    rng = (float(rng[0]), float(rng[1])) if rng and len(rng) >= 2 else None
-    if tdef.get("image"):
-        # This function never sees a LOADABLE image (the caller filters those
-        # out); a broken one is the loud magenta marker.
-        return {"kind": "missing_texture", "scale": 8.0, "base": [1.0, 0.0, 1.0],
-                "accent": [0.03, 0.03, 0.03], "two_tone": True, "range": rng,
-                "period": 0, "tile_m": None}
-    pat = tdef.get("pattern") or "checker"
-    if pat not in ("checker", "grid", "dots", "voronoi", "wave", "noise"):
-        pat = "gradient"       # gradient, and any unrecognised word
-    # R14: `range:` remaps the RAW field. With no `colours:` a stated range
-    # replaces the five two-tone patterns' default grey ends, and the output
-    # remap is not applied again — `texbake::spec_from_def`, same comment.
-    if not two_tone and rng is not None and pat in ("checker", "grid", "dots",
-                                                     "voronoi", "wave"):
-        lo, hi = rng
-        base, accent, rng = [lo, lo, lo], [hi, hi, hi], None
-    # A `pitch:` leaf bakes a seamless METRIC tile — `texbake::metric_tile`.
-    period, tile_m = 0, None
-    if pitch and metric and pat in _METRIC_TILE:
-        scale, period = _METRIC_TILE[pat]
-        tile_m = scale * max(float(pitch), 1e-6)
-    return {"kind": pat, "scale": scale, "base": base, "accent": accent,
-            "two_tone": two_tone, "range": rng, "period": period, "tile_m": tile_m}
+_mix3 = TF.mix3
 
 
 def _sample(spec: dict, x: float, y: float):
-    s = spec["scale"]
-    base, accent = spec["base"], spec["accent"]
-    k = spec["kind"]
-    if k in ("checker", "missing_texture"):
-        c = base if (math.floor(x * s) % 2) == (math.floor(y * s) % 2) else accent
-    elif k == "grid":
-        m = 0.04
-        fx, fy = (x * s) % 1.0, (y * s) % 1.0
-        c = accent if (fx < m or fx > 1 - m or fy < m or fy > 1 - m) else base
-    elif k == "dots":
-        d = _voronoi_f1(x * s, y * s, 0.35, spec["period"])
-        c = _mix3(base, accent, 1.0 - _smoothstep(0.26, 0.34, d))
-    elif k == "voronoi":
-        d = min(1.0, max(0.0, _voronoi_f1(x * s, y * s, 1.0, spec["period"])))
-        c = _mix3(base, accent, d)
-    elif k == "wave":
-        f = 0.5 + 0.5 * math.sin(x * s * 20.0 / math.pi)
-        c = _mix3(base, accent, min(1.0, max(0.0, f)))
-    elif k == "noise":
-        f = _fbm(x * s, y * s, spec["period"])
-        c = _mix3(base, accent, f) if spec["two_tone"] else [f, f, f]
-    else:                                                     # gradient
-        f = min(1.0, max(0.0, x * s))
-        c = _mix3(base, accent, f) if spec["two_tone"] else [f, f, f]
-    lohi = spec["range"]
-    if lohi is not None:
-        lo, hi = lohi
-        c = [lo + (hi - lo) * v for v in c]
-    return c
+    """The 2-D reading of a leaf (`texbake::sample`)."""
+    return TF.sample2(_S, spec, x, y)
+
+
+def _sample3(spec: dict, p, lo, span):
+    """The SOLID reading of a leaf at the texture-space point `p`
+    (`texbake::sample3` of `texbake::solid_coord`)."""
+    return TF.sample3(_S, spec, TF.solid_coord(_S, spec, p, lo, span))
 
 
 def _srgb(c: float) -> int:
@@ -567,6 +457,10 @@ class ImageGrid:
         o = (j * self.w + i) * 3
         return [self.lut[self.rgb[o]], self.lut[self.rgb[o + 1]], self.lut[self.rgb[o + 2]]]
 
+    def sample_with(self, o, filt: str, x: float, y: float):
+        """`sample`, under the OPS protocol of `aitna.texfield.sample_at`."""
+        return self.sample(filt, x, y)
+
     def sample(self, filt: str, x: float, y: float):
         """Column `x * W`, row `y * H`; row 0 is the first row in the file."""
         x = x if math.isfinite(x) else 0.0
@@ -675,31 +569,17 @@ def build_tree(v, base_dir=None, notes=None, cache=None, depth=0):
 
 
 def sample_tree(node, x: float, y: float):
-    """`texbake::sample_node`: linear RGB at the region coordinate (x, y)."""
-    k = node[0]
-    if k == "const":
-        return list(node[1])
-    if k == "leaf":
-        return _sample(node[1], x, y)
-    if k == "image":
-        return node[1].sample(node[2], x, y)
-    if k in ("smoothstep", "clamp", "remap"):
-        c, lo, hi = sample_tree(node[1], x, y), node[2], node[3]
-        if k == "remap":
-            return [lo + (hi - lo) * c[0], lo + (hi - lo) * c[1], lo + (hi - lo) * c[2]]
-        v = luminance(c)
-        if k == "clamp":
-            return [min(max(v, lo), hi)] * 3
-        u = min(max((v - lo) / (hi - lo), 0.0), 1.0)
-        return [u * u * (3.0 - 2.0 * u)] * 3
-    a, b = sample_tree(node[1], x, y), sample_tree(node[2], x, y)
-    if k == "mul":
-        return [a[0] * b[0], a[1] * b[1], a[2] * b[2]]
-    if k == "add":
-        return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-    if k == "sub":
-        return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-    return _mix3(a, b, luminance(sample_tree(node[3], x, y)))
+    """`texbake::sample_node`: linear RGB at the region coordinate (x, y). Every
+    leaf takes the 2-D reading, and an image reads (x, y) as column, row."""
+    return TF.sample_at(_S, node, TF.Sample((x, y), (x, y)))
+
+
+def sample_tree3(node, p, lo, span):
+    """`texbake::sample_node_at` with the SOLID reading: each procedural leaf
+    reads the texture-space point `p` of a part whose texture-space bounding box
+    is `lo` + `span`. An image leaf reads (p[0], p[1]) as its image coordinate:
+    the solid cases test the leaves, not a projection."""
+    return TF.sample_at(_S, node, TF.Sample((p[0], p[1]), (p[0], p[1]), (p, lo, span)))
 
 
 def bake_tree(node, px: int = PX, color: bool = True) -> bytes:
@@ -879,6 +759,210 @@ def tree_cases() -> list[dict]:
     return cases
 
 
+# ------------------------------------------------------------ solid cases ----
+# The SOLID reading (composed-surface-appearance plan §5, ruling S1): each
+# procedural leaf reads a texture-space POINT of a part, through the default
+# frame. A case carries `solid: {lo, span}` (the part's texture-space bounding
+# box) and 3-D points. The 3-D kernels use no libm, so the two sides must agree
+# to the last bit; `VALUE_TOL` holds them.
+
+SOLID_BOX = {"lo": [-0.15, 0.25, 0.0], "span": [0.3, 0.6, 1.2]}
+SOLID_FLAT = {"lo": [0.0, 0.0, 0.5], "span": [2.0, 1.0, 0.0]}   # a flat z axis
+
+
+def _solid_points() -> list[list[float]]:
+    pts = [[-0.15 + 0.0371 * i, 0.25 + 0.0613 * j, 0.0 + 0.1337 * k]
+           for i in range(9) for j in range(4) for k in range(3)]
+    # On the bbox faces (a whole number of cells at a whole `scale:`), on the
+    # lattice planes of a `pitch:` leaf, and far from the origin.
+    pts += [[-0.15, 0.25, 0.0], [0.15, 0.85, 1.2], [0.0, 0.55, 0.6], [0.15, 0.4, 0.3],
+            [-0.1, 0.3, 1.2], [0.05, 0.25, 0.7], [1.0, 2.0, 3.0], [-1.0, -2.0, -3.0],
+            [123.456, -78.9, 4.5], [0.5, 0.5, 0.5]]
+    return pts
+
+
+def solid_cases() -> list[dict]:
+    """The SOLID case table: every kernel, both units, the range and colour
+    rules, a flat bbox axis, and trees."""
+    ca, cb = [0.9, 0.2, 0.1], [0.05, 0.4, 0.7]
+    cases = []
+    for pat in ("checker", "grid", "dots", "voronoi", "wave", "noise", "gradient"):
+        cases.append({"name": f"solid_{pat}_scale", "tree": _leaf(pat, 3, [ca, cb]),
+                      "solid": SOLID_BOX})
+        cases.append({"name": f"solid_{pat}_pitch",
+                      "tree": {"$": "TextureDef", "pattern": pat, "pitch": 0.07, "colours": []},
+                      "solid": SOLID_BOX})
+        cases.append({"name": f"solid_{pat}_range", "tree": _leaf(pat, 5, range=[0.2, 0.6]),
+                      "solid": SOLID_BOX})
+        cases.append({"name": f"solid_{pat}_flat_axis", "tree": _leaf(pat, 4),
+                      "solid": SOLID_FLAT})
+    noise = _raw("noise", 6)
+    cases += [
+        {"name": "solid_mix_two_leaves", "tree": _mix(_leaf("checker", 4, [ca, cb]),
+                                                      _leaf("voronoi", 3, [cb, ca]), noise),
+         "solid": SOLID_BOX},
+        {"name": "solid_hard_mask", "tree": _mix(ca, cb, _op("smoothstep", noise, 0.54, 0.56)),
+         "solid": SOLID_BOX},
+        {"name": "solid_ring_ops", "tree": _op("sub", _op("remap", _leaf("checker", 4, [ca, cb]),
+                                                          0.1, 0.9),
+                                               _op("mul", [0.05, 0.05, 0.05], _raw("wave", 6))),
+         "solid": SOLID_BOX},
+        {"name": "solid_pitch_in_a_tree", "tree": _mix(0.08, 0.6, {
+            "$": "TextureDef", "pattern": "noise", "pitch": 0.2, "colours": []}),
+         "solid": SOLID_BOX},
+    ]
+    return cases
+
+
+STRIP_UV_POINTS = [[0.1, 0.2, 0.3, 0, 1, 0], [-0.07, 0.4, 0.1, 0, 0, 1],
+                   [0.2, 0.1, 0.5, 1, 0, 0], [0.3, 0.3, 0.3, 0.5, 0.5, 0.7],
+                   [0.0123, -0.2, 0.9, 0, -1, 0]]
+
+
+def strip_cases() -> list[dict]:
+    """The 1-D STRIP table (`texbake::TexNode::strip_scale`): trees that a strip
+    holds and trees that it does not. `expect_strip` is the repeat count's
+    presence. The points are those of the solid table, so the Rust record also
+    grades the SOLID sample of each tree."""
+    ca, cb = [0.9, 0.2, 0.1], [0.05, 0.4, 0.7]
+    pw = lambda pitch, **kw: {"$": "TextureDef", "pattern": "wave", "pitch": pitch,
+                              "colours": kw.pop("colours", []), **kw}
+    cases = [
+        ("strip_wave_two_tone", pw(0.0015, colours=[ca, cb]), True),
+        ("strip_wave_range", pw(0.006, range=[0, 0.4]), True),
+        ("strip_wave_in_a_tree", _mix(pw(0.01, colours=[ca, cb]), 0.2,
+                                      {**pw(0.01), "range": [0, 1]}), True),
+        ("strip_noise_is_not", {"$": "TextureDef", "pattern": "noise", "pitch": 0.01,
+                                "colours": []}, False),
+        ("strip_wave_scale_is_not", _leaf("wave", 6), False),
+        ("strip_two_pitches_are_not", _mix(pw(0.01), pw(0.02), 0.5), False),
+        ("strip_with_an_image_is_not", _mix(pw(0.01), _img(_tiny_uri()), 0.5), False),
+    ]
+    return [{"name": n, "tree": t, "solid": SOLID_BOX, "strip": True, "expect_strip": e,
+             "strip_uv": STRIP_UV_POINTS} for n, t, e in cases]
+
+
+def _normal_rgb(sx: float, sy: float) -> list[int]:
+    """`texbake::normal_rgb`: the glTF tangent-space normal of two slopes."""
+    ln = math.sqrt(sx * sx + sy * sy + 1.0)
+    return [_linear8(v * 0.5 + 0.5) for v in (-sx / ln, -sy / ln, 1.0 / ln)]
+
+
+def grade_strip(case: dict, rec: dict, py_node) -> tuple[str, str]:
+    """(verdict, why) for the strip part of one case."""
+    want = TF.strip_scale(py_node)
+    got = rec.get("strip_scale")
+    if (want is None) != (got is None) or (want is None) != (not case["expect_strip"]):
+        return "FAIL", f"strip scale: Python {want!r}, Rust {got!r}, expected {case['expect_strip']}"
+    if want is None:
+        return "PASS", ""
+    if got != want:
+        return "FAIL", f"strip scale: Python {want!r}, Rust {got!r}"
+    n, ss = TF.STRIP_PX, TF.STRIP_SUBSAMPLES
+    period = TF.strip_period_m(want)
+    zero, one = [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]
+
+    def at(t):
+        return sample_tree3(py_node, [period * t, 0.0, 0.0], zero, one)
+
+    col, nrm = [], []
+    e = 0.5 / n
+    for i in range(n):
+        acc = [0.0, 0.0, 0.0]
+        for s in range(ss):
+            c = at((i + (s + 0.5) / ss) / n)
+            acc = [a + b for a, b in zip(acc, c)]
+        col += [_srgb(v / ss) for v in acc]
+        t = (i + 0.5) / n
+        dh = (TF.luminance(at(t + e)) - TF.luminance(at(t - e))) / (2.0 * e)
+        nrm += _normal_rgb(TF.BUMP_RELIEF_M * dh / period, 0.0)
+    for what, py_row, key in (("colour", col, "strip_rgb"), ("normal", nrm, "strip_normal_rgb")):
+        rust_row = base64.b64decode(rec[key])
+        worst = max(abs(a - b) for a, b in zip(py_row, rust_row))
+        if len(rust_row) != len(py_row) or worst > 1:
+            return "FAIL", f"the {what} strip differs by {worst} code values"
+    for q, uv in zip(case["strip_uv"], rec.get("strip_uv", [])):
+        ref = TF.strip_uv(q[:3], TF.strip_dir(q[3:]), want)
+        if max(abs(a - b) for a, b in zip(ref, uv)) > 1e-9:
+            return "FAIL", f"the strip coordinate of {q} differs: Python {ref}, Rust {uv}"
+    return "PASS", ""
+
+
+def chart_cases() -> list[dict]:
+    """The `uv:chart` TILE table: each leaf as `texbake::TexNode::for_chart`
+    draws it, graded point by point against the Python twin
+    (`texfield.chart_tree`). Whole and fractional scales, every kind that takes
+    a period, a kind that does not, and a tree."""
+    ca, cb = [0.9, 0.2, 0.1], [0.05, 0.4, 0.7]
+    cases = []
+    for pat, scale in (("noise", 8), ("noise", 7.4), ("voronoi", 7.6), ("dots", 6.2),
+                       ("wave", 3.7), ("wave", 0.2), ("checker", 4), ("grid", 5.5),
+                       ("gradient", 2), ("noise", 0.3)):
+        cases.append({"name": f"chart_{pat}_{scale}", "tree": _leaf(pat, scale, [ca, cb]),
+                      "chart": True})
+    cases.append({"name": "chart_tree",
+                  "tree": _mix(_leaf("voronoi", 5.3, [ca, cb]), 0.2, _raw("noise", 9.6)),
+                  "chart": True})
+    cases.append({"name": "chart_pitch_unchanged",
+                  "tree": {"$": "TextureDef", "pattern": "noise", "pitch": 0.07, "colours": []},
+                  "chart": True})
+    return cases
+
+
+# The chart seam test. A `uv:chart` tile holds the unit cell and the sampler
+# repeats it, so the surface shows `f(frac u, frac v)`. Across the cell edge the
+# repeat joins `f(1 - d, v)` to `f(d, v)`. The test measures the jump of the
+# luminance over a gap of `2d` ACROSS the edge, and the largest jump over the
+# same gap INSIDE the cell. A continuous field jumps the same amount in both
+# places. A seam jumps by a multiple.
+SEAM_D = 2.0 ** -12
+SEAM_FACTOR = 4.0          # the seam jump may be at most this many interior jumps
+SEAM_ROWS = 193            # sample lines along the seam, and in the interior
+
+
+def seam_ratio(spec: dict) -> tuple[float, float, float]:
+    """`(across, inside, ratio)` for one leaf spec, over both axes of the tile."""
+    lum = TF.luminance
+    d = SEAM_D
+    across = inside = 0.0
+    for k in range(SEAM_ROWS):
+        t = (k + 0.37) / SEAM_ROWS
+        for a, b in (((1.0 - d, t), (d, t)), ((t, 1.0 - d), (t, d))):
+            across = max(across, abs(lum(_sample(spec, *a)) - lum(_sample(spec, *b))))
+        x = 0.05 + 0.9 * t
+        for a, b in (((x - d, t), (x + d, t)), ((t, x - d), (t, x + d))):
+            inside = max(inside, abs(lum(_sample(spec, *a)) - lum(_sample(spec, *b))))
+    return across, inside, across / max(inside, 1e-12)
+
+
+def seam_cases() -> list[tuple[str, str, str]]:
+    """Grade the seam test: `[(name, verdict, why)]`. Each kind that takes a
+    period must repeat with no seam at a whole and at a fractional scale. The
+    checker has an edge at every cell, so the jump measure does not apply to
+    it: an even checker must alternate across the repeat."""
+    out = []
+    for pat, scale in (("noise", 8), ("noise", 7.4), ("voronoi", 7), ("voronoi", 10.6),
+                       ("dots", 6.4), ("dots", 9.3), ("dots", 3.5), ("wave", 3),
+                       ("wave", 4.6)):
+        spec = TF.for_chart(spec_of({"pattern": pat, "scale": scale, "colours": []}))
+        across, inside, ratio = seam_ratio(spec)
+        ok = across <= SEAM_FACTOR * inside + 1e-9
+        out.append((f"chart_seam_{pat}_{scale}", "PASS" if ok else "FAIL",
+                    "" if ok else f"the jump across the edge is {across:.4g}, "
+                    f"{ratio:.1f} times the interior jump {inside:.4g}"))
+    # An even checker alternates across the repeat: its last cell and the first
+    # cell of the next tile differ. An odd checker does not (the author's own
+    # count, left as it is).
+    for n, alternates in ((8, True), (7, False)):
+        spec = TF.for_chart(spec_of({"pattern": "checker", "scale": n, "colours": []}))
+        a = _sample(spec, 1.0 - SEAM_D, 0.3)
+        b = _sample(spec, SEAM_D, 0.3)
+        ok = (a != b) == alternates
+        out.append((f"chart_checker_alternates_{n}", "PASS" if ok else "FAIL",
+                    "" if ok else f"the cells across the repeat are {'equal' if a == b else 'unequal'}"))
+    return out
+
+
 def grade_tree_case(case: dict, rec: dict | None, py_node, py_err: str | None):
     """(verdict, why) for one case. `rec` is the Rust record for it."""
     want_err = case.get("expect_error")
@@ -898,14 +982,18 @@ def grade_tree_case(case: dict, rec: dict | None, py_node, py_err: str | None):
     vals = rec["values"]
     if len(vals) != len(pts):
         return "FAIL", f"{len(vals)} values for {len(pts)} points"
+    solid = case.get("solid")
     worst = 0.0
-    for (x, y), got in zip(pts, vals):
-        ref = sample_tree(py_node, x, y)
+    for pt, got in zip(pts, vals):
+        ref = (sample_tree3(py_node, pt, solid["lo"], solid["span"]) if solid
+               else sample_tree(py_node, pt[0], pt[1]))
         worst = max(worst, max(abs(a - b) for a, b in zip(ref, got)))
     if worst > VALUE_TOL:
         return "FAIL", f"a point sample differs by {worst:.3g} (limit {VALUE_TOL})"
     if "notes" in case and len(rec.get("notes", [])) != case["notes"]:
         return "FAIL", f"{len(rec.get('notes', []))} note(s) from Rust, wanted {case['notes']}"
+    if solid or "rgb" not in rec:
+        return "PASS", ""
     raster = base64.b64decode(rec["rgb"])
     ref = bake_tree(py_node, rec["w"], True)
     s, m = ssim(ref, raster, rec["w"], rec["h"]), mae(ref, raster)
@@ -926,33 +1014,63 @@ def run_trees(binary: str) -> list[tuple[str, str, str]]:
         c["points"] = pts
         c["px"] = TREE_PX
         c["color"] = True
+    solid = solid_cases()
+    for c in solid:
+        c["points"] = _solid_points()
+        c["px"] = 0
+        c["color"] = True
+    cases += solid
+    chart = chart_cases()
+    for c in chart:
+        c["points"] = pts
+        c["px"] = 0
+        c["color"] = True
+    cases += chart
+    strip = strip_cases()
+    for c in strip:
+        c["points"] = _solid_points()
+        c["px"] = 0
+        c["color"] = True
+    cases += strip
     with tempfile.TemporaryDirectory() as td:
         path = os.path.join(td, "cases.json")
         with open(path, "w") as fh:
             json.dump({"base_dir": FIXTURE_DIR,
-                       "cases": [{k: c[k] for k in ("name", "tree", "points", "px", "color")}
+                       "cases": [{k: c[k] for k in ("name", "tree", "points", "px", "color",
+                                                     "solid", "chart", "strip", "strip_uv") if k in c}
                                  for c in cases]}, fh)
         proc = subprocess.run([binary, "textures", "--tree", path], cwd=REPO,
                               capture_output=True, text=True, timeout=600)
     try:
-        recs = {r["name"]: r for r in json.loads(proc.stdout.strip())["cases"]}
+        doc = json.loads(proc.stdout.strip())
+        recs = {r["name"]: r for r in doc["cases"]}
     except (json.JSONDecodeError, KeyError, ValueError):
         return [(c["name"], "FAIL", f"no usable Rust output: {(proc.stderr or proc.stdout)[:200]}")
                 for c in cases]
     out = []
+    # The relief of a `normal:` height: one constant, two definitions.
+    got = doc.get("bump_relief_m")
+    out.append(("bump_relief_m", "PASS" if got == TF.BUMP_RELIEF_M else "FAIL",
+                "" if got == TF.BUMP_RELIEF_M else
+                f"Rust {got!r} metres per unit of height, Python {TF.BUMP_RELIEF_M!r}"))
     by_name = {}
     for c in cases:
         py_node = py_err = None
         notes: list[str] = []
         try:
             py_node = build_tree(c["tree"], FIXTURE_DIR, notes)
+            if c.get("chart"):
+                py_node = TF.chart_tree(py_node)
             if "notes" in c and len(notes) != c["notes"]:
                 py_err = f"{len(notes)} note(s) from Python, wanted {c['notes']}"
         except ValueError as e:
             py_err = str(e)
         verdict, why = grade_tree_case(c, recs.get(c["name"]), py_node, py_err)
+        if c.get("strip") and verdict == "PASS":
+            verdict, why = grade_strip(c, recs[c["name"]], py_node)
         by_name[c["name"]] = (py_node, recs.get(c["name"]))
         out.append((c["name"], verdict, why))
+    out += seam_cases()
     # Two laws, each between two cases that must be equal on EACH side, not
     # only across the two. The coherence law (plan §2.7): a two-tone leaf is the
     # mix of its colours by the raw field. The remap law (plan §13): `range:` on
@@ -1302,6 +1420,29 @@ def selftest() -> list[str]:
         if (gap > VALUE_TOL) != want_apart:
             fails.append(f"tree sampler, {name}: gap {gap:.3g} — "
                          f"{'expected them apart' if want_apart else 'expected them equal'}")
+    # The solid grader must see the frame and the lattice offset: a wave that
+    # runs along object Y, and a checker with no offset, each differ from the
+    # definition at some point by far more than `VALUE_TOL`.
+    spts = _solid_points()
+    box = SOLID_BOX
+    for name, a, b in (
+        ("a solid wave along X vs along Y", (_leaf("wave", 3), lambda p: p),
+         (_leaf("wave", 3), lambda p: [p[1], p[0], p[2]])),
+        ("a solid checker vs its 2-D reading", (_leaf("checker", 3), None),
+         (_leaf("checker", 3), "2d")),
+    ):
+        na = build_tree(a[0], FIXTURE_DIR, [])
+        nb = build_tree(b[0], FIXTURE_DIR, [])
+        gap = 0.0
+        for p in spts:
+            va = sample_tree3(na, a[1](p) if callable(a[1]) else p, box["lo"], box["span"])
+            if b[1] == "2d":
+                vb = sample_tree(nb, p[0], p[1])
+            else:
+                vb = sample_tree3(nb, b[1](p), box["lo"], box["span"])
+            gap = max(gap, max(abs(u - v) for u, v in zip(va, vb)))
+        if gap <= VALUE_TOL:
+            fails.append(f"solid sampler, {name}: gap {gap:.3g} — expected them apart")
     case = {"name": "sabotage", "tree": _mix(0, 1, _leaf("noise", 5)), "points": pts}
     node = build_tree(case["tree"], FIXTURE_DIR, [])
     good = {"values": [sample_tree(node, x, y) for x, y in pts], "notes": [], "w": 16, "h": 16,
@@ -1312,6 +1453,15 @@ def selftest() -> list[str]:
     bad["values"][3][1] += 1e-6
     if grade_tree_case(case, bad, node, None)[0] != "FAIL":
         fails.append("the tree grader accepts a point sample that is off by 1e-6")
+
+    # The seam test must SEE a seam: the same leaves without the period
+    # (`for_chart` left out) show one, and with it show none.
+    for pat, scale in (("noise", 7.4), ("voronoi", 7), ("dots", 6.4), ("wave", 4.6)):
+        raw = spec_of({"pattern": pat, "scale": scale, "colours": []})
+        across, inside, _ = seam_ratio(raw)
+        if across <= SEAM_FACTOR * inside + 1e-9:
+            fails.append(f"the chart seam test misses the seam of {pat} at scale {scale} "
+                         f"(across {across:.4g}, inside {inside:.4g})")
 
     # The PNG decoder must reject what it cannot read, rather than return
     # plausible pixels.

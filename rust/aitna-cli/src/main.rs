@@ -659,9 +659,12 @@ fn cmd_textures(args: &[String]) -> ExitCode {
 /// `aitna textures --tree <cases.json>` — grade the TEXTURE TREE evaluator.
 ///
 /// The input is `{"base_dir": "…", "cases": [{"name", "tree", "px", "color",
-/// "points": [[x, y], …]}]}`. The output is ONE JSON line,
-/// `{"aitna_texture_trees": 1, "cases": [{"name", "values", "w", "h", "rgb",
-/// "notes"}]}`. `values` holds `sample_node` at each point, as exact `f64`s.
+/// "points": [[x, y], …]}]}`. A case with `"solid": {"lo": [3], "span": [3]}`
+/// takes the SOLID reading: its points are `[x, y, z]` texture-space positions
+/// (`texbake::sample_node_at`). A case with `"chart": true` draws each leaf as a
+/// `uv:chart` tile does (`texbake::TexNode::for_chart`). The output is ONE JSON line,
+/// `{"aitna_texture_trees": 1, "bump_relief_m", "cases": [{"name", "values",
+/// "w", "h", "rgb", "notes"}]}`. `values` holds `sample_node` at each point, as exact `f64`s.
 /// `rgb` is `bake_node` at `px`, base64. A tree the builder refuses carries
 /// `"error"` and no values. `grammar_freeze/texture_equiv.py` is the reader.
 fn cmd_texture_trees(file: &Path) -> ExitCode {
@@ -696,6 +699,22 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
                 continue;
             }
         };
+        // A `"chart": true` case draws each leaf as a `uv:chart` TILE does.
+        let node = if case.get("chart").and_then(serde_json::Value::as_bool) == Some(true) {
+            node.for_chart()
+        } else {
+            node
+        };
+        // A SOLID case carries the part's texture-space bounding box; its
+        // points are 3-D texture-space positions, and an image leaf reads the
+        // first two coordinates.
+        let vec3 = |v: Option<&serde_json::Value>| -> Option<[f64; 3]> {
+            let a = v?.as_array()?;
+            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+        };
+        let solid = case
+            .get("solid")
+            .and_then(|b| Some((vec3(b.get("lo"))?, vec3(b.get("span"))?)));
         let values: Vec<[f64; 3]> = case
             .get("points")
             .and_then(serde_json::Value::as_array)
@@ -703,9 +722,23 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
             .unwrap_or_default()
             .iter()
             .map(|p| {
-                let x = p.get(0).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-                let y = p.get(1).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-                texbake::sample_node(&node, x, y)
+                let c = |k: usize| p.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                let (x, y) = (c(0), c(1));
+                match solid {
+                    Some((lo, span)) => texbake::sample_node_at(
+                        &node,
+                        &texbake::Sample {
+                            uv: [x, y],
+                            puv: [x, y],
+                            solid: Some(texbake::SolidAt {
+                                p: [x, y, c(2)],
+                                lo,
+                                span,
+                            }),
+                        },
+                    ),
+                    None => texbake::sample_node(&node, x, y),
+                }
             })
             .collect();
         let px = case
@@ -723,11 +756,44 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
             rec["h"] = serde_json::json!(img.h);
             rec["rgb"] = serde_json::json!(b64(&img.rgb));
         }
+        // A `"strip": true` case reports the 1-D strip of the tree: its repeat
+        // count (null when the tree is no strip), the first row of the colour
+        // strip and of the normal strip, and the strip coordinate of each
+        // `"strip_uv": [[px, py, pz, nx, ny, nz], …]` point.
+        if case.get("strip").and_then(serde_json::Value::as_bool) == Some(true) {
+            let scale = node.strip_scale();
+            rec["strip_scale"] = serde_json::json!(scale);
+            if let Some(s) = scale {
+                let row = |img: texbake::Image| b64(&img.rgb[..img.w as usize * 3]);
+                rec["strip_rgb"] = serde_json::json!(row(texbake::bake_strip(&node, s, true)));
+                rec["strip_normal_rgb"] =
+                    serde_json::json!(row(texbake::bake_strip_normal(&node, s)));
+                let uvs: Vec<[f64; 2]> = case
+                    .get("strip_uv")
+                    .and_then(serde_json::Value::as_array)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|q| {
+                        let c = |k: usize| {
+                            q.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0)
+                        };
+                        let dir = texbake::strip_dir([c(3), c(4), c(5)]);
+                        texbake::strip_uv([c(0), c(1), c(2)], dir, s)
+                    })
+                    .collect();
+                rec["strip_uv"] = serde_json::json!(uvs);
+            }
+        }
         out.push(rec);
     }
     println!(
         "{}",
-        serde_json::json!({"aitna_texture_trees": 1, "cases": out})
+        serde_json::json!({
+            "aitna_texture_trees": 1,
+            "bump_relief_m": texbake::BUMP_RELIEF_M,
+            "cases": out
+        })
     );
     ExitCode::SUCCESS
 }
