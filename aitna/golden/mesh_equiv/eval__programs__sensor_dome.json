@@ -365,7 +365,7 @@
       ],
       "ref_tris": 1248,
       "ref_verts": 626,
-      "volume": -0.260100701
+      "volume": 0.260100701
     }
   },
   "shape": "sensor_dome"

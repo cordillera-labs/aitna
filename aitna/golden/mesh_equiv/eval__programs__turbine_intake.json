@@ -92,7 +92,7 @@
       ],
       "ref_tris": 4608,
       "ref_verts": 2304,
-      "volume": -0.0794882291
+      "volume": 0.0794882291
     },
     "rotor": {
       "aabb": [

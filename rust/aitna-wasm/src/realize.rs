@@ -432,10 +432,22 @@ fn realize_envelope(
     }))
     .unwrap_or_default();
     drop(ins);
+    // A part whose finishes the finish pass declines to apply ships on the
+    // neutral default. The review reports each one (`W-FINISH-DROPPED`), so
+    // the export never drops a finish silently.
+    let li = crate::LineIndex::new(src);
+    let mut finish_notes: Vec<serde_json::Value> = Vec::new();
     for (k, &i) in live.iter().enumerate() {
         if let Some(pm) = resolved.get(k) {
-            if pm.error.is_none() {
-                parts[i].mats = Some(pm.clone());
+            match &pm.error {
+                None => parts[i].mats = Some(pm.clone()),
+                Some(why) => finish_notes.push(dropped_finish_note(
+                    &parts[i].name,
+                    why,
+                    body,
+                    src,
+                    &li,
+                )),
             }
         }
     }
@@ -690,6 +702,7 @@ fn realize_envelope(
             "message": why,
         }));
     }
+    notes.extend(finish_notes);
     if !notes.is_empty() {
         review["advisories"] = serde_json::json!(notes);
     }
@@ -700,6 +713,54 @@ fn realize_envelope(
         glb,
         review: review.to_string(),
     }
+}
+
+/// The `W-FINISH-DROPPED` advisory for one part: the finish pass declined to
+/// apply its finishes, so the GLB carries the part on `aitna_default`. The
+/// advisory names the part, the reason, and the source span of every `finish`
+/// statement in the shape body that names the part (`finish <part> …`). A
+/// finish that reaches the part through a whole-asset subject has no such
+/// statement, and the advisory then carries the reason alone.
+fn dropped_finish_note(
+    part: &str,
+    why: &str,
+    body: &[aitna_core::ast::Stmt],
+    src: &str,
+    li: &crate::LineIndex,
+) -> serde_json::Value {
+    // The export name of a part inside an instance or an array is
+    // `owner__member`; the finish statement names the owner.
+    let owner = part.split("__").next().unwrap_or(part);
+    let word = |text: &str| {
+        text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|w| w == owner)
+    };
+    let spans: Vec<serde_json::Value> = body
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Finish { subject, .. } => {
+                let text = src.get(subject.span.start as usize..subject.span.end as usize)?;
+                word(text).then(|| {
+                    let (line, col) = li.line_col(st.span.start);
+                    let (end_line, end_col) = li.line_col(st.span.end);
+                    serde_json::json!({
+                        "line": line, "col": col, "end_line": end_line, "end_col": end_col,
+                    })
+                })
+            }
+            _ => None,
+        })
+        .collect();
+    serde_json::json!({
+        "code": "W-FINISH-DROPPED",
+        "channel": "",
+        "parts": [part],
+        "spans": spans,
+        "message": format!(
+            "the finish on part `{part}` was not applied, so the GLB carries the part on \
+             `aitna_default`: {why}"
+        ),
+    })
 }
 
 fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {

@@ -92,7 +92,7 @@
       ],
       "ref_tris": 480,
       "ref_verts": 240,
-      "volume": -0.00181572141
+      "volume": 0.00181572141
     },
     "foot": {
       "aabb": [

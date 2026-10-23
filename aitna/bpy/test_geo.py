@@ -5391,6 +5391,138 @@ def _parse_src(src):
     return _p(src)
 
 
+def _closed_volume(ob):
+    """(closed, signed volume) of a mesh object. Closed means every edge that
+    carries a face carries exactly two. Wire edges do not count."""
+    import bmesh as _bmesh
+    bm = _bmesh.new()
+    bm.from_mesh(ob.data)
+    closed = bool(bm.faces) and all(len(e.link_faces) in (0, 2) for e in bm.edges)
+    vol = bm.calc_volume(signed=True)
+    bm.free()
+    return closed, vol
+
+
+def test_closed_solids_wound_outward():
+    # Every CLOSED solid part winds OUTWARD (positive signed volume). The `Revolve`
+    # arm broke this law until 2026-10-21: it kept the SCREW winding, which is
+    # INWARD for a meridian traced bottom-outward-up. Three checks:
+    #   1. synthetic lathes, every meridian direction x rotation sense x profile kind;
+    #   2. every corpus asset that revolves, built fresh by this realizer;
+    #   3. the Blender-baked mesh_equiv goldens, whole corpus (a record, not a build).
+    # Check 1 is the discriminator: with `_orient_lathe` removed, the
+    # bottom-up meridian and the filled-profile cases fail.
+    import glob
+    import json
+
+    up = "[(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1), (0, 0, 0)]"
+    dn = "[(0, 0, 0), (0, 0, 1), (1, 0, 1), (1, 0, 0), (0, 0, 0)]"
+    ring = "quad(0.2, 0.4) |> rotx(pi / 2) |> move((0.6, 0, 0))"
+    cases = {
+        "meridian up, +tau": f"p = polyline({up}) |> revolve(tau)",
+        "meridian down, +tau": f"p = polyline({dn}) |> revolve(tau)",
+        "meridian up, -tau": f"p = polyline({up}) |> revolve(-tau)",
+        "meridian down, -tau": f"p = polyline({dn}) |> revolve(-tau)",
+        "open meridian between the poles": "p = polyline([(0, 0, 0), (0.5, 0, 0.2), (0, 0, 1)]) |> revolve(tau)",
+        "filled profile, +tau": f"p = {ring} |> revolve(tau)",
+        "filled profile, -tau": f"p = {ring} |> revolve(-tau)",
+        "filled profile, sector": f"p = {ring} |> revolve(pi)",
+    }
+    for label, line in cases.items():
+        try:
+            src = "w = shape {\n  part p = " + line.split(" = ", 1)[1] + "\n}\n"
+            Rnd.clear_scene()
+            objs, _ = Rnd.build(_parse_src(src), {})
+            meshes = [o for o in objs if getattr(o, "data", None) is not None
+                      and hasattr(o.data, "polygons") and o.data.polygons]
+            if not meshes:
+                FAIL.append(f"outward lathe [{label}]: no mesh built")
+                continue
+            for ob in meshes:
+                closed, vol = _closed_volume(ob)
+                if closed and vol <= 0.0:
+                    FAIL.append(f"outward lathe [{label}]: closed lathe has volume {vol:.5f}")
+                else:
+                    PASS.append(f"outward lathe [{label}]: closed={closed} volume {vol:.4f}")
+        except Exception as exc:
+            FAIL.append(f"outward lathe [{label}]: raised {type(exc).__name__}: {exc}")
+
+    # OPEN lathes: the front is `theta_hat x d(meridian)` (op-sem 3.4), whatever
+    # the sign of the angle. An upward meridian faces outward, a downward one
+    # inward. Every facet must agree.
+    import bmesh as _bmesh
+    for mname, mer, want in (("up", "[(1, 0, 0), (1, 0, 1)]", 1),
+                             ("down", "[(1, 0, 1), (1, 0, 0)]", -1)):
+        for ang in ("tau", "-tau", "pi", "-pi"):
+            label = f"open front, meridian {mname}, angle {ang}"
+            try:
+                src = f"w = shape {{\n  part p = polyline({mer}) |> revolve({ang})\n}}\n"
+                Rnd.clear_scene()
+                objs, _ = Rnd.build(_parse_src(src), {})
+                ob = [o for o in objs if getattr(o, "data", None) is not None
+                      and hasattr(o.data, "polygons") and o.data.polygons][0]
+                bm = _bmesh.new()
+                bm.from_mesh(ob.data)
+                bm.normal_update()
+                vote = sum(1 if (f.calc_center_median().x * f.normal.x
+                                 + f.calc_center_median().y * f.normal.y) > 0 else -1
+                           for f in bm.faces)
+                n = len(bm.faces)
+                bm.free()
+                if vote == want * n:
+                    PASS.append(f"{label}: all {n} facets face the spec front")
+                else:
+                    FAIL.append(f"{label}: facet vote {vote} of {n}, want {want * n}")
+            except Exception as exc:
+                FAIL.append(f"{label}: raised {type(exc).__name__}: {exc}")
+
+    root = os.path.join(HERE, "..")
+    revolvers = []
+    for sub in ("eval/programs", "assets/lib", "gallery"):
+        for path in sorted(glob.glob(os.path.join(root, sub, "*.aitna"))):
+            if "revolve" in open(path).read():
+                revolvers.append(path)
+    seen = 0
+    for path in revolvers:
+        name = os.path.relpath(path, root)
+        try:
+            src = open(path).read()
+            Rnd.clear_scene()
+            nodes = parse(src)
+            Rnd.PROGRAM, Rnd.BASE_DIR = nodes, os.path.dirname(path)
+            Rnd.MAIN_SHAPE = os.path.splitext(os.path.basename(path))[0]
+            objs, _ = Rnd.build(nodes, {})
+        except Exception as exc:
+            FAIL.append(f"outward lathe [{name}]: raised {type(exc).__name__}: {exc}")
+            continue
+        for ob in objs:
+            if getattr(ob, "data", None) is None or not hasattr(ob.data, "polygons") \
+                    or not ob.data.polygons:
+                continue
+            closed, vol = _closed_volume(ob)
+            if closed:
+                seen += 1
+                if vol <= 0.0:
+                    FAIL.append(f"outward lathe [{name}::{ob.name}]: closed, volume {vol:.5f}")
+    if seen:
+        PASS.append(f"outward lathe: {seen} closed parts of {len(revolvers)} revolving assets wind outward")
+    else:
+        FAIL.append("outward lathe: no closed part found in the revolving corpus assets")
+
+    neg = []
+    total = 0
+    for gp in sorted(glob.glob(os.path.join(root, "golden", "mesh_equiv", "*.json"))):
+        for pname, m in (json.load(open(gp)).get("parts") or {}).items():
+            if isinstance(m, dict) and "volume" in m and m.get("closed"):
+                total += 1
+                if m["volume"] < 0.0:      # 0.0 is a flat sheet that welds closed
+                    neg.append(f"{os.path.basename(gp)}::{pname} {m['volume']}")
+    if neg:
+        FAIL.append("outward goldens: closed parts with a negative volume: " + "; ".join(neg))
+    else:
+        PASS.append(f"outward goldens: all {total} closed golden parts have a non-negative volume")
+
+
 def test_revolve_offaxis_and_angled():
     # The revolves that must NOT fold have to produce CORRECT geometry:
     #  - ANGLED (tipped into a plane containing the axis, then moved out): a true
@@ -5523,6 +5655,7 @@ def main():
     test_mirror_pose_world_symmetry()
     test_mirror_winding_outward()
     test_revolve_offaxis_and_angled()
+    test_closed_solids_wound_outward()
     test_chain_composition()
     test_chain_tentacle_curls()
     test_travel_follows_curve()
