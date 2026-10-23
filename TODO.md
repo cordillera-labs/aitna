@@ -2717,7 +2717,15 @@ ones are triaged:
   solid; the kit attaches `to:pedestal.top`. Golden rebaked (partial 7→6);
   mesh_equiv totals held 1461/66/0.
 
-## realize: `conveyor_curved` cleats — the reference realizes them to NOTHING
+## realize: `conveyor_curved` cleats — DONE (2026-10-22): the reference builds them
+
+Fixed with the `welded_slab_stack` defect: a weld that is a boolean operand now
+reaches the EXACT solver with `use_self` (RESEARCH, "A `weld` that is a boolean
+operand needs `use_self` ..."). The cleat goldens were re-baked, the `_SDF_S5` pins
+are deleted, and the port and the reference agree. Original entry follows for the
+record.
+
+## realize (record): `conveyor_curved` cleats — the reference realizes them to NOTHING
 
 Found by the P6 SDF wave (2026-08-05). The reference's `∖` with a
 self-intersecting concatenated cutter (the welded notch arms) kills each
