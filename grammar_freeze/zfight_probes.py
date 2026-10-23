@@ -103,15 +103,6 @@ FRAGILE = (
     "would make Rust fire as well, and then its entry belongs in the false "
     "positive list."
 )
-BEVEL_GROUP = (
-    "the Rust realizer leaves the bottom flat of one leaf of the ring group out "
-    "to r = 0.46, where a bevelled flat reaches 0.4545 (24 vertices on z = 0 at "
-    "r = 0.46 for one of the six leaves). The faces then overlap the rim over a "
-    "sliver of 0.00012. This is a geometry difference between the realizers, not "
-    "a plane question."
-)
-BEVEL_EXIT = ("a mesh_equiv fix of the realizer, not a Part: the bevelled flat of "
-              "a leaf in a ring group must stay inside r = 0.4545")
 
 
 def _pairs(*groups):
@@ -216,25 +207,13 @@ EXPECT: dict[str, dict] = {
         },
         "on": None,
     },
-    "bevel_leaf_ring": {
-        "truth": [],
-        "ref": None,
-        "on": {"class": "FP", "observed": [["blade_ring", "rim"]],
-               "cause": BEVEL_GROUP, "exit": BEVEL_EXIT},
-    },
-    "welded_slab_stack": {
-        "truth": [],
-        "ref": {
-            "class": "FP", "observed": [["base_static"]],
-            "cause": "Blender's union of the welded stack leaves a doubled -Z face "
-                     "in z = 0.28 (a seam of the stack). The solid has no such "
-                     "face; the within-part rule reads the mesh, not the solid "
-                     "(RESEARCH, the `mesh-not-solid` entry).",
-            "exit": "the within-part rule of Part 0.2 (it must read the solid, or "
-                    "the reference must heal the seam); not Part 3",
-        },
-        "on": None,
-    },
+    # FIXED 2026-10-22: the Rust 2-D boolean left a noise edge that clamped the
+    # bevel of one leaf (RESEARCH, "A noise edge in a 2-D boolean"). Truth, the
+    # reference and Rust all give no pair.
+    "bevel_leaf_ring": {"truth": [], "ref": None, "on": None},
+    # FIXED 2026-10-22: the reference folds a weld operand with a union (RESEARCH,
+    # "A `weld` that is a boolean operand must fold with `∪`, not join").
+    "welded_slab_stack": {"truth": [], "ref": None, "on": None},
 }
 
 

@@ -1,64 +1,7 @@
 {
-  "advisories": [
-    {
-      "code": "B-EMPTY",
-      "parts": [
-        "cleat_0"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-EMPTY",
-      "parts": [
-        "cleat_1"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-EMPTY",
-      "parts": [
-        "cleat_2"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-EMPTY",
-      "parts": [
-        "cleat_3"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-EMPTY",
-      "parts": [
-        "cleat_4"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-EMPTY",
-      "parts": [
-        "cleat_5"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-EMPTY",
-      "parts": [
-        "cleat_6"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-EMPTY",
-      "parts": [
-        "cleat_7"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
-  "islands": 3,
+  "islands": 11,
   "ok": true,
   "parts": [
     "cleat_0",
@@ -73,7 +16,7 @@
     "exit_lip",
     "tile_base"
   ],
-  "pieces": 1,
+  "pieces": 2,
   "rel": "aitna/eval/programs/conveyor_curved.aitna",
   "shape": "conveyor_curved",
   "tier": "standard"

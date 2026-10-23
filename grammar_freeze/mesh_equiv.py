@@ -423,36 +423,20 @@ KNOWN_DIVERGENCES.update(_BEVEL_WAVE)
 # one implicit field (reference = OpenVDB voxel remesh, port = own grid +
 # fast-surface-nets, ruling Q-c) agree in topology, not to 1e-4 in volume —
 # the measured spread is 6e-4..1e-2 relative, with sub-voxel aabb/probe
-# residuals. S5 is an OPEN reference defect kept visible in TODO, pinned so
-# FAIL 0 keeps meaning "no NEW divergence", not to close it.
+# residuals. S2, S3 and S5 are retired (see below).
 _SDF_S1 = ("SDF discretization (ruling Q-c): two isosurface extractions of "
            "one implicit field — reference OpenVDB remesh vs the port's grid "
            "+ fast-surface-nets. Volume 6e-4..1e-2 rel, aabb/probe sub-voxel")
-_SDF_S2 = ("weld concatenation through the reference's overlap-preserving "
-           "solver: the reference boolean keeps the doubled interior of a "
-           "self-overlapping `_join` operand, the port's operand is the "
-           "regularized union of the weld leaves (ruling A). weld_probe::cut "
-           "measured Δ = the cube∩cyl overlap EXACTLY. (gear_spinner_beacon's "
-           "gear was the second instance; its re-author gave every added "
-           "feature a real overlap with its host, and the divergence went "
-           "away — a tangential weld leaf is what fed the doubled interior.)")
-_SDF_S3 = ("golden wrong by construction: exact arithmetic on the stacked "
-           "slabs gives 8.20224 = the port's answer bit-for-bit; Blender's "
-           "EXACT union collapsed the exactly-coincident slab stack to "
-           "2.56224 — the coincident-face-contact class, 4th instance")
+# `_SDF_S2` (weld_probe::cut), `_SDF_S3` (tower_crane::base_static) and `_SDF_S5`
+# (conveyor_curved's cleats) left this table 2026-10-22. All three were ONE
+# reference defect: a `weld` that is a boolean operand reached the EXACT solver as a
+# self-overlapping concatenation. `realize.py` now sets `use_self` for it (RESEARCH,
+# "A `weld` that is a boolean operand needs `use_self` ..."), the goldens were
+# re-baked, and the port agrees with the reference on all three.
 _SDF_S4 = ("tangent contact: the exact kernel keeps the vane/drum shells "
            "disjoint (6 components) where Blender's f32 EXACT solver fuses "
            "them (2); volume and probes agree")
-_SDF_S5 = ("OPEN DEFECT (not a waiver of record): the reference realizes "
-           "the cleats to NOTHING (golden volume 0, components 0) — a `∖` "
-           "with a self-intersecting concatenated cutter kills the part in "
-           "Blender; the port's cleat is a closed euler-2 prism at the "
-           "exact profile volume 7.1087e-05 — TODO 'conveyor_curved cleats'")
 _SDF_WAVE = {}
-for _p in ("cleat_0", "cleat_1", "cleat_2", "cleat_3",
-           "cleat_4", "cleat_5", "cleat_6", "cleat_7"):
-    for _m in ("volume", "aabb", "components", "closed", "euler", "probe_dist"):
-        _SDF_WAVE[('aitna/eval/programs/conveyor_curved.aitna', _p, _m)] = _SDF_S5
 for _p, _ms in (
     ("blended", ("volume", "aabb", "probe_dist")),
     ("chained", ("volume", "aabb", "closed", "probe_dist")),
@@ -477,10 +461,6 @@ for _rel, _p, _ms, _r in (
      ("volume", "probe_dist"), _SDF_S1),
     ('aitna/eval/programs/weld_probe.aitna', 'piped',
      ("volume", "aabb", "probe_dist"), _SDF_S1),
-    ('aitna/eval/programs/weld_probe.aitna', 'cut',
-     ("volume", "components", "euler", "probe_dist"), _SDF_S2),
-    ('aitna/eval/programs/tower_crane.aitna', 'base_static',
-     ("volume", "aabb", "closed", "euler", "probe_dist"), _SDF_S3),
     ('aitna/eval/programs/scanner_pylon.aitna', 'head',
      ("components", "closed", "euler"), _SDF_S4),
 ):
@@ -538,7 +518,10 @@ _PINCH_W1 = ("golden wrong by construction: Blender's EXACT union collapsed "
              "= 1.963672 + 0.263316; golden aabb max.z = 15.6065817 is the "
              "apex STRUT tip — the apex cube's top at 15.72 is absent from "
              "the golden and present in the port")
-for _m in ("volume", "aabb", "closed", "euler", "probe_dist"):
+# 2026-10-22: the weld-operand fix retired the `volume`, `aabb` and `probe_dist`
+# pins. `closed` and `euler` still differ and keep the pin; the cause is not
+# re-diagnosed.
+for _m in ("closed", "euler"):
     KNOWN_DIVERGENCES[
         ('aitna/eval/programs/tower_crane.aitna', 'yellow_super', _m)
     ] = _PINCH_W1

@@ -825,7 +825,8 @@ the bevel strips and corners are new.)
   so neither step needs a tolerance. Its inputs are §J.1 and §J.7.2 (the
   exposure test reads the pair only, so a third part or a sealed cavity gives a
   false positive; probes `covered_bottoms`, `sealed_cavity`; and the within-part
-  rule reads the mesh, not the solid; probe `welded_slab_stack`). Still to
+  rule reads the mesh, not the solid; probe `welded_slab_stack`, whose cause was a
+  reference defect, FIXED 6f8b2a1: the within-part rule still reads the mesh). Still to
   design: the message, the exposure test, and the cost on the corpus.
 - ~~**Q13.**~~ RULED 2026-10-21 (Alex) as recommended (DECISIONS, "The exact value layer's wire form and its frames"). Found by the Part 2 build. How does the 6.0 wire spell an
   INEXACT value? Change 5 lists an `inexact` node. The build writes a bare
@@ -1743,13 +1744,13 @@ verdict for a viewer OUTSIDE the parts, which is what "exposed to view" means.
 | 13 | `booster_tile` | `base_plate` + `border_recess` | z-fight. Plate top z = 3/100; ring top z = 3/200 + 3/200 = 3/100; co-facing, overlap over \|x\| in [0.42, 0.45], gap 0 | ok | FN | FN | Mixed precision: the union part is float32 (0.029999999329447746), the plain part float64 (0.03). Probe `mixed_precision_tops`. **Part 3, booster (J.7.3 item 2)** |
 | 14 | `draped_cable` | `clamps` + `post_left` | z-fight. Clamp cap z = 9/10 + 1/50 = 23/25; bracket arm top z = 23/25; co-facing; the cap overlaps the arm strip (area 0.00115), gap 0 | ok | FN | FN | Mixed precision: the union `post_left` is float32 (0.9200000166893005), the group `clamps` float64 (0.92). **Part 3, boolean (item 2)** |
 | 15 | `draped_cable` | `clamps` + `post_right` | z-fight, as 14 | ok | FN | FN | as 14 |
-| 16 | `iris_hatch` | `blade_ring` + `rim` | NO z-fight. A bevelled flat lies inside r = 0.4545; the rim starts at r = 0.46; the regions are 0.0055 apart | ok | FP | FP | The Rust realizer leaves the bottom flat of one of the six leaves out to r = 0.46 (24 vertices on z = 0), so a sliver of 0.00012 overlaps. A geometry difference between the realizers, not a plane question. The old pin `region-boundary` is the wrong reason. Probe `bevel_leaf_ring`. **mesh_equiv, not a Part** |
+| 16 | `iris_hatch` | `blade_ring` + `rim` | NO z-fight. A bevelled flat lies inside r = 0.4545; the rim starts at r = 0.46; the regions are 0.0055 apart | ok | FP | FP | The Rust realizer leaves the bottom flat of one of the six leaves out to r = 0.46 (24 vertices on z = 0), so a sliver of 0.00012 overlaps. A geometry difference between the realizers, not a plane question. The old pin `region-boundary` is the wrong reason. Probe `bevel_leaf_ring`. **FIXED 6f8b2a1 (2026-10-22): the 2-D boolean left a noise edge of 9.5e-7 that clamped the bevel of the leaf turned 240 degrees; `csg::drop_noise_vertices`. Rust OFF and ON are now ok**; the old pin is deleted |
 | 17 to 21 | `sphere_grid_probe` | `grid_studs` 10+11, 10+8, 10+9, 11+8, 8+9 | z-fight. The first and the last row sit on the poles, where all four columns land at one point turned by a quarter turn; the square stud maps onto itself, so the four studs are one solid four times. The truth is 12 pairs (6 per pole) | ok (12) | FN (7) | FN (7) | The chart frames are lowered floats (Q12); the -z pole keeps 1 of its 6 pairs. Probe `pole_studs`. **Needs the exact charted frame (DEFERRED) before Part 3 (item 3)** |
 | 22 | `strider_mech` | `legs__0__shin` + `legs__0__shin_bone` | z-fight. `shin` is `shin_bone ∪ foot_pad`, so it contains the bone: the box faces x = -0.229 and x = 0.331 are in both parts, gap 0 | ok | FN | FN | Mixed precision (float32 against float64: 2e-9 apart). **Part 3, boolean (item 2)** |
 | 23 | `strider_mech` | `legs__1__shin` + `legs__1__shin_bone` | z-fight, as 22 | ok | FN | FN | as 22 |
-| 24 | `tower_crane` | `base_static` (within one part) | NO z-fight. The part is a union of welded stacked slabs and pads; the solid has no internal face | FP | ok | ok | Blender's union leaves a doubled -Z face in z = 0.28 (a seam of the stack). The within-part rule reads the mesh, not the solid. Probe `welded_slab_stack`. **Part 0.2 (the within-part rule must read the solid) or a reference fix; not Part 3** |
+| 24 | `tower_crane` | `base_static` (within one part) | NO z-fight. The part is a union of welded stacked slabs and pads; the solid has no internal face | FP | ok | ok | Blender's union leaves a doubled -Z face in z = 0.28 (a seam of the stack). The within-part rule reads the mesh, not the solid. Probe `welded_slab_stack`. **FIXED 6f8b2a1 (2026-10-22): not a doubled face but a wrong solid. The reference gave `_join` (a self-overlapping concatenation) to the EXACT solver, which dropped two of the four slabs; now `use_self`. The reference is now ok** |
 
-Over the 24 rows the reference is wrong in rows 5 to 8, 12 and 24, and right in
+Over the 24 rows the reference was wrong in rows 5 to 8, 12 and 24 (24 is FIXED), and right in
 the other 18. Rust ON is wrong in rows 5 to 11, 13 to 23 (row 12 and row 24 are
 right, row 12 by chance). Rust OFF is wrong in rows 1 to 4, 11, 13 to 23. Read
 the table row by row, not as a score: the classes differ. No row is "no ground
@@ -1827,8 +1828,8 @@ does not carry:
 
 None of the 14 rows removes a Part. Items 1 and 3 widen Part 3 (a cyclotomic
 facet plane, a dependency on the exact charted frame). Items 2 and 4 change its
-interface (a plane VALUE, and a region that stays mesh-level). Rows 12 and 24 move
-work to Part 0.2.
+interface (a plane VALUE, and a region that stays mesh-level). Row 12 moves
+work to Part 0.2. Row 24 was a reference fix (FIXED 6f8b2a1), not Part 0.2.
 
 **The probes of J.7.1 and J.7.2.** Seven new probes join the five of J.7:
 `mixed_precision_tops` (13, 14, 15, 22, 23), `quarter_turn_studs` (11),

@@ -1445,6 +1445,40 @@ recovered for the selective cube. The port stops a bevel only when the
 adjacent edge is unbeveled; the reference also stops it where the face itself
 runs out.
 
+## A 2-D boolean drops its short contour edges by a relative ε (2026-10-22)
+
+`csg::drop_noise_vertices` deletes a contour point that lies within
+`NOISE_EDGE · extent` of the previous kept point. `NOISE_EDGE` is `1e-5`, and
+the extent is the bounding-box diagonal of all contours of the result. It runs
+on every `csg::planar_boolean_in` result. RESEARCH ("A noise edge in a 2-D
+boolean clamps the bevel of the whole part") records the cause: the f32
+clipper leaves an edge of 9.5e-7 where a disc vertex lies on a turned sector
+edge (`iris_hatch`, plan `2026-10-19-zfight-visibility-precision.md` §J.7.1
+row 16). The bevel clamp reads the smallest `length / rate` over all edges, so
+that one edge cut the bevel width of the leaf from 0.012 to 3e-7.
+
+This is debt because the predicate is a tolerance on float output, not an
+exact test. Two failure modes follow from it:
+
+* **A real edge under the ε is deleted.** An edge shorter than `1e-5` of the
+  extent is lost with no diagnostic. On a large flat part, for example 10 m
+  across, that is any edge under 0.1 mm. `bevel::WIDTH_FLOOR` (`1e-4`) makes
+  such a feature meaningless to the bevel, but the boolean also feeds parts
+  that no bevel reads.
+* **A noise edge over the ε is kept.** The measured clipper error is about
+  2e-6 of the extent. The margin to `1e-5` is a factor of 5, and nobody has
+  measured the error bound of the clipper.
+
+The global bevel clamp is a second cause. A local clamp per edge does not
+remove this debt, because the noise edge sits on the rim that the bevel cuts.
+
+Exit: the 2-D boolean decides incidence exactly. Under IR 6.0 the value layer
+holds the exact positions, so the incidence of the disc vertex on the sector
+edge is decidable before the clipper runs. `B-ZFIGHT` Part 3 carries exact
+planes through the realizer on `face_id` (plan §K, Q17–Q25), and an exact 2-D
+boolean belongs on that path. When the boolean is exact, delete
+`drop_noise_vertices` and keep `tests/planar_noise_edge.rs` as the guard.
+
 ## The port's provenance id is STRUCTURAL, because the wire drops the source span (2026-08-06)
 
 The reference identifies the node behind a face by its SOURCE SPAN:

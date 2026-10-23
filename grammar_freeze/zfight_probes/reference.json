@@ -99,10 +99,6 @@
         "near"
       ]
     ],
-    "welded_slab_stack": [
-      [
-        "base_static"
-      ]
-    ]
+    "welded_slab_stack": []
   }
 }

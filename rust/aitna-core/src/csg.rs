@@ -933,6 +933,47 @@ fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
     (u, cross3(n, u))
 }
 
+/// The relative length under which two consecutive contour points of a 2-D
+/// boolean count as ONE point. The f32 clipper puts the crossing of two edges
+/// that meet at a vertex up to ~2e-6 of the contour's extent away from that
+/// vertex (MEASURED: 9.5e-7 on a 0.65 extent, `sector ∖ disc` turned 240
+/// degrees). A real feature of the corpus is four orders longer, and
+/// `bevel::WIDTH_FLOOR` already makes a feature under 1e-4 meaningless.
+const NOISE_EDGE: f64 = 1.0e-5;
+
+/// Drop each contour point that lies within [`NOISE_EDGE`] of the previous kept
+/// point, and each contour that keeps fewer than three points. The extent is the
+/// bounding-box diagonal of ALL contours, so a hole and its host share one scale.
+/// A boolean result with no noise edge comes back unchanged.
+fn drop_noise_vertices(
+    polys: Vec<Vec<manifold_rust::linalg::Vec2>>,
+) -> Vec<Vec<manifold_rust::linalg::Vec2>> {
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for q in polys.iter().flatten() {
+        lo = [lo[0].min(q.x), lo[1].min(q.y)];
+        hi = [hi[0].max(q.x), hi[1].max(q.y)];
+    }
+    let eps = NOISE_EDGE * ((hi[0] - lo[0]).powi(2) + (hi[1] - lo[1]).powi(2)).sqrt();
+    let close = |a: &manifold_rust::linalg::Vec2, b: &manifold_rust::linalg::Vec2| {
+        ((a.x - b.x).powi(2) + (a.y - b.y).powi(2)).sqrt() < eps
+    };
+    polys
+        .into_iter()
+        .filter_map(|c| {
+            let mut kept: Vec<manifold_rust::linalg::Vec2> = Vec::with_capacity(c.len());
+            for q in c {
+                if kept.last().is_none_or(|p| !close(p, &q)) {
+                    kept.push(q);
+                }
+            }
+            while kept.len() > 1 && close(&kept[0], &kept[kept.len() - 1]) {
+                kept.pop();
+            }
+            (kept.len() >= 3).then_some(kept)
+        })
+        .collect()
+}
+
 fn planar_boolean_in(
     a: &Mesh,
     b: &Mesh,
@@ -966,7 +1007,7 @@ fn planar_boolean_in(
         "intersect" => sa.intersection(&sb),
         other => return Err(format!("unknown boolean op '{other}'")),
     };
-    let polys = res.to_polygons();
+    let polys = drop_noise_vertices(res.to_polygons());
     if polys.is_empty() {
         return Ok(None);
     }

@@ -5912,6 +5912,64 @@ J.7.1. The 14 `B-ZFIGHT` pins that stay with `AITNA_IR6=1` are not one class.
 - **The strut caps are six pairs, not two.** All the struts of one span share the
   end-cap plane. The reference and the port report 1 of 6 (ON), the 5.x path 5 of 6.
 
+## A noise edge in a 2-D boolean clamps the bevel of the whole part (2026-10-22)
+
+Found with the `B-ZFIGHT` probe `bevel_leaf_ring` (plan section J.7.1, row 16).
+`sector(0.46, 0°, 70°) ∖ disc(0.126)`, extruded and bevelled, then turned 240°,
+came out of the Rust realizer with no bevel on its arcs. The five other turns
+bevelled to r = 0.4545.
+
+The cause is one edge in the 2-D contour, not the bevel. A disc vertex at 240°
+lies on the turned sector edge. `csg::planar_boolean_in` quantizes the two
+contours to f32, and the clipper put the crossing 9.5e-7 away from the vertex
+(extent 0.65). The contour then held an edge of length 9.5e-7. The reference
+`use_clamp_overlap` is GLOBAL (see `bevel.rs`, "The clamp"): the width becomes
+the smallest `length / rate` over all boundary edges. That edge set the width to
+3e-7, so the whole leaf kept its sharp rim at r = 0.46.
+
+The fix is in `csg::drop_noise_vertices`. The 2-D boolean drops a contour point
+that lies within `NOISE_EDGE` (1e-5 of the contour extent) of the previous kept
+point. The bevel is unchanged. Do not widen a tolerance in `bevel.rs`: the
+sliver also folds the beveled corner, so the clamp is the least of its effects.
+
+The mesh gate did not see it. `iris_hatch` carried no `mesh_equiv` pin and passed
+with the defect in place, so the ε tolerance on volume, AABB and probe distance is
+wider than a missing 0.0055 chamfer on one leaf of six. Only the review, which
+compares exact planes and regions, saw the sharp rim. After the fix the mesh gate
+still passes (1773 of 1773).
+Regression test: `rust/aitna-core/tests/planar_noise_edge.rs`.
+
+## A `weld` that is a boolean operand needs `use_self` on the EXACT solver (2026-10-22)
+
+Found with the `B-ZFIGHT` probe `welded_slab_stack` (plan section J.7.1, row 24).
+`weld(linear(count: 4, offset: (0, 0, 0.22)) of { slab }) ∪ pad` came out of the
+Blender reference with TWO slabs (top z = 0.5, not 0.94) and a doubled −Z face in
+z = 0.28. The doubled face was a symptom. The solid was wrong.
+
+The reference `weld` is `_join`, a concatenation (see "`weld` is a `_join`
+CONCATENATION" above). The four slabs touch on three seams, so the concatenation
+holds each seam face twice, facing opposite ways. The EXACT solver assumes an
+operand that does not intersect itself. With that mesh as operand it kept the
+first two slabs and dropped the other two. `mesh_equiv` had pinned the result as
+"the coincident-face-contact class" (`tower_crane` `base_static`, volume 2.56
+against 8.20 for the port) and never asked why.
+
+The fix is in `aitna/bpy/realize.py`. `realize(g, mat, operand)` takes an
+`operand` flag. The `Op` arm sets it for both children. `Xf` and `Weld` pass it
+on. A `Weld` with operand set and no fillet still returns the `_join`, and tags
+the object with the custom property `aitna_self_overlap`. `_boolean` sets
+`use_self` on the Boolean modifier when either operand carries the tag, and
+removes the tag from the result. A bare weld stays a join.
+
+Do not fold the items with `∪` instead. The port does that (`realize_boolean_operand`),
+and it looks the same. It failed on `desk_fan`: three blades in a tilted frame have
+top faces that are only nearly coplanar after the f32 rounding, and the second
+`∪` of the fold returned 27 vertices where 171 went in. `use_self` unions the whole
+concatenation by winding number in one pass and kept the `desk_fan` rotor volume
+(5.1350e-5, the same as the port).
+
+Regression test: `test_weld_operand_unions` in `aitna/bpy/test_geo.py`.
+
 ## The IR 6.0 release: a test that compares the serde form is not a wire test (2026-10-22)
 
 The Rust IR holds an exact value as a `$x` side record next to its lowering,

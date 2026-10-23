@@ -844,6 +844,44 @@ def test_weld_coplanarity():
         FAIL.append(f"weld coplanarity: raised {type(exc).__name__}: {exc}")
 
 
+def test_weld_operand_unions():
+    # A `weld` that is the operand of a boolean folds its items with `∪`. The
+    # concatenation `_join` builds overlaps itself at every seam of a stack, and the
+    # EXACT solver collapsed it: the stack below came back as two slabs with a doubled
+    # -Z face in z = 0.28 (RESEARCH, "weld-operand"). Plain `weld` stays a join.
+    from aitna.parser_postfreeze import parse as _parse
+    STACK = ("t = shape {\n  let slab: Solid = box((-1.5, -1.5, 0), (1.5, 1.5, 0.22))\n"
+             "  let stack: Solid = weld(linear(count: 4, offset: (0, 0, 0.22)) of { slab })"
+             " |> move((0, 0, 0.06))\n"
+             "  let pad: Solid = box((-0.45, -0.28, 0), (0.45, 0.28, 0.14))\n"
+             "  part u = stack ∪ (pad |> move((0, 2.1, 0)))\n  part j = stack\n}")
+    try:
+        Rnd.clear_scene()
+        objs = {o.name: o for o in Rnd.build(_parse(STACK), {})[0]}
+        u, j = objs["u"], objs["j"]
+        zs = sorted({round(v.co.z, 4) for v in u.data.vertices})
+        # the union keeps all four slabs: the top is 0.06 + 4 * 0.22 = 0.94
+        top = zs[-1]
+        # no polygon pair lies on one plane facing the same way, or opposite ways,
+        # across a stack seam: the union has no polygon between z = 0.06 and 0.94
+        # that is flat in z and over the stack (the pad's own top lies at z = 0.14)
+        seams = [p for p in u.data.polygons
+                 if abs(p.normal.z) > 0.99 and 0.07 < p.center.z < 0.93
+                 and abs(p.center.y) < 1.0]
+        # a plain weld is a concatenation: the three seams keep their doubled faces
+        j_seams = [p for p in j.data.polygons
+                   if abs(p.normal.z) > 0.99 and 0.07 < p.center.z < 0.93
+                   and abs(p.center.y) < 1.0]
+        if abs(top - 0.94) < 1e-4 and not seams and len(j_seams) == 6:
+            PASS.append("weld operand: a union folds the stack (no seam faces); "
+                        "a bare weld stays a join")
+        else:
+            FAIL.append(f"weld operand: top={top} union_seam_faces={len(seams)} "
+                        f"join_seam_faces={len(j_seams)} (want 0.94, 0, 6)")
+    except Exception as exc:
+        FAIL.append(f"weld operand: raised {type(exc).__name__}: {exc}")
+
+
 # --- sweep: a non-angle animated channel must honour its declared domain
 SWEEP_DIST = """
 t = shape {
@@ -5793,6 +5831,7 @@ def main():
     test_polygon_realizes()
     test_smoothmin_bulges()
     test_weld_coplanarity()
+    test_weld_operand_unions()
     test_sweep_respects_distance_domain()
     check("zfight fires on flush exposed coincidence", ZF_DECAL, "standard",
           present=["B-ZFIGHT"])
