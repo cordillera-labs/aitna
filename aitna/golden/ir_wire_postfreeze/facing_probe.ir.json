@@ -17,7 +17,7 @@
         "$": "Extrude",
         "height": [
           "rat",
-          "1/50"
+          "-1/50"
         ],
         "profile": {
           "$": "Revolve",
@@ -223,7 +223,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 36,
+        "end_col": 37,
         "end_line": 22,
         "kind": "part",
         "line": 22,
