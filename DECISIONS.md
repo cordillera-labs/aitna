@@ -4838,3 +4838,50 @@ as proposed. The plan holds the reasons; this entry is the record.
   bakes the same raster. Procedural zoom in Blender is a later, optional port.
 - **S11.** The pointful block reads every view of the sample. Its spelling is a
   separate ruling (texture-sort plan step 3).
+
+## A sheet winds to its FRONT, and a sheet op grows along the front (RATIFIED by Alex 2026-10-21)
+
+The front of a revolved open sheet is `∂p₁ × ∂p₂` (op-sem §3.4), where `p₁` is the
+sweep angle, right-hand about +Z, and `p₂` is the meridian parameter. Both
+realizers now wind an open lathe that way: `θ̂ × ∂meridian`, whatever the sign of
+the angle. An upward meridian faces outward. A downward meridian faces inward.
+A CLOSED lathe is a solid and winds outward (RESEARCH, "A revolved solid winds
+OUTWARD").
+
+- **A sheet op grows along the front.** `thicken`, `extrude` of a sheet, `offset`
+  of a curved sheet and `shell` of a sheet move the surface along the front
+  normal by the signed value. A positive value grows to the front. A negative
+  value grows to the back. The author who wants inward growth writes a negative
+  value. The sign belongs to the source, not to the winding of one backend.
+- **Why not keep the SCREW winding.** The SCREW winding is the opposite of the
+  spec front for a positive angle. A rule that holds in the spec and fails in the
+  realizer is a defect in the realizer. A sheet op then grows to a different side
+  in the two backends of a port that follows the spec, which the differential
+  would not catch.
+- **The cost.** A thickened open lathe that grew inward before the change grows
+  outward now. Three corpus assets and four `thicken` calls carried the old side:
+  `revolve_seat_probe` (two), `facing_probe` and `dish_sensor_bowl_v2`. Each source
+  now writes the negative value, so the asset keeps its shape (TECH_DEBT
+  and the commit that regolds them hold the table).
+
+## The live-edit pipeline target and order (RATIFIED by Alex 2026-10-22)
+
+Alex ruled P1–P5 of `agent-plans/2026-10-22-live-edit-pipeline.md` (§8). The
+plan holds the reasons.
+
+- **P1 (amended).** The target is a new render less than 1 s after an edit, at
+  the 95th percentile of the corpus, in the IDE's wasm build, timed from the
+  END of the edit debounce to the first frame of the new mesh. The debounce is
+  UX timing, outside the target. The reference machine is the self-hosted
+  runner `phobos` (`zebes` is the alternative). Heavy classes (SDF meshing,
+  large bakes) get their own stated budgets.
+- **P2.** Analysis runs beside the render on ONE exact arithmetic. The
+  lowering rounds each exact value once; there is no second float arithmetic.
+- **P3.** A blocking defect found after the render started: the live preview
+  keeps the last good render and marks it stale; a file export is withheld.
+- **P4.** Parallelism uses a pool of workers first; wasm threads only where the
+  host can set cross-origin isolation headers.
+- **P5.** The order: instrument and ratchet, cheap wins, caches at the stage
+  boundaries, the worker pool, the heavy kernels, then query-based
+  incremental compilation only if the target is still missed. A cached or
+  parallel build equals a clean serial build bit for bit.

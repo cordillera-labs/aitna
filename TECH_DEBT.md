@@ -7,6 +7,27 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## ~~An open `revolve` sheet winds against the spec front~~ — CLOSED 2026-10-21
+
+An open lathe kept the `SCREW` winding, `∂meridian × ∂angle`, which is the
+opposite of the spec front for a positive angle (`spec/aitna_operational_semantics.md`
+§3.4). Alex ruled on 2026-10-21: "a sheet op grows along the front; inward is a
+negative value" (DECISIONS, "A sheet winds to its FRONT"). Both realizers now wind
+an open lathe `θ̂ × ∂meridian` (`realize.py::_orient_lathe`,
+`realize::bm_revolve`), so `turned_vase::vase_body` faces outward in the GLB.
+
+The four `thicken` calls on an open lathe in the corpus grew to the old side. Each
+now writes a negative value on the same line: `revolve_seat_probe` (`wall`,
+`frustum_wall`), `facing_probe` (`wall`) and `dish_sensor_bowl_v2` (`bowl_wall`).
+
+**Closes two entries on PR #25.** The entry "The GLB ships an inward-wound
+`revolve` single-sided" is closed for every corpus lathe, closed and open. The
+paragraph "`aitna export glb` does not refuse" is closed as a warning: the
+export reports `W-FINISH-DROPPED` on stderr and in the review `advisories`. The
+pre-join array cycle itself is still not ported.
+
+---
+
 ## The gate sweeps realize the flat corpus copies too, then never grade them
 
 Found while building the `--timing-table` per-asset evidence for the harness-perf

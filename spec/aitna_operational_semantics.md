@@ -420,6 +420,15 @@ backend discretion:
     revolve : p₁ = sweep angle (right-hand about oriented axis, +Z default) ; p₂ = generatrix param
 
 This is the same right-hand rule as the planar/winding case (one principle).
+
+**A sheet op grows along the front.** `thicken(t)`, `extrude(t)` on a sheet, `offset(d)` of
+a curved sheet and `shell(t)` of a sheet move the surface along its front normal `∂p₁ × ∂p₂`
+by the signed value: a POSITIVE value grows to the front, a NEGATIVE value grows to the back.
+A backend that winds a sheet against its front breaks this rule. The revolve realizers wind an
+open lathe `θ̂ × ∂meridian`, whatever the sign of the sweep angle, because `p₁` is the
+right-hand angle about +Z. A CLOSED surface of revolution winds OUTWARD instead (the front of a
+closed solid is its outside). Ruled by Alex, 2026-10-21: inward is a negative value.
+
 `OneSided` asserts orientation + this chosen side, NOT pointwise normal regularity:
 the normal *vector* degenerates at isolated singular points (a `revolve` generatrix
 meeting the axis, or `loft` profiles collapsing to a point) where `∂p₁ × ∂p₂ = 0`,
