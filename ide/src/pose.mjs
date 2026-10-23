@@ -189,7 +189,13 @@ function normAxis(axis) {
 /** Joint node LOCAL matrix at DOF value (rigmath.joint_local). Joint records
  *  are canonical-IR JointNodes ({id, kind, pivot, axis, rest, parent,
  *  path_pieces}). A `travel` joint carries its EXACT curve; this samples it by
- *  the canonical law first. */
+ *  the canonical law first.
+ *
+ *  An IR 6.0 joint can also carry `x`, the EXACT pivot / axis / rest (ruling
+ *  Q16, `B-ZFIGHT` Part 2). Its `pivot` / `axis` / `rest` are then the
+ *  correctly rounded LOWERING of `x`, the one f64 that the Python and Rust rig
+ *  math read, so this port reads those fields and ignores `x`: the poses stay
+ *  equal to rigmath's by construction. */
 export function jointLocal(j, dof) {
   const pivot = j.pivot || [0, 0, 0];
   const axis = normAxis(j.axis || [0, 0, 1]);

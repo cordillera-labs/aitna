@@ -86,7 +86,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
 
 ```json
-{ "aitna_ir": 5, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
+{ "aitna_ir": 6, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
   "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }
@@ -130,11 +130,22 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   `smoothstep`, `clamp`, `remap`). MAJOR because a 4.0 reader refuses a `TexOp`
   whose `op` it does not know, so it cannot accept any minor that holds one (the
   rule in item 2 below). No field changes: a 4.0 wire is a 5.0 wire under a new
-  header.
+  header. **6.0** the exact value layer (`B-ZFIGHT` Part 2; normative text in
+  `aitna_operational_semantics.md` §7.1): an exact value is a tagged
+  expression over a closed node set (`rat`, `turns`, `pi`, `sqrt`, `cospi`,
+  `sinpi`, `add`, `mul`, `neg`, `inv`). A `Mat4` writes its CHAIN of factors
+  (`{"$": "Mat4", "x": [...]}`) in place of `m`; a prim's params, an
+  extrude's height and a revolve's angle write their exact values;
+  `param_values` writes a rational string; a joint and an `axis` / `frame`
+  anchor carry an exact record `x` BESIDE their lowered fields (ruling Q16).
+  MAJOR because `Xf` changes meaning: a 5.x reader would read no matrix. A 5.x
+  wire is valid 6.0 content, so `migrate_wire` changes only its header.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
-  discovers them by introspection); `Mat4` serializes as
-  `{"$": "Mat4", "m": [16 floats]}`.
+  discovers them by introspection); an INEXACT `Mat4` serializes as
+  `{"$": "Mat4", "m": [16 floats]}` and an exact one as its chain
+  `{"$": "Mat4", "x": [factor, ...]}` (6.0; a reader multiplies the factors
+  exactly and lowers each entry once).
 - **Canonical shapes on the wire**: tuples encode as JSON arrays; on decode an
   all-numeric array becomes a tuple (Vec and friends), any other array a list.
   Sets (e.g. rig driver sets) encode as *sorted* arrays and stay lists on

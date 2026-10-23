@@ -5766,6 +5766,167 @@ Two Rust paths defeated that, and the reference has neither:
 place. Before a new per-node mark, grep for `.clone()` of the marked subtree and
 for a second `infer` of the same statement field.
 
+## The exact value layer: four things that bit the Part 2 build (2026-10-21)
+
+The `B-ZFIGHT` Part 2 build (`aitna/exactnum.py`, `rust/aitna-core/src/exactnum.rs`,
+the IR 6.0 switch) met four traps. Each one cost a kernel divergence that
+`grammar_freeze/ir_equiv` with `AITNA_IR6=1` found.
+
+- **An exact value in a duck-typed kernel goes further than in a typed one.**
+  The Python `Exact` supports `+ - * /` and comparisons, so it flows into code
+  that the Rust port reads through `as_f64()`: the chart layout's
+  `_axis_positions` computed `lo + (hi - lo) * j / div` exactly in Python and in
+  f64 in Rust, and `connect` read exact frame positions. The two kernels then
+  round differently. The fix is an explicit lowering point in Python
+  (`exactnum.lower`) at the boundary of the first scope, never a wider Rust
+  scope by accident. **The rule:** the exact scope is a closed list
+  (`spec/aitna_operational_semantics.md` §7.1); a site outside it lowers on
+  entry in BOTH kernels. `ir_equiv` with the switch ON is the check.
+- **The negation of an exact zero lowers to `+0.0`.** `-0` in source is the
+  exact `0`, whose lowering is `+0.0`; the f64 path gives `-0.0`. The Rust
+  `Num::neg` first negated the cached f64 and wrote `-0.0` (`align_probe`'s
+  `frame(origin: (-0, -0, 0.4))`). The lowering of `-x` is `-(lowering of x)`
+  except at zero.
+- **A tagged tuple looks like an exact expression.** On the 6.0 wire an exact
+  value is a list headed by a node name, and a finish `target` is a list
+  headed by a string too (`["region", part, {...}]`). The first `wire6::emit`
+  skipped every list headed by a string, so a prim inside a finish target kept
+  its `$x` record on the wire. Walk every list; decode an exact expression
+  only at the positions that hold one.
+- **`Mat4()` is the exact identity when the switch is ON.** The reference
+  composes a stamp as `translate(pos) @ Mat4()` and a mirror's first copy as
+  `Mat4()`; the Rust port used the f64 constant `Mat4::IDENT` there, and an
+  exact product with it is inexact. `Mat4::ident()` is the value-layer identity;
+  `Mat4::IDENT` stays for the realizer and the review, which compute in f64.
+
+## The exact value layer: three things that bit the Q13–Q15 round (2026-10-22)
+
+The rulings Q13, Q14 and Q15 and the pre-release items of `B-ZFIGHT` Part 2
+met three traps. Each one was a kernel divergence or a lost diagnostic.
+
+- **An exact helper must not replace a shared f64 helper.** Ruling Q15 needs
+  the exact centroid of `about: center`. `Env._geo_centroid` also feeds
+  `chart.py`, which the Rust port computes in f64; an exact `_geo_centroid`
+  made the Python chart exact and the kernels diverged. The exact bounds are a
+  SEPARATE function (`_geo_aabb_x`, `_geo_centroid_x`; `geom::geo_aabb_x`),
+  called only from the consumers of the first scope.
+- **A post-walk check in `sem.rs` must point at its statement.** The Rust
+  `check_where_rest` called `self.err`, which takes the current span. That
+  span is the same for every `where` of a shape, and `emit` deduplicates on
+  `(code, span.start, msg)`, so two false predicates gave ONE `W-WHERE-REST`
+  where the reference (`err(..., st)`) gives two. No corpus case had two. The
+  check now calls `err_at(st.span, …)`.
+- **`true` and `false` fold as FLOATS in the checker.** `vocab.BOOLS` maps
+  them to `1.0` and `0.0`, and `_scalar_folder` reads `BOOLS` after
+  `CONSTS`, so the exact `where` fold keeps them INEXACT, although the
+  evaluator's `exactnum.const` makes them exact. A Rust twin that reuses the
+  evaluator's constant table (`eval.rs::const_num`) makes them exact and can
+  decide a tie the other way. The fold's table is the checker's, not the
+  evaluator's (`sem.rs::const_name_x`).
+
+## Exact joint pivots: three things that bit the build (2026-10-22)
+
+`grammar_freeze/ir_equiv` with `AITNA_IR6=1` found each of these as a
+kernel divergence (7 shapes on the first run).
+
+- **A Python f64 `Mat4` can transform an exact direction exactly.**
+  `G.Mat4.translate((0.0, 0.0, z))` keeps the integers `1` and `0` in its
+  linear part, so `xform_dir` of an exact vector returns `Exact` values
+  although the matrix is INEXACT (`m.x is None`). The Rust `Mat4` holds f64
+  only, so its exact transform needs `x`. An exactness test must ask the
+  matrix (`mat.x is not None`), not the types of the result
+  (`_xpose_point`, `_xpose_dir`).
+- **The Rust port record reads the ANCHOR NODE.** A `to:inst.port` target
+  reads `compile::PortRec`, which the Rust port builds from the sub-shape's
+  `AnchorNode` fields. Those fields are the lowering of an exact anchor, so the
+  Python port record must hold the same lowering, not the f64 value the
+  evaluator computed (`evaluator.plain_anchor`). `hydraulic_ram` moved by one
+  ulp until it did.
+- **The Rust joint layer is syntax-driven; the Python one is value-driven.**
+  The Rust `eval_joint_target` resolves `let` and anchor names to the
+  constructor and matches its head; a `fn` that returns a `segment` evaluates
+  to a geo path there. Python sees the same `("segment", a, b)` value either
+  way. So an exact axis or segment is exact only when the resolved target IS
+  the constructor (`evaluator.exact_target_expr`); `telescoping_mast` reads
+  its rails from a `fn`.
+
+## The exact value layer does not make the vertices exact (2026-10-22)
+
+Measured on `zfight/review-divergences`, with `grammar_freeze/zfight_probes.py`
+and plan section J.7. With `AITNA_IR6=1` the matrix of a node is the exact
+rounding of its chain. A vertex is still TWO roundings: the realizer multiplies
+the f64 matrix by an f64 local vertex. The review reads a plane exactly from
+those floats, so it reads the last-place noise as geometry.
+
+- **A shared edge fires.** `conveyor_tee`'s `junction_cap` face is y = 7/50. The
+  `out_rail_a` face is y = 61/400 − 1/80 = 7/50. The realizer stores
+  0.1525 + (−0.0125) = 0.13999999999999999. The rail then overlaps the cap by a
+  sliver, and the review fires on faces that share one line (a false positive).
+- **A flush end is missed.** `bench_grinder`'s shaft cap is x = 23/100. The wheel
+  face is x = 43/200 + 3/200 = 23/100. The realizer stores
+  0.215 + 0.015 = 0.22999999999999998. The two faces are no longer one plane, and
+  the review is silent on a real z-fight (a false negative). The bevel is not the
+  cause: its input vertex already holds that value.
+- **The switch ON is not "more correct" than OFF.** On `truss_probe` the OFF path
+  fires on 5 of the 6 strut pairs by chance of the noise, and the ON path fires on
+  1. The exact truth is 6: every strut of one span has the same end-cap plane
+  whatever its thickness. The strut frame (`align_z`, an `acos`) has no exact
+  form, so no switch can reach it.
+- **The Blender reference is not the truth either.** Its f32 store hides the
+  1-ulp sliver (`shared_edge_rails`), and it is blind to the strut caps because
+  float32 witness noise keys the thick and the thin cap apart.
+
+Do not read a `geo_review_equiv` difference as "the port is wrong" or "the
+reference is wrong". Compute the exact coordinates from the wire's `x` records
+(`rat` strings) first. The exit is Part 3 (the face carries its generating plane)
+or an exact vertex lowering for the exact prims; a tolerance breaks the
+parity in the other direction (plan section D, item 3).
+
+## Seven more ways a review divergence is not "float noise" (2026-10-22)
+
+Measured with `grammar_freeze/zfight_probes.py` (twelve probes) and plan section
+J.7.1. The 14 `B-ZFIGHT` pins that stay with `AITNA_IR6=1` are not one class.
+
+- **The exposure test reads two parts.** A bottom face on a slab, or a pin cap on
+  the floor of a sealed shell, counts as exposed. `block_and_tackle`'s pin cap
+  and `conveyor_tee`'s block bottoms are the two cases. Rust is silent on the
+  cavity only by vertex rounding: an exact vertex lowering would make it fire.
+  Cure the mixed precision and the exposure test together.
+- **Mixed precision hides real coincidences.** A union result is float32 and a
+  plain part is float64, so `booster_tile`, `draped_cable`, `strider_mech` and
+  `block_and_tackle` hold one exact plane as two floats in Rust. The reference
+  stores everything as float32 and finds them. `strider_mech`'s `shin` contains
+  its `shin_bone`, so the coincidence is also a real modelling redundancy.
+- **A quarter turn does not map a float 32-gon onto itself.** `align_probe`'s
+  coaxial studs have equal smooth surfaces and equal facet planes in exact
+  arithmetic. The float `cos` and `sin` of the vertices differ by 7e-18, so the
+  facet planes key apart.
+- **A grid on a sphere stacks four studs at each pole.** `sphere_grid_probe`
+  places 12 studs on 2 points. The chart frames are floats, so Rust finds 7 of
+  the 12 coincident pairs.
+- **`iris_hatch` is a geometry difference.** The old pin `region-boundary` is the
+  wrong reason: the Rust bottom flat of one leaf reaches r = 0.46, where a
+  bevelled flat reaches 0.4545. Do not look for a tolerance.
+- **`tower_crane` is a reference artefact.** Blender's union of stacked slabs
+  leaves a doubled -Z face in z = 0.28. The solid has none.
+- **The strut caps are six pairs, not two.** All the struts of one span share the
+  end-cap plane. The reference and the port report 1 of 6 (ON), the 5.x path 5 of 6.
+
+## The IR 6.0 release: a test that compares the serde form is not a wire test (2026-10-22)
+
+The Rust IR holds an exact value as a `$x` side record next to its lowering,
+and only `wire6::emit` writes the 6.0 wire form, where the exact value stands
+in the field's place and a `Mat4` is its chain. While the switch existed,
+the goldens were 5.x, so a test that compared `serde_json::to_value(&ir)`
+with a golden compared the wire by accident. At the release three such sites
+went red against the regolded goldens: `eval_geo` (171 tests), the geo round
+trip of `tests/ir_wire.rs`, and `ide::ir_envelope` with its `geo_hash`
+(against the service fixture of `ide_envelope_equiv`). Each now writes or
+reads through `wire6::emit` / `wire6::read`. **The rule:** a consumer that
+compares or hashes the wire takes the wire form, never the serde form. The
+IDE envelope matters beyond the test: the wasm `ir_wire` hands the asset to
+the JavaScript, which must see what the service sends.
+
 ## A Blender render of an asset is not a picture of its GLB — three traps when you compare them (2026-10-21)
 
 The eval renders come from the Blender reference (`render.py`). A user of

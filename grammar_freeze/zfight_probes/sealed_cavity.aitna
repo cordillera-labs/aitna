@@ -1,0 +1,13 @@
+# A closed hollow box and a pin whose top cap lies on the cavity floor. The shell
+# is the outer box [-0.06, 0.06] x [-0.11, 0.11] x [-0.11, 0.11] thickened outward
+# by 0.016, so the cavity floor lies in z = -0.11. The pin spans z in [-0.25, -0.11]:
+# its top cap lies in z = -0.11 too. Both faces point up and the cap lies inside
+# the floor, so the faces are coincident, with a gap of exactly zero. The cavity is
+# sealed: no viewer sees the cap, so no z-fight shows. The rule tests exposure
+# against the two parts only, and the cavity air counts as air. The exposure test
+# of Part 0.2 owns this case.
+# Reduction of `block_and_tackle` (`hook`, `lower_block`).
+sealed_cavity = shape {
+  part box_shell = cube((0.12, 0.22, 0.22)) |> shell(0.016)
+  part pin = cyl(0.019, 0.14) |> move((0, 0, -0.18))
+}

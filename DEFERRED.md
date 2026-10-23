@@ -1151,3 +1151,27 @@ applies to a cylinder's axis and radius, but the plan designs planes only
 (Q5, parked by Alex 2026-10-20). **Trigger:** a corpus count of equal-radius
 coaxial walls, or of other coincident surfaces of revolution, above zero.
 Count it when Part 3 gives faces their generating surface.
+
+## An exact frame for `@ (u, v)` on a prim face — PARKED until charts are exact
+
+Ruling Q15 (DECISIONS, "The exact value layer's wire form and its frames")
+asks for two exact frames: the stamp `Frame` binder first, then `@` on a prim
+face. The first half is built (plan
+`agent-plans/2026-10-19-zfight-visibility-precision.md`, §E Part 2). The
+second half is not: `surf @ (u, v)` samples a CHART (`aitna/bpy/chart.py`,
+`rust/aitna-core/src/chart.rs`), and a chart computes in f64 in the first
+scope of the exact value layer (spec §7.1). An exact `@ (u, v)` frame needs
+an exact chart in both kernels, at least for the planar faces of an exact
+prim, where the chart is affine in `(u, v)`. That is a change of scope, not a
+missing step, so it waits.
+
+**Trigger:** the first of these.
+
+- A plan Part or a ruling moves the charts into an exact tier (an exact
+  `planar` chart of an exact prim first), for example the
+  resolution-invariant denotation plan
+  (`agent-plans/2026-08-01-resolution-invariant-denotation.md`).
+- A `B-ZFIGHT` verdict, or a switch-ON versus switch-OFF tie in the corpus,
+  that depends on a frame sampled by `@ (u, v)`. The Part 2 build met one
+  such case on a chart coordinate (`orbital_ring`, plan §J.6), and the first
+  scope lowers it.

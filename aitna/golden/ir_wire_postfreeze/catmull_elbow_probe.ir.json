@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 5,
+  "aitna_ir": 6,
   "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
@@ -238,6 +238,12 @@
         "line": 38,
         "name": "traverse",
         "path": "aitna/eval/programs/catmull_elbow_probe.aitna"
+      },
+      "x": {
+        "rest": [
+          "rat",
+          "37/100"
+        ]
       }
     },
     {
@@ -434,6 +440,12 @@
         "line": 39,
         "name": "circulate",
         "path": "aitna/eval/programs/catmull_elbow_probe.aitna"
+      },
+      "x": {
+        "rest": [
+          "rat",
+          "1"
+        ]
       }
     },
     {
@@ -514,6 +526,12 @@
         "line": 50,
         "name": "corner_ride",
         "path": "aitna/eval/programs/catmull_elbow_probe.aitna"
+      },
+      "x": {
+        "rest": [
+          "rat",
+          "31/50"
+        ]
       }
     },
     {
@@ -612,6 +630,12 @@
         "line": 51,
         "name": "fillet_ride",
         "path": "aitna/eval/programs/catmull_elbow_probe.aitna"
+      },
+      "x": {
+        "rest": [
+          "rat",
+          "3/4"
+        ]
       }
     }
   ],
@@ -1702,14 +1726,32 @@
         "kind": "box",
         "params": {
           "max": [
-            0.05,
-            0.035,
-            0.035
+            [
+              "rat",
+              "1/20"
+            ],
+            [
+              "rat",
+              "7/200"
+            ],
+            [
+              "rat",
+              "7/200"
+            ]
           ],
           "min": [
-            -0.05,
-            -0.035,
-            -0.035
+            [
+              "rat",
+              "-1/20"
+            ],
+            [
+              "rat",
+              "-7/200"
+            ],
+            [
+              "rat",
+              "-7/200"
+            ]
           ]
         }
       },
@@ -1760,14 +1802,32 @@
         "kind": "box",
         "params": {
           "max": [
-            0.025,
-            0.025,
-            0.025
+            [
+              "rat",
+              "1/40"
+            ],
+            [
+              "rat",
+              "1/40"
+            ],
+            [
+              "rat",
+              "1/40"
+            ]
           ],
           "min": [
-            -0.025,
-            -0.025,
-            -0.025
+            [
+              "rat",
+              "-1/40"
+            ],
+            [
+              "rat",
+              "-1/40"
+            ],
+            [
+              "rat",
+              "-1/40"
+            ]
           ]
         }
       },
@@ -2488,14 +2548,32 @@
         "kind": "box",
         "params": {
           "max": [
-            0.03,
-            0.03,
-            0.03
+            [
+              "rat",
+              "3/100"
+            ],
+            [
+              "rat",
+              "3/100"
+            ],
+            [
+              "rat",
+              "3/100"
+            ]
           ],
           "min": [
-            -0.03,
-            -0.03,
-            -0.03
+            [
+              "rat",
+              "-3/100"
+            ],
+            [
+              "rat",
+              "-3/100"
+            ],
+            [
+              "rat",
+              "-3/100"
+            ]
           ]
         }
       },
@@ -2546,14 +2624,32 @@
         "kind": "box",
         "params": {
           "max": [
-            0.03,
-            0.03,
-            0.03
+            [
+              "rat",
+              "3/100"
+            ],
+            [
+              "rat",
+              "3/100"
+            ],
+            [
+              "rat",
+              "3/100"
+            ]
           ],
           "min": [
-            -0.03,
-            -0.03,
-            -0.03
+            [
+              "rat",
+              "-3/100"
+            ],
+            [
+              "rat",
+              "-3/100"
+            ],
+            [
+              "rat",
+              "-3/100"
+            ]
           ]
         }
       },

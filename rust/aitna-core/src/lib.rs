@@ -50,6 +50,9 @@ pub mod exact;
 pub mod exact_field;
 /// Constructive reals: the numeric engine of the exact value layer.
 pub mod exact_real;
+/// The number of the exact value layer (`B-ZFIGHT` Part 2): an exact value
+/// with its lowering, or an INEXACT f64.
+pub mod exactnum;
 /// The finish manifest, resolved onto realized meshes — material slots, their
 /// PBR records, and the slot each triangle carries.
 pub mod finish;
@@ -65,6 +68,8 @@ pub mod ide;
 /// while the static compile stamps a distribution.
 pub mod instance_records;
 pub mod ir;
+/// The IR 6.0 wire of exact values: the `$x` side records and their rewrite.
+pub mod wire6;
 pub mod lexer;
 pub mod mat4;
 pub mod modules;

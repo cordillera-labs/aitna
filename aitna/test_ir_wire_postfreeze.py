@@ -914,6 +914,7 @@ def update() -> int:
 # wire 2.2 — the file the migration is measured against.
 PREMIGRATION = os.path.join(HERE, "golden", "travel_path_premigration.json")
 LIBM_DELTAS = os.path.join(HERE, "golden", "travel_path_libm_deltas.json")
+LOWERING_DELTAS = os.path.join(HERE, "golden", "travel_path_lowering_deltas.json")
 
 
 def check_path_migration() -> int:
@@ -935,7 +936,15 @@ def check_path_migration() -> int:
     `travel_path_libm_deltas.json` pins each moved point EXACTLY — the frozen
     bits it replaces and the libm bits that replace it. The check is still
     tolerance-free: a point matches the frozen bits, or it matches its pinned
-    delta bit-for-bit. Anything else fails. Neither file regenerates."""
+    delta bit-for-bit. Anything else fails. Neither file regenerates.
+
+    A SECOND pinned amendment, at the IR 6.0 release (`B-ZFIGHT` Part 2). The
+    pieces now carry the LOWERING of exact values, where 5.x carried f64
+    arithmetic: a quarter turn's cosine is the exact 0, not 6.1e-17. That moves
+    53 samples (`circle_rail_probe` 48, `rect_rail_probe` 5) by the noise the
+    5.x path carried. `travel_path_lowering_deltas.json` pins each one EXACTLY
+    (the frozen bits and the 6.0 bits), written once at the release; it does
+    not regenerate either."""
     import struct
 
     from .bpy import curve as C
@@ -948,7 +957,8 @@ def check_path_migration() -> int:
 
     want = json.load(open(PREMIGRATION))
     deltas = json.load(open(LIBM_DELTAS))
-    fails = checked = amended = 0
+    lowered = json.load(open(LOWERING_DELTAS))
+    fails = checked = amended = relowered = 0
     for rel, joints in sorted(want.items()):
         gp = os.path.join(ROOT, rel)
         if not os.path.exists(gp):
@@ -970,14 +980,24 @@ def check_path_migration() -> int:
                 fails += 1
                 continue
             jd = deltas.get(rel, {}).get(jid, {})
+            ld = lowered.get(rel, {}).get(jid, {})
             bad = 0
             for i, (g, o) in enumerate(zip(got, old)):
                 if bits([g]) == bits([o]):
-                    if str(i) in jd:
+                    if str(i) in jd or str(i) in ld:
                         print(f"  FAIL  path migration: {rel}:{jid}[{i}] matches "
-                              f"the frozen bits but a libm delta is pinned there "
+                              f"the frozen bits but a delta is pinned there "
                               f"— stale delta table")
                         bad += 1
+                    continue
+                e = ld.get(str(i))
+                if e is not None:
+                    if hx(o) == e["premigration"] and hx(g) == e["lowering"]:
+                        relowered += 1
+                        continue
+                    print(f"  FAIL  path migration: {rel}:{jid}[{i}] — the pinned "
+                          f"6.0 lowering delta does not match (got {hx(g)})")
+                    bad += 1
                     continue
                 d = jd.get(str(i))
                 if d is None or hx(o) != d["premigration"] or hx(g) != d["libm"]:
@@ -994,7 +1014,8 @@ def check_path_migration() -> int:
     if not fails:
         print(f"  ok    path migration: {checked} travel joint(s) sample "
               f"BIT-EQUAL to the pre-D4 wire polyline "
-              f"({amended} point(s) via the pinned libm delta table)")
+              f"({amended} point(s) via the pinned libm delta table, "
+              f"{relowered} via the pinned 6.0 lowering delta table)")
     return fails
 
 
@@ -1020,12 +1041,13 @@ def check_piece_emission() -> int:
            "u": [1.0, 0.0, 0.0], "v": [0.0, 1.0, 0.0]}])
     # the same circle under a quarter turn about +X: the BAKE moved the plane
     # into (û, v̂) and left `radius`/`a0`/`a1` alone (a rotation is a similarity
-    # with s = 1).
+    # with s = 1). IR 6.0: the quarter turn is exact, so v̂ is exactly +Z (5.x
+    # carried cos(pi/2) = 6.1e-17 in its y).
     want("a rotated circle rail bakes into its plane basis",
          joints["bead_ride"]["path_pieces"],
          [{"$": "Arc", "a0": 0.0, "a1": 6.283185307179586,
            "center": [0.0, 0.0, 0.0], "radius": 0.25,
-           "u": [1.0, 0.0, 0.0], "v": [0.0, 6.123233995736766e-17, 1.0]}])
+           "u": [1.0, 0.0, 0.0], "v": [0.0, 0.0, 1.0]}])
 
     gp2 = os.path.join(GOLDEN, "catmull_elbow_probe.ir.json")
     j2 = {j["id"]: j for j in json.load(open(gp2))["joints"]}
@@ -1063,10 +1085,13 @@ def check_version_gate() -> int:
     `decode`/`filter`, nullable channels and the `Xf.place` mark, so a 4.0
     reader refuses a 3.x wire too. The 5.0 release (texture-sort step 2) added
     six `TexOp` operations, which a 4.0 reader refuses by name, so a 5.0 reader
-    refuses a 4.x wire. The major gate turns each into a refusal."""
+    refuses a 4.x wire. The 6.0 release (`B-ZFIGHT` Part 2) made the value
+    layer exact and changed the meaning of `Xf` (a `Mat4` writes its chain), so
+    a 6.0 reader refuses a 5.x wire. The major gate turns each into a
+    refusal."""
     fails = 0
-    if ir.IR_MAJOR != 5 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 5.0 (texture-sort step 2), "
+    if ir.IR_MAJOR != 6 or ir.IR_MINOR != 0:
+        print(f"  FAIL  version: the shipped wire is 6.0 (the exact value layer), "
               f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):
@@ -1074,16 +1099,17 @@ def check_version_gate() -> int:
         fails += 1
     for stale in ({"aitna_ir": 2, "aitna_ir_minor": 2, "shape": "x", "joints": []},
                   {"aitna_ir": 3, "aitna_ir_minor": 2, "shape": "x", "joints": []},
-                  {"aitna_ir": 4, "aitna_ir_minor": 0, "shape": "x", "joints": []}):
+                  {"aitna_ir": 4, "aitna_ir_minor": 0, "shape": "x", "joints": []},
+                  {"aitna_ir": 5, "aitna_ir_minor": 0, "shape": "x", "joints": []}):
         try:
             ir.asset_from_json(stale)
             print(f"  FAIL  version: a v{stale['aitna_ir']}.{stale['aitna_ir_minor']} "
-                  f"wire was ACCEPTED by the v5 reader")
+                  f"wire was ACCEPTED by the v6 reader")
             fails += 1
         except ValueError:
             pass
     if not fails:
-        print("  ok    version: wire 5.0, `path` gone, a v2, v3 or v4 wire is refused")
+        print("  ok    version: wire 6.0, `path` gone, a v2, v3, v4 or v5 wire is refused")
     return fails
 
 

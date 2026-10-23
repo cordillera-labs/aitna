@@ -812,13 +812,13 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
                 let unset = (crate::realize::PROV_UNSET, Mat4::IDENT);
                 let pairs: Vec<(u32, Mat4)> = carried
                     .iter()
-                    .map(|f| back.get(f).copied().unwrap_or(unset))
+                    .map(|f| back.get(f).cloned().unwrap_or_else(|| unset.clone()))
                     .collect();
                 let prov: Vec<u32> = pairs.iter().map(|p| p.0).collect();
                 if prov.iter().any(|&p| p != crate::realize::PROV_UNSET) {
                     out.set_prov(prov);
                 }
-                let maps: Vec<Mat4> = pairs.iter().map(|p| p.1).collect();
+                let maps: Vec<Mat4> = pairs.iter().map(|p| p.1.clone()).collect();
                 out.set_tex_maps(&maps);
             }
         }

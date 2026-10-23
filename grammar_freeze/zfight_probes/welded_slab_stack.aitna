@@ -1,0 +1,12 @@
+# Four slabs welded into one stack, and four pads unioned to its sides. The solid
+# has no internal face: a union of stacked slabs is a solid whose seams are gone.
+# The review must stay silent. The Blender reference leaves a doubled face in the
+# plane z = 0.28 (36 polygons, one doubled -Z face), so it reports a z-fight
+# inside one part that the solid does not have.
+# Reduction of `tower_crane` (`base_static`).
+welded_slab_stack = shape {
+  let slab: Solid = box((-1.5, -1.5, 0), (1.5, 1.5, 0.22))
+  let stack: Solid = weld(linear(count: 4, offset: (0, 0, 0.22)) of { slab }) |> move((0, 0, 0.06))
+  let pad: Solid = box((-0.45, -0.28, 0), (0.45, 0.28, 0.14))
+  part base_static = stack ∪ (pad |> move((0, 2.1, 0))) ∪ (pad |> move((0, -2.1, 0))) ∪ (pad |> roty(pi / 2) |> move((2.1, 0, 0))) ∪ (pad |> roty(pi / 2) |> move((-2.1, 0, 0)))
+}

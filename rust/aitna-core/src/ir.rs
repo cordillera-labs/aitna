@@ -44,6 +44,15 @@ use serde_json::Value;
 // one: a new operation takes a new major. No other field changes, so a 4.0
 // wire IS a 5.0 wire under a new header; [`AssetIR::migrate`] upgrades 3.x and
 // 4.x alike.
+// v6 (`B-ZFIGHT` Part 2, the exact value layer; DECISIONS "The value layer is
+// EXACT; a float is a lowering"): an exact value is a tagged expression over
+// the closed node set of opsem §7.1 (`crate::wire6`). A `Mat4` writes its
+// CHAIN of factors (`x`) in place of `m`, a prim's params, an extrude's height
+// and a revolve's angle write their exact values, `param_values` writes a
+// rational string, and a joint or an anchor carries its exact record `x`
+// beside its lowering (ruling Q16). MAJOR because `Xf` changes meaning. A 5.x
+// wire IS valid 6.0 content (every number is an INEXACT f64, a `Mat4` keeps
+// `m`), so [`AssetIR::migrate`] changes only its header.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
 // by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2
@@ -52,8 +61,9 @@ use serde_json::Value;
 // v2 (DECISIONS 8c88f54): `finishes` carries EVERY finish — the shape's OWN
 // direct/composition-site finishes plus the propagated instanced ones — so a v1
 // decoder that re-derived direct finishes must reject a v2 wire.
-pub const IR_MAJOR: u32 = 5;
+pub const IR_MAJOR: u32 = 6;
 /// Wire minor — an additive optional field bumps this.
+/// 6.0: BREAKING — the exact value layer above.
 /// 5.0: BREAKING — the six `TexOp` operations above.
 /// 4.0: BREAKING — the five texture-sort changes above (R16).
 /// 3.2: a SOLITARY relief's `MeshData` carries per-face `spans`, and a
@@ -220,6 +230,12 @@ pub struct JointNode {
     /// sampling of spec §3.7.1 (`curve::sample_pieces`).
     #[serde(default)]
     pub path_pieces: Option<Vec<crate::geo::Piece>>,
+    /// IR 6.0 (`B-ZFIGHT` Part 2, ruling Q16): the EXACT `pivot` / `axis` /
+    /// `rest`, beside their lowering in the fields above, in its wire form
+    /// (`{"pivot": [e, e, e], "axis": [e, e, e], "rest": e}`, the exact
+    /// members only). `None` when nothing is exact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<Value>,
     /// Mount + provenance detail (`mount_*`, `*_source_ref`) carried verbatim.
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
@@ -255,6 +271,10 @@ pub struct AnchorNode {
     pub region_v0: Option<f64>,
     #[serde(default)]
     pub region_v1: Option<f64>,
+    /// IR 6.0 (ruling Q16): the EXACT `origin` / `axis` / `up` / `right` of an
+    /// `axis` or `frame` anchor, in its wire form; `None` when inexact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<Value>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -425,7 +445,8 @@ pub struct AssetIR {
     #[serde(default)]
     pub source: Option<String>,
     #[serde(default)]
-    pub param_values: BTreeMap<String, f64>,
+    #[serde(serialize_with = "crate::ir::ser_param_values", deserialize_with = "crate::ir::de_param_values")]
+    pub param_values: BTreeMap<String, crate::exactnum::Num>,
     #[serde(default)]
     pub params: Value,
     #[serde(default)]
@@ -454,20 +475,49 @@ pub struct AssetIR {
     pub instance_records: Vec<InstanceRecord>,
 }
 
+/// `param_values` on the wire (`exactnum::param_wire`).
+pub fn ser_param_values<S: serde::Serializer>(
+    v: &BTreeMap<String, crate::exactnum::Num>,
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+    let mut m = s.serialize_map(Some(v.len()))?;
+    for (k, n) in v {
+        m.serialize_entry(k, &crate::exactnum::param_wire(n))?;
+    }
+    m.end()
+}
+
+/// `param_values` read back (`exactnum::param_value`).
+pub fn de_param_values<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<String, crate::exactnum::Num>, D::Error> {
+    let raw: BTreeMap<String, Value> = serde::Deserialize::deserialize(d)?;
+    raw.into_iter()
+        .map(|(k, v)| crate::exactnum::param_value(&v).map(|n| (k, n)).map_err(serde::de::Error::custom))
+        .collect()
+}
+
 impl AssetIR {
     /// Read the wire, rejecting a wrong major (mirrors `asset_from_json`) and a
     /// `TexOp` whose `op` this reader does not know (texture-sort plan §13: a
     /// loud refusal that names the operation, never a fallback render).
     pub fn from_wire(text: &str) -> Result<AssetIR, String> {
-        let ir: AssetIR = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if ir.aitna_ir != IR_MAJOR {
-            let hint = if ir.aitna_ir == 3 || ir.aitna_ir == 4 {
+        // a 6.0 wire is rewritten into the in-memory form first (`wire6::read`)
+        let speaks = IR_MAJOR;
+        let mut raw: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if raw.get("aitna_ir").and_then(Value::as_u64) == Some(u64::from(speaks)) {
+            crate::wire6::read(&mut raw)?;
+        }
+        let ir: AssetIR = serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        if ir.aitna_ir != speaks {
+            let hint = if (3..=5).contains(&ir.aitna_ir) {
                 format!(" — `AssetIR::migrate` upgrades a {}.x wire", ir.aitna_ir)
             } else {
                 String::new()
             };
             return Err(format!(
-                "from_wire: wire major {}, this reader speaks aitna_ir {IR_MAJOR}.x{hint}",
+                "from_wire: wire major {}, this reader speaks aitna_ir {speaks}.x{hint}",
                 ir.aitna_ir
             ));
         }
@@ -480,10 +530,11 @@ impl AssetIR {
         Ok(ir)
     }
 
-    /// A 3.x or 4.x wire `v`, upgraded to the current wire (5.0). The twin of
-    /// `ir.migrate_wire`. A 4.x wire gets the new header and nothing else: 5.0
-    /// only added `TexOp` operations, so every 4.0 value means the same in 5.0.
-    /// A 3.x wire takes the 4.0 changes first:
+    /// A 3.x, 4.x or 5.x wire `v`, upgraded to the current wire (6.0). The twin
+    /// of `ir.migrate_wire`. A 4.x or 5.x wire gets the new header and nothing
+    /// else: 5.0 only added `TexOp` operations, and a 5.x wire is valid 6.0
+    /// content (every number is an INEXACT f64, a `Mat4` keeps `m`). A 3.x wire
+    /// takes the 4.0 changes first:
     ///
     /// - the header becomes the current one;
     /// - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
@@ -498,17 +549,18 @@ impl AssetIR {
     /// - no `Xf` gets a `place` mark: 3.x did not record placement, so a
     ///   migrated file reads every transform as modelling, as the 3.x reader did.
     ///
-    /// Readers still refuse a 3.x or 4.x wire at the header (R16); migration is
-    /// an explicit call. A wire that is not 3.x or 4.x is an error.
+    /// Readers still refuse a 3.x, 4.x or 5.x wire at the header (R16);
+    /// migration is an explicit call. A wire that is not 3.x, 4.x or 5.x is an
+    /// error.
     pub fn migrate(v: &Value) -> Result<Value, String> {
         let major = v.get("aitna_ir").and_then(Value::as_u64);
-        if major != Some(3) && major != Some(4) {
+        if !matches!(major, Some(3..=5)) {
             return Err(format!(
-                "migrate: wire major {}; this migration reads 3.x and 4.x only",
+                "migrate: wire major {}; this migration reads 3.x, 4.x and 5.x only",
                 v.get("aitna_ir").unwrap_or(&Value::Null)
             ));
         }
-        let mut out = if major == Some(4) {
+        let mut out = if major != Some(3) {
             v.clone()
         } else {
             migrate_node(v, None)
@@ -542,7 +594,11 @@ impl AssetIR {
 
     /// [`AssetIR::to_wire`], or the serializer's error.
     pub fn try_to_wire(&self) -> Result<String, String> {
-        let v = serde_json::to_value(self).map_err(|e| e.to_string())?;
+        let mut v = serde_json::to_value(self).map_err(|e| e.to_string())?;
+        // IR 6.0: the exact side records stand in their fields' place
+        if self.aitna_ir == 6 {
+            crate::wire6::emit(&mut v);
+        }
         Ok(crate::pyjson::dumps_pretty(&v) + "\n")
     }
 

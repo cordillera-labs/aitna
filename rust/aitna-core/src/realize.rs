@@ -200,7 +200,7 @@ impl Mesh {
     /// point `p` of the triangle. The identity when the mesh carries no layer.
     pub fn tex_of(&self, i: usize) -> Mat4 {
         match self.tex.get(i) {
-            Some(&k) => self.tex_maps[k as usize],
+            Some(&k) => self.tex_maps[k as usize].clone(),
             None => Mat4::IDENT,
         }
     }
@@ -219,7 +219,7 @@ impl Mesh {
         if let Some(k) = self.tex_maps.iter().rposition(|e| e == m) {
             return k as u32;
         }
-        self.tex_maps.push(*m);
+        self.tex_maps.push(m.clone());
         (self.tex_maps.len() - 1) as u32
     }
 
@@ -280,7 +280,7 @@ impl Mesh {
             return;
         }
         if self.tex.is_empty() {
-            self.tex_maps = vec![Mat4::IDENT, *c];
+            self.tex_maps = vec![Mat4::IDENT, c.clone()];
             self.tex = vec![1; self.tris.len()];
             return;
         }
@@ -927,10 +927,10 @@ fn unwrap_xf(g: &Geo) -> (Option<&Geo>, Mat4) {
     loop {
         match cur {
             Geo::Xf { mat: m, child, .. } => {
-                if let Geo::Mat4 { m } = m.as_ref() {
+                if let Geo::Mat4 { m, .. } = m.as_ref() {
                     let mut a = [0.0f64; 16];
                     a[..m.len().min(16)].copy_from_slice(&m[..m.len().min(16)]);
-                    mat = mat.matmul(&Mat4 { m: a });
+                    mat = mat.matmul(&Mat4::of(a));
                 }
                 match child {
                     Some(c) => cur = c,
@@ -1974,10 +1974,10 @@ fn slab_leaf<'g>(g: &'g Geo) -> Option<(SlabLeaf<'g>, Slab)> {
     } = cur
     {
         let inner = match xm.as_ref() {
-            Geo::Mat4 { m: mm } => {
+            Geo::Mat4 { m: mm, .. } => {
                 let mut a = Mat4::IDENT.m;
                 a[..mm.len().min(16)].copy_from_slice(&mm[..mm.len().min(16)]);
-                Mat4 { m: a }
+                Mat4::of(a)
             }
             _ => Mat4::IDENT,
         };
@@ -1994,7 +1994,7 @@ fn slab_leaf<'g>(g: &'g Geo) -> Option<(SlabLeaf<'g>, Slab)> {
     }
     let Geo::Extrude {
         profile: Some(p),
-        height,
+        height, ..
     } = cur
     else {
         return None;
@@ -2187,7 +2187,7 @@ fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
     // of the group's frame reads `mat·T·mat⁻¹` there (see `Mesh::transform`)
     let into_caller = |t: &Mat4| -> Mat4 {
         if *t == Mat4::IDENT || mat.linear_det().abs() < 1e-15 {
-            *t
+            t.clone()
         } else {
             mat.matmul(&t.matmul(&mat.inverse()))
         }
@@ -2240,7 +2240,7 @@ fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
                 if d < best {
                     best = d;
                     *slot = *id;
-                    stex[i] = wall_tex[li];
+                    stex[i] = wall_tex[li].clone();
                 }
             }
         }
@@ -2260,10 +2260,10 @@ fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>,
             place,
         } => {
             let inner = match xm.as_ref() {
-                Geo::Mat4 { m } => {
+                Geo::Mat4 { m, .. } => {
                     let mut a = Mat4::IDENT.m;
                     a[..m.len().min(16)].copy_from_slice(&m[..m.len().min(16)]);
-                    Mat4 { m: a }
+                    Mat4::of(a)
                 }
                 _ => Mat4::IDENT,
             };
@@ -2417,7 +2417,7 @@ pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
 
 fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     match g {
-        Geo::Prim { kind, params } => {
+        Geo::Prim { kind, params, .. } => {
             let mut m = bm_prim(kind, params)?;
             m.transform(mat);
             Ok(Some(m))
@@ -2429,10 +2429,10 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             place,
         } => {
             let inner = match xm.as_ref() {
-                Geo::Mat4 { m } => {
+                Geo::Mat4 { m, .. } => {
                     let mut a = Mat4::IDENT.m;
                     a[..m.len().min(16)].copy_from_slice(&m[..m.len().min(16)]);
-                    Mat4 { m: a }
+                    Mat4::of(a)
                 }
                 _ => Mat4::IDENT,
             };
@@ -2593,7 +2593,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         // profile FIRST and dispatches on what came back: a filled region
         // solidifies to a prism, and an OPEN path — which realizes to no mesh at
         // all — extrudes to a ruled wall with no caps.
-        Geo::Extrude { profile, height } => {
+        Geo::Extrude { profile, height, .. } => {
             let child = match profile.as_deref() {
                 Some(g) => realize_in(g, mat)?,
                 None => None,
@@ -2826,7 +2826,7 @@ pub fn rest_part_worlds(
         stack: &[&str],
     ) -> Mat4 {
         if let Some(w) = out.get(name) {
-            return *w;
+            return w.clone();
         }
         let j = by[name];
         let loc = rest_joint_local(j);
@@ -2846,7 +2846,7 @@ pub fn rest_part_worlds(
             }
             _ => loc,
         };
-        out.insert(name.to_string(), w);
+        out.insert(name.to_string(), w.clone());
         w
     }
 
@@ -2859,7 +2859,7 @@ pub fn rest_part_worlds(
             continue;
         };
         if j.kind == JointKind::Travel {
-            out.insert(part.clone(), *w);
+            out.insert(part.clone(), w.clone());
         } else {
             let p = j.pivot;
             out.insert(part.clone(), w.matmul(&Mat4::translate([-p[0], -p[1], -p[2]])));
@@ -3035,7 +3035,7 @@ mod tests {
     fn box_geo(min: [f64; 3], max: [f64; 3]) -> Geo {
         Geo::Prim {
             kind: "box".into(),
-            params: serde_json::json!({ "min": min, "max": max }),
+            params: serde_json::json!({ "min": min, "max": max }), x: None,
         }
     }
 
@@ -3077,11 +3077,11 @@ mod tests {
     fn disc_at(r: f64, z: f64) -> Geo {
         Geo::Xf {
             mat: Box::new(Geo::Mat4 {
-                m: Mat4::translate([0.0, 0.0, z]).m.to_vec(),
+                m: Mat4::translate([0.0, 0.0, z]).m.to_vec(), x: None,
             }),
             child: Some(Box::new(Geo::Prim {
                 kind: "disc".into(),
-                params: serde_json::json!({ "r": r }),
+                params: serde_json::json!({ "r": r }), x: None,
             })),
             place: false,
         }
@@ -3144,7 +3144,7 @@ mod tests {
             [-0.08, 0.04, 0.0], [-0.12, 0.04, 0.0]]);
         let prof = Geo::Prim {
             kind: "polygon".into(),
-            params: serde_json::json!({ "pts": pts }),
+            params: serde_json::json!({ "pts": pts }), x: None,
         };
         let rail: Vec<Vec3> = vec![
             [0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 1.2], [5.0, 0.0, 1.2]];
@@ -3385,7 +3385,7 @@ mod tests {
     /// One `Xf` over `child`, with the placement mark `place`.
     fn xf_of(m: &Mat4, child: Geo, place: bool) -> Geo {
         Geo::Xf {
-            mat: Box::new(Geo::Mat4 { m: m.m.to_vec() }),
+            mat: Box::new(Geo::Mat4 { m: m.m.to_vec(), x: None }),
             child: Some(Box::new(child)),
             place,
         }

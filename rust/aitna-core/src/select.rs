@@ -155,12 +155,12 @@ fn children(g: &Geo) -> Vec<&Geo> {
 fn hash_own(g: &Geo, h: &mut Fnv) {
     h.str(crate::realize::geo_kind(g));
     match g {
-        Geo::Mat4 { m } => {
+        Geo::Mat4 { m, .. } => {
             for x in m {
                 h.f64(*x);
             }
         }
-        Geo::Prim { kind, params } => {
+        Geo::Prim { kind, params, .. } => {
             h.str(kind);
             h.value(params);
         }
@@ -657,7 +657,7 @@ mod tests {
     fn prim(kind: &str, params: Value) -> Geo {
         Geo::Prim {
             kind: kind.into(),
-            params,
+            params, x: None,
         }
     }
 

@@ -346,11 +346,7 @@ pub fn ir_wire(
     params_json: &str,
     overlays_json: &str,
 ) -> Result<String, JsError> {
-    let params: std::collections::BTreeMap<String, f64> = if params_json.trim().is_empty() {
-        std::collections::BTreeMap::new()
-    } else {
-        serde_json::from_str(params_json).map_err(|e| JsError::new(&e.to_string()))?
-    };
+    let params = aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
     let (resolver, base_dir) = workspace(path, overlays_json)?;
     let mut env = match aitna_core::parse(src) {
         Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
@@ -393,11 +389,7 @@ pub fn instance_records(
     params_json: &str,
     overlays_json: &str,
 ) -> Result<String, JsError> {
-    let params: std::collections::BTreeMap<String, f64> = if params_json.trim().is_empty() {
-        std::collections::BTreeMap::new()
-    } else {
-        serde_json::from_str(params_json).map_err(|e| JsError::new(&e.to_string()))?
-    };
+    let params = aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
     let (resolver, base_dir) = workspace(path, overlays_json)?;
     let mut env = match aitna_core::parse(src) {
         Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
@@ -539,11 +531,7 @@ pub fn synthesize(
                 .map_err(|error| JsError::new(&format!("normal must be [x, y, z]: {error}")))?,
         )
     };
-    let params: std::collections::BTreeMap<String, f64> = if params_json.trim().is_empty() {
-        Default::default()
-    } else {
-        serde_json::from_str(params_json).map_err(|error| JsError::new(&error.to_string()))?
-    };
+    let params = aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
     let (resolver, base_dir) = workspace(path, overlays_json)?;
     let (candidates, picked_shape) = aitna_core::synthesize::synthesize_source(
         src,

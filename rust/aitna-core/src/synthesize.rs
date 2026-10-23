@@ -431,7 +431,7 @@ pub fn synthesize_source(
     point: Vec3,
     normal: Option<Vec3>,
     shape: Option<&str>,
-    params: &std::collections::BTreeMap<String, f64>,
+    params: &crate::compile::Params,
     base_dir: Option<&std::path::Path>,
     resolver: &crate::modules::Resolver,
 ) -> Result<(Vec<Candidate>, String), String> {
@@ -451,7 +451,7 @@ pub fn synthesize_source(
         })
         .cloned()
         .collect();
-    let asset = crate::compile::compile_static_in_with_resolver(
+    let asset = crate::compile::compile_static_with_params(
         shape_name,
         &geometry_body,
         source,
@@ -476,7 +476,7 @@ pub fn synthesize_source(
     let mut out = synthesize_asset(&asset, part, point, Some(snapped))?;
     let mut env = crate::eval::Env::from_body_with_params(
         &geometry_body,
-        params.clone().into_iter().collect(),
+        params.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
     );
     env.add_file_lets(&program);
     let mut isolable = Vec::new();

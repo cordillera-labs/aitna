@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 5,
+  "aitna_ir": 6,
   "aitna_ir_minor": 0,
   "anchors": [
     {
@@ -50,11 +50,69 @@
       "up": [
         1.0,
         0.0,
-        -0.0
+        0.0
       ],
       "up_x_source_ref": null,
       "up_y_source_ref": null,
-      "up_z_source_ref": null
+      "up_z_source_ref": null,
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1"
+          ]
+        ],
+        "origin": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "3/25"
+          ]
+        ],
+        "right": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "-1"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "up": [
+          [
+            "rat",
+            "1"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ]
+      }
     }
   ],
   "channels": [],
@@ -73,14 +131,32 @@
         "kind": "box",
         "params": {
           "max": [
-            0.3,
-            0.3,
-            0.06
+            [
+              "rat",
+              "3/10"
+            ],
+            [
+              "rat",
+              "3/10"
+            ],
+            [
+              "rat",
+              "3/50"
+            ]
           ],
           "min": [
-            -0.3,
-            -0.3,
-            -0.06
+            [
+              "rat",
+              "-3/10"
+            ],
+            [
+              "rat",
+              "-3/10"
+            ],
+            [
+              "rat",
+              "-3/50"
+            ]
           ]
         }
       },
@@ -130,12 +206,18 @@
         "$": "Xf",
         "child": {
           "$": "Extrude",
-          "height": 0.4,
+          "height": [
+            "rat",
+            "2/5"
+          ],
           "profile": {
             "$": "Prim",
             "kind": "disc",
             "params": {
-              "r": 0.05
+              "r": [
+                "rat",
+                "1/20"
+              ]
             }
           }
         },

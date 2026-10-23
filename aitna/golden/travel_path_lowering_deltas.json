@@ -1,0 +1,647 @@
+{
+  "_": "The travel samples that the IR 6.0 exact lowering (B-ZFIGHT Part 2) moves off the pre-D4 wire polyline: each point's frozen bits and the bits of the canonical sampling of the 6.0 pieces. Written ONCE at the 6.0 release; it does not regenerate. Read by aitna/test_ir_wire_postfreeze.py::check_path_migration.",
+  "aitna/golden/ir_wire_postfreeze/circle_rail_probe.ir.json": {
+    "bead_ride": {
+      "1": {
+        "lowering": [
+          "0x1.fb9ea92ec689bp-3",
+          "0x0.0p+0",
+          "0x1.0b5150f6da2d0p-5"
+        ],
+        "premigration": [
+          "0x1.fb9ea92ec689bp-3",
+          "0x1.26de4fe4d08afp-59",
+          "0x1.0b5150f6da2d0p-5"
+        ]
+      },
+      "10": {
+        "lowering": [
+          "0x1.0907dc1930690p-4",
+          "0x0.0p+0",
+          "0x1.ee8dd4748bf15p-3"
+        ],
+        "premigration": [
+          "0x1.0907dc1930690p-4",
+          "0x1.10c326f9dfea1p-56",
+          "0x1.ee8dd4748bf15p-3"
+        ]
+      },
+      "11": {
+        "lowering": [
+          "0x1.0b5150f6da2d5p-5",
+          "0x0.0p+0",
+          "0x1.fb9ea92ec689bp-3"
+        ],
+        "premigration": [
+          "0x1.0b5150f6da2d5p-5",
+          "0x1.17f7eee52cdb4p-56",
+          "0x1.fb9ea92ec689bp-3"
+        ]
+      },
+      "12": {
+        "lowering": [
+          "0x1.1a62633145c07p-56",
+          "0x0.0p+0",
+          "0x1.0000000000000p-2"
+        ],
+        "premigration": [
+          "0x1.1a62633145c07p-56",
+          "0x1.1a62633145c07p-56",
+          "0x1.0000000000000p-2"
+        ]
+      },
+      "13": {
+        "lowering": [
+          "-0x1.0b5150f6da2d1p-5",
+          "0x0.0p+0",
+          "0x1.fb9ea92ec689bp-3"
+        ],
+        "premigration": [
+          "-0x1.0b5150f6da2d1p-5",
+          "0x1.17f7eee52cdb4p-56",
+          "0x1.fb9ea92ec689bp-3"
+        ]
+      },
+      "14": {
+        "lowering": [
+          "-0x1.0907dc193068ep-4",
+          "0x0.0p+0",
+          "0x1.ee8dd4748bf15p-3"
+        ],
+        "premigration": [
+          "-0x1.0907dc193068ep-4",
+          "0x1.10c326f9dfea1p-56",
+          "0x1.ee8dd4748bf15p-3"
+        ]
+      },
+      "15": {
+        "lowering": [
+          "-0x1.87de2a6aea95ep-4",
+          "0x0.0p+0",
+          "0x1.d906bcf328d47p-3"
+        ],
+        "premigration": [
+          "-0x1.87de2a6aea95ep-4",
+          "0x1.04e39c006b272p-56",
+          "0x1.d906bcf328d47p-3"
+        ]
+      },
+      "16": {
+        "lowering": [
+          "-0x1.ffffffffffffcp-4",
+          "0x0.0p+0",
+          "0x1.bb67ae8584cabp-3"
+        ],
+        "premigration": [
+          "-0x1.ffffffffffffcp-4",
+          "0x1.e91a9fbe538a6p-57",
+          "0x1.bb67ae8584cabp-3"
+        ]
+      },
+      "17": {
+        "lowering": [
+          "-0x1.37af93f9513eap-3",
+          "0x0.0p+0",
+          "0x1.963268b572492p-3"
+        ],
+        "premigration": [
+          "-0x1.37af93f9513eap-3",
+          "0x1.c00fa407a22b7p-57",
+          "0x1.963268b572492p-3"
+        ]
+      },
+      "18": {
+        "lowering": [
+          "-0x1.6a09e667f3bccp-3",
+          "0x0.0p+0",
+          "0x1.6a09e667f3bcdp-3"
+        ],
+        "premigration": [
+          "-0x1.6a09e667f3bccp-3",
+          "0x1.8f5a0be038ed7p-57",
+          "0x1.6a09e667f3bcdp-3"
+        ]
+      },
+      "19": {
+        "lowering": [
+          "-0x1.963268b572491p-3",
+          "0x0.0p+0",
+          "0x1.37af93f9513ecp-3"
+        ],
+        "premigration": [
+          "-0x1.963268b572491p-3",
+          "0x1.57cf32fc2cb19p-57",
+          "0x1.37af93f9513ecp-3"
+        ]
+      },
+      "2": {
+        "lowering": [
+          "0x1.ee8dd4748bf15p-3",
+          "0x0.0p+0",
+          "0x1.0907dc1930690p-4"
+        ],
+        "premigration": [
+          "0x1.ee8dd4748bf15p-3",
+          "0x1.245884270dcd7p-58",
+          "0x1.0907dc1930690p-4"
+        ]
+      },
+      "20": {
+        "lowering": [
+          "-0x1.bb67ae8584cabp-3",
+          "0x0.0p+0",
+          "0x1.fffffffffffffp-4"
+        ],
+        "premigration": [
+          "-0x1.bb67ae8584cabp-3",
+          "0x1.1a62633145c06p-57",
+          "0x1.fffffffffffffp-4"
+        ]
+      },
+      "21": {
+        "lowering": [
+          "-0x1.d906bcf328d46p-3",
+          "0x0.0p+0",
+          "0x1.87de2a6aea965p-4"
+        ],
+        "premigration": [
+          "-0x1.d906bcf328d46p-3",
+          "0x1.b041559c5a0a5p-58",
+          "0x1.87de2a6aea965p-4"
+        ]
+      },
+      "22": {
+        "lowering": [
+          "-0x1.ee8dd4748bf14p-3",
+          "0x0.0p+0",
+          "0x1.0907dc1930695p-4"
+        ],
+        "premigration": [
+          "-0x1.ee8dd4748bf14p-3",
+          "0x1.245884270dcdcp-58",
+          "0x1.0907dc1930695p-4"
+        ]
+      },
+      "23": {
+        "lowering": [
+          "-0x1.fb9ea92ec689bp-3",
+          "0x0.0p+0",
+          "0x1.0b5150f6da2dfp-5"
+        ],
+        "premigration": [
+          "-0x1.fb9ea92ec689bp-3",
+          "0x1.26de4fe4d08bfp-59",
+          "0x1.0b5150f6da2dfp-5"
+        ]
+      },
+      "24": {
+        "lowering": [
+          "-0x1.0000000000000p-2",
+          "0x0.0p+0",
+          "0x1.1a62633145c07p-55"
+        ],
+        "premigration": [
+          "-0x1.0000000000000p-2",
+          "0x1.377ce858a5d48p-109",
+          "0x1.1a62633145c07p-55"
+        ]
+      },
+      "25": {
+        "lowering": [
+          "-0x1.fb9ea92ec689bp-3",
+          "0x0.0p+0",
+          "-0x1.0b5150f6da2d7p-5"
+        ],
+        "premigration": [
+          "-0x1.fb9ea92ec689bp-3",
+          "-0x1.26de4fe4d08b6p-59",
+          "-0x1.0b5150f6da2d7p-5"
+        ]
+      },
+      "26": {
+        "lowering": [
+          "-0x1.ee8dd4748bf15p-3",
+          "0x0.0p+0",
+          "-0x1.0907dc1930691p-4"
+        ],
+        "premigration": [
+          "-0x1.ee8dd4748bf15p-3",
+          "-0x1.245884270dcd8p-58",
+          "-0x1.0907dc1930691p-4"
+        ]
+      },
+      "27": {
+        "lowering": [
+          "-0x1.d906bcf328d47p-3",
+          "0x0.0p+0",
+          "-0x1.87de2a6aea961p-4"
+        ],
+        "premigration": [
+          "-0x1.d906bcf328d47p-3",
+          "-0x1.b041559c5a0a0p-58",
+          "-0x1.87de2a6aea961p-4"
+        ]
+      },
+      "28": {
+        "lowering": [
+          "-0x1.bb67ae8584cacp-3",
+          "0x0.0p+0",
+          "-0x1.ffffffffffffbp-4"
+        ],
+        "premigration": [
+          "-0x1.bb67ae8584cacp-3",
+          "-0x1.1a62633145c04p-57",
+          "-0x1.ffffffffffffbp-4"
+        ]
+      },
+      "29": {
+        "lowering": [
+          "-0x1.963268b572492p-3",
+          "0x0.0p+0",
+          "-0x1.37af93f9513eap-3"
+        ],
+        "premigration": [
+          "-0x1.963268b572492p-3",
+          "-0x1.57cf32fc2cb17p-57",
+          "-0x1.37af93f9513eap-3"
+        ]
+      },
+      "3": {
+        "lowering": [
+          "0x1.d906bcf328d46p-3",
+          "0x0.0p+0",
+          "0x1.87de2a6aea963p-4"
+        ],
+        "premigration": [
+          "0x1.d906bcf328d46p-3",
+          "0x1.b041559c5a0a3p-58",
+          "0x1.87de2a6aea963p-4"
+        ]
+      },
+      "30": {
+        "lowering": [
+          "-0x1.6a09e667f3bd0p-3",
+          "0x0.0p+0",
+          "-0x1.6a09e667f3bc9p-3"
+        ],
+        "premigration": [
+          "-0x1.6a09e667f3bd0p-3",
+          "-0x1.8f5a0be038ed2p-57",
+          "-0x1.6a09e667f3bc9p-3"
+        ]
+      },
+      "31": {
+        "lowering": [
+          "-0x1.37af93f9513ecp-3",
+          "0x0.0p+0",
+          "-0x1.963268b572490p-3"
+        ],
+        "premigration": [
+          "-0x1.37af93f9513ecp-3",
+          "-0x1.c00fa407a22b5p-57",
+          "-0x1.963268b572490p-3"
+        ]
+      },
+      "32": {
+        "lowering": [
+          "-0x1.0000000000004p-3",
+          "0x0.0p+0",
+          "-0x1.bb67ae8584ca9p-3"
+        ],
+        "premigration": [
+          "-0x1.0000000000004p-3",
+          "-0x1.e91a9fbe538a3p-57",
+          "-0x1.bb67ae8584ca8p-3"
+        ]
+      },
+      "33": {
+        "lowering": [
+          "-0x1.87de2a6aea95ep-4",
+          "0x0.0p+0",
+          "-0x1.d906bcf328d47p-3"
+        ],
+        "premigration": [
+          "-0x1.87de2a6aea95ep-4",
+          "-0x1.04e39c006b272p-56",
+          "-0x1.d906bcf328d47p-3"
+        ]
+      },
+      "34": {
+        "lowering": [
+          "-0x1.0907dc193068ep-4",
+          "0x0.0p+0",
+          "-0x1.ee8dd4748bf15p-3"
+        ],
+        "premigration": [
+          "-0x1.0907dc193068ep-4",
+          "-0x1.10c326f9dfea1p-56",
+          "-0x1.ee8dd4748bf15p-3"
+        ]
+      },
+      "35": {
+        "lowering": [
+          "-0x1.0b5150f6da2d2p-5",
+          "0x0.0p+0",
+          "-0x1.fb9ea92ec689bp-3"
+        ],
+        "premigration": [
+          "-0x1.0b5150f6da2d2p-5",
+          "-0x1.17f7eee52cdb4p-56",
+          "-0x1.fb9ea92ec689bp-3"
+        ]
+      },
+      "36": {
+        "lowering": [
+          "-0x1.a79394c9e8a0ap-55",
+          "0x0.0p+0",
+          "-0x1.0000000000000p-2"
+        ],
+        "premigration": [
+          "-0x1.a79394c9e8a0ap-55",
+          "-0x1.1a62633145c07p-56",
+          "-0x1.0000000000000p-2"
+        ]
+      },
+      "37": {
+        "lowering": [
+          "0x1.0b5150f6da2c5p-5",
+          "0x0.0p+0",
+          "-0x1.fb9ea92ec689cp-3"
+        ],
+        "premigration": [
+          "0x1.0b5150f6da2c5p-5",
+          "-0x1.17f7eee52cdb4p-56",
+          "-0x1.fb9ea92ec689cp-3"
+        ]
+      },
+      "38": {
+        "lowering": [
+          "0x1.0907dc1930688p-4",
+          "0x0.0p+0",
+          "-0x1.ee8dd4748bf16p-3"
+        ],
+        "premigration": [
+          "0x1.0907dc1930688p-4",
+          "-0x1.10c326f9dfea1p-56",
+          "-0x1.ee8dd4748bf16p-3"
+        ]
+      },
+      "39": {
+        "lowering": [
+          "0x1.87de2a6aea958p-4",
+          "0x0.0p+0",
+          "-0x1.d906bcf328d48p-3"
+        ],
+        "premigration": [
+          "0x1.87de2a6aea958p-4",
+          "-0x1.04e39c006b272p-56",
+          "-0x1.d906bcf328d48p-3"
+        ]
+      },
+      "4": {
+        "lowering": [
+          "0x1.bb67ae8584cabp-3",
+          "0x0.0p+0",
+          "0x1.fffffffffffffp-4"
+        ],
+        "premigration": [
+          "0x1.bb67ae8584cabp-3",
+          "0x1.1a62633145c06p-57",
+          "0x1.fffffffffffffp-4"
+        ]
+      },
+      "40": {
+        "lowering": [
+          "0x1.0000000000001p-3",
+          "0x0.0p+0",
+          "-0x1.bb67ae8584caap-3"
+        ],
+        "premigration": [
+          "0x1.0000000000001p-3",
+          "-0x1.e91a9fbe538a5p-57",
+          "-0x1.bb67ae8584caap-3"
+        ]
+      },
+      "41": {
+        "lowering": [
+          "0x1.37af93f9513e3p-3",
+          "0x0.0p+0",
+          "-0x1.963268b572497p-3"
+        ],
+        "premigration": [
+          "0x1.37af93f9513e3p-3",
+          "-0x1.c00fa407a22bdp-57",
+          "-0x1.963268b572497p-3"
+        ]
+      },
+      "42": {
+        "lowering": [
+          "0x1.6a09e667f3bcbp-3",
+          "0x0.0p+0",
+          "-0x1.6a09e667f3bcep-3"
+        ],
+        "premigration": [
+          "0x1.6a09e667f3bcbp-3",
+          "-0x1.8f5a0be038ed8p-57",
+          "-0x1.6a09e667f3bcep-3"
+        ]
+      },
+      "43": {
+        "lowering": [
+          "0x1.963268b572490p-3",
+          "0x0.0p+0",
+          "-0x1.37af93f9513ecp-3"
+        ],
+        "premigration": [
+          "0x1.963268b572490p-3",
+          "-0x1.57cf32fc2cb19p-57",
+          "-0x1.37af93f9513ecp-3"
+        ]
+      },
+      "44": {
+        "lowering": [
+          "0x1.bb67ae8584ca8p-3",
+          "0x0.0p+0",
+          "-0x1.0000000000004p-3"
+        ],
+        "premigration": [
+          "0x1.bb67ae8584ca8p-3",
+          "-0x1.1a62633145c0bp-57",
+          "-0x1.0000000000004p-3"
+        ]
+      },
+      "45": {
+        "lowering": [
+          "0x1.d906bcf328d47p-3",
+          "0x0.0p+0",
+          "-0x1.87de2a6aea95fp-4"
+        ],
+        "premigration": [
+          "0x1.d906bcf328d47p-3",
+          "-0x1.b041559c5a09ep-58",
+          "-0x1.87de2a6aea95fp-4"
+        ]
+      },
+      "46": {
+        "lowering": [
+          "0x1.ee8dd4748bf13p-3",
+          "0x0.0p+0",
+          "-0x1.0907dc193069fp-4"
+        ],
+        "premigration": [
+          "0x1.ee8dd4748bf13p-3",
+          "-0x1.245884270dce7p-58",
+          "-0x1.0907dc193069fp-4"
+        ]
+      },
+      "47": {
+        "lowering": [
+          "0x1.fb9ea92ec689bp-3",
+          "0x0.0p+0",
+          "-0x1.0b5150f6da2d4p-5"
+        ],
+        "premigration": [
+          "0x1.fb9ea92ec689bp-3",
+          "-0x1.26de4fe4d08b3p-59",
+          "-0x1.0b5150f6da2d4p-5"
+        ]
+      },
+      "48": {
+        "lowering": [
+          "0x1.0000000000000p-2",
+          "0x0.0p+0",
+          "-0x1.1a62633145c07p-54"
+        ],
+        "premigration": [
+          "0x1.0000000000000p-2",
+          "-0x1.377ce858a5d48p-108",
+          "-0x1.1a62633145c07p-54"
+        ]
+      },
+      "5": {
+        "lowering": [
+          "0x1.963268b572492p-3",
+          "0x0.0p+0",
+          "0x1.37af93f9513eap-3"
+        ],
+        "premigration": [
+          "0x1.963268b572492p-3",
+          "0x1.57cf32fc2cb17p-57",
+          "0x1.37af93f9513eap-3"
+        ]
+      },
+      "6": {
+        "lowering": [
+          "0x1.6a09e667f3bcdp-3",
+          "0x0.0p+0",
+          "0x1.6a09e667f3bccp-3"
+        ],
+        "premigration": [
+          "0x1.6a09e667f3bcdp-3",
+          "0x1.8f5a0be038ed5p-57",
+          "0x1.6a09e667f3bccp-3"
+        ]
+      },
+      "7": {
+        "lowering": [
+          "0x1.37af93f9513eap-3",
+          "0x0.0p+0",
+          "0x1.963268b572492p-3"
+        ],
+        "premigration": [
+          "0x1.37af93f9513eap-3",
+          "0x1.c00fa407a22b7p-57",
+          "0x1.963268b572492p-3"
+        ]
+      },
+      "8": {
+        "lowering": [
+          "0x1.0000000000001p-3",
+          "0x0.0p+0",
+          "0x1.bb67ae8584caap-3"
+        ],
+        "premigration": [
+          "0x1.0000000000001p-3",
+          "0x1.e91a9fbe538a5p-57",
+          "0x1.bb67ae8584caap-3"
+        ]
+      },
+      "9": {
+        "lowering": [
+          "0x1.87de2a6aea964p-4",
+          "0x0.0p+0",
+          "0x1.d906bcf328d46p-3"
+        ],
+        "premigration": [
+          "0x1.87de2a6aea964p-4",
+          "0x1.04e39c006b271p-56",
+          "0x1.d906bcf328d46p-3"
+        ]
+      }
+    }
+  },
+  "aitna/golden/ir_wire_postfreeze/rect_rail_probe.ir.json": {
+    "ride": {
+      "0": {
+        "lowering": [
+          "-0x1.c28f5c28f5c29p-3",
+          "0x0.0p+0",
+          "-0x1.8209f5b22baa7p-3"
+        ],
+        "premigration": [
+          "-0x1.c28f5c28f5c29p-3",
+          "-0x1.a9d3560a79693p-57",
+          "-0x1.8209f5b22baa6p-3"
+        ]
+      },
+      "1": {
+        "lowering": [
+          "0x1.c28f5c28f5c29p-3",
+          "0x0.0p+0",
+          "-0x1.8209f5b22baa7p-3"
+        ],
+        "premigration": [
+          "0x1.c28f5c28f5c29p-3",
+          "-0x1.a9d3560a79693p-57",
+          "-0x1.8209f5b22baa6p-3"
+        ]
+      },
+      "2": {
+        "lowering": [
+          "0x1.c28f5c28f5c29p-3",
+          "0x0.0p+0",
+          "0x1.8209f5b22baa7p-3"
+        ],
+        "premigration": [
+          "0x1.c28f5c28f5c29p-3",
+          "0x1.a9d3560a79693p-57",
+          "0x1.8209f5b22baa6p-3"
+        ]
+      },
+      "3": {
+        "lowering": [
+          "-0x1.c28f5c28f5c29p-3",
+          "0x0.0p+0",
+          "0x1.8209f5b22baa7p-3"
+        ],
+        "premigration": [
+          "-0x1.c28f5c28f5c29p-3",
+          "0x1.a9d3560a79693p-57",
+          "0x1.8209f5b22baa6p-3"
+        ]
+      },
+      "4": {
+        "lowering": [
+          "-0x1.c28f5c28f5c29p-3",
+          "0x0.0p+0",
+          "-0x1.8209f5b22baa7p-3"
+        ],
+        "premigration": [
+          "-0x1.c28f5c28f5c29p-3",
+          "-0x1.a9d3560a79693p-57",
+          "-0x1.8209f5b22baa6p-3"
+        ]
+      }
+    }
+  }
+}

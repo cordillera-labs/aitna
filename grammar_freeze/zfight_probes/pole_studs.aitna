@@ -1,0 +1,17 @@
+# A grid of studs on a sphere with 3 rows and 4 columns. The first and the last
+# row sit on the poles, where every column lands at one point with a different
+# turn about the pole axis. The stud is a square box, and a quarter turn maps it
+# onto itself, so the four studs of one pole are one solid four times. Every
+# face of one is coincident with the same face of the others: 6 z-fight pairs at
+# each pole, 12 in all. The layout frames come from a chart, which the exact
+# value layer lowers to floats.
+# Reduction of `sphere_grid_probe` (`grid_studs`).
+tile = shape {
+  part stud = cube((0.1, 0.1, 0.12)) |> move((0, 0, 0.06))
+}
+
+pole_studs = shape {
+  part orb = sphere(radius: 0.6)
+  surface outer_skin = spherical on orb
+  part grid_studs = grid(rows: 3, cols: 4) on outer_skin of { tile }
+}

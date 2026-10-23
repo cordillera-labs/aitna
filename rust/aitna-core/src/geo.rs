@@ -166,12 +166,25 @@ fn is_false(b: &bool) -> bool {
 // per material.
 #[allow(clippy::large_enum_variant)]
 pub enum Geo {
-    /// A row-major 4×4 matrix (`geo_to_json` tags `Mat4` specially).
-    Mat4 { m: Vec<f64> },
+    /// A row-major 4×4 matrix (`geo_to_json` tags `Mat4` specially). `x` is
+    /// its exact form (`B-ZFIGHT` Part 2): `m` is then
+    /// its lowering, and the 6.0 wire writes the chain in its place
+    /// ([`crate::wire6`]).
+    Mat4 {
+        m: Vec<f64>,
+        #[serde(rename = "$x", default, skip_serializing_if = "Option::is_none", with = "crate::wire6::xmat_serde")]
+        x: Option<std::rc::Rc<crate::mat4::XMat>>,
+    },
 
     /// A parametric primitive (box/cyl/cone/sphere/prism/disc/…). `params` is an
-    /// open scalar/vector dict.
-    Prim { kind: String, params: Value },
+    /// open scalar/vector dict. `x` holds the 6.0 wire form of each EXACT param
+    ///; `params` holds its lowering.
+    Prim {
+        kind: String,
+        params: Value,
+        #[serde(rename = "$x", default, skip_serializing_if = "Option::is_none")]
+        x: Option<Value>,
+    },
 
     /// An affine transform applied to a child subtree. `place` is true when the
     /// transform PLACES the child (an instance pose, an `attach` seat, a stamper
@@ -262,11 +275,14 @@ pub enum Geo {
         b: Option<Box<Geo>>,
     },
 
-    /// A linear extrude of a planar profile.
+    /// A linear extrude of a planar profile. `x` is the 6.0 wire form of an
+    /// EXACT height.
     Extrude {
         #[serde(default)]
         profile: Option<Box<Geo>>,
         height: f64,
+        #[serde(rename = "$x", default, skip_serializing_if = "Option::is_none")]
+        x: Option<Value>,
     },
 
     /// A sampled polyline (a sweep rail / map target) and, since phase D2, the
@@ -296,6 +312,9 @@ pub enum Geo {
         profile: Option<Box<Geo>>,
         angle: f64,
         axis: String,
+        /// The 6.0 wire form of an EXACT angle, in turns.
+        #[serde(rename = "$x", default, skip_serializing_if = "Option::is_none")]
+        x: Option<Value>,
     },
 
     /// A loft/skin between two profiles (`geo.py:330` — `a`/`b`). Two OPEN
