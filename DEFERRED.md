@@ -874,6 +874,11 @@ material, or an author-feedback report).
 colour, alpha, normal and ior unchanged in both frontends, and blends only
 roughness.
 
+**Criteria met 2026-10-21.** The first two shipped with IR 4.0 and IR 5.0.
+The weathered-bollard example repeats one mask over three channels, twice.
+The plan `agent-plans/2026-10-21-composed-surface-appearance.md` (§9, ruling
+S8) schedules `layer` with material `mix`.
+
 ## Solid textures (`ℝ³ → P`): procedural 3-D patterns and voxel grids
 
 The texture-sort plan (§2.4) defines one texture domain: the 2-D surface
@@ -923,6 +928,13 @@ continuous.
 surface, or a consumer that reads a field over space (an SDF backend, a volume
 renderer).
 
+**Reopened 2026-10-21.** The render-parity measurement showed that the 2-D box
+projection draws mirrored patches and seams on the corpus's curved parts, and
+that the Blender reference already draws a solid field. The plan
+`agent-plans/2026-10-21-composed-surface-appearance.md` proposes a solid
+reading for a procedural leaf under `uv:box`, with a stock `Frame` (the
+wood-grain placement this entry asks for). It is unratified.
+
 ## A bake to unique UVs: the lowering for appearance glTF cannot express
 
 glTF 2.0 (GLB is its binary container, the same schema) samples a texture
@@ -961,6 +973,10 @@ What it costs, recorded so the work starts from it:
 **Trigger:** the first export where a triplanar image or a solid texture must
 look right in a core glTF viewer, or the scene-budget atlas (§8.2) starting,
 whichever is first.
+
+**Reopened 2026-10-21** with the solid-texture plan
+(`agent-plans/2026-10-21-composed-surface-appearance.md`, §10.1). Its first
+unwrap is the six box groups packed apart in one atlas.
 
 ## The swept VOLUME of a self-crossing sweep — parked behind a robust convex hull
 
