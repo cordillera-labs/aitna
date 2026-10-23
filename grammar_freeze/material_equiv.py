@@ -752,6 +752,12 @@ def _texture_info(sock, depth: int = 0) -> dict:
             inner["colors"] = [[round(x, 6) for x in list(a.default_value)[:3]],
                                [round(x, 6) for x in list(b.default_value)[:3]]]
         return inner
+    if idn == "ShaderNodeTexImage" and getattr(node, "label", "") == "aitna_bake" \
+            and "aitna_texture" in node:
+        # a BAKED procedural channel (`aitna/bpy/bake.py`): the image holds
+        # Aitna's own field, and the node carries the record of its recipe
+        # (`render.py::_tex_record`, the twin of `finish.rs::tex_info`).
+        return json.loads(node["aitna_texture"])
     if idn == "ShaderNodeTexImage":
         img = node.image
         path = getattr(img, "filepath_raw", None) or getattr(img, "filepath", None)

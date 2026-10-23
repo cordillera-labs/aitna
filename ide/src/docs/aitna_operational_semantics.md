@@ -962,6 +962,134 @@ values").
 (Flush sub-face painted decals ride this substrate too — a `finish` on an un-raised
 mark, §3.9.)
 
+**The reading of a procedural leaf** (composed-surface-appearance plan §5, ruling S1). A
+procedural leaf `texture(pattern: k, …)` denotes a field. The `uv:` mode of the finish
+selects the coordinate that the leaf reads:
+
+| Finish `uv:` | Procedural leaf | Image leaf |
+|---|---|---|
+| `box` (the default), `generated`, `triplanar` | SOLID: the texture-space position, through the default frame | 2-D: the projection of the mode |
+| `chart` | 2-D: the chart coordinate | 2-D: the chart coordinate |
+| a flush decal | 2-D: the footprint coordinate | 2-D: the footprint coordinate |
+
+The texture-space position is `p = M_tex·x` for a surface point `x` (R13, R18; IR
+"Texture and material values", item 5). A placement carries the field with the part, and a
+joint pose does not move the field across the surface. Every operation of a tree is point
+by point, so the leaves of one tree can take different readings: in a `box` finish, an
+image leaf reads the box projection and a procedural leaf in the same tree reads `p`.
+
+*The default frame.* A solid leaf reads `p` in a frame with normal `+X` and up `+Z` in
+object space. The local axes are `z` = the normal, `y` = the up and `x = y × z`, so
+`local(p) = (p_y, p_z, p_x)`. A directional kernel (`wave`, `gradient`) varies along local
+`z`, which is object `X`.
+
+*The units of a solid leaf.* With `pitch: d`, `q = local(p)·k` with `k = 1 / max(d, 10⁻⁶)`:
+one repeat every `d` metres. With `scale: s`, `q = s·local(g)` with `s = max(s, 10⁻⁴)` and
+`g_a = (p_a − lo_a) / span_a` per object axis `a`, where `lo` and `span` are the bounding box
+of the part's texture-space positions; `g_a = ½` on an axis with `span_a ≤ 10⁻¹²`. So
+`scale: s` is `s` repeats across the part's bounding box.
+
+**The pattern kernels.** Aitna owns each definition below (plan §6.2). The realizers draw
+these functions, not the native pattern nodes of a renderer. The 3-D kernels use only
+integer hashing, `⌊·⌋`, `+ − × ÷` and `√`, each correctly rounded in IEEE double, so every
+realizer gets the same value to the last bit. `aitna/texfield.py` and
+`rust/aitna-core/src/texbake.rs` implement them, and `grammar_freeze/texture_equiv.py`
+grades the two.
+
+```
+h3(i, j, k)  = H((i·374761393) ⊕ (j·668265263) ⊕ (k·2246822519))     u32, wrapping
+H(h)         = h₂ ⊕ (h₂ ≫ 16),  h₂ = (h ⊕ (h ≫ 13))·1274126177           u32, wrapping
+r(c, σ)      = h3(c_x + 7919σ, c_y − 104729σ, c_z + 15731σ) / 2³²        in [0, 1)
+φ(t)         = t³(t(6t − 15) + 10)
+N(q)         = trilinear blend, by φ of frac(q), of the eight corners c ∈ ⌊q⌋ + {0,1}³,
+               corner value G[h3(c) mod 12] · (q − c);  G = the 12 edge directions
+               (±1, ±1, 0), (±1, 0, ±1), (0, ±1, ±1) in the order of `texfield.GX/GY/GZ`
+fbm(q)       = clamp(½ + 0.4 · Σₒ₌₀³ 2⁻ᵒ N(2ᵒq) / 1.875, 0, 1)
+F1(q, ρ)     = min over c ∈ ⌊q⌋ + {−1, 0, 1}³ of |f_c − q|,
+               f_c = c + ½ + ρ·(r(c, σ) − ½) per axis, σ = 2, 3, 4 for x, y, z
+band(t)      = τ²(3 − 2τ),  τ = 1 − |2·frac(t + ¼) − 1|
+```
+
+A lattice index is `⌊q⌋` read modulo 2³². The lattice kinds read `q' = q + (½, ½, ½)`: a
+face of a box lies on a lattice plane of `g` at every whole `scale:`, and the offset puts
+that face in the middle of a cell, so the field on it does not depend on the last bit of a
+coordinate.
+
+| Kind | SOLID reading at `q` |
+|---|---|
+| `checker` | `base` where `⌊q'_x⌋ + ⌊q'_y⌋ + ⌊q'_z⌋` is even, else `accent` |
+| `grid` | `accent` where `frac(q'_a) < 0.04` or `> 0.96` on one axis `a` or more, else `base` |
+| `dots` | `mix(base, accent, 1 − smoothstep(0.26, 0.34, F1(q', 0.35)))` |
+| `voronoi` | `mix(base, accent, clamp(F1(q', 1), 0, 1))` |
+| `noise` | `fbm(q')` |
+| `wave` | `mix(base, accent, band(q_z · 10 / π²))` |
+| `gradient` | `clamp(q_z, 0, 1)` |
+
+The 2-D reading at `(x, y)`, with the repeat count `s` (`scale:`, or `1 / pitch`):
+
+| Kind | 2-D reading |
+|---|---|
+| `checker` | `base` where `⌊sx⌋` and `⌊sy⌋` have the same parity, else `accent` |
+| `grid` | `accent` where `frac(sx)` or `frac(sy)` is within 0.04 of 0 or 1, else `base` |
+| `dots` | `mix(base, accent, 1 − smoothstep(0.26, 0.34, F1₂(s·(x, y), 0.35)))` |
+| `voronoi` | `mix(base, accent, clamp(F1₂(s·(x, y), 1), 0, 1))` |
+| `noise` | `clamp(½ + ½ · Σₒ₌₀³ 2⁻ᵒ N₂(2ᵒ s·(x, y)) / 1.875, 0, 1)` |
+| `wave` | `mix(base, accent, ½ + ½ sin(20 s x / π))` |
+| `gradient` | `clamp(s x, 0, 1)` |
+
+`F1₂` and `N₂` are the 2-D forms: the nine cells around `⌊·⌋` and the hash `hash2`, and a
+gradient of angle `2π·r` at each corner (`texbake::perlin`, `texbake::voronoi_f1`). A
+`pitch:` leaf on a periodic 2-D mapping bakes a seamless tile (`texbake::metric_tile`).
+
+The colour rules are the same in both readings. `noise` and `gradient` with fewer than two
+`colours:` give the grey `(f, f, f)`, and with two give `mix(base, accent, f)`. The other
+five kinds take `base` and `accent` from `colours:`, and with fewer than two the grey ends
+`(0.75, 0.75, 0.75)` and `(0.18, 0.18, 0.18)`. `range: (lo, hi)` remaps the field once at
+the leaf output, `lo + (hi − lo)·c` per component; with no `colours:` on the five two-tone
+kinds the range REPLACES the grey ends and is not applied again (R14).
+
+**Realization.** A realizer evaluates the tree of a channel at each texel's OWN surface
+sample (plan §10.1). The GLB writer and the Blender reference unwrap each material on its
+parts with one method (`atlas::Atlas`, `aitna/bpy/bake.py`), bake the same field into
+the atlas, and sample it through the atlas coordinate. A tree that reads only `uv` (image
+leaves) keeps the image's own tile. A decal bakes its footprint rectangle.
+
+*The chart tile.* Under `uv:chart` the 2-D reading bakes the unit cell `[0, 1)²` once and
+the sampler repeats it. One chart unit is ONE metric length: the longer side of a flat
+face, or the circumference of a cylinder wall. A flat face stays inside `[0, 1)²`. A wall
+closes at `u = 1` and can pass `v = 1`. So the repeat must have no seam. For `noise`,
+`voronoi` and `dots` the realizer takes `n = max(1, ⌊scale + ½⌋)` cells per unit, sets
+`scale = n` and wraps the lattice index modulo `n`. For `wave` it takes
+`c = max(1, ⌊scale·10/π² + ½⌋)` whole cycles and sets `scale = c·π²/10`.
+`checker`, `grid` and `gradient` keep the author's count: an odd `checker` count puts two
+like squares side by side at the wrap. A `pitch:` leaf keeps its metric tile.
+(`texbake::TexSpec::for_chart`, `texfield.for_chart`.) A wall taller than its
+circumference repeats the cell every circumference, with no seam.
+
+*The height of `normal:`.* The bump channel reads the luminance of the leaf as a height
+`h`. One unit of `h` is `R = BUMP_RELIEF_M` metres of relief (`texfield.BUMP_RELIEF_M`,
+`texbake::BUMP_RELIEF_M`; `R = 0.002`). So a leaf with `range: (0, 1)` stands 2 mm from
+its lowest point to its highest. The slope of the surface along a direction of arc length
+`s` (in metres of the placed surface) is `R·∂h/∂s`. The slope does not depend on the size
+of the part, on the atlas size, or on a bake resolution; `scale:` and `pitch:` only set the
+gradient of `h`. The Blender reference sets the Bump node to Strength 1 and Distance `R`.
+The GLB writes the tangent-space normal `(−R·∂h/∂s_T, −R·∂h/∂s_B, 1)/‖·‖`.
+
+*The strip.* A tree whose leaves are all `wave` leaves with one `pitch:` p is a function
+of `t = x·10/(π²·p)` alone, where `x` is the texture-space X (the wave kernel above). An
+atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
+on a large part. When the texels that the tree asks for over the longest axis of a part
+pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` fixes
+it), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
+The GLB writes one extra `TEXCOORD_k` with `u = t` and a `v` along the face direction
+perpendicular to X, and the texture names `texCoord: k` with a REPEAT sampler. Blender
+reads the same coordinate through a UV map. The channel groups are `base_colour`, the pair
+`roughness` and `metallic` (they share one glTF texture), `normal` and `emission`. The
+strip normal is exact where the face normal is perpendicular to X; on a tilted face the GLB
+slope is larger by `1/|w_∥|`. (`texbake::TexNode::strip_scale`, `realize.rs::strip_groups`,
+`bake.py::_split_strips`.) Any other tree whose grain the atlas cannot resolve bakes soft,
+and the export review records `density_held < 1` for the atlas.
+
 **Spacing is the combinator's OWN parameter, reinterpreted in the chart** — `on S` does
 not add a universal control. The two families differ:
 

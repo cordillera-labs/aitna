@@ -518,6 +518,121 @@ the default frame and `uv:box` already determine it. So steps 1–5 are a
 realizer change under the current IR, and step 12 carries only the new
 constructs.
 
+### 14.1 Steps 1–5 progress (2026-10-21, branch `appearance/solid-parity`)
+
+Built under the current wire (IR 5.0, no new field), as §14 says it can be.
+
+1. **Spec and twin.** Operational semantics § appearance holds the reading
+   table, the default frame, the units and one definition per kernel in ℝ³
+   and ℝ². `aitna/texfield.py` is the ONE Python definition, behind an OPS
+   object: Python floats for one point, Blender's numpy for an array. The
+   two paths agree to the last bit, measured on 500 random points per kernel.
+   `texture_equiv` grades 32 SOLID cases against the Rust twin.
+2. **Kernels.** `texbake::sample3` and `solid_coord`, and a tree samples a
+   `texbake::Sample` (`sample_node_at`).
+3. **Unwrap and bake.** `aitna_core::atlas`; the GLB writer bakes each SOLID
+   slot once, on one atlas over all its parts (`realize.rs::SolidBake`).
+4. **Blender.** `aitna/bpy/bake.py` bakes the same field on the same method
+   of unwrap and reads it through an Image node. The native pattern nodes no
+   longer reach a render: a `uv:chart` leaf reads a baked tile, a decal leaf a
+   baked footprint. The image node carries the analytic record that
+   `material_equiv` used to read off the native graph (`_tex_record`).
+5. **Gate.** `aitna/bpy/test_render_parity.py`, in the full matrix.
+
+**Decisions taken in the build, each the recommended option** (OPEN until
+Alex rules):
+
+- **OPEN-A: one atlas per MATERIAL, not per part.** §10.1 says "a per-part
+  atlas". A per-part raster needs one glTF material per (material, part),
+  which splits the material partition (`mid`), the by-name runtime contract
+  and the Blender material cache. *Recommendation, built:* one atlas per
+  material over every part that carries it, each part at its own texel
+  density. §8.2 of the texture-sort plan already groups an atlas by `mid`.
+- **OPEN-B: a fold opens a new chart; it is not reported as a defect.** The
+  separating-axis test that detects a fold is also the cure: the triangle
+  that overlaps goes to a new chart, so no two surface points share a texel.
+  A report under "A diagnostic code names a DEFECT CLASS" would name a defect
+  the asset does not have. *Recommendation, built:* the export review's
+  `texture_bake.atlases[]` records `charts` and `folds` per material, and no
+  `W-` code exists. A future code would name a fold the unwrap cannot
+  resolve; none exists now.
+- **OPEN-C: the atlas cap and a fine `pitch:` on a large part.** The atlas
+  follows the smallest length scale up to `AUTO_MAX_PX` (1024). A wave of
+  1.5 mm pitch on a 0.3 m panel then gets about 5 texels per band, where
+  the old metric TILE repeated one sharp band. Parity holds (both realizers
+  read one raster), and the look softens. *Recommendation:* a periodic leaf
+  that alone fills a channel keeps a metric tile on a second UV set, as
+  before; a profile raises the cap. Not built.
+- **OPEN-D: the bump gain.** The atlas normal map keeps `BUMP_GAIN` per unit
+  of the bbox-normalized coordinate, so a box face keeps the slope the tile
+  gave it. The per-metre gain of Blender's Bump node is still the
+  TECH_DEBT `normal:` entry.
+
+- **OPEN-A, refined (2026-10-22, branch `appearance/bake-dedup`): the GLB
+  writer shares the bake between slots with identical inputs.** `finish.rs`
+  mints one slot per copy of a part, so "one atlas per material" in the GLB
+  writer was one atlas per SLOT. The solar concentrator (36 heliostat copies)
+  baked 40 atlases and encoded each raster again for every slot. The writer
+  now keys a SOLID bake on its exact inputs (the slot's texture records, the
+  texture-space triangles, the image coordinates, the box of each part, the
+  texture size and the area ratio of placed to texture-space triangles). Slots
+  with one key share one `SolidCore`: the same atlas, the same rasters and one
+  PNG per raster. Each slot keeps its own triangle index, so every copy
+  writes its own `TEXCOORD_0` from the shared layout. The layout comes from
+  the first copy in slot-name order, so a rotated copy reads the first
+  copy's placed-frame unwrap. The texture-space geometry is identical, so the
+  surface looks the same; only the texel layout is the first copy's. Copies
+  that differ in texture space (the heliostat mirrors, which carry a per-copy
+  aim) do not share. RESEARCH, "The SOLID bake runs once per distinct input".
+
+### 14.2 Quality follow-ups (2026-10-22, branch `appearance/quality-followups`)
+
+Three visual defects that steps 1–5 left. Each is built. The IR wire does not change.
+
+**OPEN-D, closed: the bump slope is per metre.** One unit of `normal:` height is
+`R = BUMP_RELIEF_M = 0.002` m of relief (`texfield.BUMP_RELIEF_M`, `texbake::BUMP_RELIEF_M`;
+`texture_equiv` grades the equality). The surface slope is `R·∂h/∂s` per metre of the
+placed surface, so it depends on neither the size of the part nor the atlas size.
+The atlas path differences `h` over half a texel each way and divides by the metres of that
+step in the placed frame. A tile path divides by the metres of one UV unit: `tile_m` for a
+`pitch:` leaf, else the area-weighted mean over the slot (`realize.rs::uv_units`). The
+Blender Bump node takes Strength 1 and Distance `R`.
+*Evidence for the value.* Before the change the reference used Distance 1 (a slope `dh/dm`)
+and the GLB used `0.0078·dh/dbbox`, so the reference slope was `128/L` times the GLB slope for a part of size `L`.
+`rp_bump_large` (a 1.2 m part) failed the gate at ΔE00 2.04 mean, 6.45 p95. I rendered the
+reference at `R` = 0.0005, 0.002, 0.008 and 0.03 on `rp_bump_small`, `rp_bump_large` and
+`brushed_steel_panel`. At 0.0005 the grain is faint. At 0.002 a `range: (0, 1)` noise of
+12 mm cells reads as a visible grain, and the corpus ranges (0.25 to 2.2) give slopes of
+0.02 to 0.9. At 0.008 it is strong, and at 0.03 it saturates. The old GLB look at a 0.4 m
+part is `R ≈ 0.02`; the old reference is `R = 1`. Both saturate the fine recipes. I chose
+0.002. **OPEN (recommendation built):** Alex may want another `R`; it is one constant in
+two files.
+
+**Chart seams, closed.** `TexSpec::for_chart` gives `noise`, `voronoi` and `dots` a whole
+number of cells and a lattice period equal to it, and `wave` a whole number of cycles
+(operational semantics, "The chart tile"). The tile repeats with no seam in the closed
+direction (the angle) and in the open direction past 1. The plan's wording "non-periodic
+over the open coordinate" is not built: a flat face never leaves `[0, 1)²`, and a wall
+taller than its circumference repeats the cell, seamless, every circumference.
+**OPEN (recommendation built):** a taller tile (K whole units) would remove that repeat at the
+cost of the chart extent in the writer and in the reference. `checker` and `grid` keep the
+author's count. The test measures the jump across the edge against the jump inside the cell
+(`texture_equiv.seam_cases`, `texbake::tests::a_chart_tile_repeats_with_no_seam`) and the
+selftest proves that it fails without the period.
+
+**OPEN-C, closed for `wave`: the 1-D strip.** The plan's recommendation was a metric tile on
+a second UV set. A 2-D tile cannot hold a 3-D solid field. Only a field of one coordinate has
+an exact lower-dimension form, and the solid `wave` is one (`q_z`, object X). So a channel
+group whose trees are all `wave` leaves with one `pitch:` is held by a 128-texel strip with a
+REPEAT sampler on its own `TEXCOORD_k`, when the texels it asks for over the longest axis of a
+part pass the atlas side (`realize.rs::strip_groups`; the Blender twin is
+`bake.py::_split_strips`). The texel density follows the smallest length scale of the tree
+(`atlas::density`: 48 texels per band). The brushed-steel GLB shrinks from 343 KB to 39 KB.
+Limits, each recorded in TECH_DEBT: a tilted face gets a strip normal that is too strong by
+`1/|w_∥|`; a `scale:` wave, `noise`, `voronoi`, `dots`, `checker` and `grid` have no strip
+(they are 3-D fields), so their grain bakes soft when the atlas cap bites. The export review
+now records `density_held` per atlas and the list of strips. The cap stays 1024.
+
 ## How this file retires
 
 Each ruling goes to `DECISIONS.md`. The texture-sort plan gains a dated

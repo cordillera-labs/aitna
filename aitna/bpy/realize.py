@@ -1172,6 +1172,12 @@ def _boolean(a, b, op):
     # attribute on both sides and interpolates it onto the cut faces
     _ensure_tex(a)
     _ensure_tex(b)
+    # The EXACT solver does not carry a POINT attribute of the operand `b` onto
+    # the result: it writes another vertex's value or zero (RESEARCH, "The
+    # EXACT boolean scrambles the texture-space attribute"). The repair reads
+    # the two operands BEFORE the cut and rewrites `aitna_tex` after it.
+    fa, fb = _tex_affine(a), _tex_affine(b)
+    snap = (_tex_snapshot(a), _tex_snapshot(b))
     mod = a.modifiers.new("bool", "BOOLEAN")
     mod.operation = {"union": "UNION", "diff": "DIFFERENCE",
                      "intersect": "INTERSECT"}[op]
@@ -1184,7 +1190,118 @@ def _boolean(a, b, op):
     if _SELF_OVERLAP in a:
         del a[_SELF_OVERLAP]         # the result is a union, not a concatenation
     _clean_coincident(a)
+    if fa is not None and fb is not None and _affine_close(fa, fb):
+        _set_tex_affine(a, fa)
+    else:
+        _restore_tex(a, snap, fa, fb)
     return a
+
+
+# A position and a texture-space value are float32 in Blender, so two fits of
+# ONE map differ by about 4e-7 (measured on `tread_plate`). A tolerance of 1e-7
+# called them two maps, and the first such pair made the whole plate non-affine.
+_TEX_TOL = 1e-5
+
+
+def _tex_snapshot(obj):
+    """`(co, tex)` of `obj` as two n x 3 arrays, or None without `aitna_tex`."""
+    a = _tex_attr(obj)
+    n = len(obj.data.vertices)
+    if a is None or n == 0:
+        return None
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    co = np.zeros(3 * n)
+    tx = np.zeros(3 * n)
+    obj.data.vertices.foreach_get("co", co)
+    a.data.foreach_get("vector", tx)
+    return co.reshape(n, 3), tx.reshape(n, 3)
+
+
+def _restore_tex(obj, snap, fa, fb):
+    """Rewrite `aitna_tex` of the cut result `obj`, vertex by vertex, when the
+    two operands carry different maps. A result vertex at the position of an
+    operand vertex takes that vertex's value (operand `a` first). A vertex made
+    by the cut lies on a face of both operands and takes the map of `a`, else of
+    `b`. No map and no match: the vertex position, the identity."""
+    a = _tex_attr(obj)
+    n = len(obj.data.vertices)
+    if a is None or n == 0:
+        return
+    import numpy as np
+    co = np.zeros(3 * n)
+    obj.data.vertices.foreach_get("co", co)
+    co = co.reshape(n, 3)
+    trees = []
+    for sn in snap:
+        if sn is None:
+            trees.append(None)
+            continue
+        kd = mathutils.kdtree.KDTree(len(sn[0]))
+        for i, p in enumerate(sn[0]):
+            kd.insert(Vector(p), i)
+        kd.balance()
+        trees.append(kd)
+    out = co.copy()
+    for v in range(n):
+        p = Vector(co[v])
+        done = False
+        for kd, sn in zip(trees, snap):
+            if kd is None:
+                continue
+            _, i, d = kd.find(p)
+            if d <= _TEX_TOL:
+                out[v] = sn[1][i]
+                done = True
+                break
+        if done:
+            continue
+        for f in (fa, fb):
+            if f is not None:
+                out[v] = [f[r][0] * co[v][0] + f[r][1] * co[v][1] + f[r][2] * co[v][2] + f[r][3]
+                          for r in range(3)]
+                break
+    a.data.foreach_set("vector", out.reshape(-1))
+
+
+def _tex_affine(obj):
+    """The affine map `T` (a 3 × 4 nested list) with `aitna_tex = T·(co, 1)` at
+    every vertex of `obj`, or None when no one map fits to `_TEX_TOL`."""
+    a = _tex_attr(obj)
+    me = obj.data
+    n = len(me.vertices)
+    if a is None or n == 0:
+        return None
+    co = [0.0] * (3 * n)
+    tx = [0.0] * (3 * n)
+    me.vertices.foreach_get("co", co)
+    a.data.foreach_get("vector", tx)
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    X = np.hstack([np.array(co).reshape(n, 3), np.ones((n, 1))])
+    Y = np.array(tx).reshape(n, 3)
+    T, *_ = np.linalg.lstsq(X, Y, rcond=None)
+    if np.abs(X @ T - Y).max() > _TEX_TOL:
+        return None
+    return T.T.tolist()
+
+
+def _affine_close(f, g, tol=_TEX_TOL):
+    return all(abs(f[i][j] - g[i][j]) <= tol for i in range(3) for j in range(4))
+
+
+def _set_tex_affine(obj, t):
+    a = _tex_attr(obj)
+    me = obj.data
+    if a is None:
+        return
+    n = len(me.vertices)
+    co = [0.0] * (3 * n)
+    me.vertices.foreach_get("co", co)
+    out = []
+    for i in range(n):
+        p = co[3 * i:3 * i + 3]
+        out.extend(t[r][0] * p[0] + t[r][1] * p[1] + t[r][2] * p[2] + t[r][3]
+                   for r in range(3))
+    a.data.foreach_set("vector", out)
 
 
 def _bevel_selective(obj, width, sel, mat, segments=1):

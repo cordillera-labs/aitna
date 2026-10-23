@@ -5998,7 +5998,10 @@ measurement that built it:
   `v = 1 − y` over a raster whose first row is `y = 0`. A comparison image of
   Aitna's own function, baked without that mirror, read ꟻLIP 0.105 against the
   GLB; with the mirror it read 0.015. A random field shows no mirror to the
-  eye, so a comparison must apply it on purpose.
+  eye, so a comparison must apply it on purpose. **Fixed 2026-10-21:** a
+  SOLID atlas stores glTF `v` as it is (`aitna_core::atlas`, no `1 − v`), and
+  a TILE bakes a procedural leaf with `v` up (`texbake::bake_tile`), so the
+  GLB shows `f(u, v)`. An image leaf keeps its row order.
 - **At 0 EV the Standard view transform clips a light material to white.**
   Every lit face of a pale finish clips, and the clip hides the texture on it.
   The measurement renders at −1 EV. At 0 EV the `grid` pattern also showed no
@@ -6007,6 +6010,220 @@ measurement that built it:
 - **The release CLI can lack `export`.** `rust/target/release/aitna` is built
   on demand, so an old build answers `unknown command "export"`. Build it
   (`cargo build --release -p aitna-cli`) before an export comparison.
+
+## A numpy bake of the 3-D kernels is bit-exact only in the twin's operation order (2026-10-21)
+
+`aitna/texfield.py` runs the 3-D kernels on Python floats and on Blender's numpy
+arrays, and both must give the Rust value to the last bit, because the hash is
+the pattern's layout. They do (500 random points per kernel, |Δ| = 0), under two
+conditions the code keeps on purpose:
+
+- **The hash stays in integers.** The array path widens each lattice index to
+  `uint64` (`_NumpyOps.u32`) and masks to 32 bits after each product, which is
+  `u32::wrapping_mul` in `texbake::hash3`. A float detour (an index kept as
+  `float64` and multiplied) loses bits past 2⁵³.
+- **The float operations keep their order.** The gradient dot is
+  `(gx·dx + gy·dy) + gz·dz` in all three implementations. A `np.dot` or an
+  `einsum` re-associates the sum and rounds differently, and the tie cases of
+  `floor` and of the checker parity then move.
+
+The array path computes each axis's hash product once per lattice index
+(`_perlin3_np`, the `voronoi_f1_3` fast path). That re-orders integer work only,
+which is exact. `grammar_freeze/texture_equiv.py` grades Rust against the scalar
+path.
+
+## An EEVEE render here takes about 95 s at 1024 px and 64 samples (2026-10-21)
+
+This machine has no GPU, so EEVEE renders through software GL. The render-parity
+measurement size (1024 × 839, 64 TAA samples) took 90–105 s per image; one
+asset in two views and two variants takes about 7 minutes. The gate
+(`aitna/bpy/test_render_parity.py`) renders at 768 px and 16 samples, where an
+asset takes 1–3 minutes including its bakes. A and B take the same samples, so
+the sample noise is common to both and does not move ΔE00 by itself
+(`rp_plain`: mean 0.09, p95 0.48 at both sizes).
+
+## The EXACT boolean scrambles the texture-space attribute (2026-10-21)
+
+`realize.py::_boolean` applies Blender's EXACT boolean modifier. The result does
+NOT carry the `aitna_tex` POINT attribute (R18) of the operand `b` onto the
+vertices that came from `b`: each takes the value of some other vertex, or zero.
+A two-box repro (`box ∖ box`, both with `aitna_tex = co`) gives 8 wrong vertices
+of 16, and the remove-doubles pass after it does not change the count. The
+shader read that attribute before 2026-10-21 too, so the reference drew every
+boolean-made part with a broken texture space; nobody saw it, because a random
+field with a wrong coordinate still looks like a random field.
+`worn_tool_chest` (`box ∖ pockets`) showed it once both realizers drew one field:
+long streaks in Blender, a smooth field in the GLB (ΔE00 p95 6.3).
+
+**The repair:** `_boolean` reads both operands before the modifier: one affine
+map `aitna_tex = T·(co, 1)` per operand (`_tex_affine`) and a snapshot of the
+positions and values (`_tex_snapshot`). When the two maps agree, the result takes
+`T` again on every vertex (`_set_tex_affine`). When they differ, `_restore_tex`
+sets each result vertex from the operand vertex at the same position (operand `a`
+first). A vertex made by the cut takes the map of `a`, else of `b`. The Rust
+realizer has no such bug: it keeps a texture map per triangle
+(`Mesh::texture_space`).
+
+**The tolerance (2026-10-22, `tread_plate`).** The first repair fitted the maps to
+1e-7 and kept the solver's values when the fits differed. A position and a value
+are float32 in Blender, so two fits of ONE identity map differ by 3.5e-7. The
+plate (four embossed pips, one engraved slot) met this on its first cut. It then
+had no single map, and each later cut scrambled it again: 43 of 67 vertices
+carried a value up to 0.85 m from their position. The reference drew a flat
+region with chevron banding (ΔE00 close view 2.54 mean, 7.57 p95). The check is
+`_TEX_TOL` = 1e-5, and the per-vertex route removes the dependence on the
+operands agreeing. `test_geo.py::test_boolean_texture_space` pins both.
+
+## Perlin noise is zero at its lattice points, so a raw `noise` tile hides half its seam (2026-10-22)
+
+The 2-D gradient noise is 0 at every integer lattice point. A `noise` leaf at a whole
+`scale:` therefore has equal VALUES at `u = 0` and `u = s`, and only its slope jumps. The
+seam test of `uv:chart` must compare against the jump inside the cell, not against zero.
+`voronoi` and `dots` have no such zero: they show the seam at any scale. A checker has
+an edge at every cell, so a jump measure cannot grade it (use the parity of the cells).
+
+## A bump slope needs three numbers, and two of them hid in the gain (2026-10-22)
+
+The old normal map read `0.0078·dh/d(bbox unit)`. Blender's Bump node (Strength 1,
+Distance 1) reads `dh/d(metre)`. The GLB slope over the reference slope is `0.0078/L` for a part of size `L`, so the two
+realizers agreed only on a part of 8 mm. The render-parity gate missed it because its slice
+held one bump asset with a grain near one pixel. Set the three numbers together: the
+height unit (`BUMP_RELIEF_M`), the length unit (metres), and the Bump `Distance`.
+
+## A strip needs a V coordinate, or the tangent frame is undefined (2026-10-22)
+
+A glTF viewer derives the tangent from the UV derivatives. A strip with `v` constant has no
+`dp/dv`, so the normal map is read in an arbitrary frame. The strip writes `v` along the
+in-face direction perpendicular to X (`texbake::strip_dir`), at the same scale as `u`.
+The rows of the strip are equal, so `v` changes no value.
+
+## The export bakes once per slot, not once per texture (FIXED 2026-10-22)
+
+`aitna export glb aitna/eval/programs/solar_concentrator.aitna` took 167 s on a
+release build (152 parts, 19 168 triangles). It took 6 s before the texture
+export of PR #7. The IDE worker limit is 30 s, so the IDE timed out on it. The
+time was all in `build_glb`: compile, realize and finishes took 0.06 s, and the
+animation bake took 0.8 s.
+
+**Cause.** The heliostat shape appears 36 times. Each copy owns three slots
+(`pad_concrete`, `galvanized` and `mirror_skin`) with the same records as the
+other copies but distinct slot names, so `finish.rs` mints 114 slots.
+`gltf_material` bakes every procedural channel of every slot. The 72 textured
+copy slots cost about 2.3 s each, and that sum is the 167 s. A slot bakes a
+1024 by 1024 normal map, a packed roughness and metallic map or a base colour
+raster, each with a noise or grid field. `TexBank` already deduped the finished
+PNGs on their bytes, so the GLB carries 8 images. The dedup ran AFTER the bake
+and so saved size, not time.
+
+**Bisect** (release CLI, same asset, one machine):
+
+| commit | what it adds | export time |
+|---|---|---|
+| `e928435` (before PR #7) | no procedural bake of a scalar channel | 7.8 s |
+| `3e28de8` | auto bake resolution | 5.8 s |
+| `024d0c6` | procedural normal bake, not yet wired to the slot | 5.9 s |
+| `f060627` | packed roughness and metallic bake at the auto size | 34.5 s |
+| `01d5616` | same code, plus formatting and CI | 37.2 s |
+| `8008099` | `finish.rs` passes `normal:` into the slot, so the normal map bakes | 166.3 s |
+| `03f3dd3` (PR #7 merge) | | 192.3 s |
+| `7c9bb4b` (main, 2026-10-21) | | 166.3 s |
+
+Two steps made it slow. `f060627` bakes the packed map per slot (6 s to 34 s).
+`8008099` bakes the normal map per slot (37 s to 166 s). The GLB grew from
+1.45 MB to 7.9 MB at the same two steps, because each distinct raster is
+embedded. The head of the appearance stack (`55e28c5`, PRs 27, 29 and 30)
+takes 111 s and writes 12.4 MB. The stack does not fix this.
+
+**Fix.** `TexBank::baked` memoises the PNG of a bake on the exact input
+(`{spec:?}`, size, colour flag) for the base colour raster, the normal map and
+the packed map. The second slot with the same texture reads the first slot's
+PNG. The export takes 7.5 s and the GLB is byte identical (7 880 424 bytes).
+Of the 7.5 s that remain, 6.4 s are the distinct bakes. The complexity guard is
+`copies_of_one_textured_material_bake_once` in `aitna-wasm/src/realize.rs`. It
+counts memo misses, so it does not depend on machine speed.
+
+**Not covered.** The decal, flow and composed-tree (`TexOp`) bakes still run per
+slot. No corpus asset repeats one of them across many slots. When one does, key
+the memo on the tree and decal records the same way.
+
+**The lesson:** a dedup after a bake saves bytes, not time. A procedural bake is
+a pure function of its record, so key the work, not the result. A new per-slot
+raster path needs the same memo, and a corpus asset with many instances of one
+textured part is the test.
+
+## The SOLID bake runs once per distinct input (FIXED 2026-10-22)
+
+`aitna export glb aitna/eval/programs/solar_concentrator.aitna` took 111 to 144 s
+on the head of the appearance stack (`55e28c5`, PRs 27, 29 and 30) and wrote
+12.4 MB. The memo of PR 34 does not reach it: the stack replaced the tile bake
+with a per-texel atlas bake (`atlas.rs`).
+
+**Cause.** `finish.rs` mints one slot per copy of a part. The heliostat shape
+appears 36 times, so the asset has 114 slots. `solid_bakes` made one atlas per
+slot name: 40 atlases of 1024 by 1024 texels. `gltf_material` then encoded the
+PNG of every raster again for every slot. The writer compared PNG bytes only
+after the encode. The non-solid slots (tile bakes) also ran unmemoised in the
+stack, because the memo of PR 34 had not reached the new tile paths.
+
+| stage (release CLI, same machine) | before | after |
+|---|---|---|
+| `solid_bakes` (layout and per-texel bake) | 20 s | 14 s |
+| PNG encode and tile bakes in `gltf_material` | about 97 s | under 10 s |
+| whole export | 117 s | 24 s |
+| GLB size | 12.44 MB | 9.32 MB |
+
+**Fix.** Two memos, both on exact input.
+
+1. `solid_bakes` keys a SOLID bake on: the slot's `tex` records; the UV mode;
+   the texture size; for each part, its ordinal and its texture-space box; for
+   each triangle, its texture-space corners and image coordinates; and the
+   rounded log of the area ratio (placed to texture space). Slots with one
+   key share one `SolidCore` (`Arc`): the layout and the rasters. Each slot
+   keeps its own `(part, triangle)` index, so each copy writes its own UVs.
+2. `TexBank::solid_png` encodes each raster of a `SolidCore` once, keyed on
+   the address of the core. The tile paths that the stack added (the composed
+   base tree, the composed packed map and the tile normal map) use the memo
+   of PR 34 with a key made from the channel records.
+
+**The key is on a grid.** The texture-space map of a copy is the inverse of its
+placement, so two copies of one part differ in the last bits of an f64 (about
+1e-16), and a coordinate that is 0 in one copy is 1e-17 in the next. A key on
+raw bits never matched. The key takes each coordinate on a grid of 2^-24 (about
+6e-8 m): finer than the float32 step of the GLB above 0.5 and far below a
+texel. A pair that straddles a grid line only fails to share. It never shares
+two inputs that differ by more than the grid. The unit of the tile normal map
+is a square root of area sums, so its key takes the float32 value.
+
+**What does not share.** Copies whose texture-space triangles differ do not
+share. In the solar concentrator the reflector carries a per-copy aim (a
+joint pose in the rest mesh), so its texture-space frame is rotated per copy.
+The asset keeps 27 distinct bakes of 40 slots, and the 27 images of 33. That
+rotation is a modelling difference: a position-based field lands differently on
+the rotated mesh, so the bakes must differ.
+
+**What changes in the GLB.** A copy that shares reads the first copy's
+atlas layout. The first copy in slot-name order sets the layout. A rotated copy
+had its own placed-frame unwrap before, and now reads the first copy's. The
+texture-space geometry is identical, so each surface point reads the same
+field value. Only the texel placement changes. The other six slow assets
+(`chipped_fire_extinguisher`, `tex_ring_probe`, `scuffed_deck_plate`,
+`tread_plate`, `pattern_coupons`, `grimy_workbench`) have no repeated part and
+export byte for byte as before.
+
+**Guards.** `copies_of_one_solid_part_bake_one_atlas` counts SOLID bakes and
+PNG encodes for six copies (one bake, one PNG per image).
+`different_solid_parts_do_not_share_a_bake` checks the other side of the key.
+`copies_of_one_textured_material_bake_once` covers the tile path. None reads a
+clock.
+
+**The Blender reference** lays out one atlas per node tree over every polygon
+that reads it (`bake.bake_pending`), so it already bakes a repeated part once.
+It does not repeat the work of the GLB writer.
+
+**The lesson:** a dedup on bytes after the work saves size, not time. Key the
+work on its exact inputs, and when the input is a float derived through an
+inverse, put the key on a grid finer than the output and coarser than the
+rounding noise.
 
 ## The exact chain stops at the Rust realizer; the kernel keeps a per-triangle reference (2026-10-22)
 

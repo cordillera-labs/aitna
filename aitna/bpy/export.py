@@ -233,6 +233,9 @@ def main():
     root_name = o["name"] or RD.MAIN_SHAPE
 
     RD.clear_scene()
+    # A GLB carries the baked texture images (`bake.py`), so bake their pixels
+    # whatever the render mode.
+    RD.BK.ALWAYS = True
     objs, rig = RD.build(nodes, {})
     RD.lift_seated_parts(sd, objs)      # cosmetic anti-z-fight on flush seats (IR stays exact)
 

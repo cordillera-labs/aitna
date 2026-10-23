@@ -1962,10 +1962,14 @@ chanpart = shape {
             rough = bsdf.inputs.get("Roughness")
             metal = bsdf.inputs.get("Metallic")
             norm = bsdf.inputs.get("Normal")
-            # roughness is a grayscale texture (RGB→BW); the range:(lo,hi) remap is a
-            # channel-agnostic VectorMath MULTIPLY_ADD at the texture output.
+            # roughness is a grayscale texture (RGB→BW) of the BAKED image of
+            # Aitna's own field (`bake.py`); the image node records the recipe,
+            # range:(lo,hi) included (`render.py::_tex_record`).
+            import json as _json
             rough_tex = rough.is_linked and rough.links[0].from_node.type == "RGBTOBW"
-            has_range = any(n.type == "VECT_MATH" and n.operation == "MULTIPLY_ADD"
+            has_range = any(n.type == "TEX_IMAGE" and n.label == "aitna_bake"
+                            and _json.loads(n.get("aitna_texture", "{}")).get("range")
+                            == [0.3, 0.65]
                             for n in mat.node_tree.nodes)
             metal_scalar = not metal.is_linked and abs(metal.default_value - 1.0) < 1e-3
             normal_bump = norm.is_linked and norm.links[0].from_node.type == "BUMP"
@@ -1975,8 +1979,8 @@ chanpart = shape {
             detail = (f"rough_tex={rough_tex} has_range={has_range} metal_scalar="
                       f"{metal_scalar} normal_bump={normal_bump} uv_chart={uv_chart}")
         if ok:
-            PASS.append("channel textures: roughness←MapRange(noise), metallic scalar, "
-                        "normal←bump, all on aitna_chart UVs")
+            PASS.append("channel textures: roughness←baked noise (range recorded), "
+                        "metallic scalar, normal←bump, all on aitna_chart UVs")
         else:
             FAIL.append(f"channel textures: {detail}")
     except Exception as exc:
@@ -1984,13 +1988,12 @@ chanpart = shape {
 
 
 def test_pattern_nodes():
-    # Every pattern word maps to its OWN node graph (grid/dots once silently
-    # aliased to checker): grid→Brick, dots→Voronoi+MapRange threshold,
-    # voronoi→Voronoi, wave→Wave, checker→Checker. And `scale:` applies ONCE —
-    # on the pattern node's Scale input with the mapping node at identity
-    # (image textures carry it on the mapping instead), so `scale:` means
-    # repeats-across-the-region everywhere. Wave's node Scale is s/π (the node
-    # has an internal π band frequency).
+    # A procedural leaf is BAKED (composed-surface-appearance plan §10.2): each
+    # pattern word reaches the BSDF as ONE image node, labelled `aitna_bake`, over
+    # the `aitna_bake` UV map (the SOLID atlas, `uv:box`), with no native pattern
+    # node. The node records the recipe in `material_equiv`'s schema
+    # (`render.py::_tex_record`): its own kind, and `scale:` once (wave s/π).
+    import json
     import math
     from aitna.parser_postfreeze import parse as _parse
     src = """
@@ -2007,46 +2010,48 @@ pats = shape {
   finish p_wave with:texture(pattern: wave, scale: 8)
 }
 """
-    want = {"p_checker": "TEX_CHECKER", "p_grid": "TEX_BRICK",
-            "p_dots": "TEX_VORONOI", "p_voro": "TEX_VORONOI",
-            "p_wave": "TEX_WAVE"}
+    want = {"p_checker": "checker", "p_grid": "grid", "p_dots": "dots",
+            "p_voro": "voronoi", "p_wave": "wave"}
+    native = {"TEX_CHECKER", "TEX_BRICK", "TEX_VORONOI", "TEX_WAVE", "TEX_NOISE",
+              "TEX_GRADIENT"}
     fails = []
+
+    def baked(mat):
+        return [n for n in mat.node_tree.nodes
+                if n.type == "TEX_IMAGE" and n.label == "aitna_bake"]
+
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
         Rnd.MAIN_SHAPE = "pats"
         objs, _ = Rnd.build(_parse(src), {})
         by_name = {o.name: o for o in objs}
-        for pname, ntype in want.items():
+        for pname, kind in want.items():
             mat = next((m for m in by_name[pname].data.materials
                         if m.use_nodes and m.name != "aitna_clay"), None)
             if mat is None:
                 fails.append(f"{pname}: no material")
                 continue
             nodes = mat.node_tree.nodes
-            tex = next((n for n in nodes if n.type == ntype), None)
-            if tex is None:
-                fails.append(f"{pname}: no {ntype} node "
-                             f"(has {sorted({n.type for n in nodes})})")
+            left = sorted({n.type for n in nodes} & native)
+            if left:
+                fails.append(f"{pname}: native pattern node(s) {left}")
+            imgs = baked(mat)
+            if len(imgs) != 1:
+                fails.append(f"{pname}: {len(imgs)} baked image nodes (want 1)")
                 continue
-            mapping = next((n for n in nodes if n.type == "MAPPING"), None)
-            map_scale = tuple(round(c, 4) for c in mapping.inputs["Scale"].default_value)
-            if map_scale != (1.0, 1.0, 1.0):
-                fails.append(f"{pname}: mapping scale {map_scale} (want identity)")
-            sc = tex.inputs.get("Scale")
-            expect = 8.0 / math.pi if ntype == "TEX_WAVE" else 8.0
-            if sc is not None and abs(sc.default_value - expect) > 1e-3:
-                fails.append(f"{pname}: node scale {sc.default_value:.4f} (want {expect:.4f})")
-            has_mr = any(n.type == "MAP_RANGE" for n in nodes)
-            if pname == "p_dots" and not has_mr:
-                fails.append("p_dots: no MapRange threshold (dots need one)")
-            if pname == "p_voro" and has_mr:
-                fails.append("p_voro: unexpected MapRange (raw cell field)")
+            rec = json.loads(imgs[0]["aitna_texture"])
+            if rec.get("kind") != kind:
+                fails.append(f"{pname}: record kind {rec.get('kind')} (want {kind})")
+            expect = 8.0 / math.pi if kind == "wave" else 8.0
+            if abs((rec.get("scale") or 0.0) - expect) > 1e-6:
+                fails.append(f"{pname}: record scale {rec.get('scale')} (want {expect})")
+            uv = imgs[0].inputs["Vector"].links[0].from_node
+            if uv.type != "UVMAP" or uv.uv_map != "aitna_bake":
+                fails.append(f"{pname}: the image does not read the aitna_bake UV map")
 
         # pitch: = METRIC grain — one shared material on two very differently
-        # sized parts reads OBJECT (world) coords with node scale 1/pitch, so
-        # the physical grain is identical on both (Generated would normalize
-        # each part's bbox and give the big part coarser grain).
+        # sized parts records 1/pitch, and both parts read ONE atlas of it.
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
         Rnd.MAIN_SHAPE = "grain"
@@ -2062,26 +2067,20 @@ grain = shape {
         objs2, _ = Rnd.build(_parse(src2), {})
         mats = {m.name: m for o in objs2 for m in o.data.materials
                 if m.use_nodes and m.name != "aitna_clay"}
-        if not mats:
-            fails.append("pitch: no material built")
+        if len(mats) != 1:
+            fails.append(f"pitch: {len(mats)} materials (want one shared)")
         for m in mats.values():
-            nodes = m.node_tree.nodes
-            tex = next((n for n in nodes if n.type == "TEX_NOISE"), None)
-            coord_links = [l for l in m.node_tree.links
-                           if l.from_node.type == "TEX_COORD"]
-            obj_coord = any(l.from_socket.name == "Object" for l in coord_links)
-            if tex is None or not obj_coord:
-                fails.append(f"pitch: {m.name} missing noise/Object coord")
-            elif abs(tex.inputs["Scale"].default_value - 100.0) > 1e-3:
-                fails.append(f"pitch: {m.name} node scale "
-                             f"{tex.inputs['Scale'].default_value} (want 1/0.01=100)")
+            imgs = baked(m)
+            rec = json.loads(imgs[0]["aitna_texture"]) if imgs else {}
+            if rec.get("kind") != "noise" or abs((rec.get("scale") or 0) - 100.0) > 1e-6:
+                fails.append(f"pitch: {m.name} record {rec} (want noise, scale 1/0.01=100)")
     except Exception as exc:
         fails.append(f"raised {type(exc).__name__}: {exc}")
     if fails:
         FAIL.append("pattern nodes: " + "; ".join(fails))
     else:
-        PASS.append("pattern nodes: each pattern word has its own node graph; "
-                    "scale applied once (mapping identity, wave s/π)")
+        PASS.append("pattern nodes: each pattern word is one baked image node that "
+                    "records its kind and scale (wave s/π); no native pattern node")
 
 
 def test_flush_decal():
@@ -2221,11 +2220,13 @@ def test_mix_tree_nodes():
     # `mix`: data type RGBA, blend MIX, no clamp, labelled `aitna_tex_mix`, with
     # its Factor driven by RGBToBW of the mask (the luminance L, R3). Base colour
     # reads the Mix colour directly; roughness reads RGBToBW of the root (the slot
-    # law). A constant argument is an RGB node.
+    # law). A constant argument is an RGB node. The mask is an IMAGE: a tree
+    # that holds a procedural leaf is baked whole (`bake.py`), and only an
+    # image-only tree keeps the node graph this test reads.
     from aitna.parser_postfreeze import parse as _parse
     src = """
 mixpart = shape {
-  let wear: Texture = pattern(wave, scale: 4)
+  let wear: Texture = texture(image: \"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC\")
   part slab = box((-1, -1, -0.1), (1, 1, 0.1))
   finish slab with:material(base_colour: mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: wear), roughness: mix(0.2, 0.8, mask: wear))
 }
@@ -2277,10 +2278,11 @@ def test_ring_tree_nodes():
     # Map Range in SMOOTHSTEP mode over [lo, hi] fed by RGBToBW; `clamp` is a
     # Clamp node in MINMAX mode fed by RGBToBW; `*`, `+` are Vector Math
     # MULTIPLY and ADD; `remap` is Vector Math MULTIPLY_ADD with (hi − lo, lo).
+    # The field is an IMAGE: a tree with a procedural leaf is baked whole.
     from aitna.parser_postfreeze import parse as _parse
     src = """
 ringpart = shape {
-  let n: Texture = pattern(noise, scale: 4)
+  let n: Texture = texture(image: \"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC\")
   part slab = box((-1, -1, -0.1), (1, 1, 0.1))
   finish slab with:material(base_colour: mix((0.75, 0.05, 0.04), (0.5, 0.52, 0.55), mask: smoothstep(n, 0.45, 0.55)), roughness: 0.2 + 0.5 * n, metallic: clamp(remap(n, -0.5, 1.5), 0, 1))
 }
@@ -5679,7 +5681,65 @@ sc = shape {
         FAIL.append(f"tex-space raised {type(exc).__name__}: {exc}")
 
 
+def test_boolean_texture_space():
+    # R13/R18: a cut keeps `aitna_tex`. `tread_plate` (a plate, four embossed
+    # pips and one engraved slot) lost it, because two fits of ONE identity map
+    # differ by 4e-7 in float32 and the 1e-7 tolerance called them two maps.
+    # Every later cut then met a plate with no single map. The reference drew a
+    # flat region with banding. Second case: the operands carry DIFFERENT maps.
+    import bpy as _bpy
+    try:
+        def tex_err(o, want):
+            a = Rz._tex_attr(o)
+            worst = 0.0
+            for v, d in zip(o.data.vertices, a.data):
+                w = want(v.co)
+                worst = max(worst, max(abs(w[i] - d.vector[i]) for i in range(3)))
+            return worst
+
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "tread"
+        objs, _ = Rnd.build(parse(open(os.path.join(
+            os.path.dirname(__file__), "..", "gallery", "tread_plate.aitna")).read()), {})
+        plate = [o for o in objs if o.name.startswith("plate")]
+        if len(plate) != 1:
+            FAIL.append(f"boolean-tex: expected one plate, got {[o.name for o in objs]}")
+            return
+        e = tex_err(plate[0], lambda c: tuple(c))
+        if e > 1e-5:
+            FAIL.append(f"boolean-tex: tread_plate `aitna_tex` is {e:.3g} from the "
+                        "vertex position after five cuts (want 0)")
+        else:
+            PASS.append("boolean texture space: tread_plate keeps the identity map through five cuts")
+
+        def cube(name, loc, size, shift):
+            _bpy.ops.mesh.primitive_cube_add(size=size, location=loc)
+            o = _bpy.context.active_object
+            o.name = name
+            Rz._ensure_tex(o)
+            a = Rz._tex_attr(o)
+            for v, d in zip(o.data.vertices, a.data):
+                d.vector = (v.co.x + shift, v.co.y, v.co.z)
+            return o
+        a = cube("ta", (0, 0, 0), 2.0, 0.0)
+        b = cube("tb", (0.5, 0.5, 0.5), 1.0, 10.0)
+        Rz._boolean(a, b, "union")
+        # a vertex of `a` keeps shift 0; a vertex of `b` keeps shift 10; a cut vertex takes a's map
+        bad = 0
+        for v, d in zip(a.data.vertices, Rz._tex_attr(a).data):
+            sh = d.vector[0] - v.co.x
+            if not (abs(sh) < 1e-4 or abs(sh - 10.0) < 1e-4):
+                bad += 1
+        if bad:
+            FAIL.append(f"boolean-tex: {bad} vertices of a cut of two DIFFERENT maps "
+                        "carry neither operand's map")
+        else:
+            PASS.append("boolean texture space: two different maps stay per operand through a cut")
+    except Exception as exc:
+        FAIL.append(f"boolean-tex raised {type(exc).__name__}: {exc}")
+
+
 def main():
+    test_boolean_texture_space()
     test_texture_space_follows_placement()
     test_charted_marks()
     test_relief_fuzz()

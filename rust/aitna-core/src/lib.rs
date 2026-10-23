@@ -26,6 +26,9 @@
 /// The animation baker — `animate` channels resolved, classified and sampled
 /// into the node-space curves a glTF animation replays.
 pub mod anim;
+/// The bake unwrap — one material laid out on its parts with no shared texel,
+/// and the per-texel bake of a field over that layout.
+pub mod atlas;
 pub mod ast;
 pub mod bevel;
 pub mod bridge;
