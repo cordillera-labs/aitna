@@ -1163,6 +1163,9 @@ def _clean_coincident(o):
     bm.free()
 
 
+_SELF_OVERLAP = "aitna_self_overlap"    # custom property: this mesh is a weld concatenation
+
+
 def _boolean(a, b, op):
     # an operand built here and not by `realize` (a fracture cell) takes the
     # identity at this level, so the EXACT boolean finds the texture-space
@@ -1174,8 +1177,12 @@ def _boolean(a, b, op):
                      "intersect": "INTERSECT"}[op]
     mod.object = b
     mod.solver = "EXACT"
+    if a.get(_SELF_OVERLAP) or b.get(_SELF_OVERLAP):
+        mod.use_self = True          # an operand is a `weld` concatenation
     _apply_mod(a, mod)
     bpy.data.objects.remove(b, do_unlink=True)
+    if _SELF_OVERLAP in a:
+        del a[_SELF_OVERLAP]         # the result is a union, not a concatenation
     _clean_coincident(a)
     return a
 
@@ -2067,10 +2074,16 @@ def _stamp_prov(obj, pid):
             d.value = pid
 
 
-def realize(g, mat: G.Mat4 = None):
+def realize(g, mat: G.Mat4 = None, operand: bool = False):
     """Geo → one bpy mesh object (world transform baked in). Wraps the dispatcher to
-    STAMP source provenance onto the faces this node introduces (see geo.prov_id)."""
-    obj = _realize_dispatch(g, mat)
+    STAMP source provenance onto the faces this node introduces (see geo.prov_id).
+
+    `operand` is True when the node is the direct operand of a boolean (`∪ ∖ ∩`),
+    seen through `Xf` and `Weld` only. A `Weld` then joins its items as usual and
+    tags the result, and `_boolean` runs the EXACT solver with `use_self` on a tagged
+    operand: a concatenation that overlaps itself is not a valid input to the
+    solver otherwise (RESEARCH, the `weld-operand` entry)."""
+    obj = _realize_dispatch(g, mat, operand)
     if obj is not None:
         _ensure_tex(obj)
         pid = G.prov_id(getattr(g, "_prov", None))
@@ -2079,7 +2092,7 @@ def realize(g, mat: G.Mat4 = None):
     return obj
 
 
-def _realize_dispatch(g, mat: G.Mat4 = None):
+def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
     mat = mat or G.Mat4()
     t = type(g).__name__
 
@@ -2116,7 +2129,7 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
         return obj
 
     if t == "Xf":
-        obj = realize(g.child, mat @ g.mat)
+        obj = realize(g.child, mat @ g.mat, operand)
         if getattr(g, "place", False):
             _place_tex(obj, mat, g.mat)         # a placement carries the grain (R18)
         return obj
@@ -2131,12 +2144,13 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
         return _bevel_selective(obj, g.width, g.sel, mat, segs)
 
     if t == "Op":
-        a = realize(g.a, mat)
-        b = realize(g.b, mat)
-        if a is None:
-            return b
-        if b is None:
-            return a
+        a = realize(g.a, mat, True)
+        b = realize(g.b, mat, True)
+        if a is None or b is None:
+            lone = b if a is None else a
+            if lone is not None and _SELF_OVERLAP in lone:
+                del lone[_SELF_OVERLAP]      # no boolean ran: a bare concatenation
+            return lone
         # type-directed dispatch: two COPLANAR planar surfaces (`disc ∖ disc` etc.)
         # go through the robust 2-D path, NOT the degenerate coplanar 3-D boolean.
         # _planar_boolean returns None when they aren't coplanar → 3-D boolean (the
@@ -2168,6 +2182,16 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
         # ∪-fold of the group; fillet:r rounds the seam via morphological closing
         acc, fillets = [], []
         _weld_leaves(g, acc, fillets)
+        if operand and not any(f > 0 for f in fillets):
+            # A boolean operand: the concatenation overlaps itself (the seams of a
+            # stack are doubled faces). The EXACT solver reads such an operand only
+            # with `use_self`, which resolves the self-overlap by winding number.
+            # The tag tells `_boolean` to set it.
+            base = _join([o for o in (realize(x, mat, True) for x in g.items)
+                          if o is not None])
+            if base is not None:
+                base[_SELF_OVERLAP] = True
+            return base
         objs = [o for o in (realize(x, mat) for x in acc) if o is not None]
         if not objs:
             return None
