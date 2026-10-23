@@ -43,6 +43,14 @@ older work: the 2026-08-18 state of play is not re-verified.
 - **#31:** the live-edit pipeline plan (RATIFIED 2026-10-22).
 - **IR 6.0** (the `B-ZFIGHT` Part 2 exact value layer, PR #36 on top of #28
   and #32) is released with this merge. The wire goldens are IR 6.0.
+- **#38, plan §J.7.1 rows 16 and 24 (on this branch until it merges).** The
+  Rust 2-D boolean drops noise edges, so `iris_hatch` no longer clamps the
+  bevel of one leaf (`csg::drop_noise_vertices`; its relative ε is TECH_DEBT).
+  A `weld` that is a boolean operand reaches the EXACT solver with `use_self`,
+  so `tower_crane` and `conveyor_curved` build their full solids. The
+  `iris_hatch` and `tower_crane` `B-ZFIGHT` pins, the `conveyor_curved` cleat
+  pins and the `tower_crane` `B-FLOAT` and `B-HIDDEN` pins are gone.
+  `bevel_leaf_ring` and `welded_slab_stack` pass in `zfight_probes`.
 
 **Next work (Alex picks the order):**
 0. **Composed surface appearance (rulings first).** The measurement
