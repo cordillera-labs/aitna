@@ -25,9 +25,9 @@
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "B-HIDDEN",
       "parts": [
-        "base_static"
+        "beacon_housing"
       ],
       "suppressed": false
     },
@@ -113,13 +113,6 @@
     {
       "code": "B-ZFIGHT",
       "parts": [
-        "base_static"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
         "dark_super",
         "yellow_super"
       ],
@@ -143,7 +136,7 @@
     "trolley",
     "yellow_super"
   ],
-  "pieces": 7,
+  "pieces": 6,
   "rel": "aitna/eval/programs/tower_crane.aitna",
   "shape": "tower_crane",
   "tier": "animation"

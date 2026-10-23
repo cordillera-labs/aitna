@@ -421,30 +421,11 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
         'mixed-precision',
     ('aitna/eval/programs/draped_cable.aitna', 'B-ZFIGHT', ('clamps', 'post_right')):
         'mixed-precision',
-    ('aitna/eval/programs/iris_hatch.aitna', 'B-ZFIGHT', ('blade_ring', 'rim')):
-        'region-boundary',
-    ('aitna/eval/programs/tower_crane.aitna', 'B-ZFIGHT', ('base_static',)):
-        'mesh-not-solid',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_0',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_1',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_2',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_3',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_4',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_5',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_6',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_7',)):
-        'realizer',
+    # `iris_hatch` (`blade_ring`, `rim`) and `tower_crane` (`base_static`) left
+    # this table 2026-10-22: both were realizer defects, now fixed (RESEARCH, "A
+    # noise edge in a 2-D boolean"; "A `weld` that is a boolean operand ...").
     ('aitna/eval/programs/gantry_arm.aitna', 'B-FLOAT', ('rail_track',)):
         'tangency',
-    ('aitna/eval/programs/tower_crane.aitna', 'B-FLOAT', ('base_static',)):
-        'partial',
 }
 
 # The rows the ANIMATION rung adds. A pin table is per RUNG, because a pin that
@@ -453,20 +434,10 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
 # `B-OVERLAP` pin listed once for both rungs would fail the standard gate the
 # day it was written. `configure_tier` therefore hands each rung its own table.
 _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
-    # `conveyor_curved`'s cleats: the reference builds them EMPTY and the port
-    # builds them, which the asset's own eight `B-EMPTY` pins above already
-    # record. A part the reference never built cannot be buried in another.
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-HIDDEN', ('cleat_0',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-HIDDEN', ('cleat_1',)):
-        'realizer',
-    ('aitna/eval/programs/conveyor_curved.aitna', 'B-HIDDEN', ('cleat_2',)):
-        'realizer',
-    # `tower_crane`'s `yellow_super` is a PINNED mesh divergence in
-    # `mesh_equiv`: the golden's solid stops at z = 15.6066 and the port carries
-    # the apex cube's top to 15.72, so only the port's solid reaches the beacon.
-    ('aitna/eval/programs/tower_crane.aitna', 'B-HIDDEN', ('beacon_housing',)):
-        'realizer',
+    # 2026-10-22: the `conveyor_curved` cleat pins (`B-EMPTY` in both rungs,
+    # `B-HIDDEN` here), the `tower_crane` `B-FLOAT` on `base_static` and the
+    # `tower_crane` `B-HIDDEN` on `beacon_housing` left the tables. The weld
+    # operand fix made the reference build the cleats and the full base stack.
     # `carousel_lamp`'s four shade bulbs are rotations of ONE solid whose
     # deciding vertex sits 8.33e-09 from the housing's surface. Re-measured
     # 2026-08-18 under the exact classification: all 482 vertices of each bulb

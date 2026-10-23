@@ -1,79 +1,106 @@
 {
   "advisories": [
     {
-      "code": "B-EMPTY",
+      "code": "B-CLASH",
       "parts": [
-        "cleat_0"
+        "cleat_0",
+        "exit_lip"
       ],
       "suppressed": false
     },
     {
-      "code": "B-EMPTY",
+      "code": "B-CLASH",
       "parts": [
-        "cleat_1"
+        "cleat_0",
+        "tile_base"
       ],
       "suppressed": false
     },
     {
-      "code": "B-EMPTY",
+      "code": "B-CLASH",
       "parts": [
-        "cleat_2"
+        "cleat_1",
+        "tile_base"
       ],
       "suppressed": false
     },
     {
-      "code": "B-EMPTY",
+      "code": "B-CLASH",
       "parts": [
-        "cleat_3"
+        "cleat_2",
+        "entry_lip"
       ],
       "suppressed": false
     },
     {
-      "code": "B-EMPTY",
+      "code": "B-CLASH",
       "parts": [
-        "cleat_4"
+        "cleat_2",
+        "exit_lip"
       ],
       "suppressed": false
     },
     {
-      "code": "B-EMPTY",
+      "code": "B-CLASH",
       "parts": [
-        "cleat_5"
+        "cleat_3",
+        "tile_base"
       ],
       "suppressed": false
     },
     {
-      "code": "B-EMPTY",
+      "code": "B-CLASH",
       "parts": [
-        "cleat_6"
+        "cleat_4",
+        "entry_lip"
       ],
       "suppressed": false
     },
     {
-      "code": "B-EMPTY",
+      "code": "B-CLASH",
       "parts": [
-        "cleat_7"
+        "cleat_4",
+        "exit_lip"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "B-CLASH",
       "parts": [
-        "cleat_0"
+        "cleat_5",
+        "tile_base"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "B-CLASH",
       "parts": [
-        "cleat_1"
+        "cleat_6",
+        "entry_lip"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "B-CLASH",
       "parts": [
-        "cleat_2"
+        "cleat_6",
+        "exit_lip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_6",
+        "tile_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_7",
+        "tile_base"
       ],
       "suppressed": false
     },
@@ -95,7 +122,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 3,
+  "islands": 11,
   "ok": true,
   "parts": [
     "cleat_0",
@@ -110,7 +137,7 @@
     "exit_lip",
     "tile_base"
   ],
-  "pieces": 1,
+  "pieces": 2,
   "rel": "aitna/eval/programs/conveyor_curved.aitna",
   "shape": "conveyor_curved",
   "tier": "animation"
