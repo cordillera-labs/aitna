@@ -1634,6 +1634,21 @@ exit:
     A tile path divides by the metres of one UV unit. For a chart or a box
     image the unit is the slot mean, so a slot that holds faces of different
     sizes gets the mean slope.
+  - **Height precision.** The slope of an image height comes from a central
+    difference over 8-bit levels: `normal_from_height_image` reads the image
+    with `to_rgb8()`, so a 16-bit PNG loses its low byte as well. The per
+    metre slope (above) makes the rounding visible. On a linear ramp of one
+    level per texel, a texel reads slope 0.1 where the exact slope is 0.2. A
+    ramp of 4 levels per texel reads 0.176 against 0.2. The mean over a row is
+    correct, so the error is banding, not a bias.
+    `an_image_height_ramp_gives_one_slope_at_every_image_size` therefore checks
+    the mean, not each texel (PR #37). The Blender reference feeds the same
+    image to a Bump node, and nobody has checked whether it bands the same way.
+    A procedural height does not take this path: `texbake::bake_normal` reads
+    the field in f64. Exit: decode the height at the bit depth of the file
+    (16-bit PNG at least), and smooth the difference over more than two texels
+    when the file is 8-bit. Grade the result with a ramp test that checks each
+    texel.
   - **Green-channel sign.** The writer encodes `(-dh/du, -dh/dv, 1)` with `v`
     increasing down the image. Nobody has checked that against glTF's +Y-up
     tangent convention in a viewer, so the relief may read inverted along `v`.
