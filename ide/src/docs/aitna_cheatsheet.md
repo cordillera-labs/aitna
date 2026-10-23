@@ -261,7 +261,8 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             or narrow the profile — a `catmull` through tight control points turns much harder than it looks.
 fill      fill(∂ shell)                        Closed→ the thing it bounds (∂⁻¹)
 offset    gear2d |> offset(-0.02)              Solid→Solid (Minkowski) / Surface→Surface (NOT field-gated):
-            flat region grows its outline in-plane; a curved sheet (ribbon) shifts along its normals (parallel surface)
+            flat region grows its outline in-plane; a curved sheet (ribbon) shifts along its FRONT normal (parallel surface):
+            a positive `d` moves to the front, a negative `d` to the back
 round     cube(1) |> round(0.05)               fillet-all (global counterpart of selective bevel)
 shell     cube(1) |> shell(0.04)               hollow a Solid to an even-thickness wall. Solid ONLY (a Surface has no
             interior — `shell <Surface>` is E-SORT → use `thicken` for thickness, `offset` for a parallel wall)
@@ -290,9 +291,16 @@ still needs it Planar (a curved sheet has no in-plane edges to fillet).
 
 | want | op | sorts |
 |---|---|---|
-| give a thin sheet solid thickness | `thicken(t)` | Surface → Solid (slab) |
+| give a thin sheet solid thickness | `thicken(t)` | Surface → Solid (slab, grows along the sheet's FRONT) |
 | hollow a solid to an even-thickness wall | `shell(t)` | Solid → Solid |
 | shift a sheet to a parallel copy / grow a solid | `offset(d)` | Surface or Solid |
+
+**A sheet op grows along the sheet's FRONT normal; a negative value grows to the back.** The front of
+a sheet is `∂p₁ × ∂p₂` (right-handed). For a `revolve` of an open meridian it is `θ̂ × ∂meridian`: an
+UPWARD meridian (z rising) faces OUTWARD, a DOWNWARD meridian (a bowl traced rim to floor) faces
+inward and up. So `vase_profile |> revolve(tau) |> thicken(0.02)` grows outward from the profile, and
+`thicken(-0.02)` grows inward. The front is the same for `+tau` and `-tau`. A CLOSED revolve is a solid and
+faces outward. Decide the side by the meridian direction, not by the look of the result.
 
 `thicken`/`shell` both FILL the thickness solid; only `offset` leaves a parallel GAP
 (a second wall). For a hollow, reach for `shell` — don't hand-roll `outer ∖ inner` of

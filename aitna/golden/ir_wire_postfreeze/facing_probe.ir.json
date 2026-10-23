@@ -15,7 +15,7 @@
       "attach_parent": null,
       "geo": {
         "$": "Extrude",
-        "height": 0.02,
+        "height": -0.02,
         "profile": {
           "$": "Revolve",
           "angle": 6.283185307179586,
@@ -214,7 +214,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 36,
+        "end_col": 37,
         "end_line": 22,
         "kind": "part",
         "line": 22,

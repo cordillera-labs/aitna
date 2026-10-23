@@ -193,3 +193,54 @@ fn invalid_texture_size_is_rejected_before_any_output() {
     assert!(String::from_utf8_lossy(&proc.stderr).contains("--texture-size"));
     assert!(!out.exists());
 }
+
+/// A finish the exporter cannot apply is a WARNING: the GLB still ships, the
+/// exit code stays 0, and stderr plus the JSON review name the part, the
+/// reason and the source line of the `finish` statement.
+#[test]
+fn export_reports_a_finish_it_could_not_apply() {
+    let out = output("hazard_bollard");
+    let _ = std::fs::remove_file(&out);
+    let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["export", "glb"])
+        .arg(asset("hazard_bollard.aitna"))
+        .args(["--output"])
+        .arg(&out)
+        .arg("--json")
+        .output()
+        .expect("launch aitna");
+    assert!(result.status.success(), "a dropped finish must not fail the export");
+    assert!(out.exists(), "the GLB still ships");
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("warning W-FINISH-DROPPED"), "stderr: {stderr}");
+    assert!(stderr.contains("`bands`"), "stderr: {stderr}");
+    assert!(stderr.contains("hazard_bollard.aitna:"), "stderr names the span: {stderr}");
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let dropped: Vec<_> = report["advisories"]
+        .as_array()
+        .expect("advisories")
+        .iter()
+        .filter(|a| a["code"] == "W-FINISH-DROPPED")
+        .collect();
+    assert_eq!(dropped.len(), 1, "{report:?}");
+    assert_eq!(dropped[0]["parts"], serde_json::json!(["bands"]));
+    assert!(dropped[0]["spans"][0]["line"].as_u64().is_some_and(|l| l > 0));
+    std::fs::remove_file(out).unwrap();
+}
+
+#[test]
+fn export_is_silent_when_every_finish_applies() {
+    let out = output("beacon_plinth_silent");
+    let _ = std::fs::remove_file(&out);
+    let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["export", "glb"])
+        .arg(asset("beacon_plinth.aitna"))
+        .args(["--output"])
+        .arg(&out)
+        .output()
+        .expect("launch aitna");
+    assert!(result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!stderr.contains("W-FINISH-DROPPED"), "stderr: {stderr}");
+    std::fs::remove_file(out).unwrap();
+}
