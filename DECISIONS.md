@@ -4801,6 +4801,44 @@ an `E-SORT` in both checkers and an absent ease in the Python evaluator.
   `ease: (back.out |> clamp(0, 1))` and `ease: clamp(back.out, 0, 1)`
   (`parser_postfreeze.pipe_after_clause_msg`, `parser.rs::PipeAfterClause`).
 
+## Composed surface appearance: a channel reads the surface sample (RATIFIED by Alex 2026-10-21)
+
+The render-parity measurement (`tools/render_parity_REPORT.md`) found that 12 of
+14 textured assets render visibly different in the Blender reference and in the
+GLB. The causes are the projection (Blender's 3-D `Generated` coordinate against
+`texbake::box_project`) and the pattern function (Blender's nodes against
+`texbake::sample`). The bake size makes no visible difference at 4× zoom. Alex
+ruled S1–S11 of `agent-plans/2026-10-21-composed-surface-appearance.md` (§13)
+as proposed. The plan holds the reasons; this entry is the record.
+
+- **S1.** A procedural leaf takes its coordinate from the finish. Under
+  `uv:box`, `generated` and `triplanar` it is SOLID: a function of object-space
+  position. Under `uv:chart` and on a decal it is 2-D.
+- **S2 (amends R2 of the texture-sort plan).** A channel is a function of the
+  surface SAMPLE `σ(x) = (pos, uv, n, g₁, …)`. Each leaf reads one view, and the
+  finish supplies the sample once, at the root. The domain facet is the set of
+  views a tree reads.
+- **S3.** A leaf may name its own coordinate with `uv:`, including `uv:solid`.
+- **S4.** A solid leaf takes `frame:` (a `Frame`). A directional pattern varies
+  along the frame's normal. The default frame has normal `+X`, so today's
+  direction does not change.
+- **S5.** Three tiers: kernels on the wire, each with ONE Aitna-owned normative
+  definition (not Blender's GPL code); a library in Aitna source; author code.
+- **S6.** A standard library under a language-owned import root, versioned with
+  the language, with a sample golden per entry. A blind-author eval round on
+  Sonnet sets the parameter names before they freeze.
+- **S7.** Geometry fields of classes G0 (pointwise), G1 (differential) and G2
+  (feature distance) now: per part, at the rest pose, from the denoted edges,
+  each with a length scale. G3 (visibility) waits for an asset.
+- **S8.** Material `mix` and `layer` ship now (R7 and milestone L). Every
+  channel mixes linearly, `ior` included.
+- **S9.** The new wire constructs join IR 6.0 with `B-ZFIGHT` Part 2 if Part 2
+  is not yet released when they are ready; otherwise they take the next major.
+- **S10.** The GLB bakes per part on a unique unwrap. The Blender reference
+  bakes the same raster. Procedural zoom in Blender is a later, optional port.
+- **S11.** The pointful block reads every view of the sample. Its spelling is a
+  separate ruling (texture-sort plan step 3).
+
 ## A sheet winds to its FRONT, and a sheet op grows along the front (RATIFIED by Alex 2026-10-21)
 
 The front of a revolved open sheet is `∂p₁ × ∂p₂` (op-sem §3.4), where `p₁` is the

@@ -5765,3 +5765,26 @@ Two Rust paths defeated that, and the reference has neither:
 **The lesson:** an `expr_id` key is safe only for a node the checker infers in
 place. Before a new per-node mark, grep for `.clone()` of the marked subtree and
 for a second `infer` of the same statement field.
+
+## A Blender render of an asset is not a picture of its GLB — three traps when you compare them (2026-10-21)
+
+The eval renders come from the Blender reference (`render.py`). A user of
+`aitna export glb` gets the Rust GLB. The two draw procedural textures with
+different functions and projections (TECH_DEBT, "A procedural pattern under
+`uv:box` …"), so an eval verdict on a texture is a verdict on the reference
+only. `tools/render_parity.py` puts both in one scene. Three things bit the
+measurement that built it:
+
+- **The GLB samples the texture at `(x, 1 − y)`.** The writer stores glTF
+  `v = 1 − y` over a raster whose first row is `y = 0`. A comparison image of
+  Aitna's own function, baked without that mirror, read ꟻLIP 0.105 against the
+  GLB; with the mirror it read 0.015. A random field shows no mirror to the
+  eye, so a comparison must apply it on purpose.
+- **At 0 EV the Standard view transform clips a light material to white.**
+  Every lit face of a pale finish clips, and the clip hides the texture on it.
+  The measurement renders at −1 EV. At 0 EV the `grid` pattern also showed no
+  lines in the Blender render while the GLB showed them; at −1 EV both show
+  them. That case is not root-caused.
+- **The release CLI can lack `export`.** `rust/target/release/aitna` is built
+  on demand, so an old build answers `unknown command "export"`. Build it
+  (`cargo build --release -p aitna-cli`) before an export comparison.
