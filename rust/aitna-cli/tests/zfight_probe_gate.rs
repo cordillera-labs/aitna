@@ -2,8 +2,8 @@
 //!
 //! `geo_review_equiv_gate` grades this review against the Blender goldens and
 //! cannot say which side is wrong when they differ. This gate runs
-//! `grammar_freeze/zfight_probes.py --check`, which grades the Rust review with
-//! the IR 6.0 switch OFF and ON, and the committed Blender verdicts, against the
+//! `grammar_freeze/zfight_probes.py --check`, which grades the Rust review (the
+//! exact value layer of IR 6.0) and the committed Blender verdicts against the
 //! verdict the denotation gives for each probe. Read that script's docstring.
 //!
 //! A side that is wrong carries a STRICT expected-failure entry. The test fails

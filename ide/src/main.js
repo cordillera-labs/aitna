@@ -3406,19 +3406,10 @@ function makeWorkerClient(name, timeoutMs) {
 const compileClient = makeWorkerClient("compile", 15000);
 const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS);
 
-// The IR 6.0 DEVELOPMENT SWITCH (`aitna_core::ir6`): `?ir6=1` on the page URL
-// names each worker "ir6", and the worker turns the switch ON in its wasm
-// module. The release commit deletes this with the switch.
-const IR6_ON = new URLSearchParams(globalThis.location?.search || "").get("ir6") === "1";
-
 function spawnClient(c) {
   c.gen += 1;
   const gen = c.gen;
-  // Two spellings, because Vite bundles a worker only when its options are a
-  // static literal.
-  const w = IR6_ON
-    ? new Worker(new URL("./core-worker.js", import.meta.url), { type: "module", name: "ir6" })
-    : new Worker(new URL("./core-worker.js", import.meta.url), { type: "module" });
+  const w = new Worker(new URL("./core-worker.js", import.meta.url), { type: "module" });
   w.onmessage = (ev) => {
     const msg = ev.data || {};
     const pending = c.pending.get(msg.id);

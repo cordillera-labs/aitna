@@ -32,8 +32,7 @@ class Mat4:
     once to f64, so every float consumer reads the same bits in each kernel.
     A product of two exact matrices is exact (its chain is the two chains in
     order); a product with an inexact matrix is inexact (`x` and `ops` are
-    None) and computes in f64, as before. With the switch OFF, `x` and `ops`
-    are always None."""
+    None) and computes in f64."""
 
     __slots__ = ("m", "x", "ops")
 
@@ -46,11 +45,10 @@ class Mat4:
                     0.0, 0.0, 1.0, 0.0,
                     0.0, 0.0, 0.0, 1.0,
                 ]
-                if _N.enabled():
-                    x, ops = _XI, ()
+                x, ops = _XI, ()
             else:
                 m = [float(e) for e in x]
-        elif x is None and _N.enabled():
+        elif x is None:
             # a matrix given entry by entry is INEXACT: its entries are
             # lowered. The exact matrices are the constructors below, a closed
             # list (the first scope of `B-ZFIGHT` Part 2): translate, scale,
@@ -144,48 +142,45 @@ class Mat4:
     @staticmethod
     def translate(v: Vec) -> "Mat4":
         x, y, z = v
-        if _N.enabled() and _N.all_exact(v):
+        if _N.all_exact(v):
             x, y, z = (_N.Exact.rat(c) if type(c) is int else c for c in v)
             o, l = _N.ZERO, _N.ONE
             return Mat4._exact((l, o, o, x, o, l, o, y, o, o, l, z, o, o, o, l),
                                (("translate", (x, y, z)),))
-        return Mat4([1, 0, 0, float(x), 0, 1, 0, float(y), 0, 0, 1, float(z), 0, 0, 0, 1]
-                    if _N.enabled() else [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1])
+        return Mat4([1, 0, 0, float(x), 0, 1, 0, float(y), 0, 0, 1, float(z), 0, 0, 0, 1])
 
     @staticmethod
     def scale(v) -> "Mat4":
         if isinstance(v, _N.NUM_TYPES):
-            if _N.enabled() and _N.all_exact((v,)):
+            if _N.all_exact((v,)):
                 x = y = z = v
             else:
                 x = y = z = float(v)
         else:
             x, y, z = v
-        if _N.enabled() and _N.all_exact((x, y, z)):
+        if _N.all_exact((x, y, z)):
             x, y, z = (_N.Exact.rat(c) if type(c) is int else c for c in (x, y, z))
             o, l = _N.ZERO, _N.ONE
             return Mat4._exact((x, o, o, o, o, y, o, o, o, o, z, o, o, o, o, l),
                                (("scale", (x, y, z)),))
-        if _N.enabled():
-            x, y, z = float(x), float(y), float(z)
+        x, y, z = float(x), float(y), float(z)
         return Mat4([x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1])
 
     @staticmethod
     def rot(axis: str, a: float) -> "Mat4":
-        if _N.enabled():
-            t = _N.turns_of(a)
-            cs = _N.cos_sin_turns(t) if t is not None else None
-            if cs is not None:
-                c, s = cs
-                o, l = _N.ZERO, _N.ONE
-                if axis == "x":
-                    x = (l, o, o, o, o, c, -s, o, o, s, c, o, o, o, o, l)
-                elif axis == "y":
-                    x = (c, o, s, o, o, l, o, o, -s, o, c, o, o, o, o, l)
-                else:
-                    x = (c, -s, o, o, s, c, o, o, o, o, l, o, o, o, o, l)
-                return Mat4._exact(x, (("rot", axis, t),))
-            a = float(a)
+        t = _N.turns_of(a)
+        cs = _N.cos_sin_turns(t) if t is not None else None
+        if cs is not None:
+            c, s = cs
+            o, l = _N.ZERO, _N.ONE
+            if axis == "x":
+                x = (l, o, o, o, o, c, -s, o, o, s, c, o, o, o, o, l)
+            elif axis == "y":
+                x = (c, o, s, o, o, l, o, o, -s, o, c, o, o, o, o, l)
+            else:
+                x = (c, -s, o, o, s, c, o, o, o, o, l, o, o, o, o, l)
+            return Mat4._exact(x, (("rot", axis, t),))
+        a = float(a)
         c, s = fmath.cos(a), fmath.sin(a)
         if axis == "x":
             return Mat4([1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0, 0, 0, 0, 1])
@@ -195,27 +190,26 @@ class Mat4:
 
     @staticmethod
     def axis_angle(axis: Vec, a: float) -> "Mat4":
-        if _N.enabled():
-            t = _N.turns_of(a)
-            cs = _N.cos_sin_turns(t) if t is not None else None
-            if cs is not None and _N.all_exact(axis):
-                ax = tuple(_N.Exact.rat(c) if type(c) is int else c for c in axis)
-                n2 = ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]
-                n = _N.sqrt(n2) if n2 else _N.ONE
-                if type(n) is _N.Exact:
-                    x, y, z = ax[0] / n, ax[1] / n, ax[2] / n
-                    if _N.all_exact((x, y, z)):
-                        c, s = cs
-                        t1 = 1 - c
-                        o, l = _N.ZERO, _N.ONE
-                        e = (t1 * x * x + c, t1 * x * y - s * z, t1 * x * z + s * y, o,
-                             t1 * x * y + s * z, t1 * y * y + c, t1 * y * z - s * x, o,
-                             t1 * x * z - s * y, t1 * y * z + s * x, t1 * z * z + c, o,
-                             o, o, o, l)
-                        if _N.all_exact(e):
-                            return Mat4._exact(e, (("axis_angle", ax, t),))
-            axis = tuple(float(c) for c in axis)
-            a = float(a)
+        t = _N.turns_of(a)
+        cs = _N.cos_sin_turns(t) if t is not None else None
+        if cs is not None and _N.all_exact(axis):
+            ax = tuple(_N.Exact.rat(c) if type(c) is int else c for c in axis)
+            n2 = ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]
+            n = _N.sqrt(n2) if n2 else _N.ONE
+            if type(n) is _N.Exact:
+                x, y, z = ax[0] / n, ax[1] / n, ax[2] / n
+                if _N.all_exact((x, y, z)):
+                    c, s = cs
+                    t1 = 1 - c
+                    o, l = _N.ZERO, _N.ONE
+                    e = (t1 * x * x + c, t1 * x * y - s * z, t1 * x * z + s * y, o,
+                         t1 * x * y + s * z, t1 * y * y + c, t1 * y * z - s * x, o,
+                         t1 * x * z - s * y, t1 * y * z + s * x, t1 * z * z + c, o,
+                         o, o, o, l)
+                    if _N.all_exact(e):
+                        return Mat4._exact(e, (("axis_angle", ax, t),))
+        axis = tuple(float(c) for c in axis)
+        a = float(a)
         x, y, z = axis
         n = math.sqrt(x * x + y * y + z * z) or 1.0
         x, y, z = x / n, y / n, z / n
@@ -351,9 +345,9 @@ _XI = tuple(_N.Exact.rat(1) if i in (0, 5, 10, 15) else _N.Exact.rat(0)
 class Prim:
     kind: str                       # box/cyl/cone/sphere/prism/disc/quad/annulus/sector/plane
     params: dict = field(default_factory=dict)
-    # the EXACT value of each param that is exact (`B-ZFIGHT` Part 2, the IR 6.0
-    # switch ON): `params` holds its f64 lowering, which every consumer reads;
-    # the 6.0 wire writes this value in its place. None with the switch OFF.
+    # the EXACT value of each param that is exact (`B-ZFIGHT` Part 2):
+    # `params` holds its f64 lowering, which every consumer reads; the 6.0 wire
+    # writes this value in its place. None when no param is exact.
     x: Optional[dict] = field(default=None, compare=False, repr=False,
                               metadata={"wire": False})
 
@@ -452,8 +446,7 @@ class Smin:                          # binary smooth-minimum (organic field blen
 class Extrude:
     profile: "GeoNode" = None       # a planar Prim (quad/disc/annulus/sector/...)
     height: float = 0.1
-    # {"height": Exact} when the height is exact (the IR 6.0 switch ON; see
-    # `Prim.x`). `height` holds its lowering.
+    # {"height": Exact} when the height is exact (see `Prim.x`). `height` holds its lowering.
     x: Optional[dict] = field(default=None, compare=False, repr=False,
                               metadata={"wire": False})
 

@@ -4685,6 +4685,14 @@ These rule the three questions the `B-ZFIGHT` Part 2 build opened
   bounds of the prim through the exact `Xf` chain). **Why:** ruling Q9 says so,
   and the rotation-pivot law ("byte-identical to the manual spelling") then
   holds on the 6.0 wire, not on the lowering only.
+- **Q16 (RULED by Alex 2026-10-22), a joint's exact pivot, axis and rest go
+  BESIDE the f64 fields,** in a record `x`, and the fields hold the lowering.
+  The same rule holds for an `axis` or `frame` anchor node. **Why:** the
+  lowering is unique (correctly rounded), so every rig consumer, the IDE's
+  JavaScript pose port among them, reads one f64 and needs no exact reader.
+  The consumers that need the exact value (the review, a later `B-ZFIGHT`
+  Part) read the record. It is the pattern the `Xf` already uses: the exact
+  chain beside one rounded matrix. The cost is the bytes of the record.
 
 ## The texture maps take a FIELD first; a constant is refused (RATIFIED by Alex 2026-10-21)
 
@@ -4823,3 +4831,118 @@ an `E-SORT` in both checkers and an absent ease in the Python evaluator.
   value is one operand), and both parsers name the two spellings that parse:
   `ease: (back.out |> clamp(0, 1))` and `ease: clamp(back.out, 0, 1)`
   (`parser_postfreeze.pipe_after_clause_msg`, `parser.rs::PipeAfterClause`).
+
+## Composed surface appearance: a channel reads the surface sample (RATIFIED by Alex 2026-10-21)
+
+The render-parity measurement (`tools/render_parity_REPORT.md`) found that 12 of
+14 textured assets render visibly different in the Blender reference and in the
+GLB. The causes are the projection (Blender's 3-D `Generated` coordinate against
+`texbake::box_project`) and the pattern function (Blender's nodes against
+`texbake::sample`). The bake size makes no visible difference at 4× zoom. Alex
+ruled S1–S11 of `agent-plans/2026-10-21-composed-surface-appearance.md` (§13)
+as proposed. The plan holds the reasons; this entry is the record.
+
+- **S1.** A procedural leaf takes its coordinate from the finish. Under
+  `uv:box`, `generated` and `triplanar` it is SOLID: a function of object-space
+  position. Under `uv:chart` and on a decal it is 2-D.
+- **S2 (amends R2 of the texture-sort plan).** A channel is a function of the
+  surface SAMPLE `σ(x) = (pos, uv, n, g₁, …)`. Each leaf reads one view, and the
+  finish supplies the sample once, at the root. The domain facet is the set of
+  views a tree reads.
+- **S3.** A leaf may name its own coordinate with `uv:`, including `uv:solid`.
+- **S4.** A solid leaf takes `frame:` (a `Frame`). A directional pattern varies
+  along the frame's normal. The default frame has normal `+X`, so today's
+  direction does not change.
+- **S5.** Three tiers: kernels on the wire, each with ONE Aitna-owned normative
+  definition (not Blender's GPL code); a library in Aitna source; author code.
+- **S6.** A standard library under a language-owned import root, versioned with
+  the language, with a sample golden per entry. A blind-author eval round on
+  Sonnet sets the parameter names before they freeze.
+- **S7.** Geometry fields of classes G0 (pointwise), G1 (differential) and G2
+  (feature distance) now: per part, at the rest pose, from the denoted edges,
+  each with a length scale. G3 (visibility) waits for an asset.
+- **S8.** Material `mix` and `layer` ship now (R7 and milestone L). Every
+  channel mixes linearly, `ior` included.
+- **S9.** The new wire constructs join IR 6.0 with `B-ZFIGHT` Part 2 if Part 2
+  is not yet released when they are ready; otherwise they take the next major.
+- **S10.** The GLB bakes per part on a unique unwrap. The Blender reference
+  bakes the same raster. Procedural zoom in Blender is a later, optional port.
+- **S11.** The pointful block reads every view of the sample. Its spelling is a
+  separate ruling (texture-sort plan step 3).
+
+## A sheet winds to its FRONT, and a sheet op grows along the front (RATIFIED by Alex 2026-10-21)
+
+The front of a revolved open sheet is `∂p₁ × ∂p₂` (op-sem §3.4), where `p₁` is the
+sweep angle, right-hand about +Z, and `p₂` is the meridian parameter. Both
+realizers now wind an open lathe that way: `θ̂ × ∂meridian`, whatever the sign of
+the angle. An upward meridian faces outward. A downward meridian faces inward.
+A CLOSED lathe is a solid and winds outward (RESEARCH, "A revolved solid winds
+OUTWARD").
+
+- **A sheet op grows along the front.** `thicken`, `extrude` of a sheet, `offset`
+  of a curved sheet and `shell` of a sheet move the surface along the front
+  normal by the signed value. A positive value grows to the front. A negative
+  value grows to the back. The author who wants inward growth writes a negative
+  value. The sign belongs to the source, not to the winding of one backend.
+- **Why not keep the SCREW winding.** The SCREW winding is the opposite of the
+  spec front for a positive angle. A rule that holds in the spec and fails in the
+  realizer is a defect in the realizer. A sheet op then grows to a different side
+  in the two backends of a port that follows the spec, which the differential
+  would not catch.
+- **The cost.** A thickened open lathe that grew inward before the change grows
+  outward now. Three corpus assets and four `thicken` calls carried the old side:
+  `revolve_seat_probe` (two), `facing_probe` and `dish_sensor_bowl_v2`. Each source
+  now writes the negative value, so the asset keeps its shape (TECH_DEBT
+  and the commit that regolds them hold the table).
+
+## The live-edit pipeline target and order (RATIFIED by Alex 2026-10-22)
+
+Alex ruled P1–P5 of `agent-plans/2026-10-22-live-edit-pipeline.md` (§8). The
+plan holds the reasons.
+
+- **P1 (amended).** The target is a new render less than 1 s after an edit, at
+  the 95th percentile of the corpus, in the IDE's wasm build, timed from the
+  END of the edit debounce to the first frame of the new mesh. The debounce is
+  UX timing, outside the target. The reference machine is the self-hosted
+  runner `phobos` (`zebes` is the alternative). Heavy classes (SDF meshing,
+  large bakes) get their own stated budgets.
+- **P2.** Analysis runs beside the render on ONE exact arithmetic. The
+  lowering rounds each exact value once; there is no second float arithmetic.
+- **P3.** A blocking defect found after the render started: the live preview
+  keeps the last good render and marks it stale; a file export is withheld.
+- **P4.** Parallelism uses a pool of workers first; wasm threads only where the
+  host can set cross-origin isolation headers.
+- **P5.** The order: instrument and ratchet, cheap wins, caches at the stage
+  boundaries, the worker pool, the heavy kernels, then query-based
+  incremental compilation only if the target is still missed. A cached or
+  parallel build equals a clean serial build bit for bit.
+
+## Rulings on `B-ZFIGHT` Part 3, plane provenance (RATIFIED by Alex 2026-10-22)
+
+Alex approved the recommendations of Q17 to Q25 in
+`agent-plans/2026-10-19-zfight-visibility-precision.md` (§F, design in §K).
+The plan holds the reasons.
+
+- **Q17.** A kernel coplanar face that holds two exact planes gets one MERGED
+  record of candidate planes, and the review resolves each triangle against
+  them. The face is not split, so the kernel output does not change.
+- **Q18.** The side facets of `cyl`, `cone`, `sphere` and a full `revolve`
+  carry exact planes in `Q(ζ_N)` of the segment count, flagged as facets.
+  Different tessellations stay parked with Q5.
+- **Q19.** The realizer lowers each RATIONAL leaf vertex once from its exact
+  value first; the cost of irrational vertices is measured before they follow.
+- **Q20.** The in-plane region is decided exactly for exact leaf polygons.
+  Elsewhere an overlap narrower than the stated realizer error (Q24) does not
+  fire and is reported as mesh-level.
+- **Q21.** The Blender reference stamps the plane at the leaf (`aitna_plane`)
+  and verifies it at review time.
+- **Q22.** The `align_z` near-vertical snap is a defect: it is made exact in
+  both kernels, with its own regold, before strut cap planes are built.
+- **Q23.** The second sheet of an `extrude` or `shell` gets its own plane
+  record; `prov` does not change.
+- **Q24.** The stated realizer error is, in Rust, the kernel export tolerance
+  plus one f32 step, and in Blender, the `_clean_coincident` weld radius plus
+  one f32 step.
+- **Q25.** The slice that carries planes through the kernel lands with or after
+  the Part 0.2 exposure test, so a sealed cavity does not become a Rust false
+  positive.

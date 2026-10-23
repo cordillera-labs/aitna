@@ -43,7 +43,7 @@ impl PartialEq for XMat {
 /// A 4×4 row-major affine matrix (`m[i*4 + j]` is row `i`, column `j`).
 ///
 /// **The exact form (`B-ZFIGHT` Part 2, changes 3 and 4)**, the twin of
-/// `geo.py::Mat4`: with the IR 6.0 switch ON, a matrix built from exact
+/// `geo.py::Mat4`: a matrix built from exact
 /// parameters carries them in `x` (its exact entries and its chain), and `m`
 /// is their LOWERING, each entry rounded once. A product of two exact
 /// matrices is exact; a product with an inexact one is the f64 product, as
@@ -74,17 +74,13 @@ impl Mat4 {
         Mat4 { m, x: None }
     }
 
-    /// The identity of the value layer (`geo.py::Mat4()`): EXACT with the
-    /// IR 6.0 switch ON, else [`Mat4::IDENT`].
+    /// The identity of the value layer (`geo.py::Mat4()`): EXACT.
+    /// [`Mat4::IDENT`] is the f64 identity of the realizer and the review.
     pub fn ident() -> Mat4 {
-        if crate::ir6::enabled() {
-            let e: Vec<Exact> = (0..16)
-                .map(|i| if i % 5 == 0 { Exact::one() } else { Exact::zero() })
-                .collect();
-            Mat4::exact(e, vec![])
-        } else {
-            Mat4::IDENT
-        }
+        let e: Vec<Exact> = (0..16)
+            .map(|i| if i % 5 == 0 { Exact::one() } else { Exact::zero() })
+            .collect();
+        Mat4::exact(e, vec![])
     }
 
     /// An exact matrix: its entries, its chain, and their lowering.

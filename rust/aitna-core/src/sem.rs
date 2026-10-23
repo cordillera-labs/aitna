@@ -1444,11 +1444,11 @@ impl Sem {
                 lets.insert(name.as_str(), value);
             }
         }
-        // With the IR 6.0 switch ON the predicate folds on the VALUE LAYER
+        // The predicate folds on the VALUE LAYER
         // (`_scalar_folder(sd, exact=True)`), so the lint decides a tie as the
         // evaluator does.
         let mut xenv: HashMap<&str, Num> = HashMap::new();
-        let exact = crate::ir6::enabled();
+        let exact = true;
         if exact {
             for st in body {
                 if let StmtKind::Param { name, default: Some(d), .. } = &st.kind {

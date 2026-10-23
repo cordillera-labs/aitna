@@ -126,20 +126,6 @@ fn parse_reject_json(src: &str, e: &aitna_core::parser::ParseError) -> serde_jso
     })
 }
 
-/// Set the IR 6.0 DEVELOPMENT SWITCH (`aitna_core::ir6`) for this module.
-/// The wasm build reads no environment, so the switch is OFF until the host
-/// calls this. The IDE calls it when the page URL carries `?ir6=1`.
-#[wasm_bindgen]
-pub fn ir6_set(on: bool) {
-    aitna_core::ir6::set_enabled(on);
-}
-
-/// True when the IR 6.0 switch is ON in this module.
-#[wasm_bindgen]
-pub fn ir6_enabled() -> bool {
-    aitna_core::ir6::enabled()
-}
-
 /// The core version string.
 #[wasm_bindgen]
 pub fn version() -> String {

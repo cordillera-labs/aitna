@@ -358,6 +358,39 @@ DIVERGENCE_REASONS = {
         "`post_left` (a union, so kernel-quantized) is at 0.9200000166893005 "
         "and its `clamps` (a group, never in the kernel) at 0.92, so the port "
         "keys two planes and is silent.",
+    "shared-false-negative":
+        "BOTH sides are wrong in the same way against the exact truth, so the "
+        "two agree and the pin is SILENT; it stays because the defect stays. "
+        "Measured on `truss_probe` (plan section J.7, rows 5 to 8): the end "
+        "caps of one strut span share the plane n . p = n . bot for any "
+        "thickness, so every pair z-fights. The reference keys the caps apart "
+        "by float32 witness noise, and the IR 6.0 port keys them apart because "
+        "the strut frame has no exact form (`align_z` takes an `acos`). Both "
+        "miss the pairs. The probe `grammar_freeze/zfight_probes/strut_caps` "
+        "holds the defect with a strict expected failure on each side; the "
+        "exit is Part 3. A pin of this class is NOT stale when it is silent; "
+        "it fires (as KNOWN) the day one side alone is fixed.",
+    "vertex-rounding":
+        "the IR 6.0 port is wrong and the reference is right. The matrix is "
+        "exact, but the realizer applies its f64 lowering to f64 local "
+        "vertices, so a vertex is TWO roundings, and the review reads a plane "
+        "exactly from those floats; Blender's f32 store hides the one-ulp "
+        "error by accident. Measured (plan section J.7, rows 9 and 10): on "
+        "`bench_grinder` the wheel face is x = 0.215 + 0.015 = "
+        "0.22999999999999998 against the shaft cap x = 0.23, so the port "
+        "misses a true z-fight; on `conveyor_tee` the rail face is y = "
+        "0.1525 - 0.0125 = 0.13999999999999999 against the junction cap "
+        "y = 0.14, so a sliver of positive area makes a false z-fight. The "
+        "probes `flush_spindle_wheel` and `shared_edge_rails` hold it; the "
+        "exit is Part 3 with an exact vertex lowering for the exact prims.",
+    "reference-artifact":
+        "the REFERENCE is wrong and the port is right: the reference reads "
+        "an artifact of its own mesh, not the solid. Measured on `tower_crane` "
+        "(plan section J.7.1, row 24): Blender's union of the welded stacked "
+        "slabs leaves a doubled -Z face in z = 0.28 (a seam of the stack), so "
+        "the within-part rule fires; the solid has no internal face. The probe "
+        "`welded_slab_stack` holds it; the exit is Part 0.2 (the within-part "
+        "rule must read the solid) or a reference fix, not Part 3.",
     "mesh-not-solid":
         "the advisory reads the TRIANGLE SOUP a kernel emitted rather than the "
         "solid it denotes, so two kernels that agree on the solid can disagree "
@@ -378,26 +411,32 @@ DIVERGENCE_REASONS = {
         "not.",
 }
 
+# A pin of a class in HELD_WHEN_SILENT records a defect BOTH sides share, so the
+# pin is silent while both stay wrong; it is not a stale pin.
+HELD_WHEN_SILENT = {"shared-false-negative"}
+
 _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
+    # IR 6.0 (plan section J.7): rows 1 to 4 (`conveyor_straight` rollers, the
+    # three `conveyor_tee` cleat pairs) were 5.x path noise, now correct, and
+    # their pins are gone. Rows 5 to 8 (`truss_probe`) are WRONG on both sides,
+    # so they stay, as `shared-false-negative`. Rows 9 and 10 are new.
     ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('a_default', 'b_cyl')):
-        'f64-exactness',
+        'shared-false-negative',
     ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('a_default', 'c_unknown')):
-        'f64-exactness',
+        'shared-false-negative',
     ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('b_cyl', 'd_bare')):
-        'f64-exactness',
+        'shared-false-negative',
     ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('c_unknown', 'd_bare')):
-        'f64-exactness',
+        'shared-false-negative',
+    ('aitna/eval/programs/bench_grinder.aitna', 'B-ZFIGHT', ('spindle', 'wheel')):
+        'vertex-rounding',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT', ('junction_cap', 'out_rail_a')):
+        'vertex-rounding',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT', ('junction_cap', 'out_rail_b')):
+        'vertex-rounding',
     ('aitna/eval/programs/align_probe.aitna', 'B-ZFIGHT', ('stud_centred', 'stud_flat')):
         'f64-exactness',
     ('aitna/eval/programs/block_and_tackle.aitna', 'B-ZFIGHT', ('hook', 'lower_block')):
-        'f64-exactness',
-    ('aitna/eval/programs/conveyor_straight.aitna', 'B-ZFIGHT', ('roller_far', 'roller_near')):
-        'f64-exactness',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT', ('left_cleats__2__cleat', 'left_rail_b')):
-        'f64-exactness',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT', ('left_rail_b', 'right_cleats__6__cleat')):
-        'f64-exactness',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT', ('right_cleats__6__cleat', 'right_rail_a')):
         'f64-exactness',
     ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
         'f64-exactness',
@@ -1116,6 +1155,8 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
         # A pin that no longer fires is a gate failure, not a quiet win: the
         # reason it names has been fixed, so the entry must go.
         for key in sorted(set(KNOWN_DIVERGENCES) - seen_known):
+            if KNOWN_DIVERGENCES[key] in HELD_WHEN_SILENT:
+                continue            # both sides share the defect (see the class)
             counts["stale_known"] += 1
             findings.append(f"{key[0]}: STALE PIN {key[1]} on {list(key[2])} — "
                             f"the divergence is gone; delete the "

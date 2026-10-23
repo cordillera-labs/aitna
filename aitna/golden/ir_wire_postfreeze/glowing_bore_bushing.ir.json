@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 5,
+  "aitna_ir": 6,
   "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
@@ -72,8 +72,14 @@
             "$": "Prim",
             "kind": "cyl",
             "params": {
-              "h": 0.23,
-              "r": 0.14
+              "h": [
+                "rat",
+                "23/100"
+              ],
+              "r": [
+                "rat",
+                "7/50"
+              ]
             }
           },
           "kind": "provenance"
@@ -95,16 +101,28 @@
           "$": "Prim",
           "kind": "cyl",
           "params": {
-            "h": 0.22,
-            "r": 0.32
+            "h": [
+              "rat",
+              "11/50"
+            ],
+            "r": [
+              "rat",
+              "8/25"
+            ]
           }
         },
         "b": {
           "$": "Prim",
           "kind": "cyl",
           "params": {
-            "h": 0.23,
-            "r": 0.14
+            "h": [
+              "rat",
+              "23/100"
+            ],
+            "r": [
+              "rat",
+              "7/50"
+            ]
           }
         },
         "op": "diff"

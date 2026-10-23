@@ -2331,27 +2331,66 @@ every `cyl`, depending on which way it guessed.
 Do not derive this from the source; it is operator behavior. Re-measure by
 dumping `bm.verts` for a small segment count if Blender's version changes.
 
-## The reference's `revolve` leaves the lathed body wound INWARD — the goldens record a NEGATIVE volume
+## A revolved solid winds OUTWARD, like every other arm — the lathe orients a closed result by signed volume (2026-10-21)
 
-The `Revolve` arm of `realize.py` drives the Blender `SCREW` modifier and never
-calls `recalc_face_normals` afterwards, unlike almost every other arm. So a
-lathed body's winding is whatever the meridian direction and the rotation sense
-produce. For the corpus idiom — a meridian traced from the axis outward and up,
-revolved by `+tau` — that is an INWARD winding, and the divergence-theorem
-volume is NEGATIVE.
+This entry replaces an older one that ruled the opposite. The older entry said
+the `Revolve` arm of `realize.py` keeps the winding of the Blender `SCREW`
+modifier, that this winding is INWARD for a meridian traced bottom-outward-up,
+and that the goldens must record the negative volume. Alex overturned that rule
+on 2026-10-21. A closed solid winds outward in every arm, as the spec requires
+(`spec/aitna_operational_semantics.md`, `OneSided` and the right-hand rule).
 
-`aitna/golden/mesh_equiv/` records those negative volumes, because a golden
-records what the reference denotes. Measured on
-`aitna/eval/programs/turned_vase.aitna::vase_body`: the Rust port matches the
-reference vertex for vertex and quad for quad (8688 vertices, 17280 triangles,
-positions equal to printed precision) — the ONLY difference was the sign, and it
-came from the port helpfully orienting the result outward.
+**Why the old rule existed.** The mesh differential grades the port against the
+goldens. The reference lathe never recalculated normals, so the port copied the
+inward winding to match. Copying a defect to keep a gate green is the wrong
+direction. The consumers that read winding then inherited the defect. The GLB
+writer copies the winding and marks no material `doubleSided`, so a glTF viewer
+culled the outer surface of `rusted_oil_drum::body` (volume −0.2304).
 
-So `realize::bm_revolve` deliberately does NOT orient outward. Four corpus parts
-depend on it (`turned_vase`, `chalice`, `turbine_intake`, `inner_rib_pipe`). If
-a future change makes the realizer normalize winding globally, these four move
-from PASS to FAIL and the fix is NOT to re-bake the goldens — it is to keep the
-lathe's own winding.
+**The rule now.** Both realizers orient a CLOSED lathe by the sign of its
+divergence-theorem volume: `realize.py::_orient_lathe` and
+`realize::bm_revolve` (through `is_closed_surface` and `Mesh::orient_outward`)
+flip every face when the volume is negative. The test does not depend on the
+meridian direction or the rotation sense, so it holds for `+tau`, `-tau`, a
+meridian traced downward, a filled profile and a capped sector. It is a global
+flip, not `recalc_face_normals`, so a cavity island keeps its relative sign
+(see the island entry below). "Closed" means every edge that carries a face
+carries exactly two. A wire edge (a meridian edge ON the axis) does not count.
+
+**An OPEN lathe winds to the spec FRONT.** A sheet that stays open has the front
+`∂p₁ × ∂p₂` (op-sem §3.4): `p₁` is the sweep angle, right-hand about +Z, and `p₂`
+is the meridian parameter, so the front is `θ̂ × ∂meridian` whatever the sign of
+`angle`. An upward meridian faces outward. A downward meridian faces inward and
+up, which is the interior of a bowl traced rim to floor. Measured on Blender 5.2:
+`SCREW` winds a NEGATIVE angle that way and a POSITIVE angle the other way, so
+`_orient_lathe` flips an open lathe when `angle > 0`. `bm_revolve` flips the same
+case. Alex ruled this on 2026-10-21 (DECISIONS, "A sheet winds to its FRONT").
+
+**A sheet op grows along the front.** `thicken(t)` is `SOLIDIFY` with `offset = 1`,
+so the slab grows along the face normal, and `offset` of a curved sheet rides the
+vertex normal. After this change the normal is the front. A thickened open lathe
+that grew to the old side grows to the other side now. An author who wants the old
+side writes a negative value. Four corpus calls did that (TECH_DEBT).
+
+**What depended on the old winding.** Nothing that reads the denotation.
+`planar(normal:(0,0,1)) on body` charts the bounding-box face of the host
+(`chart.rs::planar_on_solid`), so the bungs of `rusted_oil_drum` do not move.
+`facing:inward | outward` on a lathe reads the construction. The goldens that
+moved are the metric vectors of the lathed parts: the volume changed sign, and
+nothing else changed. The consumers of the OPEN side were the four `thicken`
+calls named above.
+
+**How the gate guards it.** `rust/aitna-core/tests/winding_gate.rs` realizes
+every corpus part that holds a `Revolve` and fails on a closed part with negative volume. It also
+fails if it sees fewer than five closed lathes. `test_closed_solids_wound_outward`
+in `aitna/bpy/test_geo.py` builds synthetic lathes in every direction and
+sense (closed and open), checks that every facet of an open lathe faces the
+spec front, builds every corpus asset that revolves, and scans the Blender
+goldens. The Rust unit test `a_lathe_winds_by_the_spec_front_in_every_direction_and_sense`
+checks the same in `bm_revolve`. Each check was run with its orientation removed
+and failed: the closed checks on the five corpus lathes (`chalice::cup`,
+`inner_rib_pipe::pipe_body`, `rusted_oil_drum::body`, `sensor_dome::dome_body`,
+`turbine_intake::lip`), the open checks on every positive-angle case.
 
 A second trap sits beside it: `_open_profile_obj` drops a repeated closing point
 AND links the wrap edge, so a meridian whose first point equals its last lathes a
@@ -5930,3 +5969,63 @@ concatenation by winding number in one pass and kept the `desk_fan` rotor volume
 (5.1350e-5, the same as the port).
 
 Regression test: `test_weld_operand_unions` in `aitna/bpy/test_geo.py`.
+
+## The IR 6.0 release: a test that compares the serde form is not a wire test (2026-10-22)
+
+The Rust IR holds an exact value as a `$x` side record next to its lowering,
+and only `wire6::emit` writes the 6.0 wire form, where the exact value stands
+in the field's place and a `Mat4` is its chain. While the switch existed,
+the goldens were 5.x, so a test that compared `serde_json::to_value(&ir)`
+with a golden compared the wire by accident. At the release three such sites
+went red against the regolded goldens: `eval_geo` (171 tests), the geo round
+trip of `tests/ir_wire.rs`, and `ide::ir_envelope` with its `geo_hash`
+(against the service fixture of `ide_envelope_equiv`). Each now writes or
+reads through `wire6::emit` / `wire6::read`. **The rule:** a consumer that
+compares or hashes the wire takes the wire form, never the serde form. The
+IDE envelope matters beyond the test: the wasm `ir_wire` hands the asset to
+the JavaScript, which must see what the service sends.
+
+## A Blender render of an asset is not a picture of its GLB — three traps when you compare them (2026-10-21)
+
+The eval renders come from the Blender reference (`render.py`). A user of
+`aitna export glb` gets the Rust GLB. The two draw procedural textures with
+different functions and projections (TECH_DEBT, "A procedural pattern under
+`uv:box` …"), so an eval verdict on a texture is a verdict on the reference
+only. `tools/render_parity.py` puts both in one scene. Three things bit the
+measurement that built it:
+
+- **The GLB samples the texture at `(x, 1 − y)`.** The writer stores glTF
+  `v = 1 − y` over a raster whose first row is `y = 0`. A comparison image of
+  Aitna's own function, baked without that mirror, read ꟻLIP 0.105 against the
+  GLB; with the mirror it read 0.015. A random field shows no mirror to the
+  eye, so a comparison must apply it on purpose.
+- **At 0 EV the Standard view transform clips a light material to white.**
+  Every lit face of a pale finish clips, and the clip hides the texture on it.
+  The measurement renders at −1 EV. At 0 EV the `grid` pattern also showed no
+  lines in the Blender render while the GLB showed them; at −1 EV both show
+  them. That case is not root-caused.
+- **The release CLI can lack `export`.** `rust/target/release/aitna` is built
+  on demand, so an old build answers `unknown command "export"`. Build it
+  (`cargo build --release -p aitna-cli`) before an export comparison.
+
+## The exact chain stops at the Rust realizer; the kernel keeps a per-triangle reference (2026-10-22)
+
+Found by the `B-ZFIGHT` Part 3 survey (plan §K.1, §K.2). Two facts that a
+reader of the code gets wrong in the same direction.
+
+- **The Rust realizer reads no exact record.** With `AITNA_IR6=1` the IR holds
+  exact `Mat4.x`, `Prim.x`, `Extrude.x` and `Revolve.x`, but each `Xf` arm of
+  `realize.rs` rebuilds the matrix with `Mat4::of(a)` (`x: None`), and the root
+  accumulator is the inexact `Mat4::IDENT`. So the switch makes the WIRE exact,
+  not the mesh: a realized vertex is still four roundings (the parameter, the
+  f64 local vertex, the matrix entries, `xform_point`). Keeping `x` is not
+  enough alone: start the accumulator at `Mat4::ident()` too, or
+  `Mat4::matmul` falls back to f64 at the root.
+- **`manifold-rust` keeps the input reference of each output triangle.**
+  `update_reference` copies the whole `TriRef` of the source triangle, and
+  `get_mesh_gl` writes `face_id` per triangle. The id is constant across a
+  kernel coplanar face only because `csg::per_face_ids` makes it so, to keep
+  `TriRef::same_face` (and so the kernel output) unchanged. Do not read the
+  first-wins rule as a limit of the kernel; read it as the rule that keeps the
+  output bit-identical. One exception: `edge_op::recursive_edge_swap` gives a
+  degenerate triangle the reference of its neighbour.

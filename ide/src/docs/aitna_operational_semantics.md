@@ -420,6 +420,15 @@ backend discretion:
     revolve : p₁ = sweep angle (right-hand about oriented axis, +Z default) ; p₂ = generatrix param
 
 This is the same right-hand rule as the planar/winding case (one principle).
+
+**A sheet op grows along the front.** `thicken(t)`, `extrude(t)` on a sheet, `offset(d)` of
+a curved sheet and `shell(t)` of a sheet move the surface along its front normal `∂p₁ × ∂p₂`
+by the signed value: a POSITIVE value grows to the front, a NEGATIVE value grows to the back.
+A backend that winds a sheet against its front breaks this rule. The revolve realizers wind an
+open lathe `θ̂ × ∂meridian`, whatever the sign of the sweep angle, because `p₁` is the
+right-hand angle about +Z. A CLOSED surface of revolution winds OUTWARD instead (the front of a
+closed solid is its outside). Ruled by Alex, 2026-10-21: inward is a negative value.
+
 `OneSided` asserts orientation + this chosen side, NOT pointwise normal regularity:
 the normal *vector* degenerates at isolated singular points (a `revolve` generatrix
 meeting the axis, or `loft` profiles collapsing to a point) where `∂p₁ × ∂p₂ = 0`,
@@ -2127,12 +2136,11 @@ angle is scale-invariant** (only its pivot moves). The factor is read off the ax
 
 ### 7.1 Exact values
 
-**Status.** This section is normative for the IR 6.0 development switch ON
-(`AITNA_IR6=1`; `aitna/ir6.py`, `aitna_core::ir6`). It becomes the only
-behaviour at the IR 6.0 release commit. With the switch OFF, every number is an
-f64 and the wire is 5.x. The design is `agent-plans/2026-10-19-zfight-visibility-precision.md`,
-Part 2; the direction is DECISIONS, "The value layer is EXACT; a float is a
-lowering".
+**Status.** This section is normative: IR 6.0 released the exact value
+layer (2026-10-22). The design is
+`agent-plans/2026-10-19-zfight-visibility-precision.md`, Part 2; the direction
+is DECISIONS, "The value layer is EXACT; a float is a lowering", and the wire
+form of joints and anchors is ruling Q16.
 
 **The number.** A numeric value is EXACT or INEXACT. An exact value is a
 polynomial in `π`, `x = Σ c_k π^k`, whose coefficients are rationals or elements
@@ -2271,7 +2279,9 @@ positions are:
   the lowering.
 
 Every other number on the wire is the lowering of its value. A 6.0 reader
-accepts only 6.x; a 5.x reader accepts only 5.x. The parity fixture
+accepts only 6.x. A 5.x wire is valid 6.0 content (every number is an INEXACT
+f64, and a `Mat4` keeps `m`), so `migrate_wire` / `AssetIR::migrate` change
+only its header. The parity fixture
 `grammar_freeze/exact_lowering_cases.json` pins the canonical forms, the
 lowering and the chains in both kernels (`aitna/test_exactnum.py`,
 `rust/aitna-core/tests/exactnum_parity.rs`).

@@ -9,11 +9,11 @@ the IR 6.0 switch ON the exact value layer exposed ten such disagreements, and
 the measurement in the plan (`agent-plans/2026-10-19-zfight-visibility-
 precision.md`, section J.7) shows the reference is wrong in some and the port is
 wrong in others. This instrument records what is TRUE for each probe, from the
-denotation, and then grades three sides against it (two after the 6.0 release, see RELEASED):
+denotation, and then grades two sides against it (IR 6.0 is released, see
+RELEASED; the 5.x `off` column of the switch is gone):
 
   ref   the Blender reference, baked into `zfight_probes/reference.json`
-  off   the Rust review with `AITNA_IR6` unset (the 5.x path)
-  on    the Rust review with `AITNA_IR6=1` (the exact value layer)
+  on    the Rust review (the exact value layer of IR 6.0)
 
 THE TRUTH of a probe is the set of part pairs whose faces lie in one exact plane,
 face the same way, overlap with positive area, and are visible from outside both
@@ -52,7 +52,7 @@ import tempfile
 # whose only wrong side was `off` (`twin_cylinders`, `cleat_flush_rail`) pass
 # with no other edit. The release commit must also delete every `off` entry
 # below, and `check()` refuses a RELEASED run that still carries one.
-RELEASED = False
+RELEASED = True
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROBE_DIR = os.path.join(REPO, "grammar_freeze", "zfight_probes")
@@ -113,18 +113,11 @@ def _pairs(*groups):
 POLE_PAIRS = _pairs((0, 1, 2, 3), (8, 9, 10, 11))
 POLE_RUST = sorted(_pairs((0, 1, 2, 3)) + _pairs((9, 11)))
 
-# probe -> {"truth": pairs, "ref"/"off"/"on": None | {class, observed, cause, exit}}
+# probe -> {"truth": pairs, "ref"/"on": None | {class, observed, cause, exit}}
 EXPECT: dict[str, dict] = {
     "flush_spindle_wheel": {
         "truth": [["spindle", "wheel"]],
         "ref": None,
-        "off": {
-            "class": "FN", "observed": [],
-            "cause": "f64 path noise: `roty(pi / 2)` leaves cos(pi/2) = 6e-17 in "
-                     "the matrix, so the wheel face holds two x values one ulp "
-                     "apart. The 5.x path; it retires with the 6.0 release.",
-            "exit": "the IR 6.0 release (the switch is deleted)",
-        },
         "on": {
             "class": "FN", "observed": [],
             "cause": VERTEX_ROUNDING + " The wheel face is x = 0.215 + 0.015 = "
@@ -135,13 +128,6 @@ EXPECT: dict[str, dict] = {
     "shared_edge_rails": {
         "truth": [],
         "ref": None,
-        "off": {
-            "class": "FP", "observed": [["block", "rail"]],
-            "cause": VERTEX_ROUNDING + " The rail face is y = 0.13999999999999999 "
-                     "and the block face is y = 0.14, so a sliver of area "
-                     "1.4e-17 times the rail length overlaps.",
-            "exit": PART3,
-        },
         "on": {
             "class": "FP", "observed": [["block", "rail"]],
             "cause": VERTEX_ROUNDING + " The rail face is y = 0.13999999999999999 "
@@ -152,25 +138,11 @@ EXPECT: dict[str, dict] = {
     "cleat_flush_rail": {
         "truth": [["cleat", "rail"]],
         "ref": None,
-        "off": {
-            "class": "FN", "observed": [],
-            "cause": "f64 path noise: the rail face is y = 0.10999999999999999 "
-                     "and the turned bar face is y = 0.11000000000000001. The "
-                     "5.x path; it retires with the 6.0 release.",
-            "exit": "the IR 6.0 release (the switch is deleted)",
-        },
         "on": None,
     },
     "twin_cylinders": {
         "truth": [["far", "near"]],
         "ref": None,
-        "off": {
-            "class": "FN", "observed": [],
-            "cause": "f64 path noise: the quarter turn leaves cos(pi/2) = 6e-17 "
-                     "in the matrix, so the two side-face planes differ in the "
-                     "last place. The 5.x path; it retires with the 6.0 release.",
-            "exit": "the IR 6.0 release (the switch is deleted)",
-        },
         "on": None,
     },
     "strut_caps": {
@@ -184,7 +156,6 @@ EXPECT: dict[str, dict] = {
                      "`align_z` takes an `acos`.",
             "exit": PART3,
         },
-        "off": None,
         "on": {
             "class": "FN", "observed": [],
             "cause": "the strut frame is INEXACT (`align_z`), so the vertex "
@@ -197,15 +168,12 @@ EXPECT: dict[str, dict] = {
     "mixed_precision_tops": {
         "truth": [["plate", "ring"]],
         "ref": None,
-        "off": {"class": "FN", "observed": [], "cause": MIXED_PRECISION,
-                "exit": PART3_BOOL},
         "on": {"class": "FN", "observed": [], "cause": MIXED_PRECISION,
                "exit": PART3_BOOL},
     },
     "quarter_turn_studs": {
         "truth": [["turned", "upright"]],
         "ref": None,
-        "off": None,
         "on": {
             "class": "FN", "observed": [],
             "cause": "the facet vertices of a 32-gon are float `cos` and `sin`; a "
@@ -218,16 +186,12 @@ EXPECT: dict[str, dict] = {
     "pole_studs": {
         "truth": POLE_PAIRS,
         "ref": None,
-        "off": {"class": "FN", "observed": POLE_RUST, "cause": CHART_NOISE,
-                "exit": PART3_CHART},
         "on": {"class": "FN", "observed": POLE_RUST, "cause": CHART_NOISE,
                "exit": PART3_CHART},
     },
     "covered_bottoms": {
         "truth": [],
         "ref": {"class": "FP", "observed": [["low", "tall"]], "cause": THIRD_PART,
-                "exit": PART02},
-        "off": {"class": "FP", "observed": [["low", "tall"]], "cause": THIRD_PART,
                 "exit": PART02},
         "on": {"class": "FP", "observed": [["low", "tall"]], "cause": THIRD_PART,
                "exit": PART02},
@@ -241,16 +205,15 @@ EXPECT: dict[str, dict] = {
                      "for the two parts, so the reference fires. " + FRAGILE,
             "exit": PART02,
         },
-        "off": None,
         "on": None,
     },
     # FIXED 2026-10-22: the Rust 2-D boolean left a noise edge that clamped the
     # bevel of one leaf (RESEARCH, "A noise edge in a 2-D boolean"). Truth, the
     # reference and Rust all give no pair.
-    "bevel_leaf_ring": {"truth": [], "ref": None, "off": None, "on": None},
+    "bevel_leaf_ring": {"truth": [], "ref": None, "on": None},
     # FIXED 2026-10-22: the reference folds a weld operand with a union (RESEARCH,
     # "A `weld` that is a boolean operand must fold with `∪`, not join").
-    "welded_slab_stack": {"truth": [], "ref": None, "off": None, "on": None},
+    "welded_slab_stack": {"truth": [], "ref": None, "on": None},
 }
 
 

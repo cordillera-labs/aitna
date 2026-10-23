@@ -19,7 +19,7 @@ facing_probe = shape {
   # inner face and a convex outer face, both mountable
   let bowl_profile: Path = catmull([(0.5, 0, 0.3), (0.4, 0, 0.16), (0.22, 0, 0.05), (0.1, 0, 0)])
   let bowl: Surface = bowl_profile |> revolve(tau)
-  part wall = bowl |> thicken(0.02)
+  part wall = bowl |> thicken(-0.02)
   # the same mount, twice, differing ONLY in the combinator's `facing:` word
   part inner_studs = radial(count: 6, radius: 0.12, facing: inward, at: (0.5, 0.6)) on bowl of { stud }
   part outer_studs = radial(count: 6, radius: 0.12, facing: outward, at: (0.5, 0.6)) on bowl of { stud }

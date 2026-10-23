@@ -7,6 +7,11 @@
 rulings listed in §0. Revised 2026-10-18 after the PR #9 design review (§14).
 Step 0 is DONE in code (2026-10-19, §12). The step 1 survey is DONE (§12.1).
 R18 and the step 1 spellings are RATIFIED (2026-10-19, §0).
+**2026-10-21:** the render-parity measurement reopens R12, R7 and milestone L.
+The plan `2026-10-21-composed-surface-appearance.md` proposes solid textures
+with a stock frame, geometry fields, a pattern library, material `mix` and
+`layer`, and an amendment to R2 (a channel is a function of the surface
+sample). It is unratified; until it is ruled, §2.4 and §6 below stand.
 
 ---
 
@@ -1088,11 +1093,11 @@ ordinary Aitna.
 | **R4** | Image alpha in texture expressions | not in phase 1; a later explicit channel selector |
 | **R5** | Spell the ring product as `*` (lifted) or as a named head | RATIFIED 2026-10-18: `*`. Until step 2 ships it, `*` on a `Texture` is `E-SORT`, which closes the present hole |
 | **R6** | The reconstruction filter for an image leaf, and whether it is an export setting | RATIFIED 2026-10-18: reconstruction is per leaf, default `linear`, `nearest` next, `cubic` later; minification and bake resolution are export settings (§2.6) |
-| **R7** | Whether material `mix` ships, given `ior`/`transmission` | not until an asset needs it |
+| **R7** | Whether material `mix` ships, given `ior`/`transmission` | not until an asset needs it; REOPENED 2026-10-21 — `2026-10-21-composed-surface-appearance.md` §9, ruling S8 |
 | **R8** | Material absence | RATIFIED: `∅` per channel (§6, 2026-10-18); an author omits the channel, with no source spelling for `∅` (2026-10-19) |
 | **R9** | A decal mapping that samples in the host's frame | DEFERRED; trigger: the first asset that wants wear across a decal |
 | **R11** | The slot law: convert or refuse | RATIFIED 2026-10-18: convert both ways (`L`, `g`); `E-SORT` only where no conversion exists (§2.5) |
-| **R12** | Solid textures (`ℝ³ → P`), procedural or voxel-sampled | DEFERRED (§2.4); `DEFERRED.md` holds the trigger |
+| **R12** | Solid textures (`ℝ³ → P`), procedural or voxel-sampled | DEFERRED (§2.4); REOPENED 2026-10-21 by the render-parity measurement — see `2026-10-21-composed-surface-appearance.md`, rulings S1–S4 |
 | **R13** | Scaled instances under `pitch:`: object space or scene space | RATIFIED 2026-10-18: object space; placement carries the grain, modelling operations do not (§2.4) |
 | **R16** | The 4.0 release boundary | RATIFIED 2026-10-19: all incompatible wire changes in ONE first 4.0 emission; 3.x until then (§8) |
 | **R17** | A must-understand feature list in the IR header, so later incompatible additions can ride a minor | OPEN; not needed for 4.0. Until it exists, a later incompatible addition takes a new major |

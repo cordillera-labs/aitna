@@ -7,6 +7,27 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## ~~An open `revolve` sheet winds against the spec front~~ — CLOSED 2026-10-21
+
+An open lathe kept the `SCREW` winding, `∂meridian × ∂angle`, which is the
+opposite of the spec front for a positive angle (`spec/aitna_operational_semantics.md`
+§3.4). Alex ruled on 2026-10-21: "a sheet op grows along the front; inward is a
+negative value" (DECISIONS, "A sheet winds to its FRONT"). Both realizers now wind
+an open lathe `θ̂ × ∂meridian` (`realize.py::_orient_lathe`,
+`realize::bm_revolve`), so `turned_vase::vase_body` faces outward in the GLB.
+
+The four `thicken` calls on an open lathe in the corpus grew to the old side. Each
+now writes a negative value on the same line: `revolve_seat_probe` (`wall`,
+`frustum_wall`), `facing_probe` (`wall`) and `dish_sensor_bowl_v2` (`bowl_wall`).
+
+**Closes two entries on PR #25.** The entry "The GLB ships an inward-wound
+`revolve` single-sided" is closed for every corpus lathe, closed and open. The
+paragraph "`aitna export glb` does not refuse" is closed as a warning: the
+export reports `W-FINISH-DROPPED` on stderr and in the review `advisories`. The
+pre-join array cycle itself is still not ported.
+
+---
+
 ## The gate sweeps realize the flat corpus copies too, then never grade them
 
 Found while building the `--timing-table` per-asset evidence for the harness-perf
@@ -1556,6 +1577,13 @@ one. None is a silent gap.
 cycle needs the realizer to keep an array's copies apart long enough to paint
 them, which is a realizer change, not a finish one.
 
+**`aitna export glb` does not refuse (found 2026-10-21).** The refusal above
+holds for `aitna materials`. The GLB writer exports the part anyway, with
+`aitna_default`, and exits 0 with no message. `hazard_bollard`'s
+`finish bands with:[hazard_yellow, hazard_black]` on a `map` part renders white
+in the GLB for this reason (`tools/render_parity_REPORT.md`, item 5). Until the
+pre-join cycle is ported, the export must at least report the dropped finish.
+
 ## The GLB writes SCALAR PBR only; a procedural pattern rides in `extras` (2026-08-06)
 
 `rust/aitna-wasm/src/realize.rs::gltf_material` emits `baseColorFactor`,
@@ -2466,6 +2494,37 @@ projection (a Texture Coordinate node per axis, as the image path already
 does), or the GLB bakes a 3-D field per face. The plan's mapping law (§2.2)
 names `box` as a pullback with one face per point, which is the 2-D reading.
 
+**Measured 2026-10-21** (`tools/render_parity_REPORT.md`). The projection is
+one of TWO visible causes. The other is the pattern function: Blender draws its
+native nodes, and the GLB draws `texbake::sample`, so `noise`, `voronoi` and
+`dots` differ in layout and in look on every face. Each cause alone scores ꟻLIP
+0.10–0.66 where an asset has visible texture. On a curved part the 2-D box
+projection is itself the defect: `box_project` maps the +X and −X groups of a
+cylinder wall onto one square, so the GLB shows mirrored patches and hard seams
+(`rusty_water_tank`). **The exit is revised:** the plan
+`agent-plans/2026-10-21-composed-surface-appearance.md` proposes a solid
+reading for a procedural leaf under `uv:box`, one Aitna-owned function in both
+realizers, and a per-part bake on a unique unwrap (its steps 1–5).
+
+## The GLB ships an inward-wound `revolve` single-sided, so a glTF viewer culls it (2026-10-21)
+
+`realize::bm_revolve` keeps the reference's winding on purpose (RESEARCH, "The
+reference's `revolve` leaves the lathed body wound INWARD"). The meridian idiom
+gives an INWARD winding. The GLB writer copies that winding and marks no
+material `doubleSided`, so a glTF consumer culls the outer surface. The body of
+`rusted_oil_drum` has signed volume −0.2304 in its GLB, and the Blender glTF
+importer renders the drum see-through (`tools/render_parity_REPORT.md`,
+item 5). The four corpus parts in that RESEARCH entry (`turned_vase`,
+`chalice`, `turbine_intake`, `inner_rib_pipe`) take the same path; the GLB of
+`turned_vase` measures −0.0159. No gate
+reads the GLB's winding: `mesh_equiv` grades the realized mesh, which is
+correct to keep inward.
+
+**The exit:** the GLB writer orients each closed part outward (a negative
+signed volume flips every triangle) at export, after the realizer. The realized
+mesh and its goldens do not change. A part that is not closed keeps its
+winding, and the writer marks its material `doubleSided`.
+
 ## `W-ANIM-MATERIAL` reads an Ease map with an animated bound as a texture (2026-10-21)
 
 The lint walks every `let` and every `finish` material for a call whose head
@@ -2484,8 +2543,8 @@ checkers, with a sem boundary case that pins the silence.
 ## The exact value layer's Part 2: what the first scope leaves out (2026-10-21)
 
 Part 2 of `agent-plans/2026-10-19-zfight-visibility-precision.md` ships the
-exact value layer behind the IR 6.0 switch (`spec/aitna_operational_semantics.md`
-§7.1). It carries these gaps on purpose:
+exact value layer as IR 6.0 (released 2026-10-22;
+`spec/aitna_operational_semantics.md` §7.1). It carries these gaps on purpose:
 
 1. **Frame values are exact in part only.** Ruling Q15 made the stamp
    `Frame` binder, `frame(...)` / `pivot(...)` of exact inputs, and
@@ -2500,12 +2559,8 @@ exact value layer behind the IR 6.0 switch (`spec/aitna_operational_semantics.md
    a `fn` result reaches it as a geo path, so the Python evaluator lowers it
    too (`evaluator.exact_target_expr`). `telescoping_mast` is such a case.
    **The exit:** an exact `segment` value in the Rust evaluator (`eval.rs`).
-3. **The IDE switch is a URL flag.** The wasm export `ir6_set` turns the
-   switch ON, and `?ir6=1` on the IDE URL names the workers `ir6`
-   (`rust/aitna-wasm/tests/ir6.rs` pins the export). The browser check of
-   2026-10-22 (plan §J.6) compiled, realized, posed and exported five
-   examples OFF and ON with equal results within the lowering. **The exit:**
-   the release commit, which deletes the switch, the export and the flag.
+3. ~~**The IDE switch is a URL flag.**~~ CLOSED by the IR 6.0 release
+   (2026-10-22): the switch, the wasm export and the flag are deleted.
 4. **The IDE's JavaScript reads no exact value.** It reads a joint's
    lowering (`pivot` / `axis` / `rest`, beside the exact record `x`) and
    `part.geo.$` only; geometry goes through `aitna-wasm`, which reads the 6.0
