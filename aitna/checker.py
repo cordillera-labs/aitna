@@ -2937,8 +2937,8 @@ class Checker:
         is the exact value of its text, a constant is `exactnum.const`, and
         arithmetic, comparisons and the math fns are the evaluator's
         (`exactnum.MATH1` / `MATH2`), so the lint decides a tie as the
-        evaluator does. W-WHERE-REST asks for it when the IR 6.0 switch is
-        ON; the static-geometry lints stay f64."""
+        evaluator does. W-WHERE-REST asks for it; the static-geometry lints
+        stay f64."""
         const = self._const_x if exact else self._const
         env = {}
         for st in sd.body:
@@ -3249,7 +3249,7 @@ class Checker:
         comparisons / the scalar math fns); a predicate that folds to False is
         almost certainly an authoring bug.  Non-foldable predicates (free
         geometry values, future measured-extent queries) are skipped."""
-        fold = self._scalar_folder(sd, exact=_XN.enabled())
+        fold = self._scalar_folder(sd, exact=True)
         for st in sd.body:
             if not isinstance(st, A.WhereStmt):
                 continue

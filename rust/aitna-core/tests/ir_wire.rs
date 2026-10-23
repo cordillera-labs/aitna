@@ -120,9 +120,17 @@ fn geo_typed_roundtrip_matches_wire() {
         if original.is_null() {
             return;
         }
-        match serde_json::from_value::<Geo>(original.clone()) {
+        // a 6.0 geo payload reads through `wire6::read` and writes back
+        // through `wire6::emit`
+        let mut read = original.clone();
+        if let Err(e) = aitna_core::wire6::read(&mut read) {
+            diffs.push(format!("{label}: wire6 read failed: {e}"));
+            return;
+        }
+        match serde_json::from_value::<Geo>(read) {
             Ok(g) => {
-                let back = serde_json::to_value(&g).expect("geo serializes");
+                let mut back = serde_json::to_value(&g).expect("geo serializes");
+                aitna_core::wire6::emit(&mut back);
                 if &back != original {
                     diffs.push(format!("{label}: geo round-trip differs"));
                 }

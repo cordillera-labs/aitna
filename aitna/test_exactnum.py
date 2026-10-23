@@ -7,11 +7,9 @@ the result of each operation, the trigonometry of each exact angle, and the
 16 f64 of each lowered `Mat4` chain. `rust/aitna-core/tests/exactnum_parity.rs`
 grades the Rust kernel on the same file.
 
-This suite also checks the development switch (`aitna/ir6.py`): OFF by
-default, so the evaluator computes in f64 and the producers emit IR 5.x; ON,
-the evaluator computes with exact values, a discrete operation decides on the
-exact value, and the producers emit IR 6.0, which reads back to the same
-exact values.
+This suite also checks the IR 6.0 wire end to end: the evaluator computes
+with exact values, a discrete operation decides on the exact value, and the
+producers emit IR 6.0, which reads back to the same exact values.
 
 Run:  python3 -m aitna.test_exactnum
 """
@@ -22,7 +20,6 @@ import os
 import sys
 
 from . import exactnum as N
-from . import ir6
 
 CASES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                      "grammar_freeze", "exact_lowering_cases.json")
@@ -112,22 +109,21 @@ probe = shape {
 """
 
 
-def _compile(on: bool, params=None):
+def _compile(params=None):
     from .parser_postfreeze import parse
     from . import ir as IR
     from . import ast as A
     from .bpy import evaluator as E
     nodes = parse(SRC)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
-    with ir6.forced(on):
-        env = E._file_scope(nodes, None)
-        vals = {}
-        for st in sd.body:
-            if isinstance(st, A.LetStmt) and st.name in ("n", "same"):
-                inner = E.Env(sd, dict(params or {}), outer=env)
-                vals[st.name] = inner.lookup(st.name)
-        asset = IR.compile_ir(sd, dict(params or {}), program=nodes)
-        wire = IR.asset_to_json(asset)
+    env = E._file_scope(nodes, None)
+    vals = {}
+    for st in sd.body:
+        if isinstance(st, A.LetStmt) and st.name in ("n", "same"):
+            inner = E.Env(sd, dict(params or {}), outer=env)
+            vals[st.name] = inner.lookup(st.name)
+    asset = IR.compile_ir(sd, dict(params or {}), program=nodes)
+    wire = IR.asset_to_json(asset)
     return vals, asset, wire
 
 
@@ -140,20 +136,13 @@ def _switch():
         print(f"  {'ok  ' if ok else 'FAIL'}  {msg}")
         fails += 0 if ok else 1
 
-    if os.environ.get("AITNA_IR6") == "1":
-        print("  skip  the default of the switch (AITNA_IR6=1 is set)")
-    else:
-        check(not ir6.enabled(), "the IR 6.0 switch is OFF by default (AITNA_IR6 unset)")
-    off_vals, _off, off_wire = _compile(False)
-    on_vals, on_asset, on_wire = _compile(True)
-    check(off_wire["aitna_ir"] == IR.IR_MAJOR, "OFF emits the 5.x header")
-    check(on_wire["aitna_ir"] == 6 and on_wire["aitna_ir_minor"] == 0, "ON emits 6.0")
-    check(type(off_vals["n"]) is not N.Exact and off_vals["n"] == 2,
-          "OFF: floor(0.3 / 0.1) is 2 (the f64 quotient is 2.9999999999999996)")
+    on_vals, on_asset, on_wire = _compile()
+    check(IR.IR_MAJOR == 6 and on_wire["aitna_ir"] == 6 and on_wire["aitna_ir_minor"] == 0,
+          "the producers emit 6.0")
     check(type(on_vals["n"]) is N.Exact and on_vals["n"] == 3,
-          "ON: floor(0.3 / 0.1) is 3, the exact design value")
-    check(off_vals["same"] == 0 and on_vals["same"] == 1,
-          "a comparison decides on the exact value: 0.1 + 0.2 == 0.3 holds ON only")
+          "floor(0.3 / 0.1) is 3, the exact design value (the f64 quotient is 2.9999999999999996)")
+    check(on_vals["same"] == 1,
+          "a comparison decides on the exact value: 0.1 + 0.2 == 0.3 holds")
     parts = {p.id: p for p in on_asset.parts}
     a = parts["a"].geo
     check(isinstance(a.mat.ops, tuple) and a.mat.ops[0][0] == "translate",
@@ -167,32 +156,26 @@ def _switch():
     check(box.x is not None and box.x["max"][1] == N.Exact.rat(N.Fraction(3, 10)),
           "ON: a prim keeps its exact size (0.1 + 0.2 = 3/10)")
     # the 6.0 wire reads back to the same exact values, and writes the same bytes
-    with ir6.forced(True):
-        back = IR.asset_from_json(json.loads(json.dumps(on_wire)))
-        again = IR.asset_to_json(back)
+    back = IR.asset_from_json(json.loads(json.dumps(on_wire)))
+    again = IR.asset_to_json(back)
     check(json.dumps(again, sort_keys=True) == json.dumps(on_wire, sort_keys=True),
           "a 6.0 wire reads back and writes the same bytes")
     bparts = {p.id: p for p in back.parts}
     check(bparts["a"].geo.child.mat.m == rot.m,
           "a 6.0 reader lowers a chain to the same f64 as the producer")
-    # each reader refuses the other major
-    with ir6.forced(False):
-        try:
-            IR.asset_from_json(on_wire)
-            check(False, "a 5.x reader refuses a 6.0 wire")
-        except ValueError:
-            check(True, "a 5.x reader refuses a 6.0 wire")
-    with ir6.forced(True):
-        try:
-            IR.asset_from_json(off_wire)
-            check(False, "a 6.0 reader refuses a 5.x wire")
-        except ValueError:
-            check(True, "a 6.0 reader refuses a 5.x wire")
+    # the 6.0 reader refuses a 5.x header; `migrate_wire` upgrades it
+    old = dict(on_wire, aitna_ir=5)
+    try:
+        IR.asset_from_json(old)
+        check(False, "the 6.0 reader refuses a 5.x wire")
+    except ValueError:
+        check(True, "the 6.0 reader refuses a 5.x wire")
+    check(IR.migrate_wire(old)["aitna_ir"] == 6, "migrate_wire upgrades a 5.x wire to 6.0")
     # a parameter value crosses the API as a rational string (ruling Q9)
-    s_vals, _s, s_wire = _compile(True, {"w": "1/2"})
+    s_vals, _s, s_wire = _compile({"w": "1/2"})
     check(s_vals["n"] == 5 and s_wire["param_values"] == {"w": "1/2"},
           "ON: param_values take a rational string, and the wire writes it back")
-    f_vals, _f, f_wire = _compile(True, {"w": 0.5})
+    f_vals, _f, f_wire = _compile({"w": 0.5})
     check(f_wire["param_values"] == {"w": 0.5} and type(f_vals["n"]) is N.Exact,
           "ON: an f64 param value is INEXACT; a floor of it is an exact integer")
     # the mirror of a rational normal is the exact reflection
@@ -210,21 +193,16 @@ def _switch():
     check(g.mat.ops == (("translate", (N.Exact.rat(N.Fraction(2, 5)), N.Exact.rat(0),
                                         N.Exact.rat(0))),),
           "ON: about: center of an exact prim is the exact centroid")
-    with ir6.forced(True):
-        back = IR.asset_from_json(json.loads(json.dumps(on_wire)))
+    back = IR.asset_from_json(json.loads(json.dumps(on_wire)))
     bp = {p.id: p for p in back.parts}
     check(bp["d"].geo.items[1].child.mat.ops == d.child.mat.ops,
           "an exact frame's chain reads back exactly from the 6.0 wire")
     # the checker's `where` fold decides a tie as the evaluator does
     from .checker import check_text
 
-    def where_rest(on):
-        with ir6.forced(on):
-            r = check_text(WHERE_SRC)
-        return [d.code for d in r.diagnostics if d.code == "W-WHERE-REST"]
-
-    check(len(where_rest(False)) == 2 and where_rest(True) == [],
-          "W-WHERE-REST folds exactly ON: 0.1 + 0.2 == 0.3 and sqrt(2)^2 == 2 hold")
+    r = check_text(WHERE_SRC)
+    check([d.code for d in r.diagnostics if d.code == "W-WHERE-REST"] == [],
+          "W-WHERE-REST folds exactly: 0.1 + 0.2 == 0.3 and sqrt(2)^2 == 2 hold")
     return fails
 
 
@@ -293,28 +271,20 @@ def _joints():
 
     nodes = parse(JOINT_SRC)
     sd = [n for n in nodes if isinstance(n, A.ShapeDef)][-1]
-    wires = {}
-    for on in (False, True):
-        with ir6.forced(on):
-            wires[on] = IR.asset_to_json(IR.compile_ir(sd, {}, program=nodes))
-    off = {j["id"]: j for j in wires[False]["joints"]}
+    wires = {True: IR.asset_to_json(IR.compile_ir(sd, {}, program=nodes))}
     on = {j["id"]: j for j in wires[True]["joints"]}
-    check(all("x" not in j for j in off.values())
-          and all("x" not in a for a in wires[False]["anchors"]),
-          "OFF: no joint or anchor carries an exact record")
     for jid, want in JOINT_X.items():
         check(json.dumps(on[jid].get("x"), sort_keys=True) == want,
               f"ON: joint {jid} carries its exact pivot, axis and rest")
-    check(off["ride"]["axis"][0] == 0.30000000000000004 and on["ride"]["axis"][0] == 0.3,
-          "ON: the f64 axis is the lowering of the exact chord (0.4 - 0.1 = 3/10)")
+    check(on["ride"]["axis"][0] == 0.3,
+          "the f64 axis is the lowering of the exact chord (0.4 - 0.1 = 3/10, not 0.30000000000000004)")
     anc = {a["id"]: a for a in wires[True]["anchors"]}
     check(json.dumps(anc["seat"].get("x"), sort_keys=True) == ANCHOR_X,
           "ON: a frame anchor carries its exact record")
     check("x" not in on["left::flex"] or "pivot" in on["left::flex"]["x"],
           "ON: an exact instance pose keeps the pivot exact")
-    with ir6.forced(True):
-        back = IR.asset_from_json(json.loads(json.dumps(wires[True])))
-        again = IR.asset_to_json(back)
+    back = IR.asset_from_json(json.loads(json.dumps(wires[True])))
+    again = IR.asset_to_json(back)
     check(json.dumps(again, sort_keys=True) == json.dumps(wires[True], sort_keys=True),
           "the exact joint records read back and write the same bytes")
     return fails
@@ -323,7 +293,7 @@ def _joints():
 def main() -> int:
     print("== exact value layer: the parity fixture ==")
     fails = _fixture()
-    print("== the IR 6.0 development switch ==")
+    print("== the IR 6.0 wire ==")
     fails += _switch()
     print("== exact joint pivots, axes and rests ==")
     fails += _joints()

@@ -1278,7 +1278,7 @@ pub type Params = BTreeMap<String, Num>;
 /// The `{ name: value, … }` binding an API entry point receives (the CLI
 /// `--params`, the wasm `params_json`), as a [`Params`]: each value through
 /// [`crate::exactnum::param_value`], so a rational STRING (`"1/10"`) is exact
-/// with the IR 6.0 switch ON and a JSON number is INEXACT (ruling Q9). An
+/// and a JSON number is INEXACT (ruling Q9). An
 /// empty string is the empty binding.
 pub fn params_from_json(text: &str) -> Result<Params, String> {
     if text.trim().is_empty() {
@@ -1852,8 +1852,8 @@ pub fn compile_static_with_params<'a>(
     // and an attach, so the change is invisible to `ir_equiv`.)
 
     Ok(AssetIR {
-        aitna_ir: crate::ir6::wire_version().0,
-        aitna_ir_minor: crate::ir6::wire_version().1,
+        aitna_ir: crate::ir::IR_MAJOR,
+        aitna_ir_minor: crate::ir::IR_MINOR,
         shape: shape.to_string(),
         source: source.map(|s| s.replace('\\', "/")),
         param_values: param_values.clone(),
@@ -3464,8 +3464,7 @@ fn eval_anchor(expr: &Expr, env: &mut Env) -> Result<AnchorGeom, String> {
 
 /// [`eval_anchor`] with the EXACT companion of an `axis` or `frame` value
 /// (`B-ZFIGHT` Part 2, the twin of `evaluator.py`'s `XTup` / `XFrame`): the
-/// geometry keeps its f64 values, computed as before. The companion is
-/// `None` with the switch OFF.
+/// geometry keeps its f64 values, computed as before.
 fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XAnchor>), String> {
     match call_head_name(expr) {
         Some("point") => {
@@ -3517,7 +3516,7 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                 // through the origin
                 let v = env.eval(arg)?;
                 let x = match &v {
-                    Val::Vec(t) if t.len() == 3 && crate::ir6::enabled() => {
+                    Val::Vec(t) if t.len() == 3 => {
                         ex3n(&[t.num(0), t.num(1), t.num(2)]).map(|d| XAnchor::Axis { o: zero3x(), d })
                     }
                     _ => None,
@@ -3642,18 +3641,16 @@ fn make_frame_x_or_f64(
     up: Option<&[Num; 3]>,
 ) -> Result<(AnchorGeom, Option<crate::exactnum::XFrame>), String> {
     use crate::exactnum::lower3;
-    if crate::ir6::enabled() {
-        if let Ok(Some(x)) = crate::exactnum::make_frame_x(o, n, up) {
-            return Ok((
-                AnchorGeom::Frame {
-                    origin: lower3(&x[0]),
-                    normal: lower3(&x[1]),
-                    up: lower3(&x[2]),
-                    right: lower3(&x[3]),
-                },
-                Some(x),
-            ));
-        }
+    if let Ok(Some(x)) = crate::exactnum::make_frame_x(o, n, up) {
+        return Ok((
+            AnchorGeom::Frame {
+                origin: lower3(&x[0]),
+                normal: lower3(&x[1]),
+                up: lower3(&x[2]),
+                right: lower3(&x[3]),
+            },
+            Some(x),
+        ));
     }
     let f = |v: &[Num; 3]| [v[0].f(), v[1].f(), v[2].f()];
     make_frame(f(o), f(n), up.map(f)).map(|g| (g, None))
@@ -3732,14 +3729,13 @@ fn xlen(v: &X3) -> Option<crate::exactnum::Exact> {
 
 /// `eval_v3` with the exact vector beside it (`_v3` / `_v3x`), one evaluation.
 fn eval_v3_both(expr: &Expr, env: &mut Env) -> Result<([f64; 3], Option<X3>), String> {
-    let on = crate::ir6::enabled();
     match env.eval(expr)? {
         Val::Vec(t) if t.len() == 3 => {
-            let x = if on { ex3n(&[t.num(0), t.num(1), t.num(2)]) } else { None };
+            let x = ex3n(&[t.num(0), t.num(1), t.num(2)]);
             Ok(([t[0], t[1], t[2]], x))
         }
         Val::Num(n) => {
-            let x = if on { n.ex().map(|e| [e.clone(), e.clone(), e.clone()]) } else { None };
+            let x = n.ex().map(|e| [e.clone(), e.clone(), e.clone()]);
             Ok(([n.f(), n.f(), n.f()], x))
         }
         other => Err(format!("expected a 3-vector, got {other:?}")),
@@ -3903,7 +3899,7 @@ struct JointRow<'a> {
     /// carries (`curve::baked_pieces`). Never a sampled polyline.
     path_pieces: Option<Vec<Piece>>,
     parent: Option<String>,
-    /// The exact record (`B-ZFIGHT` Part 2); the default with the switch OFF.
+    /// The exact record (`B-ZFIGHT` Part 2, ruling Q16).
     x: JointX,
 }
 
@@ -4462,13 +4458,9 @@ fn eval_direct_joints<'a>(
         // the EXACT pivot, axis and rest (`B-ZFIGHT` Part 2, the twin of
         // `_eval_direct_joints`): computed beside the f64 ones, which become
         // their lowering at the end. `None` = INEXACT.
-        let on = crate::ir6::enabled();
-        let mut pivx: Option<X3> = on.then(zero3x);
-        let mut axx: Option<X3> = on.then(|| {
-            let z = XN::Exact::zero;
-            [z(), z(), XN::Exact::one()]
-        });
-        let mut restx: Option<XN::Exact> = on.then(XN::Exact::zero);
+        let mut pivx: Option<X3> = Some(zero3x());
+        let mut axx: Option<X3> = Some([XN::Exact::zero(), XN::Exact::zero(), XN::Exact::one()]);
+        let mut restx: Option<XN::Exact> = Some(XN::Exact::zero());
         // A BARE joint whose target evaluates FRAME-sorted seated its subject, so
         // the target is host-frame truth exactly as a `by:` target is
         // (`_joint_target_seats`, `evaluator.py`).
@@ -4500,16 +4492,12 @@ fn eval_direct_joints<'a>(
                     JointTarget::Anchor(AnchorGeom::Axis { origin, dir }) => {
                         pivot = origin;
                         axis = dir;
-                        if on {
-                            (pivx, axx) = tx.clone().map_or((None, None), |(p, a)| (Some(p), Some(a)));
-                        }
+                        (pivx, axx) = tx.clone().map_or((None, None), |(p, a)| (Some(p), Some(a)));
                     }
                     JointTarget::Anchor(AnchorGeom::Frame { origin, normal, .. }) => {
                         pivot = origin;
                         axis = normal;
-                        if on {
-                            (pivx, axx) = tx.clone().map_or((None, None), |(p, a)| (Some(p), Some(a)));
-                        }
+                        (pivx, axx) = tx.clone().map_or((None, None), |(p, a)| (Some(p), Some(a)));
                     }
                     // A REGION never reaches here — `eval_joint_target` refuses it.
                     JointTarget::Anchor(AnchorGeom::Point(_))
@@ -4517,9 +4505,7 @@ fn eval_direct_joints<'a>(
                     JointTarget::Segment { a, b } => {
                         pivot = mid3(a, b);
                         axis = chord3(a, b);
-                        if on {
-                            (pivx, axx) = tx.clone().map_or((None, None), |(p, a)| (Some(p), Some(a)));
-                        }
+                        (pivx, axx) = tx.clone().map_or((None, None), |(p, a)| (Some(p), Some(a)));
                     }
                     JointTarget::Path { pts, exact } => {
                         // The CHORD of a generic geo rail: first point to
@@ -4554,9 +4540,7 @@ fn eval_direct_joints<'a>(
             match env.eval(node) {
                 Ok(Val::Num(n)) => {
                     dof_value = n.f();
-                    if on {
-                        restx = n.ex().cloned();
-                    }
+                    restx = n.ex().cloned();
                 }
                 // A joint whose DOF expr fails to evaluate silently FREEZES at 0
                 // (`evaluator.py:4650–4656`) — the reference makes that LOUD by
@@ -7164,7 +7148,7 @@ fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 /// the origin; the body varies by the closure's copy index only).
 fn map_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let count = call_argx(head, 0, "count", Num::int(0), env)?.round_i64();
-    // `Frame((0, 0, 0), Mat4()).mat()`: exact with the switch ON
+    // `Frame((0, 0, 0), Mat4()).mat()`: exact
     let z = Num::int(0);
     let m = Mat4::translate_n(&[z.clone(), z.clone(), z]).matmul(&Mat4::ident());
     Ok(vec![m; count.max(0) as usize])
@@ -7192,15 +7176,9 @@ fn grid_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let at = call_arg_bare_at3x(head, "at", env)?;
     let (rows, cols) = (rows.max(0), cols.max(0));
     let mut mats = Vec::with_capacity((rows * cols) as usize);
-    // the centred lattice offsets: the exact `(n - 1)/2` with the switch ON
+    // the centred lattice offsets: the exact `(n - 1)/2`
     // (`_frames_grid`), else the f64 `(n - 1.0) / 2.0`
-    let centre = |n: i64| {
-        if crate::ir6::enabled() {
-            Num::rational(num_rational::BigRational::new((n - 1).into(), 2.into()))
-        } else {
-            Num::from((n as f64 - 1.0) / 2.0)
-        }
-    };
+    let centre = |n: i64| Num::rational(num_rational::BigRational::new((n - 1).into(), 2.into()));
     let (cr, cc) = (centre(rows), centre(cols));
     for r in 0..rows {
         for c in 0..cols {
@@ -7297,7 +7275,7 @@ fn call_arg_bare_at3x(call: &Expr, name: &str, env: &mut Env) -> Result<[Num; 3]
 /// The grid `gap` arg (slot2 / `gap:`, default scalar 1), lowered exactly like
 /// the `_frames_for` grid branch: a scalar → `(g, g, 0)`; a 2-tuple → `(gx, gy,
 /// 0)`. Only lanes 0/1 (gx, gy) are consumed by `_frames_grid`. Each EXACT
-/// component stays exact (the IR 6.0 switch ON).
+/// component stays exact.
 ///
 /// FORWARD-COMPAT: a bare `grid` is a 2-D rows×cols lattice — there is no third
 /// axis for gap's z component to price. The checker (`sem.rs`, `Sem::grid_gap_arity`)
@@ -7324,7 +7302,7 @@ fn grid_gapx(head: &Expr, env: &mut Env) -> Result<[Num; 3], String> {
     };
     Ok(match raw {
         None => {
-            let one = if crate::ir6::enabled() { Num::int(1) } else { Num::from(1.0) };
+            let one = Num::int(1);
             [one.clone(), one, Num::int(0)]
         }
         Some(Val::Num(g)) => [g.clone(), g, Num::int(0)],
@@ -7362,19 +7340,15 @@ fn call_arg(call: &Expr, i: usize, name: &str, default: f64, env: &mut Env) -> R
 /// (`_frames_ring` + `Frame.mat` = `translate(pos) @ rot_z(th)`, face_out).
 fn radial_stamps(frame: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let count = call_argx(frame, 0, "count", Num::int(0), env)?.round_i64();
-    // an omitted radius or start is the exact 0 (the switch ON)
+    // an omitted radius or start is the exact 0
     let radius = call_argx(frame, 1, "radius", Num::int(0), env)?;
     let start = call_argx(frame, usize::MAX, "start", Num::int(0), env)?;
     // `at:` centre — a 3-vector named arg (default origin). Bare `at:` is
     // worldspace (decision 3, `bare_at3` refuses a 2-tuple).
     let at = call_arg_bare_at3x(frame, "at", env)?;
-    // the step is the exact turn k/count with the switch ON (plan Part 2,
+    // the step is the exact turn k/count (plan Part 2,
     // change 2): its cos and sin lie in the field of `exactnum`
-    let tau = if crate::ir6::enabled() {
-        Num::exact(crate::exactnum::Exact::tau())
-    } else {
-        Num::from(2.0 * std::f64::consts::PI)
-    };
+    let tau = Num::exact(crate::exactnum::Exact::tau());
     let cos = |th: &Num| match th.ex().and_then(crate::exactnum::cos_exact) {
         Some(e) => Num::exact(e),
         None => Num::from(libm::cos(th.f())),

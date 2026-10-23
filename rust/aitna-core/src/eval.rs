@@ -319,8 +319,7 @@ impl Val {
     /// `_v3x` (`evaluator.py`): [`Val::v3`] with each EXACT component kept
     /// exact — the vector coercion of the sites whose values stay exact in the
     /// first scope of `B-ZFIGHT` Part 2 (a transform's parameters, a prim's
-    /// size, a layout's offset). With the IR 6.0 switch OFF no component is
-    /// exact, so it IS `v3`.
+    /// size, a layout's offset).
     pub(crate) fn v3x(&self) -> Result<[Num; 3], String> {
         match self {
             Val::Num(n) => Ok([n.clone(), n.clone(), n.clone()]),
@@ -2905,7 +2904,7 @@ impl<'a> Env<'a> {
         let mut reflect: Option<Mat4> = None;
         if let Some((_, e)) = named.iter().find(|(k, _)| k == "axis") {
             if let ExprKind::Name(a) = &e.kind {
-                // the diagonal scale of integers: exact with the switch ON
+                // the diagonal scale of integers: exact
                 let d = |x: i64, y: i64, z: i64| Mat4::scale_n(&[Num::int(x), Num::int(y), Num::int(z)]);
                 reflect = match a.as_str() {
                     "x" => Some(d(-1, 1, 1)),
@@ -2923,7 +2922,7 @@ impl<'a> Env<'a> {
                 let nlive = live.iter().filter(|&&hit| hit).count();
                 // the exact reflection of an exact normal (`B-ZFIGHT` Part 2):
                 // H = I − 2nnᵀ/(n·n) is rational, with no square root
-                if crate::ir6::enabled() && nlive > 0 {
+                if nlive > 0 {
                     if let (Some(a), Some(b), Some(c)) = (vx[0].ex(), vx[1].ex(), vx[2].ex()) {
                         reflect = if nlive == 1 {
                             let sg = |hit: bool| Num::int(if hit { -1 } else { 1 });
@@ -4291,9 +4290,8 @@ impl<'a> Env<'a> {
             "abs" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_num()?.abs())),
             // `floor`/`ceil` round toward -inf / +inf and are EXACT on a double —
             // the explicit escape hatch for integer-ish work, since `Index` is a
-            // KIND rather than an integer type (DECISIONS.md 2026-08-13). With the
-            // IR 6.0 switch ON they decide on the exact value and return an exact
-            // integer.
+            // KIND rather than an integer type (DECISIONS.md 2026-08-13). They
+            // decide on the exact value and return an exact integer.
             "floor" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_num()?.floor())),
             "ceil" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_num()?.ceil())),
             "sqrt" => Ok(Val::Num(sqrt_num(&self.parg(pos, named, 0, "x")?.as_num()?)?)),
@@ -4306,7 +4304,7 @@ impl<'a> Env<'a> {
             // RADS_PER_DEG: f64 = PI / 180.0; self * RADS_PER_DEG`). Writing
             // `x * PI / 180.0` instead is a DIFFERENT double — do not.
             //
-            // With the IR 6.0 switch ON, an exact `x` gives the exact `x pi / 180`.
+            // An exact `x` gives the exact `x pi / 180`.
             "deg" => {
                 let x = self.parg(pos, named, 0, "x")?.as_num()?;
                 if let Some(e) = x.ex() {
@@ -5275,36 +5273,30 @@ fn const_val(name: &str) -> Option<f64> {
     })
 }
 
-/// A built-in constant as a value-layer number: exact with the IR 6.0 switch
-/// ON where the first scope holds it (`exactnum.py::const`: `pi`, `tau`,
+/// A built-in constant as a value-layer number: exact where the first scope
+/// holds it (`exactnum.py::const`: `pi`, `tau`,
 /// `phi`, `true`, `false`), else its f64.
 fn const_num(name: &str) -> Option<Num> {
     let f = const_val(name)?;
-    if crate::ir6::enabled() {
-        let e = match name {
-            "pi" | "π" => Some(Exact::pi()),
-            "tau" | "τ" => Some(Exact::tau()),
-            "phi" | "φ" => crate::exactnum::sqrt_exact(&Exact::int(5))
-                .and_then(|r| r.add(&Exact::one()).ok())
-                .and_then(|r| r.div(&Exact::int(2)).ok()),
-            "true" => Some(Exact::one()),
-            "false" => Some(Exact::zero()),
-            _ => None,
-        };
-        if let Some(e) = e {
-            return Some(Num::exact(e));
-        }
+    let e = match name {
+        "pi" | "π" => Some(Exact::pi()),
+        "tau" | "τ" => Some(Exact::tau()),
+        "phi" | "φ" => crate::exactnum::sqrt_exact(&Exact::int(5))
+            .and_then(|r| r.add(&Exact::one()).ok())
+            .and_then(|r| r.div(&Exact::int(2)).ok()),
+        "true" => Some(Exact::one()),
+        "false" => Some(Exact::zero()),
+        _ => None,
+    };
+    if let Some(e) = e {
+        return Some(Num::exact(e));
     }
     Some(Num::from(f))
 }
 
-/// A numeric literal: the exact value of its TEXT with the IR 6.0 switch ON
-/// (`B-ZFIGHT` Part 2), else its f64.
+/// A numeric literal: the exact value of its TEXT (`B-ZFIGHT` Part 2).
 fn parse_lit(s: &str) -> Result<Num, String> {
-    if crate::ir6::enabled() {
-        return Exact::literal(s).map(Num::exact);
-    }
-    parse_num(s).map(Num::from)
+    Exact::literal(s).map(Num::exact)
 }
 
 /// `sqrt` of a value-layer number: exact on a nonnegative rational in the
@@ -5315,17 +5307,6 @@ fn sqrt_num(x: &Num) -> Result<Num, String> {
         return Ok(Num::exact(r));
     }
     sqrt_checked(x.f()).map(Num::from)
-}
-
-fn parse_num(s: &str) -> Result<f64, String> {
-    // A `%` literal (`25%`) is 0.25 (ratio); otherwise a plain float.
-    if let Some(stripped) = s.strip_suffix('%') {
-        return stripped
-            .parse::<f64>()
-            .map(|n| n / 100.0)
-            .map_err(|e| format!("bad number {s:?}: {e}"));
-    }
-    s.parse::<f64>().map_err(|e| format!("bad number {s:?}: {e}"))
 }
 
 /// `_num_or_vec`: broadcast `f` over scalar/vector operands for `+`/`-`/`*`.
@@ -5550,16 +5531,14 @@ fn make_frame_val_up(
 /// lowered inputs, as before.
 pub(crate) fn make_frame_num(o: &[Num; 3], n: &[Num; 3], up: Option<&[Num; 3]>) -> Result<Val, String> {
     use crate::exactnum::lower3;
-    if crate::ir6::enabled() {
-        if let Ok(Some(x)) = crate::exactnum::make_frame_x(o, n, up) {
-            return Ok(Val::Frame {
-                origin: lower3(&x[0]),
-                normal: lower3(&x[1]),
-                up: lower3(&x[2]),
-                right: lower3(&x[3]),
-                x: Some(Rc::new(x)),
-            });
-        }
+    if let Ok(Some(x)) = crate::exactnum::make_frame_x(o, n, up) {
+        return Ok(Val::Frame {
+            origin: lower3(&x[0]),
+            normal: lower3(&x[1]),
+            up: lower3(&x[2]),
+            right: lower3(&x[3]),
+            x: Some(Rc::new(x)),
+        });
     }
     let f = |v: &[Num; 3]| [v[0].f(), v[1].f(), v[2].f()];
     make_frame_val_up(f(o), f(n), up.map(f))
@@ -5639,8 +5618,8 @@ pub(crate) enum P {
     Pts(Vec<Vec<Num>>),
 }
 
-/// A `G.Prim` whose `params` hold the f64 LOWERING of each value; with the
-/// IR 6.0 switch ON each exact param also rides in `$x` (`Env._prim`).
+/// A `G.Prim` whose `params` hold the f64 LOWERING of each value; each exact
+/// param also rides in `$x` (`Env._prim`).
 pub(crate) fn prim_geo(kind: &str, ps: Vec<(&str, P)>) -> Geo {
     let mut params = serde_json::Map::new();
     let mut xs: Vec<(&str, Option<Value>)> = Vec::new();
@@ -5662,13 +5641,9 @@ pub(crate) fn prim_geo(kind: &str, ps: Vec<(&str, P)>) -> Geo {
     Geo::Prim { kind: kind.to_string(), params: Value::Object(params), x: crate::wire6::prim_x(xs) }
 }
 
-/// A full turn, `tau`: exact with the IR 6.0 switch ON (`Env._tau`).
+/// A full turn, `tau`, exact (`Env._tau`).
 fn full_turn() -> Num {
-    if crate::ir6::enabled() {
-        Num::exact(Exact::tau())
-    } else {
-        Num::from(std::f64::consts::TAU)
-    }
+    Num::exact(Exact::tau())
 }
 
 /// `G.Extrude` with the height lowered; an exact height rides in `$x`
@@ -5677,7 +5652,7 @@ pub(crate) fn extrude_geo(prof: Geo, h: &Num) -> Geo {
     Geo::Extrude {
         profile: Some(Box::new(prof)),
         height: h.f(),
-        x: if crate::ir6::enabled() { crate::wire6::px_num(h, false) } else { None },
+        x: crate::wire6::px_num(h, false),
     }
 }
 
@@ -5734,7 +5709,7 @@ fn revolve_geo(prof: Geo, angle: &Num) -> Geo {
         profile: Some(Box::new(prof)),
         angle: angle.f(),
         axis: "z".to_string(),
-        x: if crate::ir6::enabled() { crate::wire6::px_num(angle, true) } else { None },
+        x: crate::wire6::px_num(angle, true),
     }
 }
 
@@ -5773,7 +5748,7 @@ fn revolve_or_fold(prof: Geo, angle: &Num) -> Geo {
         _ => return revolve(prof),
     };
     // full = m0 @ m1 @ … (same compose order as `_peel_xf`); the identity is
-    // exact with the switch ON (`G.Mat4()`).
+    // exact (`G.Mat4()`).
     let mut full = Mat4::ident();
     for m in &mats {
         full = full.matmul(&mat_of(m));

@@ -34,18 +34,38 @@ older work: the 2026-08-18 state of play is not re-verified.
   (`W-EASE-WORD`); the `ease: v |> f(…)` E-PARSE names the two spellings
   that work. DECISIONS 2026-10-21 supersedes the callable part of #22.
 
+**Also merged into `main`:**
+- **#25:** docs and the render-parity tools.
+- **#26:** the lathe winding now follows the spec front, and the new
+  `W-FINISH-DROPPED` warning reports a dropped finish. The corpus assets
+  `revolve_seat_probe`, `facing_probe` and `dish_sensor_bowl_v2` pass a
+  negative `thicken`/`offset` value.
+- **#31:** the live-edit pipeline plan (RATIFIED 2026-10-22).
+- **IR 6.0** (the `B-ZFIGHT` Part 2 exact value layer, PR #36 on top of #28
+  and #32) is released with this merge. The wire goldens are IR 6.0.
+
 **Next work (Alex picks the order):**
-1. **`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).** BUILT behind the
-   switch on `zfight/part2-exact-values` (PR #28), with Q13 to Q15 and exact
-   joints (Q16, recommendation taken). Only the release commit remains:
-   `tools/ir6_release_regold.sh` lists its code half and its regold.
+0. **Composed surface appearance (rulings first).** The measurement
+   (`tools/render_parity_REPORT.md`) shows that 12 of 14 textured assets
+   render visibly different in Blender and in the GLB. The causes are the
+   projection and the pattern function; bake size is not visible. The plan
+   `agent-plans/2026-10-21-composed-surface-appearance.md` covers the fix
+   and the whole layered-material feature (solid patterns with a frame, a
+   pattern library, geometry fields, material `mix`/`layer`). S1–S11 are
+   RATIFIED (2026-10-21). Steps 1–5 close the parity gap with no new syntax
+   and are in progress. They do not wait for IR 6.0: IR 6.0 is released
+   without the composed-appearance wire constructs, so those take a later release.
+1. **`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).** RELEASED
+   2026-10-22 on `zfight/ir6-release` (stacked on PR #32 and #28): SHIPPED on
+   merge. Its open defects are Part 3's (plan §J.7, the probes hold them).
 2. **Texture-sort step 3, the `Colour` sort.** An r50 author wanted a sort
    name for an `(r, g, b)` tuple. Needs its spelling ratified first.
 3. **Smaller items:** the false `W-ANIM-MATERIAL` on an Ease map with an
-   animated bound (TECH_DEBT); the `uv:box` projection mismatch between
-   Blender and the GLB (TECH_DEBT); `aitna realize --json` must carry its
-   skips; the colour cycle in `hazard_bollard`; Q11 / Part 0.2 and the
-   Part 3 redesign of `B-ZFIGHT`.
+   animated bound (TECH_DEBT); `aitna realize --json` must carry its
+   skips; the colour cycle in `hazard_bollard`, which `aitna export glb`
+   also drops without a message (TECH_DEBT); the GLB ships an inward
+   `revolve` single-sided, so viewers cull it (TECH_DEBT); Q11 / Part 0.2
+   and the Part 3 redesign of `B-ZFIGHT`.
 
 **Operating notes:**
 - `diag_surface.py` defaults to the DEBUG binary, which is often stale. Run
@@ -197,10 +217,10 @@ not re-survey the rest of the work.
   changes an output; Python costs 1.12×, Rust 1.24×. Q13, Q14 and Q15 RULED
   and BUILT 2026-10-22, with the pre-release items (rational-string params at
   every entry point, the wasm switch, the exact `where` fold, Rust `hash` /
-  `rand`). Exact joint pivots, axes and rests BUILT 2026-10-22 (open
-  question Q16, its recommendation taken), and the IDE checked in a browser
-  with `?ir6=1`. NEXT: a ruling on Q16, then the IR 6.0 release commit (with
-  any S9 constructs; `tools/ir6_release_regold.sh`).
+  `rand`). Exact joint pivots, axes and rests BUILT 2026-10-22 (Q16 RULED
+  (b), beside). **RELEASED as IR 6.0 2026-10-22** (branch
+  `zfight/ir6-release`; plan §J.8): the switch is deleted and the wire
+  goldens regolded.
 - **Ruled 2026-10-20:** Q10. The value layer is EXACT and a float is a lowering
   (DECISIONS). Measured (plan §J.4): no language-level tie in the corpus;
   rationals cost about 9.4× in Python, almost all in the relief arrangement;

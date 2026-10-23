@@ -2022,6 +2022,35 @@ fn cmd_export(args: &[String]) -> ExitCode {
         eprintln!("aitna export glb: writing {output}: {e}");
         return ExitCode::FAILURE;
     }
+    // Every advisory the exporter raised goes to stderr, so a lossy export is
+    // never silent. A warning does not change the exit code: the GLB is valid.
+    for a in report
+        .get("advisories")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let text = |k: &str| a.get(k).and_then(serde_json::Value::as_str).unwrap_or("");
+        let at: Vec<String> = a
+            .get("spans")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|sp| {
+                Some(format!(
+                    "{source}:{}:{}",
+                    sp.get("line")?.as_u64()?,
+                    sp.get("col")?.as_u64()?
+                ))
+            })
+            .collect();
+        let at = if at.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", at.join(", "))
+        };
+        eprintln!("aitna export glb: warning {}: {}{at}", text("code"), text("message"));
+    }
     if json {
         println!("{report_text}");
     } else {

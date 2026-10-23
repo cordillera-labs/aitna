@@ -1,0 +1,526 @@
+# Composed surface appearance — solid textures, a pattern library, geometry fields and material layers
+
+**Date:** 2026-10-21
+**Status:** RATIFIED 2026-10-21: Alex ruled S1–S11 (§13) as proposed
+(DECISIONS, "Composed surface appearance: a channel reads the surface
+sample"). Steps 1–5 (§14) are in progress. Earlier status: MEASURED and
+DESIGNED. The evidence is
+`tools/render_parity_REPORT.md`. Alex set the scope on 2026-10-21: plan the
+whole feature, with `Frame` support for solid patterns from the start, a
+standard pattern library, material `mix`, and geometry fields. This plan
+reopens R7, R12 and milestone L of the texture-sort plan
+(`2026-10-18-texture-sort-and-mapping-law.md`) and proposes an amendment to
+R2. The rulings of §13 are now made; the spellings marked ILLUSTRATIVE are
+still not proposals.
+
+Spellings in this file are of two kinds. A spelling marked **PROPOSED** is a
+recommendation that waits on a ruling. A spelling marked **ILLUSTRATIVE** only
+shows the shape of a construct, and nobody implements it as written.
+
+---
+
+## 1. The criterion
+
+Alex, 2026-10-21:
+
+> The most important property is that final renders are visually
+> indistinguishable at identical normal resolutions, not the exact machinery
+> nor bit exactness. If visual fidelity can remain high while we retain the
+> ability for blender to retain its procedural zoom that could be ideal.
+
+The operational test is "mean ΔE00 ≤ 1 and p95 ≤ 2 per object pixel" (one
+just-noticeable difference, CIE 142-2001). The scene-check ꟻLIP 0.009 of the
+measurement is the noise floor.
+
+## 2. What the measurement found
+
+`tools/render_parity.py` renders each asset in Blender as the reference (A),
+and as the Rust GLB imported into the same scene (B). Four intermediate
+variants isolate one cause each.
+
+| Cause | ꟻLIP where the asset has visible texture | Visible at normal view |
+|---|---|---|
+| (b) projection: Blender's 3-D `Generated` coordinate against `texbake::box_project` | 0.10–0.66 | YES: seams and mirrored patches on curved parts; a flat face against bands on ±X faces |
+| (a) pattern function: Blender's native nodes against `texbake::sample` | 0.10–0.53 | YES: a different layout everywhere; different `voronoi` edges and `dots` sizes |
+| (c) bake resolution: the default size against 2048 px | ≤ 0.021 | NO, also at 4× zoom |
+| (d) glTF shading path: importer material, normal map against Bump | ≤ 0.055 (one 0.100) | NO, on the assets the variants isolate |
+
+12 of the 14 textured assets fail the criterion. So:
+
+1. Both (a) and (b) must close. Closing one leaves ꟻLIP 0.1–0.5 from the
+   other.
+2. On a curved part, the 2-D box projection is the defect. `box_project` maps
+   the +X and −X groups of a cylinder wall onto one square, so the GLB shows
+   mirrored patches and hard seams (`rusty_water_tank`).
+3. The bake resolution does not limit fidelity at 4× zoom. Procedural zoom in
+   Blender is a convenience, not a fidelity requirement.
+
+## 3. The target: a weathered concrete bollard
+
+The feature is for composed materials. The worked example is a concrete
+bollard with hazard paint that has aged outdoors. Each layer reads a different
+coordinate of the surface point:
+
+| Layer | What it is | What it reads |
+|---|---|---|
+| raw concrete | pores and aggregate, in the bump and the colour | object-space position, through the stock frame (solid) |
+| hazard stripes | paint bands up the post | position along the post's axis (solid, directional) |
+| paint chips | blobs where the paint is missing | object-space position (solid) |
+| scratches | thin, oriented marks | the surface chart (2-D), so a scratch wraps the wall |
+| edge wear | paint worn off convex edges | distance to the convex edges of the part (geometry field) |
+| grime | dirt near the ground and in recesses | height in the part frame, and cavity (geometry fields) |
+
+The paint is one material and the concrete is another. The paint mask is the
+product of the chip, scratch and wear masks, and it drives EVERY channel: base
+colour, roughness and bump. So the example needs material `layer`, not one
+`mix` per channel.
+
+The example in source, with the library of §6 and the spellings of §4–§8.
+**ILLUSTRATIVE** throughout:
+
+```aitna
+import std "surfaces" as sf
+
+let stock: Frame = frame(origin:(0,0,0), normal:(0,0,1), up:(0,1,0))   # the post's axis
+
+let concrete: Material = sf.concrete(variant: weathered, frame: stock)
+let paint: Material    = sf.paint(colour: sf.hazard_stripes(pitch: 0.25, frame: stock))
+let worn: Texture      = sf.wear(edges: 0.006, chips: 0.3, scratches: 0.2)
+let aged: Material     = layer(concrete, paint, mask: 1 - worn)
+let dirty: Material    = layer(aged, sf.grime(level: 0.35), mask: sf.grime_mask(height: 0.3))
+
+finish post with:dirty
+```
+
+Each handle names what the author means: a variant of concrete, a pitch in
+metres, a wear amount as a ratio. The library turns those into kernels and
+numbers (§6).
+
+## 4. The object: a channel is a function of a surface sample
+
+The texture-sort plan defines a texture as `t : C → P`, with one 2-D domain
+`C = UV` (R2). The bollard needs leaves over several coordinates in ONE tree.
+The general form is:
+
+```
+x ∈ S                                   a surface point of the finish target
+σ(x) = (pos, uv, n, g₁, g₂, …)          the SAMPLE at x: its views
+appearance(x) = t(σ(x))
+```
+
+- `pos` is the point in the part's object space (R13, R18: `p_tex = M_tex·p`).
+- `uv` is the 2-D coordinate of the finish's mapping (`box` or `chart`), or of
+  the leaf's own mapping (§5.2).
+- `n` is the surface normal in object space.
+- `gᵢ` are the geometry fields of §7: height in a frame, distance to an edge
+  set, curvature, cavity.
+
+**Each leaf reads ONE view, through a pullback.** A solid leaf reads `pos`
+through its frame; an image leaf reads `uv`; a geometry leaf reads its `gᵢ`.
+The texture-sort plan's operations are all point by point, so each one
+commutes with the pullback of every view (its §2.2 proof, per component).
+
+**The mapping law, amended.** The finish supplies the sample `σ(x)` ONCE, at
+the root of the channel's expression. No combinator computes a view, and no
+view applies to a sub-expression. The 2-D-only law is the special case where
+every leaf reads `uv`.
+
+**The domain facet** becomes the SET of views a tree reads, joined by union:
+`Const` is `{}`, an image leaf is `{uv}`, a solid leaf is `{pos}`, and
+`mix(image, solid, mask: wear)` is `{uv, pos, edge}`. The checker carries it
+like today's `D`. A realizer, or a target profile, refuses a tree that reads a
+view it cannot supply, and the refusal names the view.
+
+This amends R2 (ONE domain). An image leaf and `uv:chart` keep their meaning.
+A procedural leaf under `uv:box` changes from two meanings, one per realizer,
+to one (§5.1).
+
+## 5. Leaves and their coordinates
+
+### 5.1 The default coordinate of a leaf
+
+A leaf takes its coordinate from the finish unless it names its own:
+
+| Finish `uv:` | Procedural leaf | Image leaf |
+|---|---|---|
+| `box` (the default), `generated`, `triplanar` | SOLID: `pos` through the leaf's frame | 2-D: box projection, as today |
+| `chart` | 2-D on the chart | 2-D on the chart |
+| a decal (`finish tag with:…`) | 2-D on the decal | 2-D on the decal |
+
+This keeps the cheatsheet's advice correct: `box` for a material look, `chart`
+for a pattern that rides the surface. Under the default `uv:box`, a procedural
+pattern becomes what the Blender reference already draws, so the corpus keeps
+its eval look and the GLB changes to match it.
+
+### 5.2 A leaf's own coordinate
+
+A leaf names its coordinate with `uv:`, the same word and the same values as
+on the finish (**PROPOSED**). One word keeps one meaning: `uv:` names the
+coordinate a texture reads. A solid leaf is `uv:solid` (**PROPOSED**; the
+current `generated` value is the bounding-box reading of the same thing,
+§5.4).
+
+```aitna
+pattern(noise, pitch:0.05)                     # the finish's coordinate (solid under box)
+pattern(scratch, pitch:0.03, uv:chart)         # always 2-D on the chart   (ILLUSTRATIVE kind)
+```
+
+`uv:chart` on a leaf under a finish whose region has no chart is the same
+refusal as on the finish today.
+
+### 5.3 The frame of a solid leaf
+
+A solid leaf reads `pos` in a FRAME: an origin, an orientation and a scale in
+the part's object space. The frame is the STOCK the part is cut from. Wood
+grain needs it from the start: the trunk axis decides whether a face shows
+rings or arches.
+
+- **Spelling.** `frame:` takes a value of the existing `Frame` sort
+  (**PROPOSED**): `frame(origin:…, normal:…, up:…)`, or any `Frame` the
+  language already makes (`body @ center`, a path frame `p @ t`).
+- **Axes.** The frame's local `z` is its `normal`, local `y` is its `up`, and
+  local `x = y × z`. A directional pattern varies along local `z`: a `wave`'s
+  bands are slices of constant `z`, a wood trunk runs along `z`.
+- **The default frame** has normal `+X` and up `+Z` in object space. A
+  directional pattern then varies along `X`, exactly as the cheatsheet says
+  today ("a `wave` changes along ONE axis, the X of its texture space"). No
+  existing asset changes.
+- **The frame rides object space.** A placement carries it with the part
+  (R13). A joint pose does not move the grain across the surface.
+- **Scale in the frame.** `pitch:` is metres along the frame's axes. A frame
+  carries no scale today. A non-uniform grain (wood: fine across the rings,
+  long along the trunk) is a parameter of the pattern, not of the frame.
+
+### 5.4 Units
+
+- `pitch: d` on a solid leaf: one repeat every `d` metres in the frame. It
+  needs no metric mapping, so the §2.4 refusal at a non-metric finish does not
+  apply to a solid leaf.
+- `scale: s` on a solid leaf: `s` repeats across the part's object-space
+  bounding box, measured in the frame's axes. With the default frame this is
+  Blender's `Generated` coordinate, which the reference uses today, and the
+  GLB's `box_project` also normalizes by the bounding box. No existing grain
+  size changes.
+
+## 6. Kernels and the standard library
+
+### 6.1 Three tiers, as for curves
+
+The resolution-invariant plan (§F.1) ruled three tiers for curve families:
+a wire kind, a stdlib function over existing wire kinds, or nothing. The same
+test sorts patterns. **Does a realizer need the pattern NATIVE?** It does when
+the pattern is a building block that no expression of other blocks reaches at
+an acceptable per-texel cost.
+
+| Tier | What | Examples |
+|---|---|---|
+| **Kernel** (native, on the wire) | a small set of 3-D and 2-D primitives, each with one normative definition in the spec | `hash`, gradient `noise` and its `fbm` sum, `cellular` (F1, F2, F2−F1, cell id), `wave`, `checker`, `grid`, `dots`, `gradient`, and an oriented-stroke `scatter` for scratches |
+| **Library** (Aitna source, imported) | semantic materials and masks, written over kernels with the combinators and the pointful block (§8) | `wood`, `concrete`, `brushed`, `hazard_stripes`, `scratches`, `chips`, `wear`, `grime`, `rust` |
+| **Author** | an asset's own expressions | the bollard's `layer` |
+
+The existing seven pattern kinds stay kernels, so every current spelling keeps
+working. A library entry that proves too slow per texel, or that a consumer
+must read exactly, graduates to a kernel. That is the same promotion rule as
+for curves.
+
+### 6.2 One function, owned by Aitna
+
+Each kernel gets ONE normative definition in the spec as a function of
+`ℝ³` (and of `ℝ²` for the 2-D reading). `texbake.rs` implements it, and
+`grammar_freeze/texture_equiv.py` stays the Python twin. We write our own
+definitions and do not copy Blender's noise, which is GPL against the repo's
+`MIT OR Apache-2.0`. They need not match Blender's look; they must only be
+the ONE function both realizers draw.
+
+The definitions must be stable across platforms: integer hashing, no
+transcendental function whose last bit depends on the libm. The criterion is
+perceptual (§1), so a twin needs only a tolerance, not bit parity, but a
+library look must not change between machines.
+
+### 6.3 The standard library
+
+**Semantic handles.** Each library entry takes parameters an agent can choose
+by meaning: an enum (`variant: weathered`, `species: oak`), a ratio in
+`[0, 1]` (`wear: 0.3`), a length in metres (`pitch: 0.25`), a `Frame`. A raw
+range, a threshold pair or an octave count is internal to the entry. The
+library is the place where "how rust looks" is decided once, so an author
+states "rust, this much" and not six numbers.
+
+**Mechanics** (each **PROPOSED**):
+
+- An import root that the language owns: `import std "surfaces" as sf`. It
+  resolves inside the toolchain, not beside the asset, and it ships in the IDE
+  bundle. Today's `import "lib/materials"` is a path beside the asset; it
+  stays.
+- The library is versioned WITH the language. A change to a library entry
+  changes the look of every asset that imports it, so its renders are a
+  contract: each entry gets a sample golden (a raster of the field at fixed
+  points) and a reviewed regold, like `aitna/golden/`.
+- Every entry is readable source. An agent that wants a variant reads the
+  entry and copies it into a local `fn`. The library is the reference
+  corpus for composition.
+
+**First entries**, chosen because the corpus or this plan needs them:
+`concrete` (variants: smooth, broom, weathered, aggregate), `wood` (species;
+frame; rings, rays, figure), `brushed` (direction from a frame), `paint`,
+`hazard_stripes`, `scratches`, `chips`, `wear`, `grime`, `rust`, `cast`,
+`hammered`.
+
+Which entries ship first, and their parameter names, go to a blind-author eval
+round on Sonnet (DECISIONS, the eval-probe policy) before they freeze. The
+eval measures whether an agent finds and uses the handle without help.
+
+## 7. Geometry fields
+
+A geometry field is a scalar view of the sample that depends on the SHAPE, not
+on a texture coordinate. Wear and grime need them.
+
+### 7.1 Four classes, by what a value at one point depends on
+
+| Class | Depends on | Fields | Cost |
+|---|---|---|---|
+| G0 pointwise | the point and its normal | height along a frame axis; `facing` = `n · d` for a direction `d` (up for dust and moss, down for drips) | one dot product |
+| G1 differential | a neighbourhood of the point | mean and Gaussian curvature; convexity sign | needs the exact surface or a stated radius |
+| G2 feature distance | a named set of features of the part | distance to convex edges (wear), to concave edges (grime), to an authored `Path` or `Point` (streaks below a bolt) | a distance query per texel |
+| G3 visibility | the rest of the part or scene | ambient occlusion, cavity, sky exposure, contact with another part | rays per texel |
+
+### 7.2 The considerations
+
+1. **Resolution.** A field computed on the tessellated mesh depends on the
+   tessellation. A faceted cylinder has an edge between every two facets, so
+   an edge-wear mask read off the mesh's dihedral angles paints stripes down a
+   smooth wall. Each G1 and G2 field must therefore come from the DENOTATION
+   or carry an explicit length scale. The language already selects edges by
+   meaning (`edges(s, direction:…)`, the bevel selectors), so a G2 field
+   measures distance to the DENOTED edge set, which holds no facet edges. The
+   resolution-invariant plan is the same principle for curves.
+2. **A length scale in every field.** "Within 6 mm of a convex edge" is
+   stated in metres. A field with no scale has no meaning that survives a
+   change of tessellation or bake size. The library states the scale through
+   its handles.
+3. **Scope and placement (R13).** R13 says an instance's appearance never
+   depends on where it sits in the scene. G0–G2 read only the part, so they
+   keep R13. G3 reads other geometry. A G3 field computed over the SCENE
+   breaks R13 and also breaks instancing: two copies of one part get two
+   bakes. **Recommendation:** every geometry field is computed over the PART
+   in its rest pose by default. A wider scope (the asset, the scene) is an
+   explicit argument, and the bake becomes per instance.
+4. **Animation.** Every field is computed at the rest pose. A pose changes no
+   bake, which keeps `E-ANIM`. Contact grime between two parts that move
+   relative to each other reads the rest pose too.
+5. **Booleans and modelling operations.** A `difference` or a `bevel` makes
+   new edges. The field reads the edges of the realized denotation (after
+   the modelling operations, before placement), so a cut edge wears like any
+   other.
+6. **Definitions both realizers can reproduce.** Euclidean distance in object
+   space is exact and cheap. Geodesic distance along the surface differs from
+   it across a thin wall, and is costly. **Recommendation:** Euclidean first;
+   geodesic only if an asset shows the difference. A G3 field needs a fixed
+   ray set (count, distribution, maximum distance) in the spec, so both
+   realizers bake the same field within tolerance.
+7. **The normal.** The shading normal (smoothed) and the geometric normal
+   (per face) differ on a faceted part. `facing` reads the geometric normal of
+   the denotation, so it does not change with shading.
+8. **Bake density.** Edge wear is a thin feature. The bake must resolve the
+   smallest length scale in the tree, so the bake size follows it, as
+   `auto_resolution` follows `scale:` today.
+9. **Cost.** G0 is free. G2 needs an edge BVH per part. G3 needs a ray
+   tracer in the realizer; the Rust core has none today. **Recommendation:**
+   build G0–G2 first; G3 waits for an asset that G1 curvature cannot serve.
+
+### 7.3 Spelling
+
+A geometry field is a leaf like a pattern, in the library or written by the
+author (**ILLUSTRATIVE**):
+
+```aitna
+let near_edges: Texture = edge_distance(convex, within: 0.006)   # 1 at the edge, 0 beyond 6 mm
+let low:        Texture = height(axis:(0,0,1), from: 0, to: 0.3)  # 1 at the ground, 0 at 0.3 m
+let wear:       Texture = smoothstep(near_edges * pattern(noise, pitch:0.01), 0.3, 0.5)
+```
+
+The last line is the usual composition: a geometry mask broken up by noise.
+The existing combinators do it; geometry fields need no new operation.
+
+## 8. Custom fields: the pointful block
+
+The texture-sort plan (§5) names the closure block as the general
+constructor: it abstracts an expression over a coordinate and denotes the
+function. The point-free combinators and the block must denote the same values.
+This plan extends the block to the whole sample:
+
+```
+f(t₁, …, tₙ)  ≡  block over σ: f(t₁(σ), …, tₙ(σ))
+```
+
+**ILLUSTRATIVE** (no spelling is proposed; the block's spelling is a separate
+ruling, texture-sort plan step 3):
+
+```aitna
+let rings: Texture = { s: Sample ->
+  r = length(s.pos(stock).xy)                       # distance from the trunk axis
+  wave(r * 12 + 0.4 * noise(s.pos(stock) * 3))      # rings, warped
+}
+```
+
+- **What the body may read.** The views of §4: `pos` in a named frame, `uv`,
+  `n`, and each geometry field. A kernel may be called at ANY computed
+  coordinate, which gives domain warping (noise of noise), the basis of wood,
+  marble and most natural looks.
+- **What it may not.** A geometry VALUE (a solid, a path) is `E-SORT` in the
+  body, as the texture-sort plan §5 already rules. A G2 field over an authored
+  path is a leaf that takes the path OUTSIDE the block.
+- **The wire.** A block compiles to the same expression-node family as the
+  combinators: a tree over free view variables. There is no callback on the
+  wire and no second evaluator. Its evaluation cost per texel is bounded by
+  the tree size (texture-sort plan §8.3).
+- **The facet.** The checker computes the block's view set from the views its
+  body reads, so a realizer can refuse a view it cannot supply.
+
+So yes: authors get the underlying math for custom fields, in the same form as
+texture equations. The library of §6 is written in exactly this form, so it is
+both the stock of looks and the set of examples.
+
+## 9. Material `mix` and `layer`
+
+The texture-sort plan §6 already defines both laws over the `∅` channel,
+which shipped with IR 4.0:
+
+```
+mix(A, B, m)ᵢ          = mix(complete(A)ᵢ, complete(B)ᵢ, m)
+layer(base, patch, m)ᵢ = baseᵢ                             if patchᵢ = ∅
+                       = mix(complete(base)ᵢ, patchᵢ, m)   otherwise
+```
+
+Milestone L had three entry criteria. The `∅` channel shipped (1). Steps 1 and
+2 shipped (2). The bollard repeats one mask over base colour, roughness and
+bump, and its grime layer does it again (3). So `layer` is due, and R7
+(material `mix`) joins it.
+
+- **Spelling.** `mix(A, B, mask: m)` on two materials dispatches on the sort,
+  like `*` (R5) (**PROPOSED**). `layer(base, patch, mask: m)` is a new head
+  (**PROPOSED**).
+- **The R7 question: `ior` and `transmission`.** A linear mix of `ior` is
+  not what a physical layer does. But a mask is 0 or 1 almost everywhere, and
+  at 0 and 1 the mix is exact. The blend affects only the soft edge of a
+  mask. **Recommendation:** mix every channel linearly, and say so in the
+  spec. A physical layer model (a coat over a base) is a separate feature.
+- **Identity.** Each call mints a `mid` at its call site (texture-sort plan
+  §6), so the material partition does not change.
+- **Lowering.** A layered material is ONE material with per-channel trees.
+  The GLB bakes each channel as today; nothing new reaches glTF.
+
+## 10. Lowering
+
+### 10.1 The GLB bakes per part on a unique unwrap
+
+A tile baked once per material (`texbake::bake` bakes one unit cell today)
+cannot hold a solid field, a 2-D leaf on a non-periodic chart or a geometry
+field. Each texel must take the tree at its OWN surface point, so two surface
+points must never share a texel. That is the "unique UV" lowering of
+DEFERRED ("A bake to unique UVs").
+
+1. **Box groups, packed apart.** Keep the six dominant-axis groups of
+   `box_project`, give each group its own slot in a per-part atlas, with a
+   texel margin. For a convex part each group is a graph over its plane, so
+   no two points in a group share a texel. This removes the mirrored patches.
+2. **Seams.** The bake dilates each chart into its margin, so filtering and
+   mipmaps read the field and not the background. The field is continuous
+   across an edge, so the two sides agree to within one texel.
+3. **Non-convex parts.** A group can fold over itself (a `U` profile). The
+   step-1 unwrap DETECTS a fold (two triangles of one group overlap in its
+   plane) and reports it. A segmenting unwrap, or the metric charts of
+   `chart.rs`, follows.
+4. **When the tile stays.** A tree that reads only `uv` on a periodic mapping,
+   with no geometry field, may keep today's tile. It costs one raster per
+   material, not per part.
+5. **Memory.** A per-part raster grows with the surface area. The bake size
+   follows the smallest length scale in the tree (§7.2 item 8), with a
+   per-profile cap.
+
+### 10.2 Blender bakes the same raster first
+
+The Blender reference bakes the SAME raster on the SAME unwrap and samples it
+through an Image node. Parity then holds by construction, up to the glTF
+shading path, which the measurement puts below visibility. Procedural zoom is
+lost, and §2 shows that loses nothing visible at 4×. A node-group port of the
+kernels gives procedural zoom back later, with its own pixel gate. OSL runs
+only in Cycles, and the reference renders use EEVEE.
+
+### 10.3 The gate
+
+`texture_equiv` grades the Rust bake against its Python twin in region space
+and never sees pixels. The new gate is `tools/render_parity.py` reduced to a
+corpus slice plus the bollard: A against B, with the §1 ceiling, run where
+Blender is present (beside `test_geo`). The library's sample goldens (§6.3)
+pin each entry's look.
+
+## 11. What stays as it is
+
+- Image leaves, `uv:chart`, decals and the `pitch:` refusal at a non-metric
+  finish for a 2-D leaf.
+- R13 and R18: the field rides object space, and a placement carries it.
+- The seven pattern spellings, their default direction, and their grain size
+  under the default frame.
+- A box-mapped IMAGE still shows the same image on opposite faces. That is
+  box mapping for an image, not a defect.
+
+## 12. The wire
+
+A leaf's view, its frame, the new kernels, geometry leaves, the block's
+nodes and material `mix`/`layer` are all new information for a realizer. An
+old realizer that reads a solid leaf as a 2-D one draws the wrong field
+silently. Under R16, the change rides an IR major. IR 6.0 is reserved for
+`B-ZFIGHT` Part 2, so it joins that release or takes the next major (S9).
+
+## 13. Rulings needed
+
+| ID | Question | Recommendation |
+|---|---|---|
+| **S1** | A procedural leaf takes its coordinate from the finish; under `box`, `generated` and `triplanar` it is SOLID (§5.1). | YES. It is what the reference already shows, and it keeps `uv:chart` 2-D. |
+| **S2** | Amend R2: a channel is a function of the surface sample; the domain facet is the set of views read (§4). | YES. Every operation stays point by point, so the mapping law keeps its proof. |
+| **S3** | A leaf may name its own coordinate with `uv:`, including `uv:solid` (§5.2). | YES. One word, one meaning. |
+| **S4** | A solid leaf takes `frame:` (a `Frame`); a directional pattern varies along the frame's normal; the default frame has normal `+X` (§5.3). | YES. The default reproduces today's direction. |
+| **S5** | Three tiers: kernels on the wire, a library in Aitna source, author code (§6.1); one Aitna-owned definition per kernel (§6.2). | YES. The curve ruling (§F.1) already set the pattern. |
+| **S6** | A standard library under a language-owned import root, versioned with the language, with sample goldens (§6.3). | YES; parameter names after a blind-author eval round. |
+| **S7** | Geometry fields G0–G2 now, computed over the part at rest pose from the denotation; G3 waits for an asset (§7). | YES. |
+| **S8** | Material `mix` and `layer` ship now; every channel mixes linearly (§9). | YES. The bollard meets milestone L's criteria. |
+| **S9** | The wire change: join IR 6.0 with `B-ZFIGHT` Part 2, or take the next major (§12). | Join 6.0 if Part 2 is not yet released when this is ready. |
+| **S10** | The GLB bakes per part on a unique unwrap; Blender bakes the same raster; procedural zoom later (§10). | YES. |
+| **S11** | The pointful block over the sample (§8): its spelling. | A separate ruling, as the texture-sort plan step 3 already says; this plan needs only that it can read every view. |
+
+## 14. Work breakdown
+
+0. Rulings S1–S11.
+1. **The spec.** The sample and its views, the amended mapping law, the
+   per-leaf coordinate, the frame, the kernel definitions. The Python twin
+   (`texture_equiv.py`) first, as the reference.
+2. **Kernels.** The 3-D kernels in `texbake.rs` and the twin, and a per-texel
+   bake over surface points.
+3. **The unwrap** of §10.1, step 1, with the fold report, and the per-part
+   bake in the GLB writer.
+4. **The Blender reference** bakes through the same path. The native pattern
+   nodes in `render.py::_tex_color_socket` retire.
+5. **The pixel gate** (§10.3). Steps 1–5 close the render-parity gap for
+   every existing asset.
+6. **Frames, `uv:` on a leaf, `uv:solid`.** Checker, evaluators, wire.
+7. **Material `mix` and `layer`.**
+8. **Geometry fields G0–G2.** The edge-distance query over the denoted edges.
+9. **The pointful block** (S11 first).
+10. **The standard library**: the import root, the first entries, the sample
+    goldens, the eval round on parameter names.
+11. **The bollard** as a corpus asset and a gate case.
+12. **The wire mark** (S9), in its release commit.
+
+Steps 1–5 need no new syntax. They can ship first, under the current wire,
+only if the solid reading needs no new wire information for EXISTING leaves:
+the default frame and `uv:box` already determine it. So steps 1–5 are a
+realizer change under the current IR, and step 12 carries only the new
+constructs.
+
+## How this file retires
+
+Each ruling goes to `DECISIONS.md`. The texture-sort plan gains a dated
+amendment for S2 and closes R7, R12 and milestone L by pointer. When steps
+1–11 ship, this file moves to `agent-plans/completed/`, and the TECH_DEBT entry
+"A procedural pattern under `uv:box` …" closes.

@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 5,
+  "aitna_ir": 6,
   "aitna_ir_minor": 0,
   "anchors": [
     {
@@ -46,7 +46,37 @@
       "up": null,
       "up_x_source_ref": null,
       "up_y_source_ref": null,
-      "up_z_source_ref": null
+      "up_z_source_ref": null,
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1"
+          ]
+        ],
+        "origin": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/2"
+          ]
+        ]
+      }
     }
   ],
   "channels": [],
@@ -129,6 +159,40 @@
         "line": 4,
         "name": "swing",
         "path": "aitna/eval/programs/joint_probe.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/2"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
       }
     }
   ],
@@ -142,14 +206,32 @@
         "kind": "box",
         "params": {
           "max": [
-            0.2,
-            0.05,
-            0.05
+            [
+              "rat",
+              "1/5"
+            ],
+            [
+              "rat",
+              "1/20"
+            ],
+            [
+              "rat",
+              "1/20"
+            ]
           ],
           "min": [
-            -0.2,
-            -0.05,
-            -0.05
+            [
+              "rat",
+              "-1/5"
+            ],
+            [
+              "rat",
+              "-1/20"
+            ],
+            [
+              "rat",
+              "-1/20"
+            ]
           ]
         }
       },

@@ -456,9 +456,6 @@ pub fn geo_aabb_x(geo: &Geo) -> Option<XAabb> {
 /// `Env._geo_centroid_x`: the EXACT centroid of exact bounds (for `about:
 /// center` and `solid @ center`), or `None`.
 pub fn geo_centroid_x(geo: &Geo) -> Option<[Exact; 3]> {
-    if !crate::ir6::enabled() {
-        return None;
-    }
     let (lo, hi) = geo_aabb_x(geo)?;
     let two = Exact::int(2);
     let c = |i: usize| lo[i].add(&hi[i]).ok()?.div(&two).ok();

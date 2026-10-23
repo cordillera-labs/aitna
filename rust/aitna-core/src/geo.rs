@@ -167,7 +167,7 @@ fn is_false(b: &bool) -> bool {
 #[allow(clippy::large_enum_variant)]
 pub enum Geo {
     /// A row-major 4×4 matrix (`geo_to_json` tags `Mat4` specially). `x` is
-    /// its exact form (`B-ZFIGHT` Part 2; the IR 6.0 switch ON): `m` is then
+    /// its exact form (`B-ZFIGHT` Part 2): `m` is then
     /// its lowering, and the 6.0 wire writes the chain in its place
     /// ([`crate::wire6`]).
     Mat4 {
@@ -178,7 +178,7 @@ pub enum Geo {
 
     /// A parametric primitive (box/cyl/cone/sphere/prism/disc/…). `params` is an
     /// open scalar/vector dict. `x` holds the 6.0 wire form of each EXACT param
-    /// (the IR 6.0 switch ON); `params` holds its lowering.
+    ///; `params` holds its lowering.
     Prim {
         kind: String,
         params: Value,
@@ -276,7 +276,7 @@ pub enum Geo {
     },
 
     /// A linear extrude of a planar profile. `x` is the 6.0 wire form of an
-    /// EXACT height (the IR 6.0 switch ON).
+    /// EXACT height.
     Extrude {
         #[serde(default)]
         profile: Option<Box<Geo>>,
@@ -312,7 +312,7 @@ pub enum Geo {
         profile: Option<Box<Geo>>,
         angle: f64,
         axis: String,
-        /// The 6.0 wire form of an EXACT angle, in turns (the switch ON).
+        /// The 6.0 wire form of an EXACT angle, in turns.
         #[serde(rename = "$x", default, skip_serializing_if = "Option::is_none")]
         x: Option<Value>,
     },

@@ -8,9 +8,8 @@
 //! on `grammar_freeze/exact_lowering_cases.json`.
 //!
 //! [`Num`] is the scalar of the value layer: an exact value with its lowering,
-//! or an INEXACT f64. With the IR 6.0 switch OFF ([`crate::ir6`]) nothing
-//! mints an exact value, so every `Num` is an f64 and the evaluator computes
-//! as before.
+//! or an INEXACT f64. IR 6.0 released the exact value layer (`B-ZFIGHT`
+//! Part 2): every numeric literal mints an exact value.
 
 use crate::exact_field::{self as KF, KElem};
 use crate::exact_real as R;
@@ -820,17 +819,14 @@ fn hash_mix(xs: &[u32]) -> u32 {
     h
 }
 
-/// `hash(args…)` (`vocab._hash01`; `exactnum.py::hash01` with the IR 6.0
-/// switch ON). OFF, each input is quantized on its f64 and the result is the
-/// f64 `h / 2^32`. ON, an exact input is quantized on its EXACT value,
-/// `round(a * 1000)` ties to even, and the result is the exact rational
-/// `h / 2^32`; an INEXACT input is quantized on its f64.
+/// `hash(args…)` (`exactnum.py::hash01`): an exact input is quantized on its
+/// EXACT value, `round(a * 1000)` ties to even, an INEXACT input on its f64,
+/// and the result is the exact rational `h / 2^32`.
 pub fn hash01_num(args: &[Num]) -> Result<Num, String> {
-    let on = crate::ir6::enabled();
     let mut xs = Vec::with_capacity(args.len());
     for a in args {
-        xs.push(match (&a.x, on) {
-            (Some(e), true) => {
+        xs.push(match &a.x {
+            Some(e) => {
                 let r = e.mul(&Exact::int(1000)).map_err(|_| "hash: an input leaves the exact scope".to_string())?;
                 low32(&r.round_half_even())
             }
@@ -838,11 +834,7 @@ pub fn hash01_num(args: &[Num]) -> Result<Num, String> {
         });
     }
     let h = hash_mix(&xs);
-    if on {
-        Ok(Num::exact(Exact::Q(BigRational::new(BigInt::from(h), BigInt::from(1u64 << 32)))))
-    } else {
-        Ok(Num::from(h as f64 / 4294967296.0))
-    }
+    Ok(Num::exact(Exact::Q(BigRational::new(BigInt::from(h), BigInt::from(1u64 << 32)))))
 }
 
 /// `rand(lo, hi, seed…)` = `lo + (hi - lo) * hash(seed…)` (`vocab._rand`,
@@ -895,23 +887,15 @@ impl Num {
         Num { f: e.lower(), x: Some(Rc::new(e)) }
     }
 
-    /// A value-layer number from an integer: exact with the switch ON, else
+    /// A value-layer number from an integer: exact, else
     /// its f64 (the 5.x behaviour).
     pub fn int(n: i64) -> Num {
-        if crate::ir6::enabled() {
-            Num::exact(Exact::int(n))
-        } else {
-            Num::from(n as f64)
-        }
+        Num::exact(Exact::int(n))
     }
 
     /// The same from a rational.
     pub fn rational(v: BigRational) -> Num {
-        if crate::ir6::enabled() {
-            Num::exact(Exact::Q(v))
-        } else {
-            Num::from(rat_to_f64(&v))
-        }
+        Num::exact(Exact::Q(v))
     }
 
     pub fn f(&self) -> f64 {
@@ -988,12 +972,12 @@ impl Num {
         self.cmp_num(o) == Some(std::cmp::Ordering::Greater)
     }
 
-    /// `floor`: an exact integer with the switch ON (on an INEXACT operand it
+    /// `floor`: an exact integer (on an INEXACT operand it
     /// decides on the f64), else the f64 floor.
     pub fn floor(&self) -> Num {
         match &self.x {
             Some(e) => Num::exact(Exact::big(e.floor())),
-            None if crate::ir6::enabled() && self.f.is_finite() => {
+            None if self.f.is_finite() => {
                 Num::exact(Exact::big(BigInt::from_f64(self.f.floor()).expect("a finite f64")))
             }
             None => Num::from(self.f.floor()),
@@ -1003,7 +987,7 @@ impl Num {
     pub fn ceil(&self) -> Num {
         match &self.x {
             Some(e) => Num::exact(Exact::big(e.ceil())),
-            None if crate::ir6::enabled() && self.f.is_finite() => {
+            None if self.f.is_finite() => {
                 Num::exact(Exact::big(BigInt::from_f64(self.f.ceil()).expect("a finite f64")))
             }
             None => Num::from(self.f.ceil()),
@@ -1044,7 +1028,7 @@ impl Num {
 }
 
 /// A `param_values` entry as the API receives it (ruling Q9): a rational
-/// STRING (`"1/10"`, `"3"`) is exact with the IR 6.0 switch ON; a JSON number
+/// STRING (`"1/10"`, `"3"`) is exact; a JSON number
 /// is an INEXACT f64; an exact wire expression is exact.
 pub fn param_value(v: &Value) -> Result<Num, String> {
     match v {
@@ -1058,13 +1042,11 @@ pub fn param_value(v: &Value) -> Result<Num, String> {
 /// A `param_values` entry on the wire: on IR 6.0 the reduced rational STRING
 /// of an exact rational, the expression of another exact value, else the f64.
 pub fn param_wire(n: &Num) -> Value {
-    if crate::ir6::enabled() {
-        if let Some(e) = n.ex() {
-            return match e.as_rational() {
-                Some(r) => Value::String(rat_str(r)),
-                None => e.to_wire(),
-            };
-        }
+    if let Some(e) = n.ex() {
+        return match e.as_rational() {
+            Some(r) => Value::String(rat_str(r)),
+            None => e.to_wire(),
+        };
     }
     json!(n.f())
 }

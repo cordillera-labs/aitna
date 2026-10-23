@@ -68,8 +68,6 @@ pub mod ide;
 /// while the static compile stamps a distribution.
 pub mod instance_records;
 pub mod ir;
-/// The IR 6.0 development switch (the exact value layer and its wire).
-pub mod ir6;
 /// The IR 6.0 wire of exact values: the `$x` side records and their rewrite.
 pub mod wire6;
 pub mod lexer;

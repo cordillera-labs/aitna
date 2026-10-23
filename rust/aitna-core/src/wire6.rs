@@ -10,8 +10,7 @@
 //! lowering; [`emit`] then rewrites the serialized tree into the 6.0 wire,
 //! where the exact value stands in the field's place and a `Mat4` is its
 //! chain. [`read`] does the reverse before serde reads a 6.0 wire, so every
-//! reader of a geo node keeps reading floats. With the switch OFF no node has
-//! a `$x`, and the serialized tree is the 5.x wire unchanged.
+//! reader of a geo node keeps reading floats.
 
 use crate::exactnum::{rat_node, Exact};
 use crate::mat4::{Factor, Mat4, XMat};
@@ -85,7 +84,7 @@ fn factor_mat(n: &Value) -> Result<Mat4, String> {
 /// lowered once (`ir.py::_mat_from_chain`).
 pub fn mat_from_chain(chain: &Value) -> Result<Mat4, String> {
     let items = chain.as_array().ok_or("a Mat4 chain is a list")?;
-    let mut out = crate::ir6::forced(true, Mat4::ident);
+    let mut out = Mat4::ident();
     for n in items {
         out = out.matmul(&factor_mat(n)?);
         if out.x.is_none() {
@@ -259,11 +258,8 @@ pub fn px_vec(v: &[crate::exactnum::Num]) -> Option<Value> {
 }
 
 /// A Prim's `$x` record from its exact params, or `None` when no param is
-/// exact (always `None` with the IR 6.0 switch OFF).
+/// exact.
 pub fn prim_x(entries: Vec<(&str, Option<Value>)>) -> Option<Value> {
-    if !crate::ir6::enabled() {
-        return None;
-    }
     let m: Map<String, Value> = entries
         .into_iter()
         .filter_map(|(k, v)| v.map(|v| (k.to_string(), v)))
