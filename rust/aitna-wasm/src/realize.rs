@@ -3590,26 +3590,37 @@ mini = shape {{
 
     #[test]
     fn an_image_height_ramp_gives_one_slope_at_every_image_size() {
+        use aitna_core::texbake::{self, BUMP_RELIEF_M};
         // One full ramp across the image: the same height field at two sizes.
+        // The height is 8-bit, so one texel pair differs from the exact slope
+        // by up to one level in two. The test therefore averages the slope over
+        // the middle half of the row, where the rounding errors cancel.
         let ramp = |w: u32| {
             image::RgbImage::from_fn(w, 4, |x, _| {
                 let v = (x as f64 / w as f64 * 255.0).round() as u8;
                 image::Rgb([v, v, v])
             })
         };
-        let at = |w: u32| {
-            let n = normal_from_height_image(&ramp(w), 0.01);
-            let i = (w / 2) as usize * 3; // row 0, middle column, away from the wrap
-            [n.rgb[i], n.rgb[i + 1], n.rgb[i + 2]]
+        // The slope along u that a pixel of a tangent-space normal map encodes.
+        let slope = |p: &[u8]| {
+            let (nx, nz) = (p[0] as f64 / 255.0 * 2.0 - 1.0, p[2] as f64 / 255.0 * 2.0 - 1.0);
+            -nx / nz
         };
-        let small = at(64);
-        let large = at(256);
-        assert_ne!(small, [128, 128, 255], "the ramp must tilt the normal");
-        for k in 0..3 {
-            assert!(
-                (small[k] as i32 - large[k] as i32).abs() <= 1,
-                "{small:?} vs {large:?}"
-            );
+        let unit_m = 0.01;
+        // The ramp rises by 1 per UV unit, so the slope is BUMP_RELIEF_M / unit_m.
+        let exact = BUMP_RELIEF_M / unit_m;
+        let mean_slope = |img: &texbake::Image| {
+            let w = img.w as usize;
+            let cols = w / 4..w * 3 / 4;
+            let n = cols.len() as f64;
+            cols.map(|x| slope(&img.rgb[x * 3..x * 3 + 3])).sum::<f64>() / n
+        };
+        let small = mean_slope(&normal_from_height_image(&ramp(64), unit_m));
+        let large = mean_slope(&normal_from_height_image(&ramp(256), unit_m));
+        assert!(small > 0.1, "the ramp must tilt the normal: {small}");
+        // The tolerance is the 8-bit encode step of the normal (about 0.004).
+        for (name, got) in [("64 px", small), ("256 px", large)] {
+            assert!((got - exact).abs() < 0.01, "{name}: {got} vs {exact}");
         }
         // and it agrees with the procedural bake of the same ramp
         let procedural = {
@@ -3618,16 +3629,12 @@ mini = shape {{
                 false,
             )
             .unwrap();
-            let map = aitna_core::texbake::bake_normal(&s, 256, 0.01);
-            let i = (128 * 256 + 128) as usize * 3;
-            [map.rgb[i], map.rgb[i + 1], map.rgb[i + 2]]
+            mean_slope(&aitna_core::texbake::bake_normal(&s, 256, unit_m))
         };
-        for k in 0..3 {
-            assert!(
-                (procedural[k] as i32 - large[k] as i32).abs() <= 1,
-                "{procedural:?} vs {large:?}"
-            );
-        }
+        assert!(
+            (procedural - exact).abs() < 0.01,
+            "procedural {procedural} vs {exact}"
+        );
     }
 
     #[test]
