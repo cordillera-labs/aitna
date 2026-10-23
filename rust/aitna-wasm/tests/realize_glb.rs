@@ -728,12 +728,18 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// `magFilter: LINEAR` and `minFilter: LINEAR_MIPMAP_LINEAR` on every sampler.
 /// For the two textured assets below that adds 68 bytes of sampler JSON and
 /// nothing else — the binary chunk is byte-identical to the previous pin.
-/// `weld_probe` has no texture and keeps its pin.
+/// `weld_probe` has no texture and kept its pin then.
+///
+/// Re-pinned a second time, deliberately, at the IR 6.0 release (`B-ZFIGHT`
+/// Part 2): `weld_probe`'s geometry carries the LOWERING of exact values, and
+/// 9 of its values round once where the 5.x path rounded at each step (at most
+/// 1.8e-16; the plan's §J.6). The byte length is unchanged; the two textured
+/// assets keep their pins.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 1_518_688, 0xc387_addd_d8f5_063b),
+        ("eval__programs__weld_probe.aitna", 1_518_688, 0x6a11_1764_bc2e_9537),
         ("eval__programs__hologram_conduit_cube.aitna", 113_180, 0xc66a_68a4_9dbe_b7aa),
         ("eval__programs__tex_flow_probe.aitna", 5_236, 0x3a69_7348_76e1_7693),
     ];

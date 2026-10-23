@@ -117,8 +117,7 @@ pub fn quat_to_mat4(q: Quat) -> Mat4 {
     x /= n;
     y /= n;
     z /= n;
-    Mat4 {
-        m: [
+    Mat4::of([
             1.0 - 2.0 * (y * y + z * z),
             2.0 * (x * y - w * z),
             2.0 * (x * z + w * y),
@@ -135,8 +134,7 @@ pub fn quat_to_mat4(q: Quat) -> Mat4 {
             0.0,
             0.0,
             1.0,
-        ],
-    }
+        ])
 }
 
 /// The travel frame law: the rotation that points local +Z along `vec`, rolling
@@ -257,7 +255,7 @@ pub fn joint_worlds(joints: &[Joint], dofs: &HashMap<String, f64>) -> HashMap<St
         stack: &[&str],
     ) -> Mat4 {
         if let Some(w) = out.get(name) {
-            return *w;
+            return w.clone();
         }
         let j = by[name];
         let dof = dofs.get(name).copied().unwrap_or(j.rest);
@@ -280,7 +278,7 @@ pub fn joint_worlds(joints: &[Joint], dofs: &HashMap<String, f64>) -> HashMap<St
             }
             _ => loc,
         };
-        out.insert(name.to_string(), w);
+        out.insert(name.to_string(), w.clone());
         w
     }
 
@@ -305,7 +303,7 @@ pub fn part_worlds(
             continue;
         };
         if j.kind.is_travel() {
-            out.insert(part.clone(), *w);
+            out.insert(part.clone(), w.clone());
         } else {
             let p = j.pivot;
             out.insert(part.clone(), w.matmul(&Mat4::translate([-p[0], -p[1], -p[2]])));

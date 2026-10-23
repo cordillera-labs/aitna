@@ -18,6 +18,10 @@ class Node:
 class Num(Node):
     val: float = 0.0
     ratio: bool = False   # a `%` literal — `20%` holds val 0.2 and sorts as Ratio
+    # the literal's source TEXT (`12.5`, `20%`), kept so the exact value layer
+    # reads the author's decimal, not the f64 (`B-ZFIGHT` Part 2). None on a
+    # synthesized node: its exact value is then the f64 `val` itself.
+    text: Optional[str] = field(default=None, compare=False, repr=False)
 
 
 @dataclass

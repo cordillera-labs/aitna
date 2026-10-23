@@ -1146,14 +1146,12 @@ mod tests {
         // Non-uniform scale: rejected.
         assert!(similarity_scale(&Mat4::scale([1.0, 2.0, 1.0])).is_none());
         // Shear: rejected.
-        let shear = Mat4 {
-            m: [
+        let shear = Mat4::of([
                 1.0, 1.0, 0.0, 0.0, //
                 0.0, 1.0, 0.0, 0.0, //
                 0.0, 0.0, 1.0, 0.0, //
                 0.0, 0.0, 0.0, 1.0,
-            ],
-        };
+            ]);
         assert!(similarity_scale(&shear).is_none());
     }
 
@@ -1170,7 +1168,7 @@ mod tests {
             u: [1.0, 0.0, 0.0],
             v: [0.0, 1.0, 0.0],
         };
-        assert!(exact_read(Some((vec![arc], nonuniform))).is_none());
+        assert!(exact_read(Some((vec![arc], nonuniform.clone()))).is_none());
 
         let line = Piece::Line {
             a: [0.0, 0.0, 0.0],

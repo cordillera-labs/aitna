@@ -1184,14 +1184,12 @@ pub fn make_frame(origin: V3, normal: V3, up: Option<V3>) -> Result<Frame, Strin
 /// re-normalized on the way in, so this is not a pure repack.
 pub fn frame_mat(f: &Frame) -> Mat4 {
     let (x, y, z) = (norm3(f.right), norm3(f.up), norm3(f.normal));
-    Mat4 {
-        m: [
+    Mat4::of([
             x[0], y[0], z[0], f.origin[0], //
             x[1], y[1], z[1], f.origin[1], //
             x[2], y[2], z[2], f.origin[2], //
             0.0, 0.0, 0.0, 1.0,
-        ],
-    }
+        ])
 }
 
 /// `_frame_inv` (`evaluator.py:1039`) — the basis TRANSPOSED with translation
@@ -1212,14 +1210,12 @@ pub fn frame_mat(f: &Frame) -> Mat4 {
 /// Transcribed longhand, as the reference writes it.
 pub fn frame_inv(f: &Frame) -> Mat4 {
     let (x, y, z) = (norm3(f.right), norm3(f.up), norm3(f.normal));
-    Mat4 {
-        m: [
+    Mat4::of([
             x[0], x[1], x[2], -dot3(x, f.origin), //
             y[0], y[1], y[2], -dot3(y, f.origin), //
             z[0], z[1], z[2], -dot3(z, f.origin), //
             0.0, 0.0, 0.0, 1.0,
-        ],
-    }
+        ])
 }
 
 /// `_roll_frame` (`evaluator.py:1051`) — spin `up`/`right` about the frame's

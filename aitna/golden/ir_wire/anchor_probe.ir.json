@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 5,
+  "aitna_ir": 6,
   "aitna_ir_minor": 0,
   "anchors": [
     {
@@ -88,7 +88,37 @@
       "up": null,
       "up_x_source_ref": null,
       "up_y_source_ref": null,
-      "up_z_source_ref": null
+      "up_z_source_ref": null,
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1"
+          ]
+        ],
+        "origin": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/2"
+          ]
+        ]
+      }
     },
     {
       "axis": [
@@ -142,7 +172,65 @@
       ],
       "up_x_source_ref": null,
       "up_y_source_ref": null,
-      "up_z_source_ref": null
+      "up_z_source_ref": null,
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1"
+          ]
+        ],
+        "origin": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/2"
+          ]
+        ],
+        "right": [
+          [
+            "rat",
+            "1"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ],
+        "up": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1"
+          ],
+          [
+            "rat",
+            "0"
+          ]
+        ]
+      }
     }
   ],
   "channels": [],
@@ -161,14 +249,32 @@
         "kind": "box",
         "params": {
           "max": [
-            0.5,
-            0.5,
-            0.1
+            [
+              "rat",
+              "1/2"
+            ],
+            [
+              "rat",
+              "1/2"
+            ],
+            [
+              "rat",
+              "1/10"
+            ]
           ],
           "min": [
-            -0.5,
-            -0.5,
-            -0.1
+            [
+              "rat",
+              "-1/2"
+            ],
+            [
+              "rat",
+              "-1/2"
+            ],
+            [
+              "rat",
+              "-1/10"
+            ]
           ]
         }
       },

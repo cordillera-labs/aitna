@@ -18,9 +18,17 @@ use aitna_core::geo::Geo;
 use aitna_core::mat4::Mat4;
 use serde_json::Value;
 
-/// The IR as the wire carries it: the in-memory IR IS the wire (IR 4.0).
+/// The IR as the wire carries it: the in-memory IR with its exact side
+/// records written in their fields' place (`wire6::emit`, IR 6.0).
 fn wire_json(ir: &aitna_core::ir::AssetIR) -> Value {
-    serde_json::to_value(ir).unwrap()
+    wire_value(ir)
+}
+
+/// A value as the 6.0 wire writes it (`wire6::emit` over its serde form).
+fn wire_value<T: serde::Serialize>(t: &T) -> Value {
+    let mut v = serde_json::to_value(t).unwrap();
+    aitna_core::wire6::emit(&mut v);
+    v
 }
 
 fn root() -> std::path::PathBuf {
@@ -84,7 +92,7 @@ fn beacon_tower_part_geo_matches_golden() {
                     continue;
                 }
             };
-            let got = serde_json::to_value(&g).unwrap();
+            let got = wire_value(&g);
             match want.get(name) {
                 Some(w) if &got == w => {}
                 Some(w) => diffs.push(format!(
@@ -196,7 +204,7 @@ fn evaluator_never_produces_wrong_geo() {
         if body.iter().any(|s| matches!(&s.kind, StmtKind::Relief { .. })) {
             let wraps = env.eval_reliefs(&part_names, &src).expect("relief pass");
             for w in wraps {
-                let mesh = serde_json::to_value(&w.mesh).unwrap();
+                let mesh = wire_value(&w.mesh);
                 relief_map.entry(w.owner).or_default().push((w.op, mesh));
             }
         }
@@ -215,7 +223,7 @@ fn evaluator_never_produces_wrong_geo() {
                 match env.eval(value).and_then(|v| v.geo()) {
                     Ok(g) => {
                         handled += 1;
-                        let mut got = serde_json::to_value(&g).unwrap();
+                        let mut got = wire_value(&g);
                         // graft the part's reliefs (source order → nested Ops)
                         if let Some(ws) = relief_map.get(name) {
                             for (op, mesh) in ws {
@@ -1369,8 +1377,8 @@ fn reflect_mat(side: Geo) -> aitna_core::mat4::Mat4 {
     let Geo::Xf { mat, .. } = side else {
         panic!("mirrored side is not an Xf: {side:?}")
     };
-    let Geo::Mat4 { m } = *mat else { panic!("Xf mat is not a Mat4") };
-    aitna_core::mat4::Mat4 { m: m.try_into().expect("16 entries") }
+    let Geo::Mat4 { m, .. } = *mat else { panic!("Xf mat is not a Mat4") };
+    aitna_core::mat4::Mat4::of(m.try_into().expect("16 entries"))
 }
 
 /// `mirror normal:(v)` accepts ANY plane orientation (Householder, 2026-07-28,
@@ -2089,7 +2097,7 @@ fn group_surface_chart_is_ecap_with_the_map_over_faces_steer() {
     let g = Geo::Group {
         items: vec![Geo::Prim {
             kind: "quad".into(),
-            params: serde_json::json!({"w": 0.2, "h": 0.2}),
+            params: serde_json::json!({"w": 0.2, "h": 0.2}), x: None,
         }],
         rig: None,
         stamps: vec![],

@@ -25,6 +25,7 @@ use crate::ast::{Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::chart;
 use crate::curve;
 use crate::geo::{line_pieces, Geo, Piece};
+use crate::exactnum::{Exact, Num, NumVec};
 use crate::mat4::Mat4;
 use crate::relief::{self, MarkGeom};
 use crate::vocab;
@@ -240,9 +241,12 @@ impl Mark {
 /// An evaluated value.
 #[derive(Clone, Debug)]
 pub enum Val {
-    Num(f64),
-    /// A tuple/vector of scalars (`(a, b, c)`).
-    Vec(Vec<f64>),
+    /// A scalar: an exact value with its lowering, or an INEXACT f64
+    /// (`exactnum::Num`; `B-ZFIGHT` Part 2). It dereferences to its f64.
+    Num(Num),
+    /// A tuple/vector of scalars (`(a, b, c)`); it dereferences to the f64
+    /// lowerings of its components.
+    Vec(NumVec),
     Str(String),
     Geo(Box<Geo>),
     /// A charted mark (`disc`/`quad … on <face>`, §3.9) — the value `emboss`/
@@ -256,6 +260,10 @@ pub enum Val {
         normal: [f64; 3],
         up: [f64; 3],
         right: [f64; 3],
+        /// The EXACT `[origin, normal, up, right]` when the frame is exact
+        /// (ruling Q15, `evaluator.py::XFrame`); the four arrays above are its
+        /// lowering. A transform of the frame drops it.
+        x: Option<Rc<[[Exact; 3]; 4]>>,
     },
     /// A `G.FrameSet` (`_frames_for`): the per-copy placement frames a stamping
     /// combinator lays down, carried as each frame's composed `Frame.mat()`
@@ -278,7 +286,14 @@ impl Val {
     /// Coerce to a scalar (reference `float(val)`; a 1-vector is not a scalar).
     fn as_f64(&self) -> Result<f64, String> {
         match self {
-            Val::Num(n) => Ok(*n),
+            Val::Num(n) => Ok(n.f()),
+            _ => Err(format!("expected a number, got {self:?}")),
+        }
+    }
+    /// Coerce to a value-layer scalar, exact when it is exact.
+    pub(crate) fn as_num(&self) -> Result<Num, String> {
+        match self {
+            Val::Num(n) => Ok(n.clone()),
             _ => Err(format!("expected a number, got {self:?}")),
         }
     }
@@ -294,11 +309,26 @@ impl Val {
     /// pad LOCALLY instead of delegating here.
     pub(crate) fn v3(&self) -> Result<[f64; 3], String> {
         match self {
-            Val::Num(n) => Ok([*n, *n, *n]),
+            Val::Num(n) => Ok([n.f(), n.f(), n.f()]),
             Val::Vec(t) if t.len() == 3 => Ok([t[0], t[1], t[2]]),
             Val::Vec(t) => Err(format!("a vector has exactly 3 components — got {}", t.len())),
             Val::Frame { origin, .. } => Ok(*origin),
             _ => Err(format!("expected a vector, got {self:?}")),
+        }
+    }
+    /// `_v3x` (`evaluator.py`): [`Val::v3`] with each EXACT component kept
+    /// exact — the vector coercion of the sites whose values stay exact in the
+    /// first scope of `B-ZFIGHT` Part 2 (a transform's parameters, a prim's
+    /// size, a layout's offset).
+    pub(crate) fn v3x(&self) -> Result<[Num; 3], String> {
+        match self {
+            Val::Num(n) => Ok([n.clone(), n.clone(), n.clone()]),
+            Val::Vec(t) if t.len() == 3 => Ok([t.num(0), t.num(1), t.num(2)]),
+            Val::Frame { x: Some(x), .. } => Ok(crate::exactnum::nums3(&x[0])),
+            _ => {
+                let [x, y, z] = self.v3()?;
+                Ok([Num::from(x), Num::from(y), Num::from(z)])
+            }
         }
     }
     /// Coerce to a geometry tree (errors on a non-geo value).
@@ -483,7 +513,7 @@ pub struct Env<'a> {
     /// param name → its declared default expression (None = no default → 0).
     params: HashMap<&'a str, Option<&'a Expr>>,
     /// compile-time param binding (empty = every param takes its default).
-    binding: HashMap<String, f64>,
+    binding: HashMap<String, Num>,
     cache: HashMap<String, Val>,
     resolving: Vec<String>,
     locals: Vec<HashMap<String, Val>>,
@@ -584,7 +614,7 @@ impl<'a> Env<'a> {
 
     /// Build an environment from a shape body with an explicit compile-time param
     /// binding (params absent from `binding` take their declared default).
-    pub fn from_body_with_params(body: &'a [Stmt], binding: HashMap<String, f64>) -> Env<'a> {
+    pub fn from_body_with_params(body: &'a [Stmt], binding: HashMap<String, Num>) -> Env<'a> {
         let mut defs = HashMap::new();
         let mut params = HashMap::new();
         let mut fns = HashMap::new();
@@ -901,13 +931,13 @@ impl<'a> Env<'a> {
             if self.defs_file.contains_key(name) {
                 return self.resolve_file_def(name);
             }
-            if let Some(c) = const_val(name) {
+            if let Some(c) = const_num(name) {
                 return Ok(Val::Num(c));
             }
             return Err(format!("unbound name '{name}'"));
         }
         if let Some(n) = self.binding.get(name) {
-            return Ok(Val::Num(*n));
+            return Ok(Val::Num(n.clone()));
         }
         if let Some(v) = self.cache.get(name) {
             let v = v.clone();
@@ -922,7 +952,7 @@ impl<'a> Env<'a> {
             self.note_dep(name);
             return v;
         }
-        if let Some(c) = const_val(name) {
+        if let Some(c) = const_num(name) {
             return Ok(Val::Num(c));
         }
         Err(format!("unbound name '{name}'"))
@@ -934,7 +964,7 @@ impl<'a> Env<'a> {
         let default = *self.params.get(name).unwrap();
         let v = match default {
             Some(e) => self.eval(e)?,
-            None => Val::Num(0.0),
+            None => Val::Num(Num::int(0)),
         };
         self.cache.insert(name.to_string(), v.clone());
         Ok(v)
@@ -1195,15 +1225,15 @@ impl<'a> Env<'a> {
     /// Evaluate an expression.
     pub fn eval(&mut self, e: &Expr) -> Result<Val, String> {
         match &e.kind {
-            ExprKind::Num(s) => Ok(Val::Num(parse_num(s)?)),
+            ExprKind::Num(s) => Ok(Val::Num(parse_lit(s)?)),
             ExprKind::Str(s) => Ok(Val::Str(s.clone())),
             ExprKind::Name(id) => self.lookup(id),
             ExprKind::Vec(items) => {
                 let mut out = Vec::with_capacity(items.len());
                 for it in items {
-                    out.push(self.eval(it)?.as_f64()?);
+                    out.push(self.eval(it)?.as_num()?);
                 }
-                Ok(Val::Vec(out))
+                Ok(Val::Vec(NumVec::from_nums(out)))
             }
             ExprKind::Unary(op, x) => {
                 let v = self.eval(x)?;
@@ -1211,12 +1241,12 @@ impl<'a> Env<'a> {
                     "-" | "neg" if is_texture_val(&v) => {
                         Err("unary `-` isn't defined on a Texture".to_string())
                     }
-                    "-" | "neg" => Ok(Val::Num(-v.as_f64()?)),
+                    "-" | "neg" => Ok(Val::Num(v.as_num()?.neg())),
                     // `√ x` → `math.sqrt` (`_ev_Unary`, evaluator.py:304). The
                     // prefix-glyph spelling of the `sqrt` builtin; IEEE-exact on the
                     // domain, and RAISES on a negative like CPython (`sqrt(-0.0)` is
                     // NOT negative, so it passes through as `-0.0`).
-                    "√" => Ok(Val::Num(sqrt_checked(v.as_f64()?)?)),
+                    "√" => Ok(Val::Num(sqrt_num(&v.as_num()?)?)),
                     // `∂ x` — BOUNDARY (`_ev_Unary`, evaluator.py:306): the rim of a
                     // FACE selector becomes real edge geometry (a Group of Paths).
                     // Anything else — a closed solid, an already-edge value — passes
@@ -1244,7 +1274,7 @@ impl<'a> Env<'a> {
             // `evaluator.py::_domain_range` for a literal `A.Range`), so a domain
             // node — a bare `lo..hi` or a name bound to one — reads as `(lo, hi)`.
             ExprKind::Range(lo, hi) => {
-                Ok(Val::Vec(vec![self.eval(lo)?.as_f64()?, self.eval(hi)?.as_f64()?]))
+                Ok(Val::Vec(NumVec::from_nums(vec![self.eval(lo)?.as_num()?, self.eval(hi)?.as_num()?])))
             }
             ExprKind::Pipe(l, r) => {
                 let subj = self.eval(l)?;
@@ -1308,7 +1338,7 @@ impl<'a> Env<'a> {
                                 origin: *origin,
                                 normal: *normal,
                                 up: *up,
-                                right: *right,
+                                right: *right, x: None,
                             })
                         }
                         Some(crate::compile::AnchorGeom::Region(g)) => {
@@ -1332,8 +1362,12 @@ impl<'a> Env<'a> {
                 // reference's tagged `("axis", o, n)` triple, which has no `Val`
                 // counterpart yet and stays on the `to:`-only special case.
                 if matches!(member.as_str(), "origin" | "pos") {
-                    if let Ok(Val::Frame { origin, .. }) = self.eval(base) {
-                        return Ok(Val::Vec(origin.to_vec()));
+                    if let Ok(Val::Frame { origin, x, .. }) = self.eval(base) {
+                        // an exact frame gives its exact origin (ruling Q15)
+                        if let Some(x) = x {
+                            return Ok(Val::Vec(NumVec::from_nums(crate::exactnum::nums3(&x[0]).to_vec())));
+                        }
+                        return Ok(Val::Vec(NumVec::from(origin.to_vec())));
                     }
                 }
                 Err(format!("cannot evaluate {:?}", e.kind))
@@ -1388,7 +1422,7 @@ impl<'a> Env<'a> {
                                     origin: o,
                                     normal: n,
                                     up: tv,
-                                    right: tu,
+                                    right: tu, x: None,
                                 });
                             }
                         }
@@ -1405,7 +1439,15 @@ impl<'a> Env<'a> {
                             return Ok(make_frame_val(o, d));
                         }
                     }
-                    return Ok(make_frame_val(crate::geom::geo_centroid(g), [0.0, 0.0, 1.0]));
+                    // the exact centroid of exact bounds (ruling Q15)
+                    let c = match crate::geom::geo_centroid_x(g) {
+                        Some(c) => crate::exactnum::nums3(&c),
+                        None => {
+                            let c = crate::geom::geo_centroid(g);
+                            [Num::from(c[0]), Num::from(c[1]), Num::from(c[2])]
+                        }
+                    };
+                    return make_frame_num(&c, &[Num::int(0), Num::int(0), Num::int(1)], None);
                 }
                 return Err(
                     "`@ centroid`/`@ axis` on a non-geo value is outside the chart slice".into(),
@@ -1455,9 +1497,9 @@ impl<'a> Env<'a> {
                         if let Val::Num(t) = self.eval(coord)? {
                             // the exact `@ t` (spec §3.7.1), with the sampled
                             // polyline as the fallback (`Env::_path_at`).
-                            let exact = curve::path_sample_at(chart::geo_path_pieces(g), t);
+                            let exact = curve::path_sample_at(chart::geo_path_pieces(g), t.f());
                             if let Some((p, tan)) =
-                                exact.or_else(|| crate::pathmath::sample_polyline(&pts, t))
+                                exact.or_else(|| crate::pathmath::sample_polyline(&pts, t.f()))
                             {
                                 return Ok(make_frame_val(p, tan));
                             }
@@ -1520,7 +1562,7 @@ impl<'a> Env<'a> {
                 origin: o,
                 normal: n,
                 up: tv,
-                right: tu,
+                right: tu, x: None,
             }));
         }
         Err("surface @ — give a point `(u,v)` or a sub-range `(a..b,c..d)`".into())
@@ -2337,7 +2379,7 @@ impl<'a> Env<'a> {
                         };
                         prov.frame = None;
                         let _rec_copy = crate::instance_records::copy_scope(idx, prov);
-                        this.push_local(name, Val::Num(idx as f64));
+                        this.push_local(name, Val::Num(Num::int(idx)));
                         let v = this.eval(&body.result);
                         this.pop_local();
                         v
@@ -2487,7 +2529,7 @@ impl<'a> Env<'a> {
                         let v = if psort.as_deref() == Some("Frame") {
                             frame_value(f)
                         } else {
-                            Val::Num(idx as f64)
+                            Val::Num(Num::int(idx as i64))
                         };
                         scope.insert(pname.clone(), v);
                     }
@@ -2521,7 +2563,7 @@ impl<'a> Env<'a> {
                     &std::collections::BTreeMap::new(),
                 ));
             }
-            let m = if frame_placed { Mat4::IDENT } else { *f };
+            let m = if frame_placed { Mat4::IDENT } else { f.clone() };
             crate::instance_records::set_placement(crate::instance_records::frame_axes(&m));
             items.push(apply_mat_place(val, m, true).geo()?);
         }
@@ -2542,7 +2584,7 @@ impl<'a> Env<'a> {
             StampBody::Closure(params, blk) => {
                 let mut scope = HashMap::new();
                 if let Some((pname, _)) = params.first() {
-                    scope.insert(pname.clone(), Val::Num(idx as f64));
+                    scope.insert(pname.clone(), Val::Num(Num::int(idx as i64)));
                 }
                 self.locals.push(scope);
                 let v = self.eval_block(blk);
@@ -2715,7 +2757,7 @@ impl<'a> Env<'a> {
                     ));
                 }
                 Val::Vec(t) if t.len() >= 2 => (t[0], t[1]),
-                Val::Num(x) => (x, x),
+                Val::Num(x) => (x.f(), x.f()),
                 _ => (1.0, 1.0),
             },
             None => (1.0, 1.0),
@@ -2748,14 +2790,12 @@ impl<'a> Env<'a> {
                 -tu[2] * s_ + tv[2] * c_,
             ];
             // rot columns au | av | nrm (row-major, translation-free).
-            let rot = Mat4 {
-                m: [
+            let rot = Mat4::of([
                     au[0], av[0], nrm[0], 0.0, //
                     au[1], av[1], nrm[1], 0.0, //
                     au[2], av[2], nrm[2], 0.0, //
                     0.0, 0.0, 0.0, 1.0,
-                ],
-            };
+                ]);
             let mut mat = Mat4::translate(o).matmul(&rot);
             if slo != 1.0 || shi != 1.0 {
                 let s = slo + (shi - slo) * vocab::hash01(&[ih, seed + 4.0]);
@@ -2864,12 +2904,34 @@ impl<'a> Env<'a> {
         let mut reflect: Option<Mat4> = None;
         if let Some((_, e)) = named.iter().find(|(k, _)| k == "axis") {
             if let ExprKind::Name(a) = &e.kind {
+                // the diagonal scale of integers: exact
+                let d = |x: i64, y: i64, z: i64| Mat4::scale_n(&[Num::int(x), Num::int(y), Num::int(z)]);
                 reflect = match a.as_str() {
-                    "x" => Some(Mat4::scale([-1.0, 1.0, 1.0])),
-                    "y" => Some(Mat4::scale([1.0, -1.0, 1.0])),
-                    "z" => Some(Mat4::scale([1.0, 1.0, -1.0])),
+                    "x" => Some(d(-1, 1, 1)),
+                    "y" => Some(d(1, -1, 1)),
+                    "z" => Some(d(1, 1, -1)),
                     _ => None,
                 };
+            }
+        }
+        if reflect.is_none() {
+            if let Some((_, e)) = named.iter().find(|(k, _)| k == "normal") {
+                let vx = self.eval(e)?.v3x()?;
+                let v = [vx[0].f(), vx[1].f(), vx[2].f()];
+                let live = [v[0].abs() > 1e-6, v[1].abs() > 1e-6, v[2].abs() > 1e-6];
+                let nlive = live.iter().filter(|&&hit| hit).count();
+                // the exact reflection of an exact normal (`B-ZFIGHT` Part 2):
+                // H = I − 2nnᵀ/(n·n) is rational, with no square root
+                if nlive > 0 {
+                    if let (Some(a), Some(b), Some(c)) = (vx[0].ex(), vx[1].ex(), vx[2].ex()) {
+                        reflect = if nlive == 1 {
+                            let sg = |hit: bool| Num::int(if hit { -1 } else { 1 });
+                            Some(Mat4::scale_n(&[sg(live[0]), sg(live[1]), sg(live[2])]))
+                        } else {
+                            Mat4::reflect_x([a.clone(), b.clone(), c.clone()])
+                        };
+                    }
+                }
             }
         }
         if reflect.is_none() {
@@ -2900,8 +2962,7 @@ impl<'a> Env<'a> {
                         let [x, y, z] = v;
                         let l = (x * x + y * y + z * z).sqrt();
                         let (x, y, z) = (x / l, y / l, z / l);
-                        Some(Mat4 {
-                            m: [
+                        Some(Mat4::of([
                                 1.0 - 2.0 * x * x,
                                 -2.0 * x * y,
                                 -2.0 * x * z,
@@ -2918,18 +2979,18 @@ impl<'a> Env<'a> {
                                 0.0,
                                 0.0,
                                 1.0,
-                            ],
-                        })
+                            ]))
                     }
                 };
             }
         }
-        let mut reflect = reflect.unwrap_or_else(|| Mat4::scale([-1.0, 1.0, 1.0]));
+        let mut reflect = reflect
+            .unwrap_or_else(|| Mat4::scale_n(&[Num::int(-1), Num::int(1), Num::int(1)]));
         if let Some((_, e)) = named.iter().find(|(k, _)| k == "at") {
-            let p = self.eval(e)?.v3()?;
-            reflect = Mat4::translate(p)
+            let p = self.eval(e)?.v3x()?;
+            reflect = Mat4::translate_n(&p)
                 .matmul(&reflect)
-                .matmul(&Mat4::translate([-p[0], -p[1], -p[2]]));
+                .matmul(&Mat4::translate_n(&[p[0].neg(), p[1].neg(), p[2].neg()]));
         }
         Ok(reflect)
     }
@@ -3102,10 +3163,30 @@ impl<'a> Env<'a> {
         if op == "/" {
             return num_or_vec_div(&a, &b);
         }
-        let f: fn(f64, f64) -> f64 = match op {
-            "+" => |x, y| x + y,
-            "-" => |x, y| x - y,
-            "*" => |x, y| x * y,
+        // A comparison is a discrete operation (`_ev_Bin`): `1` or `0`, decided
+        // on the exact values when both are exact, else on the f64 (ruling Q9;
+        // TECH_DEBT "The Rust evaluator refuses a comparison operator", closed
+        // by `B-ZFIGHT` Part 2).
+        if matches!(op, "<" | ">" | "<=" | ">=" | "==" | "!=") {
+            let (Val::Num(x), Val::Num(y)) = (&a, &b) else {
+                return Err(format!("unsupported binary op '{op}'"));
+            };
+            use std::cmp::Ordering::*;
+            let c = x.cmp_num(y);
+            let t = match op {
+                "<" => c == Some(Less),
+                ">" => c == Some(Greater),
+                "<=" => matches!(c, Some(Less | Equal)),
+                ">=" => matches!(c, Some(Greater | Equal)),
+                "==" => c == Some(Equal),
+                _ => c != Some(Equal),
+            };
+            return Ok(Val::Num(Num::int(t as i64)));
+        }
+        let f: fn(&Num, &Num) -> Num = match op {
+            "+" => |x, y| x.add(y),
+            "-" => |x, y| x.sub(y),
+            "*" => |x, y| x.mul(y),
             _ => return Err(format!("unsupported binary op '{op}'")),
         };
         num_or_vec(op, &a, &b, f)
@@ -3121,16 +3202,20 @@ impl<'a> Env<'a> {
         &mut self,
         subj: &Val,
         named: &[(String, Expr)],
-    ) -> Result<Option<[f64; 3]>, String> {
+    ) -> Result<Option<[Num; 3]>, String> {
         let Some((_, ab)) = named.iter().find(|(k, _)| k == "about") else {
             return Ok(None);
         };
+        let f3 = |p: [f64; 3]| [Num::from(p[0]), Num::from(p[1]), Num::from(p[2])];
         if let ExprKind::Name(id) = &ab.kind {
             match id.as_str() {
-                "origin" => return Ok(Some([0.0, 0.0, 0.0])),
+                "origin" => return Ok(Some(f3([0.0, 0.0, 0.0]))),
                 "center" | "centre" => {
                     return match subj {
-                        Val::Geo(g) => Ok(Some(crate::geom::geo_centroid(g))),
+                        Val::Geo(g) => Ok(Some(match crate::geom::geo_centroid_x(g) {
+                            Some(c) => crate::exactnum::nums3(&c),
+                            None => f3(crate::geom::geo_centroid(g)),
+                        })),
                         _ => Err("`about: center` measures the piped subject's own \
                                   centroid — this subject carries no geometry to \
                                   measure; give an explicit point instead"
@@ -3140,7 +3225,7 @@ impl<'a> Env<'a> {
                 _ => {}
             }
         }
-        Ok(Some(self.eval(ab)?.v3()?))
+        Ok(Some(self.eval(ab)?.v3x()?))
     }
 
     /// Apply a rotation about a pivot as EXACTLY the pre-centering idiom —
@@ -3153,7 +3238,7 @@ impl<'a> Env<'a> {
         subj: Val,
         named: &[(String, Expr)],
         rmat: Mat4,
-        pivot: Option<[f64; 3]>,
+        pivot: Option<[Num; 3]>,
     ) -> Result<Val, String> {
         let p = match pivot {
             Some(p) => Some(p),
@@ -3161,13 +3246,13 @@ impl<'a> Env<'a> {
         };
         match p {
             None => Ok(apply_mat(subj, rmat)),
-            // float-literal pattern: matches by ==, so a -0.0 component still
-            // counts as the origin (same as the reference's tuple equality)
-            Some([0.0, 0.0, 0.0]) => Ok(apply_mat(subj, rmat)),
+            // matches by ==, so a -0.0 component still counts as the origin
+            // (same as the reference's tuple equality)
+            Some(p) if p.iter().all(|c| c.f() == 0.0) => Ok(apply_mat(subj, rmat)),
             Some(p) => {
-                let s = apply_mat(subj, Mat4::translate([-p[0], -p[1], -p[2]]));
+                let s = apply_mat(subj, Mat4::translate_n(&[p[0].neg(), p[1].neg(), p[2].neg()]));
                 let s = apply_mat(s, rmat);
-                Ok(apply_mat(s, Mat4::translate(p)))
+                Ok(apply_mat(s, Mat4::translate_n(&p)))
             }
         }
     }
@@ -3193,41 +3278,52 @@ impl<'a> Env<'a> {
         // binding of the same name (E-SHADOW-HEAD)
         self.refuse_callable_shadow(head)?;
         match head {
+            // `move`/`rot*`/`rotate`/`scale` keep exact parameters exact (the IR
+            // 6.0 switch ON): the matrix carries its chain (`B-ZFIGHT` Part 2).
             "move" => {
-                let v = self.eval(&pos[0])?.v3()?;
-                Ok(apply_mat(subj, Mat4::translate(v)))
+                let v = self.eval(&pos[0])?.v3x()?;
+                Ok(apply_mat(subj, Mat4::translate_n(&v)))
             }
             "rotx" | "roty" | "rotz" => {
-                let a = self.eval(&pos[0])?.as_f64()?;
+                let a = self.eval(&pos[0])?.as_num()?;
                 let axis = head.chars().last().unwrap();
-                let rmat = Mat4::rot(axis, a);
+                let rmat = Mat4::rot_n(axis, &a);
                 self.rot_about(subj, named, rmat, None)
             }
             "rotate" => {
-                let a = self.eval(&pos[0])?.as_f64()?;
+                let a = self.eval(&pos[0])?.as_num()?;
                 // `rotate(angle, <frame>)` rotates about the frame's AXIS LINE —
                 // the line (F.origin, F.normal), the same (pivot, axis) reading a
                 // joint gives a frame — as the composed T(o)·R(n̂,a)·T(−o)
                 // (`_xf_rotate`, evaluator.py; opsem §3.2).
                 let axv = self.eval(&pos[1])?;
-                if let Val::Frame { origin, normal, .. } = axv {
+                if let Val::Frame { origin, normal, x, .. } = axv {
                     if named.iter().any(|(k, _)| k == "about") {
                         return Err("`rotate(angle, <frame>)` already pivots about \
                                     the frame's origin — drop `about:`"
                             .into());
                     }
-                    let rmat = Mat4::axis_angle(normal, a);
-                    self.rot_about(subj, named, rmat, Some(origin))
+                    let f3 = |p: [f64; 3]| [Num::from(p[0]), Num::from(p[1]), Num::from(p[2])];
+                    // an exact frame rotates about its exact axis line (ruling Q15)
+                    let (nrm, org) = match &x {
+                        Some(x) => (crate::exactnum::nums3(&x[1]), crate::exactnum::nums3(&x[0])),
+                        None => (f3(normal), f3(origin)),
+                    };
+                    let rmat = Mat4::axis_angle_n(&nrm, &a);
+                    self.rot_about(subj, named, rmat, Some(org))
                 } else {
-                    let rmat = Mat4::axis_angle(axv.v3()?, a);
+                    let rmat = Mat4::axis_angle_n(&axv.v3x()?, &a);
                     self.rot_about(subj, named, rmat, None)
                 }
             }
             "scale" => {
                 let v = self.eval(&pos[0])?;
                 let m = match v {
-                    Val::Vec(_) => Mat4::scale(v.v3()?),
-                    _ => Mat4::scale_uniform(v.as_f64()?),
+                    Val::Vec(_) => Mat4::scale_n(&v.v3x()?),
+                    _ => {
+                        let n = v.as_num()?;
+                        Mat4::scale_n(&[n.clone(), n.clone(), n])
+                    }
                 };
                 Ok(apply_mat(subj, m))
             }
@@ -3266,24 +3362,18 @@ impl<'a> Env<'a> {
                 })))
             }
             "extrude" => {
-                let h = self.eval(&pos[0])?.as_f64()?;
-                Ok(Val::Geo(Box::new(Geo::Extrude {
-                    profile: Some(Box::new(subj.geo()?)),
-                    height: h,
-                })))
+                let h = self.eval(&pos[0])?.as_num()?;
+                Ok(Val::Geo(Box::new(extrude_geo(subj.geo()?, &h))))
             }
             // `|> thicken t?` (`_build_piped`, evaluator.py:2071): an Extrude with a
             // sheet-metal DEFAULT thickness — unlike `extrude`, the arg is optional.
             "thicken" => {
                 let t = if pos.is_empty() {
-                    0.04
+                    Num::from(0.04)
                 } else {
-                    self.eval(&pos[0])?.as_f64()?
+                    self.eval(&pos[0])?.as_num()?
                 };
-                Ok(Val::Geo(Box::new(Geo::Extrude {
-                    profile: Some(Box::new(subj.geo()?)),
-                    height: t,
-                })))
+                Ok(Val::Geo(Box::new(extrude_geo(subj.geo()?, &t))))
             }
             // `|> shell t?` (`_xf_shell`, evaluator.py:2046 / `_build_piped`:2074) —
             // hollow a solid to a wall; `t` defaults to 0.04.
@@ -3348,11 +3438,11 @@ impl<'a> Env<'a> {
             // to τ (a full revolution). Same fold as the call form.
             "revolve" => {
                 let angle = if pos.is_empty() {
-                    std::f64::consts::TAU
+                    full_turn()
                 } else {
-                    self.eval(&pos[0])?.as_f64()?
+                    self.eval(&pos[0])?.as_num()?
                 };
-                Ok(Val::Geo(Box::new(revolve_or_fold(subj.geo()?, angle))))
+                Ok(Val::Geo(Box::new(revolve_or_fold(subj.geo()?, &angle))))
             }
             // `x |> offset d` (`_xf_offset`, evaluator.py:2050) — grow/shrink a solid
             // by a uniform distance; `d` defaults to 0.0 when omitted. A REAL `_xf_`,
@@ -3410,7 +3500,7 @@ impl<'a> Env<'a> {
             // child, so it is a resting pose, not tree membership.
             "align" => {
                 let tgt = self.eval(&pos[0])?;
-                let Val::Frame { origin, normal, up, right } = tgt else {
+                let Val::Frame { origin, normal, up, right, .. } = tgt else {
                     return Err(
                         "E-SORT: `align` needs a Frame (e.g. `surf @ (u,v)`, `pivot`, \
                          `part @ center`); for a plain translate use `move`"
@@ -3544,88 +3634,88 @@ impl<'a> Env<'a> {
         if let Some(decl) = self.maybe_fn(head) {
             return self.call_user_fn(head, &decl, None, pos, named);
         }
-        let prim = |kind: &str, params: Value| {
-            Ok(Val::Geo(Box::new(Geo::Prim {
-                kind: kind.to_string(),
-                params,
-            })))
-        };
+        // A prim's params hold the lowering of each value; with the IR 6.0
+        // switch ON, each exact param also rides in `$x` (`Env._prim`).
+        let prim = |kind: &str, ps: Vec<(&str, P)>| Ok(Val::Geo(Box::new(prim_geo(kind, ps))));
         match head {
             "cube" => {
                 let a = self.parg(pos, named, 0, "size")?;
-                let [dx, dy, dz] = a.v3().or_else(|_| {
-                    let s = a.as_f64()?;
-                    Ok::<_, String>([s, s, s])
-                })?;
+                let [dx, dy, dz] = match a {
+                    Val::Vec(_) => a.v3x()?,
+                    _ => {
+                        let s = a.as_num()?;
+                        [s.clone(), s.clone(), s]
+                    }
+                };
+                let two = Num::int(2);
+                let half = |d: &Num| d.div(&two);
+                let nhalf = |d: &Num| d.neg().div(&two);
                 prim(
                     "box",
-                    json!({
-                        "min": vec_json([-dx / 2.0, -dy / 2.0, -dz / 2.0]),
-                        "max": vec_json([dx / 2.0, dy / 2.0, dz / 2.0]),
-                    }),
+                    vec![
+                        ("min", P::V(vec![nhalf(&dx), nhalf(&dy), nhalf(&dz)])),
+                        ("max", P::V(vec![half(&dx), half(&dy), half(&dz)])),
+                    ],
                 )
             }
             "box" => {
-                let min = self.parg(pos, named, 0, "min")?.v3()?;
-                let max = self.parg(pos, named, 1, "max")?.v3()?;
-                prim("box", json!({"min": vec_json(min), "max": vec_json(max)}))
+                let min = self.parg(pos, named, 0, "min")?.v3x()?;
+                let max = self.parg(pos, named, 1, "max")?.v3x()?;
+                prim("box", vec![("min", P::V(min.to_vec())), ("max", P::V(max.to_vec()))])
             }
             "cyl" => {
-                let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
-                let h = self.parg(pos, named, 1, "height")?.as_f64()?;
-                prim("cyl", json!({"r": r, "h": h}))
+                let r = self.parg(pos, named, 0, "radius")?.as_num()?;
+                let h = self.parg(pos, named, 1, "height")?.as_num()?;
+                prim("cyl", vec![("r", P::S(r)), ("h", P::S(h))])
             }
             "cone" => {
-                let r0 = self.parg(pos, named, 0, "r_base")?.as_f64()?;
-                let h = self.parg(pos, named, 1, "height")?.as_f64()?;
+                let r0 = self.parg(pos, named, 0, "r_base")?.as_num()?;
+                let h = self.parg(pos, named, 1, "height")?.as_num()?;
                 let r1 = match self.parg(pos, named, 2, "r_top") {
-                    Ok(v) => v.as_f64()?,
-                    Err(_) => 0.0,
+                    Ok(v) => v.as_num()?,
+                    Err(_) => Num::int(0),
                 };
-                prim("cone", json!({"r0": r0, "r1": r1, "h": h}))
+                prim("cone", vec![("r0", P::S(r0)), ("r1", P::S(r1)), ("h", P::S(h))])
             }
             "sphere" => {
-                let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
-                prim("sphere", json!({"r": r}))
+                let r = self.parg(pos, named, 0, "radius")?.as_num()?;
+                prim("sphere", vec![("r", P::S(r))])
             }
             "disc" => {
-                let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
-                prim("disc", json!({"r": r}))
+                let r = self.parg(pos, named, 0, "radius")?.as_num()?;
+                prim("disc", vec![("r", P::S(r))])
             }
             // `annulus inner outer` — a flat washer (`_call_annulus`,
             // `evaluator.py:847`). NOT simply connected (`PRIM_TRAITS`): the hole
             // means a mount on it is E-CAP, and `annulus |> extrude` is the hollow
             // band the `cylindrical` selector splits into outer/inner walls.
             "annulus" => {
-                let i = self.parg(pos, named, 0, "inner")?.as_f64()?;
-                let o = self.parg(pos, named, 1, "outer")?.as_f64()?;
-                prim("annulus", json!({"inner": i, "outer": o}))
+                let i = self.parg(pos, named, 0, "inner")?.as_num()?;
+                let o = self.parg(pos, named, 1, "outer")?.as_num()?;
+                prim("annulus", vec![("inner", P::S(i)), ("outer", P::S(o))])
             }
             // `sector radius [a0] [a1]` — a filled pie wedge (`_call_sector`,
             // `evaluator.py:852`). `a0`/`a1` are the `?`-optional params of
             // `vocab.PRIM_PARAMS["sector"]`, so they take NAMED args too and default
             // to 0 / τ (`std::f64::consts::TAU` is bit-identical to `2*math.pi`).
             "sector" => {
-                let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
+                let r = self.parg(pos, named, 0, "radius")?.as_num()?;
                 let a0 = match self.parg(pos, named, 1, "a0") {
-                    Ok(v) => v.as_f64()?,
-                    Err(_) => 0.0,
+                    Ok(v) => v.as_num()?,
+                    Err(_) => Num::int(0),
                 };
                 let a1 = match self.parg(pos, named, 2, "a1") {
-                    Ok(v) => v.as_f64()?,
-                    Err(_) => std::f64::consts::TAU,
+                    Ok(v) => v.as_num()?,
+                    Err(_) => full_turn(),
                 };
-                prim("sector", json!({"r": r, "a0": a0, "a1": a1}))
+                prim("sector", vec![("r", P::S(r)), ("a0", P::A(a0)), ("a1", P::A(a1))])
             }
             // `ngon sides radius` — a filled regular polygon (`_call_ngon`,
             // `evaluator.py:858`). `sides` goes through Python's BANKER'S `round`.
             "ngon" => {
-                let sides = self.parg(pos, named, 0, "sides")?.as_f64()?;
-                let r = self.parg(pos, named, 1, "radius")?.as_f64()?;
-                prim(
-                    "ngon",
-                    json!({"sides": sides.round_ties_even() as i64, "r": r}),
-                )
+                let sides = self.parg(pos, named, 0, "sides")?.as_num()?;
+                let r = self.parg(pos, named, 1, "radius")?.as_num()?;
+                prim("ngon", vec![("sides", P::I(sides.round_i64())), ("r", P::S(r))])
             }
             // `polygon [p0, p1, …]` — a filled irregular 2-D polygon
             // (`_call_polygon`, `evaluator.py:862`). The points are read in the
@@ -3654,14 +3744,14 @@ impl<'a> Env<'a> {
                 for it in items {
                     let v = self.eval(it)?;
                     let (x, y) = match &v {
-                        Val::Vec(t) if t.len() >= 2 => (t[0], t[1]),
+                        Val::Vec(t) if t.len() >= 2 => (t.num(0), t.num(1)),
                         other => {
                             return Err(format!("polygon point must be (x,y[,z]), got {other:?}"))
                         }
                     };
-                    pts.push(json!([x, y, 0.0]));
+                    pts.push(vec![x, y, Num::int(0)]);
                 }
-                prim("polygon", json!({ "pts": pts }))
+                prim("polygon", vec![("pts", P::Pts(pts))])
             }
             // `circle r` — a closed OUTLINE (a Path), NOT a filled disc
             // (`_call_circle`, `evaluator.py:872`). The Path/Surface split is
@@ -3844,12 +3934,12 @@ impl<'a> Env<'a> {
             // `quad w h?` — a filled planar rectangle (`_call_quad`); `h` defaults
             // to `w`. A mountable flat Surface prim.
             "quad" => {
-                let w = self.parg(pos, named, 0, "w")?.as_f64()?;
+                let w = self.parg(pos, named, 0, "w")?.as_num()?;
                 let h = match self.parg(pos, named, 1, "h") {
-                    Ok(v) => v.as_f64()?,
-                    Err(_) => w,
+                    Ok(v) => v.as_num()?,
+                    Err(_) => w.clone(),
                 };
-                prim("quad", json!({"w": w, "h": h}))
+                prim("quad", vec![("w", P::S(w)), ("h", P::S(h))])
             }
             // `rect w h?` — a closed rectangular OUTLINE (a Path); `quad` is the
             // filled sibling (`_call_rect`, `evaluator.py:882`). `h` is the
@@ -3888,11 +3978,11 @@ impl<'a> Env<'a> {
             "revolve" => {
                 let prof = self.parg(pos, named, 0, "profile")?.geo()?;
                 let angle = if pos.len() > 1 {
-                    self.eval(&pos[1])?.as_f64()?
+                    self.eval(&pos[1])?.as_num()?
                 } else {
-                    std::f64::consts::TAU
+                    full_turn()
                 };
-                Ok(Val::Geo(Box::new(revolve_or_fold(prof, angle))))
+                Ok(Val::Geo(Box::new(revolve_or_fold(prof, &angle))))
             }
             // `loft(a, b)` — a skinned band/solid between two profiles
             // (`_call_loft`). Two OPEN profiles chart to a ruled ribbon Surface.
@@ -3913,25 +4003,19 @@ impl<'a> Env<'a> {
             // pipe form `|> extrude h` is the same node.
             "extrude" => {
                 let profile = self.eval(&pos[0])?.geo()?;
-                let h = self.eval(&pos[1])?.as_f64()?;
-                Ok(Val::Geo(Box::new(Geo::Extrude {
-                    profile: Some(Box::new(profile)),
-                    height: h,
-                })))
+                let h = self.eval(&pos[1])?.as_num()?;
+                Ok(Val::Geo(Box::new(extrude_geo(profile, &h))))
             }
             // `thicken(profile, t?)` (`_call_thicken`, evaluator.py:2180) — an
             // Extrude with the sheet-metal default thickness 0.04.
             "thicken" => {
                 let profile = self.eval(&pos[0])?.geo()?;
                 let t = if pos.len() > 1 {
-                    self.eval(&pos[1])?.as_f64()?
+                    self.eval(&pos[1])?.as_num()?
                 } else {
-                    0.04
+                    Num::from(0.04)
                 };
-                Ok(Val::Geo(Box::new(Geo::Extrude {
-                    profile: Some(Box::new(profile)),
-                    height: t,
-                })))
+                Ok(Val::Geo(Box::new(extrude_geo(profile, &t))))
             }
             // `shell(x, t?)` (`_call_shell`, evaluator.py:2185) — hollow a solid to a
             // wall; `t` defaults to 0.04.
@@ -4036,10 +4120,10 @@ impl<'a> Env<'a> {
             // `plane s` — a `s×s` filled quad (`_call_plane`).
             "plane" => {
                 let s = match pos.first() {
-                    Some(e) => self.eval(e)?.as_f64()?,
-                    None => 1.0,
+                    Some(e) => self.eval(e)?.as_num()?,
+                    None => Num::int(1),
                 };
-                prim("quad", json!({"w": s, "h": s}))
+                prim("quad", vec![("w", P::S(s.clone())), ("h", P::S(s))])
             }
             // `segment a b` (`_call_segment`, evaluator.py:961) — the simplest Path:
             // a straight 2-point spine. Both endpoints are read POSITIONALLY through
@@ -4108,19 +4192,19 @@ impl<'a> Env<'a> {
                     let x = self.eval(&pos[0])?.as_f64()?;
                     let y = self.eval(&pos[1])?.as_f64()?;
                     let z = self.eval(&pos[2])?.as_f64()?;
-                    Ok(Val::Vec(vec![x, y, z]))
+                    Ok(Val::Vec(NumVec::from(vec![x, y, z])))
                 } else {
                     let v = self.eval(&pos[0])?.v3()?;
-                    Ok(Val::Vec(v.to_vec()))
+                    Ok(Val::Vec(NumVec::from(v.to_vec())))
                 }
             }
             "prism" => {
-                let sides = self.parg(pos, named, 0, "sides")?.as_f64()?;
-                let r = self.parg(pos, named, 1, "radius")?.as_f64()?;
-                let h = self.parg(pos, named, 2, "height")?.as_f64()?;
+                let sides = self.parg(pos, named, 0, "sides")?.as_num()?;
+                let r = self.parg(pos, named, 1, "radius")?.as_num()?;
+                let h = self.parg(pos, named, 2, "height")?.as_num()?;
                 prim(
                     "prism",
-                    json!({"sides": sides.round_ties_even() as i64, "r": r, "h": h}),
+                    vec![("sides", P::I(sides.round_i64())), ("r", P::S(r)), ("h", P::S(h))],
                 )
             }
             // `halfspace` (`_call_halfspace`): the Solid filling the side the plane's
@@ -4165,7 +4249,7 @@ impl<'a> Env<'a> {
                     params: json!({
                         "min": vec_json([-l / 2.0, -l / 2.0, 0.0]),
                         "max": vec_json([l / 2.0, l / 2.0, l / 2.0]),
-                    }),
+                    }), x: None,
                 };
                 let (nx, ny, nz) = (normal[0], normal[1], normal[2]);
                 let nn = {
@@ -4185,39 +4269,65 @@ impl<'a> Env<'a> {
                 Ok(apply_mat(Val::Geo(Box::new(slab)), xf))
             }
             // Scalar math builtins (a coupled DOF like `sin(swing) * 0.4`).
-            "sin" => Ok(Val::Num(libm::sin(self.parg(pos, named, 0, "x")?.as_f64()?))),
-            "cos" => Ok(Val::Num(libm::cos(self.parg(pos, named, 0, "x")?.as_f64()?))),
-            "tan" => Ok(Val::Num(libm::tan(self.parg(pos, named, 0, "x")?.as_f64()?))),
-            "abs" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.abs())),
+            // `sin`/`cos`/`tan` of an exact angle `r pi` are exact in the field
+            // (`exactnum.py::cos`); any other angle is the libm f64.
+            "sin" | "cos" | "tan" => {
+                let x = self.parg(pos, named, 0, "x")?.as_num()?;
+                let ex = x.ex().and_then(|e| match head {
+                    "sin" => crate::exactnum::sin_exact(e),
+                    "cos" => crate::exactnum::cos_exact(e),
+                    _ => crate::exactnum::tan_exact(e),
+                });
+                Ok(Val::Num(match ex {
+                    Some(e) => Num::exact(e),
+                    None => Num::from(match head {
+                        "sin" => libm::sin(x.f()),
+                        "cos" => libm::cos(x.f()),
+                        _ => libm::tan(x.f()),
+                    }),
+                }))
+            }
+            "abs" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_num()?.abs())),
             // `floor`/`ceil` round toward -inf / +inf and are EXACT on a double —
             // the explicit escape hatch for integer-ish work, since `Index` is a
-            // KIND rather than an integer type (DECISIONS.md 2026-08-13).
-            "floor" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.floor())),
-            "ceil" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.ceil())),
-            "sqrt" => Ok(Val::Num(sqrt_checked(self.parg(pos, named, 0, "x")?.as_f64()?)?)),
-            "asin" => Ok(Val::Num(libm::asin(self.parg(pos, named, 0, "x")?.as_f64()?))),
-            "acos" => Ok(Val::Num(libm::acos(self.parg(pos, named, 0, "x")?.as_f64()?))),
-            "atan" => Ok(Val::Num(libm::atan(self.parg(pos, named, 0, "x")?.as_f64()?))),
+            // KIND rather than an integer type (DECISIONS.md 2026-08-13). They
+            // decide on the exact value and return an exact integer.
+            "floor" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_num()?.floor())),
+            "ceil" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_num()?.ceil())),
+            "sqrt" => Ok(Val::Num(sqrt_num(&self.parg(pos, named, 0, "x")?.as_num()?)?)),
+            "asin" => Ok(Val::Num(Num::from(libm::asin(self.parg(pos, named, 0, "x")?.as_f64()?)))),
+            "acos" => Ok(Val::Num(Num::from(libm::acos(self.parg(pos, named, 0, "x")?.as_f64()?)))),
+            "atan" => Ok(Val::Num(Num::from(libm::atan(self.parg(pos, named, 0, "x")?.as_f64()?)))),
             // `deg` is `math.radians` (`vocab.py:56`) — degrees IN, radians out.
             // CPython's `m_radians` folds the constant FIRST (`x * (Py_MATH_PI /
             // 180.0)`); `f64::to_radians` is defined the same way (`const
             // RADS_PER_DEG: f64 = PI / 180.0; self * RADS_PER_DEG`). Writing
             // `x * PI / 180.0` instead is a DIFFERENT double — do not.
-            "deg" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.to_radians())),
+            //
+            // An exact `x` gives the exact `x pi / 180`.
+            "deg" => {
+                let x = self.parg(pos, named, 0, "x")?.as_num()?;
+                if let Some(e) = x.ex() {
+                    if let Ok(r) = e.mul(&Exact::pi()).and_then(|r| r.div(&Exact::int(180))) {
+                        return Ok(Val::Num(Num::exact(r)));
+                    }
+                }
+                Ok(Val::Num(Num::from(x.f().to_radians())))
+            }
             // `atan2(y, x)` — 0-ULP identical Rust↔CPython (RESEARCH.md:711).
             "atan2" => {
                 let y = self.parg(pos, named, 0, "y")?.as_f64()?;
                 let x = self.parg(pos, named, 1, "x")?.as_f64()?;
-                Ok(Val::Num(libm::atan2(y, x)))
+                Ok(Val::Num(Num::from(libm::atan2(y, x))))
             }
             // `min`/`max` are PYTHON's builtins: ordered comparisons that keep the
             // FIRST argument on a tie, so `min(0.0, -0.0) == 0.0` and
             // `min(-0.0, 0.0) == -0.0`. `f64::min`/`f64::max` leave ±0 unspecified
             // and swallow NaN — spell the comparison out instead.
             "min" | "max" => {
-                let a = self.parg(pos, named, 0, "a")?.as_f64()?;
-                let b = self.parg(pos, named, 1, "b")?.as_f64()?;
-                let keep_b = if head == "min" { b < a } else { b > a };
+                let a = self.parg(pos, named, 0, "a")?.as_num()?;
+                let b = self.parg(pos, named, 1, "b")?.as_num()?;
+                let keep_b = if head == "min" { b.lt(&a) } else { b.gt(&a) };
                 Ok(Val::Num(if keep_b { b } else { a }))
             }
             // `mod(a, b)` is Python float `%` — the remainder takes the sign of the
@@ -4227,14 +4337,38 @@ impl<'a> Env<'a> {
             //     else     { mod = copysign(0.0, b); }
             // Rust `%` follows the DIVIDEND and `rem_euclid` follows neither, so the
             // branch is reproduced literally — including the signed-zero arm.
+            // `hash(i)` / `hash(i, k)` and `rand(lo, hi, i)` / `rand(lo, hi, i, k)`
+            // (`vocab.MATHV`): deterministic, pure. The evaluator reads the
+            // positional arguments only (`evaluator.py`, the MATHV arm); the
+            // checker owns the arity.
+            "hash" | "rand" => {
+                let mut args = Vec::with_capacity(pos.len());
+                for e in pos {
+                    args.push(self.eval(e)?.as_num()?);
+                }
+                if head == "hash" {
+                    return Ok(Val::Num(crate::exactnum::hash01_num(&args)?));
+                }
+                if args.len() < 2 {
+                    return Err(format!("rand() needs lo and hi, got {} argument(s)", args.len()));
+                }
+                Ok(Val::Num(crate::exactnum::rand_num(&args[0], &args[1], &args[2..])?))
+            }
             "mod" => {
-                let a = self.parg(pos, named, 0, "a")?.as_f64()?;
-                let b = self.parg(pos, named, 1, "b")?.as_f64()?;
-                if b == 0.0 {
+                let an = self.parg(pos, named, 0, "a")?.as_num()?;
+                let bn = self.parg(pos, named, 1, "b")?.as_num()?;
+                if bn.is_zero() {
                     // Byte-identical to CPython's `f"{type(e).__name__}: {e}"` so
                     // `ref_eval_skip` degrades the part instead of aborting the shape.
                     return Err("ZeroDivisionError: float modulo".into());
                 }
+                // exact operands: `a - b floor(a / b)` (`exactnum.py::__mod__`)
+                if let (Some(x), Some(y)) = (an.ex(), bn.ex()) {
+                    if let Ok(r) = x.rem(y) {
+                        return Ok(Val::Num(Num::exact(r)));
+                    }
+                }
+                let (a, b) = (an.f(), bn.f());
                 let mut m = a % b; // Rust `%` on f64 IS C `fmod`
                 if m != 0.0 {
                     if (b < 0.0) != (m < 0.0) {
@@ -4243,7 +4377,7 @@ impl<'a> Env<'a> {
                 } else {
                     m = 0.0f64.copysign(b);
                 }
-                Ok(Val::Num(m))
+                Ok(Val::Num(Num::from(m)))
             }
             // `frame origin: normal: up:` (`_call_frame`, evaluator.py:1498) and its
             // sugar `pivot (p) about:(v)` (`_call_pivot`, :1507) as first-class
@@ -4252,21 +4386,24 @@ impl<'a> Env<'a> {
             // name through the environment. Note the two heads default their origin
             // in OPPOSITE order (`frame` prefers `origin:`, `pivot` prefers pos[0]).
             "frame" | "pivot" => {
+                // exact components stay exact: a frame of exact literals is an
+                // exact frame (ruling Q15, `_call_frame` / `_call_pivot`)
                 let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+                let zero = || [Num::int(0), Num::int(0), Num::int(0)];
                 let origin = if head == "frame" {
                     match g("origin") {
-                        Some(e) => self.eval(e)?.v3()?,
+                        Some(e) => self.eval(e)?.v3x()?,
                         None => match pos.first() {
-                            Some(e) => self.eval(e)?.v3()?,
-                            None => [0.0, 0.0, 0.0],
+                            Some(e) => self.eval(e)?.v3x()?,
+                            None => zero(),
                         },
                     }
                 } else {
                     match pos.first() {
-                        Some(e) => self.eval(e)?.v3()?,
+                        Some(e) => self.eval(e)?.v3x()?,
                         None => match g("origin") {
-                            Some(e) => self.eval(e)?.v3()?,
-                            None => [0.0, 0.0, 0.0],
+                            Some(e) => self.eval(e)?.v3x()?,
+                            None => zero(),
                         },
                     }
                 };
@@ -4276,15 +4413,15 @@ impl<'a> Env<'a> {
                     g("about").or_else(|| g("normal"))
                 };
                 let normal = match nkey {
-                    Some(e) => self.eval(e)?.v3()?,
-                    None => [0.0, 0.0, 1.0],
+                    Some(e) => self.eval(e)?.v3x()?,
+                    None => [Num::int(0), Num::int(0), Num::int(1)],
                 };
                 // `pivot` never takes an `up:` — it is always the default reference.
                 let up = match (head == "frame").then(|| g("up")).flatten() {
-                    Some(e) => Some(self.eval(e)?.v3()?),
+                    Some(e) => Some(self.eval(e)?.v3x()?),
                     None => None,
                 };
-                make_frame_val_up(origin, normal, up)
+                make_frame_num(&origin, &normal, up.as_ref())
             }
             // A PBR material (`_call_material`): a MaterialDef geo node. Colour
             // channels broadcast a scalar / hold a vec (or a Texture); scalar
@@ -4653,13 +4790,26 @@ fn stamp_head_kind(head: &Expr) -> Option<(&str, bool)> {
 /// → the `("frame", origin, normal, up, right)` value a `of { f: Frame -> … }`
 /// binder reads. Basis columns of the row-major matrix: col0 = right, col1 = up,
 /// col2 = normal, col3 = origin.
-fn frame_value(m: &Mat4) -> Val {
-    let m = &m.m;
+fn frame_value(mat: &Mat4) -> Val {
+    // an exact stamp frame gives an EXACT frame value (ruling Q15)
+    if let Some(e) = mat.xe() {
+        let c = |a: usize, b: usize, d: usize| [e[a].clone(), e[b].clone(), e[d].clone()];
+        let x = [c(3, 7, 11), c(2, 6, 10), c(1, 5, 9), c(0, 4, 8)];
+        let l = crate::exactnum::lower3;
+        return Val::Frame {
+            origin: l(&x[0]),
+            normal: l(&x[1]),
+            up: l(&x[2]),
+            right: l(&x[3]),
+            x: Some(Rc::new(x)),
+        };
+    }
+    let m = &mat.m;
     Val::Frame {
         origin: [m[3], m[7], m[11]],
         normal: [m[2], m[6], m[10]],
         up: [m[1], m[5], m[9]],
-        right: [m[0], m[4], m[8]],
+        right: [m[0], m[4], m[8]], x: None,
     }
 }
 
@@ -4697,18 +4847,18 @@ fn strut_geo(p: [f64; 3], q: [f64; 3], t: f64, shape: &str) -> Geo {
     let mid = [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0, (p[2] + q[2]) / 2.0];
     let mat = Mat4::translate(mid).matmul(&align_z(d));
     let prim = if shape == "cyl" {
-        Geo::Prim { kind: "cyl".into(), params: json!({ "r": t / 2.0, "h": l }) }
+        Geo::Prim { kind: "cyl".into(), params: json!({ "r": t / 2.0, "h": l }), x: None }
     } else {
         Geo::Prim {
             kind: "box".into(),
             params: json!({
                 "min": [-t / 2.0, -t / 2.0, -l / 2.0],
                 "max": [t / 2.0, t / 2.0, l / 2.0],
-            }),
+            }), x: None,
         }
     };
     Geo::Xf {
-        mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
+        mat: Box::new(Geo::Mat4 { m: mat.m.to_vec(), x: mat.x.clone() }),
         child: Some(Box::new(prim)),
         place: false,
     }
@@ -4765,7 +4915,7 @@ fn face_box(
     mx[axis] = base.max(top);
     Geo::Prim {
         kind: "box".into(),
-        params: json!({ "min": [mn[0], mn[1], mn[2]], "max": [mx[0], mx[1], mx[2]] }),
+        params: json!({ "min": [mn[0], mn[1], mn[2]], "max": [mx[0], mx[1], mx[2]] }), x: None,
     }
 }
 
@@ -4853,24 +5003,22 @@ fn face_poly_prism(
     depth: f64,
 ) -> Geo {
     let arr: Vec<Value> = pts.iter().map(|&(px, py)| json!([px, py, 0.0])).collect();
-    let prof = Geo::Prim { kind: "polygon".into(), params: json!({ "pts": arr }) };
-    let prism = Geo::Extrude { profile: Some(Box::new(prof)), height: depth };
+    let prof = Geo::Prim { kind: "polygon".into(), params: json!({ "pts": arr }), x: None };
+    let prism = Geo::Extrude { profile: Some(Box::new(prof)), height: depth, x: None };
     let mut col = [[0.0f64; 3]; 3];
     col[0][u] = 1.0;
     col[1][v] = 1.0;
     col[2][axis] = sign;
     let mut t = [0.0f64; 3];
     t[axis] = plane;
-    let m = Mat4 {
-        m: [
+    let m = Mat4::of([
             col[0][0], col[1][0], col[2][0], t[0], //
             col[0][1], col[1][1], col[2][1], t[1], //
             col[0][2], col[1][2], col[2][2], t[2], //
             0.0, 0.0, 0.0, 1.0,
-        ],
-    };
+        ]);
     Geo::Xf {
-        mat: Box::new(Geo::Mat4 { m: m.m.to_vec() }),
+        mat: Box::new(Geo::Mat4 { m: m.m.to_vec(), x: m.x.clone() }),
         child: Some(Box::new(prism)),
         place: false,
     }
@@ -5125,15 +5273,40 @@ fn const_val(name: &str) -> Option<f64> {
     })
 }
 
-fn parse_num(s: &str) -> Result<f64, String> {
-    // A `%` literal (`25%`) is 0.25 (ratio); otherwise a plain float.
-    if let Some(stripped) = s.strip_suffix('%') {
-        return stripped
-            .parse::<f64>()
-            .map(|n| n / 100.0)
-            .map_err(|e| format!("bad number {s:?}: {e}"));
+/// A built-in constant as a value-layer number: exact where the first scope
+/// holds it (`exactnum.py::const`: `pi`, `tau`,
+/// `phi`, `true`, `false`), else its f64.
+fn const_num(name: &str) -> Option<Num> {
+    let f = const_val(name)?;
+    let e = match name {
+        "pi" | "π" => Some(Exact::pi()),
+        "tau" | "τ" => Some(Exact::tau()),
+        "phi" | "φ" => crate::exactnum::sqrt_exact(&Exact::int(5))
+            .and_then(|r| r.add(&Exact::one()).ok())
+            .and_then(|r| r.div(&Exact::int(2)).ok()),
+        "true" => Some(Exact::one()),
+        "false" => Some(Exact::zero()),
+        _ => None,
+    };
+    if let Some(e) = e {
+        return Some(Num::exact(e));
     }
-    s.parse::<f64>().map_err(|e| format!("bad number {s:?}: {e}"))
+    Some(Num::from(f))
+}
+
+/// A numeric literal: the exact value of its TEXT (`B-ZFIGHT` Part 2).
+fn parse_lit(s: &str) -> Result<Num, String> {
+    Exact::literal(s).map(Num::exact)
+}
+
+/// `sqrt` of a value-layer number: exact on a nonnegative rational in the
+/// first scope (`exactnum.py::sqrt`), else the f64 square root, which RAISES
+/// on a negative as CPython does.
+fn sqrt_num(x: &Num) -> Result<Num, String> {
+    if let Some(r) = x.ex().and_then(crate::exactnum::sqrt_exact) {
+        return Ok(Num::exact(r));
+    }
+    sqrt_checked(x.f()).map(Num::from)
 }
 
 /// `_num_or_vec`: broadcast `f` over scalar/vector operands for `+`/`-`/`*`.
@@ -5144,7 +5317,7 @@ fn parse_num(s: &str) -> Result<f64, String> {
 /// other Vec-involving shape for these three ops — `Vec × Vec`, `Vec ± Scalar`,
 /// `Scalar ± Vec` — is refused; the checker already rejects them statically, so
 /// reaching here means an `Any`-typed operand slipped through.
-fn num_or_vec(op: &str, a: &Val, b: &Val, f: fn(f64, f64) -> f64) -> Result<Val, String> {
+fn num_or_vec(op: &str, a: &Val, b: &Val, f: fn(&Num, &Num) -> Num) -> Result<Val, String> {
     match (a, b) {
         (Val::Vec(x), Val::Vec(y)) => {
             if op == "*" {
@@ -5152,11 +5325,12 @@ fn num_or_vec(op: &str, a: &Val, b: &Val, f: fn(f64, f64) -> f64) -> Result<Val,
                              `Vec × Scalar`, or build the tuple explicitly (§3.3)"
                     .to_string());
             }
-            Ok(Val::Vec(x.iter().zip(y).map(|(u, v)| f(*u, *v)).collect()))
+            let (xs, ys) = (x.nums(), y.nums());
+            Ok(Val::Vec(NumVec::from_nums(xs.iter().zip(&ys).map(|(u, v)| f(u, v)).collect())))
         }
         (Val::Vec(x), Val::Num(y)) => {
             if op == "*" {
-                return Ok(Val::Vec(x.iter().map(|u| f(*u, *y)).collect()));
+                return Ok(Val::Vec(NumVec::from_nums(x.nums().iter().map(|u| f(u, y)).collect())));
             }
             Err(format!(
                 "E-SORT: '{op}' has no Vec {op} Scalar form — add a Vec, e.g. \
@@ -5165,15 +5339,15 @@ fn num_or_vec(op: &str, a: &Val, b: &Val, f: fn(f64, f64) -> f64) -> Result<Val,
         }
         (Val::Num(x), Val::Vec(y)) => {
             if op == "*" {
-                return Ok(Val::Vec(y.iter().map(|v| f(*x, *v)).collect()));
+                return Ok(Val::Vec(NumVec::from_nums(y.nums().iter().map(|v| f(x, v)).collect())));
             }
             Err(format!(
                 "E-SORT: '{op}' has no Vec {op} Scalar form — add a Vec, e.g. \
                  `v {op} (d, d, d)` if a uniform shift is meant (§3.3)"
             ))
         }
-        (Val::Num(x), Val::Num(y)) => Ok(Val::Num(f(*x, *y))),
-        _ => Ok(Val::Num(f64::NAN)), // non-numeric arithmetic: unreachable in the static subset
+        (Val::Num(x), Val::Num(y)) => Ok(Val::Num(f(x, y))),
+        _ => Ok(Val::Num(Num::from(f64::NAN))), // non-numeric arithmetic: unreachable in the static subset
     }
 }
 
@@ -5292,19 +5466,22 @@ fn tex_op(op: &str, args: Vec<Value>) -> Result<Val, String> {
 /// (DECISIONS.md 2026-08-02 "Vector arithmetic: the documented table is the
 /// language").
 fn num_or_vec_div(a: &Val, b: &Val) -> Result<Val, String> {
-    let div = |x: f64, y: f64| if y == 0.0 { Err(ERR_DIV_ZERO.to_string()) } else { Ok(x / y) };
+    let div = |x: &Num, y: &Num| if y.is_zero() { Err(ERR_DIV_ZERO.to_string()) } else { Ok(x.div(y)) };
     match (a, b) {
         (Val::Vec(_), Val::Vec(_)) => Err("E-SORT: '/' has no component-wise Vec ÷ Vec \
              division — scale with `Vec ÷ Scalar`, or build the tuple explicitly (§3.3)"
             .to_string()),
-        (Val::Vec(x), Val::Num(y)) => {
-            x.iter().map(|u| div(*u, *y)).collect::<Result<Vec<_>, _>>().map(Val::Vec)
-        }
+        (Val::Vec(x), Val::Num(y)) => x
+            .nums()
+            .iter()
+            .map(|u| div(u, y))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|v| Val::Vec(NumVec::from_nums(v))),
         (Val::Num(_), Val::Vec(_)) => Err("E-SORT: '/' can't divide a scalar by a Vec — \
              divide a Vec by a scalar (`v / k`), not a scalar by a Vec (§3.3)"
             .to_string()),
-        (Val::Num(x), Val::Num(y)) => div(*x, *y).map(Val::Num),
-        _ => Ok(Val::Num(f64::NAN)), // non-numeric: unreachable in the static subset
+        (Val::Num(x), Val::Num(y)) => div(x, y).map(Val::Num),
+        _ => Ok(Val::Num(Num::from(f64::NAN))), // non-numeric: unreachable in the static subset
     }
 }
 
@@ -5344,22 +5521,39 @@ fn make_frame_val_up(
         origin,
         normal: n,
         up,
-        right,
+        right, x: None,
     })
+}
+
+/// `_make_frame` on value-layer vectors: the EXACT frame when the inputs and
+/// every step are exact (ruling Q15, `exactnum::make_frame_x`), its lowering
+/// in the four arrays and the exact frame in `x`; else the f64 frame of the
+/// lowered inputs, as before.
+pub(crate) fn make_frame_num(o: &[Num; 3], n: &[Num; 3], up: Option<&[Num; 3]>) -> Result<Val, String> {
+    use crate::exactnum::lower3;
+    if let Ok(Some(x)) = crate::exactnum::make_frame_x(o, n, up) {
+        return Ok(Val::Frame {
+            origin: lower3(&x[0]),
+            normal: lower3(&x[1]),
+            up: lower3(&x[2]),
+            right: lower3(&x[3]),
+            x: Some(Rc::new(x)),
+        });
+    }
+    let f = |v: &[Num; 3]| [v[0].f(), v[1].f(), v[2].f()];
+    make_frame_val_up(f(o), f(n), up.map(f))
 }
 
 /// `_frame_mat` (`evaluator.py:1027`): the frame's basis as COLUMNS
 /// (col0 = right, col1 = up, col2 = normal, col3 = origin), row-major.
 fn frame_mat(origin: [f64; 3], normal: [f64; 3], up: [f64; 3], right: [f64; 3]) -> Mat4 {
     let (x, y, z) = (fnorm3(right), fnorm3(up), fnorm3(normal));
-    Mat4 {
-        m: [
+    Mat4::of([
             x[0], y[0], z[0], origin[0], //
             x[1], y[1], z[1], origin[1], //
             x[2], y[2], z[2], origin[2], //
             0.0, 0.0, 0.0, 1.0,
-        ],
-    }
+        ])
 }
 
 /// `_frame_inv` (`evaluator.py:1039`): the basis TRANSPOSED with a
@@ -5369,14 +5563,12 @@ fn frame_mat(origin: [f64; 3], normal: [f64; 3], up: [f64; 3], right: [f64; 3]) 
 fn frame_inv(origin: [f64; 3], normal: [f64; 3], up: [f64; 3], right: [f64; 3]) -> Mat4 {
     let (x, y, z) = (fnorm3(right), fnorm3(up), fnorm3(normal));
     let dot = |a: [f64; 3]| a[0] * origin[0] + a[1] * origin[1] + a[2] * origin[2];
-    Mat4 {
-        m: [
+    Mat4::of([
             x[0], x[1], x[2], -dot(x), //
             y[0], y[1], y[2], -dot(y), //
             z[0], z[1], z[2], -dot(z), //
             0.0, 0.0, 0.0, 1.0,
-        ],
-    }
+        ])
 }
 
 fn fnorm3(v: [f64; 3]) -> [f64; 3] {
@@ -5401,14 +5593,67 @@ fn fcross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 /// The 4×4 of a `Geo::Mat4` node (identity for anything else) — the fold's
 /// transform extractor (twin of `chart::as_mat4`).
 fn mat_of(node: &Geo) -> Mat4 {
-    if let Geo::Mat4 { m } = node {
+    if let Geo::Mat4 { m, x } = node {
         if m.len() == 16 {
             let mut arr = [0.0f64; 16];
             arr.copy_from_slice(&m[..16]);
-            return Mat4 { m: arr };
+            // the exact form rides along (`B-ZFIGHT` Part 2)
+            return Mat4 { m: arr, x: x.clone() };
         }
     }
     Mat4::IDENT
+}
+
+/// One prim param as the value layer computes it (`Env._prim`).
+pub(crate) enum P {
+    /// A scalar.
+    S(Num),
+    /// An ANGLE scalar (the 6.0 wire writes an exact one in turns).
+    A(Num),
+    /// An integer (a count): exact as it is.
+    I(i64),
+    /// A vector.
+    V(Vec<Num>),
+    /// A point list.
+    Pts(Vec<Vec<Num>>),
+}
+
+/// A `G.Prim` whose `params` hold the f64 LOWERING of each value; each exact
+/// param also rides in `$x` (`Env._prim`).
+pub(crate) fn prim_geo(kind: &str, ps: Vec<(&str, P)>) -> Geo {
+    let mut params = serde_json::Map::new();
+    let mut xs: Vec<(&str, Option<Value>)> = Vec::new();
+    let vec_low = |v: &[Num]| Value::Array(v.iter().map(|n| json!(n.f())).collect());
+    for (k, v) in &ps {
+        let (low, x) = match v {
+            P::S(n) => (json!(n.f()), crate::wire6::px_num(n, false)),
+            P::A(n) => (json!(n.f()), crate::wire6::px_num(n, true)),
+            P::I(i) => (json!(i), None),
+            P::V(v) => (vec_low(v), crate::wire6::px_vec(v)),
+            P::Pts(pts) => (
+                Value::Array(pts.iter().map(|p| vec_low(p)).collect()),
+                pts.iter().map(|p| crate::wire6::px_vec(p)).collect::<Option<Vec<_>>>().map(Value::Array),
+            ),
+        };
+        params.insert((*k).to_string(), low);
+        xs.push((k, x));
+    }
+    Geo::Prim { kind: kind.to_string(), params: Value::Object(params), x: crate::wire6::prim_x(xs) }
+}
+
+/// A full turn, `tau`, exact (`Env._tau`).
+fn full_turn() -> Num {
+    Num::exact(Exact::tau())
+}
+
+/// `G.Extrude` with the height lowered; an exact height rides in `$x`
+/// (`Env._extrude`).
+pub(crate) fn extrude_geo(prof: Geo, h: &Num) -> Geo {
+    Geo::Extrude {
+        profile: Some(Box::new(prof)),
+        height: h.f(),
+        x: crate::wire6::px_num(h, false),
+    }
 }
 
 /// `_axis_symmetric_xf` (`evaluator.py:2095`): does the COMPOSED transform keep a
@@ -5428,11 +5673,44 @@ fn axis_symmetric_xf(full: &Mat4) -> bool {
     if m[3].abs() > EPS || m[7].abs() > EPS {
         return false; // centre leaves the axis
     }
+    // an exact composed transform decides on its exact entries (the products
+    // are exact, and the comparison with EPS reads their lowering)
+    if let Some(e) = full.xe() {
+        let ex = (|| -> Option<(f64, f64)> {
+            let (a, b, c, d) = (&e[0], &e[1], &e[4], &e[5]);
+            let dot = a.mul(b).ok()?.add(&c.mul(d).ok()?).ok()?;
+            let n0 = a.mul(a).ok()?.add(&c.mul(c).ok()?).ok()?;
+            let n1 = b.mul(b).ok()?.add(&d.mul(d).ok()?).ok()?;
+            Some((dot.lower(), n0.sub(&n1).ok()?.lower()))
+        })();
+        if let Some((dot, dn)) = ex {
+            return dot.abs() < 1e-9 && dn.abs() < 1e-9;
+        }
+    }
     let (a, b, c, d) = (m[0], m[1], m[4], m[5]); // in-plane block rows
     let col_dot = a * b + c * d;
     let col_n0 = a * a + c * c;
     let col_n1 = b * b + d * d;
     col_dot.abs() < 1e-9 && (col_n0 - col_n1).abs() < 1e-9
+}
+
+/// The exact value of a Prim param from its `$x` record, else its f64.
+fn prim_num(params: &Value, x: &Option<Value>, k: &str) -> Num {
+    if let Some(e) = x.as_ref().and_then(|x| x.get(k)).and_then(|w| Exact::from_wire(w).ok()) {
+        return Num::exact(e);
+    }
+    Num::from(params.get(k).and_then(Value::as_f64).unwrap_or(0.0))
+}
+
+/// A `G.Revolve` with the angle lowered; an exact angle rides in `$x`, in
+/// turns (`Env._revolve`).
+fn revolve_geo(prof: Geo, angle: &Num) -> Geo {
+    Geo::Revolve {
+        profile: Some(Box::new(prof)),
+        angle: angle.f(),
+        axis: "z".to_string(),
+        x: crate::wire6::px_num(angle, true),
+    }
 }
 
 /// `_revolve_or_fold` (`evaluator.py:2118`): statically FOLD a degenerate revolve
@@ -5441,12 +5719,8 @@ fn axis_symmetric_xf(full: &Mat4) -> bool {
 /// wrap closes to a `disc`). Everything else — including an off-axis or tipped-up
 /// profile, and any `Path` generatrix — KEEPS its `Revolve`. The folded prim is
 /// re-wrapped in the peeled `Xf` stack (cosmetic `Bevel` wrappers drop).
-fn revolve_or_fold(prof: Geo, angle: f64) -> Geo {
-    let revolve = |p: Geo| Geo::Revolve {
-        profile: Some(Box::new(p)),
-        angle,
-        axis: "z".to_string(),
-    };
+fn revolve_or_fold(prof: Geo, angle: &Num) -> Geo {
+    let revolve = |p: Geo| revolve_geo(p, angle);
     // Peel Xf (recording each mat node) AND cosmetic Bevel (dropped), outer→inner
     // — matching `_peel_xf` / the reference fold's own peel loop.
     let mut mats: Vec<Geo> = Vec::new();
@@ -5467,14 +5741,15 @@ fn revolve_or_fold(prof: Geo, angle: f64) -> Geo {
             _ => break,
         }
     }
-    let (kind, params) = match cur {
-        Geo::Prim { kind, params } if matches!(kind.as_str(), "disc" | "annulus" | "sector") => {
-            (kind.clone(), params.clone())
+    let (kind, params, px) = match cur {
+        Geo::Prim { kind, params, x } if matches!(kind.as_str(), "disc" | "annulus" | "sector") => {
+            (kind.clone(), params.clone(), x.clone())
         }
         _ => return revolve(prof),
     };
-    // full = m0 @ m1 @ … (same compose order as `_peel_xf`).
-    let mut full = Mat4::IDENT;
+    // full = m0 @ m1 @ … (same compose order as `_peel_xf`); the identity is
+    // exact (`G.Mat4()`).
+    let mut full = Mat4::ident();
     for m in &mats {
         full = full.matmul(&mat_of(m));
     }
@@ -5487,18 +5762,29 @@ fn revolve_or_fold(prof: Geo, angle: f64) -> Geo {
         if full.linear_det() < 0.0 {
             return revolve(prof);
         }
-        let g = |k: &str| params.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+        // the exact sector parameters when the sector carries them
+        let g = |k: &str| prim_num(&params, &px, k);
         let (a0, a1, rr) = (g("a0"), g("a1"), g("r"));
-        if (a1 - a0) + angle >= std::f64::consts::TAU - 1e-9 {
-            Geo::Prim { kind: "disc".to_string(), params: json!({ "r": rr }) }
+        if a1.sub(&a0).add(angle).f() >= std::f64::consts::TAU - 1e-9 {
+            Geo::Prim {
+                kind: "disc".to_string(),
+                params: json!({ "r": rr.f() }),
+                x: crate::wire6::prim_x(vec![("r", crate::wire6::px_num(&rr, false))]),
+            }
         } else {
+            let a1n = a1.add(angle);
             Geo::Prim {
                 kind: "sector".to_string(),
-                params: json!({ "r": rr, "a0": a0, "a1": a1 + angle }),
+                params: json!({ "r": rr.f(), "a0": a0.f(), "a1": a1n.f() }),
+                x: crate::wire6::prim_x(vec![
+                    ("r", crate::wire6::px_num(&rr, false)),
+                    ("a0", crate::wire6::px_num(&a0, true)),
+                    ("a1", crate::wire6::px_num(&a1n, true)),
+                ]),
             }
         }
     } else {
-        Geo::Prim { kind, params } // disc/annulus: swept set == profile
+        Geo::Prim { kind, params, x: px } // disc/annulus: swept set == profile
     };
     // re-wrap the peeled Xf stack: out = Xf(m0, Xf(m1, …, folded)).
     let mut out = folded;
@@ -5523,7 +5809,7 @@ fn apply_mat(subj: Val, mat: Mat4) -> Val {
 fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
     match subj {
         Val::Geo(g) => Val::Geo(Box::new(Geo::Xf {
-            mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
+            mat: Box::new(Geo::Mat4 { m: mat.m.to_vec(), x: mat.x.clone() }),
             child: Some(g),
             place,
         })),
@@ -5543,8 +5829,12 @@ fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
             frames
                 .iter()
                 .map(|f| {
+                    // exact frames and an exact pose stay exact (`B-ZFIGHT` Part 2)
+                    if let Some(m) = exact_frame_pose(f, &mat) {
+                        return m;
+                    }
                     let pos = [f.m[3], f.m[7], f.m[11]];
-                    let mut rot = *f;
+                    let mut rot = Mat4::of(f.m);
                     rot.m[3] = 0.0;
                     rot.m[7] = 0.0;
                     rot.m[11] = 0.0;
@@ -5557,6 +5847,30 @@ fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
     }
 }
 
+/// `Frame(mat.xform_point(pos), mat @ rot).mat()` on an EXACT flattened frame
+/// `f = translate(pos) @ rot` and an exact `mat`: `pos` is `f`'s exact
+/// translation column and `rot` its exact linear part, whose chain is `f`'s
+/// chain after its leading `translate`. `None` when either is inexact.
+fn exact_frame_pose(f: &Mat4, mat: &Mat4) -> Option<Mat4> {
+    let fx = f.x.as_ref()?;
+    mat.x.as_ref()?;
+    let e = &fx.e;
+    let pos = [e[3].clone(), e[7].clone(), e[11].clone()];
+    let mut re = e.clone();
+    for i in [3, 7, 11] {
+        re[i] = Exact::zero();
+    }
+    let ops = match fx.ops.first() {
+        Some(crate::mat4::Factor::Translate(_)) => fx.ops[1..].to_vec(),
+        _ => vec![crate::mat4::Factor::Mat(re[..12].to_vec())],
+    };
+    let rot = Mat4::exact(re, ops);
+    let p2 = mat.xform_point_x(&pos)?;
+    let out = Mat4::translate_x(p2).matmul(&mat.matmul(&rot));
+    out.x.as_ref()?;
+    Some(out)
+}
+
 #[cfg(test)]
 mod fold_tests {
     //! `_revolve_or_fold` parity — the fold branch is exercised by NO golden (every
@@ -5566,11 +5880,11 @@ mod fold_tests {
     use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
     fn disc(r: f64) -> Geo {
-        Geo::Prim { kind: "disc".into(), params: json!({ "r": r }) }
+        Geo::Prim { kind: "disc".into(), params: json!({ "r": r }), x: None }
     }
     fn xf(mat: Mat4, child: Geo) -> Geo {
         Geo::Xf {
-            mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
+            mat: Box::new(Geo::Mat4 { m: mat.m.to_vec(), x: mat.x.clone() }),
             child: Some(Box::new(child)),
             place: false,
         }
@@ -5578,22 +5892,22 @@ mod fold_tests {
 
     #[test]
     fn centered_disc_full_folds_to_disc() {
-        assert_eq!(revolve_or_fold(disc(0.4), TAU), disc(0.4));
+        assert_eq!(revolve_or_fold(disc(0.4), &TAU.into()), disc(0.4));
     }
 
     #[test]
     fn centered_sector_partial_grows() {
         let sec = Geo::Prim {
             kind: "sector".into(),
-            params: json!({ "r": 0.4, "a0": 0.0, "a1": FRAC_PI_2 }),
+            params: json!({ "r": 0.4, "a0": 0.0, "a1": FRAC_PI_2 }), x: None,
         };
         // (a1 - a0) + angle = π < τ → grows to a1 + angle = π.
-        let got = revolve_or_fold(sec, FRAC_PI_2);
+        let got = revolve_or_fold(sec, &FRAC_PI_2.into());
         assert_eq!(
             got,
             Geo::Prim {
                 kind: "sector".into(),
-                params: json!({ "r": 0.4, "a0": 0.0, "a1": FRAC_PI_2 + FRAC_PI_2 }),
+                params: json!({ "r": 0.4, "a0": 0.0, "a1": FRAC_PI_2 + FRAC_PI_2 }), x: None,
             }
         );
     }
@@ -5602,16 +5916,16 @@ mod fold_tests {
     fn centered_sector_full_wrap_closes_to_disc() {
         let sec = Geo::Prim {
             kind: "sector".into(),
-            params: json!({ "r": 0.4, "a0": 0.0, "a1": PI }),
+            params: json!({ "r": 0.4, "a0": 0.0, "a1": PI }), x: None,
         };
         // (a1 - a0) + angle = 2π ≥ τ → a disc.
-        assert_eq!(revolve_or_fold(sec, PI), disc(0.4));
+        assert_eq!(revolve_or_fold(sec, &PI.into()), disc(0.4));
     }
 
     #[test]
     fn off_axis_disc_stays_revolve() {
         let moved = xf(Mat4::translate([1.0, 0.0, 0.0]), disc(0.4));
-        assert!(matches!(revolve_or_fold(moved, TAU), Geo::Revolve { .. }));
+        assert!(matches!(revolve_or_fold(moved, &TAU.into()), Geo::Revolve { .. }));
     }
 
     #[test]
@@ -5619,7 +5933,7 @@ mod fold_tests {
         // a uniform scale is axis-symmetric → folds, RE-WRAPPING the Xf (the disc
         // radius rides on the transform, not baked into params).
         let scaled = xf(Mat4::scale([2.0, 2.0, 2.0]), disc(0.4));
-        let got = revolve_or_fold(scaled, TAU);
+        let got = revolve_or_fold(scaled, &TAU.into());
         match got {
             Geo::Xf { child: Some(c), .. } => assert_eq!(*c, disc(0.4)),
             other => panic!("expected a re-wrapped Xf(disc), got {other:?}"),
@@ -5632,7 +5946,7 @@ mod fold_tests {
             pts: json!([[0.5, 0.0, -0.5], [0.5, 0.0, 0.5]]),
             pieces: Vec::new(),
         };
-        assert!(matches!(revolve_or_fold(path, TAU), Geo::Revolve { .. }));
+        assert!(matches!(revolve_or_fold(path, &TAU.into()), Geo::Revolve { .. }));
     }
 }
 
@@ -5669,20 +5983,23 @@ mod degenerate_tests {
     fn div_err(a: &Val, b: &Val) -> Option<String> {
         num_or_vec_div(a, b).err()
     }
+    fn n(x: f64) -> Val {
+        Val::Num(x.into())
+    }
     fn div_num(a: f64, b: f64) -> f64 {
-        match num_or_vec_div(&Val::Num(a), &Val::Num(b)) {
-            Ok(Val::Num(n)) => n,
+        match num_or_vec_div(&n(a), &n(b)) {
+            Ok(Val::Num(v)) => v.f(),
             other => panic!("expected Ok(Num), got {other:?}"),
         }
     }
 
     #[test]
     fn division_by_zero_raises_the_reference_message() {
-        assert_eq!(div_err(&Val::Num(1.0), &Val::Num(0.0)).as_deref(), Some(ERR_DIV_ZERO));
+        assert_eq!(div_err(&n(1.0), &n(0.0)).as_deref(), Some(ERR_DIV_ZERO));
         // -0.0 divisor raises too (python `y == 0.0` covers -0.0)
-        assert_eq!(div_err(&Val::Num(1.0), &Val::Num(-0.0)).as_deref(), Some(ERR_DIV_ZERO));
+        assert_eq!(div_err(&n(1.0), &n(-0.0)).as_deref(), Some(ERR_DIV_ZERO));
         // vec / 0 raises on the FIRST component, in output order
-        assert_eq!(div_err(&Val::Vec(vec![2.0, 4.0]), &Val::Num(0.0)).as_deref(), Some(ERR_DIV_ZERO));
+        assert_eq!(div_err(&Val::Vec(vec![2.0, 4.0].into()), &n(0.0)).as_deref(), Some(ERR_DIV_ZERO));
         // a good division still divides
         assert_eq!(div_num(6.0, 2.0), 3.0);
     }

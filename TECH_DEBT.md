@@ -2400,7 +2400,13 @@ class. A misspelled class is accepted silently. Found while registering
 `coincident-wall-depth`. **The exit:** one assertion at import that every
 pinned class is a key of `DIVERGENCE_REASONS`.
 
-## The Rust evaluator refuses a comparison operator the reference evaluates (2026-10-19)
+## The Rust evaluator refuses a comparison operator the reference evaluates (2026-10-19; CLOSED 2026-10-21)
+
+**CLOSED** by `B-ZFIGHT` Part 2 (branch `zfight/part2-exact-values`):
+`eval.rs::eval_bin` evaluates `<`, `<=`, `>`, `>=`, `==`, `!=` to `1` or `0`,
+on the exact values when both are exact, else on the f64. The record below is
+the history.
+
 
 `rust/aitna-core/src/eval.rs::eval_bin` handles `+`, `-` and `*` in its
 numeric arm (division elsewhere) and returns
@@ -2577,3 +2583,31 @@ corpus asset binds an Ease map with an animated bound.
 
 **The exit:** skip a map call whose first argument infers to `Ease` in both
 checkers, with a sem boundary case that pins the silence.
+
+## The exact value layer's Part 2: what the first scope leaves out (2026-10-21)
+
+Part 2 of `agent-plans/2026-10-19-zfight-visibility-precision.md` ships the
+exact value layer as IR 6.0 (released 2026-10-22;
+`spec/aitna_operational_semantics.md` §7.1). It carries these gaps on purpose:
+
+1. **Frame values are exact in part only.** Ruling Q15 made the stamp
+   `Frame` binder, `frame(...)` / `pivot(...)` of exact inputs, and
+   `solid @ center` / `about: center` exact, and the exact-joint build added
+   `axis(...)`, `segment(...)` and frame selectors (spec §7.1). A chart
+   coordinate (`@ (u, v)` on a prim face, the second half of Q15), a seat and
+   an instance PORT still read the lowering. **The exit:** DEFERRED, "An exact
+   frame for `@ (u, v)` on a prim face", for the chart; a port, when the Rust
+   port record (`compile::PortRec`) carries an exact companion.
+2. **An axis or a segment from a `fn` is INEXACT.** The Rust joint layer reads
+   an exact axis or segment off its constructor (`eval_joint_target_both`);
+   a `fn` result reaches it as a geo path, so the Python evaluator lowers it
+   too (`evaluator.exact_target_expr`). `telescoping_mast` is such a case.
+   **The exit:** an exact `segment` value in the Rust evaluator (`eval.rs`).
+3. ~~**The IDE switch is a URL flag.**~~ CLOSED by the IR 6.0 release
+   (2026-10-22): the switch, the wasm export and the flag are deleted.
+4. **The IDE's JavaScript reads no exact value.** It reads a joint's
+   lowering (`pivot` / `axis` / `rest`, beside the exact record `x`) and
+   `part.geo.$` only; geometry goes through `aitna-wasm`, which reads the 6.0
+   wire itself. A JS consumer of `Mat4.m` would meet `x` (the chain) on a 6.0
+   wire. **The exit:** none until a JS consumer reads a matrix; it then calls
+   into `aitna-wasm`.

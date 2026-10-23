@@ -1,0 +1,8 @@
+# Two equal cylinders on one axis, offset along it, overlap over a length of
+# 0.56. Their side faces lie in the same planes: the gap is exactly zero and the
+# two parts z-fight along the overlap.
+# Reduction of `conveyor_straight` (`roller_far`, `roller_near`).
+twin_cylinders = shape {
+  part near = cyl(0.06, 1) |> roty(pi / 2) |> move((-0.22, 0, 0.14))
+  part far = cyl(0.06, 1) |> roty(pi / 2) |> move((0.22, 0, 0.14))
+}

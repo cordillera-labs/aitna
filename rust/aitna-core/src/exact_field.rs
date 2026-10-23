@@ -751,6 +751,133 @@ pub fn sqrt_rational(q: &BigRational) -> Result<KElem, NotAlgebraic> {
     Ok(out)
 }
 
+// ------------------------------------------------------------ reduction --
+// The SMALLEST FIELD of a value (ruling Q14): the twin of
+// `exact_field.py::reduce`; read its comment for the normative rule (the
+// candidates, their order, the membership by a rational combination of the
+// lifted basis).
+
+/// The canonical basis of `f` as `(mask, e)` labels, sorted.
+pub fn basis_keys(f: &Field) -> Vec<(u32, u64)> {
+    let es: Vec<u64> = if f.n > 1 { (0..f.n).filter(|&e| f.is_basis(e)).collect() } else { vec![0] };
+    let mut out: Vec<(u32, u64)> = Vec::new();
+    for m in 0..(1u32 << f.p.len()) {
+        for &e in &es {
+            out.push((m, e));
+        }
+    }
+    out.sort();
+    out
+}
+
+fn subfield_candidates(f: &Field) -> Vec<(u64, u64, Vec<u64>)> {
+    let mut primes: Vec<u64> = f.p.clone();
+    if f.n > 1 {
+        for (q, _) in factorize(f.n) {
+            if covered(q, f.n) {
+                primes.push(q);
+            }
+        }
+    }
+    primes.sort();
+    primes.dedup();
+    let mut out = Vec::new();
+    for np in 1..=f.n {
+        if !f.n.is_multiple_of(np) || (np != 1 && !np.is_multiple_of(4)) {
+            continue;
+        }
+        let free: Vec<u64> = primes.iter().copied().filter(|&q| !covered(q, np)).collect();
+        for mask in 0..(1u64 << free.len()) {
+            let pp: Vec<u64> = (0..free.len()).filter(|j| mask >> j & 1 == 1).map(|j| free[j]).collect();
+            out.push((degree_of(np, &pp), np, pp));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// `x` as an element of the subfield `fp` (its canonical basis), or `None`.
+fn solve_in(x: &KElem, fp: &Rc<Field>) -> Option<KElem> {
+    let keys = basis_keys(fp);
+    let cols: Vec<BTreeMap<(u32, u64), BigRational>> = keys
+        .iter()
+        .map(|k| {
+            let mut c = BTreeMap::new();
+            c.insert(*k, rat(1));
+            KElem { f: fp.clone(), c }.lift(&x.f).c
+        })
+        .collect();
+    let mut rows: Vec<(u32, u64)> = cols.iter().flat_map(|c| c.keys().copied()).chain(x.c.keys().copied()).collect();
+    rows.sort();
+    rows.dedup();
+    let n = cols.len();
+    let zero = BigRational::zero();
+    let mut mat: Vec<Vec<BigRational>> = rows
+        .iter()
+        .map(|r| {
+            let mut row: Vec<BigRational> = cols.iter().map(|c| c.get(r).cloned().unwrap_or_else(BigRational::zero)).collect();
+            row.push(x.c.get(r).cloned().unwrap_or_else(BigRational::zero));
+            row
+        })
+        .collect();
+    let mut piv_cols = Vec::new();
+    let mut rank = 0;
+    for c in 0..n {
+        let Some(piv) = (rank..mat.len()).find(|&i| mat[i][c] != zero) else { continue };
+        mat.swap(rank, piv);
+        let pv = mat[rank][c].clone();
+        mat[rank] = mat[rank].iter().map(|v| v / &pv).collect();
+        for i in 0..mat.len() {
+            if i != rank && mat[i][c] != zero {
+                let fct = mat[i][c].clone();
+                let base = mat[rank].clone();
+                mat[i] = mat[i].iter().zip(&base).map(|(a, b)| a - &fct * b).collect();
+            }
+        }
+        piv_cols.push(c);
+        rank += 1;
+    }
+    if mat[rank..].iter().any(|row| row[n] != zero) {
+        return None;
+    }
+    let mut coef = BTreeMap::new();
+    for (i, &c) in piv_cols.iter().enumerate() {
+        if mat[i][n] != zero {
+            coef.insert(keys[c], mat[i][n].clone());
+        }
+    }
+    Some(KElem { f: fp.clone(), c: coef })
+}
+
+thread_local! {
+    static REDUCE_MEMO: RefCell<HashMap<String, KElem>> = RefCell::new(HashMap::new());
+}
+
+/// `x` in the smallest field of the family that holds it.
+pub fn reduce(x: &KElem) -> KElem {
+    let key = x.key_string();
+    if let Some(hit) = REDUCE_MEMO.with(|m| m.borrow().get(&key).cloned()) {
+        return hit;
+    }
+    let mut out = x.clone();
+    for (_deg, np, pp) in subfield_candidates(&x.f) {
+        if np == x.f.n && pp == x.f.p {
+            break;
+        }
+        if let Some(y) = solve_in(x, &field(np, &pp)) {
+            out = y;
+            break;
+        }
+    }
+    REDUCE_MEMO.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() < 1 << 14 {
+            m.insert(key, out.clone());
+        }
+    });
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

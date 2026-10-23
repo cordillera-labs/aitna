@@ -95,7 +95,7 @@ fn instance_records_match_the_reference() {
     };
     let root = repo_root();
     let resolver = aitna_core::modules::Resolver::default();
-    let no_params: BTreeMap<String, f64> = BTreeMap::new();
+    let no_params = aitna_core::compile::Params::new();
 
     let (mut pass, mut skip, mut ref_fail, mut records) = (0usize, 0usize, 0usize, 0usize);
     let mut fails: Vec<String> = Vec::new();
@@ -222,13 +222,14 @@ fn the_overlay_is_opt_in_and_the_default_wire_is_untouched() {
         .expect("the solar_concentrator shape");
     let resolver = aitna_core::modules::Resolver::default();
     let params: BTreeMap<String, f64> = BTreeMap::new();
+    let xparams = aitna_core::compile::Params::new();
 
     let plain = aitna_core::compile::compile_static_in_with_resolver(
         "solar_concentrator", body, &src, Some(rel), &params, &prog, abs.parent(), &resolver,
     )
     .expect("plain compile");
     let mut rich = aitna_core::compile::compile_static_recorded(
-        "solar_concentrator", body, &src, Some(rel), &params, &prog, abs.parent(), &resolver,
+        "solar_concentrator", body, &src, Some(rel), &xparams, &prog, abs.parent(), &resolver,
     )
     .expect("recorded compile");
 

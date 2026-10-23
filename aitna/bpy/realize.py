@@ -4,6 +4,7 @@ transform baked into the vertices, so boolean modifiers compose in shared space.
 """
 import math
 from .. import fmath
+from .. import exactnum as _XN
 import contextlib
 from fractions import Fraction
 import bpy
@@ -1967,7 +1968,7 @@ def _math(nd, lk, op, x=None, y=None, clamp=False):
     n = nd.new("ShaderNodeMath"); n.operation = op; n.use_clamp = clamp
     for i, v in ((0, x), (1, y)):
         if v is None: continue
-        if isinstance(v, (int, float)): n.inputs[i].default_value = float(v)
+        if isinstance(v, _XN.NUM_TYPES): n.inputs[i].default_value = float(v)
         else: lk.new(v, n.inputs[i])
     return n.outputs[0]
 
@@ -2554,7 +2555,7 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
         _xform_mesh(obj, mat)
         return obj
 
-    if isinstance(g, (int, float, tuple)):
+    if isinstance(g, (*_XN.NUM_TYPES, tuple)):
         return None  # an anchor/point/scalar leaked into part position — ignore
 
     raise ValueError(f"cannot realize {t}")

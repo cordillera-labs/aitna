@@ -262,7 +262,7 @@ fn eval_ease_at(node: &Expr, env: &mut Env, depth: usize, at_pos: bool) -> Optio
             let ExprKind::Name(h) = &head.kind else { return None };
             let num = |env: &mut Env, e: &Expr| -> Option<f64> {
                 match env.eval(e).ok()? {
-                    crate::eval::Val::Num(n) => Some(n),
+                    crate::eval::Val::Num(n) => Some(n.f()),
                     _ => None,
                 }
             };
@@ -532,7 +532,7 @@ fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
             .or_else(|| jdom.get(name).copied());
         // period (s/cycle) wins; rate (cycles/s) is its reciprocal.
         let num = |env: &mut Env, e: &Expr| match env.eval(e) {
-            Ok(crate::eval::Val::Num(n)) => Some(n),
+            Ok(crate::eval::Val::Num(n)) => Some(n.f()),
             _ => None,
         };
         let period_v = if let Some(p) = period {

@@ -264,11 +264,11 @@ fn peel_xf(geo: &Geo) -> (&Geo, Mat4) {
 }
 
 fn as_mat4(node: &Geo) -> Mat4 {
-    if let Geo::Mat4 { m } = node {
+    if let Geo::Mat4 { m, .. } = node {
         if m.len() == 16 {
             let mut arr = [0.0f64; 16];
             arr.copy_from_slice(&m[..16]);
-            return Mat4 { m: arr };
+            return Mat4::of(arr);
         }
     }
     Mat4::IDENT
@@ -488,11 +488,11 @@ fn cylindrical_on_solid(host: &Geo, facing: &str) -> Chart {
     // (outer radius, height, inner-bore radius) from a cyl/prism prim, or a
     // disc/annulus extruded into a band (whose outer radius IS the wall).
     let (r_out, h, mut inner) = match base {
-        Geo::Prim { kind, params } if kind == "cyl" || kind == "prism" => {
+        Geo::Prim { kind, params, .. } if kind == "cyl" || kind == "prism" => {
             (geom_param(params, "r", 0.5), geom_param(params, "h", 1.0), None)
         }
-        Geo::Extrude { profile: Some(p), height } => match p.as_ref() {
-            Geo::Prim { kind, params } if kind == "disc" || kind == "annulus" => {
+        Geo::Extrude { profile: Some(p), height, .. } => match p.as_ref() {
+            Geo::Prim { kind, params, .. } if kind == "disc" || kind == "annulus" => {
                 let r = params
                     .get("outer")
                     .and_then(Value::as_f64)
@@ -549,7 +549,7 @@ fn cylindrical_on_solid(host: &Geo, facing: &str) -> Chart {
 fn conical_on_solid(host: &Geo, facing: &str) -> Chart {
     let (base, mat) = peel_xf(host);
     let (r0, r1, h) = match base {
-        Geo::Prim { kind, params } if kind == "cone" => (
+        Geo::Prim { kind, params, .. } if kind == "cone" => (
             geom_param(params, "r0", 0.5),
             geom_param(params, "r1", 0.0),
             geom_param(params, "h", 1.0),
@@ -596,7 +596,7 @@ fn conical_on_solid(host: &Geo, facing: &str) -> Chart {
 fn spherical_on_solid(host: &Geo, facing: &str) -> Chart {
     let (base, mat) = peel_xf(host);
     let r = match base {
-        Geo::Prim { kind, params } if kind == "sphere" => geom_param(params, "r", 0.5),
+        Geo::Prim { kind, params, .. } if kind == "sphere" => geom_param(params, "r", 0.5),
         _ => return uncharted("spherical needs a sphere host"),
     };
     if facing == "inward" {
@@ -912,7 +912,7 @@ pub(crate) fn geo_path_pieces(geo: &Geo) -> Option<(Vec<Piece>, Mat4)> {
                 Some((pieces.clone(), Mat4::IDENT))
             }
         }
-        Geo::Prim { kind, params } => prim_rim_pieces(kind, params).map(|p| (p, Mat4::IDENT)),
+        Geo::Prim { kind, params, .. } => prim_rim_pieces(kind, params).map(|p| (p, Mat4::IDENT)),
         Geo::Sweep { rail, .. } => geo_path_pieces(rail.as_deref()?),
         Geo::Xf { mat, child: Some(c), .. } => {
             let (pieces, inner) = geo_path_pieces(c)?;
@@ -929,7 +929,7 @@ pub(crate) fn geo_path_pieces(geo: &Geo) -> Option<(Vec<Piece>, Mat4)> {
 pub(crate) fn geo_path_pts(geo: &Geo) -> Option<Vec<V3>> {
     match geo {
         Geo::Path { pts, .. } => Some(path_pts_to_v3(pts)),
-        Geo::Prim { kind, params } => prim_rim(kind, params),
+        Geo::Prim { kind, params, .. } => prim_rim(kind, params),
         Geo::Sweep { rail, .. } => match rail.as_deref() {
             Some(Geo::Path { pts, .. }) => Some(path_pts_to_v3(pts)),
             _ => None,
@@ -1073,7 +1073,7 @@ fn profile_width(prof: &Geo) -> f64 {
                 1.0
             }
         }
-        Geo::Prim { kind, params } if kind == "quad" => geom_param(params, "w", 1.0),
+        Geo::Prim { kind, params, .. } if kind == "quad" => geom_param(params, "w", 1.0),
         _ => 1.0,
     }
 }
@@ -1301,7 +1301,7 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
         let radius = if facing == "inward" { ri } else { ro };
         facing_flip = if facing == "inward" { -1.0 } else { 1.0 };
         let disc_params = json!({ "r": radius });
-        sec_geo = Geo::Prim { kind: "disc".to_string(), params: disc_params.clone() };
+        sec_geo = Geo::Prim { kind: "disc".to_string(), params: disc_params.clone(), x: None };
         let local = prim_rim("disc", &disc_params).unwrap_or_default();
         if mat_is_identity(&prof_mat) {
             local
@@ -1309,7 +1309,7 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
             // the profile matrix isn't identity: wrap the synthetic disc in the
             // same `Xf` so `geo_path_pieces` reads ITS pieces (spec §3.7.1).
             sec_geo = Geo::Xf {
-                mat: Box::new(Geo::Mat4 { m: prof_mat.m.to_vec() }),
+                mat: Box::new(Geo::Mat4 { m: prof_mat.m.to_vec(), x: None }),
                 child: Some(Box::new(sec_geo)),
                 place: false,
             };
@@ -1854,8 +1854,8 @@ fn cap_chart(base: &Geo, which: &str) -> Option<Chart> {
         Geo::Loft { a, b } => loft_end_cap(a.as_deref(), b.as_deref(), which),
         Geo::Sweep { profile, rail } => sweep_end_cap(rail.as_deref(), profile.as_deref(), which),
         Geo::Revolve { profile, angle, .. } => revolve_end_cap(profile.as_deref(), *angle, which),
-        Geo::Extrude { profile, height } => extrude_end_cap(profile.as_deref(), *height, which),
-        Geo::Prim { kind, params } if matches!(kind.as_str(), "cyl" | "cone" | "prism") => {
+        Geo::Extrude { profile, height, .. } => extrude_end_cap(profile.as_deref(), *height, which),
+        Geo::Prim { kind, params, .. } if matches!(kind.as_str(), "cyl" | "cone" | "prism") => {
             prim_end_cap(kind, params, which)
         }
         _ => None,
@@ -2062,7 +2062,7 @@ pub fn surface_chart_facing(geo: &Geo, facing: &str) -> Chart {
                 other => uncharted(format!("unknown surface selector {other}")),
             }
         }
-        Geo::Prim { kind, params } => {
+        Geo::Prim { kind, params, .. } => {
             if vocab::is_flat_surface_kind(kind) {
                 flat_chart(kind, params)
             } else {
@@ -2322,7 +2322,7 @@ mod piece_coherence {
     fn an_xf_carries_its_matrix_and_leaves_the_pieces_local() {
         let moved = Geo::Xf {
             mat: Box::new(Geo::Mat4 {
-                m: Mat4::translate([5.0, 0.0, 0.0]).m.to_vec(),
+                m: Mat4::translate([5.0, 0.0, 0.0]).m.to_vec(), x: None,
             }),
             child: Some(Box::new(path("circle(0.6)"))),
             place: false,
@@ -2365,7 +2365,7 @@ mod planar_on_lathe_and_loft_tests {
     }
 
     fn disc(r: f64) -> Geo {
-        Geo::Prim { kind: "disc".into(), params: json!({ "r": r }) }
+        Geo::Prim { kind: "disc".into(), params: json!({ "r": r }), x: None }
     }
 
     #[test]
@@ -2378,7 +2378,7 @@ mod planar_on_lathe_and_loft_tests {
         let body = Geo::Revolve {
             profile: Some(Box::new(profile)),
             angle: std::f64::consts::TAU,
-            axis: "z".into(),
+            axis: "z".into(), x: None,
         };
         let ch = planar_on_solid(&body, [0.0, 0.0, 1.0]);
         assert!(ch.charted, "revolve host is uncharted: {}", ch.reason);

@@ -10,6 +10,7 @@ the let-graph is acyclic, so a cycle here is a bug, not user error).
 from __future__ import annotations
 from dataclasses import dataclass, field, replace
 import math
+from fractions import Fraction
 from .. import fmath
 import os
 from typing import Any, Dict, List, Optional, Tuple
@@ -29,6 +30,7 @@ from . import curve as _curve
 from .. import units as _units
 from . import chart as _chart
 from . import arrange as _arrange
+from .. import exactnum as XN
 
 # geo node types that carry source provenance (exact-type membership, hot path)
 _GEO_SET = frozenset(G.GEO_TYPES)
@@ -76,6 +78,135 @@ class ChartedMark:
                                anchors=None, variants=None, thetas=None, theta=th))
         return out
 
+class XFrame(tuple):
+    """A Frame VALUE `("frame", origin, normal, up, right)` whose components are
+    the f64 LOWERING of an EXACT frame (ruling Q15, `B-ZFIGHT` Part 2). `x`
+    holds the exact `(origin, normal, up, right)`. Every consumer reads the
+    tuple's floats; only the consumers of the first scope read `x` (`_v3x`,
+    `.origin`, `rotate(a, F)`). A transform of the frame builds a plain tuple,
+    so the exactness does not spread past them."""
+
+    @staticmethod
+    def of(x):
+        o, nrm, up, right = x
+        t = XFrame(("frame", XN.lower(o), XN.lower(nrm), XN.lower(up), XN.lower(right)))
+        t.x = x
+        return t
+
+
+def frame_x(v):
+    """The exact `(origin, normal, up, right)` of a Frame value, or None."""
+    return getattr(v, "x", None) if isinstance(v, XFrame) else None
+
+
+class XTup(tuple):
+    """An anchor VALUE `("axis", pivot, dir)` or `("segment", a, b)` whose two
+    vectors are EXACT (`B-ZFIGHT` Part 2, exact joint pivots). The tuple holds
+    the f64 values every consumer reads, computed as before; `x` holds the
+    exact pair. Only the joint layer (`_eval_direct_joints`) and the anchor
+    node (`ir.compile_ir`) read `x`. A transform builds a plain tuple, so the
+    exactness does not spread past them."""
+
+    @staticmethod
+    def of(t, x):
+        out = XTup(t)
+        out.x = x
+        return out
+
+
+def tup_x(v):
+    """The exact pair of an `axis` / `segment` value, or None."""
+    return getattr(v, "x", None) if isinstance(v, XTup) else None
+
+
+def plain_anchor(v, expr=None):
+    """An anchor value as a PORT record holds it: the f64 values only. A port
+    rides an instance VALUE, and the Rust port record (`compile::PortRec`)
+    holds f64, so a port is INEXACT in the first scope. The Rust record reads
+    the sub-shape's ANCHOR NODE, whose fields are the lowering of an exact
+    `axis(...)` anchor (ruling Q16), so that anchor gives its lowering here."""
+    tx = tup_x(v)
+    if tx is not None:
+        if exact_anchor_expr(expr):
+            return (v[0], XN.lower(tx[0]), XN.lower(tx[1]))
+        return tuple(v)
+    if isinstance(v, XFrame):
+        return tuple(v)
+    if isinstance(v, tuple) and len(v) == 3 and all(isinstance(c, XN.NUM_TYPES) for c in v):
+        return XN.lower(v)
+    return v
+
+
+def exact_anchor_expr(expr) -> bool:
+    """Does an ANCHOR statement's expression carry an exact `axis` record?
+    Only the constructor `axis(...)` does (the Rust `compile_anchor` reads the
+    constructor; a `fn` result is not one)."""
+    return isinstance(expr, A.Call) and expr.head == "axis"
+
+
+def resolve_to_expr(e, dm):
+    """A joint target through its `let` / anchor name bindings
+    (`compile::resolve_to_expr`)."""
+    seen = set()
+    while isinstance(e, A.Name) and e.id not in seen:
+        seen.add(e.id)
+        nxt = dm.get(e.id)
+        if nxt is None:
+            break
+        e = nxt
+    return e
+
+
+def exact_target_expr(e, dm) -> bool:
+    """Does a joint target's EXPRESSION admit an exact `axis` / `segment`
+    value? The Rust joint layer reads them off the constructors only
+    (`compile::eval_joint_target_both`): `segment(...)`, `axis(...)` and a
+    frame selector (`f.normal`, `.axis`, `.up`, `.right`). An exact FRAME value
+    is exact from any expression."""
+    r = resolve_to_expr(e, dm)
+    if isinstance(r, A.Call):
+        return r.head in ("segment", "axis")
+    return isinstance(r, A.FieldAcc) and r.name in ("normal", "axis", "up", "right")
+
+
+def _xmid_chord(a, b):
+    """The exact midpoint and chord of two exact points, or None."""
+    mid = tuple((a[k] + b[k]) / 2 for k in range(3))
+    d = tuple(b[k] - a[k] for k in range(3))
+    if all(type(c) is XN.Exact for c in mid + d):
+        return mid, d
+    return None
+
+
+def _xdot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _xlen(v):
+    """|v| when it is exact (the square root of a rational square), else None."""
+    n2 = _xdot(v, v)
+    if type(n2) is not XN.Exact:
+        return None
+    L = XN.sqrt(n2)
+    return L if type(L) is XN.Exact else None
+
+
+def _xpose_point(mat, p):
+    # an INEXACT matrix poses inexactly, even where its f64 entries are the
+    # integers 0 and 1 (the Rust `Mat4` holds f64 only)
+    if mat.x is None:
+        return None
+    out = mat.xform_point(p)
+    return out if all(type(c) is XN.Exact for c in out) else None
+
+
+def _xpose_dir(mat, v, law):
+    if mat.x is None:
+        return None
+    out = mat.xform_dir(v, law)
+    return out if all(type(c) is XN.Exact for c in out) else None
+
+
 # bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
 # share a name with a param but aren't value-resolvable and must not shadow it.
 VALUE_DEFS = (A.ParamStmt, A.LetStmt, A.FnStmt, A.PartStmt,
@@ -96,9 +227,9 @@ def _arg_value(v):
     duplicate the value layer."""
     if isinstance(v, bool):
         return {"kind": "bool", "value": float(v), "vector": None}
-    if isinstance(v, (int, float)):
+    if isinstance(v, XN.NUM_TYPES):
         return {"kind": "number", "value": float(v), "vector": None}
-    if isinstance(v, tuple) and v and all(isinstance(c, (int, float)) for c in v):
+    if isinstance(v, tuple) and v and all(isinstance(c, XN.NUM_TYPES) for c in v):
         return {"kind": "vector", "value": None,
                 "vector": tuple(float(c) for c in v)}
     return {"kind": type(v).__name__, "value": None, "vector": None}
@@ -166,7 +297,9 @@ class Env:
         body = scope.body if hasattr(scope, "body") else scope
         self.sd = scope if hasattr(scope, "body") else None
         self.nodes = list(body)       # raw scope nodes (a file scope's = the program)
-        self.params = dict(params)
+        # a parameter value crosses the API as a rational STRING (ruling Q9,
+        # `exactnum.param_value`); an int is exact, an f64 is INEXACT
+        self.params = {k: XN.param_value(v) for k, v in params.items()}
         self.base_dir = base_dir
         self.source_path = source_path
         self.outer = outer            # enclosing file scope (None at file level)
@@ -269,6 +402,9 @@ class Env:
         # read as Euler's 2.718… everywhere (found via the units-by-sort tests;
         # W-NAME-CONST now also warns against creating such shadows at all).
         if name in CONSTS:
+            x = XN.const(name)
+            if x is not None:
+                return x
             return CONSTS[name]
         # A shape body with NO enclosing file scope (`sd` set, `outer` None) means it
         # was evaluated without `program=` — its sibling sub-shapes and file-level
@@ -319,7 +455,7 @@ class Env:
             if isinstance(st, A.ParamStmt):
                 val = self.params.get(name)
                 if val is None:
-                    val = self.eval(st.default) if st.default is not None else 0.0
+                    val = self.eval(st.default) if st.default is not None else XN.num(0)
                 self.cache[name] = val
             elif isinstance(st, A.LetStmt):
                 val = self.eval(st.expr)
@@ -362,7 +498,11 @@ class Env:
         return m(node)
 
     def _ev_Num(self, n: A.Num):
-        return float(n.val)
+        # the exact design value of the literal's TEXT (`B-ZFIGHT` Part 2);
+        # a synthesized node has no text, and its f64 is its value
+        if n.text is not None:
+            return XN.lit(n.text, n.ratio)
+        return XN.Exact.rat(n.val)
 
     def _ev_Str(self, n: A.Str):
         return n.val
@@ -413,14 +553,15 @@ class Env:
         # frame origin (a joint anchor); `f.origin` → the point.
         if isinstance(base, tuple) and len(base) == 5 and base[0] == "frame":
             _, o, nrm, up, right = base
-            if n.name in ("normal", "axis"):
-                return ("axis", o, nrm)
-            if n.name == "up":
-                return ("axis", o, up)
-            if n.name == "right":
-                return ("axis", o, right)
+            bx = frame_x(base)
+            sel = {"normal": 1, "axis": 1, "up": 2, "right": 3}.get(n.name)
+            if sel is not None:
+                t = ("axis", o, base[1 + sel])
+                # an exact frame gives an exact axis (exact joint pivots)
+                return XTup.of(t, (bx[0], bx[sel])) if bx is not None else t
             if n.name in ("origin", "pos"):
-                return o
+                fx = frame_x(base)
+                return fx[0] if fx is not None else o
         # `sub.anchor` — a rigged instance's own named mount handle (`anchor NAME =
         # …` in the sub-shape). Rides the value: for a stamped/distributed subject
         # each copy carries its own posed anchor; on a bare instance this is the
@@ -435,7 +576,7 @@ class Env:
         # checker already types .x/.y/.z as Scalar; groundwork for measured
         # `where` constraints (DEFERRED: posed-extent queries).
         if (isinstance(base, tuple) and len(base) == 3
-                and all(isinstance(c, (int, float)) for c in base)
+                and all(isinstance(c, XN.NUM_TYPES) for c in base)
                 and n.name in ("x", "y", "z")):
             return base[("x", "y", "z").index(n.name)]
         raise EvalError(f"cannot evaluate member access '.{n.name}'")
@@ -453,7 +594,7 @@ class Env:
                 raise EvalError("unary `-` isn't defined on a Texture")
             return -v
         if n.op == "√":
-            return math.sqrt(self.eval(n.operand))
+            return XN.sqrt(self.eval(n.operand))
         if n.op == "∂":
             # boundary: the rim of a FACE selector → real edge geometry (a Group of
             # Paths). `∂ (planar on s normal:n)` / `∂ (faces s)[k]` → the face's edge
@@ -489,7 +630,7 @@ class Env:
         if op == "/":
             return self._num_or_vec(op, a, b, lambda x, y: x / y)
         if op in ("<", ">", "<=", ">=", "==", "!="):
-            return float(eval(f"a {op} b", {"a": a, "b": b}))
+            return XN.num(1 if eval(f"a {op} b", {"a": a, "b": b}) else 0)
         raise EvalError(f"unsupported binary op '{op}'")
 
     # The infix texture operations (plan §2.3, R5; step 2) and their wire `op`.
@@ -620,7 +761,8 @@ class Env:
                 ax = self._geo_axis(base)
                 if ax is not None:
                     return self._make_frame(ax[0], ax[1])
-            return self._make_frame(self._geo_centroid(base), (0.0, 0.0, 1.0))
+            z, one = self._sx(0), self._sx(1)
+            return self._make_frame(self._geo_centroid_x(base), (z, z, one))
         base = self.eval(n.base)
         # `<mark> @ (u%,v%)` — anchor a charted mark in its host chart (§3.9); OR
         # `<mark> @ (linear/grid/ring/radial …)` — DISTRIBUTE it across the chart.
@@ -644,7 +786,7 @@ class Env:
             pts = self._geo_path_pts(base)
             if pts:
                 tv = self.eval(n.coord)
-                if isinstance(tv, (int, float)):
+                if isinstance(tv, XN.NUM_TYPES):
                     s = self._path_at(base, pts, float(tv))
                     if s:
                         return self._make_frame(s[0], s[1])
@@ -774,13 +916,13 @@ class Env:
             return self.call_fn(fn, n)
         # math
         if h in MATH1:
-            return MATH1[h](self.eval(n.pos[0]))
+            return XN.MATH1[h](self.eval(n.pos[0]))
         if h in MATH2:
-            return MATH2[h](self.eval(n.pos[0]), self.eval(n.pos[1]))
+            return XN.MATH2[h](self.eval(n.pos[0]), self.eval(n.pos[1]))
         if h in _vocab.MATHV:                        # hash / rand (deterministic, variadic)
-            return _vocab.MATHV[h][0](*[float(self.eval(p)) for p in n.pos])
+            return XN.MATHV[h](*[self.eval(p) for p in n.pos])
         if h == "sqrt":
-            return math.sqrt(self.eval(n.pos[0]))
+            return XN.sqrt(self.eval(n.pos[0]))
         # Ease constructors + curve algebra (§9) — value sort Ease
         if h == "bezier":
             return _easing.bezier(*[float(self.eval(p)) for p in n.pos[:4]])
@@ -883,6 +1025,45 @@ class Env:
             return (float(val[0]), float(val[1]), float(val[2]))
         return (float(val), float(val), float(val))
 
+    @staticmethod
+    def _sx(c):
+        """One scalar kept EXACT when it is exact (an Exact or an int), else its
+        f64 lowering."""
+        if type(c) is XN.Exact:
+            return c
+        if type(c) is int or type(c) is bool:
+            return XN.Exact.rat(int(c))
+        return float(c)
+
+    def _v3x(self, val) -> G.Vec:
+        """`_v3`, with each EXACT component kept exact: the vector coercion of
+        the sites whose values stay exact in the first scope of `B-ZFIGHT`
+        Part 2 (a transform's parameters, a prim's size, a layout's offset).
+        Every other site reads `_v3`, which is an explicit lowering point."""
+        if isinstance(val, tuple):
+            fx = frame_x(val)
+            if fx is not None:
+                return fx[0]
+            if val and val[0] in ("frame", "axis"):
+                return self._v3x(val[1])
+            if len(val) != 3:
+                raise EvalError(f"a vector has exactly 3 components — got {len(val)}")
+            return (self._sx(val[0]), self._sx(val[1]), self._sx(val[2]))
+        s = self._sx(val)
+        return (s, s, s)
+
+    @staticmethod
+    def _prim(kind: str, params: dict) -> "G.Prim":
+        """A `G.Prim` whose `params` hold the f64 LOWERING of each value. Each
+        param whose value is exact (an Exact, or a tuple or list of them) also
+        rides in `Prim.x` (`B-ZFIGHT` Part 2): the 6.0 wire writes it exact. An int param (a count) is exact as it is."""
+        low, ex = {}, {}
+        for k, v in params.items():
+            low[k] = XN.lower(v)
+            if XN.is_exact_value(v):
+                ex[k] = v
+        return G.Prim(kind, low, x=ex or None)
+
     # =================== primitives ===================
     def _parg(self, n: A.Call, i: int, name: str, default=None):
         """A primitive argument by position OR colon-name (`cyl 0.3 1` or
@@ -912,15 +1093,15 @@ class Env:
     def _call_cube(self, n: A.Call):
         a = self._pargs(n, "cube")["size"]
         if isinstance(a, tuple):
-            dx, dy, dz = self._v3(a)
+            dx, dy, dz = self._v3x(a)
         else:
-            dx = dy = dz = float(a)
-        return G.Prim("box", {"min": (-dx / 2, -dy / 2, -dz / 2),
-                              "max": (dx / 2, dy / 2, dz / 2)})
+            dx = dy = dz = self._sx(a)
+        return self._prim("box", {"min": (-dx / 2, -dy / 2, -dz / 2),
+                                  "max": (dx / 2, dy / 2, dz / 2)})
 
     def _call_box(self, n: A.Call):
         a = self._pargs(n, "box")
-        return G.Prim("box", {"min": self._v3(a["min"]), "max": self._v3(a["max"])})
+        return self._prim("box", {"min": self._v3x(a["min"]), "max": self._v3x(a["max"])})
 
     def _call_halfspace(self, n: A.Call):
         # halfspace plane — the Solid filling the side the plane's normal points
@@ -961,21 +1142,23 @@ class Env:
         return G.Xf(G.Mat4.translate(point) @ rot, slab)
 
     def _call_square(self, n: A.Call):
-        s = float(self.eval(n.pos[0]))
+        s = self._sx(self.eval(n.pos[0]))
         if "on" in n.clause_expr:
+            s = float(s)
             return self._charted_mark(n, "quad", {"w": s, "h": s})
-        return G.Prim("quad", {"w": s, "h": s})
+        return self._prim("quad", {"w": s, "h": s})
 
     def _call_cyl(self, n: A.Call):
         a = self._pargs(n, "cyl")
-        return G.Prim("cyl", {"r": float(a["radius"]), "h": float(a["height"])})
+        return self._prim("cyl", {"r": self._sx(a["radius"]), "h": self._sx(a["height"])})
 
     def _call_cone(self, n: A.Call):
         # `cone r_base height [r_top]` — r_top is optional & TRAILING (default 0 =
         # pointed), so adding a tip radius just appends an arg, never shifts height.
         a = self._pargs(n, "cone")
-        r1 = float(a["r_top"]) if a["r_top"] is not None else 0.0
-        return G.Prim("cone", {"r0": float(a["r_base"]), "r1": r1, "h": float(a["height"])})
+        r1 = self._sx(a["r_top"]) if a["r_top"] is not None else self._sx(0)
+        return self._prim("cone", {"r0": self._sx(a["r_base"]), "r1": r1,
+                                   "h": self._sx(a["height"])})
 
     def _call_double_sided(self, n: A.Call):
         # marks a one-sided surface as two-sided; geometrically a passthrough.
@@ -1071,7 +1254,7 @@ class Env:
         `smoothstep` refuses `lo == hi`: an edge of zero width has no ramp. A
         number or a tuple is one value, not a field, so it is refused (FIELD
         FIRST, DECISIONS 2026-10-21) — the checker's E-SORT, at evaluation."""
-        if isinstance(field, (int, float, tuple, list)):
+        if isinstance(field, (*XN.NUM_TYPES, tuple, list)):
             raise EvalError(f"E-SORT: the field of {name} must be a texture")
         lo, hi = float(self.eval(n.pos[1])), float(self.eval(n.pos[2]))
         if name == "smoothstep" and lo == hi:
@@ -1079,12 +1262,12 @@ class Env:
         return self._tex_op(name, [self._tex_arg(field), lo, hi])
 
     def _call_sphere(self, n: A.Call):
-        return G.Prim("sphere", {"r": float(self._pargs(n, "sphere")["radius"])})
+        return self._prim("sphere", {"r": self._sx(self._pargs(n, "sphere")["radius"])})
 
     def _call_prism(self, n: A.Call):
         a = self._pargs(n, "prism")
-        return G.Prim("prism", {"sides": int(round(a["sides"])),
-                                "r": float(a["radius"]), "h": float(a["height"])})
+        return self._prim("prism", {"sides": int(round(a["sides"])),
+                                    "r": self._sx(a["radius"]), "h": self._sx(a["height"])})
 
     # planar prims route through _pargs (vocab.PRIM_PARAMS) so NAMED args work
     # exactly like the solid prims' — r26: `sector radius:… a0:…` was checker-
@@ -1093,15 +1276,15 @@ class Env:
         if "on" in n.clause_expr:
             return self._charted_mark(n, "disc",
                                       {"r": float(self._pargs(n, "disc")["radius"])})
-        return G.Prim("disc", {"r": float(self._pargs(n, "disc")["radius"])})
+        return self._prim("disc", {"r": self._sx(self._pargs(n, "disc")["radius"])})
 
     def _call_quad(self, n: A.Call):
         a = self._pargs(n, "quad")
-        w = float(a["w"])
-        h = float(a["h"]) if a["h"] is not None else w
+        w = self._sx(a["w"])
+        h = self._sx(a["h"]) if a["h"] is not None else w
         if "on" in n.clause_expr:
-            return self._charted_mark(n, "quad", {"w": w, "h": h})
-        return G.Prim("quad", {"w": w, "h": h})
+            return self._charted_mark(n, "quad", {"w": float(w), "h": float(h)})
+        return self._prim("quad", {"w": w, "h": h})
 
     # ---- charted marks (§3.9): a profile embedded in a host face's chart ------
     def _charted_mark(self, n: A.Call, kind: str, params: dict) -> "ChartedMark":
@@ -1147,18 +1330,21 @@ class Env:
 
     def _call_annulus(self, n: A.Call):
         a = self._pargs(n, "annulus")
-        return G.Prim("annulus", {"inner": float(a["inner"]),
-                                  "outer": float(a["outer"])})
+        return self._prim("annulus", {"inner": self._sx(a["inner"]),
+                                      "outer": self._sx(a["outer"])})
 
     def _call_sector(self, n: A.Call):
         a = self._pargs(n, "sector")
-        return G.Prim("sector", {"r": float(a["radius"]),
-                                 "a0": float(a["a0"]) if a["a0"] is not None else 0.0,
-                                 "a1": float(a["a1"]) if a["a1"] is not None else TAU})
+        return self._prim("sector", {"r": self._sx(a["radius"]),
+                                     "a0": self._sx(a["a0"]) if a["a0"] is not None
+                                     else self._sx(0),
+                                     "a1": self._sx(a["a1"]) if a["a1"] is not None
+                                     else XN.TAU})
 
     def _call_ngon(self, n: A.Call):
         a = self._pargs(n, "ngon")
-        return G.Prim("ngon", {"sides": int(round(a["sides"])), "r": float(a["radius"])})
+        return self._prim("ngon", {"sides": int(round(a["sides"])),
+                                   "r": self._sx(a["radius"])})
 
     def _call_polygon(self, n: A.Call):
         # filled 2-D polygon from an explicit point list (the irregular sibling of
@@ -1167,8 +1353,8 @@ class Env:
         pts = self.eval(n.pos[0])
         if not isinstance(pts, list):
             raise EvalError("polygon needs a point list: polygon [p0, p1, …]")
-        ring = [(float(p[0]), float(p[1]), 0.0) for p in pts]
-        return G.Prim("polygon", {"pts": ring})
+        ring = [(self._sx(p[0]), self._sx(p[1]), self._sx(0)) for p in pts]
+        return self._prim("polygon", {"pts": ring})
 
     def _call_circle(self, n: A.Call):
         # `circle r` — a closed OUTLINE (a Path), NOT a filled disc. The Path/Surface
@@ -1190,8 +1376,8 @@ class Env:
         return G.Path(ring, pieces=_line_pieces(ring))
 
     def _call_plane(self, n: A.Call):
-        s = float(self.eval(n.pos[0])) if n.pos else 1.0
-        return G.Prim("quad", {"w": s, "h": s})
+        s = self._sx(self.eval(n.pos[0])) if n.pos else self._sx(1)
+        return self._prim("quad", {"w": s, "h": s})
 
     # --- surface selectors (faces of a solid) as MOUNTABLE values (§3.8) -------
     # `planar/cylindrical/conical/spherical on solid` evaluate to a SurfaceSel that
@@ -1268,8 +1454,13 @@ class Env:
         return self._v3(self.eval(n.pos[0]))
 
     def _call_segment(self, n: A.Call):
-        a = self._v3(self.eval(n.pos[0]))
-        b = self._v3(self.eval(n.pos[1]))
+        ra, rb = self.eval(n.pos[0]), self.eval(n.pos[1])
+        a = self._v3(ra)
+        b = self._v3(rb)
+        # exact endpoints give an exact segment (exact joint pivots)
+        xa, xb = XN._ex3(self._v3x(ra)), XN._ex3(self._v3x(rb))
+        if xa is not None and xb is not None:
+            return XTup.of(("segment", a, b), (xa, xb))
         return ("segment", a, b)
 
     def _call_path(self, n: A.Call):
@@ -1293,8 +1484,17 @@ class Env:
             _, a, b = s
             d = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
             mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
+            sx = tup_x(s)
+            xmd = _xmid_chord(*sx) if sx is not None else None
+            if xmd is not None:
+                return XTup.of(("axis", mid, d), xmd)
             return ("axis", mid, d)
         v = self._v3(s) if isinstance(s, tuple) else (0.0, 0.0, 1.0)
+        if isinstance(s, tuple) and len(s) == 3 and not isinstance(s[0], str):
+            xv = XN._ex3(s)
+            if xv is not None:
+                z = XN.ZERO
+                return XTup.of(("axis", (0.0, 0.0, 0.0), v), ((z, z, z), xv))
         return ("axis", (0.0, 0.0, 0.0), v)
 
     # A FRAME value is ("frame", origin, normal, up, right): a point of attachment
@@ -1318,6 +1518,17 @@ class Env:
         return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
     def _make_frame(self, origin, normal, up=None):
+        # an exact origin, normal and up give an EXACT frame (ruling Q15,
+        # `exactnum.make_frame_x`); otherwise the f64 frame of the lowered
+        # inputs, as before
+        try:
+            x = XN.make_frame_x(origin, normal, up)
+        except XN.FrameError:
+            x = None          # the f64 path below raises the message
+        if x is not None:
+            return XFrame.of(x)
+        origin, normal = XN.lower(origin), XN.lower(normal)
+        up = XN.lower(up) if up is not None else None
         n = self._norm3(normal)
         ref = up if up is not None else (
             (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0))
@@ -1385,7 +1596,7 @@ class Env:
         if isinstance(src, tuple) and len(src) == 3 and src[0] == "axis":
             return self._make_frame(src[1], src[2])
         if isinstance(src, tuple) and len(src) == 3 and all(
-                isinstance(c, (int, float)) for c in src):
+                isinstance(c, XN.NUM_TYPES) for c in src):
             return self._make_frame(src, (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
         face = self._seat_port_face(src)
         if face is not None:
@@ -1808,6 +2019,108 @@ class Env:
             return bb
         return None
 
+    # ---- the EXACT bounds (ruling Q15): a closed subset of `_geo_aabb` --------
+    # A prim with exact params, an exact `Xf`, a bevel, a group, a weld, a
+    # boolean, a smooth-min, a loft and an extrude with an exact height. Any
+    # other node, or an inexact part, gives None and the caller takes the f64
+    # bounds. The Rust twin is `geom::geo_aabb_x`.
+    @staticmethod
+    def _prim_aabb_x(p):
+        x = p.x or {}
+        k = p.kind
+
+        def g(name, default):
+            v = x.get(name)
+            if v is not None:
+                return v
+            return XN.Exact.rat(default) if name not in p.params else None
+        z = XN.ZERO
+        if k == "box":
+            lo, hi = x.get("min"), x.get("max")
+            if lo is None or hi is None:
+                return None
+            return (tuple(lo), tuple(hi))
+        if k in ("cyl", "prism", "cone", "sphere", "disc", "ngon", "annulus",
+                 "sector", "quad"):
+            if k == "cone":
+                r0, r1 = g("r0", 0.5), g("r1", 0)
+                if r0 is None or r1 is None:
+                    return None
+                r = max(r0, r1)
+            elif k == "annulus":
+                r = g("outer", 0.5)
+            elif k == "quad":
+                w, h = g("w", 1), g("h", 1)
+                if w is None or h is None:
+                    return None
+                return ((-w / 2, -h / 2, z), (w / 2, h / 2, z))
+            else:
+                r = g("r", 0.5)
+            if r is None:
+                return None
+            if k in ("cyl", "prism", "cone"):
+                h = g("h", 1)
+                if h is None:
+                    return None
+                return ((-r, -r, -h / 2), (r, r, h / 2))
+            if k == "sphere":
+                return ((-r, -r, -r), (r, r, r))
+            return ((-r, -r, z), (r, r, z))
+        return None
+
+    def _geo_aabb_x(self, geo):
+        if isinstance(geo, G.Prim):
+            return self._prim_aabb_x(geo)
+        if isinstance(geo, G.Xf):
+            bb = self._geo_aabb_x(geo.child)
+            if bb is None or geo.mat.x is None:
+                return None
+            (x0, y0, z0), (x1, y1, z1) = bb
+            pts = [geo.mat.xform_point((a, b, c)) for a in (x0, x1)
+                   for b in (y0, y1) for c in (z0, z1)]
+            if not all(XN.all_exact(q) for q in pts):
+                return None
+            return self._pts_aabb(pts)
+        if isinstance(geo, G.Bevel):
+            return self._geo_aabb_x(geo.child)
+        if isinstance(geo, (G.Group, G.Weld)):
+            bbs = [self._geo_aabb_x(it) for it in geo.items]
+            if not bbs or any(b is None for b in bbs):
+                return None
+            out = bbs[0]
+            for b in bbs[1:]:
+                out = self._aabb_union(out, b)
+            return out
+        if isinstance(geo, G.Op):
+            a = self._geo_aabb_x(geo.a)
+            if geo.op == "diff":
+                return a
+            b = self._geo_aabb_x(geo.b)
+            if a is None or b is None:
+                return None
+            return self._aabb_intersect(a, b) if geo.op == "intersect" else self._aabb_union(a, b)
+        if isinstance(geo, (G.Smin, G.Loft)):
+            a, b = self._geo_aabb_x(geo.a), self._geo_aabb_x(geo.b)
+            return None if a is None or b is None else self._aabb_union(a, b)
+        if isinstance(geo, G.Extrude):
+            pb = self._geo_aabb_x(geo.profile)
+            h = (geo.x or {}).get("height")
+            if pb is None or h is None:
+                return None
+            (x0, y0, _), (x1, y1, _) = pb
+            return ((x0, y0, min(XN.ZERO, h)), (x1, y1, max(XN.ZERO, h)))
+        return None
+
+    def _geo_centroid_x(self, geo):
+        """The EXACT centroid of exact bounds (ruling Q15) for the consumers of
+        the first scope (`about: center`, `solid @ center`), else the f64
+        `_geo_centroid`. Every other reader takes `_geo_centroid`."""
+        bb = self._geo_aabb_x(geo)
+        if bb is not None:
+            (x0, y0, z0), (x1, y1, z1) = bb
+            return ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+        return self._geo_centroid(geo)
+
     def _geo_centroid(self, geo):
         bb = self._geo_aabb(geo)
         if bb is None:
@@ -2006,21 +2319,25 @@ class Env:
         return None
 
     def _call_frame(self, n: A.Call):
-        o = (self._v3(self.eval(n.named["origin"])) if "origin" in n.named
-             else (self._v3(self.eval(n.pos[0])) if n.pos else (0.0, 0.0, 0.0)))
-        nrm = self._v3(self.eval(n.named["normal"])) if "normal" in n.named \
-            else (0.0, 0.0, 1.0)
-        up = self._v3(self.eval(n.named["up"])) if "up" in n.named else None
+        # exact components stay exact: a `frame(...)` of exact literals is an
+        # exact frame (ruling Q15)
+        z, one = self._sx(0), self._sx(1)
+        o = (self._v3x(self.eval(n.named["origin"])) if "origin" in n.named
+             else (self._v3x(self.eval(n.pos[0])) if n.pos else (z, z, z)))
+        nrm = self._v3x(self.eval(n.named["normal"])) if "normal" in n.named \
+            else (z, z, one)
+        up = self._v3x(self.eval(n.named["up"])) if "up" in n.named else None
         return self._make_frame(o, nrm, up)
 
     def _call_pivot(self, n: A.Call):
         # `pivot (p) about:(v)` — sugar for `frame origin:(p) normal:(v)`.
-        o = (self._v3(self.eval(n.pos[0])) if n.pos
-             else (self._v3(self.eval(n.named["origin"])) if "origin" in n.named
-                   else (0.0, 0.0, 0.0)))
-        nrm = self._v3(self.eval(n.named["about"])) if "about" in n.named \
-            else (self._v3(self.eval(n.named["normal"])) if "normal" in n.named
-                  else (0.0, 0.0, 1.0))
+        z, one = self._sx(0), self._sx(1)
+        o = (self._v3x(self.eval(n.pos[0])) if n.pos
+             else (self._v3x(self.eval(n.named["origin"])) if "origin" in n.named
+                   else (z, z, z)))
+        nrm = self._v3x(self.eval(n.named["about"])) if "about" in n.named \
+            else (self._v3x(self.eval(n.named["normal"])) if "normal" in n.named
+                  else (z, z, one))
         return self._make_frame(o, nrm, None)
 
     # =================== paths ===================
@@ -2142,7 +2459,9 @@ class Env:
                 shape = spec.head if spec.head in ("box", "cyl") else "box"
                 if spec.pos:
                     thick = float(self.eval(spec.pos[-1]))
-        items = [self._strut(fa.pos, fb.pos, thick, shape)
+        # a frame position is INEXACT in the first scope of `B-ZFIGHT` Part 2
+        # (TECH_DEBT, "frame values are inexact"): an explicit lowering point
+        items = [self._strut(XN.lower(fa.pos), XN.lower(fb.pos), thick, shape)
                  for fa, fb in zip(a.frames, b.frames)]
         return G.Group(items)
 
@@ -2294,6 +2613,8 @@ class Env:
             law = "pseudovector" if j.get("kind") == "hinge" else "vector"
             new_axis = mat.xform_dir(j["axis"], law)
             nj["axis"] = new_axis
+            jx = j.get("x")
+            nx = {}
             if j.get("path_pieces") is not None:  # a travel curve rides the pose too
                 # the pieces bake through the pose exactly as the polyline used
                 # to ride it point by point (`curve.transform_pieces`). A pose
@@ -2306,6 +2627,18 @@ class Env:
                     w = [mat.xform_point(p) for p in _curve.sample_pieces(pcs)]
                     baked = [G.Line(a, b) for a, b in zip(w, w[1:])]
                 nj["path_pieces"] = baked
+            if jx:
+                # the exact record rides the same laws (`B-ZFIGHT` Part 2)
+                if "pivot" in jx:
+                    px = _xpose_point(mat, jx["pivot"])
+                    if px is not None:
+                        nx["pivot"] = px
+                if "axis" in jx:
+                    ax = _xpose_dir(mat, jx["axis"], law)
+                    if ax is not None:
+                        nx["axis"] = ax
+                if "rest" in jx:
+                    nx["rest"] = jx["rest"]
             if j.get("kind") == "slide":
                 old_len = math.sqrt(sum(c * c for c in j["axis"]))
                 new_len = math.sqrt(sum(c * c for c in new_axis))
@@ -2315,6 +2648,16 @@ class Env:
                     dom = j.get("domain")
                     if dom is not None:
                         nj["domain"] = (dom[0] * k, dom[1] * k)
+                    # the exact stretch |M a| / |a|, when both lengths are exact
+                    rx = nx.pop("rest", None)
+                    if rx is not None and "axis" in jx and "axis" in nx:
+                        lo, ln = _xlen(jx["axis"]), _xlen(nx["axis"])
+                        kx = ln / lo if lo is not None and ln is not None else None
+                        rx = rx * kx if type(kx) is XN.Exact else None
+                        if type(rx) is XN.Exact:
+                            nx["rest"] = rx
+            if jx is not None:
+                _set_joint_x(nj, nx.get("pivot"), nx.get("axis"), nx.get("rest"))
             posed.append(nj)
         parts = [(name, self._apply_mat(geo, mat, True)) for name, geo in rig.parts]
         anchors = {k: self._pose_anchor_value(v, mat) for k, v in rig.anchors.items()}
@@ -2329,7 +2672,7 @@ class Env:
         if isinstance(v, tuple) and len(v) in (3, 5) and v \
                 and v[0] in ("frame", "axis", "segment"):
             return self._apply_mat(v, mat)
-        if isinstance(v, tuple) and len(v) == 3 and all(isinstance(c, (int, float)) for c in v):
+        if isinstance(v, tuple) and len(v) == 3 and all(isinstance(c, XN.NUM_TYPES) for c in v):
             return mat.xform_point(v)
         if self._is_surface_value(v):
             # A Surface-valued anchor — a PORT that names a face (§A0.5) — rides
@@ -2542,7 +2885,7 @@ class Env:
         ])
 
     def _xf_move(self, subj, call):
-        v = self._v3(self.eval(call.pos[0]))
+        v = self._v3x(self.eval(call.pos[0]))
         return self._apply_mat(subj, G.Mat4.translate(v))
 
     def _about_pivot(self, subj, call):
@@ -2563,8 +2906,8 @@ class Env:
                 raise EvalError("`about: center` measures the piped subject's own "
                                 "centroid — this subject carries no geometry to "
                                 "measure; give an explicit point instead")
-            return self._geo_centroid(subj)
-        return self._v3(self.eval(ab))
+            return self._geo_centroid_x(subj)
+        return self._v3x(self.eval(ab))
 
     def _rot_about(self, subj, call, rmat, pivot=None):
         """Apply a rotation about a pivot as EXACTLY the pre-centering idiom —
@@ -2575,7 +2918,7 @@ class Env:
         p = pivot if pivot is not None else self._about_pivot(subj, call)
         if p is None or p == (0.0, 0.0, 0.0):
             return self._apply_mat(subj, rmat)
-        p = self._v3(p)
+        p = self._v3x(p)
         subj = self._apply_mat(subj, G.Mat4.translate((-p[0], -p[1], -p[2])))
         subj = self._apply_mat(subj, rmat)
         return self._apply_mat(subj, G.Mat4.translate(p))
@@ -2602,9 +2945,11 @@ class Env:
             if "about" in call.named:
                 raise EvalError("`rotate(angle, <frame>)` already pivots about "
                                 "the frame's origin — drop `about:`")
-            rmat = G.Mat4.axis_angle(self._v3(axv[2]), a)
-            return self._rot_about(subj, call, rmat, pivot=self._v3(axv[1]))
-        axis = self._v3(axv)
+            fx = frame_x(axv)
+            nrm, org = (fx[1], fx[0]) if fx is not None else (axv[2], axv[1])
+            rmat = G.Mat4.axis_angle(self._v3x(nrm), a)
+            return self._rot_about(subj, call, rmat, pivot=self._v3x(org))
+        axis = self._v3x(axv)
         return self._rot_about(subj, call, G.Mat4.axis_angle(axis, a))
 
     def _xf_align(self, subj, call):
@@ -2623,7 +2968,7 @@ class Env:
 
     def _xf_scale(self, subj, call):
         v = self.eval(call.pos[0])
-        s = self._v3(v) if isinstance(v, tuple) else float(v)
+        s = self._v3x(v) if isinstance(v, tuple) else self._sx(v)
         return self._apply_mat(subj, G.Mat4.scale(s))
 
     def _xf_bevel(self, subj, call):
@@ -2665,14 +3010,14 @@ class Env:
     def _build_piped(self, subj, call):
         h = call.head
         if h == "extrude":
-            height = float(self.eval(call.pos[0]))
-            return G.Extrude(subj, height)
+            height = self._sx(self.eval(call.pos[0]))
+            return self._extrude(subj, height)
         if h == "revolve":
-            angle = float(self.eval(call.pos[0])) if call.pos else TAU
+            angle = self._sx(self.eval(call.pos[0])) if call.pos else self._tau()
             return self._revolve_or_fold(subj, angle)
         if h == "thicken":
-            t = float(self.eval(call.pos[0])) if call.pos else 0.04
-            return G.Extrude(subj, t)
+            t = self._sx(self.eval(call.pos[0])) if call.pos else 0.04
+            return self._extrude(subj, t)
         if h == "shell":
             t = float(self.eval(call.pos[0])) if call.pos else 0.04
             return G.Shell(subj, t)
@@ -2697,13 +3042,32 @@ class Env:
     # =================== build ops (call form) ===================
     def _call_extrude(self, n: A.Call):
         prof = self.eval(n.pos[0])
-        h = float(self.eval(n.pos[1]))
-        return G.Extrude(prof, h)
+        h = self._sx(self.eval(n.pos[1]))
+        return self._extrude(prof, h)
 
     def _call_revolve(self, n: A.Call):
         prof = self.eval(n.pos[0])
-        angle = float(self.eval(n.pos[1])) if len(n.pos) > 1 else TAU
+        angle = self._sx(self.eval(n.pos[1])) if len(n.pos) > 1 else self._tau()
         return self._revolve_or_fold(prof, angle)
+
+    @staticmethod
+    def _tau():
+        """A full turn: the exact 2 pi."""
+        return XN.TAU
+
+    @staticmethod
+    def _extrude(prof, h):
+        """`G.Extrude` with the height lowered; an exact height rides in `x`."""
+        if type(h) is XN.Exact:
+            return G.Extrude(prof, float(h), x={"height": h})
+        return G.Extrude(prof, h)
+
+    @staticmethod
+    def _revolve(prof, angle):
+        """`G.Revolve` with the angle lowered; an exact angle rides in `x`."""
+        if type(angle) is XN.Exact:
+            return G.Revolve(prof, float(angle), x={"angle": angle})
+        return G.Revolve(prof, angle)
 
     def _axis_symmetric_xf(self, mats):
         """True when the COMPOSED transform keeps a Z-axis-centered planar prim
@@ -2715,7 +3079,8 @@ class Env:
         full = G.Mat4()
         for m in mats:                       # prof = Xf(m0, Xf(m1, prim)) → m0 @ m1
             full = full @ m
-        m = full.m
+        # an exact composed transform decides on its exact entries
+        m = full.x if full.x is not None else full.m
         eps = 1e-9
         if abs(m[2]) > eps or abs(m[6]) > eps:          # ẑ image tilts
             return False
@@ -2756,9 +3121,9 @@ class Env:
                 marks.append(core.place)
             core = core.child
         if not (isinstance(core, G.Prim) and core.kind in ("disc", "annulus", "sector")):
-            return G.Revolve(prof, angle)
+            return self._revolve(prof, angle)
         if not self._axis_symmetric_xf(mats):
-            return G.Revolve(prof, angle)
+            return self._revolve(prof, angle)
         if core.kind == "sector":
             # reflections flip the sector's angular orientation; growing then
             # reflecting ≠ reflecting then growing — keep the Revolve there
@@ -2766,12 +3131,14 @@ class Env:
             for m in mats:
                 full = full @ m
             if full.linear_det() < 0:
-                return G.Revolve(prof, angle)
-            a0, a1, rr = core.params["a0"], core.params["a1"], core.params["r"]
-            if (a1 - a0) + angle >= TAU - 1e-9:
-                folded = G.Prim("disc", {"r": rr})
+                return self._revolve(prof, angle)
+            # the exact sector parameters when the sector carries them
+            px = dict(core.params, **(core.x or {}))
+            a0, a1, rr = px["a0"], px["a1"], px["r"]
+            if (a1 - a0) + angle >= self._tau() - 1e-9:
+                folded = self._prim("disc", {"r": rr})
             else:
-                folded = G.Prim("sector", {"r": rr, "a0": a0, "a1": a1 + angle})
+                folded = self._prim("sector", {"r": rr, "a0": a0, "a1": a1 + angle})
         else:
             folded = core                    # disc/annulus: swept set == profile
         print("  ! revolve dropped (flat no-op): this profile is centred on the "
@@ -2787,8 +3154,8 @@ class Env:
 
     def _call_thicken(self, n: A.Call):
         prof = self.eval(n.pos[0])
-        t = float(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.04
-        return G.Extrude(prof, t)
+        t = self._sx(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.04
+        return self._extrude(prof, t)
 
     def _call_shell(self, n: A.Call):
         t = float(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.04
@@ -2953,10 +3320,14 @@ class Env:
 
     def _frames_ring(self, count, radius, at=(0, 0, 0), face_out=True, start=0.0):
         fr = []
+        # the step is the exact turn k/count (plan Part 2, change 2): its cos
+        # and sin lie in the field of `exactnum`
+        tau = XN.TAU
+        cos, sin = XN.cos, XN.sin
         for k in range(count):
-            th = TAU * k / count + start
-            pos = (at[0] + radius * fmath.cos(th),
-                   at[1] + radius * fmath.sin(th),
+            th = tau * k / count + start
+            pos = (at[0] + radius * cos(th),
+                   at[1] + radius * sin(th),
                    at[2])
             rot = G.Mat4.rot("z", th) if face_out else G.Mat4()
             fr.append(G.Frame(pos, rot))
@@ -2967,8 +3338,9 @@ class Env:
         fr = []
         for r in range(rows):
             for c in range(cols):
-                x = (c - (cols - 1) / 2) * gx
-                y = (r - (rows - 1) / 2) * gy
+                # the exact centred lattice: (c - (cols - 1)/2) * gx
+                x = (c - XN.Exact.rat(Fraction(cols - 1, 2))) * gx
+                y = (r - XN.Exact.rat(Fraction(rows - 1, 2))) * gy
                 fr.append(G.Frame((x, y, 0), G.Mat4()))
         return G.FrameSet(fr)
 
@@ -2978,7 +3350,13 @@ class Env:
         right)` VALUE a `of { f: Frame -> … }` closure reads — `f.origin`/`.normal`/
         `.up`/`.right` resolve against this tuple in `_ev_FieldAcc`. Basis columns
         follow `_frame_mat`: col0=right, col1=up, col2=normal, col3=origin."""
-        m = f.mat().m
+        mat = f.mat()
+        # an exact stamp frame gives an EXACT frame value (ruling Q15)
+        if mat.x is not None:
+            e = mat.x
+            return XFrame.of(((e[3], e[7], e[11]), (e[2], e[6], e[10]),
+                              (e[1], e[5], e[9]), (e[0], e[4], e[8])))
+        m = mat.m
         return ("frame",
                 (m[3], m[7], m[11]),      # origin (translation column)
                 (m[2], m[6], m[10]),      # normal (col 2)
@@ -3049,7 +3427,7 @@ class Env:
                 fval = fval if fval is not None else self._frame_value(f)
                 scope[pname] = fval
             else:
-                scope[pname] = float(idx)
+                scope[pname] = XN.num(idx)
 
     def _stamp_by_port(self, n: A.Call):
         """The stamping family's seat selector (§C site override): `by:` names a
@@ -3407,25 +3785,26 @@ class Env:
             return fs
         if h == "map":
             c0 = self._parg(n, 0, "count")
-            if not isinstance(c0, (int, float)):
+            if not isinstance(c0, XN.NUM_TYPES):
                 raise EvalError("`map` takes a count, not a FrameSet — to place "
                                 "copies on a ring use `place (ring …) of {…}`")
             count = int(round(c0))
             return G.FrameSet([G.Frame((0, 0, 0), G.Mat4()) for _ in range(count)])
         if h in ("ring", "radial"):
             count = int(round(self._parg(n, 0, "count")))
-            radius = float(self._parg(n, 1, "radius", 0.0))
-            at = self._bare_at3(self.named(n, "at", (0, 0, 0)))
-            start = float(self.named(n, "start", 0.0))
+            # an omitted radius or start is the exact 0
+            radius = self._sx(self._parg(n, 1, "radius", 0))
+            at = self._bare_at3(self.named(n, "at", (0, 0, 0)), exact=True)
+            start = self._sx(self.named(n, "start", 0))
             return self._frames_ring(count, radius, at, start=start)
         if h == "linear":
             count = int(round(self._parg(n, 0, "count")))
-            offset = self._v3(self._parg(n, 1, "offset", (0, 0, 0)))
+            offset = self._v3x(self._parg(n, 1, "offset", (0, 0, 0)))
             return self._recentre(self._frames_linear(count, offset), n)
         if h == "grid":
             rows = int(round(self._parg(n, 0, "rows", 1)))
             cols = int(round(self._parg(n, 1, "cols", 1)))
-            gap = self._parg(n, 2, "gap", 1.0)
+            gap = self._parg(n, 2, "gap", 1)
             # FORWARD-COMPAT: a bare `grid` is a 2-D rows×cols lattice — there is
             # no third axis for gap's z component to price. The checker refuses a
             # literal 3+-tuple `gap:` (checker.py _inf_Call); this is the runtime
@@ -3444,7 +3823,7 @@ class Env:
                     "third axis to price; give `gap:(gx, gy)`")
             if isinstance(gap, tuple):
                 if gap and gap[0] in ("frame", "axis"):
-                    gap = self._v3(gap)
+                    gap = self._v3x(gap)
                 elif len(gap) == 2:
                     # bare grid's `gap:` is a 2-D lattice pitch (gx, gy) — the
                     # DOCUMENTED arity here (a bare grid has no third axis, per
@@ -3452,15 +3831,15 @@ class Env:
                     # arity decision 2, DECISIONS.md 2026-07-29) rather than
                     # delegating to the now-strict `_v3`, which only accepts a
                     # scalar or an exact 3-tuple.
-                    gap = (float(gap[0]), float(gap[1]), 0.0)
+                    gap = (self._sx(gap[0]), self._sx(gap[1]), self._sx(0))
                 else:
-                    gap = self._v3(gap)   # any other arity: strict _v3 refuses
+                    gap = self._v3x(gap)   # any other arity: strict _v3 refuses
             else:
                 gap = (gap, gap, 0)
             return self._recentre(self._frames_grid(rows, cols, gap), n)
         raise EvalError(f"'{h}' is not a frame combinator")
 
-    def _bare_at3(self, val) -> G.Vec:
+    def _bare_at3(self, val, exact: bool = False) -> G.Vec:
         """Bare (worldspace) `at:` (grid/linear/ring/radial, no `on` host) is a
         3-AXIS point. Strict-vector-arity decision 3 (DECISIONS.md 2026-07-29)
         AMENDS the prior bare-at:/spread: slice's choice to pad a 2-tuple `at:`
@@ -3473,7 +3852,7 @@ class Env:
                 val and val[0] in ("frame", "axis")):
             raise EvalError("worldspace `at:` is a 3-axis point; chart "
                             "coordinates take `on <surface>`")
-        return self._v3(val)
+        return self._v3x(val) if exact else self._v3(val)
 
     def _recentre(self, fs: G.FrameSet, n: A.Call) -> G.FrameSet:
         """Bare `grid`/`linear`'s `at:` (TODO decision 1, DECISIONS.md
@@ -3491,7 +3870,7 @@ class Env:
         `_bare_at3`). Absent `at:` (default `(0,0,0)`) returns `fs` UNCHANGED
         (same object, not just equal) — `at:`-absent behavior stays
         byte-identical."""
-        at = self._bare_at3(self.named(n, "at", (0, 0, 0)))
+        at = self._bare_at3(self.named(n, "at", (0, 0, 0)), exact=True)
         if at == (0.0, 0.0, 0.0):
             return fs
         return G.FrameSet([G.Frame((f.pos[0] + at[0], f.pos[1] + at[1], f.pos[2] + at[2]),
@@ -3650,7 +4029,7 @@ class Env:
                             f"{len(sc)} components")
         if isinstance(sc, (tuple, list)) and len(sc) >= 2:
             slo, shi = float(sc[0]), float(sc[1])
-        elif isinstance(sc, (int, float)):
+        elif isinstance(sc, XN.NUM_TYPES):
             slo = shi = float(sc)
         else:
             slo, shi = 1.0, 1.0
@@ -3689,7 +4068,7 @@ class Env:
 
     @staticmethod
     def _split2(g):
-        if isinstance(g, (int, float)):
+        if isinstance(g, XN.NUM_TYPES):
             return g, g
         if isinstance(g, tuple) and len(g) >= 2:
             return g[0], g[1]
@@ -3707,7 +4086,12 @@ class Env:
         copy — the bore_roller/vent_collar corpus bug). A closed loop of n items is
         step 1/n (endpoint-exclusive), matching `ring`'s `k/count`. A PROPER sub-arc
         of a periodic axis (not the full span) keeps posts at both ends — its
-        endpoints are distinct points."""
+        endpoints are distinct points.
+
+        A chart coordinate is INEXACT in the first scope of `B-ZFIGHT` Part 2
+        (a chart samples a realized surface), so the spec is lowered here: an
+        explicit lowering point, the same one the Rust port computes in f64."""
+        spec, anchor = XN.lower(spec), XN.lower(anchor)
         if count <= 1:
             return [anchor]
 
@@ -3927,12 +4311,12 @@ class Env:
 
     def _eval_closure_body_at(self, closure: A.Closure, idx: int):
         """Evaluate a distribution closure body with its index binder in scope.
-        A sort-less (or `index`-sorted) first param binds `float(idx)` — the same
+        A sort-less (or `index`-sorted) first param binds the index (`exactnum.num(idx)`) — the same
         back-compat rule the seat stamper uses (`of { i -> … }`). The `Frame` binder
         stays parts-only in v1 (rejected on a mark closure by the checker, §13.E)."""
         scope = {}
         if closure.params:
-            scope[closure.params[0][0]] = float(idx)
+            scope[closure.params[0][0]] = XN.num(idx)
         self.push(scope)
         try:
             return self.eval(closure.body)
@@ -4152,7 +4536,7 @@ class Env:
         for idx in range(count):
             scope = {}
             if closure.params:
-                scope[closure.params[0][0]] = float(idx)
+                scope[closure.params[0][0]] = XN.num(idx)
             self.push(scope)
             rec = None
             try:
@@ -4228,7 +4612,7 @@ class Env:
             sides = []
             prov = self._record_provider(n, closure, 2, False)
             for idx in range(2):
-                self.push({closure.params[0][0]: float(idx)})
+                self.push({closure.params[0][0]: XN.num(idx)})
                 try:
                     if prov is not None:
                         cp = dict(prov)
@@ -4300,8 +4684,16 @@ class Env:
                 reflect = G.Mat4.scale(
                     {"x": (-1, 1, 1), "y": (1, -1, 1), "z": (1, 1, -1)}[a.id])
         if reflect is None and "normal" in n.named:
-            v = self._v3(self.eval(n.named["normal"]))
+            v = self._v3x(self.eval(n.named["normal"]))
             live = [abs(c) > 1e-6 for c in v]
+            if sum(live) and XN.all_exact(v):
+                # the exact reflection (`B-ZFIGHT` Part 2): H = I − 2nnᵀ/(n·n)
+                # is rational on a rational normal, with no square root
+                reflect = (G.Mat4.scale(tuple(-1 if hit else 1 for hit in live))
+                           if sum(live) == 1 else G.Mat4.reflect(v))
+            else:
+                v = tuple(float(c) for c in v)
+        if reflect is None and "normal" in n.named:
             if sum(live) == 0:
                 # a zero vector picks no plane — refuse loudly (never emit a
                 # silent identity "mirror")
@@ -4329,7 +4721,7 @@ class Env:
         if reflect is None:
             reflect = G.Mat4.scale((-1, 1, 1))
         if "at" in n.named:
-            p = self._v3(self.eval(n.named["at"]))
+            p = self._v3x(self.eval(n.named["at"]))
             reflect = (G.Mat4.translate(p) @ reflect
                        @ G.Mat4.translate((-p[0], -p[1], -p[2])))
         return reflect
@@ -5343,6 +5735,53 @@ def _mark_poly_2d(m, cx, cy, frame=None):
             for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
 
 
+def _joint_target_x(raw, posed, mat, tup_ok=True):
+    """The EXACT `(pivot, axis)` a joint reads off its target value `raw`
+    (`B-ZFIGHT` Part 2): an exact frame gives (origin, normal), an exact axis
+    (pivot, dir), an exact segment (midpoint, chord). `posed` says the target
+    rides the subject's seat `mat` (`_pose_anchor`), with the laws of
+    `_apply_mat`: a point is a point, an axis direction a vector, a frame
+    normal a covector. Any other target, or an inexact step, is
+    `(None, None)`."""
+    fx = frame_x(raw)
+    tx = tup_x(raw) if tup_ok else None
+    if fx is not None:
+        o, d, law = fx[0], fx[1], "covector"
+    elif tx is not None and raw[0] == "axis":
+        (o, d), law = tx, "vector"
+    elif tx is not None and raw[0] == "segment":
+        a, b = tx
+        if posed:
+            a, b = _xpose_point(mat, a), _xpose_point(mat, b)
+            if a is None or b is None:
+                return None, None
+        md = _xmid_chord(a, b)
+        return md if md is not None else (None, None)
+    else:
+        return None, None
+    if posed:
+        o, d = _xpose_point(mat, o), _xpose_dir(mat, d, law)
+        if o is None or d is None:
+            return None, None
+    return o, d
+
+
+def _set_joint_x(row, pivx, axx, restx):
+    """Write the exact record of a joint row and lower its f64 fields from it:
+    `row["x"]` is `{"pivot", "axis", "rest"}` with the exact members only."""
+    x = {}
+    if pivx is not None:
+        x["pivot"] = pivx
+        row["pivot"] = XN.lower(pivx)
+    if axx is not None:
+        x["axis"] = axx
+        row["axis"] = XN.lower(axx)
+    if restx is not None:
+        x["rest"] = restx
+        row["dof_value"] = float(restx)
+    row["x"] = x or None
+
+
 def _joint_target_seats(st: A.JointStmt, val) -> bool:
     """Does a BARE joint (no `by:`) seat its subject on this target value?
 
@@ -6075,13 +6514,21 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             return env._apply_mat(val, part_mat)
 
         pivot, axis = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+        # the EXACT pivot, axis and rest (`B-ZFIGHT` Part 2, ruling Q16):
+        # computed beside the f64 ones, and the row's f64 values become their
+        # lowering at the end. None = INEXACT. The Rust twin is
+        # `compile::eval_direct_joints`.
+        z, one = XN.ZERO, XN.ONE
+        pivx, axx = (z, z, z), (z, z, one)
+        restx = z
         travel = st.jkind == "travel"
         path = None
         path_pieces = None
         av = None
         if st.to is not None and not travel:
             try:
-                av = _pose_anchor(env.eval(st.to))
+                raw = env.eval(st.to)
+                av = _pose_anchor(raw)
                 if not isinstance(av, tuple) and env._is_surface_value(av):
                     # runtime backstop (checker.py's `check_joint` refuses a
                     # LITERAL `to:<region-anchor-name>` statically; this catches
@@ -6094,6 +6541,10 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                     print(f"  ! joint '{st.name}': {msg}")
                     EVAL_SKIPS.append((sd.name, f"joint {st.name}", msg))
                 elif isinstance(av, tuple) and av:
+                    if av[0] in ("axis", "frame", "segment"):
+                        pivx, axx = _joint_target_x(
+                            raw, av is not raw, part_mat,
+                            exact_target_expr(st.to, dm))
                     if av[0] == "axis":
                         pivot, axis = av[1], av[2]
                     elif av[0] == "frame":
@@ -6126,6 +6577,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                         pivot = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2,
                                  (a[2] + b[2]) / 2)
                         axis = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+                        pivx = axx = None        # a rail's chord is INEXACT
             except EvalError:
                 pass
         if st.reversed:
@@ -6134,11 +6586,15 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             # sense. Carried on the axis vector, so the pseudovector law (D6)
             # preserves the chosen sense through later mirrors/mates.
             axis = tuple(-c for c in axis)
+            if axx is not None:
+                axx = tuple(-c for c in axx)
         dof_value, drivers = 0.0, set()
         dof_node = st.dof_expr if st.dof_expr is not None else st.dof_default
         if dof_node is not None:
             try:
-                dof_value = float(env.eval(dof_node))
+                dv = env.eval(dof_node)
+                dof_value = float(dv)
+                restx = XN.exact_or_none(dv)
             except EvalError as e:
                 # a joint whose DOF expr fails to evaluate silently FREEZES —
                 # this must be loud (a frozen rig looks like an animation bug),
@@ -6157,6 +6613,11 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             if st.jkind == "slide" and dof_units == "fraction":
                 alen = math.sqrt(sum(c * c for c in axis))
                 dof_value *= alen                # fraction of the rail → distance
+                if restx is not None:
+                    xl = _xlen(axx) if axx is not None else None
+                    restx = restx * xl if xl is not None else None
+                    if type(restx) is not XN.Exact:
+                        restx = None
         if travel and st.to is not None:
             try:
                 rail = _pose_anchor(env.eval(st.to))
@@ -6177,9 +6638,11 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                     plen = env._path_length(rail, path)
                     if plen > 1e-12:
                         dof_value /= plen
+                        restx = None             # a path length is INEXACT
                 s = env._path_at(rail, path, dof_value)
                 if s is not None:
                     pivot, axis = s[0], s[1]
+                    pivx = axx = None            # a path sample is INEXACT
         if st.dof_expr is not None:
             drivers = refgraph.ref_closure(sd, st.dof_expr) & pnames
         dof_kind, dom = st.dof_kind or None, st.dof_domain
@@ -6196,6 +6659,8 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         # `sin(phase)*k`, a constant `= 0`) stays raw — only an explicit `ratio` scales.
         if st.jkind == "hinge" and dof_kind in _units.RATIO_KINDS:
             dof_value *= 2 * math.pi
+            if restx is not None:
+                restx = restx * XN.TAU
         domain = None
         _dr = _domain_range(env, dom)
         if _dr is not None:
@@ -6213,6 +6678,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                "dof_value": dof_value, "drivers": drivers,
                "dof_kind": dof_kind, "domain": domain, "cyclic": cyclic,
                "dof_units": dof_units}
+        _set_joint_x(row, pivx, axx, restx)
         if path_pieces is not None:
             row["path_pieces"] = path_pieces
         out.append(row)
@@ -6821,7 +7287,7 @@ def eval_anchors(sd: A.ShapeDef, params: Dict[str, float],
             # surface cannot collide. Posed per copy like every handle
             # (`_pose_anchor_value` wraps a surface value in an Xf).
             try:
-                out[st.name] = env.eval(st.expr)
+                out[st.name] = plain_anchor(env.eval(st.expr), st.expr)
             except EvalError:
                 if isinstance(st, A.AnchorStmt):
                     raise
@@ -7009,7 +7475,7 @@ def _domain_range(env, node):
     except EvalError:
         return None
     if isinstance(v, tuple) and len(v) == 2 \
-            and all(isinstance(x, (int, float)) for x in v):
+            and all(isinstance(x, XN.NUM_TYPES) for x in v):
         return v
     return None
 
@@ -7156,11 +7622,13 @@ def build_manifest(sd: A.ShapeDef, params: Dict[str, float] = None,
                 "domain": list(dom) if isinstance(dom, (tuple, list)) else dom,
                 "default": m["default"]}
 
-    return {
+    # the manifest is JSON data for a consuming engine: every number is its
+    # lowering (an explicit lowering point of the exact value layer)
+    return XN.lower({
         "shape": sd.name,
         "rigged": len(joints) > 0,
         "params": {n: _pmeta(m) for n, m in shape_params(sd, program, base_dir).items()},
         "channels": channels,
         "drivers": {p: sorted(js) for p, js in drivers.items()},
         "joints": [_jrow(j) for j in joints],
-    }
+    })

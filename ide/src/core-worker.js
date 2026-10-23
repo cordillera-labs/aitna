@@ -27,6 +27,9 @@
 //   op "instance_records" { source, path, params, overlays }
 //   op "version"  {}
 //
+//   `params` values are JSON numbers (INEXACT) or rational strings ("1/10",
+//   exact; `aitna_core::compile::params_from_json`).
+//
 //   `overlays` is `{ "<path>": "<source>", … }` — the workspace map (see
 //   `getOverlays()` in main.js). wasm has no filesystem, so this map IS the
 //   file system: an `import` of a path the map does not carry is a genuine

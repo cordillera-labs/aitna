@@ -275,20 +275,20 @@ def _test_image_leaf_wire():
 
 
 def _test_wire_major():
-    """The wire is 5.0 (texture-sort plan step 2: six new `TexOp` operations).
-    A 5.0 reader refuses a 3.x and a 4.x wire at the header and names the
+    """The wire is 6.0 (`B-ZFIGHT` Part 2: the exact value layer). A 6.0 reader
+    refuses a 3.x, a 4.x and a 5.x wire at the header and names the
     migration."""
     fails = 0
-    if (ir.IR_MAJOR, ir.IR_MINOR) != (5, 0):
-        print(f"  FAIL  the wire is {ir.IR_MAJOR}.{ir.IR_MINOR}, not 5.0"); return 1
-    for d, label in ((MIGRATION, "3.x"), (MIGRATION_4, "4.x")):
+    if (ir.IR_MAJOR, ir.IR_MINOR) != (6, 0):
+        print(f"  FAIL  the wire is {ir.IR_MAJOR}.{ir.IR_MINOR}, not 6.0"); return 1
+    for d, label in ((MIGRATION, "3.x"), (MIGRATION_4, "4.x"), (MIGRATION_5, "5.x")):
         old = json.load(open(os.path.join(d, "hinge_walker.ir.json")))
         try:
             ir.asset_from_json(old)
-            print(f"  FAIL  a 5.0 reader accepted a {label} wire"); fails += 1
+            print(f"  FAIL  a 6.0 reader accepted a {label} wire"); fails += 1
         except ValueError as ex:
             if "migrate_wire" in str(ex):
-                print(f"  ok    a 5.0 reader refuses a {label} wire and names migrate_wire")
+                print(f"  ok    a 6.0 reader refuses a {label} wire and names migrate_wire")
             else:
                 print(f"  FAIL  the {label} refusal does not name the migration: {ex}")
                 fails += 1
@@ -308,11 +308,83 @@ MIGRATION_4_FIXTURES = [
     ("hinge_walker.ir.json", "aitna/assets/lib/hinge_walker.aitna", "ir_wire"),
     ("tex_image_probe.ir.json", "aitna/eval/programs/tex_image_probe.aitna", "postfreeze"),
 ]
+# The 5.x → 6.0 MIGRATION fixtures: two 5.0 wire goldens copied, byte for byte,
+# from the commit before the 6.0 release. A 5.x wire is valid 6.0 content, so
+# `migrate_wire` changes its header only; the migrated fixture must equal the
+# fresh 6.0 compile LOWERED to f64 (`_lower_6`), up to the one rounding of each
+# exact value (`_same_lowered`).
+MIGRATION_5 = os.path.join(HERE, "golden", "ir_wire_5x_fixtures")
+MIGRATION_5_FIXTURES = [
+    ("hinge_walker.ir.json", "aitna/assets/lib/hinge_walker.aitna", "ir_wire"),
+    ("tex_image_probe.ir.json", "aitna/eval/programs/tex_image_probe.aitna", "postfreeze"),
+]
 MIGRATION_FIXTURES = [
     ("hazard_bollard.ir.json", "aitna/gallery/hazard_bollard.aitna", "ir_wire"),
     ("hinge_walker.ir.json", "aitna/assets/lib/hinge_walker.aitna", "ir_wire"),
     ("tex_image_probe.ir.json", "aitna/eval/programs/tex_image_probe.aitna", "postfreeze"),
 ]
+
+
+def _lower_6(v, key=None):
+    """A fresh 6.0 wire `v` in the f64 form an older wire holds: each `Mat4`
+    chain becomes its lowered entries `m`, each exact expression its
+    correctly rounded f64, each `param_values` string its f64, and the exact
+    records `x` of the joints and anchors go."""
+    from aitna import exactnum as XN
+    if isinstance(v, list):
+        if XN.is_wire_exact(v) and v[0] in XN_NODES:
+            return float(XN.from_wire(v))
+        return [_lower_6(x) for x in v]
+    if not isinstance(v, dict):
+        return v
+    if v.get("$") == "Mat4" and "x" in v:
+        return {"$": "Mat4", "m": [float(e) for e in ir._mat_from_chain(v["x"]).m]}
+    out = {}
+    for k, x in v.items():
+        if k == "x" and "$" not in v:
+            continue                      # a joint's or an anchor's exact record
+        if k == "param_values":
+            out[k] = {n: (float(XN.X.parse_rat(p)) if isinstance(p, str) else _lower_6(p))
+                      for n, p in x.items()}
+            continue
+        out[k] = _lower_6(x, k)
+    return out
+
+
+# The node names of an exact expression on the 6.0 wire (opsem §7.1); a tagged
+# tuple headed by another string (a finish `target`) is not one.
+XN_NODES = {"rat", "turns", "pi", "sqrt", "cospi", "sinpi", "add", "mul", "neg", "inv"}
+
+
+def _same_lowered(a, b, ulps=4, _n=None):
+    """`a == b`, except that two floats may differ by the rounding of an exact
+    value (`ulps` units in the last place). Returns the count of such floats,
+    or None when `a` and `b` differ otherwise."""
+    import math
+    n = [0] if _n is None else _n
+    if isinstance(a, float) and isinstance(b, (int, float)) and not isinstance(b, bool) \
+            or isinstance(b, float) and isinstance(a, (int, float)) and not isinstance(a, bool):
+        if a == b:
+            return n[0]
+        if abs(a - b) <= ulps * math.ulp(max(abs(a), abs(b))):
+            n[0] += 1
+            return n[0]
+        return None
+    if isinstance(a, dict) and isinstance(b, dict):
+        if a.keys() != b.keys():
+            return None
+        for k in a:
+            if _same_lowered(a[k], b[k], ulps, n) is None:
+                return None
+        return n[0]
+    if isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            return None
+        for x, y in zip(a, b):
+            if _same_lowered(x, y, ulps, n) is None:
+                return None
+        return n[0]
+    return n[0] if a == b else None
 
 
 def _strip_4_only(v):
@@ -335,10 +407,11 @@ def _strip_4_only(v):
 
 
 def _test_migration():
-    """`ir.migrate_wire` upgrades each 3.x fixture to 4.0. The comparison: the
-    migrated wire EQUALS the fresh 4.0 compile of the same asset after
-    `_strip_4_only` removes the `place` marks and completes the materials (the
-    nulls of unstated channels). Every other value must agree."""
+    """`ir.migrate_wire` upgrades each 3.x, 4.x and 5.x fixture to 6.0. The
+    comparison: the migrated wire EQUALS the fresh 6.0 compile of the same
+    asset lowered to f64 (`_lower_6`), up to the one rounding of each exact
+    value; for a 3.x fixture `_strip_4_only` first removes the `place` marks
+    and completes the materials (the nulls of unstated channels)."""
     from aitna import test_ir_wire_postfreeze as PF
     fails = 0
     for fx, rel, route in MIGRATION_FIXTURES:
@@ -352,8 +425,8 @@ def _test_migration():
         else:
             twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
             fresh, _ = PF._wire(rel, twin)
-        want = _strip_4_only(fresh)
-        if got != want:
+        want = _strip_4_only(_lower_6(fresh))
+        if _same_lowered(got, want) is None:
             a = json.dumps(got, sort_keys=True, indent=2).splitlines()
             b = json.dumps(want, sort_keys=True, indent=2).splitlines()
             n = min(len(a), len(b))
@@ -366,10 +439,11 @@ def _test_migration():
         try:
             ir.asset_from_json(got)
         except Exception as ex:  # noqa: BLE001
-            print(f"  FAIL  migration {fx}: the 4.0 reader refuses it: {ex}"); fails += 1
+            print(f"  FAIL  migration {fx}: the 6.0 reader refuses it: {ex}"); fails += 1
             continue
-        print(f"  ok    migration {fx}: 3.x -> 4.0 equals the fresh compile "
-              f"(less place marks and unstated-channel nulls)")
+        print(f"  ok    migration {fx}: 3.x -> 6.0 equals the fresh compile lowered "
+              f"(less place marks and unstated-channel nulls; "
+              f"{_same_lowered(got, want)} values one rounding apart)")
     for fx, rel, route in MIGRATION_4_FIXTURES:
         old = json.load(open(os.path.join(MIGRATION_4, fx)))
         if old.get("aitna_ir") != 4:
@@ -381,12 +455,35 @@ def _test_migration():
         else:
             twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
             fresh, _ = PF._wire(rel, twin)
-        if got != fresh or old.get("aitna_ir") != 4:
+        if _same_lowered(got, _lower_6(fresh)) is None or old.get("aitna_ir") != 4:
             print(f"  FAIL  migration 4.x {fx}: the migrated wire differs from the fresh "
                   f"compile (or the input changed)"); fails += 1
             continue
-        print(f"  ok    migration {fx}: 4.x -> 5.0 equals the fresh compile")
-    for bad in ({"aitna_ir": 5, "aitna_ir_minor": 0}, {"aitna_ir": 2, "aitna_ir_minor": 2}):
+        print(f"  ok    migration {fx}: 4.x -> 6.0 equals the fresh compile lowered")
+    for fx, rel, route in MIGRATION_5_FIXTURES:
+        old = json.load(open(os.path.join(MIGRATION_5, fx)))
+        if old.get("aitna_ir") != 5:
+            print(f"  FAIL  migration fixture {fx} is not a 5.x wire"); fails += 1
+            continue
+        got = ir.migrate_wire(old)
+        if route == "ir_wire":
+            fresh, _ = _wire(rel)
+        else:
+            twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
+            fresh, _ = PF._wire(rel, twin)
+        n = _same_lowered(got, _lower_6(fresh))
+        if n is None or got["aitna_ir"] != 6:
+            print(f"  FAIL  migration 5.x {fx}: the migrated wire differs from the fresh "
+                  f"compile lowered"); fails += 1
+            continue
+        try:
+            ir.asset_from_json(got)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  FAIL  migration 5.x {fx}: the 6.0 reader refuses it: {ex}"); fails += 1
+            continue
+        print(f"  ok    migration {fx}: 5.x -> 6.0 changes only the header "
+              f"({n} values one rounding apart from the fresh compile)")
+    for bad in ({"aitna_ir": 6, "aitna_ir_minor": 0}, {"aitna_ir": 2, "aitna_ir_minor": 2}):
         try:
             ir.migrate_wire(bad)
             print(f"  FAIL  migrate_wire accepted a {bad['aitna_ir']}.x wire"); fails += 1

@@ -611,3 +611,101 @@ def sqrt_rational(q: Fraction) -> KElem:
     if neg:
         out = out._mul_same(KElem.root(4, 1).lift(F))
     return out
+
+
+# ------------------------------------------------------------ reduction --
+# The SMALLEST FIELD of a value (ruling Q14, `B-ZFIGHT` Part 2): the one
+# canonical form of the 6.0 wire writes each irrational coefficient in the
+# smallest field of the family that holds it, so equal values write equal
+# bytes whatever field they were computed in. Normative, the same in both
+# kernels (`exact_field.rs::reduce`):
+#
+# * the CANDIDATES for an element of F = (N, P) are the fields (N', P') of the
+#   family with N' | N (N' = 1 or 4 | N') and P' a subset of
+#   P ∪ {primes covered by N}, none of them covered by N';
+# * they are tried in the order (degree, N', P' as a sorted tuple), and the
+#   first that holds the element wins;
+# * an element is in a candidate when it is a rational combination of the
+#   candidate's canonical basis lifted into F. The combination is unique, so
+#   the reduced element is too.
+
+def basis_keys(F: Field):
+    """The canonical basis of F as (mask, e) labels, sorted."""
+    es = [e for e in range(F.N) if F.is_basis(e)] if F.N > 1 else [0]
+    return sorted((m, e) for m in range(1 << len(F.P)) for e in es)
+
+
+def _subfield_candidates(F: Field):
+    primes = set(F.P) | {p for p, _ in factorize(F.N) if covered(p, F.N)} \
+        if F.N > 1 else set(F.P)
+    if F.N % 8 == 0:
+        primes.add(2)
+    primes = sorted(primes)
+    out = []
+    for Np in range(1, F.N + 1):
+        if F.N % Np or (Np != 1 and Np % 4):
+            continue
+        free = [p for p in primes if not covered(p, Np)]
+        for mask in range(1 << len(free)):
+            Pp = tuple(free[j] for j in range(len(free)) if mask >> j & 1)
+            out.append((degree_of(Np, Pp), Np, Pp))
+    out.sort()
+    return out
+
+
+def _solve(x: KElem, Fp: Field):
+    """x as an element of the subfield Fp (canonical basis), or None."""
+    F = x.F
+    cols = []
+    for key in basis_keys(Fp):
+        cols.append(KElem(Fp, {key: Fraction(1)}).lift(F).c)
+    rows = sorted(set(k for col in cols for k in col) | set(x.c))
+    # Gaussian elimination on the augmented matrix [cols | x]
+    n = len(cols)
+    mat = [[col.get(r, Fraction(0)) for col in cols] + [x.c.get(r, Fraction(0))]
+           for r in rows]
+    piv_cols = []
+    rank = 0
+    for c in range(n):
+        piv = next((i for i in range(rank, len(mat)) if mat[i][c]), None)
+        if piv is None:
+            continue
+        mat[rank], mat[piv] = mat[piv], mat[rank]
+        pv = mat[rank][c]
+        mat[rank] = [v / pv for v in mat[rank]]
+        for i in range(len(mat)):
+            if i != rank and mat[i][c]:
+                f = mat[i][c]
+                mat[i] = [a - f * b for a, b in zip(mat[i], mat[rank])]
+        piv_cols.append(c)
+        rank += 1
+    if any(row[n] for row in mat[rank:]):
+        return None
+    keys = basis_keys(Fp)
+    coef = {}
+    for i, c in enumerate(piv_cols):
+        if mat[i][n]:
+            coef[keys[c]] = mat[i][n]
+    return KElem(Fp, coef)
+
+
+_REDUCE_MEMO: dict = {}
+
+
+def reduce(x: KElem) -> KElem:
+    """x in the smallest field of the family that holds it (see above)."""
+    key = (x.F.N, x.F.P, tuple(x.terms()))
+    hit = _REDUCE_MEMO.get(key)
+    if hit is not None:
+        return hit
+    out = x
+    for _deg, Np, Pp in _subfield_candidates(x.F):
+        if (Np, Pp) == (x.F.N, x.F.P):
+            break
+        y = _solve(x, field(Np, Pp))
+        if y is not None:
+            out = y
+            break
+    if len(_REDUCE_MEMO) < 1 << 14:
+        _REDUCE_MEMO[key] = out
+    return out

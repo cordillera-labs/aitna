@@ -4663,6 +4663,37 @@ These rule open questions of `agent-plans/2026-10-19-zfight-visibility-precision
   operation on an exact value, and `eval_bin` evaluates it as the reference
   does.
 
+## The exact value layer's wire form and its frames (RULED by Alex 2026-10-21)
+
+These rule the three questions the `B-ZFIGHT` Part 2 build opened
+(`agent-plans/2026-10-19-zfight-visibility-precision.md` §F, Q13 to Q15).
+
+- **Q13, an inexact value on the 6.0 wire is a bare JSON number.** The
+  `inexact` node leaves the closed node set. **Why:** no exact expression can
+  hold an inexact leaf (an operation with an inexact operand is inexact), so a
+  tagged `["inexact", f]` would stand only where a bare number already says the
+  same. A reader tells the two apart by the JSON type: a number is an f64, a
+  list headed by a node name is exact.
+- **Q14, one canonical form: a value is written in its smallest field.** Before
+  a producer writes an irrational value, it reduces each coefficient to the
+  smallest field of the family that holds it, so equal values write equal
+  bytes whatever field they were computed in. **Why:** the 6.0 wire must not
+  depend on the construction path of a value, and Part 5 needs the same
+  reduction to hash a plane.
+- **Q15, a frame the IR names exactly stays exact.** First the stamp `Frame`
+  binder (its matrix is exact already), then `@` on a prim face (the exact
+  bounds of the prim through the exact `Xf` chain). **Why:** ruling Q9 says so,
+  and the rotation-pivot law ("byte-identical to the manual spelling") then
+  holds on the 6.0 wire, not on the lowering only.
+- **Q16 (RULED by Alex 2026-10-22), a joint's exact pivot, axis and rest go
+  BESIDE the f64 fields,** in a record `x`, and the fields hold the lowering.
+  The same rule holds for an `axis` or `frame` anchor node. **Why:** the
+  lowering is unique (correctly rounded), so every rig consumer, the IDE's
+  JavaScript pose port among them, reads one f64 and needs no exact reader.
+  The consumers that need the exact value (the review, a later `B-ZFIGHT`
+  Part) read the record. It is the pattern the `Xf` already uses: the exact
+  chain beside one rounded matrix. The cost is the bytes of the record.
+
 ## The texture maps take a FIELD first; a constant is refused (RATIFIED by Alex 2026-10-21)
 
 `smoothstep(t, lo, hi)`, `clamp(t, lo, hi)` and `remap(t, lo, hi)` are scalar
@@ -4885,3 +4916,33 @@ plan holds the reasons.
   boundaries, the worker pool, the heavy kernels, then query-based
   incremental compilation only if the target is still missed. A cached or
   parallel build equals a clean serial build bit for bit.
+
+## Rulings on `B-ZFIGHT` Part 3, plane provenance (RATIFIED by Alex 2026-10-22)
+
+Alex approved the recommendations of Q17 to Q25 in
+`agent-plans/2026-10-19-zfight-visibility-precision.md` (§F, design in §K).
+The plan holds the reasons.
+
+- **Q17.** A kernel coplanar face that holds two exact planes gets one MERGED
+  record of candidate planes, and the review resolves each triangle against
+  them. The face is not split, so the kernel output does not change.
+- **Q18.** The side facets of `cyl`, `cone`, `sphere` and a full `revolve`
+  carry exact planes in `Q(ζ_N)` of the segment count, flagged as facets.
+  Different tessellations stay parked with Q5.
+- **Q19.** The realizer lowers each RATIONAL leaf vertex once from its exact
+  value first; the cost of irrational vertices is measured before they follow.
+- **Q20.** The in-plane region is decided exactly for exact leaf polygons.
+  Elsewhere an overlap narrower than the stated realizer error (Q24) does not
+  fire and is reported as mesh-level.
+- **Q21.** The Blender reference stamps the plane at the leaf (`aitna_plane`)
+  and verifies it at review time.
+- **Q22.** The `align_z` near-vertical snap is a defect: it is made exact in
+  both kernels, with its own regold, before strut cap planes are built.
+- **Q23.** The second sheet of an `extrude` or `shell` gets its own plane
+  record; `prov` does not change.
+- **Q24.** The stated realizer error is, in Rust, the kernel export tolerance
+  plus one f32 step, and in Blender, the `_clean_coincident` weld radius plus
+  one f32 step.
+- **Q25.** The slice that carries planes through the kernel lands with or after
+  the Part 0.2 exposure test, so a sealed cavity does not become a Rust false
+  positive.
