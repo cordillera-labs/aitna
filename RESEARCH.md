@@ -5949,3 +5949,25 @@ measurement that built it:
 - **The release CLI can lack `export`.** `rust/target/release/aitna` is built
   on demand, so an old build answers `unknown command "export"`. Build it
   (`cargo build --release -p aitna-cli`) before an export comparison.
+
+## The exact chain stops at the Rust realizer; the kernel keeps a per-triangle reference (2026-10-22)
+
+Found by the `B-ZFIGHT` Part 3 survey (plan §K.1, §K.2). Two facts that a
+reader of the code gets wrong in the same direction.
+
+- **The Rust realizer reads no exact record.** With `AITNA_IR6=1` the IR holds
+  exact `Mat4.x`, `Prim.x`, `Extrude.x` and `Revolve.x`, but each `Xf` arm of
+  `realize.rs` rebuilds the matrix with `Mat4::of(a)` (`x: None`), and the root
+  accumulator is the inexact `Mat4::IDENT`. So the switch makes the WIRE exact,
+  not the mesh: a realized vertex is still four roundings (the parameter, the
+  f64 local vertex, the matrix entries, `xform_point`). Keeping `x` is not
+  enough alone: start the accumulator at `Mat4::ident()` too, or
+  `Mat4::matmul` falls back to f64 at the root.
+- **`manifold-rust` keeps the input reference of each output triangle.**
+  `update_reference` copies the whole `TriRef` of the source triangle, and
+  `get_mesh_gl` writes `face_id` per triangle. The id is constant across a
+  kernel coplanar face only because `csg::per_face_ids` makes it so, to keep
+  `TriRef::same_face` (and so the kernel output) unchanged. Do not read the
+  first-wins rule as a limit of the kernel; read it as the rule that keeps the
+  output bit-identical. One exception: `edge_op::recursive_edge_swap` gives a
+  degenerate triangle the reference of its neighbour.
