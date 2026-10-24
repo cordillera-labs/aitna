@@ -2705,3 +2705,28 @@ comments say. Treat a debug timeout as no result, not as a regression.
 3. Make the gate test refuse to run in a debug build, with a message that names
    the release command.
 Update the doc comment in each case.
+
+---
+
+## The pipeline ratchet has no reference baseline and no CI job (2026-10-24)
+
+`ide/tools/pipeline-timings.mjs --gate` compares a run against the entry of
+its machine in `ide/tools/pipeline-timings.baseline.json`. The file holds no
+entry: the reference machine is `phobos` (ruling P1), and nobody has run
+`--update-baseline` there. So the gate is not active on any machine, and it
+exits 0 with `GATE INACTIVE`. The `kalliope` numbers in the live-edit plan
+§2.1 are evidence only. **Exit:** record `phobos/native` and
+`phobos/browser` on `phobos`, and add a job on that self-hosted runner that
+runs both modes with `--gate`.
+
+## The browser timing report skips four programs and has no split for a timeout (2026-10-24)
+
+The browser workspace is flat (`ide/src/workspace.js`, `safeName`), so a
+program that imports `lib/x` cannot be loaded there. The report marks it
+`skipped`: `idle_beacon`, `mounted_bracket`, `sensor_tower`,
+`spaceship_patrol`. A build that the IDE's 30 s worker timeout stops returns
+no stage record, so the report has no stage split for it and takes its heavy
+classes from a native report (`--classes-from`). **Exit:** a workspace with
+directories, and a build that the IDE can cancel between stages (plan §4
+step 2) and that then returns the record of the stages it ran.
+

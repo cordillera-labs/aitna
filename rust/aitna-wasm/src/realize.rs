@@ -28,7 +28,7 @@
 //! clip instead: the `--clip` mode of `aitna/bpy/export.py`, which a game engine
 //! selects by state.
 //!
-//! Determinism: no clock, no randomness, every transcendental inside the core
+//! Determinism: no clock reaches the output, no randomness, every transcendental inside the core
 //! goes through `libm` (ruling Q-e), and the one lossy step here — the f64 →
 //! f32 position cast glTF requires — is IEEE round-to-nearest on every target.
 
@@ -67,6 +67,8 @@ struct PartOut {
 pub struct RealizeOut {
     glb: Vec<u8>,
     review: String,
+    /// The stage record of this call (`aitna_core::timings`), as JSON.
+    timings: String,
 }
 
 #[wasm_bindgen]
@@ -85,6 +87,23 @@ impl RealizeOut {
     pub fn review(&self) -> String {
         self.review.clone()
     }
+
+    /// The stage times of this call, JSON: the `aitna_core::timings` record
+    /// (`{ "aitna_timings": 1, "total_ms", "unstaged_ms", "stages": […],
+    /// "spans": […] }`). A separate accessor and not a key of
+    /// [`RealizeOut::review`], so the review text stays the same bytes from
+    /// one run to the next. The record is there on a failed call too.
+    pub fn timings(&self) -> String {
+        self.timings.clone()
+    }
+}
+
+/// Run one public realize entry under a stage recorder, and put the record on
+/// its result. The record never reaches the GLB or the review.
+fn timed(f: impl FnOnce() -> RealizeOut) -> RealizeOut {
+    let (mut out, t) = aitna_core::timings::collect(crate::clock, f);
+    out.timings = t.to_json().to_string();
+    out
 }
 
 /// Realize `src`'s ENTRY-POINT shape to a GLB. `path` names the buffer (the
@@ -111,20 +130,22 @@ pub fn realize_glb(
     clips_json: Option<String>,
     profile: Option<String>,
 ) -> RealizeOut {
-    let params = match parse_params(params_json) {
-        Ok(p) => p,
-        Err(e) => return e,
-    };
-    let clips = match parse_clips(clips_json.as_deref()) {
-        Ok(c) => c,
-        Err(e) => return e,
-    };
-    let prof = match parse_profile(profile.as_deref()) {
-        Ok(p) => p,
-        Err(e) => return e,
-    };
-    let resolver = aitna_core::modules::Resolver::default();
-    realize_envelope(src, path, &params, &clips, None, &resolver, prof, None)
+    timed(|| {
+        let params = match parse_params(params_json) {
+            Ok(p) => p,
+            Err(e) => return e,
+        };
+        let clips = match parse_clips(clips_json.as_deref()) {
+            Ok(c) => c,
+            Err(e) => return e,
+        };
+        let prof = match parse_profile(profile.as_deref()) {
+            Ok(p) => p,
+            Err(e) => return e,
+        };
+        let resolver = aitna_core::modules::Resolver::default();
+        realize_envelope(src, path, &params, &clips, None, &resolver, prof, None)
+    })
 }
 
 /// Like [`realize_glb`], but resolving `import`s from an in-memory workspace
@@ -143,46 +164,48 @@ pub fn realize_glb_with_overlays(
     clips_json: Option<String>,
     profile: Option<String>,
 ) -> RealizeOut {
-    let params = match parse_params(params_json) {
-        Ok(p) => p,
-        Err(e) => return e,
-    };
-    let clips = match parse_clips(clips_json.as_deref()) {
-        Ok(c) => c,
-        Err(e) => return e,
-    };
-    let prof = match parse_profile(profile.as_deref()) {
-        Ok(p) => p,
-        Err(e) => return e,
-    };
-    let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
-        HashMap::new()
-    } else {
-        match serde_json::from_str(overlays_json) {
-            Ok(o) => o,
-            Err(e) => return fail(format!("overlays: {e}")),
+    timed(|| {
+        let params = match parse_params(params_json) {
+            Ok(p) => p,
+            Err(e) => return e,
+        };
+        let clips = match parse_clips(clips_json.as_deref()) {
+            Ok(c) => c,
+            Err(e) => return e,
+        };
+        let prof = match parse_profile(profile.as_deref()) {
+            Ok(p) => p,
+            Err(e) => return e,
+        };
+        let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
+            HashMap::new()
+        } else {
+            match serde_json::from_str(overlays_json) {
+                Ok(o) => o,
+                Err(e) => return fail(format!("overlays: {e}")),
+            }
+        };
+        // A virtual workspace root; every overlay path is taken relative to it —
+        // the same convention `check_module` uses, so the IDE's ONE overlay map
+        // serves both the check path and this one unchanged.
+        let root = Path::new("/ws");
+        let mut resolver = aitna_core::modules::Resolver::confined(root);
+        for (rel, contents) in &overlays {
+            resolver.add_overlay(root, rel, contents);
         }
-    };
-    // A virtual workspace root; every overlay path is taken relative to it —
-    // the same convention `check_module` uses, so the IDE's ONE overlay map
-    // serves both the check path and this one unchanged.
-    let root = Path::new("/ws");
-    let mut resolver = aitna_core::modules::Resolver::confined(root);
-    for (rel, contents) in &overlays {
-        resolver.add_overlay(root, rel, contents);
-    }
-    let base_dir = root.join(path);
-    let base_dir = base_dir.parent().unwrap_or(root).to_path_buf();
-    realize_envelope(
-        src,
-        path,
-        &params,
-        &clips,
-        Some(base_dir.as_path()),
-        &resolver,
-        prof,
-        None,
-    )
+        let base_dir = root.join(path);
+        let base_dir = base_dir.parent().unwrap_or(root).to_path_buf();
+        realize_envelope(
+            src,
+            path,
+            &params,
+            &clips,
+            Some(base_dir.as_path()),
+            &resolver,
+            prof,
+            None,
+        )
+    })
 }
 
 /// Native CLI entry: same compiler/GLB writer as the browser, with the
@@ -197,35 +220,37 @@ pub fn realize_glb_native(
     profile: Option<String>,
     texture_size: Option<u32>,
 ) -> RealizeOut {
-    if texture_size.is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048)) {
-        return fail("texture-size: expected auto, 256, 512, 1024, or 2048".into());
-    }
-    let params = match parse_params(params_json) {
-        Ok(p) => p,
-        Err(e) => return e,
-    };
-    let clips = match parse_clips(clips_json.as_deref()) {
-        Ok(c) => c,
-        Err(e) => return e,
-    };
-    let prof = match parse_profile(profile.as_deref()) {
-        Ok(p) => p,
-        Err(e) => return e,
-    };
-    let base = Path::new(path)
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty());
-    let resolver = aitna_core::modules::Resolver::default();
-    realize_envelope(
-        src,
-        path,
-        &params,
-        &clips,
-        base,
-        &resolver,
-        prof,
-        texture_size,
-    )
+    timed(|| {
+        if texture_size.is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048)) {
+            return fail("texture-size: expected auto, 256, 512, 1024, or 2048".into());
+        }
+        let params = match parse_params(params_json) {
+            Ok(p) => p,
+            Err(e) => return e,
+        };
+        let clips = match parse_clips(clips_json.as_deref()) {
+            Ok(c) => c,
+            Err(e) => return e,
+        };
+        let prof = match parse_profile(profile.as_deref()) {
+            Ok(p) => p,
+            Err(e) => return e,
+        };
+        let base = Path::new(path)
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty());
+        let resolver = aitna_core::modules::Resolver::default();
+        realize_envelope(
+            src,
+            path,
+            &params,
+            &clips,
+            base,
+            &resolver,
+            prof,
+            texture_size,
+        )
+    })
 }
 
 /// The `--target` word → its capability row. `None` or an empty string is
@@ -294,6 +319,7 @@ fn fail(msg: String) -> RealizeOut {
     RealizeOut {
         glb: Vec::new(),
         review: serde_json::json!({ "aitna_realize": 1, "error": msg }).to_string(),
+        timings: String::new(),
     }
 }
 
@@ -383,6 +409,10 @@ fn realize_envelope(
     for p in &ir.parts {
         let name = p.id.replace("::", "__");
         let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _t =
+                aitna_core::timings::span_labelled(aitna_core::timings::Stage::Realize, || {
+                    p.id.clone()
+                });
             aitna_core::realize::realize_value(&p.geo)
         }))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
@@ -718,6 +748,7 @@ fn realize_envelope(
     RealizeOut {
         glb,
         review: review.to_string(),
+        timings: String::new(),
     }
 }
 
@@ -1729,6 +1760,11 @@ fn solid_bakes(
             out.insert(name, SolidBake { core: core.clone(), index });
             continue;
         }
+        // A cache hit above is no bake; from here to the end of the loop body
+        // is the bake of this slot.
+        let _t = aitna_core::timings::span_labelled(aitna_core::timings::Stage::Bake, || {
+            format!("atlas:{name}")
+        });
         // The groups a 1-D strip holds leave the atlas: they ask it for no
         // texels, and the atlas holds the rest.
         let mut parts_of_slot: Vec<usize> = acc.tris.iter().map(|t| t.part).collect();
@@ -2457,6 +2493,9 @@ fn build_glb(
     mat_clip: Option<&MaterialClip>,
     texture_size: Option<u32>,
 ) -> (Vec<u8>, ExportReport) {
+    // The bakes inside this span count as `bake`, not as `glb_write`
+    // (`aitna_core::timings`, the self time of a span).
+    let _t = aitna_core::timings::span(aitna_core::timings::Stage::GlbWrite);
     let mut bin: Vec<u8> = Vec::new();
     let mut bank = TexBank::default();
     let mut buffer_views = Vec::new();
@@ -2557,6 +2596,17 @@ fn build_glb(
                         return 0;
                     }
                     *mat_index.entry(slot.name.clone()).or_insert_with(|| {
+                        // A slot with a texture channel bakes its rasters
+                        // here; an untextured slot is document assembly.
+                        let has_tex = !slot.tex.is_empty()
+                            || slot.flow.is_some()
+                            || !slot.decal.is_empty();
+                        let _t = has_tex.then(|| {
+                            aitna_core::timings::span_labelled(
+                                aitna_core::timings::Stage::Bake,
+                                || slot.name.clone(),
+                            )
+                        });
                         let mat = gltf_material(
                             slot,
                             &mut bank,

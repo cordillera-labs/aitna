@@ -2764,6 +2764,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
 
 /// Deserialize a wire `geo` payload and realize it.
 pub fn realize_value(v: &Value) -> Result<Option<Mesh>, String> {
+    let _t = crate::timings::span(crate::timings::Stage::Realize);
     if v.is_null() {
         return Ok(None);
     }

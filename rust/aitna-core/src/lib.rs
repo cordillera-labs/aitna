@@ -117,6 +117,9 @@ pub mod synthesize;
 pub mod texbake;
 /// The decode elaboration of image leaves (texture-sort plan §2.6, R15).
 pub mod texdecode;
+/// Stage timings of the build pipeline: the one definition of each stage that
+/// the CLI `--timings` record and the wasm `timings` envelope field read.
+pub mod timings;
 pub mod token;
 pub mod types;
 pub mod units;

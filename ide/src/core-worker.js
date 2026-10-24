@@ -39,8 +39,13 @@
 //   omitted or empty means `generic`, the core-glTF floor.
 //
 // Message out (always exactly one reply per request `id`):
-//   realize: { id, ok: true, buf: ArrayBuffer /* transferred */, review }
+//   realize: { id, ok: true, buf: ArrayBuffer /* transferred */, review, timings }
 //   others:  { id, ok: true, value: <the parsed envelope> }
+//
+//   `timings` (realize) and `value.timings` (check, ir, tracks) are the core's
+//   stage record (`aitna_core::timings`): `{ total_ms, unstaged_ms,
+//   stages: [{ stage, ms, calls }], spans: [{ stage, label, ms, self_ms }] }`.
+//   They are a measurement; nothing in the IDE's output reads them.
 //   failure: { id, ok: false, error: "<reason>" }
 //
 // Never throws back across the boundary: every failure — module load, malformed
@@ -71,6 +76,11 @@ function realize(mod, { source, path, params, overlays, target }) {
   );
   const review = JSON.parse(out.review());
   const glb = out.glb();
+  // An older bundle has no `timings` accessor; the record is then absent.
+  let timings = null;
+  if (typeof out.timings === "function") {
+    try { timings = JSON.parse(out.timings()); } catch { timings = null; }
+  }
   out.free();
   if (review.error || !glb.length) {
     return { ok: false, error: review.error || "the realizer produced no mesh" };
@@ -96,6 +106,7 @@ function realize(mod, { source, path, params, overlays, target }) {
   return {
     ok: true,
     buf: glb.buffer,
+    timings,
     // `target` carries the TARGET CONSUMER PROFILE the realizer actually used
     // (`aitna_core::profile`) — the IDE's export path states which profile
     // built the file from THIS, not from the dropdown's live value, so the

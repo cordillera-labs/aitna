@@ -6246,3 +6246,35 @@ reader of the code gets wrong in the same direction.
   first-wins rule as a limit of the kernel; read it as the rule that keeps the
   output bit-identical. One exception: `edge_op::recursive_edge_swap` gives a
   degenerate triangle the reference of its neighbour.
+
+## The pipeline timings: four facts that the step 0 measurement showed (2026-10-24)
+
+The live-edit plan's step 0 (`agent-plans/2026-10-22-live-edit-pipeline.md`
+§2.1, §3.2) put a stage recorder in the core (`aitna_core::timings`). Four
+things it found are easy to get wrong.
+
+- **One IDE edit compiles the asset at least three times.** `recompile` in
+  `ide/src/main.js` calls the wasm `ir_wire`, `channel_tracks` and
+  `realize_glb_with_overlays`, and each of them runs
+  `compile_static_with_params`. The animation sampler (`anim::bake_clip`)
+  then compiles the shape once per key inside the realize. A native export
+  of `harbor_crane` or `mining_crawler` runs `evaluate` 101 times. Read the
+  `calls` field of the record before you read `evaluate` as "the compile".
+- **The first frame after a model swap costs time of its own.** In headless
+  Chromium (SwiftShader) the `renderer.render` call that first draws a new
+  model takes about 60–300 ms: three.js compiles the shaders of the new
+  materials on that call. The IDE record marks `render_start` so the report
+  can show it apart from the build.
+- **A build killed at a time limit writes no record.** The corpus report
+  kills a native build at its limit, so `aitna export glb --timings=PATH`
+  also writes `PATH.reached`: each stage when it first starts. The report
+  reads it to put `coral_heatsink` and `smoothmin_probe` in the `sdf` class.
+  A browser build that the IDE's 30 s worker timeout stops has no record at
+  all; the report takes its classes from a native report (`--classes-from`).
+- **`std::time::Instant` panics on `wasm32-unknown-unknown`.** The core does
+  not choose a clock: `timings::collect` takes one. The CLI passes
+  `timings::native_clock`; `aitna-wasm` passes `performance.now()` through a
+  `wasm_bindgen` import (`lib.rs::clock`), which a worker and Node both have.
+
+Also: the 167 s `solar_concentrator` export of plan §2 is gone. The native
+export now takes 12.4 s, and 10.7 s of it is the bake.

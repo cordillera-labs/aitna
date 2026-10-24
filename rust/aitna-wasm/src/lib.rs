@@ -126,6 +126,44 @@ fn parse_reject_json(src: &str, e: &aitna_core::parser::ParseError) -> serde_jso
     })
 }
 
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+extern "C" {
+    /// The host's monotonic clock. `std::time::Instant` panics on
+    /// `wasm32-unknown-unknown`; a worker and Node both have a global
+    /// `performance`.
+    #[wasm_bindgen(js_namespace = performance, js_name = now)]
+    fn performance_now() -> f64;
+}
+
+/// The clock of the stage recorder (`aitna_core::timings`), in milliseconds:
+/// `performance.now()` in the browser, `Instant` on a native host.
+pub(crate) fn clock() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        performance_now()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        aitna_core::timings::native_clock()
+    }
+}
+
+/// Run one envelope-returning entry under a stage recorder and add the record
+/// as the envelope's `timings` field (`aitna_core::timings::Timings::to_json`).
+/// The other fields do not change: no stage reads the record. A thrown error
+/// stays a thrown error.
+fn with_timings(
+    f: impl FnOnce() -> Result<serde_json::Value, JsError>,
+) -> Result<String, JsError> {
+    let (env, t) = aitna_core::timings::collect(clock, f);
+    let mut env = env?;
+    if let Some(obj) = env.as_object_mut() {
+        obj.insert("timings".into(), t.to_json());
+    }
+    serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// The core version string.
 #[wasm_bindgen]
 pub fn version() -> String {
@@ -197,23 +235,24 @@ pub fn check_module(
     overlays_json: &str,
     styles: &str,
 ) -> Result<String, JsError> {
-    let rules = parse_styles(styles);
-    let slugs: Vec<&str> = rules.iter().map(String::as_str).collect();
-    let (resolver, base_dir) = workspace(path, overlays_json)?;
-    let env = match aitna_core::parse(src) {
-        Ok(prog) => {
-            let out = aitna_core::sem::check_full_src(
-                &prog,
-                Some(base_dir.as_path()),
-                resolver,
-                &slugs,
-                Some(src),
-            );
-            check_envelope(src, &prog, &out)
-        }
-        Err(e) => parse_reject_json(src, &e),
-    };
-    serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
+    with_timings(|| {
+        let rules = parse_styles(styles);
+        let slugs: Vec<&str> = rules.iter().map(String::as_str).collect();
+        let (resolver, base_dir) = workspace(path, overlays_json)?;
+        Ok(match aitna_core::parse(src) {
+            Ok(prog) => {
+                let out = aitna_core::sem::check_full_src(
+                    &prog,
+                    Some(base_dir.as_path()),
+                    resolver,
+                    &slugs,
+                    Some(src),
+                );
+                check_envelope(src, &prog, &out)
+            }
+            Err(e) => parse_reject_json(src, &e),
+        })
+    })
 }
 
 /// The virtual workspace every import-resolving export shares: a resolver
@@ -346,27 +385,30 @@ pub fn ir_wire(
     params_json: &str,
     overlays_json: &str,
 ) -> Result<String, JsError> {
-    let params = aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
-    let (resolver, base_dir) = workspace(path, overlays_json)?;
-    let mut env = match aitna_core::parse(src) {
-        Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
-        Ok(prog) => {
-            match aitna_core::ide::ir_envelope(
-                src,
-                path,
-                None,
-                &params,
-                &prog,
-                Some(base_dir.as_path()),
-                &resolver,
-            ) {
-                Ok(v) => v,
-                Err(msg) => serde_json::json!({ "error": msg }),
+    with_timings(|| {
+        let params =
+            aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
+        let (resolver, base_dir) = workspace(path, overlays_json)?;
+        let mut env = match aitna_core::parse(src) {
+            Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
+            Ok(prog) => {
+                match aitna_core::ide::ir_envelope(
+                    src,
+                    path,
+                    None,
+                    &params,
+                    &prog,
+                    Some(base_dir.as_path()),
+                    &resolver,
+                ) {
+                    Ok(v) => v,
+                    Err(msg) => serde_json::json!({ "error": msg }),
+                }
             }
-        }
-    };
-    relativize_paths(&mut env);
-    serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
+        };
+        relativize_paths(&mut env);
+        Ok(env)
+    })
 }
 
 /// The INSTANCE-CONTEXT RECORDS envelope — `{ shape, records }`, the OPT-IN
@@ -564,29 +606,32 @@ pub fn channel_tracks(
     overlays_json: &str,
     samples: usize,
 ) -> Result<String, JsError> {
-    let (resolver, base_dir) = workspace(path, overlays_json)?;
-    let n = if samples == 0 { 24 } else { samples };
-    let env = match aitna_core::parse(src) {
-        Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
-        Ok(prog) => match aitna_core::ide::pick_shape(&prog, path, None) {
-            Err(msg) => serde_json::json!({ "error": msg }),
-            Ok((name, body)) => match aitna_core::anim::channel_tracks(
-                name,
-                body,
-                src,
-                Some(path),
-                path,
-                &prog,
-                Some(base_dir.as_path()),
-                &resolver,
-                n,
-            ) {
-                Ok(t) => serde_json::to_value(&t).map_err(|e| JsError::new(&e.to_string()))?,
+    with_timings(|| {
+        let (resolver, base_dir) = workspace(path, overlays_json)?;
+        let n = if samples == 0 { 24 } else { samples };
+        Ok(match aitna_core::parse(src) {
+            Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
+            Ok(prog) => match aitna_core::ide::pick_shape(&prog, path, None) {
                 Err(msg) => serde_json::json!({ "error": msg }),
+                Ok((name, body)) => match aitna_core::anim::channel_tracks(
+                    name,
+                    body,
+                    src,
+                    Some(path),
+                    path,
+                    &prog,
+                    Some(base_dir.as_path()),
+                    &resolver,
+                    n,
+                ) {
+                    Ok(t) => {
+                        serde_json::to_value(&t).map_err(|e| JsError::new(&e.to_string()))?
+                    }
+                    Err(msg) => serde_json::json!({ "error": msg }),
+                },
             },
-        },
-    };
-    serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
+        })
+    })
 }
 
 /// Read an `aitna_ir` wire string and re-emit it in canonical form (validates

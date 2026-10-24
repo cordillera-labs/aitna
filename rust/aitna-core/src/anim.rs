@@ -1066,6 +1066,7 @@ pub fn channel_tracks(
     resolver: &crate::modules::Resolver,
     samples: usize,
 ) -> Result<ChannelTracks, String> {
+    let _t = crate::timings::span(crate::timings::Stage::Animate);
     let empty = BTreeMap::new();
     let ir = crate::compile::compile_static_in_with_resolver(
         shape, body, src, source, &empty, program, base_dir, resolver,
@@ -1357,6 +1358,7 @@ pub fn bake_clip(
     ir: &AssetIR,
     keys: usize,
 ) -> Result<GltfClip, String> {
+    let _t = crate::timings::span(crate::timings::Stage::Animate);
     let ctx = clip_ctx(body, program, base_dir, resolver, ir);
     bake_from_ctx(
         shape, body, src, source, program, base_dir, resolver, &ctx, "loop", None, keys,
@@ -1397,6 +1399,7 @@ pub fn bake_named_clips(
     keys: usize,
     specs: &[(String, Vec<String>)],
 ) -> Result<(Vec<GltfClip>, Vec<String>), String> {
+    let _t = crate::timings::span(crate::timings::Stage::Animate);
     let ctx = clip_ctx(body, program, base_dir, resolver, ir);
     let rig_channels: BTreeSet<String> = ctx
         .channels
@@ -1816,6 +1819,7 @@ pub fn bake_material_clip(
     ir: &AssetIR,
     keys: usize,
 ) -> Result<Option<MaterialClip>, String> {
+    let _t = crate::timings::span(crate::timings::Stage::Animate);
     let ctx = clip_ctx(body, program, base_dir, resolver, ir);
     let chans: Vec<&Channel> =
         ctx.channels.iter().filter(|c| c.bucket == Bucket::Material).collect();

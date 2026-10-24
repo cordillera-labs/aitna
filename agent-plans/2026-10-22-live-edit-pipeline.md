@@ -2,7 +2,13 @@
 
 **Date:** 2026-10-22
 **Status:** RATIFIED 2026-10-22: Alex ruled P1–P5 (§8), with P1 amended
-(DECISIONS, "The live-edit pipeline target and order"). Nothing is built yet.
+(DECISIONS, "The live-edit pipeline target and order"). **Step 0 (§4 step 1,
+"Instrument") is BUILT 2026-10-24** on `perf/pipeline-timings`: the stage
+recorder `aitna_core::timings`, `--timings` on `aitna export glb` and
+`aitna review`, the `timings` field of the wasm envelopes, the IDE's P1 record,
+and the corpus report with its ratchet (`ide/tools/pipeline-timings.mjs`). The
+measurement is §2.1. What remains of step 0: the `phobos` baseline (the gate
+is not active on any machine until it is recorded) and the CI wiring.
 
 ---
 
@@ -52,8 +58,88 @@ The IDE also waits 400 ms after a keystroke before it recompiles
 outside the target (P1).
 
 The appearance stack (#27, #29, #30) replaces the texture tile bake with a
-per-texel atlas bake. Its cost per asset is not yet measured against this
-target. Step 0 measures it.
+per-texel atlas bake. Step 0 measures it (§2.1).
+
+### 2.1 The step 0 measurement (2026-10-24, `kalliope`, evidence only)
+
+`kalliope` is not the reference machine (P1 names `phobos`), so these numbers
+are evidence, not a baseline. Both runs are serial, with a 30 s limit, over the
+307 programs of `aitna/eval/` and `aitna/gallery/` outside `lib/`
+(`node ide/tools/pipeline-timings.mjs native|browser`). A percentile is the
+nearest-rank value; a timeout counts at 30 s.
+
+**Native** (release CLI, the `total_ms` of the core record; 305 built, 2 timed out):
+
+| Set | n | p50 s | p90 s | p95 s | p99 s | max s |
+|---|---|---|---|---|---|---|
+| corpus | 307 | 0.007 | 0.646 | 1.267 | 5.889 | 30 (timeout) |
+| sdf | 4 | 3.738 | 30 | 30 | 30 | 30 |
+| bake | 40 | 0.646 | 2.328 | 3.353 | 12.389 | 12.389 |
+| solar | 1 | 12.389 | | | | |
+
+20 programs take more than 1 s. The self time summed over the corpus: bake
+68.9 %, realize 13.3 %, evaluate 10.5 %, sdf 6.1 %, everything else < 1 %.
+The five slowest: `coral_heatsink` and `smoothmin_probe` (timeout; the last
+stage they reached is `sdf`), `solar_concentrator` 12.4 s (bake 10.7 s),
+`pattern_coupons` 5.9 s (bake 5.9 s), `weld_probe` 3.7 s (sdf 3.7 s).
+
+`solar_concentrator` is no longer the 167 s export of §2: the native export is
+12.4 s, of which the bake is 10.7 s (atlas 4.8 s, tile 5.9 s), evaluate 1.5 s
+in 26 compiles, realize 25 ms for 152 parts.
+
+**The appearance stack's bake.** Over the corpus the per-texel atlas bake
+(`solid_bakes`, span label `atlas:…`) costs 33.4 s in 24 programs, and the
+tile bake 11.8 s. The atlas bake dominates each slow textured program:
+`pattern_coupons` 5.2 of 5.9 s, `solar_concentrator` 4.8 of 12.4 s,
+`tex_patterns_probe` 3.0 of 3.4 s, `tex_ring_probe` 2.8 of 3.1 s,
+`grimy_workbench` 2.1 of 2.3 s, `tex_channels_probe` 1.8 of 2.1 s,
+`worn_tool_chest` 1.7 of 2.0 s, `chipped_fire_extinguisher` 1.5 of 1.7 s.
+Step 5's bake budget starts from these numbers.
+
+**Browser** (headless Chromium with SwiftShader, the IDE's own recompile, the
+P1 metric, from the start of `recompile` to the first frame; 297 built, 2
+timed out, 4 refused, 4 skipped):
+
+| Set | n | p50 s | p90 s | p95 s | p99 s | max s |
+|---|---|---|---|---|---|---|
+| corpus | 299 | 0.222 | 1.181 | **2.018** | 20.627 | 30 (timeout) |
+| sdf | 4 | 4.114 | 30 | 30 | 30 | 30 |
+| bake | 40 | 0.851 | 3.060 | 4.751 | 20.627 | 20.627 |
+| solar | 1 | 20.627 | | | | |
+
+So the P1 target (p95 < 1 s) is missed by about 2× on this machine: 33
+programs take more than 1 s, and 266 of the 297 that built take less. The
+split summed over the corpus: bake 37.2 %, `ide_other` 34.7 %, evaluate
+13.4 %, realize 9.1 %, sdf 2.8 %, the glTF parse 1.6 %. `ide_other` is the
+time outside the core: its median is 165 ms per program, of which the first
+`renderer.render` of the new model is 91 ms (p95 181 ms) and the wait for the
+next animation frame is 48 ms. The worker calls summed: `realize` 90.2 s,
+`tracks` 10.6 s, `ir` 2.2 s, `check` 2.1 s. The five slowest:
+`coral_heatsink` and `smoothmin_probe` (the IDE's 30 s worker timeout),
+`solar_concentrator` 20.6 s (bake 15.1 s), `pattern_coupons` 9.7 s (bake
+8.9 s), `tex_patterns_probe` 4.8 s (bake 4.5 s); then `weld_probe` 4.1 s
+(sdf 4.0 s) and `orbital_dock` 3.7 s (evaluate 3.1 s). The atlas bake in the
+browser: 42.2 s over 24 programs (tile 16.2 s). Stage by stage over the corpus,
+the wasm build is slower than native by 1.1× (sdf), 1.3× (bake) and 1.6×
+(realize). The browser's `evaluate` is 3.1× the native one, because the IDE
+compiles in `ir`, `tracks` and `realize`, and the export compiles once.
+
+The four refused programs (`cap_probe`, `dish_sensor_bowl`, `parts_drawer`,
+`sweep_tube_probe`) have checker errors: the IDE stops at `check`, and the
+native export, which does not run the checker, builds them. The four skipped
+programs import a `lib/` file, which the flat browser workspace cannot hold
+(TECH_DEBT).
+
+Two findings for step 2 and step 3 (RESEARCH has both):
+
+- **One edit compiles the asset at least three times.** The IDE calls `ir`,
+  `tracks` and `realize`, and each one runs `evaluate`. The animation sampler
+  inside the realize compiles once more per key: up to 101 compiles in one
+  native export (`harbor_crane`, `mining_crawler`). A compile cache at the
+  stage boundary (step 3) removes most of this.
+- **The first frame after a model swap is not free.** In headless Chromium the
+  `renderer.render` that first draws a new model takes about 60–300 ms
+  (three.js compiles the new materials' shaders on that call, in software).
 
 ## 3. The stages
 
@@ -70,6 +156,29 @@ source ─▶ parse ─▶ check ─▶ evaluate (exact) ─▶ lower (f64, once
   (zfight plan §J.4, §J.6).
 - **Lower** rounds each exact value once. Its cost is small.
 - **Realize, bake, review** are where the time goes (§2).
+
+### 3.2 The stages in the code (step 0)
+
+`aitna_core::timings::Stage` is the one definition. Each span sits in the
+function that runs the stage, so the CLI and the wasm build time the same
+code. A stage's number is its SELF time: a stage that runs inside another
+counts for itself.
+
+| Stage | The code it covers |
+|---|---|
+| `parse` | `parser::parse` (an imported module's parse too) |
+| `check` | `checker::check` and `Sem::run`. The GLB export does not run it; the IDE runs it in its own call. |
+| `evaluate` | `compile::compile_static_with_params`, source to IR. The f64 lowering has no boundary of its own: each `exactnum::Num` carries its f64 from the moment it is made. |
+| `realize` | `realize::realize_value`, per part (labelled with the part id by the drivers) |
+| `sdf` | `sdf::close`, `sdf::smin`, `sdf::offset`, inside a realize |
+| `finish` | `finish::apply_finishes` (selectors and slots; no raster) |
+| `bake` | per material in `aitna-wasm`: the atlas bake of a solid slot (`atlas:<slot>`) and `gltf_material` for a textured slot (`<slot>`) |
+| `animate` | `anim::bake_clip`, `bake_named_clips`, `bake_material_clip`, `channel_tracks`; their per-key compiles count as `evaluate` |
+| `glb_write` | `aitna-wasm`'s `build_glb`, the bakes taken out |
+| `review` | `review::review`; its part realize counts as `realize` |
+
+The §3 diagram has no `animate` stage, and the code has one; it has a `lower`
+stage, and the code has none.
 
 ### 3.1 Analysis runs beside the render, not in front of it
 
