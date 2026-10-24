@@ -166,8 +166,10 @@ const PIPELINE_HISTORY = 50;
 const pipelineHistory = [];
 let pipelineFrame = null;
 
-function beginPipelineRecord(path) {
-  return { path, start: performance.now(), calls: {}, core: {}, marks: {} };
+// `background` marks a rebuild that no edit started (a geometry channel at
+// 8 Hz, a GIF frame); the P1 metric reads the foreground records only.
+function beginPipelineRecord(path, background = false) {
+  return { path, background, start: performance.now(), calls: {}, core: {}, marks: {} };
 }
 
 // The time since the record started, under a name: the phase boundaries that
@@ -1895,7 +1897,7 @@ function cycleDiagLevel() {
 }
 
 async function recompile({ background = false } = {}) {
-  const pipe = beginPipelineRecord(scenePath || curPath);
+  const pipe = beginPipelineRecord(scenePath || curPath, background);
   try {
     await recompileTimed(pipe, { background });
   } finally {
@@ -5368,6 +5370,8 @@ window.__ideTest = {
   recompile,
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
+  // True while a build (a foreground one or a geometry-channel one) runs.
+  isBuilding: () => building || geometryChannelBuilding,
   autosave,
   newDesign,
   exportSource,

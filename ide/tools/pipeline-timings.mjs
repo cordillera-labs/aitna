@@ -298,10 +298,16 @@ async function runBrowser(opt) {
           // build as an overlay, so a growing workspace would slow the run.
           for (const k of Object.keys(localStorage)) if (k.startsWith("aitna-ws:")) localStorage.removeItem(k);
           localStorage.setItem("aitna-ws-index", "[]");
-          for (const [n, s] of seeds) await window.__ideTest.importDesign(n, s);
           const t = window.__ideTest;
+          // A build of the previous program (a geometry channel rebuild) must
+          // not queue in front of this one in the build worker.
+          for (const until = performance.now() + limitMs; t.isBuilding() && performance.now() < until;) {
+            await new Promise((r) => setTimeout(r, 20));
+          }
+          for (const [n, s] of seeds) await t.importDesign(n, s);
           const tOpen = performance.now();
-          const mine = () => t.pipelineTimings().filter((r) => r.path === name && r.start >= tOpen);
+          const mine = () => t.pipelineTimings()
+            .filter((r) => r.path === name && r.start >= tOpen && !r.background);
           let opened = false;
           t.openFile(name).finally(() => { opened = true; });
           const deadline = tOpen + limitMs + 15_000;
