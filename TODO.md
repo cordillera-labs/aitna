@@ -79,6 +79,15 @@ older work: the 2026-08-18 state of play is not re-verified.
    `revolve` single-sided, so viewers cull it (TECH_DEBT); Q11 / Part 0.2
    and the Part 3 redesign of `B-ZFIGHT`.
 
+**The live-edit pipeline (2026-10-24):** step 0, "Instrument", is BUILT on
+`perf/pipeline-timings` (plan `agent-plans/2026-10-22-live-edit-pipeline.md`,
+status line and §2.1). Each stage reports its time (`aitna_core::timings`,
+`--timings`, the wasm `timings` field, the IDE's P1 record), and
+`ide/tools/pipeline-timings.mjs` is the corpus report and ratchet. Open:
+the `phobos` baseline and the CI job (TECH_DEBT). Next is plan step 2, the
+cheap wins; the measurement says the repeated compiles and the atlas bake
+are the first targets.
+
 **Operating notes:**
 - `diag_surface.py` defaults to the DEBUG binary, which is often stale. Run
   it with `AITNA_RUST_BIN=rust/target/release/aitna`.

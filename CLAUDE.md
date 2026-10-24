@@ -122,6 +122,18 @@ cargo nextest run -p aitna-core   # the periodic Rust isolation check, NOT a
                                   # (952 tests, ~70 s). Install it once with
                                   # `cargo install cargo-nextest --locked`.
 
+# Pipeline timings (live-edit plan step 0) — a measurement, NOT a gate yet
+rust/target/release/aitna export glb FILE.aitna --timings      # the stage record
+                                  # (JSON) on stderr; --timings=PATH writes a
+                                  # file. `aitna review` takes the same flag.
+node ide/tools/pipeline-timings.mjs native  --out R.json   # the corpus report
+node ide/tools/pipeline-timings.mjs browser --out R.json   # (browser: needs
+                                  # `npm run build` in ide/ first). p50–p99,
+                                  # the heavy classes, the stage split. --gate
+                                  # compares against this machine's baseline;
+                                  # no machine has one until `phobos` is
+                                  # recorded, so the gate is INACTIVE.
+
 # Geometry backend (needs Blender 5.x, headless)
 python3 -m aitna.tests            # the full matrix: the Python gate PLUS the
                                   # two Blender suites (test_geo, test_rig_parity)
