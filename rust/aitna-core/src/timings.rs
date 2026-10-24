@@ -248,7 +248,11 @@ pub fn collect<R>(clock: Clock, f: impl FnOnce() -> R) -> (R, Timings) {
 /// recorder (`aitna-wasm`'s realize entries) is observed too. The inner record
 /// starts with no calls, so the hook can see a stage once per record; a hook
 /// that wants one call per stage keeps its own set.
-pub fn collect_observed<R>(clock: Clock, on_first: fn(Stage), f: impl FnOnce() -> R) -> (R, Timings) {
+pub fn collect_observed<R>(
+    clock: Clock,
+    on_first: fn(Stage),
+    f: impl FnOnce() -> R,
+) -> (R, Timings) {
     collect_inner(clock, Some(on_first), f)
 }
 
@@ -258,9 +262,8 @@ fn collect_inner<R>(
     f: impl FnOnce() -> R,
 ) -> (R, Timings) {
     let start = clock();
-    let on_first = on_first.or_else(|| {
-        REC.with(|r| r.borrow().as_ref().and_then(|rec| rec.on_first))
-    });
+    let on_first =
+        on_first.or_else(|| REC.with(|r| r.borrow().as_ref().and_then(|rec| rec.on_first)));
     let outer = REC.with(|r| {
         r.borrow_mut().replace(Recorder {
             clock,

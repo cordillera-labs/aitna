@@ -245,3 +245,42 @@ fn export_is_silent_when_every_finish_applies() {
     assert!(!stderr.contains("W-FINISH-DROPPED"), "stderr: {stderr}");
     std::fs::remove_file(out).unwrap();
 }
+
+/// `--timings=PATH` writes the stage record to PATH and changes neither the
+/// GLB bytes nor the `--json` review on stdout.
+#[test]
+fn timings_flag_writes_a_record_and_keeps_the_output() {
+    let run = |tag: &str, timings: Option<&Path>| {
+        let out = output(tag);
+        let _ = std::fs::remove_file(&out);
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_aitna"));
+        cmd.args(["export", "glb"])
+            .arg(asset("beacon_plinth.aitna"))
+            .arg("-o")
+            .arg(&out)
+            .arg("--json");
+        if let Some(p) = timings {
+            cmd.arg(format!("--timings={}", p.display()));
+        }
+        let result = cmd.output().expect("launch aitna");
+        assert!(result.status.success());
+        let glb = std::fs::read(&out).unwrap();
+        std::fs::remove_file(out).unwrap();
+        (glb, result.stdout)
+    };
+    let rec = std::env::temp_dir().join(format!("aitna-cli-{}-timings.json", std::process::id()));
+    let (plain_glb, plain_json) = run("plain", None);
+    let (timed_glb, timed_json) = run("timed", Some(&rec));
+    assert_eq!(plain_glb, timed_glb);
+    assert_eq!(plain_json, timed_json);
+    let text = std::fs::read_to_string(&rec).unwrap();
+    std::fs::remove_file(&rec).unwrap();
+    let t: serde_json::Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert_eq!(t["aitna_timings"], 1);
+    assert_eq!(t["command"], "export glb");
+    assert!(t["total_ms"].as_f64().unwrap() > 0.0);
+    assert!(
+        !Path::new(&format!("{}.reached", rec.display())).exists(),
+        "the CLI removes PATH.reached once the record is written"
+    );
+}

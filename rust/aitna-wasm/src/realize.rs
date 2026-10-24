@@ -409,9 +409,10 @@ fn realize_envelope(
     for p in &ir.parts {
         let name = p.id.replace("::", "__");
         let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _t = aitna_core::timings::span_labelled(aitna_core::timings::Stage::Realize, || {
-                p.id.clone()
-            });
+            let _t =
+                aitna_core::timings::span_labelled(aitna_core::timings::Stage::Realize, || {
+                    p.id.clone()
+                });
             aitna_core::realize::realize_value(&p.geo)
         }))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));

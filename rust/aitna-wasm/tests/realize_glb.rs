@@ -1730,3 +1730,59 @@ fn a_mirror_copy_shows_the_mirror_image_grain() {
     }
     assert_eq!(mirrored, 12, "the reflected box has 12 triangles");
 }
+
+/// The stage record (`RealizeOut::timings`) is a measurement beside the output:
+/// two builds give the same GLB bytes and the same review text, and the record
+/// names every stage in pipeline order. `weld_probe` has a filleted weld, so
+/// the SDF mesher runs inside a realize.
+#[test]
+fn timings_ride_beside_the_output_and_change_none_of_it() {
+    let src = corpus("eval__programs__weld_probe.aitna");
+    let a = aitna_wasm::realize_glb(&src, "weld_probe.aitna", "", None, None);
+    let b = aitna_wasm::realize_glb(&src, "weld_probe.aitna", "", None, None);
+    assert_eq!(a.glb(), b.glb());
+    assert_eq!(a.review(), b.review());
+    assert!(
+        !a.review().contains("timings"),
+        "the review carries no timing"
+    );
+    let t: Value = serde_json::from_str(&a.timings()).unwrap();
+    assert_eq!(t["aitna_timings"], 1);
+    let stages = t["stages"].as_array().unwrap();
+    let names: Vec<&str> = stages
+        .iter()
+        .map(|s| s["stage"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "parse",
+            "check",
+            "evaluate",
+            "realize",
+            "sdf",
+            "finish",
+            "bake",
+            "animate",
+            "glb_write",
+            "review"
+        ]
+    );
+    let calls = |name: &str| {
+        stages.iter().find(|s| s["stage"] == name).unwrap()["calls"]
+            .as_u64()
+            .unwrap()
+    };
+    assert_eq!(calls("parse"), 1);
+    assert_eq!(calls("check"), 0, "the GLB export does not run the checker");
+    assert!(calls("realize") >= 9, "one realize per part");
+    assert!(
+        calls("sdf") >= 1,
+        "the filleted weld meshes through the SDF path"
+    );
+    assert_eq!(calls("glb_write"), 1);
+    // A refused build still carries a record.
+    let bad = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None);
+    let t: Value = serde_json::from_str(&bad.timings()).unwrap();
+    assert_eq!(t["aitna_timings"], 1);
+}
