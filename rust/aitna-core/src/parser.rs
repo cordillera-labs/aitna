@@ -1339,6 +1339,7 @@ fn locate_applied_bracket(src: &str, from: u32) -> (Span, String) {
 
 /// Parse a complete post-freeze program into its statement list.
 pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
+    let _t = crate::timings::span(crate::timings::Stage::Parse);
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
     let stmts = aitna::program(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
     if let Some(from) = find_applied_value(&stmts) {

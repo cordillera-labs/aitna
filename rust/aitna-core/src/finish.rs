@@ -1231,6 +1231,7 @@ pub fn apply_finishes(
     finishes: &[Value],
     base_dir: Option<&Path>,
 ) -> Vec<PartMaterials> {
+    let _t = crate::timings::span(crate::timings::Stage::Finish);
     let mut table = Table {
         names: Names::default(),
         mats: Vec::new(),

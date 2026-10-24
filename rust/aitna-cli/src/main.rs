@@ -92,9 +92,10 @@ fn usage() -> ExitCode {
          aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
-         aitna review --json [--tier=T] <file|dir>   run the build-time geometry review\n                                          (B-* advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism)\n  \
-         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...]\n  \
+         aitna review --json [--tier=T] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (B-* advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism)\n  \
+         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--timings[=PATH]]\n  \
                                export glTF 2.0 with geometry, materials, and animation\n  \
+                               (--timings: the stage times as JSON, on stderr or in PATH)\n  \
          aitna dump --json <file|dir>     realize + resolve finishes ONCE per part, emitting\n                                          the union `realize` and `materials` each need — the\n                                          shared-dump input for grammar_freeze's gates (a dir →\n                                          NDJSON)\n"
     );
     ExitCode::from(2)
@@ -365,10 +366,22 @@ fn cmd_review(args: &[String]) -> ExitCode {
         eprintln!("aitna: unknown review tier {tier_arg:?}");
         return ExitCode::from(2);
     };
+    let mut sink = args.iter().rev().find_map(|a| TimingsSink::parse(a));
     let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     if paths.is_empty() {
         return usage();
     }
+    // The envelope is the same bytes with and without `--timings`: the record
+    // goes to its own sink, never into the envelope.
+    let mut one = |file: &Path, rel: &str| {
+        let (env, t) = aitna_core::timings::collect(aitna_core::timings::native_clock, || {
+            review_file_envelope(file, rel, tier)
+        });
+        if let Some(sink) = sink.as_mut() {
+            sink.push("review", rel, &t.to_json());
+        }
+        println!("{env}");
+    };
     for path in paths {
         let p = Path::new(path);
         if p.is_dir() {
@@ -380,14 +393,14 @@ fn cmd_review(args: &[String]) -> ExitCode {
             files.sort();
             for file in files {
                 let rel = file.strip_prefix(p).unwrap_or(&file);
-                println!(
-                    "{}",
-                    review_file_envelope(&file, &rel.to_string_lossy(), tier)
-                );
+                one(&file, &rel.to_string_lossy());
             }
         } else {
-            println!("{}", review_file_envelope(p, path, tier));
+            one(p, path);
         }
+    }
+    if let Some(sink) = sink {
+        sink.finish();
     }
     ExitCode::SUCCESS
 }
@@ -500,14 +513,8 @@ fn review_file_envelope(
 /// (`ir_equiv`'s STAGE4_BASELINE work established the pattern of embedding a
 /// cheap, always-on measurement in the envelope rather than a separate pass).
 fn realize_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
-    let t0 = std::time::Instant::now();
-    let mut v = realize_file_envelope_impl(path, rel);
-    if let Some(obj) = v.as_object_mut() {
-        obj.insert(
-            "ms".into(),
-            serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0),
-        );
-    }
+    let (mut v, ms) = with_ms(|| realize_file_envelope_impl(path, rel));
+    stamp_ms(&mut v, ms);
     v
 }
 
@@ -824,14 +831,8 @@ fn b64(data: &[u8]) -> String {
 }
 
 fn textures_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
-    let t0 = std::time::Instant::now();
-    let mut v = textures_file_envelope_impl(path, rel);
-    if let Some(obj) = v.as_object_mut() {
-        obj.insert(
-            "ms".into(),
-            serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0),
-        );
-    }
+    let (mut v, ms) = with_ms(|| textures_file_envelope_impl(path, rel));
+    stamp_ms(&mut v, ms);
     v
 }
 
@@ -957,14 +958,8 @@ fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
 }
 
 fn materials_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
-    let t0 = std::time::Instant::now();
-    let mut v = materials_file_envelope_impl(path, rel);
-    if let Some(obj) = v.as_object_mut() {
-        obj.insert(
-            "ms".into(),
-            serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0),
-        );
-    }
+    let (mut v, ms) = with_ms(|| materials_file_envelope_impl(path, rel));
+    stamp_ms(&mut v, ms);
     v
 }
 
@@ -1181,14 +1176,8 @@ fn cmd_dump(args: &[String]) -> ExitCode {
 /// dump-driven sweep against two independent ones on the whole corpus to
 /// catch that.
 fn dump_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
-    let t0 = std::time::Instant::now();
-    let mut v = dump_file_envelope_impl(path, rel);
-    if let Some(obj) = v.as_object_mut() {
-        obj.insert(
-            "ms".into(),
-            serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0),
-        );
-    }
+    let (mut v, ms) = with_ms(|| dump_file_envelope_impl(path, rel));
+    stamp_ms(&mut v, ms);
     v
 }
 
@@ -1367,6 +1356,86 @@ fn dump_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
         "mesh_parts": mesh_parts,
         "material_parts": material_parts,
     })
+}
+
+/// Run one envelope builder under the stage recorder and return its wall time
+/// in milliseconds: the `"ms"` field of the `realize`, `materials`,
+/// `textures`, `dump` and `anim` envelopes, which `grammar_freeze/gate_timing.py`
+/// reads. The clock is `aitna_core::timings`'s, so the CLI reads time in one
+/// place.
+fn with_ms<R>(f: impl FnOnce() -> R) -> (R, f64) {
+    let (v, t) = aitna_core::timings::collect(aitna_core::timings::native_clock, f);
+    (v, t.total_ms)
+}
+
+/// Add the `"ms"` field to an envelope object.
+fn stamp_ms(v: &mut serde_json::Value, ms: f64) {
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("ms".into(), serde_json::json!(ms));
+    }
+}
+
+/// The `PATH.reached` file of `export glb --timings=PATH` (see `cmd_export`).
+static REACHED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Append one stage name to the `PATH.reached` file. A write failure is
+/// ignored: the file is a hint for a run that a time limit kills.
+fn note_reached(stage: aitna_core::timings::Stage) {
+    use std::io::Write;
+    if let Some(path) = REACHED.get() {
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path) {
+            let _ = writeln!(f, "{}", stage.name());
+        }
+    }
+}
+
+/// Where `--timings` writes the stage records: `--timings` alone is stderr,
+/// `--timings=PATH` is a file. One JSON object per line (NDJSON), one line per
+/// source file, so a directory run gives one line per program.
+enum TimingsSink {
+    Stderr,
+    File(String, Vec<String>),
+}
+
+impl TimingsSink {
+    /// The sink a `--timings` argument names, if `a` is one.
+    fn parse(a: &str) -> Option<TimingsSink> {
+        if a == "--timings" {
+            Some(TimingsSink::Stderr)
+        } else {
+            a.strip_prefix("--timings=")
+                .map(|p| TimingsSink::File(p.to_string(), Vec::new()))
+        }
+    }
+
+    /// One record: the `aitna_core::timings` record of one source file, with
+    /// the command and the path added.
+    fn push(&mut self, command: &str, path: &str, t: &serde_json::Value) {
+        let mut rec = t.clone();
+        if let Some(obj) = rec.as_object_mut() {
+            obj.insert("command".into(), serde_json::json!(command));
+            obj.insert("path".into(), serde_json::json!(path));
+        }
+        match self {
+            TimingsSink::Stderr => eprintln!("{rec}"),
+            TimingsSink::File(_, lines) => lines.push(rec.to_string()),
+        }
+    }
+
+    /// Write the file, if this sink is one. A write failure is reported, and it
+    /// does not change the exit code of the command: the record is a
+    /// measurement, not an output.
+    fn finish(self) {
+        if let TimingsSink::File(path, lines) = self {
+            let mut text = lines.join("\n");
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            if let Err(e) = std::fs::write(&path, text) {
+                eprintln!("aitna: --timings: writing {path}: {e}");
+            }
+        }
+    }
 }
 
 fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {
@@ -1597,14 +1666,9 @@ fn cmd_anim(args: &[String]) -> ExitCode {
 /// The `aitna anim --json` envelope for one source file, or `None` when the
 /// file declares no `animate` channel (a static asset is not graded).
 fn anim_file_envelope(path: &Path, rel: &str) -> Option<serde_json::Value> {
-    let t0 = std::time::Instant::now();
-    let mut v = anim_file_envelope_impl(path, rel)?;
-    if let Some(obj) = v.as_object_mut() {
-        obj.insert(
-            "ms".into(),
-            serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0),
-        );
-    }
+    let (v, ms) = with_ms(|| anim_file_envelope_impl(path, rel));
+    let mut v = v?;
+    stamp_ms(&mut v, ms);
     Some(v)
 }
 
@@ -1940,7 +2004,7 @@ fn cmd_parse(args: &[String]) -> ExitCode {
 /// launch Blender, Node, a web browser, or a wasm runtime.
 fn cmd_export(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("glb") {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json]");
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json] [--timings[=PATH]]");
         return ExitCode::from(2);
     }
     let mut source: Option<&str> = None;
@@ -1950,11 +2014,12 @@ fn cmd_export(args: &[String]) -> ExitCode {
     let mut clips = Vec::<serde_json::Value>::new();
     let mut params = String::new();
     let mut json = false;
+    let mut timings: Option<TimingsSink> = None;
     let mut i = 1;
     while i < args.len() {
         let a = args[i].as_str();
         if matches!(a, "-h" | "--help") {
-            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json]");
+            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json] [--timings[=PATH]]");
             return ExitCode::SUCCESS;
         }
         if matches!(
@@ -2003,6 +2068,8 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
         if a == "--json" {
             json = true;
+        } else if let Some(sink) = TimingsSink::parse(a) {
+            timings = Some(sink);
         } else if a.starts_with('-') {
             eprintln!("aitna export glb: unknown option {a}");
             return ExitCode::from(2);
@@ -2034,8 +2101,53 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
     };
     let clips_json = (!clips.is_empty()).then(|| serde_json::Value::Array(clips).to_string());
-    let built =
-        aitna_wasm::realize_glb_native(&text, source, &params, clips_json, target, texture_size);
+    // With `--timings=PATH`, `PATH.reached` lists each stage when it first
+    // starts, so a build that is killed at a time limit still says how far it
+    // got. The file goes when the record is written.
+    let reached = match &timings {
+        Some(TimingsSink::File(p, _)) => Some(format!("{p}.reached")),
+        _ => None,
+    };
+    let built = match &reached {
+        Some(r) => {
+            let _ = std::fs::write(r, "");
+            let _ = REACHED.set(r.clone());
+            aitna_core::timings::collect_observed(
+                aitna_core::timings::native_clock,
+                note_reached,
+                || {
+                    aitna_wasm::realize_glb_native(
+                        &text,
+                        source,
+                        &params,
+                        clips_json,
+                        target,
+                        texture_size,
+                    )
+                },
+            )
+            .0
+        }
+        None => aitna_wasm::realize_glb_native(
+            &text,
+            source,
+            &params,
+            clips_json,
+            target,
+            texture_size,
+        ),
+    };
+    // The stage record goes out first, so a refused build is measured too. It
+    // never reaches the GLB or the `--json` review.
+    if let Some(mut sink) = timings {
+        let t: serde_json::Value =
+            serde_json::from_str(&built.timings()).unwrap_or(serde_json::Value::Null);
+        sink.push("export glb", source, &t);
+        sink.finish();
+        if let Some(r) = &reached {
+            let _ = std::fs::remove_file(r);
+        }
+    }
     let report_text = built.review();
     let report: serde_json::Value = match serde_json::from_str(&report_text) {
         Ok(r) => r,

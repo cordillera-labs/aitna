@@ -465,6 +465,7 @@ fn column_crossing(t: &[Vec3; 3], px: f64, py: f64) -> Crossing {
 /// NOT a smooth-minimum. Returns a clone unchanged when `r` or the mesh
 /// extent is not positive, as the reference does.
 pub fn close(m: &Mesh, r: f64) -> Mesh {
+    let _t = crate::timings::span(crate::timings::Stage::Sdf);
     let diag = diag_len(m);
     if r <= 0.0 || diag <= 0.0 {
         return m.clone();
@@ -482,6 +483,7 @@ pub fn close(m: &Mesh, r: f64) -> Mesh {
 /// (`_sdf_smin`, realize.py:1399). The caller handles `k <= 0` (the
 /// reference joins the operands without an SDF pass).
 pub fn smin(a: &Mesh, b: &Mesh, k: f64) -> Mesh {
+    let _t = crate::timings::span(crate::timings::Stage::Sdf);
     let diag = diag_len(a).max(diag_len(b)).max(1e-4);
     let voxel = (k * 0.18).max(diag / 200.0);
     let band = (3.0 * k / voxel) as i64 + 8;
@@ -524,6 +526,7 @@ pub fn smin(a: &Mesh, b: &Mesh, k: f64) -> Mesh {
 /// caller guards `|d| < 1e-9`; an empty result is a shrink that consumed
 /// the solid.
 pub fn offset(m: &Mesh, d: f64) -> Mesh {
+    let _t = crate::timings::span(crate::timings::Stage::Sdf);
     let mut diag = diag_len(m);
     if diag <= 0.0 {
         diag = 1.0; // the reference's `or 1.0`

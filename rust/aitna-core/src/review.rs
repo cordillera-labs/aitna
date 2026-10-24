@@ -229,8 +229,10 @@ fn realize_parts(
     let mut errs = BTreeMap::new();
     for (pi, p) in ir.parts.iter().enumerate() {
         let name = obj_name(&p.id);
-        let realized =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| realize_value(&p.geo)));
+        let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || p.id.clone());
+            realize_value(&p.geo)
+        }));
         let mut mesh = match realized {
             Ok(Ok(Some(m))) => m,
             // No mesh of its own (a bare Path/Edges value) — the reference emits
@@ -2438,6 +2440,7 @@ fn finish_advisories(
 /// The advisories come back sorted by `(code, parts)` — a differential compares
 /// SETS, and a stable order keeps a diff readable.
 pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline]) -> Review {
+    let _t = crate::timings::span(crate::timings::Stage::Review);
     let mut out = Review::default();
     if tier == Tier::Off {
         return out;

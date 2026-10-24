@@ -152,6 +152,52 @@ let dofOverrides = {};     // joint-slider overrides (joint id -> dof)
 const channels = new Map(); // name -> {playing, phase, meta, period, row}
 let building = false;
 let buildCount = 0;        // overlapping stale builds must not clear this early
+
+// ---- pipeline timings (live-edit plan §4 step 1, ruling P1) ----------------
+// One record per `recompile`: the time from its START (the end of the edit
+// debounce) to the first frame that draws the new mesh — the P1 metric — with
+// the split the core reports for each worker call (`aitna_core::timings`).
+// A measurement only: nothing that the IDE shows or exports reads it.
+//
+// `pipelineFrame` is the record that waits for its frame. `tick` closes it
+// right after the `renderer.render` call that first draws the new model, so
+// the number covers the GL command submit, not the compositor's present.
+const PIPELINE_HISTORY = 50;
+const pipelineHistory = [];
+let pipelineFrame = null;
+
+function beginPipelineRecord(path) {
+  return { path, start: performance.now(), calls: {}, core: {}, marks: {} };
+}
+
+// The time since the record started, under a name: the phase boundaries that
+// the worker calls do not cover.
+function markPipeline(rec, name) {
+  if (rec) rec.marks[name] = performance.now() - rec.start;
+}
+
+// Time one worker call into the record, and keep the core's stage record from
+// the reply (`value.timings` for an envelope, `timings` for a realize).
+async function timedCall(rec, name, call) {
+  markPipeline(rec, `${name}_start`);
+  const t = performance.now();
+  const r = await call();
+  if (rec) {
+    rec.calls[name] = performance.now() - t;
+    markPipeline(rec, `${name}_end`);
+    const core = r?.timings || r?.value?.timings;
+    if (core) rec.core[name] = core;
+  }
+  return r;
+}
+
+function closePipelineRecord(rec, outcome) {
+  rec.outcome = outcome;
+  rec.total_ms = performance.now() - rec.start;
+  if (outcome === "frame") rec.first_frame_ms = rec.total_ms;
+  pipelineHistory.push(rec);
+  if (pipelineHistory.length > PIPELINE_HISTORY) pipelineHistory.shift();
+}
 let dirty = false;
 let selectedTarget = null;
 let previewDelta = null;
@@ -1849,9 +1895,21 @@ function cycleDiagLevel() {
 }
 
 async function recompile({ background = false } = {}) {
+  const pipe = beginPipelineRecord(scenePath || curPath);
+  try {
+    await recompileTimed(pipe, { background });
+  } finally {
+    // A recompile that drew no new mesh closes here; one that did closes in
+    // `tick`, on the frame that draws it.
+    if (pipelineFrame !== pipe && !pipe.outcome) closePipelineRecord(pipe, pipe.stop || "no-build");
+  }
+}
+
+async function recompileTimed(pipe, { background = false } = {}) {
   // Persist first: an edited example may fork into the workspace, changing
   // its path. Wait for that transition before taking the compile snapshot.
   await autosave();
+  markPipeline(pipe, "autosave_end");
   // Worker replies can arrive after the visitor selected another design (or
   // typed newer source). Never let an old compile repaint the new selection.
   const editorPath = curPath;
@@ -1870,8 +1928,9 @@ async function recompile({ background = false } = {}) {
     pill("pill-check", "loading compiler…", "busy");
     return;
   }
-  const cr = await coreCheck(editorSource, corePath(editorPath), overlays, styleLintOn ? "all" : "");
-  if (!stillCurrent()) return;
+  const cr = await timedCall(pipe, "check",
+    () => coreCheck(editorSource, corePath(editorPath), overlays, styleLintOn ? "all" : ""));
+  if (!stillCurrent()) { pipe.stop = "stale"; return; }
   if (!cr.ok) {
     pill("pill-check", `checker: ${cr.error}`.slice(0, 60), "err");
     return;
@@ -1880,18 +1939,19 @@ async function recompile({ background = false } = {}) {
   lastCheck = check;
   renderCheckDiags({ background });
   const errs = check.diagnostics.filter((d) => d.severity === "error").length;
-  if (!check.parsed || errs) return;      // keep the last good model
+  if (!check.parsed || errs) { pipe.stop = "check-error"; return; }  // keep the last good model
 
   {
-    const rr = await coreIr(sceneSource, corePath(rootPath), params, overlays);
-    if (!stillCurrent()) return;
+    const rr = await timedCall(pipe, "ir",
+      () => coreIr(sceneSource, corePath(rootPath), params, overlays));
+    if (!stillCurrent()) { pipe.stop = "stale"; return; }
     if (!rr.ok) {
       pill("pill-build", `compile: ${rr.error}`.slice(0, 60), "err");
       return;
     }
     const ir = rr.value;
-    await refreshTracks(sceneSource, overlays, rootPath);
-    if (!stillCurrent()) return;
+    await refreshTracks(sceneSource, overlays, rootPath, pipe);
+    if (!stillCurrent()) { pipe.stop = "stale"; return; }
     asset = ir.asset;
     rotationalDofs = new Set(asset.joints
       .filter((joint) => !["slide", "travel"].includes(joint.kind))
@@ -1911,7 +1971,9 @@ async function recompile({ background = false } = {}) {
     refreshOutline(sceneSource);
     if (ir.geo_hash !== geoHash) {
       geoHash = ir.geo_hash;
-      await rebuildMeshes(sceneSource, overlays, rootPath, { background });
+      await rebuildMeshes(sceneSource, overlays, rootPath, { background, pipe });
+    } else {
+      pipe.stop = "geometry-unchanged";
     }
   }
 }
@@ -1940,8 +2002,8 @@ function editorPathForSourcePath(path) {
 const sourceRefIsInCurrentBuffer = (ref) =>
   !!ref && editorPathForSourcePath(ref.path) === curPath;
 
-async function refreshTracks(source, overlays, rootPath = scenePath || curPath) {
-  const r = await coreTracks(source, corePath(rootPath), overlays);
+async function refreshTracks(source, overlays, rootPath = scenePath || curPath, pipe = null) {
+  const r = await timedCall(pipe, "tracks", () => coreTracks(source, corePath(rootPath), overlays));
   if (rootPath !== (scenePath || curPath)) return false;
   // A refusal is not an error the user must act on: coupled channels stay at
   // rest until a table arrives, exactly as they did when the service was slow.
@@ -3680,11 +3742,11 @@ async function wasmRealize(source, path, overlays, target = exportTarget) {
     op: "realize", source, path, params: paramVals, overlays, target,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
-  return { buf: r.buf, review: r.review };
+  return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
 
 async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPath,
-                             { background = false } = {}) {
+                             { background = false, pipe = null } = {}) {
   buildCount++;
   building = true;
   const want = expectedPath;
@@ -3705,7 +3767,8 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     // the service is absent, still realize the model locally and say that the
     // selected physical claim could not be checked.
     const local = (!needsPhysicalService || !serviceUp)
-      ? await wasmRealize(source, corePath(want), overlays) : null;
+      ? await timedCall(pipe, "realize", () => wasmRealize(source, corePath(want), overlays))
+      : null;
     const physicalReviewUnavailable = needsPhysicalService && !serviceUp;
     if (!requestIsCurrent()) return;                  // file or review tier changed — stale
     if (local && !local.failed) {
@@ -3714,6 +3777,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       // No server to fall back to. State the refusal instead of leaving the
       // last good mesh on screen with no explanation.
       pill("pill-build", `build: ${local?.reason || "no realizer"}`.slice(0, 60), "err");
+      if (pipe) { pipe.stop = "build-failed"; pipe.reason = local?.reason || "no realizer"; }
       return;
     } else {
       const r = await api("glb", {
@@ -3734,7 +3798,9 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       review = r.headers.get("X-Aitna-Review");
     }
     if (!requestIsCurrent()) return;
+    const loadStart = performance.now();
     const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
+    if (pipe) pipe.calls.gltf_parse = performance.now() - loadStart;
     // re-root every mesh flat under modelRoot: geometry is dof-0 world-baked,
     // node transforms are the Blender rest rig — we own matrices instead.
     const old = modelRoot;
@@ -3802,6 +3868,14 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     disposeGroup(old);
     scene.add(modelRoot);
     renderedGeoHash = geoHash;
+    if (pipe) {
+      pipe.calls.scene_swap = performance.now() - loadStart - pipe.calls.gltf_parse;
+      pipe.glb_bytes = buf.byteLength;
+      // A newer record that still waits for its frame supersedes this one.
+      if (pipelineFrame && pipelineFrame !== pipe) closePipelineRecord(pipelineFrame, "superseded");
+      markPipeline(pipe, "scene_swap_end");
+      pipelineFrame = pipe;
+    }
     // The implementation/cache backend is not useful author-facing state.
     // A stable, plain-language confirmation is.
     if (!background) {
@@ -4723,6 +4797,7 @@ async function flushGeometryChannel() {
 let last = performance.now();
 function tick(now) {
   requestAnimationFrame(tick);
+  if (pipelineFrame && !stagedOn) markPipeline(pipelineFrame, "frame_tick_start");
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   // The staged preview owns the frame while it is on: its own scene, its own
@@ -4899,7 +4974,12 @@ function tick(now) {
   }
   gizmoHelper.visible = transform.enabled && gizmoAnchor.visible;
   updateHoverAnnotation();
+  if (pipelineFrame) markPipeline(pipelineFrame, "render_start");
   renderer.render(scene, camera);
+  if (pipelineFrame) {
+    closePipelineRecord(pipelineFrame, "frame");
+    pipelineFrame = null;
+  }
 }
 
 // ------------------------------------------------------------ side pane -----
@@ -5286,6 +5366,8 @@ window.__ideEditor = editor;          // test hook (headless smoke drives edits)
 window.__ideTest = {
   openFile,
   recompile,
+  // The pipeline timing records, newest last (see `beginPipelineRecord`).
+  pipelineTimings: () => pipelineHistory.slice(),
   autosave,
   newDesign,
   exportSource,

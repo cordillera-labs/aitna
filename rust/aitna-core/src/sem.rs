@@ -879,6 +879,7 @@ impl Sem {
     /// top-level fn/let/shape/import so references resolve regardless of order;
     /// pass 2 checks each statement, re-binding lets with their inferred type.
     fn run(&mut self, stmts: &[Stmt]) {
+        let _t = crate::timings::span(crate::timings::Stage::Check);
         for st in stmts {
             match &st.kind {
                 StmtKind::Let { name, value, .. } => {

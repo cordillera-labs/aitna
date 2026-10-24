@@ -1305,6 +1305,7 @@ pub fn compile_static_with_params<'a>(
     base_dir: Option<&std::path::Path>,
     resolver: &'a crate::modules::Resolver,
 ) -> Result<AssetIR, String> {
+    let _t = crate::timings::span(crate::timings::Stage::Evaluate);
     // The `mid` scope: `material(…)` spans in THIS body are line/col in `src`. The
     // outermost call also drops the mint table (see [`crate::eval::MidScope`]).
     let _mid_scope = crate::eval::MidScope::enter(src);

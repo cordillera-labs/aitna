@@ -71,6 +71,7 @@ const RESERVED_BIND: &[&str] = &[
 
 /// Check one parsed program, returning every diagnostic (in source order).
 pub fn check(program: &[Stmt]) -> Vec<Diagnostic> {
+    let _t = crate::timings::span(crate::timings::Stage::Check);
     let mut c = Checker { diags: Vec::new() };
     c.walk_stmts(program);
     c.diags
