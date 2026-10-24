@@ -2645,3 +2645,63 @@ exact value layer as IR 6.0 (released 2026-10-22;
    wire itself. A JS consumer of `Mat4.m` would meet `x` (the chain) on a 6.0
    wire. **The exit:** none until a JS consumer reads a matrix; it then calls
    into `aitna-wasm`.
+
+## A Blender re-bake moves golden files that the change does not explain (2026-10-23)
+
+The #38 re-bake (Blender 5.2.2 LTS, 2026-10-22) moved 21 per-asset golden
+files that no change in #38 explains:
+
+- **Last-digit changes only:** `desk_fan`, `valve_bank`, `facing_probe`,
+  `dish_sensor_bowl_v2`, `revolve_seat_probe` and others. Four
+  `geo_review_animation` files changed with no numeric change at all.
+- **Numeric changes of about 1e-4 relative or less:** the `blade_ring` volume of
+  `iris_hatch`; `tank_left` of `fuel_depot` (volume, `ref_tris` 1388 → 1392,
+  `genus`); `stand` of `solar_tracker`; `plate` of `bullseye_target`.
+
+The agent restored the 21 files from HEAD and did not commit them. The
+2026-10-19 re-bake on the same Blender version moved only 5 files (the entry
+"The committed goldens were baked on Blender 5.2.0"). That entry also found
+the `genus` of `fuel_depot` changes between two bakes of the SAME source.
+Nobody has baked one tree twice and compared the other 20 files. So "bake
+nondeterminism" is the likely cause for them, but it is not shown.
+
+**The gap.** The bake is the generator of a contract. A file that changes from
+bake to bake makes each regold carry changes that nobody reviewed. Each
+reviewer must also decide by hand which changes the change explains. A
+`ref_tris` change is a different triangulation, not a rounding difference.
+
+**Carried:** restore each golden file that the change does not explain, and say
+so in the PR. **The exit:**
+1. Bake one tree twice and compare the two results. This shows which fields
+   change with no change to the source.
+2. Find the cause of each such field: for example, thread count in a Blender
+   modifier, or an order that depends on a hash.
+3. Fix the cause, or make the bake refuse a field that differs between two
+   bakes. The self-hosted runner image then holds one bake that gives the same
+   result each time.
+
+## The debug `geo_review_equiv_gate` fails when the corpus review takes more than 1800 s (2026-10-23)
+
+`grammar_freeze/geo_review_equiv.py` reviews the whole corpus in ONE call to
+`aitna review`, with `timeout=1800`. When the call times out, the instrument
+marks all 306 assets SKIP. The SKIP count rises from 0, so the ratchet fails.
+`grammar_freeze/mesh_equiv.py` has the same 1800 s limit, at two places.
+
+The debug review is slow because of the exact `B-ZFIGHT` kernel (the entry "The
+exact `B-ZFIGHT` kernel makes a DEBUG `aitna review` 10–30x slower than
+release"). On kalliope, with other jobs on the 4 cores, the debug gate took
+1770 s and 1961 s and passed on 2026-10-22. It timed out on 2026-10-23. So
+`cargo test -p aitna-cli` in debug fails on a loaded machine even when the
+code is correct. The release gate takes about 4 minutes and passes. The doc
+comment of `rust/aitna-cli/tests/geo_review_equiv_gate.rs` says "over 10 in
+debug", which is now out of date.
+
+**Carried:** run the two equivalence gates in release only, as their doc
+comments say. Treat a debug timeout as no result, not as a regression.
+**The exit:** one of these, in order of preference:
+1. Review the assets in batches with a limit per batch, so one slow asset
+   gives one SKIP and not 306.
+2. Make the limit depend on the profile of the binary.
+3. Make the gate test refuse to run in a debug build, with a message that names
+   the release command.
+Update the doc comment in each case.
