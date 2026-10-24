@@ -97,7 +97,38 @@ tile bake 11.8 s. The atlas bake dominates each slow textured program:
 Step 5's bake budget starts from these numbers.
 
 **Browser** (headless Chromium with SwiftShader, the IDE's own recompile, the
-P1 metric): BROWSER_TABLE
+P1 metric, from the start of `recompile` to the first frame; 297 built, 2
+timed out, 4 refused, 4 skipped):
+
+| Set | n | p50 s | p90 s | p95 s | p99 s | max s |
+|---|---|---|---|---|---|---|
+| corpus | 299 | 0.222 | 1.181 | **2.018** | 20.627 | 30 (timeout) |
+| sdf | 4 | 4.114 | 30 | 30 | 30 | 30 |
+| bake | 40 | 0.851 | 3.060 | 4.751 | 20.627 | 20.627 |
+| solar | 1 | 20.627 | | | | |
+
+So the P1 target (p95 < 1 s) is missed by about 2× on this machine: 33
+programs take more than 1 s, and 266 of the 297 that built take less. The
+split summed over the corpus: bake 37.2 %, `ide_other` 34.7 %, evaluate
+13.4 %, realize 9.1 %, sdf 2.8 %, the glTF parse 1.6 %. `ide_other` is the
+time outside the core: its median is 165 ms per program, of which the first
+`renderer.render` of the new model is 91 ms (p95 181 ms) and the wait for the
+next animation frame is 48 ms. The worker calls summed: `realize` 90.2 s,
+`tracks` 10.6 s, `ir` 2.2 s, `check` 2.1 s. The five slowest:
+`coral_heatsink` and `smoothmin_probe` (the IDE's 30 s worker timeout),
+`solar_concentrator` 20.6 s (bake 15.1 s), `pattern_coupons` 9.7 s (bake
+8.9 s), `tex_patterns_probe` 4.8 s (bake 4.5 s); then `weld_probe` 4.1 s
+(sdf 4.0 s) and `orbital_dock` 3.7 s (evaluate 3.1 s). The atlas bake in the
+browser: 42.2 s over 24 programs (tile 16.2 s). Stage by stage over the corpus,
+the wasm build is slower than native by 1.1× (sdf), 1.3× (bake) and 1.6×
+(realize). The browser's `evaluate` is 3.1× the native one, because the IDE
+compiles in `ir`, `tracks` and `realize`, and the export compiles once.
+
+The four refused programs (`cap_probe`, `dish_sensor_bowl`, `parts_drawer`,
+`sweep_tube_probe`) have checker errors: the IDE stops at `check`, and the
+native export, which does not run the checker, builds them. The four skipped
+programs import a `lib/` file, which the flat browser workspace cannot hold
+(TECH_DEBT).
 
 Two findings for step 2 and step 3 (RESEARCH has both):
 

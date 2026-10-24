@@ -338,7 +338,9 @@ async function runBrowser(opt) {
       } else if (rec.outcome === "frame") {
         status = rec.first_frame_ms > limit ? "timeout" : "ok";
         ms = Math.min(rec.first_frame_ms, limit);
-      } else if (/timed out/.test(rec.reason || "")) {
+      } else if (/timed out|worker restarted/.test(rec.reason || "")) {
+        // `main.js::callWorker` respawns the build worker at its timeout and
+        // answers "build worker restarted".
         status = "timeout"; ms = limit;
       } else {
         status = "error"; ms = rec.total_ms ?? null;
@@ -453,7 +455,7 @@ function printSummary(rep) {
   out.push("");
   out.push("the five slowest programs:");
   for (const p of s.slowest) {
-    out.push(`  ${p.program.padEnd(28)} ${sec(p.ms).padStart(8)} s  ${p.status.padEnd(7)} dominant: ${p.dominant} (${sec(p.dominant_ms)} s)`);
+    out.push(`  ${p.program.padEnd(28)} ${sec(p.ms).padStart(8)} s  ${p.status.padEnd(7)} dominant: ${p.dominant ?? "unknown (no record)"} (${sec(p.dominant_ms)} s)`);
   }
   out.push("");
   const b = s.appearance_bake;
@@ -518,6 +520,9 @@ async function main() {
   if (opt.report) {
     rep = JSON.parse(readFileSync(opt.report, "utf8"));
     if (rep.mode !== opt.mode) throw new Error(`${opt.report} is a ${rep.mode} report, not ${opt.mode}`);
+    // The summary is a function of the programs, so it is computed again.
+    const classesFrom = opt.classesFrom ? JSON.parse(readFileSync(opt.classesFrom, "utf8")) : null;
+    rep.summary = summarize(rep.programs, classesFrom);
   } else {
     let commit = "unknown";
     try {
