@@ -202,8 +202,8 @@ impl BuildSession {
         if let Err(msg) = self.compiled() {
             return Err(fail(msg.clone()));
         }
-        let (Some(Ok(prog)), Some(Ok(ir)), Ok((resolver, base_dir))) =
-            (self.prog.as_ref(), self.ir.as_ref(), &self.workspace)
+        let (Some(Ok(prog)), Some(Ok(ir)), Ok((resolver, base_dir)), Ok(params)) =
+            (self.prog.as_ref(), self.ir.as_ref(), &self.workspace, &self.params)
         else {
             unreachable!("checked above")
         };
@@ -219,6 +219,7 @@ impl BuildSession {
                 body,
                 &self.src,
                 &self.path,
+                params,
                 prog,
                 base,
                 resolver,
@@ -228,7 +229,7 @@ impl BuildSession {
         }
         if !self.mat_clips.contains_key(prof.name) {
             let mc = material_clip(
-                prof, name, body, &self.src, &self.path, prog, base, resolver, ir,
+                prof, name, body, &self.src, &self.path, params, prog, base, resolver, ir,
             );
             self.mat_clips.insert(prof.name, mc);
         }
@@ -309,22 +310,22 @@ impl BuildSession {
     }
 
     /// The `/api/tracks` envelope, equal to [`crate::channel_tracks`] on the
-    /// same input. With an empty slider binding it reads the session's
-    /// compile; with a binding it compiles with no binding, as
-    /// [`crate::channel_tracks`] does.
+    /// same input. The table binds the slider values of the session, and it
+    /// reads the one compile of the session as its base IR.
     pub fn channel_tracks(&mut self, samples: usize) -> Result<String, JsError> {
         crate::with_timings(|| {
             if let Err(e) = &self.workspace {
                 return Err(JsError::new(e));
             }
             let n = if samples == 0 { 24 } else { samples };
-            let reuse = matches!(&self.params, Ok(p) if p.is_empty());
+            if let Err(e) = &self.params {
+                return Ok(serde_json::json!({ "error": format!("params: {e}") }));
+            }
             if let Err(msg) = self.entry_name() {
                 return Ok(serde_json::json!({ "error": msg }));
             }
-            if reuse {
-                self.compiled();
-            }
+            self.compiled();
+            let Ok(params) = &self.params else { unreachable!("checked above") };
             let (Some(Ok(prog)), Ok((resolver, base_dir))) = (self.prog.as_ref(), &self.workspace)
             else {
                 unreachable!("checked above")
@@ -332,12 +333,13 @@ impl BuildSession {
             let (name, body) = aitna_core::ide::pick_shape(prog, &self.path, None)
                 .expect("entry_name found the shape");
             let base = Some(base_dir.as_path());
-            let tracks = match (reuse, self.ir.as_ref()) {
-                (true, Some(Ok(ir))) => aitna_core::anim::channel_tracks_of(
+            let tracks = match self.ir.as_ref() {
+                Some(Ok(ir)) => aitna_core::anim::channel_tracks_of(
                     name,
                     body,
                     &self.src,
                     Some(&self.path),
+                    params,
                     &self.path,
                     prog,
                     base,
@@ -345,18 +347,8 @@ impl BuildSession {
                     n,
                     ir,
                 ),
-                (true, Some(Err(msg))) => Err(msg.clone()),
-                _ => aitna_core::anim::channel_tracks(
-                    name,
-                    body,
-                    &self.src,
-                    Some(&self.path),
-                    &self.path,
-                    prog,
-                    base,
-                    resolver,
-                    n,
-                ),
+                Some(Err(msg)) => Err(msg.clone()),
+                None => unreachable!("compiled above"),
             };
             Ok(match tracks {
                 Ok(t) => serde_json::to_value(&t).map_err(|e| JsError::new(&e.to_string()))?,

@@ -34,6 +34,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
+use crate::compile::Params;
 use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
 use crate::easing::{self, Ease};
 use crate::eval::Env;
@@ -865,7 +866,12 @@ pub fn loop_secs(channels: &[&Channel]) -> Option<f64> {
 
 /// The compile inputs of a coupled channel's per-key re-entry: everything but
 /// the one bound channel.
+///
+/// `params` is the session's slider binding. Each key binds `params` plus the
+/// channel, so the key compiles the design that the caller sees. A key that
+/// bound the channel alone would compile every other param at its default.
 struct PhaseArgs<'a> {
+    params: &'a Params,
     shape: &'a str,
     body: &'a [Stmt],
     src: &'a str,
@@ -877,6 +883,10 @@ struct PhaseArgs<'a> {
 
 /// The joint rests of the shape compiled with ONE channel bound to one value,
 /// memoized by that binding (live-edit plan, step 2).
+///
+/// A memo serves ONE bake, and a bake has ONE param binding (`PhaseArgs::params`).
+/// The key therefore holds the channel and the value only. Do not share a memo
+/// between two bakes of different bindings.
 ///
 /// A coupled channel re-enters the compile once per key. A compile is a pure
 /// function of its input, so two keys that bind the same value get the same
@@ -898,9 +908,8 @@ impl PhaseMemo {
     ) -> Result<&HashMap<String, f64>, String> {
         let key = (channel.to_string(), value.to_bits());
         if !self.rests.contains_key(&key) {
-            let mut binding = BTreeMap::new();
-            binding.insert(channel.to_string(), value);
-            let phased = crate::compile::compile_static_in_with_resolver(
+            let binding = bound(a.params, channel, value);
+            let phased = crate::compile::compile_static_with_params(
                 a.shape, a.body, a.src, a.source, &binding, a.program, a.base_dir, a.resolver,
             )?;
             let dv: HashMap<String, f64> =
@@ -911,11 +920,19 @@ impl PhaseMemo {
     }
 }
 
+/// The binding of one key: the session's `params` and the channel at `value`.
+/// The channel wins over a slider of the same name, because the key is the
+/// value that the animation gives to that param.
+fn bound(params: &Params, channel: &str, value: f64) -> Params {
+    let mut binding = params.clone();
+    binding.insert(channel.to_string(), crate::exactnum::Num::from(value));
+    binding
+}
+
 /// Bake one asset's full animation record — the `aitna anim --json` contract.
 ///
-/// `params` is the compile-time param binding (empty = every param at its
-/// default), the same argument [`crate::compile::compile_static_in_with_resolver`]
-/// takes; a coupled channel re-enters that compile once per phase with its
+/// The bake binds no param, so every param takes its default: the CLI has no
+/// slider. A coupled channel re-enters the compile once per phase with its
 /// driver bound, which is how a nested or imported coupled DOF resolves in its
 /// OWN scope rather than the caller's.
 #[allow(clippy::too_many_arguments)]
@@ -928,8 +945,8 @@ pub fn bake(
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
 ) -> Result<AnimBake, String> {
-    let empty = BTreeMap::new();
-    let ir = crate::compile::compile_static_in_with_resolver(
+    let empty = Params::new();
+    let ir = crate::compile::compile_static_with_params(
         shape, body, src, source, &empty, program, base_dir, resolver,
     )?;
     let joints = joints_of(&ir);
@@ -982,7 +999,7 @@ pub fn bake(
         .map(|jn| (jn.clone(), vec![rest_map.get(jn).copied().unwrap_or(0.0); N_PHASES]))
         .collect();
 
-    let args = PhaseArgs { shape, body, src, source, program, base_dir, resolver };
+    let args = PhaseArgs { params: &empty, shape, body, src, source, program, base_dir, resolver };
     let mut memo = PhaseMemo::default();
     for c in &channels {
         if c.bucket == Bucket::Geom {
@@ -1098,39 +1115,43 @@ pub struct ChannelTracks {
 ///
 /// A DIRECT joint channel needs no table (the client drives the DOF straight),
 /// so only channels the IR names as drivers appear.
+///
+/// `params` is the slider binding. Every sample binds `params` plus the
+/// driver, so the table belongs to the design on screen. An empty `params`
+/// leaves every param at its default.
 #[allow(clippy::too_many_arguments)]
 pub fn channel_tracks(
     shape: &str,
     body: &[Stmt],
     src: &str,
     source: Option<&str>,
+    params: &Params,
     rel_path: &str,
     program: &[Stmt],
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
     samples: usize,
 ) -> Result<ChannelTracks, String> {
-    let empty = BTreeMap::new();
-    let ir = crate::compile::compile_static_in_with_resolver(
-        shape, body, src, source, &empty, program, base_dir, resolver,
+    let ir = crate::compile::compile_static_with_params(
+        shape, body, src, source, params, program, base_dir, resolver,
     )?;
     channel_tracks_of(
-        shape, body, src, source, rel_path, program, base_dir, resolver, samples, &ir,
+        shape, body, src, source, params, rel_path, program, base_dir, resolver, samples, &ir,
     )
 }
 
 /// [`channel_tracks`] over a base IR that the caller compiled. `ir` must be
-/// the compile with NO binding (every param at its default): that is the IR
-/// [`channel_tracks`] compiles, and the IR an `/api/ir` compile with an empty
-/// slider binding makes. The IDE's build session passes its one compile here
-/// (live-edit plan, step 2). The per-sample compiles with the driver bound
-/// still run.
+/// the compile with the same `params`: that is the IR [`channel_tracks`]
+/// compiles, and the IR an `/api/ir` compile with that slider binding makes.
+/// The IDE's build session passes its one compile here (live-edit plan,
+/// step 2). The per-sample compiles with the driver bound still run.
 #[allow(clippy::too_many_arguments)]
 pub fn channel_tracks_of(
     shape: &str,
     body: &[Stmt],
     src: &str,
     source: Option<&str>,
+    params: &Params,
     rel_path: &str,
     program: &[Stmt],
     base_dir: Option<&Path>,
@@ -1170,9 +1191,8 @@ pub fn channel_tracks_of(
             .collect();
         let mut joints: BTreeMap<String, Vec<f64>> = BTreeMap::new();
         for v in &values {
-            let mut binding = BTreeMap::new();
-            binding.insert(c.name.clone(), *v);
-            let phased = crate::compile::compile_static_in_with_resolver(
+            let binding = bound(params, &c.name, *v);
+            let phased = crate::compile::compile_static_with_params(
                 shape, body, src, source, &binding, program, base_dir, resolver,
             )?;
             let dv: HashMap<&str, f64> =
@@ -1420,6 +1440,7 @@ pub fn bake_clip(
     body: &[Stmt],
     src: &str,
     source: Option<&str>,
+    params: &Params,
     program: &[Stmt],
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
@@ -1427,7 +1448,7 @@ pub fn bake_clip(
     keys: usize,
 ) -> Result<GltfClip, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
-    let ctx = clip_ctx(body, program, base_dir, resolver, ir);
+    let ctx = clip_ctx(body, params, program, base_dir, resolver, ir);
     bake_from_ctx(
         shape, body, src, source, program, base_dir, resolver, &ctx, "loop", None, keys,
     )
@@ -1460,6 +1481,7 @@ pub fn bake_named_clips(
     body: &[Stmt],
     src: &str,
     source: Option<&str>,
+    params: &Params,
     program: &[Stmt],
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
@@ -1468,7 +1490,7 @@ pub fn bake_named_clips(
     specs: &[(String, Vec<String>)],
 ) -> Result<(Vec<GltfClip>, Vec<String>), String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
-    let ctx = clip_ctx(body, program, base_dir, resolver, ir);
+    let ctx = clip_ctx(body, params, program, base_dir, resolver, ir);
     let rig_channels: BTreeSet<String> = ctx
         .channels
         .iter()
@@ -1568,10 +1590,13 @@ struct ClipCtx {
     /// The per-key compiles of the coupled channels, shared by every clip of
     /// one bake ([`PhaseMemo`]).
     phase_memo: std::cell::RefCell<PhaseMemo>,
+    /// The slider binding of the bake. Each key binds it, plus the channel.
+    params: Params,
 }
 
 fn clip_ctx(
     body: &[Stmt],
+    params: &Params,
     program: &[Stmt],
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
@@ -1614,6 +1639,7 @@ fn clip_ctx(
         material,
         geom,
         phase_memo: Default::default(),
+        params: params.clone(),
     }
 }
 
@@ -1643,6 +1669,7 @@ fn bake_from_ctx(
         channels,
         material,
         geom,
+        params,
         ..
     } = ctx;
     let is_member = |c: &Channel| members.is_none_or(|m| m.contains(&c.name));
@@ -1664,7 +1691,7 @@ fn bake_from_ctx(
     let mut curves: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     let mut actuated: BTreeSet<String> = BTreeSet::new();
 
-    let args = PhaseArgs { shape, body, src, source, program, base_dir, resolver };
+    let args = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver };
     let mut memo = ctx.phase_memo.borrow_mut();
     for c in channels {
         if c.bucket == Bucket::Geom || !is_member(c) {
@@ -1882,6 +1909,7 @@ pub fn bake_material_clip(
     body: &[Stmt],
     src: &str,
     source: Option<&str>,
+    params: &Params,
     program: &[Stmt],
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
@@ -1889,7 +1917,7 @@ pub fn bake_material_clip(
     keys: usize,
 ) -> Result<Option<MaterialClip>, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
-    let ctx = clip_ctx(body, program, base_dir, resolver, ir);
+    let ctx = clip_ctx(body, params, program, base_dir, resolver, ir);
     let chans: Vec<&Channel> =
         ctx.channels.iter().filter(|c| c.bucket == Bucket::Material).collect();
     if chans.is_empty() {
@@ -1906,11 +1934,11 @@ pub fn bake_material_clip(
 
     let mut mats: BTreeMap<String, Vec<MaterialSample>> = BTreeMap::new();
     for i in 0..samples {
-        let mut binding = BTreeMap::new();
+        let mut binding = params.clone();
         for (name, curve) in &curves {
-            binding.insert(name.clone(), curve[i]);
+            binding.insert(name.clone(), crate::exactnum::Num::from(curve[i]));
         }
-        let phased = crate::compile::compile_static_in_with_resolver(
+        let phased = crate::compile::compile_static_with_params(
             shape, body, src, source, &binding, program, base_dir, resolver,
         )?;
         for (mid, s) in materials_by_mid(&phased) {

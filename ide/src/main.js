@@ -2024,7 +2024,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
       return;
     }
     const ir = rr.value;
-    await refreshTracks(sceneSource, overlays, rootPath, pipe, session);
+    await refreshTracks(sceneSource, overlays, rootPath, pipe, session, params);
     if (!stillCurrent()) { pipe.stop = "stale"; return; }
     asset = ir.asset;
     rotationalDofs = new Set(asset.joints
@@ -2085,10 +2085,10 @@ const sourceRefIsInCurrentBuffer = (ref) =>
 // `session` is the generation of the build session that holds this compile
 // (`recompileTimed`), or null for the one-call request to the compile worker.
 async function refreshTracks(source, overlays, rootPath = scenePath || curPath, pipe = null,
-                             session = null) {
+                             session = null, params = {}) {
   const r = await timedCall(pipe, "tracks", () => (session
     ? sessionCall({ op: "session_tracks", gen: session, samples: 24 })
-    : coreTracks(source, corePath(rootPath), overlays)));
+    : coreTracks(source, corePath(rootPath), params, overlays)));
   if (rootPath !== (scenePath || curPath)) return false;
   if (r.stale) return false;          // a newer build replaces this table
   // A refusal is not an error the user must act on: coupled channels stay at
@@ -3621,8 +3621,8 @@ const coreCheck = (source, path, overlays, styles = "") =>
   callWorker(compileClient, { op: "check", source, path, overlays, styles });
 const coreIr = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "ir", source, path, params, overlays });
-const coreTracks = (source, path, overlays) =>
-  callWorker(compileClient, { op: "tracks", source, path, overlays, samples: 24 });
+const coreTracks = (source, path, params, overlays) =>
+  callWorker(compileClient, { op: "tracks", source, path, params, overlays, samples: 24 });
 const coreOutline = (source) =>
   callWorker(compileClient, { op: "outline", source });
 const coreInstanceRecords = (source, path, params, overlays) =>

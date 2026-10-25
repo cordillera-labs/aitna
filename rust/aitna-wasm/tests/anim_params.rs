@@ -43,6 +43,10 @@ fn tracks_session(src: &str, params: &str) -> Value {
     untimed(&s.channel_tracks(24).expect("tracks"))
 }
 
+fn tracks_one_call(src: &str, params: &str) -> Value {
+    untimed(&aitna_wasm::channel_tracks(src, PATH, params, "{}", 24).expect("tracks"))
+}
+
 fn glb(src: &str, params: &str) -> Vec<u8> {
     let out = aitna_wasm::realize_glb_with_overlays(src, PATH, params, "{}", None, None);
     assert!(out.is_final(), "{}", out.review());
@@ -71,6 +75,21 @@ fn the_session_tracks_read_the_slider() {
     let t = joint_track(&by_slider);
     assert!((t[t.len() - 1] - 2.0 * std::f64::consts::TAU).abs() < 1e-6, "{t:?}");
     assert_eq!(by_slider, by_source);
+}
+
+#[test]
+fn the_one_call_tracks_read_the_slider() {
+    let by_slider = tracks_one_call(&design("1"), "{\"k\": 2}");
+    assert_eq!(by_slider, tracks_one_call(&design("2"), ""));
+    assert_ne!(by_slider, tracks_one_call(&design("1"), ""));
+    assert_eq!(by_slider, tracks_session(&design("1"), "{\"k\": 2}"));
+}
+
+#[test]
+fn a_bad_binding_is_a_refusal_envelope() {
+    let t = tracks_one_call(&design("1"), "{\"k\": ");
+    assert!(t["error"].as_str().unwrap().starts_with("params:"), "{t}");
+    assert_eq!(t, tracks_session(&design("1"), "{\"k\": "));
 }
 
 #[test]
