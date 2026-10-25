@@ -14,6 +14,11 @@ is not active on any machine until it is recorded) and the CI wiring.
 `aitna_wasm::BuildSession`), the cancel of a stale build with ruling P3's
 stale mark, and the progressive render. On `kalliope` the P1 p95 fell from
 1.913 s to 0.878 s, under the 1 s target; the measurement is §2.2.
+**The staged full bake (a follow-up of step 2) is BUILT 2026-10-24** on
+`perf/bake-per-material`: the full stage bakes one material for each worker
+message, so a new edit cancels a full bake between two materials. For
+`solar_concentrator`, an edit during the full bake now draws its first frame
+5.0 to 5.5 s later (before: 19.6 to 25.4 s); the measurement is §2.3.
 
 ---
 
@@ -201,6 +206,69 @@ build, so only the key-compile memo reaches it): p50 0.007 s, p90 0.649 s,
 p95 1.148 s, p99 5.780 s (step 0: 0.007, 0.646, 1.267, 5.889). The
 `evaluate` share fell from 10.5 % to 8.0 % of the self time;
 `solar_concentrator` takes 11.66 s (step 0: 12.39 s).
+
+### 2.3 The staged full bake (2026-10-24, `kalliope`, evidence only)
+
+**The change.** `BuildSession` has three new methods. `bake_begin` plans the
+full bake and returns the number of stages. `bake_step(i)` bakes the rasters of
+ONE material. `bake_finish` writes the GLB from the baked rasters. The IDE
+(`main.js`, `sessionBakeFull`) sends one worker message for each stage, so
+the generation check of the worker (`core-worker.js`, `sessionOp`) runs
+between two materials. An edit now waits for at most ONE material bake.
+
+- **The order of the stages is the order of the GLB writer**: parts in order,
+  slots in order, the first slot of each material name. The order has no
+  other use. The IDE shows the result only after `bake_finish`, and the
+  result does not depend on the order (the test runs the stages in reverse).
+  A "largest material first" order would win nothing without a partial
+  display. A partial display needs a writer that accepts a document with
+  some textures missing, which is a larger change (DEFERRED if wanted).
+- **The result is the same bytes.** `bake_finish` equals `realize_full` for
+  every program of the corpus on the `generic` profile
+  (`tests/build_session.rs`), with the stages in reverse order. The stages
+  move the work, not the result.
+- **The size of a stage.** `solar_concentrator` has 76 stages. The largest
+  two are 2.6 s and 2.4 s native (two tile bakes); the 24 atlas bakes are
+  0.5 to 0.9 s. The finish takes 0.04 s. In the browser, a stage is about 3
+  times longer than native.
+
+**Measurement.** An edit to `solar_concentrator` (one `cyl` height) 2.5 s
+after the preview frame, so during the full bake. The time runs from the
+edit to the first frame of the new build; it includes the 0.4 s debounce.
+`ide/dist` of `752b847` against this change, on the same machine:
+
+| Run | edit to first frame, s | IR of the new build, s |
+|---|---|---|
+| before, run 1 | 25.4 | 19.2 |
+| before, run 2 | 19.6 | 14.5 |
+| after, run 1 | 5.5 | 0.32 |
+| after, run 2 | 5.0 | not recorded |
+
+Before, the new IR waited for the rest of the full bake, which was a single
+wasm call. After, it waits for one stage. The first frame is then the cost of
+a normal first frame of `solar_concentrator` (§2.2: 3.9 s to 6.6 s).
+
+**The corpus report does not see this change.** It opens each program once,
+so no build is ever cancelled. The runs of the staged build against `752b847`
+differ by less than the difference between two runs of the SAME bundle:
+
+| Run | first frame p95 s | p99 s | full frame p95 s | p99 s | bake after the first frame, s |
+|---|---|---|---|---|---|
+| `752b847` run 1 | 1.568 | 6.299 | 3.118 | 30.0 | 97.7 |
+| `752b847` run 2 | 1.196 | 5.693 | 2.225 | 27.5 | 71.8 |
+| staged run 1 | 1.853 | 6.573 | 3.200 | 30.0 | 104.3 |
+| staged run 2 | 1.179 | 5.039 | 2.421 | 27.6 | 74.5 |
+
+Run 1 of each bundle was the slower one. The machine has 4 cores and another
+agent shares it, so the load differs from run to run. The staged bundle matches the old one within that noise, run 2
+against run 2 (first frame p95 1.179 s against 1.196 s). The tool prints the
+HEAD of the checkout as its label, also for the old bundle, which it served
+from a copy of the `752b847` build.
+
+The browser test `an edit cancels a full bake between two materials`
+(`ide/test/browser/live-edit.test.mjs`) grades the cancel: on
+`tex_patterns_probe` the full bake takes 8.0 s, and the new first frame comes
+7.0 s before the old full bake would have ended.
 
 ## 3. The stages
 

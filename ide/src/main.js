@@ -3855,7 +3855,7 @@ async function sessionRealize(gen, stage, target = exportTarget, size = undefine
   return { buf: r.buf, review: r.review, timings: r.timings || null, final: r.final !== false };
 }
 
-// The full stage as a STAGED bake (live-edit plan, step 4 part 1): one worker
+// The full stage as a STAGED bake (live-edit plan, step 2 follow-up): one worker
 // message for each material, so the worker checks the generation between two
 // materials. A newer edit then waits for at most ONE material bake, not for
 // the whole full bake. The material order is the order of the GLB writer.

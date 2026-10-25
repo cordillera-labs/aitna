@@ -1847,7 +1847,7 @@ struct SolidAcc {
     area: (f64, f64),
 }
 
-/// The SOLID bakes of an asset, in two steps (live-edit plan, step 4 part 1).
+/// The SOLID bakes of an asset, in two steps (the staged full bake).
 /// [`solid_plan`] collects the inputs of every SOLID slot, which is cheap.
 /// [`SolidPlan::bake`] then bakes ONE slot, which is the costly part, so a
 /// caller can stop between two slots. [`solid_bakes`] runs both for every slot.

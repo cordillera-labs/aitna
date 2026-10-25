@@ -90,11 +90,16 @@ edit (`aitna_wasm::BuildSession`), the cancel of a stale build with the P3
 stale mark, and the progressive render (the mesh first, a 256 px preview
 bake, the full bake when the author is idle). On `kalliope` the P1 p95 is
 0.878 s (before: 1.913 s); the full-quality frame is unchanged (p95 1.945 s).
+The full bake is now staged, one stage for each material
+(`bake_begin`, `bake_step`, `bake_finish`; plan §2.3, branch
+`perf/bake-per-material`): an edit during the full bake of
+`solar_concentrator` draws its first frame 5 s later, not 20 to 25 s.
 Next is plan step 3, the stage caches. Its first targets are the per-key
 compiles of the coupled channels (`solar_concentrator`: 26 compiles, 3.45 s
-before its first frame) and the full bake. Open from step 2 (TECH_DEBT): the
-full bake is one stage that an edit waits for, and the 256 px preview size
-is chosen, not measured.
+before its first frame) and the full bake. Open from step 2 (TECH_DEBT): an edit
+waits for ONE stage of the full bake (the largest is a tile bake of 2.6 s
+native), the staged bake repeats the unmemoised decal, flow and image work,
+and the 256 px preview size is chosen, not measured.
 
 **Operating notes:**
 - `diag_surface.py` defaults to the DEBUG binary, which is often stale. Run

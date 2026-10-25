@@ -29,7 +29,7 @@
 //!   at one fixed, small size.
 //!
 //! The STAGED full bake splits [`BuildSession::realize_full`] in three, so the
-//! caller can stop between two materials (live-edit plan, step 4 part 1):
+//! caller can stop between two materials (live-edit plan, step 2 follow-up):
 //!
 //! | Method | Does |
 //! |---|---|

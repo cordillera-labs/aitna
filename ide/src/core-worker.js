@@ -230,7 +230,7 @@ function sessionOp(mod, msg) {
   }
   if (!s) return STALE;
   if (op === "session_tracks") return { json: s.channel_tracks(msg.samples || 0) };
-  // The STAGED full bake (live-edit plan, step 4 part 1): `begin` plans it
+  // The STAGED full bake (live-edit plan, step 2 follow-up): `begin` plans it
   // and returns the stage count, each `step` bakes ONE material, and `finish`
   // writes the GLB, whose bytes equal those of `session_realize` "full". Each
   // op is a message of its own, so the generation check above runs between
