@@ -6322,6 +6322,48 @@ a stale build and the progressive render. Five things bit the work.
   cannot share its memory with the other worker, so a compile that serves the
   IR, the tracks and the realize must run where the realize runs. A build
   stops at its next stage boundary, so the IR of a new edit waits for at most
+  ONE stage of an older build. The full bake of `solar_concentrator` was one
+  stage of about 15 s. It is now one stage for each material (TECH_DEBT, "A
+  full bake stage cannot be interrupted").
+
+## The staged full bake: five facts that the split showed (2026-10-24)
+
+The full bake of `BuildSession` is now three calls: `bake_begin`,
+`bake_step(i)` for each material, and `bake_finish` (plan
+`agent-plans/2026-10-22-live-edit-pipeline.md`, §2.3).
+
+- **The writer interleaves the bake with the document, so a stage cannot
+  return a part of the document.** `build_glb` bakes a material when it first
+  meets the slot, between the geometry views that claim the buffer offsets.
+  A stage therefore does not write anything. It runs `gltf_material` on a
+  scratch document and keeps only the memo of `TexBank` and the SOLID bakes
+  (`BakeWarm`). The finish runs the real writer, which finds the rasters in
+  the memo. This is why the bytes are the same: a memo hit returns the value
+  that a miss computes (`TexBank::baked`).
+- **The memo key of a SOLID raster is the address of an `Arc`.**
+  `TexBank::solid_png` keys the PNG by the pointer of the shared
+  `SolidCore`. The memo from the stages is valid only with the SAME cores, so
+  `BakeWarm` hands the cores (`SolidPlan::out`) and the memo to the finish
+  together. Do not rebuild the plan between the stages and the finish.
+- **A SOLID bake depends on WHICH slot of a key pays for it.** Slots with
+  identical keys share one core, built from the first slot that the loop
+  meets. The key rounds each coordinate to a grid of 2^-24, so two slots of
+  one key can differ in the last bits, and the core is the bake of the payer.
+  The one-call loop meets the slots in name order. A stage order of its own
+  (the material order, or reverse in the test) changed the payer and the bytes
+  of `solar_concentrator` (188 KB larger). The release corpus sweep found it;
+  the debug cases did not. `SolidPlan` now names the payer of each key (the
+  first in name order) and `SolidPlan::bake` bakes the payer first. The
+  sweep runs the stages in reverse to hold this.
+- **The finish repeats the work that no memo holds.** The memo covers the
+  tile, the SOLID, the metallic-roughness and the normal bakes. A decal stack,
+  a flow trace and the decode of an author image are not in it, so the stage
+  and the finish both run them (TECH_DEBT, "The staged full bake repeats
+  unmemoised work").
+- **The edit waits for one stage, not for none.** A wasm call cannot stop. The
+  worst stage of `solar_concentrator` is a tile bake of 2.6 s native (about
+  8 s in the browser).
+
   ONE stage of an older build. The full bake of `solar_concentrator` is one
   stage of about 15 s (TECH_DEBT, "The full bake is one stage").
 

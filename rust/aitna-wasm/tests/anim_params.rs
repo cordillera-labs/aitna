@@ -107,6 +107,21 @@ fn the_clip_of_a_session_reads_the_slider() {
     assert_eq!(full.glb(), glb(&design("2"), ""));
 }
 
+/// The staged full bake reads the slider as `realize_full` does.
+#[test]
+fn the_clip_of_a_staged_bake_reads_the_slider() {
+    let mut s = aitna_wasm::BuildSession::new(&design("1"), PATH, "{\"k\": 2}", "{}");
+    let steps = s.bake_begin(None);
+    for i in 0..steps {
+        s.bake_step(i);
+    }
+    let staged = s.bake_finish(None);
+    assert!(staged.is_final(), "{}", staged.review());
+    assert_eq!(staged.glb(), glb(&design("1"), "{\"k\": 2}"));
+    assert_eq!(staged.glb(), glb(&design("2"), ""));
+    assert_ne!(staged.glb(), glb(&design("1"), ""));
+}
+
 #[test]
 fn an_empty_binding_changes_nothing() {
     let a = glb(&design("1"), "");

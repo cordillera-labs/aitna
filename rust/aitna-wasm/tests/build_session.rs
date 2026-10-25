@@ -98,7 +98,7 @@ fn same(label: &str, src: &str, path: &str, params: &str, overlays: &str, profil
             "{label}: the preview bake is empty"
         );
     }
-    let full = s.realize_full(prof);
+    let full = s.realize_full(prof.clone());
     assert!(full.is_final(), "{label}: the full stage is not final");
     assert_eq!(
         full.glb(),
@@ -110,6 +110,32 @@ fn same(label: &str, src: &str, path: &str, params: &str, overlays: &str, profil
         old.review(),
         "{label}: the full review differs"
     );
+
+    // The STAGED full bake, with the stages in REVERSE order, equals the same
+    // bytes: the order of the stages does not matter.
+    let steps = s.bake_begin(prof.clone());
+    for i in (0..steps).rev() {
+        assert!(
+            !s.bake_step(i).is_empty(),
+            "{label}: bake step {i} of {steps} gave no record"
+        );
+    }
+    assert!(
+        s.bake_step(steps).is_empty(),
+        "{label}: a step past the last one gave a record"
+    );
+    let staged = s.bake_finish(prof);
+    assert!(staged.is_final(), "{label}: the staged bake is not final");
+    assert_eq!(
+        staged.glb(),
+        old.glb(),
+        "{label}: the staged GLB differs from the clean GLB"
+    );
+    assert_eq!(
+        staged.review(),
+        old.review(),
+        "{label}: the staged review differs"
+    );
 }
 
 fn same_corpus(name: &str, profile: &str) {
@@ -119,6 +145,62 @@ fn same_corpus(name: &str, profile: &str) {
 #[test]
 fn a_texture_bake_matches() {
     same_corpus("eval__programs__tex_patterns_probe.aitna", "generic");
+}
+
+/// The stage count is the number of materials that need a raster, and a
+/// stage that does not run, or runs twice, changes no byte.
+#[test]
+fn a_staged_bake_is_the_one_call_bake() {
+    let name = "eval__programs__tex_patterns_probe.aitna";
+    let src = corpus(name);
+    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None);
+
+    // Stages in order, one of them twice.
+    let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
+    let steps = s.bake_begin(None);
+    assert!(steps > 1, "the probe has several textured materials");
+    for i in 0..steps {
+        assert!(!s.bake_step(i).is_empty());
+    }
+    s.bake_step(0);
+    let all = s.bake_finish(None);
+    assert_eq!(all.glb(), old.glb(), "all stages, one twice");
+
+    // No stage runs: the finish bakes everything.
+    let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
+    s.bake_begin(None);
+    let none = s.bake_finish(None);
+    assert_eq!(none.glb(), old.glb(), "no stage");
+
+    // No begin: the finish is the one-call bake.
+    let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
+    let bare = s.bake_finish(None);
+    assert_eq!(bare.glb(), old.glb(), "no begin");
+
+    // A stage index past the end gives no record, and a plan for another
+    // profile is dropped by the finish.
+    let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
+    s.bake_begin(None);
+    assert!(s.bake_step(9999).is_empty());
+    let other = aitna_wasm::realize_glb_with_overlays(
+        &src,
+        name,
+        "",
+        "{}",
+        None,
+        Some("three".to_string()),
+    );
+    let three = s.bake_finish(Some("three".to_string()));
+    assert_eq!(three.glb(), other.glb(), "a plan for another profile");
+}
+
+/// A refusal comes out of the finish, as the one-call bake reports it.
+#[test]
+fn a_staged_bake_reports_a_refusal() {
+    let mut s = aitna_wasm::BuildSession::new("shape {", "x.aitna", "", "{}");
+    assert_eq!(s.bake_begin(None), 0);
+    let old = aitna_wasm::realize_glb_with_overlays("shape {", "x.aitna", "", "{}", None, None);
+    assert_eq!(s.bake_finish(None).review(), old.review());
 }
 
 #[test]

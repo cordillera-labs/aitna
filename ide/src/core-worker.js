@@ -36,6 +36,10 @@
 //                        once, answer the `ir` envelope
 //   op "session_tracks"  { gen, samples } — the `tracks` envelope
 //   op "session_realize" { gen, stage: "mesh" | "preview" | "full", target, size }
+//   op "session_bake_begin"  { gen, target } — plan the STAGED full bake;
+//                        answers `{ steps }`
+//   op "session_bake_step"   { gen, index } — bake the rasters of material `index`
+//   op "session_bake_finish" { gen, target } — the realize reply of the full GLB
 //   op "session_close"   { gen }
 //   A session op of a generation older than the newest one seen answers
 //   `{ id, ok: false, stale: true, error: "stale build" }`.
@@ -182,6 +186,29 @@ function sessionOf(gen) {
 
 const STALE = { ok: false, stale: true, error: "stale build" };
 
+// The sum of stage records (`aitna_core::timings`): the bake steps of a
+// staged full bake and the finish read as one record, like the one-call
+// realize. Spans keep their order, the steps first.
+function mergeTimings(finish, steps) {
+  const stages = new Map();
+  for (const rec of [...steps, finish]) {
+    for (const st of rec.stages || []) {
+      const have = stages.get(st.stage) || { stage: st.stage, ms: 0, calls: 0 };
+      have.ms += st.ms;
+      have.calls += st.calls;
+      stages.set(st.stage, have);
+    }
+  }
+  const sum = (k) => [...steps, finish].reduce((a, r) => a + (r[k] || 0), 0);
+  return {
+    ...finish,
+    total_ms: sum("total_ms"),
+    unstaged_ms: sum("unstaged_ms"),
+    stages: [...stages.values()],
+    spans: [...steps, finish].flatMap((r) => r.spans || []),
+  };
+}
+
 // One session op. Returns the reply body, or `{ json }` for an envelope that
 // the common path below parses.
 function sessionOp(mod, msg) {
@@ -203,6 +230,27 @@ function sessionOp(mod, msg) {
   }
   if (!s) return STALE;
   if (op === "session_tracks") return { json: s.channel_tracks(msg.samples || 0) };
+  // The STAGED full bake (live-edit plan, step 2 follow-up): `begin` plans it
+  // and returns the stage count, each `step` bakes ONE material, and `finish`
+  // writes the GLB, whose bytes equal those of `session_realize` "full". Each
+  // op is a message of its own, so the generation check above runs between
+  // two materials: a newer edit waits for at most one material bake.
+  if (op === "session_bake_begin") {
+    session.bakeTimings = [];
+    return { ok: true, value: { steps: s.bake_begin(msg.target || "generic") } };
+  }
+  if (op === "session_bake_step") {
+    const t = s.bake_step(msg.index);
+    if (t) (session.bakeTimings ||= []).push(JSON.parse(t));
+    return { ok: true, value: {} };
+  }
+  if (op === "session_bake_finish") {
+    const reply = realizeReply(s.bake_finish(msg.target || "generic"));
+    if (reply.ok && reply.timings) {
+      reply.timings = mergeTimings(reply.timings, session.bakeTimings || []);
+    }
+    return reply;
+  }
   if (op === "session_realize") {
     const target = msg.target || "generic";
     const out = msg.stage === "mesh" ? s.realize_mesh(target)
@@ -214,7 +262,7 @@ function sessionOp(mod, msg) {
 }
 
 const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_tracks",
-  "session_realize"]);
+  "session_realize", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
 
 self.onmessage = async (ev) => {
   const msg = ev.data || {};

@@ -2733,18 +2733,29 @@ timeout still respawns the worker, and the record of the stage that hung is
 lost with it.)
 
 
-## The full bake is one stage, so an edit during it waits (2026-10-24)
+## A full bake stage cannot be interrupted, so an edit waits for one (2026-10-24)
 
-The live-edit step 2 cancels a stale build at a stage BOUNDARY (`main.js`,
-`rebuildMeshes`; `core-worker.js`, `sessionOp`). A wasm call cannot be
-stopped from outside, and the worker reads its next message only after the
-call returns. The full bake of `BuildSession::realize_full` is one call, and
-for `solar_concentrator` it takes about 15 s in the browser. An edit during
-that call waits for it: its IR, its tracks and its first frame. The IDE
-starts the full bake only when the author is idle (`waitForIdle`), which
-makes this rare, not impossible. **Exit:** a stage boundary for each material
-bake (the session bakes one slot for each call), or the worker pool of plan
-step 4, where a new edit takes a free worker.
+The full bake is staged: one `BuildSession::bake_step` for each material, and
+the worker checks the generation between two stages (plan §2.3). An edit
+during the full bake of `solar_concentrator` now waits for ONE stage, not for
+the whole bake: its first frame comes 5 s after the edit (before: 20 to 25 s).
+A wasm call still cannot stop, so a single stage runs to its end. The largest
+stage of `solar_concentrator` is a tile bake of 2.6 s native, about 8 s in
+the browser. **Exit:** the worker pool of plan step 4, where a new edit takes
+a free worker and does not wait; or a split of the largest bakes (a tile bake
+by rows).
+
+## The staged full bake repeats unmemoised work (2026-10-24)
+
+A stage runs `gltf_material` on a scratch document, and `bake_finish` runs it
+again on the real one. `TexBank::baked` memoises the tile, SOLID,
+metallic-roughness and normal bakes, so those run once. The decal stack
+(`texbake::bake_decal_stack`), the flow trace (`texbake::bake_flow`) and the
+decode of an author image have no memo, so they run in the stage and again in
+the finish. The corpus report cannot tell this cost from its noise (the bake
+after the first frame: 97.7 s before, 104.3 s and 74.5 s after). **Exit:**
+memoise the three by the exact bake input, as `TexBank::baked` does; plan step
+3 needs the same memo for its material cache.
 
 ## The preview bake size is chosen, not measured (2026-10-24)
 

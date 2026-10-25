@@ -31,12 +31,15 @@ test("the build session gives the bytes of the one-call realize", { timeout: 240
     const page = await harness.newPage(t);
     await openDesign(page, TEXTURED, TEXTURED_SRC);
     const textured = await page.evaluate(async () => ({
-      session: await window.__ideTest.sessionBytesTest(["mesh", "preview", "full"]),
+      session: await window.__ideTest.sessionBytesTest(["mesh", "preview", "full", "staged"]),
       clean: await window.__ideTest.exportGlbBytesTest({ bytes: true }),
     }));
     assert.equal(textured.session.ok, true, textured.session.reason);
     assert.equal(textured.clean.ok, true, textured.clean.reason);
-    const [mesh, preview, full] = textured.session.stages;
+    const [mesh, preview, full, staged] = textured.session.stages;
+    assert.equal(staged.final, true, "the staged bake is final");
+    assert.deepEqual(staged.bytes, textured.clean.bytes,
+      "the staged full bake differs from the clean GLB");
     assert.equal(mesh.final, false, "a textured mesh stage is a preview");
     assert.equal(preview.final, false, "the preview bake is a preview");
     assert.equal(full.final, true);
@@ -118,6 +121,66 @@ test("a newer build stops a stale one, and the old render shows as stale until t
     assert.ok(newer.full_frame_ms > 0, "the newer build did not end on the full-quality GLB");
     assert.equal(r.state.stale, false);
     assert.equal(r.state.renderedFinal, true);
+  });
+
+// The full bake is staged, one stage for each material (live-edit plan, step 4
+// part 1). An edit during it stops it at the next material, and the new
+// build draws its first frame before the old full bake would have ended.
+test("an edit cancels a full bake between two materials", { timeout: 240_000 },
+  async (t) => {
+    const page = await harness.newPage(t);
+    await openDesign(page, TEXTURED, TEXTURED_SRC);
+    // The clean build: how long the full bake takes without an interruption.
+    const clean = await page.evaluate(() => {
+      const recs = window.__ideTest.pipelineTimings()
+        .filter((x) => x.path === "tex_patterns_probe.aitna" && !x.background);
+      return recs[recs.length - 1];
+    });
+    assert.equal(clean.outcome, "frame");
+    const fullMs = clean.calls.realize_full;
+    assert.ok(fullMs > 1500, `the full bake (${fullMs} ms) is too short to interrupt`);
+
+    const r = await page.evaluate(async () => {
+      const t = window.__ideTest;
+      const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+      const edit = (from, to) => {
+        const view = window.__ideEditor;
+        const at = view.state.doc.toString().indexOf(from);
+        view.dispatch({ changes: { from: at, to: at + from.length, insert: to } });
+      };
+      const from = performance.now();
+      edit("(1.3, 0.1, 0.1)", "(1.3, 0.1, 0.12)");
+      // The preview frame shows, the author is idle, the full bake runs.
+      for (let i = 0; i < 6000 && !t.renderState().preview; i++) await sleep(10);
+      await sleep(1000);
+      const stillRunning = !t.renderState().renderedFinal && t.isBuilding();
+      edit("(1.3, 0.1, 0.12)", "(1.3, 0.1, 0.14)");
+      for (let i = 0; i < 12000 && (t.isBuilding() || !t.renderState().renderedFinal); i++) {
+        await sleep(10);
+      }
+      await sleep(100);
+      const recs = t.pipelineTimings().filter((x) => x.start >= from && !x.background);
+      return { stillRunning, recs, state: t.renderState() };
+    });
+    assert.equal(r.stillRunning, true, "the full bake ended before the edit");
+    assert.equal(r.recs.length, 2, JSON.stringify(r.recs.map((x) => x.outcome)));
+    const [older, newer] = r.recs;
+    assert.equal(older.full_frame_ms, undefined, "the stale build reached its full frame");
+    assert.ok(older.marks.realize_full_start > 0, "the stale build did not start its full bake");
+    assert.equal(newer.outcome, "frame");
+    assert.ok(newer.full_frame_ms > 0, "the newer build did not end on the full-quality GLB");
+    assert.equal(r.state.renderedFinal, true);
+    const oldWouldEnd = older.start + older.marks.realize_full_start + fullMs;
+    const newFirstFrame = newer.start + newer.first_frame_ms;
+    t.diagnostic(`the old full bake takes ${fullMs.toFixed(0)} ms; it would end at `
+      + `${oldWouldEnd.toFixed(0)}, the new first frame came at ${newFirstFrame.toFixed(0)} `
+      + `(${(oldWouldEnd - newFirstFrame).toFixed(0)} ms earlier)`);
+    assert.ok(newFirstFrame < oldWouldEnd - 300,
+      `the new first frame (${newFirstFrame.toFixed(0)}) is not before the end of the old `
+      + `full bake (${oldWouldEnd.toFixed(0)})`);
+    // The cancel cut the stale stage short.
+    const oldFullMs = older.marks.realize_full_end - older.marks.realize_full_start;
+    assert.ok(oldFullMs < fullMs, `the stale full bake ran ${oldFullMs} ms of ${fullMs} ms`);
   });
 
 test("a checker error keeps the last good render and marks it stale", { timeout: 240_000 },

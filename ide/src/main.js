@@ -3855,6 +3855,30 @@ async function sessionRealize(gen, stage, target = exportTarget, size = undefine
   return { buf: r.buf, review: r.review, timings: r.timings || null, final: r.final !== false };
 }
 
+// The full stage as a STAGED bake (live-edit plan, step 2 follow-up): one worker
+// message for each material, so the worker checks the generation between two
+// materials. A newer edit then waits for at most ONE material bake, not for
+// the whole full bake. The material order is the order of the GLB writer.
+// `isCurrent` is the staleness test of the caller. The answer reads like
+// `sessionRealize`'s, and its bytes are those of `sessionRealize(…, "full")`.
+async function sessionBakeFull(gen, isCurrent, target = exportTarget) {
+  const stale = { failed: true, stale: true, reason: "stale build" };
+  const begun = await sessionCall({ op: "session_bake_begin", gen, target });
+  if (begun.stale) return stale;
+  if (!begun.ok) return { failed: true, reason: begun.error || "the realizer refused this build" };
+  for (let index = 0; index < begun.value.steps; index++) {
+    if (!isCurrent()) return stale;
+    const r = await sessionCall({ op: "session_bake_step", gen, index });
+    if (r.stale) return stale;
+    if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
+  }
+  if (!isCurrent()) return stale;
+  const r = await sessionCall({ op: "session_bake_finish", gen, target });
+  if (r.stale) return stale;
+  if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
+  return { buf: r.buf, review: r.review, timings: r.timings || null, final: r.final !== false };
+}
+
 // ---- the progressive render (live-edit plan §4 step 2) ---------------------
 // A foreground build with a session shows the new mesh as soon as realize
 // finishes, then refines it in two more stages:
@@ -3970,7 +3994,8 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     if (!pv.failed) await showModel(pv.buf, pv.review, { ...show, final: false, stage: "preview" });
 
     if (!(await waitForIdle(requestIsCurrent))) { stale(); return; }
-    const full = await timedCall(pipe, "realize_full", () => sessionRealize(session, "full"));
+    const full = await timedCall(pipe, "realize_full",
+      () => sessionBakeFull(session, requestIsCurrent));
     if (!requestIsCurrent() || full.stale) { stale(); return; }
     if (full.failed) {
       pill("pill-build", `build: ${full.reason}`.slice(0, 60), "err");
@@ -5580,7 +5605,7 @@ window.__ideTest = {
   // shows the full-quality mesh.
   renderState: () => ({ ...renderState, renderedFinal, buildGen }),
   // One build session of the current source, outside the recompile: the
-  // bytes of `stages` ("mesh", "preview", "full") in that order, so a test
+  // bytes of `stages` ("mesh", "preview", "full", "staged") in that order, so a test
   // can compare them with `exportGlbBytesTest`. Returns `{ ok, stages: [{
   // stage, final, bytes }] }`.
   async sessionBytesTest(stages = ["mesh", "preview", "full"], target = exportTarget) {
@@ -5592,7 +5617,10 @@ window.__ideTest = {
     if (!opened.ok) return { ok: false, reason: opened.error };
     const out = [];
     for (const stage of stages) {
-      const r = await sessionRealize(gen, stage, target, PREVIEW_BAKE_PX);
+      // "staged" is the full stage as a staged bake (`sessionBakeFull`).
+      const r = stage === "staged"
+        ? await sessionBakeFull(gen, () => true, target)
+        : await sessionRealize(gen, stage, target, PREVIEW_BAKE_PX);
       if (r.failed) return { ok: false, reason: r.reason, stale: !!r.stale };
       out.push({ stage, final: r.final, bytes: Array.from(new Uint8Array(r.buf)) });
     }
