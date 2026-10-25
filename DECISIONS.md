@@ -4946,3 +4946,14 @@ The plan holds the reasons.
 - **Q25.** The slice that carries planes through the kernel lands with or after
   the Part 0.2 exposure test, so a sealed cavity does not become a Rust false
   positive.
+
+## A clip bakes under the build's current param values (RATIFIED by Alex 2026-10-24)
+
+Alex ruled it a defect that the animation keys ignored the IDE's slider values
+(PR #42). The rule is in `spec/aitna_operational_semantics.md` §9.3: a baked
+clip, a tracks table and a material clip bind the build's current param
+values, then the channel at the key value. The channel wins over a build value
+for the same name. A build that states no value, such as the CLI, binds the
+defaults. The reason: the clip must describe the design that the build
+realizes. A slider value that does not reach the keys makes the exported
+animation belong to a different design than the one on screen.
