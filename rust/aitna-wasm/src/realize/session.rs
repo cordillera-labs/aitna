@@ -292,16 +292,16 @@ impl BuildSession {
             }
             let mut env = match self.entry_name() {
                 Err(msg) => serde_json::json!({ "error": msg }),
-                Ok(name) => match {
+                Ok(name) => {
                     self.compiled();
-                    self.ir.as_ref().expect("compiled above")
-                } {
-                    Err(msg) => serde_json::json!({ "error": msg }),
-                    Ok(ir) => match aitna_core::ide::ir_envelope_of(ir, &name, &self.src) {
-                        Ok(v) => v,
+                    match self.ir.as_ref().expect("compiled above") {
                         Err(msg) => serde_json::json!({ "error": msg }),
-                    },
-                },
+                        Ok(ir) => match aitna_core::ide::ir_envelope_of(ir, &name, &self.src) {
+                            Ok(v) => v,
+                            Err(msg) => serde_json::json!({ "error": msg }),
+                        },
+                    }
+                }
             };
             crate::relativize_paths(&mut env);
             Ok(env)
@@ -334,7 +334,7 @@ impl BuildSession {
             let base = Some(base_dir.as_path());
             let tracks = match (reuse, self.ir.as_ref()) {
                 (true, Some(Ok(ir))) => aitna_core::anim::channel_tracks_of(
-                    &name,
+                    name,
                     body,
                     &self.src,
                     Some(&self.path),
@@ -347,7 +347,7 @@ impl BuildSession {
                 ),
                 (true, Some(Err(msg))) => Err(msg.clone()),
                 _ => aitna_core::anim::channel_tracks(
-                    &name,
+                    name,
                     body,
                     &self.src,
                     Some(&self.path),
