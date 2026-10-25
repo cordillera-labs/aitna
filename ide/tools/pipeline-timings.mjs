@@ -448,8 +448,13 @@ function summarize(programs, classesFrom = null) {
     tile_ms: timed.reduce((a, p) => a + (p.tile_ms || 0), 0),
     programs_with_atlas: timed.filter((p) => (p.atlas_ms || 0) > 0).length,
     atlas_top: timed.filter((p) => (p.atlas_ms || 0) > 0).sort((a, b) => b.atlas_ms - a.atlas_ms)
-      .slice(0, 8).map((p) => ({ program: basename(p.path, ".aitna"), atlas_ms: p.atlas_ms, ms: p.ms })),
+      .slice(0, 8).map((p) => ({ program: basename(p.path, ".aitna"), atlas_ms: p.atlas_ms,
+        ms: p.full_ms ?? p.ms })),
   };
+  // The stages a progressive render runs after its first frame (the preview
+  // and the full bake), summed over the corpus.
+  const later = {};
+  for (const p of timed) for (const [k, v] of Object.entries(p.later_stages || {})) later[k] = (later[k] || 0) + v;
   return {
     corpus: dist(timed.map((p) => p.ms)),
     // The second number (live-edit plan step 2): the time to the frame of the
@@ -458,6 +463,7 @@ function summarize(programs, classesFrom = null) {
     full: dist(timed.map((p) => (p.full_ms === undefined ? p.ms : p.full_ms)).filter((v) => v != null)),
     classes,
     stage_split: stageSplit,
+    later_split: later,
     slowest,
     appearance_bake: bake,
     counts: Object.fromEntries(["ok", "timeout", "error", "skipped"]
@@ -486,6 +492,11 @@ function printSummary(rep) {
   for (const [k, v] of Object.entries(s.stage_split)) {
     if (v.ms > 0) out.push(`  ${k.padEnd(11)} ${sec(v.ms).padStart(9)} s  ${(v.share * 100).toFixed(1).padStart(5)} %`);
   }
+  const later = Object.entries(s.later_split || {}).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]);
+  if (later.length) {
+    out.push("after the first frame (the preview and the full stage of a progressive render):");
+    for (const [k, v] of later) out.push(`  ${k.padEnd(11)} ${sec(v).padStart(9)} s`);
+  }
   out.push("");
   out.push("the five slowest programs:");
   for (const p of s.slowest) {
@@ -494,7 +505,7 @@ function printSummary(rep) {
   out.push("");
   const b = s.appearance_bake;
   out.push(`appearance bake: atlas (per-texel) ${sec(b.atlas_ms)} s over ${b.programs_with_atlas} programs; tile ${sec(b.tile_ms)} s`);
-  for (const p of b.atlas_top) out.push(`  ${p.program.padEnd(28)} atlas ${sec(p.atlas_ms)} s of ${sec(p.ms)} s`);
+  for (const p of b.atlas_top) out.push(`  ${p.program.padEnd(28)} atlas ${sec(p.atlas_ms)} s of ${sec(p.ms)} s to the full frame`);
   process.stdout.write(`${out.join("\n")}\n`);
 }
 

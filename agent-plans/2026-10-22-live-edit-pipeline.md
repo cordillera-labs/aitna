@@ -9,6 +9,11 @@ recorder `aitna_core::timings`, `--timings` on `aitna export glb` and
 and the corpus report with its ratchet (`ide/tools/pipeline-timings.mjs`). The
 measurement is §2.1. What remains of step 0: the `phobos` baseline (the gate
 is not active on any machine until it is recorded) and the CI wiring.
+**Step 2 (§4 step 2, "Cheap wins") is BUILT 2026-10-24** on
+`perf/pipeline-cheap-wins`: one compile for each edit (the build session,
+`aitna_wasm::BuildSession`), the cancel of a stale build with ruling P3's
+stale mark, and the progressive render. On `kalliope` the P1 p95 fell from
+1.913 s to 0.878 s, under the 1 s target; the measurement is §2.2.
 
 ---
 
@@ -141,6 +146,56 @@ Two findings for step 2 and step 3 (RESEARCH has both):
   `renderer.render` that first draws a new model takes about 60–300 ms
   (three.js compiles the new materials' shaders on that call, in software).
 
+### 2.2 The step 2 measurement (2026-10-24, `kalliope`, evidence only)
+
+The browser report after each part of step 2, on the same machine, over the
+same 307 programs in the same order, a 30 s limit
+(`node ide/tools/pipeline-timings.mjs browser`). Each run served its own
+bundle on its own port (RESEARCH, "The live-edit step 2": a server that
+another checkout left on port 55190 answered the first two runs). The
+"before" run is a clean build of `fa61524`. `corpus` is the P1 metric, the
+first frame of the new mesh; `full` is the second number, the frame of the
+full-quality GLB.
+
+| Run | p50 s | p90 s | p95 s | p99 s | > 1 s | bake class p95 s |
+|---|---|---|---|---|---|---|
+| before (`fa61524`) | 0.206 | 1.045 | 1.913 | 18.949 | 33 | 4.685 |
+| part 1, one compile (`1b99a1f`) | 0.209 | 1.043 | 1.983 | 19.520 | 30 | 4.290 |
+| part 2, cancel and P3 (`6a31e78`) | 0.211 | 1.162 | 1.937 | 19.426 | 32 | 4.547 |
+| part 3, progressive render (`8c47bfc`) | **0.203** | **0.398** | **0.878** | **4.021** | 14 | 0.709 |
+| part 3, the full-quality frame | 0.209 | 1.085 | 1.945 | 21.741 | 31 | — |
+
+`coral_heatsink` and `smoothmin_probe` time out in every row (the `sdf`
+class); they count at 30 s.
+
+- **Part 1.** The `evaluate` calls over the corpus fell from 3443 to 2426,
+  and the `evaluate` self time from 19.9 s to 15.4 s. The percentiles did not
+  move beyond the noise of this machine (a single program varies by up to
+  ±30 % between runs). The compiles that remain are the per-key compiles of
+  the coupled channels, which bind a different value each (RESEARCH). The
+  part-1 run lost three programs (`console_deck`, `iris_vent`,
+  `mining_crawler`) to a geometry-channel rebuild that cancelled the edit's
+  build; part 2 fixes it, so its n is 299 again (2510 `evaluate` calls).
+- **Part 2** changes nothing that this report sees: it opens each program
+  once, so no build is ever stale. `ide/test/browser/live-edit.test.mjs`
+  grades the cancel and the stale mark.
+- **Part 3** moves the bake out of the first frame. The 40 programs of the
+  bake class draw their first frame at p95 0.709 s (before: 4.685 s);
+  `solar_concentrator` at 3.94 s (before: 18.95 s, now dominated by 26
+  compiles: 3.45 s of `evaluate`). The preview bakes cost 4.6 s summed over
+  the 40, the full bakes 57.5 s. The full-quality frame is where it was
+  (p95 1.945 s); its p99 is 2.8 s later for `solar_concentrator`, which pays
+  the preview, a third glTF parse and the idle check.
+- **The preview size is 256 px** (`main.js`, `PREVIEW_BAKE_PX`): `texbake::PX`,
+  the smallest size that the automatic rule chooses, so the saving falls on
+  the per-texel atlas (up to 16× fewer texels than its 1024 cap). The
+  render-parity measurement found the bake size at its noise floor at normal
+  view, but it compared the automatic size with 2048, not with 256
+  (TECH_DEBT, "The preview bake size is chosen, not measured").
+
+The ratchet's metrics still read the first frame (`corpus_p95`); the `full`
+row is reported, not gated.
+
 ## 3. The stages
 
 ```
@@ -211,7 +266,9 @@ Each step is measured against §1 before the next one starts.
    and in headless Chromium, becomes a ratchet: a change that makes the p95 or
    a heavy-class budget worse fails it. Measure the appearance stack's bake
    here.
-2. **Cheap wins.**
+2. **Cheap wins.** BUILT 2026-10-24 (§2.2). The build also compiles once for
+   each edit: the build session gives the IR, the tracks and every realize
+   stage from one compile.
    - Cancel an in-flight build when a new edit arrives (a generation counter
      checked between stages; terminating a worker reloads the wasm, which is
      slow). The debounce is outside the target, so it stays a UX setting.

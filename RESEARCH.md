@@ -6278,3 +6278,50 @@ things it found are easy to get wrong.
 
 Also: the 167 s `solar_concentrator` export of plan §2 is gone. The native
 export now takes 12.4 s, and 10.7 s of it is the bake.
+
+## The live-edit step 2: five facts that the cheap wins showed (2026-10-24)
+
+Step 2 of the live-edit plan (`agent-plans/2026-10-22-live-edit-pipeline.md`
+§2.2, §4) added the build session (`aitna_wasm::BuildSession`), the cancel of
+a stale build and the progressive render. Five things bit the work.
+
+- **The timing report can time another checkout.** `pipeline-timings.mjs
+  browser` starts `python3 -m http.server` on port 55190. When a server that
+  another worktree left running holds the port, our server exits at once, and
+  the old one answers: the run then times THAT checkout's `ide/dist`. The
+  first two runs of this work did so (the call counts did not move after the
+  change, which gave it away). The report now compares the served
+  `index.html` with the one on disk and refuses a mismatch; choose a free
+  port with `AITNA_TIMINGS_PORT`. The browser regression harness
+  (`ide/test/browser/harness.mjs`, port 55180) makes the same check; its
+  port variable is `AITNA_REGRESSION_PORT`.
+- **A short browser run does not compare with a corpus run.** V8 runs a wasm
+  function on its baseline compiler (Liftoff) first and recompiles it with
+  TurboFan when it is hot. In a fresh page the first programs compile 3–10×
+  slower: the `hexapod` IR compile took 8 ms deep in a corpus run and 40–85
+  ms as the first program of a page. Compare two runs only over the same
+  programs in the same order.
+- **A coupled channel's key compiles cannot reuse the edit's compile.** Each
+  key binds the driver channel to a DIFFERENT value, so each key's IR is
+  another IR (`anim::bake_from_ctx`, `anim::channel_tracks_of`). The session
+  removes the three compiles of one source state, not these. A compile is
+  pure, so `anim::PhaseMemo` answers a REPEATED value from a memo keyed by the
+  f64 bit pattern: the closing key of a seamless loop, and the second half of
+  a ping-pong curve. Removing the rest needs the driver left symbolic in one
+  compile (plan step 6) or the stage caches of step 3. Also: these key
+  compiles bind the channel ALONE, not the slider binding of the edit, in the
+  tracks and in the GLB clip both. That was so before step 2; step 2 does not
+  change it (plan §7).
+- **A background rebuild takes a build generation too.** A geometry channel
+  rebuilds at 8 Hz with `recompile({ background: true })`.
+  `flushGeometryChannel` waited for `building`, but `building` is set only in
+  `rebuildMeshes`. So a channel rebuild could start while an edit's build was
+  still in `check`, `ir` or `tracks`, take a newer generation, and cancel it
+  (`console_deck`, `iris_vent`, `mining_crawler` in the part-1 report). The
+  channel rebuild now also waits for `foregroundBuilds`.
+- **The IR of an edit now waits for the build worker.** One wasm instance
+  cannot share its memory with the other worker, so a compile that serves the
+  IR, the tracks and the realize must run where the realize runs. A build
+  stops at its next stage boundary, so the IR of a new edit waits for at most
+  ONE stage of an older build. The full bake of `solar_concentrator` is one
+  stage of about 15 s (TECH_DEBT, "The full bake is one stage").

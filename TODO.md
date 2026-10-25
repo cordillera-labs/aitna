@@ -84,9 +84,17 @@ older work: the 2026-08-18 state of play is not re-verified.
 status line and §2.1). Each stage reports its time (`aitna_core::timings`,
 `--timings`, the wasm `timings` field, the IDE's P1 record), and
 `ide/tools/pipeline-timings.mjs` is the corpus report and ratchet. Open:
-the `phobos` baseline and the CI job (TECH_DEBT). Next is plan step 2, the
-cheap wins; the measurement says the repeated compiles and the atlas bake
-are the first targets.
+the `phobos` baseline and the CI job (TECH_DEBT). **Step 2, the cheap wins,
+is BUILT** on `perf/pipeline-cheap-wins` (plan §2.2): one compile for each
+edit (`aitna_wasm::BuildSession`), the cancel of a stale build with the P3
+stale mark, and the progressive render (the mesh first, a 256 px preview
+bake, the full bake when the author is idle). On `kalliope` the P1 p95 is
+0.878 s (before: 1.913 s); the full-quality frame is unchanged (p95 1.945 s).
+Next is plan step 3, the stage caches. Its first targets are the per-key
+compiles of the coupled channels (`solar_concentrator`: 26 compiles, 3.45 s
+before its first frame) and the full bake. Open from step 2 (TECH_DEBT): the
+full bake is one stage that an edit waits for, and the 256 px preview size
+is chosen, not measured.
 
 **Operating notes:**
 - `diag_surface.py` defaults to the DEBUG binary, which is often stale. Run
