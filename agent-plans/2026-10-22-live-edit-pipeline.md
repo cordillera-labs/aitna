@@ -393,8 +393,9 @@ is the cost to the first call, not the cost of the optimised code.
   reference machine `phobos` shows its cost inside 5 %.
 - The download happens once and the browser caches it. Every edit pays the
   compute. The budget is soft; the p95 target is the contract.
-- The fixed budget is the wrong guard. TECH_DEBT, "The wasm bundle is over its
-  1 MiB soft budget", proposes a ratchet. It is not built.
+- The fixed budget is the wrong guard. The ratchet replaced it on 2026-10-25
+  (DECISIONS, "The fixed wasm budget is replaced by a size ratchet"; TECH_DEBT,
+  "The wasm bundle is large, and a ratchet guards its growth").
 
 The profile change also lets `opt-level` change per variant without an edit:
 `CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL=s rust/aitna-wasm/build-wasm.sh`.

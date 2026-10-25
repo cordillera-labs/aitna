@@ -6,8 +6,9 @@
 # Steps: cargo (wasm32-unknown-unknown, profile
 # `wasm-release`) → wasm-bindgen (ES-module
 # glue) → wasm-opt -Oz (binaryen). Prints the raw / optimized / brotli sizes
-# at the end — the realizer-port plan's ruling Q-f sets a SOFT 1 MB budget on
-# the brotli number.
+# at the end, then runs the size ratchet (check-wasm-size.py). The ratchet
+# compares the brotli size with wasm-size-baseline.json and fails on growth
+# over its margin. AITNA_WASM_SIZE_UPDATE=1 rewrites the baseline.
 #
 # Environment: AITNA_WASM_PROFILE names the cargo profile (default
 # `wasm-release`, defined in rust/Cargo.toml). CARGO_TARGET_DIR moves the cargo
@@ -66,4 +67,14 @@ else
     br="(brotli not installed)"
 fi
 
-echo "aitna_wasm_bg.wasm: raw $raw B, wasm-opt $opt B, brotli $br B (soft budget 1048576 B)"
+echo "aitna_wasm_bg.wasm: raw $raw B, wasm-opt $opt B, brotli $br B"
+
+# The ratchet. The script skips with a message when brotli is absent or when
+# wasm-opt did not run. It fails the build on growth over the margin.
+if [ -n "${opt_ver:-}" ] && [ "$opt_ver" -ge 116 ]; then
+    optimized=1
+else
+    optimized=0
+fi
+AITNA_WASM_OPTIMIZED=$optimized python3 "$root/rust/aitna-wasm/check-wasm-size.py" \
+    "$out/aitna_wasm_bg.wasm"

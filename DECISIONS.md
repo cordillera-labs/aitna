@@ -4957,3 +4957,7 @@ for the same name. A build that states no value, such as the CLI, binds the
 defaults. The reason: the clip must describe the design that the build
 realizes. A slider value that does not reach the keys makes the exported
 animation belong to a different design than the one on screen.
+
+## The fixed wasm budget is replaced by a size ratchet (RATIFIED by Alex 2026-10-25)
+
+Ruling Q-f of the realizer port set a soft budget of 1 MiB brotli for the IDE wasm bundle. The bundle sits at 1,241,766 B, and the first frame under 1 s at p95 has priority over the download size. A budget that is always exceeded guards nothing. The ratchet replaces it: `rust/aitna-wasm/wasm-size-baseline.json` holds the measured size, and `check-wasm-size.py` fails a build that grows by more than the larger of 1 % and 8 KiB. The same tree gives the same bytes, so the margin only has to absorb honest change, and a growth is then a reviewed number in the PR diff. A change of toolchain makes the sizes not comparable, so the check warns and does not fail.
