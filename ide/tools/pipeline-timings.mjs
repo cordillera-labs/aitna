@@ -16,7 +16,9 @@
  * check, ir, tracks, realize, the glTF parse and the scene swap. The time of a
  * program is the P1 metric: from the START of `recompile` (the end of the
  * edit debounce) to the first frame that draws the new mesh
- * (`main.js`, `beginPipelineRecord` / `tick`).
+ * (`main.js`, `beginPipelineRecord` / `tick`). The row `full` is the second
+ * number: the time to the frame that draws the full-quality GLB, which a
+ * progressive build (plan §4 step 2) draws after one or two preview frames.
  *
  * Options:
  *   --limit-s N         the time limit per program (default 30). A program
@@ -71,6 +73,9 @@ const ROOT = join(HERE, "..", "..");
 const DEFAULT_BASELINE = join(HERE, "pipeline-timings.baseline.json");
 const STAGES = ["parse", "check", "evaluate", "realize", "sdf", "finish", "bake", "animate",
   "glb_write", "review"];
+// The worker calls of a progressive render that run after its first frame
+// (`main.js`, `rebuildMeshes`).
+const LATER_CALLS = ["realize_preview", "realize_full"];
 
 // ------------------------------------------------------------ arguments ----
 function parseArgs(argv) {
@@ -265,6 +270,15 @@ async function runBrowser(opt) {
   const programs = [];
   try {
     await waitForServer(host);
+    // A server that another checkout left on this port answers too, and the
+    // run then times THAT checkout's bundle (RESEARCH, "The timing report
+    // can time another checkout"). Our server exits when the port is taken;
+    // the page it would serve must be the page on our disk.
+    const served = await (await fetch(`${host}/index.html`)).text();
+    if (server.exitCode !== null || served !== readFileSync(dist, "utf8")) {
+      throw new Error(`port ${port} serves another directory than ide/dist (a server that `
+        + "another checkout started?); choose a free port with AITNA_TIMINGS_PORT");
+    }
     browser = await chromium.launch({ executablePath: opt.chromium, headless: true,
       args: ["--no-sandbox", "--use-angle=swiftshader"] });
     let page = null;
@@ -346,8 +360,19 @@ async function runBrowser(opt) {
         status = "error"; ms = rec.total_ms ?? null;
         if (rec.outcome === "page-error") await freshPage();
       }
-      const cores = Object.values(rec?.core || {});
+      // The P1 split reads the calls up to the first frame. The later stages
+      // of a progressive render (`realize_preview`, `realize_full`) run after
+      // it; they count toward the full-quality frame alone.
+      const cores = Object.entries(rec?.core || {})
+        .filter(([k]) => !LATER_CALLS.includes(k)).map(([, v]) => v);
       const sums = stageSums(cores);
+      const laterCores = Object.entries(rec?.core || {})
+        .filter(([k]) => LATER_CALLS.includes(k)).map(([, v]) => v);
+      const later = stageSums(laterCores);
+      // The second number: the frame that draws the full-quality GLB. A build
+      // with no preview stage draws it on the first frame.
+      const fullMs = status === "ok" && rec.full_frame_ms != null
+        ? Math.min(rec.full_frame_ms, limit) : status === "timeout" ? limit : null;
       const coreTotal = cores.reduce((a, r) => a + (r.total_ms || 0), 0);
       const ide = {
         gltf_parse: rec?.calls?.gltf_parse || 0,
@@ -357,8 +382,12 @@ async function runBrowser(opt) {
       // boundary, envelope JSON, the autosave and the frame wait.
       ide.ide_other = status === "ok"
         ? Math.max(0, rec.first_frame_ms - coreTotal - ide.gltf_parse - ide.scene_swap) : 0;
-      programs.push({ path: file, status, ms, stages: status === "timeout" ? null : { ...sums.ms, ...ide }, calls: sums.calls,
-        atlas_ms: sums.atlas_ms, tile_ms: sums.tile_ms, worker_calls: rec?.calls || {},
+      programs.push({ path: file, status, ms, full_ms: fullMs, full_stop: rec?.full_stop,
+        stages: status === "timeout" ? null : { ...sums.ms, ...ide },
+        later_stages: laterCores.length ? later.ms : undefined,
+        calls: { ...Object.fromEntries(STAGES.map((s) => [s, sums.calls[s] + later.calls[s]])) },
+        atlas_ms: sums.atlas_ms + later.atlas_ms, tile_ms: sums.tile_ms + later.tile_ms,
+        worker_calls: rec?.calls || {},
         marks: rec?.marks || {},
         error: status === "error" ? `${rec?.outcome}: ${rec?.reason || ""}`.slice(0, 200) : undefined });
       progress(i, files.length, file, status, ms);
@@ -419,12 +448,22 @@ function summarize(programs, classesFrom = null) {
     tile_ms: timed.reduce((a, p) => a + (p.tile_ms || 0), 0),
     programs_with_atlas: timed.filter((p) => (p.atlas_ms || 0) > 0).length,
     atlas_top: timed.filter((p) => (p.atlas_ms || 0) > 0).sort((a, b) => b.atlas_ms - a.atlas_ms)
-      .slice(0, 8).map((p) => ({ program: basename(p.path, ".aitna"), atlas_ms: p.atlas_ms, ms: p.ms })),
+      .slice(0, 8).map((p) => ({ program: basename(p.path, ".aitna"), atlas_ms: p.atlas_ms,
+        ms: p.full_ms ?? p.ms })),
   };
+  // The stages a progressive render runs after its first frame (the preview
+  // and the full bake), summed over the corpus.
+  const later = {};
+  for (const p of timed) for (const [k, v] of Object.entries(p.later_stages || {})) later[k] = (later[k] || 0) + v;
   return {
     corpus: dist(timed.map((p) => p.ms)),
+    // The second number (live-edit plan step 2): the time to the frame of the
+    // full-quality GLB. A native export is full quality, so it is `ms`. A
+    // browser build that a newer one stopped after its preview has none.
+    full: dist(timed.map((p) => (p.full_ms === undefined ? p.ms : p.full_ms)).filter((v) => v != null)),
     classes,
     stage_split: stageSplit,
+    later_split: later,
     slowest,
     appearance_bake: bake,
     counts: Object.fromEntries(["ok", "timeout", "error", "skipped"]
@@ -446,11 +485,17 @@ function printSummary(rep) {
   const row = (name, d) => out.push(`${name.padEnd(8)} ${String(d.n).padStart(3)} ${[d.p50, d.p90, d.p95, d.p99, d.max]
     .map((v) => sec(v).padStart(8)).join(" ")} ${String(d.over_1s).padStart(7)}`);
   row("corpus", s.corpus);
+  if (s.full) row("full", s.full);
   for (const [c, d] of Object.entries(s.classes)) row(c, d);
   out.push("");
   out.push("stage split (self time summed over the corpus):");
   for (const [k, v] of Object.entries(s.stage_split)) {
     if (v.ms > 0) out.push(`  ${k.padEnd(11)} ${sec(v.ms).padStart(9)} s  ${(v.share * 100).toFixed(1).padStart(5)} %`);
+  }
+  const later = Object.entries(s.later_split || {}).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]);
+  if (later.length) {
+    out.push("after the first frame (the preview and the full stage of a progressive render):");
+    for (const [k, v] of later) out.push(`  ${k.padEnd(11)} ${sec(v).padStart(9)} s`);
   }
   out.push("");
   out.push("the five slowest programs:");
@@ -460,7 +505,7 @@ function printSummary(rep) {
   out.push("");
   const b = s.appearance_bake;
   out.push(`appearance bake: atlas (per-texel) ${sec(b.atlas_ms)} s over ${b.programs_with_atlas} programs; tile ${sec(b.tile_ms)} s`);
-  for (const p of b.atlas_top) out.push(`  ${p.program.padEnd(28)} atlas ${sec(p.atlas_ms)} s of ${sec(p.ms)} s`);
+  for (const p of b.atlas_top) out.push(`  ${p.program.padEnd(28)} atlas ${sec(p.atlas_ms)} s of ${sec(p.ms)} s to the full frame`);
   process.stdout.write(`${out.join("\n")}\n`);
 }
 

@@ -2727,6 +2727,41 @@ program that imports `lib/x` cannot be loaded there. The report marks it
 `spaceship_patrol`. A build that the IDE's 30 s worker timeout stops returns
 no stage record, so the report has no stage split for it and takes its heavy
 classes from a native report (`--classes-from`). **Exit:** a workspace with
-directories, and a build that the IDE can cancel between stages (plan §4
-step 2) and that then returns the record of the stages it ran.
+directories, and a build that returns the record of the stages it ran when
+the worker timeout stops it. (Step 2 added the cancel between stages, but a
+timeout still respawns the worker, and the record of the stage that hung is
+lost with it.)
 
+
+## The full bake is one stage, so an edit during it waits (2026-10-24)
+
+The live-edit step 2 cancels a stale build at a stage BOUNDARY (`main.js`,
+`rebuildMeshes`; `core-worker.js`, `sessionOp`). A wasm call cannot be
+stopped from outside, and the worker reads its next message only after the
+call returns. The full bake of `BuildSession::realize_full` is one call, and
+for `solar_concentrator` it takes about 15 s in the browser. An edit during
+that call waits for it: its IR, its tracks and its first frame. The IDE
+starts the full bake only when the author is idle (`waitForIdle`), which
+makes this rare, not impossible. **Exit:** a stage boundary for each material
+bake (the session bakes one slot for each call), or the worker pool of plan
+step 4, where a new edit takes a free worker.
+
+## The preview bake size is chosen, not measured (2026-10-24)
+
+The progressive render bakes its preview at 256 px (`main.js`,
+`PREVIEW_BAKE_PX`). The render-parity measurement found the bake size at its
+noise floor, but it compared the automatic size (at most 1024) with 2048
+(`tools/render_parity_REPORT.md`, finding 2). Nobody measured 256 against
+the automatic size. The preview shows for the time of one full bake, and the
+full bake replaces it. **Exit:** run the render-parity variant (c) with a
+256 px bake, and keep or change the constant from that number.
+
+## A refused realize runs again on each recompile (2026-10-24)
+
+`recompileTimed` rebuilds when the viewport does not show the full-quality
+mesh of the current geometry hash (`renderedGeoHash`, `renderedFinal`). That
+rule keeps a cancelled build from leaving an older mesh on screen. It also
+means that after the realizer REFUSES a build, each later recompile with the
+same hash (a joint edit, a comment) runs the refused realize again. Before
+step 2 the hash test alone skipped it. **Exit:** remember the hash of a
+refused build and skip it until the hash moves.

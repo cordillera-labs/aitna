@@ -1,0 +1,428 @@
+//! The IDE's BUILD SESSION: one compile for each edit, which every stage of
+//! the live-edit build reads (live-edit plan, step 2).
+//!
+//! Before the session, one IDE edit compiled the asset three times: in
+//! [`crate::ir_wire`], in [`crate::channel_tracks`] and in
+//! [`super::realize_glb_with_overlays`]. A [`BuildSession`] holds ONE source
+//! state. It parses and compiles that state once, and its methods read that
+//! one compile:
+//!
+//! | Method | Equals, byte for byte |
+//! |---|---|
+//! | [`BuildSession::ir_wire`] | [`crate::ir_wire`] on the same input |
+//! | [`BuildSession::channel_tracks`] | [`crate::channel_tracks`] on the same input |
+//! | [`BuildSession::realize_full`] | [`super::realize_glb_with_overlays`] with no clip list |
+//!
+//! The tracks reuse the compile only when the slider binding is empty: the
+//! tracks compile with NO binding, so with a binding they compile on their own,
+//! as before. The `timings` field of an envelope is a measurement and is the
+//! one field that differs.
+//!
+//! Two methods make PREVIEW outputs for the progressive render. The IDE shows
+//! them and never exports them ([`RealizeOut::is_final`] is `false`):
+//!
+//! - [`BuildSession::realize_mesh`] writes the GLB with every texture channel
+//!   left out, so each slot shows its scalar PBR factors. It needs no bake.
+//!   When no slot of the asset carries a texture, there is nothing to leave
+//!   out, and the method returns the full-quality GLB (`is_final` is `true`).
+//! - [`BuildSession::realize_preview`] writes the GLB with every raster baked
+//!   at one fixed, small size.
+//!
+//! The session realizes the parts and bakes the node animation ONCE, so the
+//! three realize outputs share the meshes, the finishes and the clips.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use aitna_core::anim::MaterialClip;
+use aitna_core::ast::Stmt;
+use aitna_core::compile::Params;
+use aitna_core::finish::PartMaterials;
+use aitna_core::ir::AssetIR;
+use aitna_core::profile::Profile;
+use wasm_bindgen::prelude::*;
+
+use super::{
+    assemble, bake_animation, compile_entry, entry_index, fail, material_clip, parse_profile,
+    realize_parts, shape_at, timed, Animation, PartOut, RealizeOut, Realized, NO_ENTRY,
+};
+
+/// The texture sizes that [`BuildSession::realize_preview`] takes: the sizes
+/// that `aitna export glb --texture-size` takes.
+const PREVIEW_SIZES: [u32; 4] = [256, 512, 1024, 2048];
+
+/// One source state of the IDE, compiled once and read by every build stage.
+/// See the module documentation for what each method equals.
+#[wasm_bindgen]
+pub struct BuildSession {
+    src: String,
+    path: String,
+    /// The slider binding, or the reason `params_json` did not parse.
+    params: Result<Params, String>,
+    /// The virtual workspace (resolver and import base), or the reason
+    /// `overlays_json` did not parse.
+    workspace: Result<(aitna_core::modules::Resolver, PathBuf), String>,
+    /// The parse, made on the first call: the program, or the refusal text
+    /// (`parse: …`).
+    prog: Option<Result<Vec<Stmt>, String>>,
+    /// The compile of the entry shape with the slider binding, made on the
+    /// first call that needs it.
+    ir: Option<Result<AssetIR, String>>,
+    /// The realized parts with their finishes, made once.
+    realized: Option<Realized>,
+    /// The node animation, baked once.
+    anim: Option<Animation>,
+    /// The appearance clip for each profile name that a call asked for.
+    mat_clips: HashMap<&'static str, Option<MaterialClip>>,
+}
+
+/// The virtual workspace of `overlays_json`, as [`super::realize_glb_with_overlays`]
+/// and [`crate::workspace`] make it. The error is the JSON parse message.
+fn session_workspace(
+    path: &str,
+    overlays_json: &str,
+) -> Result<(aitna_core::modules::Resolver, PathBuf), String> {
+    let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
+        HashMap::new()
+    } else {
+        serde_json::from_str(overlays_json).map_err(|e| e.to_string())?
+    };
+    let root = std::path::Path::new(crate::WS_ROOT);
+    let mut resolver = aitna_core::modules::Resolver::confined(root);
+    for (rel, contents) in &overlays {
+        resolver.add_overlay(root, rel, contents);
+    }
+    let base_dir = root.join(path);
+    let base_dir = base_dir.parent().unwrap_or(root).to_path_buf();
+    Ok((resolver, base_dir))
+}
+
+/// `true` when a slot of a realized part needs a raster: a texture channel, a
+/// flow trace or a decal. This is the `textured` test of [`super::build_glb`].
+fn needs_raster(parts: &[PartOut]) -> bool {
+    parts.iter().any(|p| {
+        p.mats.as_ref().is_some_and(|pm| {
+            pm.slots
+                .iter()
+                .any(|s| !s.tex.is_empty() || s.flow.is_some() || !s.decal.is_empty())
+        })
+    })
+}
+
+/// A part's materials with every raster source left out: each slot keeps its
+/// name, its identity token and its PBR record, and the writer then writes
+/// the scalar factors alone.
+fn untextured(pm: &PartMaterials) -> PartMaterials {
+    let mut out = PartMaterials {
+        slots: pm.slots.clone(),
+        tri_slot: pm.tri_slot.clone(),
+        uv: Vec::new(),
+        slot_uv: HashMap::new(),
+        error: pm.error.clone(),
+    };
+    for s in &mut out.slots {
+        s.tex.clear();
+        s.flow = None;
+        s.decal.clear();
+    }
+    out
+}
+
+impl BuildSession {
+    /// Parse the source once. The result stays in the session.
+    fn parsed(&mut self) -> &Result<Vec<Stmt>, String> {
+        let src = &self.src;
+        self.prog.get_or_insert_with(|| {
+            aitna_core::parse(src).map_err(|e| format!("parse: {}", e.message()))
+        })
+    }
+
+    /// The entry shape's name by the `/api/ir` rule
+    /// ([`aitna_core::ide::pick_shape`]), or the refusal text of the parse or
+    /// of the pick.
+    fn entry_name(&mut self) -> Result<String, String> {
+        if let Err(e) = self.parsed() {
+            return Err(e.clone());
+        }
+        let Some(Ok(prog)) = self.prog.as_ref() else {
+            unreachable!("parsed above")
+        };
+        aitna_core::ide::pick_shape(prog, &self.path, None).map(|(name, _)| name.to_string())
+    }
+
+    /// Compile the entry shape once, with the slider binding. The caller has
+    /// checked that the params, the workspace and the parse are good and that
+    /// the program has an entry shape.
+    fn compiled(&mut self) -> &Result<AssetIR, String> {
+        if self.ir.is_none() {
+            let prog = match self.prog.as_ref() {
+                Some(Ok(p)) => p,
+                _ => unreachable!("the caller parsed the program"),
+            };
+            let (Ok(params), Ok((resolver, base_dir))) = (&self.params, &self.workspace) else {
+                unreachable!("the caller checked the params and the workspace")
+            };
+            let entry = entry_index(prog, &self.path).expect("the caller found an entry shape");
+            let (name, body) = shape_at(prog, entry);
+            let ir = compile_entry(
+                name,
+                body,
+                &self.src,
+                &self.path,
+                params,
+                prog,
+                Some(base_dir.as_path()),
+                resolver,
+            );
+            self.ir = Some(ir);
+        }
+        self.ir.as_ref().expect("compiled above")
+    }
+
+    /// Check the inputs of a realize, in the order
+    /// [`super::realize_glb_with_overlays`] checks them, and make the realized
+    /// parts and the animation once. The error is that entry's refusal.
+    fn prepare(&mut self, profile: Option<&str>) -> Result<&'static Profile, RealizeOut> {
+        if let Err(e) = &self.params {
+            return Err(fail(format!("params: {e}")));
+        }
+        let prof = parse_profile(profile)?;
+        if let Err(e) = &self.workspace {
+            return Err(fail(format!("overlays: {e}")));
+        }
+        if let Err(msg) = self.parsed() {
+            return Err(fail(msg.clone()));
+        }
+        let Some(Ok(prog)) = self.prog.as_ref() else {
+            unreachable!("parsed above")
+        };
+        if entry_index(prog, &self.path).is_none() {
+            return Err(fail(NO_ENTRY.into()));
+        }
+        if let Err(msg) = self.compiled() {
+            return Err(fail(msg.clone()));
+        }
+        let (Some(Ok(prog)), Some(Ok(ir)), Ok((resolver, base_dir))) =
+            (self.prog.as_ref(), self.ir.as_ref(), &self.workspace)
+        else {
+            unreachable!("checked above")
+        };
+        let entry = entry_index(prog, &self.path).expect("checked above");
+        let (name, body) = shape_at(prog, entry);
+        let base = Some(base_dir.as_path());
+        if self.realized.is_none() {
+            self.realized = Some(realize_parts(ir, body, &self.src, base));
+        }
+        if self.anim.is_none() {
+            self.anim = Some(bake_animation(
+                name,
+                body,
+                &self.src,
+                &self.path,
+                prog,
+                base,
+                resolver,
+                ir,
+                &[],
+            ));
+        }
+        if !self.mat_clips.contains_key(prof.name) {
+            let mc = material_clip(
+                prof, name, body, &self.src, &self.path, prog, base, resolver, ir,
+            );
+            self.mat_clips.insert(prof.name, mc);
+        }
+        Ok(prof)
+    }
+
+    /// Write the GLB of the prepared session at `texture_size`.
+    fn write(&self, prof: &'static Profile, texture_size: Option<u32>) -> RealizeOut {
+        let (Some(Ok(ir)), Some(real), Some(anim), Ok((_, base_dir))) = (
+            self.ir.as_ref(),
+            self.realized.as_ref(),
+            self.anim.as_ref(),
+            &self.workspace,
+        ) else {
+            unreachable!("the caller prepared the session")
+        };
+        let mat_clip = self.mat_clips.get(prof.name).and_then(Option::as_ref);
+        assemble(
+            &ir.shape,
+            real,
+            anim,
+            mat_clip,
+            Some(base_dir.as_path()),
+            prof,
+            texture_size,
+            false,
+        )
+    }
+}
+
+#[wasm_bindgen]
+impl BuildSession {
+    /// Hold one source state. The arguments read like those of
+    /// [`super::realize_glb_with_overlays`]: `path` names the buffer and picks
+    /// the entry shape, `params_json` is the slider binding, `overlays_json`
+    /// the workspace map. The constructor never throws and does no work: each
+    /// method reports a bad input the way its one-call equivalent reports it.
+    #[wasm_bindgen(constructor)]
+    pub fn new(src: &str, path: &str, params_json: &str, overlays_json: &str) -> BuildSession {
+        BuildSession {
+            src: src.to_string(),
+            path: path.to_string(),
+            params: aitna_core::compile::params_from_json(params_json),
+            workspace: session_workspace(path, overlays_json),
+            prog: None,
+            ir: None,
+            realized: None,
+            anim: None,
+            mat_clips: HashMap::new(),
+        }
+    }
+
+    /// The `/api/ir` envelope, equal to [`crate::ir_wire`] on the same input.
+    pub fn ir_wire(&mut self) -> Result<String, JsError> {
+        crate::with_timings(|| {
+            if let Err(e) = &self.params {
+                return Err(JsError::new(e));
+            }
+            if let Err(e) = &self.workspace {
+                return Err(JsError::new(e));
+            }
+            let mut env = match self.entry_name() {
+                Err(msg) => serde_json::json!({ "error": msg }),
+                Ok(name) => {
+                    self.compiled();
+                    match self.ir.as_ref().expect("compiled above") {
+                        Err(msg) => serde_json::json!({ "error": msg }),
+                        Ok(ir) => match aitna_core::ide::ir_envelope_of(ir, &name, &self.src) {
+                            Ok(v) => v,
+                            Err(msg) => serde_json::json!({ "error": msg }),
+                        },
+                    }
+                }
+            };
+            crate::relativize_paths(&mut env);
+            Ok(env)
+        })
+    }
+
+    /// The `/api/tracks` envelope, equal to [`crate::channel_tracks`] on the
+    /// same input. With an empty slider binding it reads the session's
+    /// compile; with a binding it compiles with no binding, as
+    /// [`crate::channel_tracks`] does.
+    pub fn channel_tracks(&mut self, samples: usize) -> Result<String, JsError> {
+        crate::with_timings(|| {
+            if let Err(e) = &self.workspace {
+                return Err(JsError::new(e));
+            }
+            let n = if samples == 0 { 24 } else { samples };
+            let reuse = matches!(&self.params, Ok(p) if p.is_empty());
+            if let Err(msg) = self.entry_name() {
+                return Ok(serde_json::json!({ "error": msg }));
+            }
+            if reuse {
+                self.compiled();
+            }
+            let (Some(Ok(prog)), Ok((resolver, base_dir))) = (self.prog.as_ref(), &self.workspace)
+            else {
+                unreachable!("checked above")
+            };
+            let (name, body) = aitna_core::ide::pick_shape(prog, &self.path, None)
+                .expect("entry_name found the shape");
+            let base = Some(base_dir.as_path());
+            let tracks = match (reuse, self.ir.as_ref()) {
+                (true, Some(Ok(ir))) => aitna_core::anim::channel_tracks_of(
+                    name,
+                    body,
+                    &self.src,
+                    Some(&self.path),
+                    &self.path,
+                    prog,
+                    base,
+                    resolver,
+                    n,
+                    ir,
+                ),
+                (true, Some(Err(msg))) => Err(msg.clone()),
+                _ => aitna_core::anim::channel_tracks(
+                    name,
+                    body,
+                    &self.src,
+                    Some(&self.path),
+                    &self.path,
+                    prog,
+                    base,
+                    resolver,
+                    n,
+                ),
+            };
+            Ok(match tracks {
+                Ok(t) => serde_json::to_value(&t).map_err(|e| JsError::new(&e.to_string()))?,
+                Err(msg) => serde_json::json!({ "error": msg }),
+            })
+        })
+    }
+
+    /// The full-quality GLB and its review: the bytes and the review text of
+    /// [`super::realize_glb_with_overlays`] with no clip list, on the same
+    /// input and `profile`.
+    pub fn realize_full(&mut self, profile: Option<String>) -> RealizeOut {
+        timed(|| match self.prepare(profile.as_deref()) {
+            Err(out) => out,
+            Ok(prof) => self.write(prof, None),
+        })
+    }
+
+    /// The first PREVIEW: the GLB with every texture channel left out, so a
+    /// slot shows its scalar PBR factors and no raster is baked. When no slot
+    /// needs a raster, this IS the full-quality GLB of
+    /// [`BuildSession::realize_full`], and [`RealizeOut::is_final`] says so.
+    pub fn realize_mesh(&mut self, profile: Option<String>) -> RealizeOut {
+        timed(|| {
+            let prof = match self.prepare(profile.as_deref()) {
+                Err(out) => return out,
+                Ok(prof) => prof,
+            };
+            let real = self.realized.as_mut().expect("prepared");
+            if !needs_raster(&real.parts) {
+                return self.write(prof, None);
+            }
+            let saved: Vec<Option<PartMaterials>> = real
+                .parts
+                .iter_mut()
+                .map(|p| {
+                    let orig = p.mats.take();
+                    p.mats = orig.as_ref().map(untextured);
+                    orig
+                })
+                .collect();
+            let mut out = self.write(prof, None);
+            let real = self.realized.as_mut().expect("prepared");
+            for (p, orig) in real.parts.iter_mut().zip(saved) {
+                p.mats = orig;
+            }
+            out.final_quality = false;
+            out
+        })
+    }
+
+    /// The second PREVIEW: the GLB with every raster baked at the fixed size
+    /// `texture_size` (256, 512, 1024 or 2048) instead of the automatic size.
+    /// [`RealizeOut::is_final`] is `false`.
+    pub fn realize_preview(&mut self, profile: Option<String>, texture_size: u32) -> RealizeOut {
+        timed(|| {
+            if !PREVIEW_SIZES.contains(&texture_size) {
+                return fail("texture-size: expected 256, 512, 1024, or 2048".into());
+            }
+            let prof = match self.prepare(profile.as_deref()) {
+                Err(out) => return out,
+                Ok(prof) => prof,
+            };
+            let mut out = self.write(prof, Some(texture_size));
+            out.final_quality = false;
+            out
+        })
+    }
+}

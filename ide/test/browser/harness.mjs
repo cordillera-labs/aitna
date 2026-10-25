@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
@@ -31,6 +32,13 @@ export async function startBrowserHarness() {
   let browser;
   try {
     await waitForServer();
+    // A server that another checkout left on this port answers too, and the
+    // suite then tests THAT checkout's bundle (RESEARCH, the live-edit step 2
+    // entry). Our server exits when the port is taken.
+    const served = await (await fetch(`${HOST}/index.html`)).text();
+    assert.ok(server.exitCode === null
+      && served === readFileSync(`${ROOT}ide/dist/index.html`, "utf8"),
+    `port ${PORT} serves another directory than ide/dist; set AITNA_REGRESSION_PORT`);
     const api = await fetch(`${HOST}/api/files`).catch(() => null);
     assert.ok(!api?.ok, "regression fixture unexpectedly has an Aitna service");
     browser = await chromium.launch({
