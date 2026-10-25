@@ -45,6 +45,9 @@ use aitna_core::realize::Mesh;
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
+mod session;
+pub use session::BuildSession;
+
 /// One realized part: the export name, the mesh (Y-up f32 positions ready for
 /// the GLB), or the SKIP reason.
 struct PartOut {
@@ -69,6 +72,9 @@ pub struct RealizeOut {
     review: String,
     /// The stage record of this call (`aitna_core::timings`), as JSON.
     timings: String,
+    /// `false` for a PREVIEW output of a [`BuildSession`]: the untextured mesh
+    /// or the small preview bake. Every other output is the full-quality GLB.
+    final_quality: bool,
 }
 
 #[wasm_bindgen]
@@ -95,6 +101,14 @@ impl RealizeOut {
     /// one run to the next. The record is there on a failed call too.
     pub fn timings(&self) -> String {
         self.timings.clone()
+    }
+
+    /// `true` when [`RealizeOut::glb`] is the full-quality GLB: the bytes that
+    /// [`realize_glb_with_overlays`] makes for the same input. `false` for a
+    /// preview of a [`BuildSession`] (the untextured mesh or the small preview
+    /// bake), which the IDE shows and never exports.
+    pub fn is_final(&self) -> bool {
+        self.final_quality
     }
 }
 
@@ -320,6 +334,7 @@ fn fail(msg: String) -> RealizeOut {
         glb: Vec::new(),
         review: serde_json::json!({ "aitna_realize": 1, "error": msg }).to_string(),
         timings: String::new(),
+        final_quality: true,
     }
 }
 
@@ -346,23 +361,76 @@ fn realize_envelope(
         Ok(p) => p,
         Err(e) => return fail(format!("parse: {}", e.message())),
     };
-    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
-        .iter()
-        .filter_map(|st| match &st.kind {
-            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
-            _ => None,
-        })
-        .collect();
+    let Some(entry) = entry_index(&prog, path) else {
+        return fail(NO_ENTRY.into());
+    };
+    let (name, body) = shape_at(&prog, entry);
+    let ir = match compile_entry(name, body, src, path, params, &prog, base_dir, resolver) {
+        Ok(ir) => ir,
+        Err(msg) => return fail(msg),
+    };
+    let real = realize_parts(&ir, body, src, base_dir);
+    let anim = bake_animation(
+        name, body, src, path, &prog, base_dir, resolver, &ir, clip_specs,
+    );
+    let mat_clip = material_clip(prof, name, body, src, path, &prog, base_dir, resolver, &ir);
+    assemble(
+        &ir.shape,
+        &real,
+        &anim,
+        mat_clip.as_ref(),
+        base_dir,
+        prof,
+        texture_size,
+        !clip_specs.is_empty(),
+    )
+}
+
+/// The refusal for a program with no shape to realize.
+const NO_ENTRY: &str = "no top-level shape to realize (a library module)";
+
+/// The index in `prog` of the ENTRY-POINT shape: the shape named like the
+/// file stem of `path`, else the LAST shape (`render.py::main_shape`). `None`
+/// when the program declares no shape (a library module).
+fn entry_index(prog: &[aitna_core::ast::Stmt], path: &str) -> Option<usize> {
     let stem = Path::new(path)
         .file_stem()
         .map(|s| s.to_string_lossy().to_string());
-    let entry = shapes
+    let shapes: Vec<(usize, &str)> = prog
         .iter()
-        .find(|(n, _)| Some(*n) == stem.as_deref())
-        .or_else(|| shapes.last());
-    let Some((name, body)) = entry.copied() else {
-        return fail("no top-level shape to realize (a library module)".into());
-    };
+        .enumerate()
+        .filter_map(|(i, st)| match &st.kind {
+            StmtKind::Shape { name, .. } => Some((i, name.as_str())),
+            _ => None,
+        })
+        .collect();
+    shapes
+        .iter()
+        .find(|(_, n)| Some(*n) == stem.as_deref())
+        .or_else(|| shapes.last())
+        .map(|(i, _)| *i)
+}
+
+/// The name and body of the shape statement at `i` ([`entry_index`]).
+fn shape_at(prog: &[aitna_core::ast::Stmt], i: usize) -> (&str, &[aitna_core::ast::Stmt]) {
+    match &prog[i].kind {
+        StmtKind::Shape { name, body } => (name.as_str(), body.as_slice()),
+        _ => unreachable!("entry_index names a shape statement"),
+    }
+}
+
+/// Compile the entry shape to its IR, with a panic answered as a refusal.
+#[allow(clippy::too_many_arguments)]
+fn compile_entry(
+    name: &str,
+    body: &[aitna_core::ast::Stmt],
+    src: &str,
+    path: &str,
+    params: &aitna_core::compile::Params,
+    prog: &[aitna_core::ast::Stmt],
+    base_dir: Option<&Path>,
+    resolver: &aitna_core::modules::Resolver,
+) -> Result<aitna_core::ir::AssetIR, String> {
     // `catch_unwind` mirrors `cmd_realize`'s never-panic-out rule for host
     // consumers (tests, a future native embedder). On wasm32 the panic
     // strategy is abort, so a panic traps at the JS call site instead — the
@@ -374,17 +442,35 @@ fn realize_envelope(
             src,
             Some(path),
             params,
-            &prog,
+            prog,
             base_dir,
             resolver,
         )
     }));
-    let ir = match compiled {
-        Ok(Ok(ir)) => ir,
-        Ok(Err(msg)) => return fail(msg),
-        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
-    };
+    match compiled {
+        Ok(result) => result,
+        Err(panic) => Err(format!("panic: {}", panic_message(&panic))),
+    }
+}
 
+/// The realized parts of one IR, before the GLB write: the joint list, every
+/// part's mesh (or its refusal) with its resolved materials, the
+/// `W-FINISH-DROPPED` notes, and the `parts` rows of the review.
+struct Realized {
+    joints: Vec<Joint>,
+    parts: Vec<PartOut>,
+    finish_notes: Vec<serde_json::Value>,
+    review_parts: Vec<serde_json::Value>,
+}
+
+/// Realize every part of `ir` and apply its finishes. `body` and `src` are
+/// the entry shape's, for the source spans of a dropped finish.
+fn realize_parts(
+    ir: &aitna_core::ir::AssetIR,
+    body: &[aitna_core::ast::Stmt],
+    src: &str,
+    base_dir: Option<&Path>,
+) -> Realized {
     // The rig's REST pose is no longer baked into the vertices: it rides the
     // glTF node tree instead (see [`build_glb`]), which is what lets an
     // animation channel drive it. The part's own placement stays where it
@@ -489,9 +575,37 @@ fn realize_envelope(
             (None, None) => unreachable!("a PartOut carries a mesh or an error"),
         })
         .collect();
-    // The animation, if this asset moves a node at all. A failure here must not
-    // cost the caller its geometry: the GLB still ships, and the reason lands in
-    // the review beside the parts.
+    Realized {
+        joints,
+        parts,
+        finish_notes,
+        review_parts,
+    }
+}
+
+/// The node animation of one IR: the baked clips, the `--clip` notes, and the
+/// reason when the bake failed.
+struct Animation {
+    clips: Vec<GltfClip>,
+    clip_notes: Vec<String>,
+    anim_error: Option<String>,
+}
+
+/// Bake the node animation of `ir`, if this asset moves a node at all.
+#[allow(clippy::too_many_arguments)]
+fn bake_animation(
+    name: &str,
+    body: &[aitna_core::ast::Stmt],
+    src: &str,
+    path: &str,
+    prog: &[aitna_core::ast::Stmt],
+    base_dir: Option<&Path>,
+    resolver: &aitna_core::modules::Resolver,
+    ir: &aitna_core::ir::AssetIR,
+    clip_specs: &[(String, Vec<String>)],
+) -> Animation {
+    // A failure here must not cost the caller its geometry: the GLB still
+    // ships, and the reason lands in the review beside the parts.
     //
     // With no `--clip` spec the writer bakes the ONE whole-asset loop, named
     // `loop`. With one or more, it bakes one named clip each — the NLA mode of
@@ -505,10 +619,10 @@ fn realize_envelope(
                 body,
                 src,
                 Some(path),
-                &prog,
+                prog,
                 base_dir,
                 resolver,
-                &ir,
+                ir,
                 DEFAULT_KEYS,
             )
             .map(|c| (vec![c], Vec::new()))
@@ -518,10 +632,10 @@ fn realize_envelope(
                 body,
                 src,
                 Some(path),
-                &prog,
+                prog,
                 base_dir,
                 resolver,
-                &ir,
+                ir,
                 DEFAULT_KEYS,
                 clip_specs,
             )
@@ -540,44 +654,87 @@ fn realize_envelope(
             Vec::new()
         }
     };
+    Animation {
+        clips,
+        clip_notes,
+        anim_error,
+    }
+}
 
-    // The APPEARANCE clip — sampled only for a target that reads a pointer
-    // channel. `generic` asks for none of this and pays nothing, which is what
-    // keeps its output byte-identical to the output before profiles existed.
-    let mat_clip: Option<MaterialClip> = if prof.takes_pointer() {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            bake_material_clip(
-                name,
-                body,
-                src,
-                Some(path),
-                &prog,
-                base_dir,
-                resolver,
-                &ir,
-                DEFAULT_KEYS,
-            )
-        }))
-        .ok()
-        .and_then(Result::ok)
-        .flatten()
-    } else {
-        None
-    };
+/// The APPEARANCE clip of `ir` for the profile `prof`.
+#[allow(clippy::too_many_arguments)]
+fn material_clip(
+    prof: &Profile,
+    name: &str,
+    body: &[aitna_core::ast::Stmt],
+    src: &str,
+    path: &str,
+    prog: &[aitna_core::ast::Stmt],
+    base_dir: Option<&Path>,
+    resolver: &aitna_core::modules::Resolver,
+    ir: &aitna_core::ir::AssetIR,
+) -> Option<MaterialClip> {
+    // Sampled only for a target that reads a pointer channel. `generic` asks
+    // for none of this and pays nothing, which is what keeps its output
+    // byte-identical to the output before profiles existed.
+    if !prof.takes_pointer() {
+        return None;
+    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        bake_material_clip(
+            name,
+            body,
+            src,
+            Some(path),
+            prog,
+            base_dir,
+            resolver,
+            ir,
+            DEFAULT_KEYS,
+        )
+    }))
+    .ok()
+    .and_then(Result::ok)
+    .flatten()
+}
 
+/// Write the GLB and the review of a realized asset. `shape` is the IR's
+/// shape name, `named_clips` says whether a `--clip` list made the clips.
+#[allow(clippy::too_many_arguments)]
+fn assemble(
+    shape: &str,
+    real: &Realized,
+    anim: &Animation,
+    mat_clip: Option<&MaterialClip>,
+    base_dir: Option<&Path>,
+    prof: &'static Profile,
+    texture_size: Option<u32>,
+    named_clips: bool,
+) -> RealizeOut {
+    let Realized {
+        joints,
+        parts,
+        finish_notes,
+        review_parts,
+    } = real;
+    let Animation {
+        clips,
+        clip_notes,
+        anim_error,
+    } = anim;
     let (glb, report) = build_glb(
-        &parts,
-        &joints,
-        &clips,
+        parts,
+        joints,
+        clips,
         base_dir,
         prof,
-        mat_clip.as_ref(),
+        mat_clip,
         texture_size,
     );
 
     let mut review = serde_json::json!({
         "aitna_realize": 1,
-        "shape": ir.shape,
+        "shape": shape,
         "parts": review_parts,
     });
     // The CAPABILITY REPORT: what this output requires of its consumer (the
@@ -608,7 +765,7 @@ fn realize_envelope(
     // channels it replays and the loop it replays them over. A consumer plays
     // the `material` animation ALONGSIDE the node clip — the two loops are
     // independent, so their durations differ and both are stated.
-    if let Some(mc) = mat_clip.as_ref().filter(|_| report.pointer_channels > 0) {
+    if let Some(mc) = mat_clip.filter(|_| report.pointer_channels > 0) {
         review["target"]["material_clip"] = serde_json::json!({
             "channels": mc.channels,
             "duration": mc.duration,
@@ -633,7 +790,7 @@ fn realize_envelope(
             // animation by name, so the names and what each one drives are the
             // facts it needs. `animation` above stays the first clip's, so a
             // reader of the single-loop envelope sees no change.
-            if !clip_specs.is_empty() {
+            if named_clips {
                 review["animation"]["clips"] = serde_json::json!(animated
                     .iter()
                     .map(|c| serde_json::json!({
@@ -738,7 +895,7 @@ fn realize_envelope(
             "message": why,
         }));
     }
-    notes.extend(finish_notes);
+    notes.extend(finish_notes.iter().cloned());
     if !notes.is_empty() {
         review["advisories"] = serde_json::json!(notes);
     }
@@ -749,6 +906,7 @@ fn realize_envelope(
         glb,
         review: review.to_string(),
         timings: String::new(),
+        final_quality: true,
     }
 }
 

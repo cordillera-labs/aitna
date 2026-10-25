@@ -863,6 +863,54 @@ pub fn loop_secs(channels: &[&Channel]) -> Option<f64> {
     rigmath::loop_timebase(&ps)
 }
 
+/// The compile inputs of a coupled channel's per-key re-entry: everything but
+/// the one bound channel.
+struct PhaseArgs<'a> {
+    shape: &'a str,
+    body: &'a [Stmt],
+    src: &'a str,
+    source: Option<&'a str>,
+    program: &'a [Stmt],
+    base_dir: Option<&'a Path>,
+    resolver: &'a crate::modules::Resolver,
+}
+
+/// The joint rests of the shape compiled with ONE channel bound to one value,
+/// memoized by that binding (live-edit plan, step 2).
+///
+/// A coupled channel re-enters the compile once per key. A compile is a pure
+/// function of its input, so two keys that bind the same value get the same
+/// IR: the closing key of a seamless loop repeats the first one, and a
+/// ping-pong curve visits each value twice. The memo key is the value's f64
+/// BIT pattern, so a hit is an identical input and the output stays the same
+/// bit for bit (plan §7). A key with a new value compiles as before.
+#[derive(Default)]
+struct PhaseMemo {
+    rests: HashMap<(String, u64), HashMap<String, f64>>,
+}
+
+impl PhaseMemo {
+    fn rests(
+        &mut self,
+        a: &PhaseArgs<'_>,
+        channel: &str,
+        value: f64,
+    ) -> Result<&HashMap<String, f64>, String> {
+        let key = (channel.to_string(), value.to_bits());
+        if !self.rests.contains_key(&key) {
+            let mut binding = BTreeMap::new();
+            binding.insert(channel.to_string(), value);
+            let phased = crate::compile::compile_static_in_with_resolver(
+                a.shape, a.body, a.src, a.source, &binding, a.program, a.base_dir, a.resolver,
+            )?;
+            let dv: HashMap<String, f64> =
+                phased.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
+            self.rests.insert(key.clone(), dv);
+        }
+        Ok(&self.rests[&key])
+    }
+}
+
 /// Bake one asset's full animation record — the `aitna anim --json` contract.
 ///
 /// `params` is the compile-time param binding (empty = every param at its
@@ -934,6 +982,8 @@ pub fn bake(
         .map(|jn| (jn.clone(), vec![rest_map.get(jn).copied().unwrap_or(0.0); N_PHASES]))
         .collect();
 
+    let args = PhaseArgs { shape, body, src, source, program, base_dir, resolver };
+    let mut memo = PhaseMemo::default();
     for c in &channels {
         if c.bucket == Bucket::Geom {
             continue; // a geom channel reaches no node and is not sampled
@@ -953,13 +1003,7 @@ pub fn bake(
                 let mut tracks: HashMap<&str, Vec<f64>> =
                     c.targets.iter().map(|jn| (jn.as_str(), Vec::new())).collect();
                 for s in &curve {
-                    let mut binding = BTreeMap::new();
-                    binding.insert(c.name.clone(), *s);
-                    let phased = crate::compile::compile_static_in_with_resolver(
-                        shape, body, src, source, &binding, program, base_dir, resolver,
-                    )?;
-                    let dv: HashMap<&str, f64> =
-                        phased.joints.iter().map(|j| (j.id.as_str(), j.rest)).collect();
+                    let dv = memo.rests(&args, &c.name, *s)?;
                     for jn in &c.targets {
                         let v = dv
                             .get(jn.as_str())
@@ -1066,11 +1110,35 @@ pub fn channel_tracks(
     resolver: &crate::modules::Resolver,
     samples: usize,
 ) -> Result<ChannelTracks, String> {
-    let _t = crate::timings::span(crate::timings::Stage::Animate);
     let empty = BTreeMap::new();
     let ir = crate::compile::compile_static_in_with_resolver(
         shape, body, src, source, &empty, program, base_dir, resolver,
     )?;
+    channel_tracks_of(
+        shape, body, src, source, rel_path, program, base_dir, resolver, samples, &ir,
+    )
+}
+
+/// [`channel_tracks`] over a base IR that the caller compiled. `ir` must be
+/// the compile with NO binding (every param at its default): that is the IR
+/// [`channel_tracks`] compiles, and the IR an `/api/ir` compile with an empty
+/// slider binding makes. The IDE's build session passes its one compile here
+/// (live-edit plan, step 2). The per-sample compiles with the driver bound
+/// still run.
+#[allow(clippy::too_many_arguments)]
+pub fn channel_tracks_of(
+    shape: &str,
+    body: &[Stmt],
+    src: &str,
+    source: Option<&str>,
+    rel_path: &str,
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &crate::modules::Resolver,
+    samples: usize,
+    ir: &AssetIR,
+) -> Result<ChannelTracks, String> {
+    let _t = crate::timings::span(crate::timings::Stage::Animate);
     let rig_names: BTreeSet<String> = ir.joints.iter().map(|j| j.id.clone()).collect();
     let rest_map: HashMap<String, f64> =
         ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
@@ -1081,10 +1149,10 @@ pub fn channel_tracks(
     for (alias, m) in imports.iter() {
         env.add_module(alias, &m.nodes);
     }
-    let stamps = assembly_animations(body, program, &imports, &ir);
+    let stamps = assembly_animations(body, program, &imports, ir);
     let channels = resolve_channels(body, &mut env, &rig_names, &ir.drivers, stamps);
 
-    let rig_key = tracks_rig_key(rel_path, &ir, samples);
+    let rig_key = tracks_rig_key(rel_path, ir, samples);
 
     let mut out: BTreeMap<String, ChannelTrack> = BTreeMap::new();
     for c in &channels {
@@ -1497,6 +1565,9 @@ struct ClipCtx {
     channels: Vec<Channel>,
     material: Vec<String>,
     geom: Vec<String>,
+    /// The per-key compiles of the coupled channels, shared by every clip of
+    /// one bake ([`PhaseMemo`]).
+    phase_memo: std::cell::RefCell<PhaseMemo>,
 }
 
 fn clip_ctx(
@@ -1542,6 +1613,7 @@ fn clip_ctx(
         channels,
         material,
         geom,
+        phase_memo: Default::default(),
     }
 }
 
@@ -1571,6 +1643,7 @@ fn bake_from_ctx(
         channels,
         material,
         geom,
+        ..
     } = ctx;
     let is_member = |c: &Channel| members.is_none_or(|m| m.contains(&c.name));
 
@@ -1591,6 +1664,8 @@ fn bake_from_ctx(
     let mut curves: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     let mut actuated: BTreeSet<String> = BTreeSet::new();
 
+    let args = PhaseArgs { shape, body, src, source, program, base_dir, resolver };
+    let mut memo = ctx.phase_memo.borrow_mut();
     for c in channels {
         if c.bucket == Bucket::Geom || !is_member(c) {
             continue;
@@ -1607,13 +1682,7 @@ fn bake_from_ctx(
                 let mut tracks: HashMap<&str, Vec<f64>> =
                     c.targets.iter().map(|jn| (jn.as_str(), Vec::new())).collect();
                 for s in &curve {
-                    let mut binding = BTreeMap::new();
-                    binding.insert(c.name.clone(), *s);
-                    let phased = crate::compile::compile_static_in_with_resolver(
-                        shape, body, src, source, &binding, program, base_dir, resolver,
-                    )?;
-                    let dv: HashMap<&str, f64> =
-                        phased.joints.iter().map(|j| (j.id.as_str(), j.rest)).collect();
+                    let dv = memo.rests(&args, &c.name, *s)?;
                     for jn in &c.targets {
                         let v = dv
                             .get(jn.as_str())
