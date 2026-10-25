@@ -14,7 +14,8 @@ until the port passes the same conformance suites.
   of the "drops into both" target.
 - `aitna-wasm` — the `wasm-bindgen` module (`parse` + `joint_worlds` /
   `part_worlds`), the wasm half. Data crosses as JSON strings. Build with
-  `cargo build -p aitna-wasm --target wasm32-unknown-unknown --release`.
+  `cargo build -p aitna-wasm --target wasm32-unknown-unknown --profile wasm-release`
+  (the IDE bundle: `rust/aitna-wasm/build-wasm.sh`).
 
 ## What's here
 
