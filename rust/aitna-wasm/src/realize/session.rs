@@ -465,9 +465,11 @@ impl BuildSession {
     /// string when there is no such stage. A repeated call is cheap: the
     /// bake is in the memo.
     pub fn bake_step(&mut self, index: u32) -> String {
-        let (Some(st), Some(real), Ok((_, base_dir))) =
-            (self.staged.as_mut(), self.realized.as_ref(), &self.workspace)
-        else {
+        let (Some(st), Some(real), Ok((_, base_dir))) = (
+            self.staged.as_mut(),
+            self.realized.as_ref(),
+            &self.workspace,
+        ) else {
             return String::new();
         };
         let Some(&(pi, si)) = st.units.get(index as usize) else {

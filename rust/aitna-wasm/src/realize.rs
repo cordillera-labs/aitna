@@ -725,7 +725,14 @@ fn assemble(
         anim_error,
     } = anim;
     let (glb, report) = build_glb(
-        parts, joints, clips, base_dir, prof, mat_clip, texture_size, warm,
+        parts,
+        joints,
+        clips,
+        base_dir,
+        prof,
+        mat_clip,
+        texture_size,
+        warm,
     );
 
     let mut review = serde_json::json!({
@@ -1871,11 +1878,7 @@ fn solid_bakes(
 }
 
 /// Collect the inputs of every SOLID slot (see [`SolidPlan`]).
-fn solid_plan(
-    parts: &[PartOut],
-    base_dir: Option<&Path>,
-    texture_size: Option<u32>,
-) -> SolidPlan {
+fn solid_plan(parts: &[PartOut], base_dir: Option<&Path>, texture_size: Option<u32>) -> SolidPlan {
     use aitna_core::{atlas, texbake};
     let mut accs: BTreeMap<String, SolidAcc> = BTreeMap::new();
     let mut not_solid: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -2022,7 +2025,13 @@ impl SolidPlan {
             } else {
                 HashMap::new()
             };
-            self.out.insert(name, SolidBake { core: core.clone(), index });
+            self.out.insert(
+                name,
+                SolidBake {
+                    core: core.clone(),
+                    index,
+                },
+            );
             return;
         }
         // A cache hit above is no bake; from here to the end of the method
