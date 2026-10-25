@@ -5679,6 +5679,15 @@ window.__ideTest = {
   },
   // Drive one joint DOF, exactly as its slider does.
   setDof(id, value) { dofOverrides[id] = value; return true; },
+  // Set one geometry slider and rebuild, as the slider does after its
+  // debounce. The rebuild runs before the call returns.
+  async setParamTest(name, value) {
+    paramVals[name] = value;
+    await recompile();
+    return true;
+  },
+  // The tracks table of the last build (`/api/tracks`).
+  tracksTest: () => tracks,
   // Scrub a channel deterministically for animation regressions. Production
   // uses the same `st.phase` in the render loop; this only avoids synthesizing
   // pointer events in a headless browser.

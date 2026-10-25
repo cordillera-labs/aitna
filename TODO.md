@@ -10,6 +10,15 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-10-24 — the animation keys bind the sliders (branch `fix/anim-keys-bind-params`)
+
+PR #41 found that each animation key compiled with every slider at its default.
+The branch fixes it for the tracks, the GLB clip and the material clip of an IDE
+export (RESEARCH, "The animation keys ignored the sliders"). The CLI output is
+unchanged. The wasm `channel_tracks` takes a `params_json` argument after
+`path`. Open: nothing. The live-edit pipeline plan's step 6 and step 3 must bind
+the sliders in the same way when they replace the per-key compile.
+
 ## 2026-10-21 — what landed since 2026-10-19 (read this first)
 
 This section updates the two thread sections below. It does not re-survey the

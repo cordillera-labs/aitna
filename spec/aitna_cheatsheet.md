@@ -1248,6 +1248,8 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         `material` channel — never a geometry arg (you can't drive a baked mesh dimension at
         runtime). Build DOF vs channel are near-disjoint by nature: a transform-only param is
         naturally an animation channel, a geometry param bakes at build so it can't be one.
+        A baked clip (GLB export, tracks) uses the slider values of the build for every OTHER
+        param, so `-> az = swivel * k` with `k` at 2 bakes twice the turn.
         MATERIAL (appearance) channels ARE animatable — a `param` fed into a `finish` material's
         base_colour / emission / emission_strength / alpha / metallic / roughness pulses over the
         frame range (the renderer keyframes the shading node input per frame; no mesh rebuild, so it
