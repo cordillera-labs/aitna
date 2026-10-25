@@ -28,6 +28,19 @@
 //! - [`BuildSession::realize_preview`] writes the GLB with every raster baked
 //!   at one fixed, small size.
 //!
+//! The STAGED full bake splits [`BuildSession::realize_full`] in three, so the
+//! caller can stop between two materials (live-edit plan, step 4 part 1):
+//!
+//! | Method | Does |
+//! |---|---|
+//! | [`BuildSession::bake_begin`] | prepares the session and plans the bake; returns the stage count |
+//! | [`BuildSession::bake_step`] | bakes the rasters of ONE material |
+//! | [`BuildSession::bake_finish`] | writes the full-quality GLB from the baked rasters |
+//!
+//! `bake_finish` returns, byte for byte, what [`BuildSession::realize_full`]
+//! returns, in any order of the steps and when a step does not run. A step
+//! only moves work from the finish to an earlier call.
+//!
 //! The session realizes the parts and bakes the node animation ONCE, so the
 //! three realize outputs share the meshes, the finishes and the clips.
 
@@ -44,7 +57,7 @@ use wasm_bindgen::prelude::*;
 
 use super::{
     assemble, bake_animation, compile_entry, entry_index, fail, material_clip, parse_profile,
-    realize_parts, shape_at, timed, Animation, PartOut, RealizeOut, Realized, NO_ENTRY,
+    realize_parts, shape_at, timed, Animation, BakeWarm, PartOut, RealizeOut, Realized, NO_ENTRY,
 };
 
 /// The texture sizes that [`BuildSession::realize_preview`] takes: the sizes
@@ -74,6 +87,46 @@ pub struct BuildSession {
     anim: Option<Animation>,
     /// The appearance clip for each profile name that a call asked for.
     mat_clips: HashMap<&'static str, Option<MaterialClip>>,
+    /// The staged full bake that [`BuildSession::bake_begin`] planned.
+    staged: Option<Staged>,
+}
+
+/// A staged full bake: the baked work, and the material for each stage.
+struct Staged {
+    warm: BakeWarm,
+    /// `(part index, slot index)` of the first slot of each material that
+    /// needs a raster, in the order the GLB writes the materials.
+    units: Vec<(usize, usize)>,
+    /// The profile that [`BuildSession::bake_begin`] took.
+    profile: &'static Profile,
+}
+
+/// The materials of the asset that need a raster, in the order the GLB writer
+/// registers them: parts in order, slots in order. A material that no
+/// triangle owns is left out, as the writer leaves it out. The result holds
+/// the first slot of each material name.
+fn raster_units(parts: &[PartOut]) -> Vec<(usize, usize)> {
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut units = Vec::new();
+    for (pi, p) in parts.iter().enumerate() {
+        let (Some(mesh), Some(pm)) = (&p.mesh, &p.mats) else {
+            continue;
+        };
+        let mut owned = vec![false; pm.slots.len()];
+        for i in 0..mesh.tris.len() {
+            let si = pm.tri_slot.get(i).copied().unwrap_or(0) as usize;
+            if si < owned.len() {
+                owned[si] = true;
+            }
+        }
+        for (si, slot) in pm.slots.iter().enumerate() {
+            let raster = !slot.tex.is_empty() || slot.flow.is_some() || !slot.decal.is_empty();
+            if owned[si] && raster && seen.insert(slot.name.as_str()) {
+                units.push((pi, si));
+            }
+        }
+    }
+    units
 }
 
 /// The virtual workspace of `overlays_json`, as [`super::realize_glb_with_overlays`]
@@ -235,8 +288,14 @@ impl BuildSession {
         Ok(prof)
     }
 
-    /// Write the GLB of the prepared session at `texture_size`.
-    fn write(&self, prof: &'static Profile, texture_size: Option<u32>) -> RealizeOut {
+    /// Write the GLB of the prepared session at `texture_size`. `warm` is the
+    /// work of a staged full bake, or `None`.
+    fn write(
+        &self,
+        prof: &'static Profile,
+        texture_size: Option<u32>,
+        warm: Option<BakeWarm>,
+    ) -> RealizeOut {
         let (Some(Ok(ir)), Some(real), Some(anim), Ok((_, base_dir))) = (
             self.ir.as_ref(),
             self.realized.as_ref(),
@@ -255,6 +314,7 @@ impl BuildSession {
             prof,
             texture_size,
             false,
+            warm,
         )
     }
 }
@@ -278,6 +338,7 @@ impl BuildSession {
             realized: None,
             anim: None,
             mat_clips: HashMap::new(),
+            staged: None,
         }
     }
 
@@ -371,7 +432,71 @@ impl BuildSession {
     pub fn realize_full(&mut self, profile: Option<String>) -> RealizeOut {
         timed(|| match self.prepare(profile.as_deref()) {
             Err(out) => out,
-            Ok(prof) => self.write(prof, None),
+            Ok(prof) => self.write(prof, None, None),
+        })
+    }
+
+    /// Plan a STAGED full bake and return the number of stages. Call
+    /// [`BuildSession::bake_step`] with each index below that number, in any
+    /// order, then [`BuildSession::bake_finish`]. The count is 0 when the
+    /// session cannot realize (the finish then reports the refusal) or when no
+    /// material needs a raster. A second call plans again.
+    pub fn bake_begin(&mut self, profile: Option<String>) -> u32 {
+        self.staged = None;
+        let Ok(prof) = self.prepare(profile.as_deref()) else {
+            return 0;
+        };
+        let (Some(real), Ok((_, base_dir))) = (self.realized.as_ref(), &self.workspace) else {
+            return 0;
+        };
+        let units = raster_units(&real.parts);
+        let warm = BakeWarm::new(&real.parts, Some(base_dir.as_path()));
+        let n = units.len() as u32;
+        self.staged = Some(Staged {
+            warm,
+            units,
+            profile: prof,
+        });
+        n
+    }
+
+    /// Bake the rasters of material `index` of the staged bake. Returns the
+    /// stage record of the call (`aitna_core::timings`) as JSON, or an empty
+    /// string when there is no such stage. A repeated call is cheap: the
+    /// bake is in the memo.
+    pub fn bake_step(&mut self, index: u32) -> String {
+        let (Some(st), Some(real), Ok((_, base_dir))) =
+            (self.staged.as_mut(), self.realized.as_ref(), &self.workspace)
+        else {
+            return String::new();
+        };
+        let Some(&(pi, si)) = st.units.get(index as usize) else {
+            return String::new();
+        };
+        let prof = st.profile;
+        let Some(slot) = real.parts[pi].mats.as_ref().map(|pm| &pm.slots[si]) else {
+            return String::new();
+        };
+        let warm = &mut st.warm;
+        let ((), t) = aitna_core::timings::collect(crate::clock, || {
+            warm.bake_material(slot, Some(base_dir.as_path()), prof);
+        });
+        t.to_json().to_string()
+    }
+
+    /// Write the full-quality GLB of the staged bake: the bytes and the review
+    /// of [`BuildSession::realize_full`]. A staged bake planned for another
+    /// profile is dropped, and the call then bakes in full.
+    pub fn bake_finish(&mut self, profile: Option<String>) -> RealizeOut {
+        timed(|| match self.prepare(profile.as_deref()) {
+            Err(out) => out,
+            Ok(prof) => {
+                let warm = match self.staged.take() {
+                    Some(st) if st.profile.name == prof.name => Some(st.warm),
+                    _ => None,
+                };
+                self.write(prof, None, warm)
+            }
         })
     }
 
@@ -387,7 +512,7 @@ impl BuildSession {
             };
             let real = self.realized.as_mut().expect("prepared");
             if !needs_raster(&real.parts) {
-                return self.write(prof, None);
+                return self.write(prof, None, None);
             }
             let saved: Vec<Option<PartMaterials>> = real
                 .parts
@@ -398,7 +523,7 @@ impl BuildSession {
                     orig
                 })
                 .collect();
-            let mut out = self.write(prof, None);
+            let mut out = self.write(prof, None, None);
             let real = self.realized.as_mut().expect("prepared");
             for (p, orig) in real.parts.iter_mut().zip(saved) {
                 p.mats = orig;
@@ -420,7 +545,7 @@ impl BuildSession {
                 Err(out) => return out,
                 Ok(prof) => prof,
             };
-            let mut out = self.write(prof, Some(texture_size));
+            let mut out = self.write(prof, Some(texture_size), None);
             out.final_quality = false;
             out
         })

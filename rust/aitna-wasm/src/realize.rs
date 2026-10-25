@@ -383,6 +383,7 @@ fn realize_envelope(
         prof,
         texture_size,
         !clip_specs.is_empty(),
+        None,
     )
 }
 
@@ -710,6 +711,7 @@ fn assemble(
     prof: &'static Profile,
     texture_size: Option<u32>,
     named_clips: bool,
+    warm: Option<BakeWarm>,
 ) -> RealizeOut {
     let Realized {
         joints,
@@ -722,7 +724,9 @@ fn assemble(
         clip_notes,
         anim_error,
     } = anim;
-    let (glb, report) = build_glb(parts, joints, clips, base_dir, prof, mat_clip, texture_size);
+    let (glb, report) = build_glb(
+        parts, joints, clips, base_dir, prof, mat_clip, texture_size, warm,
+    );
 
     let mut review = serde_json::json!({
         "aitna_realize": 1,
@@ -1132,6 +1136,61 @@ impl TexBank {
         }));
         self.by_png.insert(key, tex);
         tex
+    }
+}
+
+/// The work of a STAGED full bake, kept between the stages
+/// ([`session::BuildSession::bake_begin`]). A stage bakes the rasters of ONE
+/// material: [`BakeWarm::bake_material`] fills the SOLID plan and the memo of
+/// [`TexBank`]. The writer then finds the rasters in them. The staged bake
+/// makes the same bytes as the one-call bake, in any order of the stages.
+struct BakeWarm {
+    plan: SolidPlan,
+    uv_unit: HashMap<String, f64>,
+    memo: HashMap<String, MemoRaster>,
+}
+
+impl BakeWarm {
+    /// Plan the staged bake of `parts` at the automatic texture size.
+    fn new(parts: &[PartOut], base_dir: Option<&Path>) -> BakeWarm {
+        BakeWarm {
+            plan: solid_plan(parts, base_dir, None),
+            uv_unit: uv_units(parts),
+            memo: HashMap::new(),
+        }
+    }
+
+    /// Bake the rasters of the slot `name`: its SOLID bake, then its
+    /// materials entry in a scratch document. The scratch document is thrown
+    /// away; only the memo stays.
+    fn bake_material(
+        &mut self,
+        slot: &aitna_core::finish::Slot,
+        base_dir: Option<&Path>,
+        prof: &Profile,
+    ) {
+        let _t = aitna_core::timings::span_labelled(aitna_core::timings::Stage::Bake, || {
+            slot.name.clone()
+        });
+        self.plan.bake(&slot.name);
+        let mut bank = TexBank {
+            memo: std::mem::take(&mut self.memo),
+            ..TexBank::default()
+        };
+        let (mut bin, mut views) = (Vec::new(), Vec::new());
+        gltf_material(
+            slot,
+            &mut bank,
+            &mut bin,
+            &mut views,
+            base_dir,
+            prof,
+            None,
+            &mut MetricSets::default(),
+            self.plan.out.get(&slot.name),
+            self.uv_unit.get(&slot.name).copied().unwrap_or(1.0),
+        );
+        self.memo = bank.memo;
     }
 }
 
@@ -1767,6 +1826,38 @@ fn tri_area(p: &[[f64; 3]; 3]) -> f64 {
     0.5 * (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt()
 }
 
+/// The collected inputs of one SOLID slot, before its bake.
+struct SolidAcc {
+    trees: Vec<(&'static str, aitna_core::texbake::TexNode)>,
+    tris: Vec<aitna_core::atlas::Tri>,
+    index: HashMap<(usize, usize), usize>,
+    /// The exact inputs of the bake, as bytes (see [`SolidPlan::cache`]).
+    key: Vec<u8>,
+    /// Part ordinal of the last triangle, and the ordinal count.
+    last_part: usize,
+    ord: u32,
+    /// Sums of the placed and the texture-space triangle areas.
+    area: (f64, f64),
+}
+
+/// The SOLID bakes of an asset, in two steps (live-edit plan, step 4 part 1).
+/// [`solid_plan`] collects the inputs of every SOLID slot, which is cheap.
+/// [`SolidPlan::bake`] then bakes ONE slot, which is the costly part, so a
+/// caller can stop between two slots. [`solid_bakes`] runs both for every slot.
+struct SolidPlan {
+    /// The slots that wait for their bake, by name.
+    pending: BTreeMap<String, SolidAcc>,
+    /// The texture-space box of each part: its low corner and its span.
+    boxes: Vec<([f64; 3], [f64; 3])>,
+    spans: Vec<[f64; 3]>,
+    n_parts: usize,
+    texture_size: Option<u32>,
+    /// The bakes by their exact inputs: slots with identical inputs share one.
+    cache: HashMap<Vec<u8>, std::sync::Arc<SolidCore>>,
+    /// The finished bakes, by slot name.
+    out: HashMap<String, SolidBake>,
+}
+
 /// Lay out and bake every SOLID slot of the asset (see [`SolidBake`]), keyed
 /// by slot name. `texture_size` fixes the atlas size.
 fn solid_bakes(
@@ -1774,20 +1865,19 @@ fn solid_bakes(
     base_dir: Option<&Path>,
     texture_size: Option<u32>,
 ) -> HashMap<String, SolidBake> {
+    let mut plan = solid_plan(parts, base_dir, texture_size);
+    plan.bake_all();
+    plan.out
+}
+
+/// Collect the inputs of every SOLID slot (see [`SolidPlan`]).
+fn solid_plan(
+    parts: &[PartOut],
+    base_dir: Option<&Path>,
+    texture_size: Option<u32>,
+) -> SolidPlan {
     use aitna_core::{atlas, texbake};
-    struct Acc {
-        trees: Vec<(&'static str, texbake::TexNode)>,
-        tris: Vec<atlas::Tri>,
-        index: HashMap<(usize, usize), usize>,
-        /// The exact inputs of the bake, as bytes (see the cache below).
-        key: Vec<u8>,
-        /// Part ordinal of the last triangle, and the ordinal count.
-        last_part: usize,
-        ord: u32,
-        /// Sums of the placed and the texture-space triangle areas.
-        area: (f64, f64),
-    }
-    let mut accs: BTreeMap<String, Acc> = BTreeMap::new();
+    let mut accs: BTreeMap<String, SolidAcc> = BTreeMap::new();
     let mut not_solid: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut boxes: Vec<([f64; 3], [f64; 3])> = vec![([0.0; 3], [0.0; 3]); parts.len()];
     for (pi, p) in parts.iter().enumerate() {
@@ -1826,7 +1916,7 @@ fn solid_bakes(
                     Some(trees) => {
                         accs.insert(
                             slot.name.clone(),
-                            Acc {
+                            SolidAcc {
                                 trees,
                                 tris: Vec::new(),
                                 index: HashMap::new(),
@@ -1880,17 +1970,42 @@ fn solid_bakes(
         }
     }
     let spans: Vec<[f64; 3]> = boxes.iter().map(|b| b.1).collect();
-    let mut out = HashMap::new();
-    // Slots with identical inputs bake once. A copy of a part has the same
-    // texture-space triangles, the same image coordinates and the same trees
-    // (R13, R18: the texture rides the object space), so the bake is one
-    // function of that key and every copy reads the first copy's rasters and
-    // layout. The key holds the exact bits; the placed-to-texture area ratio,
-    // rounded, keeps a scaled copy (a different texel density) apart.
-    let mut cache: HashMap<Vec<u8>, std::sync::Arc<SolidCore>> = HashMap::new();
-    for (name, mut acc) in accs {
+    SolidPlan {
+        pending: accs,
+        boxes,
+        spans,
+        n_parts: parts.len(),
+        texture_size,
+        cache: HashMap::new(),
+        out: HashMap::new(),
+    }
+}
+
+impl SolidPlan {
+    /// Bake every slot that still waits.
+    fn bake_all(&mut self) {
+        let names: Vec<String> = self.pending.keys().cloned().collect();
+        for name in names {
+            self.bake(&name);
+        }
+    }
+
+    /// Bake the slot `name`, unless it has no bake or it is done. Slots with
+    /// identical inputs bake once. A copy of a part has the same
+    /// texture-space triangles, the same image coordinates and the same trees
+    /// (R13, R18: the texture rides the object space), so the bake is one
+    /// function of that key and every copy reads the first copy's rasters and
+    /// layout. The key holds the exact bits; the placed-to-texture area ratio,
+    /// rounded, keeps a scaled copy (a different texel density) apart. The
+    /// result does not depend on the order of the calls.
+    fn bake(&mut self, name: &str) {
+        use aitna_core::{atlas, texbake};
+        let Some(mut acc) = self.pending.remove(name) else {
+            return;
+        };
+        let name = name.to_string();
         if acc.tris.is_empty() {
-            continue;
+            return;
         }
         let ratio = if acc.area.1 > 0.0 && acc.area.0 > 0.0 {
             ((acc.area.0 / acc.area.1).ln() * 1e6).round() as i64
@@ -1901,16 +2016,16 @@ fn solid_bakes(
         for (k, n) in &acc.trees {
             acc.key.extend_from_slice(format!("{k}={n:?};").as_bytes());
         }
-        if let Some(core) = cache.get(&acc.key) {
+        if let Some(core) = self.cache.get(&acc.key) {
             let index = if core.atlas.is_some() {
                 acc.index
             } else {
                 HashMap::new()
             };
-            out.insert(name, SolidBake { core: core.clone(), index });
-            continue;
+            self.out.insert(name, SolidBake { core: core.clone(), index });
+            return;
         }
-        // A cache hit above is no bake; from here to the end of the loop body
+        // A cache hit above is no bake; from here to the end of the method
         // is the bake of this slot.
         let _t = aitna_core::timings::span_labelled(aitna_core::timings::Stage::Bake, || {
             format!("atlas:{name}")
@@ -1920,8 +2035,8 @@ fn solid_bakes(
         let mut parts_of_slot: Vec<usize> = acc.tris.iter().map(|t| t.part).collect();
         parts_of_slot.sort_unstable();
         parts_of_slot.dedup();
-        let cap = texture_size.unwrap_or(texbake::AUTO_MAX_PX);
-        let stripped = strip_groups(&acc.trees, &spans, &parts_of_slot, cap);
+        let cap = self.texture_size.unwrap_or(texbake::AUTO_MAX_PX);
+        let stripped = strip_groups(&acc.trees, &self.spans, &parts_of_slot, cap);
         let in_strip = |key: &str| {
             STRIP_GROUPS.iter().any(|(g, keys)| {
                 keys.contains(&key) && stripped.iter().any(|(sg, _)| sg == g)
@@ -1958,19 +2073,19 @@ fn solid_bakes(
         let mut lay: Option<atlas::Atlas> = None;
         let (mut base, mut emission, mut mr, mut normal) = (None, None, None, None);
         if !rest.is_empty() {
-            let mut density = vec![0.0f64; parts.len()];
+            let mut density = vec![0.0f64; self.n_parts];
             for t in &acc.tris {
                 if density[t.part] == 0.0 {
                     density[t.part] = rest
                         .iter()
-                        .map(|(_, n)| atlas::density(n, spans[t.part]))
+                        .map(|(_, n)| atlas::density(n, self.spans[t.part]))
                         .fold(0.0, f64::max);
                 }
             }
             let layout =
-                atlas::Atlas::layout(&acc.tris, &density, texture_size, texbake::AUTO_MAX_PX);
+                atlas::Atlas::layout(&acc.tris, &density, self.texture_size, texbake::AUTO_MAX_PX);
             let at = |n: &texbake::TexNode, t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
-                let (lo, span) = boxes[t.part];
+                let (lo, span) = self.boxes[t.part];
                 texbake::sample_node_at(
                     n,
                     &texbake::Sample {
@@ -2019,10 +2134,9 @@ fn solid_bakes(
         } else {
             acc.index
         };
-        cache.insert(acc.key, core.clone());
-        out.insert(name, SolidBake { core, index });
+        self.cache.insert(acc.key, core.clone());
+        self.out.insert(name, SolidBake { core, index });
     }
-    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2634,6 +2748,11 @@ fn gltf_quat(q: [f64; 4]) -> [f64; 4] {
 /// `3 · tris` of them — and its indices run `0, 1, 2, …`. A part with no texture
 /// keeps the shared indexed layout unchanged, which is every part in the corpus
 /// that does not name a `texture(…)`.
+///
+/// `warm` is the work of a STAGED full bake ([`BakeWarm`]). The writer reads
+/// the SOLID bakes and the memoised rasters from it instead of making them. A
+/// bake is a pure function of its input, so the bytes do not change with it.
+#[allow(clippy::too_many_arguments)]
 fn build_glb(
     parts: &[PartOut],
     joints: &[Joint],
@@ -2642,6 +2761,7 @@ fn build_glb(
     prof: &Profile,
     mat_clip: Option<&MaterialClip>,
     texture_size: Option<u32>,
+    warm: Option<BakeWarm>,
 ) -> (Vec<u8>, ExportReport) {
     // The bakes inside this span count as `bake`, not as `glb_write`
     // (`aitna_core::timings`, the self time of a span).
@@ -2677,8 +2797,16 @@ fn build_glb(
     }];
     // The SOLID slots bake once, per texel, on one atlas over every part that
     // carries them (`SolidBake`), before any material is written.
-    let solid = solid_bakes(parts, base_dir, texture_size);
-    let uv_unit = uv_units(parts);
+    let (solid, uv_unit) = match warm {
+        Some(mut w) => {
+            // A slot that no stage baked bakes here, so a caller that skips a
+            // stage still gets the full result.
+            w.plan.bake_all();
+            bank.memo = w.memo;
+            (w.plan.out, w.uv_unit)
+        }
+        None => (solid_bakes(parts, base_dir, texture_size), uv_units(parts)),
+    };
 
     // ---- the joint tree: one node per joint, RAW id as the name (the rig
     // manifest's by-name contract), rest TRS on the node.
