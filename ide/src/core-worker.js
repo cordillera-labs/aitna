@@ -2,11 +2,14 @@
 //
 // The IDE runs TWO instances of this file (see `main.js`):
 //
-//   * the COMPILE worker — `check`, `ir`, `tracks`. Every keystroke lands here,
-//     so it must never wait behind anything.
-//   * the BUILD worker — `realize`. One build can run for seconds on a heavy
-//     sweep or boolean asset, and a wasm module is single-threaded, so a build
-//     sharing the compile worker would stall diagnostics for its whole run.
+//   * the COMPILE worker — `check` (and `ir`, `tracks` when the bundle has no
+//     build session). Every keystroke lands here, so it must never wait
+//     behind anything.
+//   * the BUILD worker — the build session (`session_*`, below): one compile
+//     for each edit gives the IR, the tracks and the realize stages. One build
+//     can run for seconds on a heavy sweep or boolean asset, and a wasm module
+//     is single-threaded, so a build sharing the compile worker would stall
+//     diagnostics for its whole run.
 //
 // One module worker per (re)spawn, `type: "module"` so it can `import` the
 // wasm-bindgen ES-module bundle (rust/aitna-wasm/build-wasm.sh → ide/src/wasm/).

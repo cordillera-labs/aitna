@@ -147,6 +147,7 @@ let tracks = null;         // /api/tracks result
 let rotationalDofs = new Set(); // hinge/spin ids that interpolate modulo one turn
 let geoHash = null;
 let renderedGeoHash = null; // hash of the mesh currently mounted in the viewport
+let renderedFinal = true;   // false while that mesh is a progressive-render preview
 let paramVals = {};        // geometry-param slider overrides
 let dofOverrides = {};     // joint-slider overrides (joint id -> dof)
 const channels = new Map(); // name -> {playing, phase, meta, period, row}
@@ -162,6 +163,28 @@ let buildCount = 0;        // overlapping stale builds must not clear this early
 let sessionSupported = false;
 let buildGen = 0;
 const sessionCall = (msg) => callWorker(buildClient, msg);
+
+// Ruling P3: the viewport keeps the last good render while a new build runs,
+// and after a build that failed, and marks it STALE (`#render-state`). It
+// also says when the textures on screen are a preview stage of the
+// progressive render. `renderState` is what `__ideTest.renderState` reads.
+const renderState = { stale: false, failed: false, preview: false };
+function setRenderState({ stale = false, failed = false, preview = false } = {}) {
+  Object.assign(renderState, { stale, failed, preview });
+  const el = document.getElementById("render-state");
+  if (!el) return;
+  el.className = "";
+  if (stale) {
+    el.textContent = failed ? "stale · showing the last good render" : "stale · rebuilding…";
+    el.classList.add("show", "stale");
+    if (failed) el.classList.add("failed");
+  } else if (preview) {
+    el.textContent = "preview textures · the full bake follows";
+    el.classList.add("show");
+  } else {
+    el.textContent = "";
+  }
+}
 
 // ---- pipeline timings (live-edit plan §4 step 1, ruling P1) ----------------
 // One record per `recompile`: the time from its START (the end of the edit
@@ -203,10 +226,16 @@ async function timedCall(rec, name, call) {
   return r;
 }
 
+// `first_frame_ms` is the P1 metric: the first frame that draws the new mesh.
+// `full_frame_ms` is the frame that draws the full-quality GLB; a progressive
+// build that a newer one stopped after a preview frame has none. A record
+// that drew a frame keeps the outcome "frame" whatever stopped it later.
 function closePipelineRecord(rec, outcome) {
-  rec.outcome = outcome;
+  if (rec.outcome) return;
+  rec.outcome = rec.first_frame_ms != null ? "frame" : outcome;
+  if (rec.outcome !== outcome) rec.full_stop = outcome;
   rec.total_ms = performance.now() - rec.start;
-  if (outcome === "frame") rec.first_frame_ms = rec.total_ms;
+  if (rec.outcome === "frame" && rec.first_frame_ms == null) rec.first_frame_ms = rec.total_ms;
   pipelineHistory.push(rec);
   if (pipelineHistory.length > PIPELINE_HISTORY) pipelineHistory.shift();
 }
@@ -274,10 +303,12 @@ const editor = new EditorView({
   }),
 });
 
-let compileTimer = null;
+let compileTimer = null;   // set while a debounced recompile waits to start
+let lastEditAt = 0;        // the time of the last edit (`waitForIdle`)
 function scheduleCompile() {
   clearTimeout(compileTimer);
-  compileTimer = setTimeout(recompile, 400);
+  lastEditAt = performance.now();
+  compileTimer = setTimeout(() => { compileTimer = null; recompile(); }, 400);
 }
 
 function replaceEditorSource(source) {
@@ -1912,12 +1943,26 @@ async function recompile({ background = false } = {}) {
     await recompileTimed(pipe, { background });
   } finally {
     // A recompile that drew no new mesh closes here; one that did closes in
-    // `tick`, on the frame that draws it.
+    // `tick`, on the frame that draws it. A progressive build that drew a
+    // preview and then stopped closes here with that first frame.
+    pipe.build_done = true;
     if (pipelineFrame !== pipe && !pipe.outcome) closePipelineRecord(pipe, pipe.stop || "no-build");
   }
 }
 
 async function recompileTimed(pipe, { background = false } = {}) {
+  // The generation of this build (live-edit plan §4 step 2). A newer
+  // recompile takes the next one, and every stage below checks that this
+  // build is still the newest before it starts: a stale build stops at the
+  // next stage boundary. The build worker learns the generation too, so a
+  // request of an older build that is still in its queue does not run.
+  const gen = ++buildGen;
+  pipe.gen = gen;
+  if (sessionSupported && buildClient.worker) sessionCall({ op: "supersede", gen });
+  // Ruling P3: until the new render arrives, the viewport keeps the last good
+  // render and marks it stale. A background rebuild (a geometry channel, a
+  // GIF frame) is no edit, so it does not mark the render.
+  if (!background) setRenderState({ stale: true });
   // Persist first: an edited example may fork into the workspace, changing
   // its path. Wait for that transition before taking the compile snapshot.
   await autosave();
@@ -1928,7 +1973,7 @@ async function recompileTimed(pipe, { background = false } = {}) {
   const rootPath = scenePath || curPath;
   const generation = docGen;
   const stillCurrent = () => editorPath === curPath
-    && rootPath === (scenePath || curPath) && generation === docGen;
+    && rootPath === (scenePath || curPath) && generation === docGen && gen === buildGen;
   const editorSource = currentSource();
   const sceneSource = getSourceForPath(rootPath);
   const overlays = getOverlays();
@@ -1945,26 +1990,32 @@ async function recompileTimed(pipe, { background = false } = {}) {
   if (!stillCurrent()) { pipe.stop = "stale"; return; }
   if (!cr.ok) {
     pill("pill-check", `checker: ${cr.error}`.slice(0, 60), "err");
+    setRenderState({ stale: true, failed: true });
     return;
   }
   const check = cr.value;
   lastCheck = check;
   renderCheckDiags({ background });
   const errs = check.diagnostics.filter((d) => d.severity === "error").length;
-  if (!check.parsed || errs) { pipe.stop = "check-error"; return; }  // keep the last good model
+  if (!check.parsed || errs) {
+    // Keep the last good model, marked stale (ruling P3).
+    pipe.stop = "check-error";
+    setRenderState({ stale: true, failed: true });
+    return;
+  }
 
   {
     // The session compiles once in the build worker; without one, the IR and
     // the tracks are separate compiles in the compile worker.
-    const session = sessionSupported && buildClient.worker ? ++buildGen : null;
+    const session = sessionSupported && buildClient.worker ? gen : null;
     const rr = await timedCall(pipe, "ir", () => (session
       ? sessionCall({ op: "session_open", gen: session, source: sceneSource,
         path: corePath(rootPath), params, overlays })
       : coreIr(sceneSource, corePath(rootPath), params, overlays)));
-    if (!stillCurrent()) { pipe.stop = "stale"; return; }
+    if (!stillCurrent() || rr.stale) { pipe.stop = "stale"; return; }
     if (!rr.ok) {
-      if (rr.stale) { pipe.stop = "stale"; return; }
       pill("pill-build", `compile: ${rr.error}`.slice(0, 60), "err");
+      setRenderState({ stale: true, failed: true });
       return;
     }
     const ir = rr.value;
@@ -1987,11 +2038,16 @@ async function recompileTimed(pipe, { background = false } = {}) {
     rebuildMountOverlays();
     buildControls();
     refreshOutline(sceneSource);
-    if (ir.geo_hash !== geoHash) {
+    // Rebuild when the hash moved, and also when the viewport does not show
+    // the full-quality mesh of this hash: a cancelled build can leave an
+    // older mesh, or a preview of this one, on screen.
+    if (ir.geo_hash !== geoHash || renderedGeoHash !== ir.geo_hash || !renderedFinal) {
       geoHash = ir.geo_hash;
-      await rebuildMeshes(sceneSource, overlays, rootPath, { background, pipe, session });
+      await rebuildMeshes(sceneSource, overlays, rootPath,
+        { background, pipe, session, isCurrent: stillCurrent, hash: ir.geo_hash });
     } else {
       pipe.stop = "geometry-unchanged";
+      if (!background) setRenderState({});
       if (session) sessionCall({ op: "session_close", gen: session });
     }
   }
@@ -3463,8 +3519,16 @@ function rebuildMountOverlays() {
 // outright.
 // TWO workers over the SAME module (`core-worker.js`):
 //
-//   compileWorker — check / ir / tracks. Every keystroke lands here.
-//   buildWorker   — realize. One build runs for seconds on a heavy asset.
+//   compileWorker — check (and ir / tracks for a bundle with no build
+//                   session). Every keystroke lands here.
+//   buildWorker   — the build session: ONE compile for each edit, which gives
+//                   the ir, the tracks and every realize stage (live-edit plan
+//                   §4 step 2). One build runs for seconds on a heavy asset.
+//
+// The ir and the tracks moved to the build worker so that one compile serves
+// all three: a wasm instance cannot share its memory with the other worker.
+// A build stops at its next stage boundary when a newer build starts, so the
+// ir of a new edit waits for at most one stage of an older build.
 //
 // They are separate because a wasm module is single-threaded: a build sharing
 // the compile worker would stall diagnostics for its whole run, and the compile
@@ -3786,17 +3850,59 @@ async function sessionRealize(gen, stage, target = exportTarget, size = undefine
   return { buf: r.buf, review: r.review, timings: r.timings || null, final: r.final !== false };
 }
 
+// ---- the progressive render (live-edit plan §4 step 2) ---------------------
+// A foreground build with a session shows the new mesh as soon as realize
+// finishes, then refines it in two more stages:
+//
+//   1. "mesh"    — every texture channel left out, so each slot shows its
+//                  scalar PBR factors. No raster is baked. This frame is the
+//                  P1 metric. An asset with no raster is complete here.
+//   2. "preview" — every raster baked at PREVIEW_BAKE_PX.
+//   3. "full"    — the automatic bake size: the bytes of a clean build. It
+//                  starts when the author is idle (`waitForIdle`).
+//
+// A newer build stops this one at the next stage boundary. A file export
+// never reads these stages: `exportGlb` makes its own full build.
+//
+// PREVIEW_BAKE_PX is 256: `texbake::PX`, the smallest raster the automatic
+// rule (`texbake::auto_resolution`) ever chooses, so a tile bake at its
+// automatic size is often already 256 and costs the same in the preview.
+// The cost falls on the per-texel atlas, whose texel count falls by up to
+// 16× from its 1024 cap. The render-parity measurement
+// (`tools/render_parity_REPORT.md`, finding 2) found the bake size at the
+// noise floor of that set-up (ꟻLIP ≤ 0.021, also at 4× zoom), so the preview
+// costs little in what an author sees, and the full bake replaces it.
+const PREVIEW_BAKE_PX = 256;
+// Step 2 part 3 turns the progressive render on.
+const PROGRESSIVE_RENDER = false;
+// "Idle": no edit for one debounce period and no recompile waiting to start.
+const IDLE_MS = 400;
+
+// Wait until the author is idle. Returns false as soon as `isCurrent` says
+// that this build is stale.
+async function waitForIdle(isCurrent) {
+  for (;;) {
+    if (!isCurrent()) return false;
+    if (compileTimer == null && performance.now() - lastEditAt >= IDLE_MS) return true;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
 // `session` is the generation of the build session that holds this build's
 // compile (`recompileTimed`), or null: a rebuild with no recompile in front of
-// it (a lint-tier change) makes a one-call realize.
+// it (a lint-tier change) makes a one-call realize. `isCurrent` is the
+// caller's staleness test, checked at each stage boundary; `hash` is the
+// geometry hash of the IR this build realizes.
 async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPath,
-                             { background = false, pipe = null, session = null } = {}) {
+                             { background = false, pipe = null, session = null,
+                               isCurrent = () => true, hash = geoHash } = {}) {
   buildCount++;
   building = true;
   const want = expectedPath;
   const requestedLintTier = lintTier;
   const requestIsCurrent = () => want === (scenePath || curPath)
-    && requestedLintTier === lintTier;
+    && requestedLintTier === lintTier && isCurrent();
+  const stale = () => { if (pipe) pipe.stop = "stale"; };
   if (!requestIsCurrent()) {
     buildCount--;
     building = buildCount > 0;
@@ -3806,24 +3912,28 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
   try {
     let buf;
     let review;
+    let final = true;
     const needsPhysicalService = requestedLintTier !== "standard";
     // Animation/mechanical reviews use Blender's swept geometry analysis. If
     // the service is absent, still realize the model locally and say that the
     // selected physical claim could not be checked.
-    const local = (!needsPhysicalService || !serviceUp)
+    const useLocal = !needsPhysicalService || !serviceUp;
+    const progressive = PROGRESSIVE_RENDER && useLocal && !!session && !background;
+    const local = useLocal
       ? await timedCall(pipe, "realize", () => (session
-        ? sessionRealize(session, "full")
+        ? sessionRealize(session, progressive ? "mesh" : "full")
         : wasmRealize(source, corePath(want), overlays)))
       : null;
     const physicalReviewUnavailable = needsPhysicalService && !serviceUp;
-    if (!requestIsCurrent()) return;                  // file or review tier changed — stale
-    if (local?.stale) { if (pipe) pipe.stop = "stale"; return; }  // a newer build replaces it
+    if (!requestIsCurrent() || local?.stale) { stale(); return; }  // a newer build replaces it
     if (local && !local.failed) {
       ({ buf, review } = local);
+      final = local.final !== false;
     } else if (!serviceUp) {
       // No server to fall back to. State the refusal instead of leaving the
       // last good mesh on screen with no explanation.
       pill("pill-build", `build: ${local?.reason || "no realizer"}`.slice(0, 60), "err");
+      if (!background) setRenderState({ stale: true, failed: true });
       if (pipe) { pipe.stop = "build-failed"; pipe.reason = local?.reason || "no realizer"; }
       return;
     } else {
@@ -3838,101 +3948,34 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       if (!requestIsCurrent()) return;
       if ((r.headers.get("Content-Type") || "").includes("json")) {
         pill("pill-build", "up to date", "ok");   // unchanged short-circuit
+        if (!background) setRenderState({});
         applyReview(r.headers.get("X-Aitna-Review"));
         return;
       }
       buf = await r.arrayBuffer();
       review = r.headers.get("X-Aitna-Review");
     }
-    if (!requestIsCurrent()) return;
-    const loadStart = performance.now();
-    const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
-    if (pipe) pipe.calls.gltf_parse = performance.now() - loadStart;
-    // re-root every mesh flat under modelRoot: geometry is dof-0 world-baked,
-    // node transforms are the Blender rest rig — we own matrices instead.
-    const old = modelRoot;
-    modelRoot = new THREE.Group();
-    partMeshes.clear();
-    const knownIds = new Set(asset ? asset.parts.map((p) => p.id) : []);
-    const known = new Set(asset ? asset.parts.map((p) => flat(p.id)) : []);
-    // the glTF exporter bakes its +Y-up conversion into the VERTEX data;
-    // the pose engine (and aitna) are Z-up — rotate each geometry back once,
-    // then geometry is dof-0 world coords and pose matrices apply directly.
-    const yupToZup = YUP_TO_ZUP;
-    // GLTFLoader may create one BufferGeometry per material primitive while
-    // sharing the same POSITION/NORMAL attribute buffers between them. Keying
-    // this guard by the geometry object then rotates a multi-finish part once
-    // per material (two slots = 180° instead of 90°), which tears a posed part
-    // away from its rig pivot. Deduplicate on the shared position buffer.
-    //
-    // Each primitive still owns its own cached bounding box/sphere, however.
-    // Recompute those for EVERY geometry after the shared positions move;
-    // otherwise Three's frustum test uses the untouched Y-up bounds for the
-    // later material primitives and an isolated finish can blink as the camera
-    // zooms even though its triangles are still in the right place.
-    const converted = new Set();
-    gltf.scene.updateMatrixWorld(true);
-    gltf.scene.traverse((o) => {
-      if (!o.isMesh) return;
-      let n = o;
-      let partId = null;
-      let name = null;
-      while (n && !(partId || name)) {
-        const cid = typeof n.userData?.aitna_part_id === "string" ? n.userData.aitna_part_id : null;
-        const cflat = typeof n.userData?.aitna_part_flat === "string" ? n.userData.aitna_part_flat : null;
-        if (cid && knownIds.has(cid)) {
-          partId = cid;
-          name = flat(cid);
-          break;
-        }
-        if (cflat && known.has(cflat)) name = cflat;
-        const cand = n.name.replace(/\.\d+$/, "");
-        if (known.has(cand)) name = cand;
-        n = n.parent;
-      }
-      if (!partId && name) {
-        const part = asset?.parts?.find((p) => flat(p.id) === name);
-        partId = part?.id || null;
-      }
-      const positionBuffer = o.geometry.getAttribute("position")?.array || o.geometry;
-      if (!converted.has(positionBuffer)) {
-        o.geometry.applyMatrix4(yupToZup);
-        converted.add(positionBuffer);
-      }
-      o.geometry.computeBoundingBox();
-      o.geometry.computeBoundingSphere();
-      const m = new THREE.Mesh(o.geometry, o.material);
-      m.matrixAutoUpdate = false;
-      m.userData.partId = partId;
-      m.userData.partName = name;
-      modelRoot.add(m);
-      if (name) {
-        if (!partMeshes.has(name)) partMeshes.set(name, []);
-        partMeshes.get(name).push(m);
-      }
-    });
-    scene.remove(old);
-    disposeGroup(old);
-    scene.add(modelRoot);
-    renderedGeoHash = geoHash;
-    if (pipe) {
-      pipe.calls.scene_swap = performance.now() - loadStart - pipe.calls.gltf_parse;
-      pipe.glb_bytes = buf.byteLength;
-      // A newer record that still waits for its frame supersedes this one.
-      if (pipelineFrame && pipelineFrame !== pipe) closePipelineRecord(pipelineFrame, "superseded");
-      markPipeline(pipe, "scene_swap_end");
-      pipelineFrame = pipe;
+    if (!requestIsCurrent()) { stale(); return; }
+    const show = { pipe, background, hash, physicalReviewUnavailable, requestedLintTier };
+    await showModel(buf, review, { ...show, final, stage: "mesh" });
+    if (final || !progressive) return;
+
+    if (!requestIsCurrent()) { stale(); return; }
+    const pv = await timedCall(pipe, "realize_preview",
+      () => sessionRealize(session, "preview", exportTarget, PREVIEW_BAKE_PX));
+    if (!requestIsCurrent() || pv.stale) { stale(); return; }
+    if (!pv.failed) await showModel(pv.buf, pv.review, { ...show, final: false, stage: "preview" });
+
+    if (!(await waitForIdle(requestIsCurrent))) { stale(); return; }
+    const full = await timedCall(pipe, "realize_full", () => sessionRealize(session, "full"));
+    if (!requestIsCurrent() || full.stale) { stale(); return; }
+    if (full.failed) {
+      pill("pill-build", `build: ${full.reason}`.slice(0, 60), "err");
+      setRenderState({ stale: true, failed: true });
+      if (pipe) { pipe.stop = "build-failed"; pipe.reason = full.reason; }
+      return;
     }
-    // The implementation/cache backend is not useful author-facing state.
-    // A stable, plain-language confirmation is.
-    if (!background) {
-      pill("pill-build", physicalReviewUnavailable
-        ? `model ready · ${LINT_TIER_LABEL[requestedLintTier]} review needs the analysis service`
-        : "model ready", physicalReviewUnavailable ? "warn" : "ok");
-    }
-    pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
-    applyReview(review);
-    if (!fitted) { fitCamera(); fitted = true; }
+    await showModel(full.buf, full.review, { ...show, final: true, stage: "full" });
   } catch (e) {
     // Animation rebuilds are quiet only while successful; a realizer failure
     // still needs to interrupt the user visibly.
@@ -3941,6 +3984,109 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     buildCount = Math.max(0, buildCount - 1);
     building = buildCount > 0;
   }
+}
+
+// Load one GLB and swap it into the viewport. `final` is false for a preview
+// stage of the progressive render; `stage` names the stage in the pipeline
+// record ("mesh" is the first frame, which the P1 metric reads).
+async function showModel(buf, review, { pipe, background, hash, physicalReviewUnavailable,
+                                        requestedLintTier, final, stage }) {
+  const loadStart = performance.now();
+  const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
+  const parseMs = performance.now() - loadStart;
+  // re-root every mesh flat under modelRoot: geometry is dof-0 world-baked,
+  // node transforms are the Blender rest rig — we own matrices instead.
+  const old = modelRoot;
+  modelRoot = new THREE.Group();
+  partMeshes.clear();
+  const knownIds = new Set(asset ? asset.parts.map((p) => p.id) : []);
+  const known = new Set(asset ? asset.parts.map((p) => flat(p.id)) : []);
+  // the glTF exporter bakes its +Y-up conversion into the VERTEX data;
+  // the pose engine (and aitna) are Z-up — rotate each geometry back once,
+  // then geometry is dof-0 world coords and pose matrices apply directly.
+  const yupToZup = YUP_TO_ZUP;
+  // GLTFLoader may create one BufferGeometry per material primitive while
+  // sharing the same POSITION/NORMAL attribute buffers between them. Keying
+  // this guard by the geometry object then rotates a multi-finish part once
+  // per material (two slots = 180° instead of 90°), which tears a posed part
+  // away from its rig pivot. Deduplicate on the shared position buffer.
+  //
+  // Each primitive still owns its own cached bounding box/sphere, however.
+  // Recompute those for EVERY geometry after the shared positions move;
+  // otherwise Three's frustum test uses the untouched Y-up bounds for the
+  // later material primitives and an isolated finish can blink as the camera
+  // zooms even though its triangles are still in the right place.
+  const converted = new Set();
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    let n = o;
+    let partId = null;
+    let name = null;
+    while (n && !(partId || name)) {
+      const cid = typeof n.userData?.aitna_part_id === "string" ? n.userData.aitna_part_id : null;
+      const cflat = typeof n.userData?.aitna_part_flat === "string" ? n.userData.aitna_part_flat : null;
+      if (cid && knownIds.has(cid)) {
+        partId = cid;
+        name = flat(cid);
+        break;
+      }
+      if (cflat && known.has(cflat)) name = cflat;
+      const cand = n.name.replace(/\.\d+$/, "");
+      if (known.has(cand)) name = cand;
+      n = n.parent;
+    }
+    if (!partId && name) {
+      const part = asset?.parts?.find((p) => flat(p.id) === name);
+      partId = part?.id || null;
+    }
+    const positionBuffer = o.geometry.getAttribute("position")?.array || o.geometry;
+    if (!converted.has(positionBuffer)) {
+      o.geometry.applyMatrix4(yupToZup);
+      converted.add(positionBuffer);
+    }
+    o.geometry.computeBoundingBox();
+    o.geometry.computeBoundingSphere();
+    const m = new THREE.Mesh(o.geometry, o.material);
+    m.matrixAutoUpdate = false;
+    m.userData.partId = partId;
+    m.userData.partName = name;
+    modelRoot.add(m);
+    if (name) {
+      if (!partMeshes.has(name)) partMeshes.set(name, []);
+      partMeshes.get(name).push(m);
+    }
+  });
+  scene.remove(old);
+  disposeGroup(old);
+  scene.add(modelRoot);
+  renderedGeoHash = hash;
+  renderedFinal = final;
+  if (pipe) {
+    // The first swap keeps the names the P1 split reads; a later stage of the
+    // progressive render records under its own names.
+    const sfx = stage === "mesh" ? "" : `_${stage}`;
+    pipe.calls[`gltf_parse${sfx}`] = parseMs;
+    pipe.calls[`scene_swap${sfx}`] = performance.now() - loadStart - parseMs;
+    pipe.glb_bytes = buf.byteLength;
+    pipe.frame_final = final;
+    // A newer record that still waits for its frame supersedes this one.
+    if (pipelineFrame && pipelineFrame !== pipe) closePipelineRecord(pipelineFrame, "superseded");
+    markPipeline(pipe, `scene_swap${sfx}_end`);
+    pipelineFrame = pipe;
+  }
+  // The implementation/cache backend is not useful author-facing state.
+  // A stable, plain-language confirmation is.
+  if (!background) {
+    pill("pill-build", physicalReviewUnavailable
+      ? `model ready · ${LINT_TIER_LABEL[requestedLintTier]} review needs the analysis service`
+      : final ? "model ready" : "model ready · preview textures",
+    physicalReviewUnavailable ? "warn" : "ok");
+  }
+  setRenderState({ preview: !final });
+  pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
+  applyReview(review);
+  if (!fitted) { fitCamera(); fitted = true; }
 }
 
 function disposeGroup(g) {
@@ -5024,8 +5170,15 @@ function tick(now) {
   if (pipelineFrame) markPipeline(pipelineFrame, "render_start");
   renderer.render(scene, camera);
   if (pipelineFrame) {
-    closePipelineRecord(pipelineFrame, "frame");
+    // The first frame of a record is the P1 metric. A progressive build keeps
+    // its record open until the frame of the full-quality GLB (or until the
+    // build stops), and that frame is the second number.
+    const rec = pipelineFrame;
     pipelineFrame = null;
+    const t = performance.now() - rec.start;
+    if (rec.first_frame_ms == null) rec.first_frame_ms = t;
+    if (rec.frame_final) rec.full_frame_ms = t;
+    if (rec.frame_final || rec.build_done) closePipelineRecord(rec, "frame");
   }
 }
 
@@ -5417,6 +5570,29 @@ window.__ideTest = {
   pipelineTimings: () => pipelineHistory.slice(),
   // True while a build (a foreground one or a geometry-channel one) runs.
   isBuilding: () => building || geometryChannelBuilding,
+  // Ruling P3's render state (`setRenderState`) and whether the viewport
+  // shows the full-quality mesh.
+  renderState: () => ({ ...renderState, renderedFinal, buildGen }),
+  // One build session of the current source, outside the recompile: the
+  // bytes of `stages` ("mesh", "preview", "full") in that order, so a test
+  // can compare them with `exportGlbBytesTest`. Returns `{ ok, stages: [{
+  // stage, final, bytes }] }`.
+  async sessionBytesTest(stages = ["mesh", "preview", "full"], target = exportTarget) {
+    if (!sessionSupported) return { ok: false, reason: "no build session in this bundle" };
+    const gen = ++buildGen;
+    const source = getSourceForPath(scenePath || curPath);
+    const opened = await sessionCall({ op: "session_open", gen, source,
+      path: corePath(scenePath || curPath), params: { ...paramVals }, overlays: getOverlays() });
+    if (!opened.ok) return { ok: false, reason: opened.error };
+    const out = [];
+    for (const stage of stages) {
+      const r = await sessionRealize(gen, stage, target, PREVIEW_BAKE_PX);
+      if (r.failed) return { ok: false, reason: r.reason, stale: !!r.stale };
+      out.push({ stage, final: r.final, bytes: Array.from(new Uint8Array(r.buf)) });
+    }
+    await sessionCall({ op: "session_close", gen });
+    return { ok: true, stages: out };
+  },
   autosave,
   newDesign,
   exportSource,
@@ -5446,7 +5622,8 @@ window.__ideTest = {
   // The GLB export path (plan Part 6), WITHOUT triggering a browser download —
   // returns the bytes and the profile the realizer actually used, so a
   // headless smoke can assert against them directly.
-  async exportGlbBytesTest() {
+  // `{ bytes: true }` adds the bytes themselves, as an array of numbers.
+  async exportGlbBytesTest({ bytes = false } = {}) {
     if (!curPath) return { ok: false, reason: "no design open" };
     if (building) return { ok: false, reason: "a build is already running — wait for it to finish" };
     if (!lastCheck || !lastCheck.parsed
@@ -5464,6 +5641,7 @@ window.__ideTest = {
       byteLength: r.buf.byteLength,
       profile: r.review?.target?.profile || exportTarget,
       filename: `${displayName(curPath).replace(/\.aitna$/i, "")}.glb`,
+      ...(bytes ? { bytes: Array.from(new Uint8Array(r.buf)) } : {}),
     };
   },
   // The share-link round trip (plan Part 7), driven the way the button does:

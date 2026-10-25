@@ -149,6 +149,10 @@
       </div>
       <div id="viewport-context" aria-live="polite">no selection · select</div>
       <div id="viewport-feedback" aria-live="polite"></div>
+      <!-- Ruling P3 (live-edit plan): while a new build runs, or after a build
+           that failed, the viewport keeps the last good render and says that
+           it is stale. It also says when the textures are a preview bake. -->
+      <div id="render-state" aria-live="polite"></div>
       <div id="vtoolbar"></div>
       <aside id="controls"></aside>
     </section>
