@@ -144,7 +144,9 @@ impl BuildSession {
         if let Err(e) = self.parsed() {
             return Err(e.clone());
         }
-        let Some(Ok(prog)) = self.prog.as_ref() else { unreachable!("parsed above") };
+        let Some(Ok(prog)) = self.prog.as_ref() else {
+            unreachable!("parsed above")
+        };
         aitna_core::ide::pick_shape(prog, &self.path, None).map(|(name, _)| name.to_string())
     }
 
@@ -191,7 +193,9 @@ impl BuildSession {
         if let Err(msg) = self.parsed() {
             return Err(fail(msg.clone()));
         }
-        let Some(Ok(prog)) = self.prog.as_ref() else { unreachable!("parsed above") };
+        let Some(Ok(prog)) = self.prog.as_ref() else {
+            unreachable!("parsed above")
+        };
         if entry_index(prog, &self.path).is_none() {
             return Err(fail(NO_ENTRY.into()));
         }
@@ -223,7 +227,9 @@ impl BuildSession {
             ));
         }
         if !self.mat_clips.contains_key(prof.name) {
-            let mc = material_clip(prof, name, body, &self.src, &self.path, prog, base, resolver, ir);
+            let mc = material_clip(
+                prof, name, body, &self.src, &self.path, prog, base, resolver, ir,
+            );
             self.mat_clips.insert(prof.name, mc);
         }
         Ok(prof)
@@ -231,9 +237,12 @@ impl BuildSession {
 
     /// Write the GLB of the prepared session at `texture_size`.
     fn write(&self, prof: &'static Profile, texture_size: Option<u32>) -> RealizeOut {
-        let (Some(Ok(ir)), Some(real), Some(anim), Ok((_, base_dir))) =
-            (self.ir.as_ref(), self.realized.as_ref(), self.anim.as_ref(), &self.workspace)
-        else {
+        let (Some(Ok(ir)), Some(real), Some(anim), Ok((_, base_dir))) = (
+            self.ir.as_ref(),
+            self.realized.as_ref(),
+            self.anim.as_ref(),
+            &self.workspace,
+        ) else {
             unreachable!("the caller prepared the session")
         };
         let mat_clip = self.mat_clips.get(prof.name).and_then(Option::as_ref);

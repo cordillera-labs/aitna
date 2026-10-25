@@ -53,30 +53,63 @@ fn same(label: &str, src: &str, path: &str, params: &str, overlays: &str, profil
         .unwrap_or_else(|_| panic!("{label}: ir_wire threw"));
     let old_tracks = aitna_wasm::channel_tracks(src, path, overlays, 24)
         .unwrap_or_else(|_| panic!("{label}: channel_tracks threw"));
-    let old = aitna_wasm::realize_glb_with_overlays(src, path, params, overlays, None, prof.clone());
+    let old =
+        aitna_wasm::realize_glb_with_overlays(src, path, params, overlays, None, prof.clone());
 
     let mut s = aitna_wasm::BuildSession::new(src, path, params, overlays);
-    let ir = s.ir_wire().unwrap_or_else(|_| panic!("{label}: session ir_wire threw"));
-    assert_eq!(untimed(&ir), untimed(&old_ir), "{label}: the wire IR envelope differs");
+    let ir = s
+        .ir_wire()
+        .unwrap_or_else(|_| panic!("{label}: session ir_wire threw"));
+    assert_eq!(
+        untimed(&ir),
+        untimed(&old_ir),
+        "{label}: the wire IR envelope differs"
+    );
     let tracks = s
         .channel_tracks(24)
         .unwrap_or_else(|_| panic!("{label}: session channel_tracks threw"));
-    assert_eq!(untimed(&tracks), untimed(&old_tracks), "{label}: the tracks envelope differs");
+    assert_eq!(
+        untimed(&tracks),
+        untimed(&old_tracks),
+        "{label}: the tracks envelope differs"
+    );
 
     let mesh = s.realize_mesh(prof.clone());
     if mesh.is_final() {
-        assert_eq!(mesh.glb(), old.glb(), "{label}: a final mesh stage differs from the clean GLB");
-        assert_eq!(mesh.review(), old.review(), "{label}: a final mesh stage review differs");
+        assert_eq!(
+            mesh.glb(),
+            old.glb(),
+            "{label}: a final mesh stage differs from the clean GLB"
+        );
+        assert_eq!(
+            mesh.review(),
+            old.review(),
+            "{label}: a final mesh stage review differs"
+        );
     } else {
         assert!(!mesh.glb().is_empty(), "{label}: the mesh preview is empty");
         let preview = s.realize_preview(prof.clone(), 256);
-        assert!(!preview.is_final(), "{label}: a preview bake says it is final");
-        assert!(!preview.glb().is_empty(), "{label}: the preview bake is empty");
+        assert!(
+            !preview.is_final(),
+            "{label}: a preview bake says it is final"
+        );
+        assert!(
+            !preview.glb().is_empty(),
+            "{label}: the preview bake is empty"
+        );
     }
     let full = s.realize_full(prof);
     assert!(full.is_final(), "{label}: the full stage is not final");
-    assert_eq!(full.glb(), old.glb(), "{label}: the full GLB differs from the clean GLB");
-    assert_eq!(full.review(), old.review(), "{label}: the full review differs");
+    assert_eq!(
+        full.glb(),
+        old.glb(),
+        "{label}: the full GLB differs from the clean GLB"
+    );
+    assert_eq!(
+        full.review(),
+        old.review(),
+        "{label}: the full review differs"
+    );
 }
 
 fn same_corpus(name: &str, profile: &str) {
@@ -120,7 +153,10 @@ fn an_untextured_asset_is_final_at_the_mesh_stage() {
     let src = corpus(name);
     let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
     let mesh = s.realize_mesh(None);
-    assert!(mesh.is_final(), "no slot needs a raster, so the mesh stage is the full GLB");
+    assert!(
+        mesh.is_final(),
+        "no slot needs a raster, so the mesh stage is the full GLB"
+    );
     let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None);
     assert_eq!(mesh.glb(), old.glb());
 }
@@ -133,27 +169,51 @@ fn a_textured_asset_previews_without_rasters_first() {
     let mesh = s.realize_mesh(None);
     assert!(!mesh.is_final());
     let doc = glb_json(&mesh.glb());
-    assert!(doc.get("images").is_none(), "the mesh stage bakes no raster");
+    assert!(
+        doc.get("images").is_none(),
+        "the mesh stage bakes no raster"
+    );
     let preview = s.realize_preview(None, 256);
     let doc = glb_json(&preview.glb());
-    assert!(doc["images"].as_array().is_some_and(|a| !a.is_empty()), "the preview bakes");
+    assert!(
+        doc["images"].as_array().is_some_and(|a| !a.is_empty()),
+        "the preview bakes"
+    );
     let bad = s.realize_preview(None, 300);
     let review: Value = serde_json::from_str(&bad.review()).unwrap();
-    assert!(review["error"].as_str().unwrap().starts_with("texture-size:"));
+    assert!(review["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("texture-size:"));
 }
 
 #[test]
 fn a_slider_binding_matches() {
     let src = "sized = shape {\n  param w: distance in 0.05..1 = 0.2\n  part body = cube((w, 0.1, 0.1))\n}\nother = shape {\n  part body = cube(0.05)\n}\n";
-    same("binding", src, "dir/sized.aitna", "{\"w\": 0.5}", "{}", "generic");
-    same("exact binding", src, "dir/sized.aitna", "{\"w\": \"1/2\"}", "{}", "generic");
+    same(
+        "binding",
+        src,
+        "dir/sized.aitna",
+        "{\"w\": 0.5}",
+        "{}",
+        "generic",
+    );
+    same(
+        "exact binding",
+        src,
+        "dir/sized.aitna",
+        "{\"w\": \"1/2\"}",
+        "{}",
+        "generic",
+    );
     same("no binding", src, "dir/sized.aitna", "", "", "generic");
 }
 
 #[test]
 fn an_import_matches() {
     let lib = "fn wide(x) = x * 2\n";
-    let src = "import \"parts\" as p\nuser = shape {\n  part body = cube((p.wide(0.1), 0.1, 0.1))\n}\n";
+    let src =
+        "import \"parts\" as p\nuser = shape {\n  part body = cube((p.wide(0.1), 0.1, 0.1))\n}\n";
     let overlays = serde_json::json!({ "parts.aitna": lib, "user.aitna": src }).to_string();
     same("import", src, "user.aitna", "", &overlays, "generic");
     same("missing import", src, "user.aitna", "", "{}", "generic");
@@ -161,8 +221,22 @@ fn an_import_matches() {
 
 #[test]
 fn refusals_match() {
-    same("parse refusal", "shape oops {", "oops.aitna", "", "{}", "generic");
-    same("library module", "fn f(x) = x\n", "lib.aitna", "", "{}", "generic");
+    same(
+        "parse refusal",
+        "shape oops {",
+        "oops.aitna",
+        "",
+        "{}",
+        "generic",
+    );
+    same(
+        "library module",
+        "fn f(x) = x\n",
+        "lib.aitna",
+        "",
+        "{}",
+        "generic",
+    );
     // A bad slider binding: the realize answers an envelope, and the session
     // answers the same one. (The IR entry throws a `JsError`, which a host
     // test cannot make: `JsError::new` calls into JavaScript.)
@@ -171,7 +245,8 @@ fn refusals_match() {
     let old = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "not json", "{}", None, None);
     assert_eq!(s.realize_full(None).review(), old.review());
     // An unknown profile.
-    let old = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, Some("nope".into()));
+    let old =
+        aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, Some("nope".into()));
     let mut s = aitna_wasm::BuildSession::new(src, "s.aitna", "", "{}");
     assert_eq!(s.realize_full(Some("nope".into())).review(), old.review());
 }
@@ -184,7 +259,10 @@ fn glb_json(bytes: &[u8]) -> Value {
 }
 
 fn profile_names() -> Vec<String> {
-    aitna_core::profile::names().iter().map(|s| s.to_string()).collect()
+    aitna_core::profile::names()
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
 }
 
 #[test]
@@ -199,7 +277,10 @@ fn every_corpus_program_matches_the_one_call_path() {
     names.sort();
     let only = std::env::var("AITNA_SESSION_ONLY").ok();
     for name in &names {
-        if only.as_deref().is_some_and(|o| !o.split(',').any(|w| name.contains(w))) {
+        if only
+            .as_deref()
+            .is_some_and(|o| !o.split(',').any(|w| name.contains(w)))
+        {
             continue;
         }
         let t = std::time::Instant::now();

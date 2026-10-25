@@ -722,15 +722,7 @@ fn assemble(
         clip_notes,
         anim_error,
     } = anim;
-    let (glb, report) = build_glb(
-        parts,
-        joints,
-        clips,
-        base_dir,
-        prof,
-        mat_clip,
-        texture_size,
-    );
+    let (glb, report) = build_glb(parts, joints, clips, base_dir, prof, mat_clip, texture_size);
 
     let mut review = serde_json::json!({
         "aitna_realize": 1,
