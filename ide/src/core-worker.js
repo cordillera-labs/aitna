@@ -21,7 +21,7 @@
 //   op "realize"  { source, path, params, overlays, target }
 //   op "check"    { source, path, overlays, styles }
 //   op "ir"       { source, path, params, overlays }
-//   op "tracks"   { source, path, overlays, samples }
+//   op "tracks"   { source, path, params, overlays, samples }
 //   op "probe"    { source, line, col }
 //   op "rewrite"  { source, rewriteOp, body }
 //   op "edit"     { source, editOp, body, path, overlays }
@@ -291,7 +291,8 @@ self.onmessage = async (ev) => {
       json = mod.ir_wire(msg.source, msg.path, JSON.stringify(msg.params || {}),
         JSON.stringify(msg.overlays || {}));
     } else if (op === "tracks") {
-      json = mod.channel_tracks(msg.source, msg.path, JSON.stringify(msg.overlays || {}),
+      json = mod.channel_tracks(msg.source, msg.path, JSON.stringify(msg.params || {}),
+        JSON.stringify(msg.overlays || {}),
         msg.samples || 0);
     } else if (op === "outline") {
       // Parse-only, so it takes the source alone: the reference handler

@@ -595,6 +595,8 @@ pub fn synthesize(
 /// DOF tables so the IDE poses COUPLED joints by interpolation instead of
 /// evaluating Aitna per frame.
 ///
+/// `params_json` is the slider binding, the argument `ir_wire` takes: every
+/// sample compiles the design with those values. An empty string binds nothing.
 /// `samples` is the table width; `0` takes the service's default of 24.
 /// A refusal comes back as `{ "error": "…" }`, never an exception: coupled
 /// channels then stay at rest, which is what the IDE already does when the
@@ -603,12 +605,17 @@ pub fn synthesize(
 pub fn channel_tracks(
     src: &str,
     path: &str,
+    params_json: &str,
     overlays_json: &str,
     samples: usize,
 ) -> Result<String, JsError> {
     with_timings(|| {
         let (resolver, base_dir) = workspace(path, overlays_json)?;
         let n = if samples == 0 { 24 } else { samples };
+        let params = match aitna_core::compile::params_from_json(params_json) {
+            Ok(p) => p,
+            Err(e) => return Ok(serde_json::json!({ "error": format!("params: {e}") })),
+        };
         Ok(match aitna_core::parse(src) {
             Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
             Ok(prog) => match aitna_core::ide::pick_shape(&prog, path, None) {
@@ -618,6 +625,7 @@ pub fn channel_tracks(
                     body,
                     src,
                     Some(path),
+                    &params,
                     path,
                     &prog,
                     Some(base_dir.as_path()),

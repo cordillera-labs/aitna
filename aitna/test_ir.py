@@ -1845,6 +1845,33 @@ def test_material_absent_channels():
            service._geo_hash(a_bare) != service._geo_hash(a_part))
 
 
+def test_service_tracks_bind_params():
+    """The tracks bind the slider values: a key compiles `params` plus the
+    driver. A cache hit must not hide a changed slider either."""
+    src = (
+        "rig = shape {\n"
+        "  param swivel: angle in 0..tau = 0\n"
+        "  param k: ratio in 0..2 = 1\n"
+        "  part top = box((-0.4, -0.3, 0), (0.4, 0.3, 0.04))\n"
+        "  surface top_face = planar(normal: (0, 0, 1)) on top\n"
+        "  part head = box((-0.1, -0.1, 0), (0.1, 0.1, 0.2))\n"
+        "  joint turn = spin head to:(top_face @ center) -> az = swivel * k\n"
+        "  animate swivel loop period: 2\n"
+        "}\n")
+
+    def last(params):
+        t = service.channel_tracks(src, "rig.aitna", samples=4, params=params)
+        return t["channels"]["swivel"]["joints"]["turn"][-1]
+
+    tau = 2 * math.pi
+    _check("tracks: the default binding reads the default gain",
+           abs(last(None) - tau) < 1e-6)
+    _check("tracks: a slider binding reaches the keys",
+           abs(last({"k": 2}) - 2 * tau) < 1e-6)
+    _check("tracks: the cache does not hide the default again",
+           abs(last({}) - tau) < 1e-6)
+
+
 def test_version_gate():
     try:
         ir.asset_from_json({"aitna_ir": 999, "shape": "x"})
@@ -1889,6 +1916,7 @@ def main():
               test_instance_records_solar_field,
               test_instance_records_nested_distribution,
               test_instance_records_are_opt_in,
+              test_service_tracks_bind_params,
               test_version_gate,
               test_material_absent_channels):
         print(f"-- {t.__name__}")

@@ -804,8 +804,8 @@ fn material_clip(src: &str, path: &str) -> aitna_core::anim::MaterialClip {
         .copied()
         .expect("a shape to realize");
     let resolver = aitna_core::modules::Resolver::default();
-    let params = std::collections::BTreeMap::new();
-    let ir = aitna_core::compile::compile_static_in_with_resolver(
+    let params = aitna_core::compile::Params::new();
+    let ir = aitna_core::compile::compile_static_with_params(
         name, body, src, Some(path), &params, &prog, None, &resolver,
     )
     .expect("the fixture compiles");
@@ -814,6 +814,7 @@ fn material_clip(src: &str, path: &str) -> aitna_core::anim::MaterialClip {
         body,
         src,
         Some(path),
+        &params,
         &prog,
         None,
         &resolver,

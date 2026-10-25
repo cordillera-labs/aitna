@@ -51,7 +51,7 @@ fn same(label: &str, src: &str, path: &str, params: &str, overlays: &str, profil
     let prof = Some(profile.to_string());
     let old_ir = aitna_wasm::ir_wire(src, path, params, overlays)
         .unwrap_or_else(|_| panic!("{label}: ir_wire threw"));
-    let old_tracks = aitna_wasm::channel_tracks(src, path, overlays, 24)
+    let old_tracks = aitna_wasm::channel_tracks(src, path, params, overlays, 24)
         .unwrap_or_else(|_| panic!("{label}: channel_tracks threw"));
     let old =
         aitna_wasm::realize_glb_with_overlays(src, path, params, overlays, None, prof.clone());

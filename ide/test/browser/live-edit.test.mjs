@@ -202,3 +202,47 @@ test("a checker error keeps the last good render and marks it stale", { timeout:
     assert.ok(r.meshes > 0, "the last good render left the viewport");
     assert.match(r.badge, /stale/);
   });
+
+// A slider value reaches the animation keys. A coupled joint reads the gain `k`
+// beside the animated param `swivel`. The tracks and the clip of an export
+// must describe the design on screen: `k = 2` set by the slider equals `k = 2`
+// written in the source.
+const gainDesign = (k) => `rig = shape {
+  param swivel: angle in 0..tau = 0
+  param k: ratio in 0..2 = ${k}
+  part top = box((-0.4, -0.3, 0), (0.4, 0.3, 0.04))
+  surface top_face = planar(normal: (0, 0, 1)) on top
+  part head = box((-0.1, -0.1, 0), (0.1, 0.1, 0.2))
+  joint turn = spin head to:(top_face @ center) -> az = swivel * k
+  animate swivel loop period: 2
+}
+`;
+
+test("the tracks and the exported clip use the slider values", { timeout: 240_000 },
+  async (t) => {
+    const page = await harness.newPage(t);
+    await openDesign(page, "gain_one.aitna", gainDesign(1));
+    const last = (tracks) => {
+      const track = tracks?.channels?.swivel?.joints?.turn;
+      return track ? track[track.length - 1] : null;
+    };
+    const before = await page.evaluate(() => window.__ideTest.tracksTest());
+    assert.ok(Math.abs(last(before) - 2 * Math.PI) < 1e-6, "the default gain is 1");
+
+    await page.evaluate(() => window.__ideTest.setParamTest("k", 2));
+    await page.waitForFunction(() => !window.__ideTest.isBuilding(), null,
+      { timeout: 120_000 });
+    const after = await page.evaluate(() => window.__ideTest.tracksTest());
+    assert.ok(Math.abs(last(after) - 4 * Math.PI) < 1e-6,
+      `the tracks read the slider, got ${last(after)}`);
+    const bySlider = await page.evaluate(
+      () => window.__ideTest.exportGlbBytesTest({ bytes: true }));
+    assert.equal(bySlider.ok, true, bySlider.reason);
+
+    await openDesign(page, "gain_two.aitna", gainDesign(2));
+    const bySource = await page.evaluate(
+      () => window.__ideTest.exportGlbBytesTest({ bytes: true }));
+    assert.equal(bySource.ok, true, bySource.reason);
+    assert.deepEqual(bySlider.bytes, bySource.bytes,
+      "the clip of the export differs from the clip of the same design with k = 2 in the source");
+  });
