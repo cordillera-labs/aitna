@@ -272,6 +272,140 @@ The browser test `an edit cancels a full bake between two materials`
 `tex_patterns_probe` the full bake takes 8.0 s, and the new first frame comes
 7.0 s before the old full bake would have ended.
 
+### 2.4 Bundle size and the wasm profile (2026-10-24, `kalliope`, evidence only)
+
+The IDE wasm bundle was 1.31 MB after brotli, against the soft budget of
+1 MiB (1,048,576 B). A `twiggy` run found no embedded asset: the size is code
+spread over `aitna_core`. This section asks what a smaller bundle costs in speed. The target of §1 is the first frame
+under 1 s at p95, so the speed decides, not the download size.
+
+**The variants.** Each variant builds from `86ae1f8` into its own target
+directory and its own `ide/dist`. Every bundle goes through `wasm-bindgen`,
+`wasm-opt -Oz` and `brotli -q 11` (`rust/aitna-wasm/build-wasm.sh`).
+
+| | Profile | `opt-level` |
+|---|---|---|
+| A | `release` (control: no LTO, 16 codegen units) | 3 |
+| B | `wasm-release`: fat LTO, 1 codegen unit | 3 |
+| C | `wasm-release` | `s` |
+| D | `wasm-release` | `z` |
+
+**Size and build time** (a cold build on 4 cores, dependencies included):
+
+| | raw B | after `wasm-opt -Oz` B | brotli B | against A | cargo build s |
+|---|---|---|---|---|---|
+| A | 6,529,736 | 4,969,003 | 1,312,961 | - | 92 |
+| B | 5,451,706 | 4,503,411 | 1,241,766 | -5.4 % | 157 |
+| C | 6,268,937 | 3,780,617 | 1,083,529 | -17.5 % | 108 |
+| D | 6,534,766 | 3,116,125 | 937,466 | -28.6 % | 94 |
+
+Only D is under the budget, and C is 3.3 % over it. The raw size does not
+predict the final size: C and D are as large as A before `wasm-opt`, and
+`wasm-opt -Oz` removes 40 to 52 % of them (RESEARCH, "The `opt-level` of the
+wasm profile").
+
+**Speed.** Five runs of the browser corpus report for each variant
+(`node ide/tools/pipeline-timings.mjs browser`, 299 programs, a 30 s limit),
+interleaved A B C D, A B C D, and so on. Each variant ran from its own bundle
+on its own port. The classes of the two programs that time out (`sdf`) come
+from a native report. The cells hold the median of the five runs, and the
+range from the minimum to the maximum in brackets. Times are in seconds.
+
+| Metric | A | B | C | D |
+|---|---|---|---|---|
+| first frame p50 | 0.237 (0.209-0.257) | 0.237 (0.204-0.271) | 0.252 (0.213-0.267) | 0.238 (0.216-0.265) |
+| first frame p90 | 0.467 (0.395-0.568) | 0.489 (0.405-0.570) | 0.524 (0.408-0.670) | 0.532 (0.508-0.781) |
+| **first frame p95** | 1.079 (0.991-1.212) | 1.298 (0.880-1.353) | 1.393 (1.013-1.459) | 1.385 (1.287-1.675) |
+| first frame p99 | 5.078 (4.016-11.598) | 6.017 (3.903-9.013) | 6.899 (5.028-9.075) | 8.287 (7.422-9.832) |
+| full frame p95 | 2.035 (1.943-2.937) | 2.190 (1.949-3.014) | 2.701 (2.245-2.989) | 3.658 (3.270-3.851) |
+| full frame p99 | 26.4 (21.6-30.0) | 28.0 (21.5-30.0) | 30.0 (26.8-30.0) | 30.0 (30.0-30.0) |
+| class `sdf` p50 (4 programs) | 4.165 (3.933-5.023) | 4.451 (3.903-5.735) | 4.356 (3.930-9.075) | 6.385 (5.991-8.709) |
+| class `bake` p50 (40) | 0.246 (0.240-0.285) | 0.279 (0.245-0.309) | 0.285 (0.237-0.310) | 0.274 (0.247-0.303) |
+| class `bake` p95 | 0.731 (0.669-1.064) | 0.835 (0.789-1.081) | 0.731 (0.730-1.141) | 0.737 (0.672-0.854) |
+| `solar_concentrator` | 5.078 (3.764-11.598) | 6.017 (3.693-7.522) | 6.160 (5.028-8.101) | 8.287 (7.422-9.832) |
+| stage split: `evaluate` | 20.6 (16.4-25.9) | 20.3 (16.1-26.5) | 24.2 (19.6-27.5) | 35.6 (33.1-39.9) |
+| stage split: `realize` | 14.2 (13.0-17.1) | 14.3 (12.0-16.3) | 17.0 (15.3-19.3) | 23.1 (20.1-25.2) |
+| stage split: `sdf` | 4.5 (4.1-5.2) | 4.9 (4.1-5.9) | 4.8 (4.1-9.4) | 6.8 (6.3-9.1) |
+| stage split: IDE (`ide_other`) | 64.4 (54.7-70.3) | 65.3 (55.7-74.6) | 66.9 (54.7-71.3) | 59.8 (54.7-67.3) |
+| bake after the first frame | 69.3 (61.0-72.1) | 71.3 (59.8-82.2) | 83.5 (72.5-93.9) | 101.9 (92.8-125.8) |
+
+The stage rows are the self time summed over the 299 programs. `bake` is 0
+in the first frame by design (step 2), so its row is the bake after the
+first frame. The class `sdf` p95 is 30 s in every run (the two programs that
+time out count at the limit).
+
+**Wasm instantiate time**, with the download excluded (headless Chromium,
+the bytes in memory, `WebAssembly.compile` and the `wasm-bindgen` start-up,
+10 runs in each of 3 passes, median of the pass medians):
+
+| | compile ms | compile and start-up ms |
+|---|---|---|
+| A | 14.7 | 20.1 |
+| B | 13.7 | 18.1 |
+| C | 12.5 | 17.0 |
+| D | 10.3 | 14.0 |
+
+The engine compiles the module lazily and tiers up after the start, so this
+is the cost to the first call, not the cost of the optimised code.
+
+**Where the noise is larger than the difference.**
+
+- The machine drifts. Variant A alone shows an `evaluate` plus `realize` time
+  of 29.8, 30.1, 36.2, 40.9 and 40.1 s over its five runs: +35 % with no
+  change of code. The interleaving makes the drift hit every variant, but it
+  widens every range above.
+- A against B: every row differs by less than its own range. The ratio of
+  `evaluate` plus `realize` to A in the same round has the median 1.04 (rounds
+  0.94, 1.11, 1.06, 1.04, 0.84). The first frame p95 ratio has the median
+  1.16 and the rounds 0.85 to 1.32. **B is not measurably different from A**
+  on speed. The p95 difference in the table is inside the range of A.
+- A against C: the rows `first frame p50`, `p90`, `class bake` and the IDE
+  stage differ by less than the range. The `evaluate` plus `realize` ratio in
+  the same round has the median 1.17 (rounds 0.96 to 1.37), and the bake after
+  the first frame 1.21. C is slower by about 10 to 20 %, but one round in five
+  shows it equal to A.
+- B against C: the ranges overlap on every row. Do not state a difference
+  between them from the percentiles alone.
+- D against A: D is slower beyond the noise in the `evaluate`, `realize`,
+  `sdf` and post-frame bake rows. The same-round ratio of `evaluate` plus
+  `realize` has the median 1.75 and the range 1.34 to 2.15; every round is
+  above 1.3. The first frame p95 of D (1.29 to 1.68 s) is above the whole
+  range of A in every run.
+- The IDE stage (`ide_other`, 54.7 to 74.6 s over all runs) does not depend on
+  the wasm profile. Its range, 36 % from the minimum to the maximum, shows the noise floor of
+  this machine.
+- The p99 rows depend on two to four programs (`solar_concentrator` and the
+  `sdf` class). One run of A has 11.6 s there. Do not read a p99 difference.
+
+**Recommendation.** Ship B: the `wasm-release` profile with `opt-level` 3.
+
+- B costs 5 % of the brotli size and no measured speed. Its price is the build
+  time: 157 s against 92 s for a cold build of the wasm crate. The native
+  `release` profile does not change.
+- Neither `s` nor `z` reaches the budget at a price that §1 allows. C is still
+  3.3 % over 1 MiB. D is under it by 10 %, and costs about 75 % of the
+  `evaluate` plus `realize` time, a first frame p95 above 1.2 s in every
+  round, and a post-frame bake 1.5 times longer. The first frame under 1 s at
+  p95 is the target of this plan, and A already sits at 1.0 to 1.2 s on this
+  machine in the report of a 299-program corpus.
+- C is the middle case. It saves 13 % of the size of B (158 kB) and appears to
+  cost 10 to 20 % of the compute. Ask for C only if a later measurement on the
+  reference machine `phobos` shows its cost inside 5 %.
+- The download happens once and the browser caches it. Every edit pays the
+  compute. The budget is soft; the p95 target is the contract.
+- The fixed budget is the wrong guard. TECH_DEBT, "The wasm bundle is over its
+  1 MiB soft budget", proposes a ratchet. It is not built.
+
+The profile change also lets `opt-level` change per variant without an edit:
+`CARGO_PROFILE_WASM_RELEASE_OPT_LEVEL=s rust/aitna-wasm/build-wasm.sh`.
+`AITNA_WASM_PROFILE` and `CARGO_TARGET_DIR` select the profile and the
+output directory of the script.
+
+**Method limits.** One machine (`kalliope`, 4 cores). The browser is the
+snap Chromium. A bundle ran one corpus pass at a time, and nothing else ran
+on the machine, but the drift above shows the machine is not a constant. The
+`phobos` baseline does not exist yet (§4 step 0).
+
 ## 3. The stages
 
 ```

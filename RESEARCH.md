@@ -6405,3 +6405,34 @@ PR #41 found the defect. It existed before #41.
   takes `params`. Its `TRACK_CACHE` compares `params` beside the rig key,
   because a slider can change a coupled table and leave the rig record as it
   was. The `rig_key` formula does not change, so the Rust key stays equal.
+
+## The `opt-level` of the wasm profile (2026-10-24)
+
+Three results of the wasm profile benchmark (live-edit plan §2.4) are not
+what a reader expects.
+
+- **The raw size does not predict the final size.** Before `wasm-opt`, the
+  `release` module is 6.53 MB, the `opt-level = "s"` module is 6.27 MB and the
+  `"z"` module is 6.53 MB. After `wasm-opt -Oz` they are 4.97, 3.78 and 3.12
+  MB. The `"s"` and `"z"` code leaves more for binaryen to remove. Compare
+  variants only after the whole `build-wasm.sh` pipeline, never at the cargo
+  output.
+- **Fat LTO at `opt-level` 3 saves 5 % of the brotli size and costs no
+  measured speed.** The cost is build time (157 s against 92 s cold). The
+  cargo output shrinks 17 % (6.53 to 5.45 MB), but `wasm-opt -Oz` removes
+  most of what LTO removes, so the final gain is small.
+- **`opt-level = "z"` slows the compute by about 75 %, and `"s"` by 10 to 20
+  %.** The effect is larger than the size gain suggests. The likely cause is
+  less inlining in the hot loops of the evaluator, the SDF mesher and the
+  bake. This is a hypothesis: nobody profiled it.
+- **The benchmark machine drifts.** The same bundle (variant A) took 29.8 s
+  of `evaluate` plus `realize` in the first round and 40.9 s in the fourth,
+  over about 80 minutes with nothing else running. Never compare two reports
+  taken at different times. Interleave the variants and compare inside a
+  round, as plan §2.4 does.
+- **The timing tool takes its bundle from its own checkout.** To time a
+  bundle that is not in `ide/dist`, build a root directory that holds a copy
+  of `ide/` (with that bundle in `dist`), a symlink `aitna` to the corpus,
+  and a symlink `ide/node_modules`. Run the copy of `pipeline-timings.mjs`
+  from that root. The tool then serves that root's `dist` on its own
+  `AITNA_TIMINGS_PORT`.
