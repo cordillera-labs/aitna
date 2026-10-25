@@ -1854,6 +1854,8 @@ struct SolidAcc {
 struct SolidPlan {
     /// The slots that wait for their bake, by name.
     pending: BTreeMap<String, SolidAcc>,
+    /// The slot that pays for the bake of each key: the first in name order.
+    payer: HashMap<Vec<u8>, String>,
     /// The texture-space box of each part: its low corner and its span.
     boxes: Vec<([f64; 3], [f64; 3])>,
     spans: Vec<[f64; 3]>,
@@ -1973,8 +1975,27 @@ fn solid_plan(parts: &[PartOut], base_dir: Option<&Path>, texture_size: Option<u
         }
     }
     let spans: Vec<[f64; 3]> = boxes.iter().map(|b| b.1).collect();
+    // Finish the key of each slot, then name the slot that pays for each key:
+    // the first one in name order, which is the order of `SolidPlan::bake_all`.
+    let mut payer: HashMap<Vec<u8>, String> = HashMap::new();
+    for (name, acc) in accs.iter_mut() {
+        if acc.tris.is_empty() {
+            continue;
+        }
+        let ratio = if acc.area.1 > 0.0 && acc.area.0 > 0.0 {
+            ((acc.area.0 / acc.area.1).ln() * 1e6).round() as i64
+        } else {
+            i64::MIN
+        };
+        acc.key.extend_from_slice(&ratio.to_le_bytes());
+        for (k, n) in &acc.trees {
+            acc.key.extend_from_slice(format!("{k}={n:?};").as_bytes());
+        }
+        payer.entry(acc.key.clone()).or_insert_with(|| name.clone());
+    }
     SolidPlan {
         pending: accs,
+        payer,
         boxes,
         spans,
         n_parts: parts.len(),
@@ -2000,6 +2021,9 @@ impl SolidPlan {
     /// function of that key and every copy reads the first copy's rasters and
     /// layout. The key holds the exact bits; the placed-to-texture area ratio,
     /// rounded, keeps a scaled copy (a different texel density) apart. The
+    /// grid of the key folds away the last bits of a coordinate, so two slots
+    /// of one key can differ in those bits, and the core is the bake of the
+    /// slot that pays. The payer is the first slot in name order, so the
     /// result does not depend on the order of the calls.
     fn bake(&mut self, name: &str) {
         use aitna_core::{atlas, texbake};
@@ -2010,14 +2034,11 @@ impl SolidPlan {
         if acc.tris.is_empty() {
             return;
         }
-        let ratio = if acc.area.1 > 0.0 && acc.area.0 > 0.0 {
-            ((acc.area.0 / acc.area.1).ln() * 1e6).round() as i64
-        } else {
-            i64::MIN
-        };
-        acc.key.extend_from_slice(&ratio.to_le_bytes());
-        for (k, n) in &acc.trees {
-            acc.key.extend_from_slice(format!("{k}={n:?};").as_bytes());
+        // The slot that pays for the bake of this key comes first. This is the
+        // slot that the order of `bake_all` meets first, whatever order the
+        // caller bakes in.
+        if let Some(payer) = self.payer.get(&acc.key).filter(|p| **p != name).cloned() {
+            self.bake(&payer);
         }
         if let Some(core) = self.cache.get(&acc.key) {
             let index = if core.atlas.is_some() {
