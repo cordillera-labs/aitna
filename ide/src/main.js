@@ -1937,11 +1937,16 @@ function cycleDiagLevel() {
   renderCheckDiags();
 }
 
+// The foreground recompiles in flight (`flushGeometryChannel` waits for them).
+let foregroundBuilds = 0;
+
 async function recompile({ background = false } = {}) {
   const pipe = beginPipelineRecord(scenePath || curPath, background);
+  if (!background) foregroundBuilds++;
   try {
     await recompileTimed(pipe, { background });
   } finally {
+    if (!background) foregroundBuilds--;
     // A recompile that drew no new mesh closes here; one that did closes in
     // `tick`, on the frame that draws it. A progressive build that drew a
     // preview and then stopped closes here with that first frame.
@@ -4970,7 +4975,10 @@ async function flushGeometryChannel() {
   if (!lastCheck?.parsed || lastCheck.diagnostics.some((d) => d.severity === "error")) {
     return;
   }
-  if (building) {
+  // A foreground recompile (an edit) runs first. A background rebuild takes
+  // a newer build generation, so it would cancel that edit's build; it waits
+  // instead. The edit cancels a background rebuild, never the reverse.
+  if (building || foregroundBuilds > 0) {
     geometryChannelTimer = setTimeout(flushGeometryChannel, GEOMETRY_CHANNEL_INTERVAL_MS);
     return;
   }
