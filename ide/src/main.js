@@ -153,6 +153,16 @@ const channels = new Map(); // name -> {playing, phase, meta, period, row}
 let building = false;
 let buildCount = 0;        // overlapping stale builds must not clear this early
 
+// ---- the build session (live-edit plan §4 step 2) --------------------------
+// With a bundle that has `BuildSession`, one recompile compiles the asset ONCE
+// in the build worker, and the IR, the tracks and the realize read that one
+// compile (`core-worker.js`, `sessionOp`). `buildGen` numbers the builds: each
+// recompile takes the next generation, and the worker drops a request of an
+// older generation.
+let sessionSupported = false;
+let buildGen = 0;
+const sessionCall = (msg) => callWorker(buildClient, msg);
+
 // ---- pipeline timings (live-edit plan §4 step 1, ruling P1) ----------------
 // One record per `recompile`: the time from its START (the end of the edit
 // debounce) to the first frame that draws the new mesh — the P1 metric — with
@@ -1944,15 +1954,21 @@ async function recompileTimed(pipe, { background = false } = {}) {
   if (!check.parsed || errs) { pipe.stop = "check-error"; return; }  // keep the last good model
 
   {
-    const rr = await timedCall(pipe, "ir",
-      () => coreIr(sceneSource, corePath(rootPath), params, overlays));
+    // The session compiles once in the build worker; without one, the IR and
+    // the tracks are separate compiles in the compile worker.
+    const session = sessionSupported && buildClient.worker ? ++buildGen : null;
+    const rr = await timedCall(pipe, "ir", () => (session
+      ? sessionCall({ op: "session_open", gen: session, source: sceneSource,
+        path: corePath(rootPath), params, overlays })
+      : coreIr(sceneSource, corePath(rootPath), params, overlays)));
     if (!stillCurrent()) { pipe.stop = "stale"; return; }
     if (!rr.ok) {
+      if (rr.stale) { pipe.stop = "stale"; return; }
       pill("pill-build", `compile: ${rr.error}`.slice(0, 60), "err");
       return;
     }
     const ir = rr.value;
-    await refreshTracks(sceneSource, overlays, rootPath, pipe);
+    await refreshTracks(sceneSource, overlays, rootPath, pipe, session);
     if (!stillCurrent()) { pipe.stop = "stale"; return; }
     asset = ir.asset;
     rotationalDofs = new Set(asset.joints
@@ -1973,9 +1989,10 @@ async function recompileTimed(pipe, { background = false } = {}) {
     refreshOutline(sceneSource);
     if (ir.geo_hash !== geoHash) {
       geoHash = ir.geo_hash;
-      await rebuildMeshes(sceneSource, overlays, rootPath, { background, pipe });
+      await rebuildMeshes(sceneSource, overlays, rootPath, { background, pipe, session });
     } else {
       pipe.stop = "geometry-unchanged";
+      if (session) sessionCall({ op: "session_close", gen: session });
     }
   }
 }
@@ -2004,9 +2021,15 @@ function editorPathForSourcePath(path) {
 const sourceRefIsInCurrentBuffer = (ref) =>
   !!ref && editorPathForSourcePath(ref.path) === curPath;
 
-async function refreshTracks(source, overlays, rootPath = scenePath || curPath, pipe = null) {
-  const r = await timedCall(pipe, "tracks", () => coreTracks(source, corePath(rootPath), overlays));
+// `session` is the generation of the build session that holds this compile
+// (`recompileTimed`), or null for the one-call request to the compile worker.
+async function refreshTracks(source, overlays, rootPath = scenePath || curPath, pipe = null,
+                             session = null) {
+  const r = await timedCall(pipe, "tracks", () => (session
+    ? sessionCall({ op: "session_tracks", gen: session, samples: 24 })
+    : coreTracks(source, corePath(rootPath), overlays)));
   if (rootPath !== (scenePath || curPath)) return false;
+  if (r.stale) return false;          // a newer build replaces this table
   // A refusal is not an error the user must act on: coupled channels stay at
   // rest until a table arrives, exactly as they did when the service was slow.
   tracks = r.ok ? r.value : null;
@@ -3715,6 +3738,11 @@ async function loadCore() {
     return;
   }
   const { version, realize_arity: arity } = r.value;
+  // An older bundle has no `BuildSession`; the recompile then makes the three
+  // one-call requests (`ir`, `tracks`, `realize`) as it did before.
+  // `?no-session` pins the one-call path, so a test can compare the two.
+  sessionSupported = !!r.value.session && !wasmDisabled
+    && !new URLSearchParams(location.search).has("no-session");
   if (version !== WASM_EXPECT.version || arity !== WASM_EXPECT.realizeArity) {
     const msg = `stale wasm bundle: version ${version} / realize arity ${arity}, `
       + `expected ${WASM_EXPECT.version} / ${WASM_EXPECT.realizeArity}`;
@@ -3747,8 +3775,22 @@ async function wasmRealize(source, path, overlays, target = exportTarget) {
   return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
 
+// One realize stage of the build session of generation `gen`: "mesh" (the
+// untextured preview, or the full GLB when nothing needs a raster),
+// "preview" (every raster at `size` px) or "full". The answer reads like
+// `wasmRealize`'s, plus `final` (false for a preview) and `stale`.
+async function sessionRealize(gen, stage, target = exportTarget, size = undefined) {
+  const r = await sessionCall({ op: "session_realize", gen, stage, target, size });
+  if (r.stale) return { failed: true, stale: true, reason: "stale build" };
+  if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
+  return { buf: r.buf, review: r.review, timings: r.timings || null, final: r.final !== false };
+}
+
+// `session` is the generation of the build session that holds this build's
+// compile (`recompileTimed`), or null: a rebuild with no recompile in front of
+// it (a lint-tier change) makes a one-call realize.
 async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPath,
-                             { background = false, pipe = null } = {}) {
+                             { background = false, pipe = null, session = null } = {}) {
   buildCount++;
   building = true;
   const want = expectedPath;
@@ -3769,10 +3811,13 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     // the service is absent, still realize the model locally and say that the
     // selected physical claim could not be checked.
     const local = (!needsPhysicalService || !serviceUp)
-      ? await timedCall(pipe, "realize", () => wasmRealize(source, corePath(want), overlays))
+      ? await timedCall(pipe, "realize", () => (session
+        ? sessionRealize(session, "full")
+        : wasmRealize(source, corePath(want), overlays)))
       : null;
     const physicalReviewUnavailable = needsPhysicalService && !serviceUp;
     if (!requestIsCurrent()) return;                  // file or review tier changed — stale
+    if (local?.stale) { if (pipe) pipe.stop = "stale"; return; }  // a newer build replaces it
     if (local && !local.failed) {
       ({ buf, review } = local);
     } else if (!serviceUp) {
