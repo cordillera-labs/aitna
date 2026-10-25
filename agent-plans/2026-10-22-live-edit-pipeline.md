@@ -258,9 +258,11 @@ differ by less than the difference between two runs of the SAME bundle:
 | `752b847` run 2 | 1.196 | 5.693 | 2.225 | 27.5 | 71.8 |
 | staged run 1 | 1.853 | 6.573 | 3.200 | 30.0 | 104.3 |
 | staged run 2 | 1.179 | 5.039 | 2.421 | 27.6 | 74.5 |
+| staged run 3 (final code, with the payer fix) | 0.987 | 7.418 | 2.828 | 30.0 | 87.2 |
 
 Run 1 of each bundle was the slower one. The machine has 4 cores and another
-agent shares it, so the load differs from run to run. The staged bundle matches the old one within that noise, run 2
+agent shares it, so the load differs from run to run. The p99 of run 3 is `weld_probe`, an `sdf` program
+that the staged bake does not touch. The staged bundle matches the old one within that noise, run 2
 against run 2 (first frame p95 1.179 s against 1.196 s). The tool prints the
 HEAD of the checkout as its label, also for the old bundle, which it served
 from a copy of the `752b847` build.
