@@ -2777,20 +2777,23 @@ same hash (a joint edit, a comment) runs the refused realize again. Before
 step 2 the hash test alone skipped it. **Exit:** remember the hash of a
 refused build and skip it until the hash moves.
 
-## The wasm bundle is over its 1 MiB soft budget (2026-10-24)
+## The wasm bundle is large, and a ratchet guards its growth (2026-10-24, ratchet built 2026-10-25)
 
 The IDE wasm bundle is 1,241,766 B after brotli with the `wasm-release`
-profile (fat LTO, one codegen unit, `opt-level` 3). Before the profile it was
-1,312,961 B. The soft budget of the realizer-port plan (ruling Q-f) is
-1,048,576 B, so the bundle is 18 % over. The profile benchmark (live-edit plan
-§2.4) shows the options: `opt-level = "s"` gives 1,083,529 B and costs about
-10 to 20 % of the compute; `"z"` gives 937,466 B and costs about 75 %. The
-first frame under 1 s at p95 has priority over the download size, so the
-profile keeps `opt-level` 3 and the bundle stays over the budget. The budget
-is only text: `build-wasm.sh` prints the number and nothing fails.
-**Exit (proposed, not built):** replace the fixed budget with a ratchet. The
-script, or a test, reads the brotli size from a committed file, fails when
-the bundle grows by more than a set margin, and shows how to update the
-file when a change makes the bundle smaller. A later ruling can lower the
-budget with a measured `opt-level`, or with a split of the module (the
-SDF mesher and the texture bake load on first use).
+profile (fat LTO, one codegen unit, `opt-level` 3). The fixed 1 MiB soft
+budget of the realizer-port plan (ruling Q-f) is withdrawn; see DECISIONS,
+"The fixed wasm budget is replaced by a size ratchet". The bundle is still 18 %
+above 1,048,576 B. The profile benchmark (live-edit plan §2.4) shows the
+options: `opt-level = "s"` gives 1,083,529 B and costs about 10 to 20 % of the
+compute; `"z"` gives 937,466 B and costs about 75 %. The first frame under 1 s
+at p95 has priority over the download size, so the profile keeps `opt-level` 3.
+The ratchet is `rust/aitna-wasm/check-wasm-size.py`. It reads
+`rust/aitna-wasm/wasm-size-baseline.json`, and `build-wasm.sh` and
+`npm run wasm-size` (the first step of `npm run test:regression`) call it.
+**Exit:** lower the baseline with a measured `opt-level`, or with a split of the
+module (the SDF mesher and the texture bake load on first use). Record each win
+with `AITNA_WASM_SIZE_UPDATE=1`.
+**Gap:** `npm test` checks the module that the last `build-wasm.sh` left in
+`ide/src/wasm`. It does not rebuild the module, so a stale module gives a stale
+verdict. A rebuild takes about 3 minutes.
+
