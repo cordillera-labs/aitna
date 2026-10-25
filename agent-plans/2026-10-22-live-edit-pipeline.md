@@ -196,6 +196,12 @@ class); they count at 30 s.
 The ratchet's metrics still read the first frame (`corpus_p95`); the `full`
 row is reported, not gated.
 
+**Native**, after step 2 (release CLI, `78fcb00`; the export makes one full
+build, so only the key-compile memo reaches it): p50 0.007 s, p90 0.649 s,
+p95 1.148 s, p99 5.780 s (step 0: 0.007, 0.646, 1.267, 5.889). The
+`evaluate` share fell from 10.5 % to 8.0 % of the self time;
+`solar_concentrator` takes 11.66 s (step 0: 12.39 s).
+
 ## 3. The stages
 
 ```
