@@ -6308,10 +6308,9 @@ a stale build and the progressive render. Five things bit the work.
   pure, so `anim::PhaseMemo` answers a REPEATED value from a memo keyed by the
   f64 bit pattern: the closing key of a seamless loop, and the second half of
   a ping-pong curve. Removing the rest needs the driver left symbolic in one
-  compile (plan step 6) or the stage caches of step 3. Also: these key
-  compiles bind the channel ALONE, not the slider binding of the edit, in the
-  tracks and in the GLB clip both. That was so before step 2; step 2 does not
-  change it (plan §7).
+  compile (plan step 6) or the stage caches of step 3. (An earlier
+  version of this entry said the key compiles bind the channel ALONE. That was
+  a defect, fixed in the entry "The animation keys ignored the sliders".)
 - **A background rebuild takes a build generation too.** A geometry channel
   rebuilds at 8 Hz with `recompile({ background: true })`.
   `flushGeometryChannel` waited for `building`, but `building` is set only in
@@ -6325,3 +6324,42 @@ a stale build and the progressive render. Five things bit the work.
   stops at its next stage boundary, so the IR of a new edit waits for at most
   ONE stage of an older build. The full bake of `solar_concentrator` is one
   stage of about 15 s (TECH_DEBT, "The full bake is one stage").
+
+## The animation keys ignored the sliders (2026-10-24)
+
+PR #41 found the defect. It existed before #41.
+
+- **Symptom.** A design with a slider at a non-default value showed one
+  design and animated another. The tracks table, the GLB clip of an IDE
+  export and the material clip all described the design with every slider at
+  its default.
+- **Cause.** Each animation key re-enters the compile with the driver channel
+  bound to the key value. The binding held the channel ALONE:
+  `anim::PhaseMemo::rests`, `anim::channel_tracks_of`,
+  `anim::bake_material_clip`. The compile of the edit bound the sliders, so
+  the base IR and the key IRs came from two different bindings. A coupled
+  DOF that reads a slider (`-> az = swivel * k`) makes the difference
+  visible. The rig record does not show it, so the `rig_key` stayed equal.
+- **Why no test saw it.** Every golden and every corpus equivalence test ran
+  with an empty binding. The `a_slider_binding_matches` case of
+  `build_session.rs` compared the session with the one-call entry, and both
+  ignored the slider in the same way.
+- **Fix.** Each key binds the session params, then the channel
+  (`anim::bound`). The channel wins over a slider of the same name. The
+  public functions `channel_tracks`, `channel_tracks_of`, `bake_clip`,
+  `bake_named_clips` and `bake_material_clip` take a `params` argument. The
+  wasm `channel_tracks` takes a `params_json` argument after `path`. The
+  `PhaseMemo` key is still `(channel, value bits)`. A memo lives in one
+  `ClipCtx`, and a `ClipCtx` holds one binding, so the memo never serves two
+  bindings. Do not share a memo across bakes.
+- **The CLI does not change.** `aitna export glb` and `aitna anim` have no
+  slider and pass an empty binding. Their output is the same bit for bit, and
+  no golden moved.
+- **Test pattern.** A slider value and the same value written as the param
+  default in the source describe ONE design. Every output must be equal, bit
+  for bit (`rust/aitna-wasm/tests/anim_params.rs`). Use this pattern for any
+  new stage that reads the slider binding: it needs no expected value.
+- **Python reference.** `service.channel_tracks` had the same defect and now
+  takes `params`. Its `TRACK_CACHE` compares `params` beside the rig key,
+  because a slider can change a coupled table and leave the rig record as it
+  was. The `rig_key` formula does not change, so the Rust key stays equal.

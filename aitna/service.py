@@ -206,21 +206,28 @@ def compile_asset(source: str, rel_path: str, shape=None, params=None, overlays=
 TRACK_CACHE: dict = {}
 
 
-def channel_tracks(source: str, rel_path: str, shape=None, samples=24, overlays=None):
+def channel_tracks(source: str, rel_path: str, shape=None, samples=24, overlays=None,
+                   params=None):
     """Per-channel DOF tracks: for each `animate` channel, sample the whole
     assembly's joint DOF magnitudes across the channel's domain (via
     evaluator.dof_values — the same per-frame re-assembly drive_rig uses), so a
     runtime that cannot evaluate Aitna expressions can still pose COUPLED
     joints by interpolating these tables. Direct joint channels don't need a
     table (the client drives the DOF straight); they're included anyway for
-    uniformity when listed as drivers."""
+    uniformity when listed as drivers.
+
+    `params` is the slider binding. Every sample binds `params` plus the
+    driver, so the table belongs to the design on screen. The cache compares
+    `params` beside the rig key, because a slider can change a coupled DOF
+    and leave the rig record as it was."""
+    params = dict(params or {})
     base_dir = os.path.dirname(os.path.join(CFG["root"], rel_path))
     with modules.source_overlays(CFG["root"], overlays):
         nodes = parse(source)
         sd = _pick_shape(nodes, rel_path, shape)
         with EVAL_LOCK:
             from .bpy import evaluator as E
-            asset = ir.compile_ir(sd, {}, program=nodes, base_dir=base_dir)
+            asset = ir.compile_ir(sd, dict(params), program=nodes, base_dir=base_dir)
             key = hashlib.sha256(json.dumps(
                 [rel_path, sd.name, samples,
                  [[j.id, j.kind, j.dof, j.rest, j.domain, list(j.drivers)]
@@ -229,7 +236,7 @@ def channel_tracks(source: str, rel_path: str, shape=None, samples=24, overlays=
                  sorted(asset.drivers)], sort_keys=True, default=str).encode()
             ).hexdigest()[:24]
             hit = TRACK_CACHE.get((rel_path, sd.name))
-            if hit and hit["key"] == key:
+            if hit and hit["key"] == key and hit["params"] == params:
                 return hit["tracks"]
             metas = {n: dict(m) for n, m in E.shape_params(sd, nodes, base_dir).items()}
             out = {"rig_key": key, "samples": samples, "channels": {}}
@@ -246,14 +253,15 @@ def channel_tracks(source: str, rel_path: str, shape=None, samples=24, overlays=
                 for v in vals:
                     # dof_values and the IR both speak the canonical `::` joint
                     # id (A8/R7 unification) — no bridge needed.
-                    dv = E.dof_values(sd, {ch.name: v}, program=nodes,
+                    dv = E.dof_values(sd, {**params, ch.name: v}, program=nodes,
                                       base_dir=base_dir)
                     for jn in asset.drivers[ch.name]:
                         joints.setdefault(jn, []).append(
                             round(dv.get(jn, 0.0), 9))
                 out["channels"][ch.name] = {"domain": [lo, hi], "values": vals,
                                             "joints": joints}
-            TRACK_CACHE[(rel_path, sd.name)] = {"key": key, "tracks": out}
+            TRACK_CACHE[(rel_path, sd.name)] = {"key": key, "params": params,
+                                                "tracks": out}
             return out
 
 
@@ -682,7 +690,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, channel_tracks(
             body["source"], rel, body.get("shape"),
             int(body.get("samples") or 24),
-            overlays=_request_overlays(body)))
+            overlays=_request_overlays(body), params=body.get("params")))
 
     def _glb(self, body):
         rel = _safe_rel(body.get("path", "buffer.aitna"))

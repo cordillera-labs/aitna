@@ -371,9 +371,10 @@ fn realize_envelope(
     };
     let real = realize_parts(&ir, body, src, base_dir);
     let anim = bake_animation(
-        name, body, src, path, &prog, base_dir, resolver, &ir, clip_specs,
+        name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs,
     );
-    let mat_clip = material_clip(prof, name, body, src, path, &prog, base_dir, resolver, &ir);
+    let mat_clip =
+        material_clip(prof, name, body, src, path, params, &prog, base_dir, resolver, &ir);
     assemble(
         &ir.shape,
         &real,
@@ -598,6 +599,7 @@ fn bake_animation(
     body: &[aitna_core::ast::Stmt],
     src: &str,
     path: &str,
+    params: &aitna_core::compile::Params,
     prog: &[aitna_core::ast::Stmt],
     base_dir: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
@@ -619,6 +621,7 @@ fn bake_animation(
                 body,
                 src,
                 Some(path),
+                params,
                 prog,
                 base_dir,
                 resolver,
@@ -632,6 +635,7 @@ fn bake_animation(
                 body,
                 src,
                 Some(path),
+                params,
                 prog,
                 base_dir,
                 resolver,
@@ -669,6 +673,7 @@ fn material_clip(
     body: &[aitna_core::ast::Stmt],
     src: &str,
     path: &str,
+    params: &aitna_core::compile::Params,
     prog: &[aitna_core::ast::Stmt],
     base_dir: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
@@ -686,6 +691,7 @@ fn material_clip(
             body,
             src,
             Some(path),
+            params,
             prog,
             base_dir,
             resolver,

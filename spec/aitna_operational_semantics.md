@@ -2665,6 +2665,12 @@ animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
   where `phase` is the mode's timeline map (`loop`: `frac(τ/period)`; `pingpong`:
   triangle; `once`: clamp). `ease` shapes ONLY the normalized progress — it never
   sees `period`, so timebase and shape are orthogonal.
+- A baked clip, a tracks table and a material clip bake under the CURRENT param
+  values of the build: each sampled key binds those values, then the channel at
+  the key value. A build that states no value (the CLI, which has no slider)
+  binds every param at its default. A slider that the build states reaches
+  every key, so the clip describes the design that the build realizes. The
+  channel binding wins over a build value for the same param name.
 
 ### 9.4 Presets are modules, not a feature
 

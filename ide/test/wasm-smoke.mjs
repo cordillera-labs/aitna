@@ -172,7 +172,7 @@ check("the compile-loop exports are present",
   const ir2 = JSON.parse(ir_wire(src, name, "{}", "{}"));
   check("ir_wire: the geo_hash is deterministic", ir.geo_hash === ir2.geo_hash);
 
-  const tr = JSON.parse(channel_tracks(src, name, "{}", 24));
+  const tr = JSON.parse(channel_tracks(src, name, "{}", "{}", 24));
   check("channel_tracks: the envelope is {rig_key, samples, channels}",
     ["rig_key", "samples", "channels"].every((k) => k in tr), Object.keys(tr).join(","));
   const ch = Object.values(tr.channels)[0];
@@ -207,7 +207,7 @@ check("the compile-loop exports are present",
 {
   const bad = JSON.parse(ir_wire("shape oops {", "oops.aitna", "{}", "{}"));
   check("ir_wire: a parse reject is an error envelope", typeof bad.error === "string");
-  const badT = JSON.parse(channel_tracks("shape oops {", "oops.aitna", "{}", 24));
+  const badT = JSON.parse(channel_tracks("shape oops {", "oops.aitna", "{}", "{}", 24));
   check("channel_tracks: a parse reject is an error envelope", typeof badT.error === "string");
   const badC = JSON.parse(check_module("shape oops {", "oops.aitna", "{}", ""));
   check("check_module: a parse reject keeps the envelope shape",
