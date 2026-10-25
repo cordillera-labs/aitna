@@ -1,0 +1,141 @@
+// The live-edit pipeline, step 2 (agent-plans/2026-10-22-live-edit-pipeline.md
+// §4): one compile for each edit, the cancel of a stale build with ruling P3's
+// stale mark, and the progressive render. Each test runs the production bundle
+// in headless Chromium (`harness.mjs`).
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { after, before, test } from "node:test";
+import { openExample, startBrowserHarness } from "./harness.mjs";
+
+const ROOT = new URL("../../../", import.meta.url).pathname;
+const TEXTURED = "tex_patterns_probe.aitna";
+const TEXTURED_SRC = readFileSync(`${ROOT}aitna/eval/programs/${TEXTURED}`, "utf8");
+
+let harness;
+
+before(async () => { harness = await startBrowserHarness(); });
+after(async () => { await harness?.close(); });
+
+// Open a design from the workspace and wait until its build is done.
+async function openDesign(page, name, source) {
+  await page.evaluate(async ({ name, source }) => {
+    await window.__ideTest.importDesign(name, source);
+    await window.__ideTest.openFile(name);
+  }, { name, source });
+  await page.waitForFunction(() => !window.__ideTest.isBuilding()
+    && window.__ideTest.getMeshParts().length > 0, null, { timeout: 120_000 });
+}
+
+test("the build session gives the bytes of the one-call realize", { timeout: 240_000 },
+  async (t) => {
+    const page = await harness.newPage(t);
+    await openDesign(page, TEXTURED, TEXTURED_SRC);
+    const textured = await page.evaluate(async () => ({
+      session: await window.__ideTest.sessionBytesTest(["mesh", "preview", "full"]),
+      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true }),
+    }));
+    assert.equal(textured.session.ok, true, textured.session.reason);
+    assert.equal(textured.clean.ok, true, textured.clean.reason);
+    const [mesh, preview, full] = textured.session.stages;
+    assert.equal(mesh.final, false, "a textured mesh stage is a preview");
+    assert.equal(preview.final, false, "the preview bake is a preview");
+    assert.equal(full.final, true);
+    assert.deepEqual(full.bytes, textured.clean.bytes,
+      "the full stage of the session differs from the clean GLB");
+    assert.notDeepEqual(mesh.bytes, full.bytes);
+
+    // An asset with no raster is complete at the mesh stage.
+    await openExample(page, "hexapod.aitna", "hexapod");
+    const plain = await page.evaluate(async () => ({
+      session: await window.__ideTest.sessionBytesTest(["mesh"]),
+      clean: await window.__ideTest.exportGlbBytesTest({ bytes: true }),
+    }));
+    assert.equal(plain.session.ok, true, plain.session.reason);
+    assert.equal(plain.session.stages[0].final, true);
+    assert.deepEqual(plain.session.stages[0].bytes, plain.clean.bytes);
+  });
+
+test("a progressive build draws the mesh first and ends on the full-quality GLB",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openDesign(page, TEXTURED, TEXTURED_SRC);
+    const r = await page.evaluate(() => {
+      const recs = window.__ideTest.pipelineTimings().filter((x) => x.path === "tex_patterns_probe.aitna");
+      return { rec: recs[recs.length - 1], state: window.__ideTest.renderState() };
+    });
+    assert.equal(r.rec.outcome, "frame");
+    assert.ok(r.rec.calls.realize_preview > 0, "no preview stage ran");
+    assert.ok(r.rec.calls.realize_full > 0, "no full stage ran");
+    assert.ok(r.rec.full_frame_ms > r.rec.first_frame_ms,
+      `the full frame (${r.rec.full_frame_ms} ms) is not after the first (${r.rec.first_frame_ms} ms)`);
+    assert.equal(r.state.renderedFinal, true, "the viewport does not end on the full-quality GLB");
+    assert.equal(r.state.stale, false);
+    assert.equal(r.state.preview, false);
+    t.diagnostic(`first frame ${r.rec.first_frame_ms.toFixed(0)} ms, `
+      + `full frame ${r.rec.full_frame_ms.toFixed(0)} ms`);
+  });
+
+test("a newer build stops a stale one, and the old render shows as stale until then",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openDesign(page, TEXTURED, TEXTURED_SRC);
+    const r = await page.evaluate(async () => {
+      const t = window.__ideTest;
+      const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+      // An edit that moves one box, so the geometry hash changes.
+      const edit = (from, to) => {
+        const view = window.__ideEditor;
+        const at = view.state.doc.toString().indexOf(from);
+        view.dispatch({ changes: { from: at, to: at + from.length, insert: to } });
+      };
+      const from = performance.now();
+      edit("(1.3, 0.1, 0.1)", "(1.3, 0.1, 0.12)");
+      // The recompile starts at the end of the 400 ms debounce. From then on
+      // the old render is stale until the new one arrives (ruling P3).
+      let staleAtStart = false;
+      for (let i = 0; i < 3000 && !staleAtStart; i++) {
+        staleAtStart = t.renderState().stale;
+        if (!staleAtStart) await sleep(5);
+      }
+      // Wait for the first build to show its first (preview) frame, then make
+      // a newer edit: the first build must stop at its next stage boundary.
+      for (let i = 0; i < 3000 && !t.renderState().preview; i++) await sleep(10);
+      edit("(1.3, 0.1, 0.12)", "(1.3, 0.1, 0.14)");
+      await sleep(600);
+      for (let i = 0; i < 6000 && (t.isBuilding() || !t.renderState().renderedFinal); i++) {
+        await sleep(10);
+      }
+      await sleep(100);
+      const recs = t.pipelineTimings().filter((x) => x.start >= from && !x.background);
+      return { staleAtStart, recs, state: t.renderState() };
+    });
+    assert.equal(r.staleAtStart, true, "a running build does not mark the old render stale");
+    assert.equal(r.recs.length, 2, JSON.stringify(r.recs.map((x) => x.outcome)));
+    const [older, newer] = r.recs;
+    assert.equal(older.full_frame_ms, undefined, "the stale build reached its full frame");
+    assert.ok(!older.calls.realize_full, "the stale build ran its full stage");
+    assert.equal(newer.outcome, "frame");
+    assert.ok(newer.full_frame_ms > 0, "the newer build did not end on the full-quality GLB");
+    assert.equal(r.state.stale, false);
+    assert.equal(r.state.renderedFinal, true);
+  });
+
+test("a checker error keeps the last good render and marks it stale", { timeout: 240_000 },
+  async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "hexapod.aitna", "hexapod");
+    await page.evaluate(() => {
+      const view = window.__ideEditor;
+      view.dispatch({ changes: { from: view.state.doc.length, insert: "\nshape {" } });
+    });
+    await page.waitForFunction(() => window.__ideTest.renderState().failed, null,
+      { timeout: 60_000 });
+    const r = await page.evaluate(() => ({
+      state: window.__ideTest.renderState(),
+      meshes: window.__ideTest.getMeshParts().length,
+      badge: document.getElementById("render-state").textContent,
+    }));
+    assert.equal(r.state.stale, true);
+    assert.ok(r.meshes > 0, "the last good render left the viewport");
+    assert.match(r.badge, /stale/);
+  });

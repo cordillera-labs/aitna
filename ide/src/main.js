@@ -3878,8 +3878,6 @@ async function sessionRealize(gen, stage, target = exportTarget, size = undefine
 // noise floor of that set-up (ꟻLIP ≤ 0.021, also at 4× zoom), so the preview
 // costs little in what an author sees, and the full bake replaces it.
 const PREVIEW_BAKE_PX = 256;
-// Step 2 part 3 turns the progressive render on.
-const PROGRESSIVE_RENDER = false;
 // "Idle": no edit for one debounce period and no recompile waiting to start.
 const IDLE_MS = 400;
 
@@ -3923,7 +3921,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     // the service is absent, still realize the model locally and say that the
     // selected physical claim could not be checked.
     const useLocal = !needsPhysicalService || !serviceUp;
-    const progressive = PROGRESSIVE_RENDER && useLocal && !!session && !background;
+    const progressive = useLocal && !!session && !background;
     const local = useLocal
       ? await timedCall(pipe, "realize", () => (session
         ? sessionRealize(session, progressive ? "mesh" : "full")
