@@ -6327,7 +6327,7 @@ a stale build and the progressive render. Five things bit the work.
   stage of about 15 s. It is now one stage for each material (TECH_DEBT, "A
   full bake stage cannot be interrupted").
 
-## The staged full bake: four facts that the split showed (2026-10-24)
+## The staged full bake: five facts that the split showed (2026-10-24)
 
 The full bake of `BuildSession` is now three calls: `bake_begin`,
 `bake_step(i)` for each material, and `bake_finish` (plan
@@ -6346,11 +6346,16 @@ The full bake of `BuildSession` is now three calls: `bake_begin`,
   `SolidCore`. The memo from the stages is valid only with the SAME cores, so
   `BakeWarm` hands the cores (`SolidPlan::out`) and the memo to the finish
   together. Do not rebuild the plan between the stages and the finish.
-- **The SOLID bake does not depend on the order of the slots.** Slots with
-  identical inputs share one core through a cache keyed by the exact inputs.
-  The first slot of a key pays for the bake; a later slot reads it. The order
-  of the calls changes which slot pays, not the core. The sweep runs the
-  stages in reverse to hold this.
+- **A SOLID bake depends on WHICH slot of a key pays for it.** Slots with
+  identical keys share one core, built from the first slot that the loop
+  meets. The key rounds each coordinate to a grid of 2^-24, so two slots of
+  one key can differ in the last bits, and the core is the bake of the payer.
+  The one-call loop meets the slots in name order. A stage order of its own
+  (the material order, or reverse in the test) changed the payer and the bytes
+  of `solar_concentrator` (188 KB larger). The release corpus sweep found it;
+  the debug cases did not. `SolidPlan` now names the payer of each key (the
+  first in name order) and `SolidPlan::bake` bakes the payer first. The
+  sweep runs the stages in reverse to hold this.
 - **The finish repeats the work that no memo holds.** The memo covers the
   tile, the SOLID, the metallic-roughness and the normal bakes. A decal stack,
   a flow trace and the decode of an author image are not in it, so the stage

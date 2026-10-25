@@ -2027,7 +2027,7 @@ impl SolidPlan {
     /// result does not depend on the order of the calls.
     fn bake(&mut self, name: &str) {
         use aitna_core::{atlas, texbake};
-        let Some(mut acc) = self.pending.remove(name) else {
+        let Some(acc) = self.pending.remove(name) else {
             return;
         };
         let name = name.to_string();
