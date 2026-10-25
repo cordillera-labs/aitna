@@ -450,7 +450,7 @@ Established from the build, not assumed:
   feature (rayon) stays OFF: single-threaded is the ratified build shape,
   because a shared-memory wasm bundle needs COOP+COEP hosting."
 - `build-wasm.sh` runs plain `cargo build --target wasm32-unknown-unknown
-  --release` with no `atomics`/`bulk-memory` threading flags and no
+  --profile wasm-release` (since 2026-10-24; it was `--release`) with no `atomics`/`bulk-memory` threading flags and no
   `RUSTFLAGS`, and `wasm-bindgen --target web`, not `--target web` plus a
   thread shim.
 - The bindgen glue EXPORTS `memory` (`InitOutput.memory`, and the JS reads

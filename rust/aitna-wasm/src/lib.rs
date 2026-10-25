@@ -6,7 +6,7 @@
 //! JSON strings (no extra glue crate): the AST as its serde form, poses as
 //! `{ node_id: [16 row-major floats] }`.
 //!
-//! Build: `cargo build -p aitna-wasm --target wasm32-unknown-unknown --release`
+//! Build: `cargo build -p aitna-wasm --target wasm32-unknown-unknown --profile wasm-release`
 //! then run `wasm-bindgen` on the artifact (or use `wasm-pack`).
 
 mod realize;
