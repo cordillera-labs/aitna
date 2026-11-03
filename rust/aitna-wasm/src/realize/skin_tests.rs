@@ -1,0 +1,276 @@
+//! Independent GLB-buffer checks for the production skin/morph writer.
+//! These deliberately inspect the bytes, not merely the source IR.
+
+use super::*;
+use aitna_core::anim::{GltfClip, JointTrack};
+use aitna_core::skinning::{
+    CorrectiveTarget, Deformation, DisplacementField, JointInfluence, PoseDriver, PoseFactor,
+    SkeletalBinding, WeightField,
+};
+use serde_json::Value;
+
+fn fixture() -> (Vec<PartOut>, Vec<Joint>, Vec<GltfClip>) {
+    let mut mesh = Mesh::new();
+    mesh.pos = vec![
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [2.0, 0.2, 0.0],
+        [1.0, 0.2, 0.0],
+    ];
+    mesh.tris = vec![[0, 1, 4], [1, 2, 3], [1, 3, 4]];
+    let ramp = WeightField::Ramp {
+        axis: [1.0, 0.0, 0.0],
+        start: 0.5,
+        end: 1.5,
+    };
+    let deformation = Deformation {
+        skin: SkeletalBinding {
+            influences: vec![
+                JointInfluence {
+                    joint: "upper".into(),
+                    field: WeightField::Complement { of: Box::new(ramp.clone()) },
+                },
+                JointInfluence { joint: "elbow".into(), field: ramp },
+            ],
+        },
+        correctives: vec![CorrectiveTarget {
+            name: "elbow_bulge".into(),
+            displacement: DisplacementField {
+                vector: [0.0, 0.2, 0.0],
+                mask: WeightField::Ramp {
+                    axis: [1.0, 0.0, 0.0], start: 0.0, end: 2.0,
+                },
+            },
+            driver: PoseDriver { factors: vec![
+                PoseFactor {
+                    joint: "elbow".into(),
+                    start: 0.0,
+                    end: std::f64::consts::FRAC_PI_2,
+                },
+            ] },
+        }],
+    };
+    let parts = vec![PartOut {
+        name: "continuous_arm".into(),
+        part_id: "continuous_arm".into(),
+        owner: None,
+        deformation: Some(deformation),
+        mesh: Some(mesh),
+        mats: None,
+        error: None,
+    }];
+    let joints = vec![
+        Joint {
+            id: "upper".into(),
+            kind: JointKind::Hinge,
+            pivot: [0.0; 3],
+            axis: [0.0, 0.0, 1.0],
+            path_pieces: None,
+            parent: None,
+            rest: 0.0,
+        },
+        Joint {
+            id: "elbow".into(),
+            kind: JointKind::Hinge,
+            pivot: [1.0, 0.0, 0.0],
+            axis: [0.0, 0.0, 1.0],
+            path_pieces: None,
+            parent: Some("upper".into()),
+            rest: 0.0,
+        },
+    ];
+    let a = std::f64::consts::FRAC_PI_4;
+    let clip = GltfClip {
+        name: "bend".into(),
+        duration: 1.0,
+        times: vec![0.0, 1.0],
+        joint_dofs: BTreeMap::from([
+            ("upper".into(), vec![0.0, 0.0]),
+            ("elbow".into(), vec![0.0, std::f64::consts::FRAC_PI_2]),
+        ]),
+        tracks: vec![JointTrack {
+            joint: "elbow".into(),
+            translation: None,
+            rotation: Some(vec![
+                [1.0, 0.0, 0.0, 0.0],
+                [a.cos(), 0.0, 0.0, a.sin()],
+            ]),
+        }],
+        rest_hold: Vec::new(),
+        advisories: Vec::new(),
+        material: Vec::new(),
+        geom: Vec::new(),
+    };
+    (parts, joints, vec![clip])
+}
+
+fn decode(bytes: &[u8]) -> (Value, &[u8]) {
+    assert_eq!(&bytes[0..4], b"glTF");
+    assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2);
+    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize, bytes.len());
+    let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    assert_eq!(&bytes[16..20], b"JSON");
+    let doc: Value = serde_json::from_slice(&bytes[20..20 + json_len]).unwrap();
+    let off = 20 + json_len;
+    assert_eq!(&bytes[off + 4..off + 8], b"BIN\0");
+    let len = u32::from_le_bytes(bytes[off..off + 4].try_into().unwrap()) as usize;
+    (doc, &bytes[off + 8..off + 8 + len])
+}
+
+fn accessor<'a>(doc: &Value, bin: &'a [u8], index: usize) -> (&'a [u8], usize) {
+    let acc = &doc["accessors"][index];
+    let view = &doc["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+    let start = view["byteOffset"].as_u64().unwrap_or(0) as usize
+        + acc["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let count = acc["count"].as_u64().unwrap() as usize;
+    let comps = match acc["type"].as_str().unwrap() {
+        "SCALAR" => 1,
+        "VEC2" => 2,
+        "VEC3" => 3,
+        "VEC4" => 4,
+        "MAT4" => 16,
+        ty => panic!("unsupported accessor type {ty}"),
+    };
+    let size = match acc["componentType"].as_u64().unwrap() {
+        5123 => 2,
+        5126 => 4,
+        component => panic!("unsupported component {component}"),
+    };
+    (&bin[start..start + count * comps * size], count)
+}
+
+fn read_f32(doc: &Value, bin: &[u8], index: usize) -> Vec<f32> {
+    assert_eq!(doc["accessors"][index]["componentType"], 5126);
+    accessor(doc, bin, index).0.chunks_exact(4)
+        .map(|x| f32::from_le_bytes(x.try_into().unwrap()))
+        .collect()
+}
+
+fn read_u16(doc: &Value, bin: &[u8], index: usize) -> Vec<u16> {
+    assert_eq!(doc["accessors"][index]["componentType"], 5123);
+    accessor(doc, bin, index).0.chunks_exact(2)
+        .map(|x| u16::from_le_bytes(x.try_into().unwrap()))
+        .collect()
+}
+
+// Independent, glTF-column-major 4x4 application, not the core Mat4 evaluator.
+fn apply_glb_matrix(m: &[f32], v: [f32; 3]) -> [f32; 3] {
+    [
+        m[0]*v[0]+m[4]*v[1]+m[8]*v[2]+m[12],
+        m[1]*v[0]+m[5]*v[1]+m[9]*v[2]+m[13],
+        m[2]*v[0]+m[6]*v[1]+m[10]*v[2]+m[14],
+    ]
+}
+
+// Rotate using the exported glTF (x,y,z,w) quaternion.
+fn rotate_quaternion(v: [f32; 3], q: [f32; 4]) -> [f32; 3] {
+    let cross = |a: [f32; 3], b: [f32; 3]| [
+        a[1]*b[2]-a[2]*b[1],
+        a[2]*b[0]-a[0]*b[2],
+        a[0]*b[1]-a[1]*b[0],
+    ];
+    let xyz = [q[0], q[1], q[2]];
+    let c = cross(xyz, v);
+    let t = [2.0*c[0], 2.0*c[1], 2.0*c[2]];
+    let d = cross(xyz, t);
+    [v[0]+q[3]*t[0]+d[0], v[1]+q[3]*t[1]+d[1], v[2]+q[3]*t[2]+d[2]]
+}
+
+#[test]
+fn production_glb_emits_skin_morph_and_pose_baked_weight_animation() {
+    let (parts, joints, clips) = fixture();
+    let (bytes, _) = build_glb(
+        &parts, &joints, &clips, None, &profile::GENERIC, None, None, None,
+    );
+    let (doc, bin) = decode(&bytes);
+
+    assert_eq!(doc["skins"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["skins"][0]["joints"].as_array().unwrap().len(), 2);
+    let primitive = &doc["meshes"][0]["primitives"][0];
+    let attrs = &primitive["attributes"];
+    for a in ["POSITION", "JOINTS_0", "WEIGHTS_0", "NORMAL"] {
+        assert!(attrs[a].is_number(), "missing skinned attribute {a}");
+    }
+    let idx = |v: &Value| v.as_u64().unwrap() as usize;
+    let positions = read_f32(&doc, bin, idx(&attrs["POSITION"]));
+    let weights = read_f32(&doc, bin, idx(&attrs["WEIGHTS_0"]));
+    let joint_ids = read_u16(&doc, bin, idx(&attrs["JOINTS_0"]));
+    assert_eq!(positions.len(), 5*3);
+    assert_eq!(weights.len(), 5*4);
+    assert_eq!(joint_ids.len(), 5*4);
+    for ws in weights.chunks_exact(4) {
+        assert!((ws.iter().sum::<f32>()-1.0).abs() < 2e-6);
+    }
+
+    let targets = primitive["targets"].as_array().unwrap();
+    assert_eq!(targets.len(), 1);
+    assert!(targets[0]["POSITION"].is_number());
+    assert!(targets[0]["NORMAL"].is_number());
+    assert_eq!(doc["meshes"][0]["weights"][0], 0.0);
+    assert_eq!(doc["meshes"][0]["extras"]["targetNames"][0], "elbow_bulge");
+
+    // Source vertex #2 is fully carried by elbow. Its corrective moves
+    // +0.2 in authored Y, which is -0.2 in glTF Z.
+    assert_eq!(&weights[8..12], &[0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(joint_ids[9], 1);
+    let morph = read_f32(&doc, bin, idx(&targets[0]["POSITION"]));
+    assert!((morph[2*3+2] + 0.2).abs() < 1e-6);
+
+    let ibm = read_f32(&doc, bin, idx(&doc["skins"][0]["inverseBindMatrices"]));
+    assert_eq!(ibm.len(), 32);
+    assert!((ibm[16 + 12] + 1.0).abs() < 1e-6);
+    let anim = &doc["animations"][0];
+    let node = doc["nodes"].as_array().unwrap().iter().position(|n| n["name"] == "continuous_arm").unwrap();
+    assert_eq!(doc["nodes"][node]["skin"], 0);
+    let morph_channel = anim["channels"].as_array().unwrap().iter()
+        .find(|c| c["target"]["node"] == node && c["target"]["path"] == "weights")
+        .unwrap();
+    let morph_sampler = &anim["samplers"][idx(&morph_channel["sampler"])];
+    let driven_weights = read_f32(&doc, bin, idx(&morph_sampler["output"]));
+    assert_eq!(driven_weights, vec![0.0, 1.0]);
+
+    let elbow_node = doc["nodes"].as_array().unwrap().iter()
+        .position(|n| n["name"] == "elbow").unwrap();
+    let rot_channel = anim["channels"].as_array().unwrap().iter()
+        .find(|c| c["target"]["node"] == elbow_node && c["target"]["path"] == "rotation")
+        .unwrap();
+    let rot_sampler = &anim["samplers"][idx(&rot_channel["sampler"])];
+    let rot = read_f32(&doc, bin, idx(&rot_sampler["output"]));
+    let q: [f32; 4] = rot[4..8].try_into().unwrap();
+
+    // Decode and apply morph-before-skin *from the GLB buffers*, independently
+    // of Aitna's evaluator. At 90-degree flexion, source point (2,0,0)
+    // becomes (0.8,1,0) in Aitna Z-up, or (0.8,0,-1) in glTF Y-up.
+    let p = [
+        positions[6]+morph[6]*driven_weights[1],
+        positions[7]+morph[7]*driven_weights[1],
+        positions[8]+morph[8]*driven_weights[1],
+    ];
+    let local = apply_glb_matrix(&ibm[16..32], p);
+    let rotated = rotate_quaternion(local, q);
+    let t = doc["nodes"][elbow_node]["translation"].as_array().unwrap();
+    let out = [
+        rotated[0]+t[0].as_f64().unwrap() as f32,
+        rotated[1]+t[1].as_f64().unwrap() as f32,
+        rotated[2]+t[2].as_f64().unwrap() as f32,
+    ];
+    for (got, expected) in out.into_iter().zip([0.8, 0.0, -1.0]) {
+        assert!((got - expected).abs() < 3e-5, "GLB skin+morph mismatch: {got} != {expected}");
+    }
+}
+
+#[test]
+fn production_glb_without_deformation_has_no_skin_or_morph_channel() {
+    let (mut parts, joints, clips) = fixture();
+    parts[0].deformation = None;
+    let (bytes, _) = build_glb(
+        &parts, &joints, &clips, None, &profile::GENERIC, None, None, None,
+    );
+    let (doc, _) = decode(&bytes);
+    assert!(doc.get("skins").is_none());
+    assert!(doc["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"].is_null());
+    assert!(doc["meshes"][0]["primitives"][0].get("targets").is_none());
+    assert!(!doc["animations"][0]["channels"].as_array().unwrap().iter()
+        .any(|c| c["target"]["path"] == "weights"));
+}
