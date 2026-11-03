@@ -2,6 +2,7 @@
 # Quadruped forelimb shoulder elbow and carpus; drawn from six PR #46 stress categories.
 # Geometry is a simple circular sweep; neither muscle volume nor cross-section
 # anisotropy is represented. Structural source → skin/morph GLB validation only.
+# Playback targets the joint ID rather than the independent DOF label.
 quadruped_fore = shape {
   part tissue = sweep(circle(0.15)) along polyline([(0, 0, 0), (-0.42, 0.15, 0), (-0.82, 0.3, 0), (-1.15, 0.18, 0), (-1.58, 0.12, 0), (-1.95, 0.08, 0)])
   part guide_shoulder = box((-0.08, -0.035, -0.035), (0.08, 0.035, 0.035))
@@ -15,6 +16,6 @@ quadruped_fore = shape {
   joint carpus = hinge guide_carpus on elbow to:axis_carpus -> carpus_a: angle in -0.7..0.2 rest: 0
   deform tissue with:weights(shoulder: complement(ramp(along: (-1, 0, 0), over: 0.74..0.95)), elbow: (ramp(along: (-1, 0, 0), over: 0.74..0.95) * complement(ramp(along: (-1, 0, 0), over: 1.47..1.68))), carpus: ramp(along: (-1, 0, 0), over: 1.47..1.68))
   finish tissue with:material(base_colour: (0.53, 0.58, 0.28), roughness: 0.68)
-  animate elbow_a pingpong period: 2.2
-  animate carpus_a pingpong period: 2.4
+  animate elbow pingpong period: 2.2
+  animate carpus pingpong period: 2.4
 }

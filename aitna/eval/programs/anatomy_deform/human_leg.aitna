@@ -2,6 +2,7 @@
 # Human hip knee and ankle; drawn from six PR #46 stress categories.
 # Geometry is a simple circular sweep; neither muscle volume nor cross-section
 # anisotropy is represented. Structural source → skin/morph GLB validation only.
+# Playback targets the joint ID rather than the independent DOF label.
 human_leg = shape {
   part tissue = sweep(circle(0.22)) along polyline([(0, 0, 0), (-0.45, 0, 0), (-0.95, 0, 0), (-1.16, 0, 0), (-1.55, 0, 0), (-2.05, 0, 0), (-2.4, 0, 0)])
   part guide_hip = box((-0.08, -0.035, -0.035), (0.08, 0.035, 0.035))
@@ -15,6 +16,6 @@ human_leg = shape {
   joint ankle = hinge guide_ankle on knee to:axis_ankle -> ankle_a: angle in -0.4..0.4 rest: 0
   deform tissue with:weights(hip: complement(ramp(along: (-1, 0, 0), over: 0.88..1.1)), knee: (ramp(along: (-1, 0, 0), over: 0.88..1.1) * complement(ramp(along: (-1, 0, 0), over: 1.96..2.17))), ankle: ramp(along: (-1, 0, 0), over: 1.96..2.17))
   finish tissue with:material(base_colour: (0.35, 0.55, 0.7), roughness: 0.68)
-  animate knee_a pingpong period: 2.2
-  animate ankle_a pingpong period: 2.4
+  animate knee pingpong period: 2.2
+  animate ankle pingpong period: 2.4
 }
