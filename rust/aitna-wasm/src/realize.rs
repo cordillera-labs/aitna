@@ -934,6 +934,30 @@ fn assemble(
             "message": why,
         }));
     }
+    let skinned: Vec<&PartOut> = parts.iter()
+        .filter(|p| p.mesh.is_some() && p.deformation.is_some()).collect();
+    if !skinned.is_empty() {
+        review["deformation"] = serde_json::json!({
+            "parts": skinned.iter().map(|p| serde_json::json!({
+                "id": p.part_id,
+                "joints": p.deformation.as_ref().map(|d| d.skin.influences.len()).unwrap_or(0),
+                "corrective_targets": p.deformation.as_ref()
+                    .map(|d| d.correctives.len()).unwrap_or(0),
+            })).collect::<Vec<_>>(),
+            "skin_lowering": "LBS",
+            "morph_order": "morph-before-skin",
+        });
+        let corrective_parts: Vec<&str> = skinned.iter()
+            .filter(|p| p.deformation.as_ref().is_some_and(|d| !d.correctives.is_empty()))
+            .map(|p| p.part_id.as_str()).collect();
+        if !corrective_parts.is_empty() {
+            notes.push(serde_json::json!({
+                "code": "W-POSE-MORPH-DRIVER",
+                "channel": corrective_parts.join(", "),
+                "message": "pose-dependent corrective weights were baked into exported                             animation clips; glTF core does not drive morph                             targets from freely posed joints at runtime.                             Preserve the authored pose drivers in Aitna.",
+            }));
+        }
+    }
     notes.extend(finish_notes.iter().cloned());
     if !notes.is_empty() {
         review["advisories"] = serde_json::json!(notes);
