@@ -1,9 +1,9 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 14:29 PST — f32 influence-underflow safety regression committed; current-head CI pending  
+**Last review:** 2026-11-03 15:30 America/Vancouver — source authored deformation vertical slice committed; CI pending
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
-**Status:** Active implementation; production GLB path and corrected morph architecture are unverified pending clean CI.
+**Status:** Experimental source → skin IR → GLB pipeline and six anatomy fixtures committed; no current-head build/test pass yet. PR draft; syntax unratified.
 
 ## Operating contract for each iteration
 
@@ -53,6 +53,18 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 15:30 PDT — experimental source-to-GLB anatomy vertical slice
+
+- **Source AST/grammar:** added provisional `deform <part> with:weights(<joint>: <field>, …)` relation to Rust and both Python parsers, ASTs and grammar-freeze PEG; it reuses the existing articulated joint table and explicitly does not ratify a new language keyword yet.
+- **Field algebra:** authored finite constant, `ramp(along:(x,y,z), over:a..b)`, `complement(field)`, sum and product are lowered as engine-independent rest-space weight values, not sampled vertex arrays. Compiler rejects missing/duplicate targets, unknown joints and rigidly owned/skinned parts; generic instance-local name mapping is not yet supported and fails closed.
+- **Python/Rust parity:** both frontends now write the optional `PartNode.deformation.skin.influences` representation; the Rust semantic checker treats field expressions as a distinct algebra rather than geometry heads; cross-frontend parity has not passed yet.
+- **Six authored source fixtures:** `aitna/eval/programs/anatomy_deform/{human_arm,human_forearm_twist,human_leg,quadruped_fore,quadruped_hind,raptor_tail}.aitna`; each has explicit joint hierarchy, a simplified circular-sweep tissue rest surface, continuous influence fields, and animation channels. These are deliberately schematic, not anatomical quality claims. They cover 2, 3 and 4 joint palettes.
+- **Native integration test:** `rust/aitna-cli/tests/anatomy_source_glb.rs` invokes the actual source CLI to export all six GLBs and independently reads mesh-node skin linkage, joint palettes, inverse bind accessor, per-vertex `JOINTS_0` / `WEIGHTS_0` normalization and at least one joint-rotation animation channel. Texture exporter CI now invokes it and has a direct feature-branch push trigger.
+- **Verification status:** [new exporter run 41730773768](https://github.com/cordillera-labs/aitna/actions/runs/41730773768) queued; [new Debian run 41730773709](https://github.com/cordillera-labs/aitna/actions/runs/41730773709) pending at inspection. Neither run has passed the new tests yet. Fix any compiler/lexer/GLB failure before extending syntax.
+- **Not done:** Rustfmt, passing Python/Rust IR differential on new fixtures, independent *posed-vertex* reconstruction for these exact source fixtures, actual material/UV seam split, consumer warnings, all six meshes' rest/deformed inversion/strain/volume metrics, corrective authoring syntax, and safe instance-local joint binding. In particular, the research PR #46 anatomical inversions are not solved by these source fixtures.
+- **Next:** read the current-head exporter job's first failing step, repair on the same branch, then pass 2-joint source→GLB test first and all six second. Keep syntax provisional and PR draft; do not merge on serialization alone.
+
 
 ### 2026-11-03 14:29 PST — fail closed on f32 glTF weight underflow
 
