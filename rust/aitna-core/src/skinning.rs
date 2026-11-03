@@ -95,27 +95,33 @@ impl DisplacementField {
 }
 
 impl PoseDriver {
-    pub fn evaluate(
-        &self,
-        pose: &std::collections::BTreeMap<String, f64>,
-    ) -> Result<f64, String> {
+    pub fn evaluate(&self, pose: &std::collections::BTreeMap<String, f64>) -> Result<f64, String> {
         if self.factors.is_empty() {
             return Err("corrective: pose driver needs at least one factor".into());
         }
         let mut weight = 1.0;
         for f in &self.factors {
-            let q = *pose.get(&f.joint).ok_or_else(|| {
-                format!("corrective: unknown pose joint '{}'", f.joint)
-            })?;
+            let q = *pose
+                .get(&f.joint)
+                .ok_or_else(|| format!("corrective: unknown pose joint '{}'", f.joint))?;
             let span = f.end - f.start;
-            if !q.is_finite() || !f.start.is_finite() || !f.end.is_finite()
-                || !span.is_finite() || span.abs() < 1e-12
+            if !q.is_finite()
+                || !f.start.is_finite()
+                || !f.end.is_finite()
+                || !span.is_finite()
+                || span.abs() < 1e-12
             {
-                return Err(format!("corrective: invalid pose interval for '{}'", f.joint));
+                return Err(format!(
+                    "corrective: invalid pose interval for '{}'",
+                    f.joint
+                ));
             }
             let t = (q - f.start) / span;
             if t.is_nan() {
-                return Err(format!("corrective: undefined activation for '{}'", f.joint));
+                return Err(format!(
+                    "corrective: undefined activation for '{}'",
+                    f.joint
+                ));
             }
             weight *= t.clamp(0.0, 1.0);
         }
@@ -152,7 +158,10 @@ impl Deformation {
         let mut names = BTreeSet::new();
         for t in &self.correctives {
             if t.name.is_empty() || !names.insert(t.name.as_str()) {
-                return Err(format!("corrective: empty or duplicate target '{}'", t.name));
+                return Err(format!(
+                    "corrective: empty or duplicate target '{}'",
+                    t.name
+                ));
             }
             let weight = t.driver.evaluate(rest_pose)?;
             if weight.abs() > 1e-9 {
@@ -243,11 +252,7 @@ impl SkeletalBinding {
     /// The full, engine-independent value at a rest point. This retains every
     /// active joint and f64 weight. A consumer that supports more than four
     /// joint influences can lower this without changing Aitna's semantics.
-    pub fn weights(
-        &self,
-        p: Vec3,
-        joint_ids: &[String],
-    ) -> Result<Vec<(usize, f64)>, String> {
+    pub fn weights(&self, p: Vec3, joint_ids: &[String]) -> Result<Vec<(usize, f64)>, String> {
         if self.influences.is_empty() {
             return Err("skinning: a binding has no influences".into());
         }
@@ -256,9 +261,14 @@ impl SkeletalBinding {
         let mut total = 0.0f64;
         for inf in &self.influences {
             if !seen.insert(inf.joint.as_str()) {
-                return Err(format!("skinning: duplicate joint influence '{}'", inf.joint));
+                return Err(format!(
+                    "skinning: duplicate joint influence '{}'",
+                    inf.joint
+                ));
             }
-            let idx = joint_ids.iter().position(|s| s == &inf.joint)
+            let idx = joint_ids
+                .iter()
+                .position(|s| s == &inf.joint)
                 .ok_or_else(|| format!("skinning: unknown joint '{}'", inf.joint))?;
             let w = inf.field.evaluate(p)?;
             if w > 0.0 {
@@ -283,7 +293,10 @@ impl SkeletalBinding {
                 entries.len()
             ));
         }
-        let mut sample = SkinSample { joints: [0; 4], weights: [0.0; 4] };
+        let mut sample = SkinSample {
+            joints: [0; 4],
+            weights: [0.0; 4],
+        };
         for (i, (idx, weight)) in entries.into_iter().enumerate() {
             sample.joints[i] = u16::try_from(idx)
                 .map_err(|_| "skinning: joint table exceeds u16 glTF indices".to_owned())?;
@@ -292,9 +305,13 @@ impl SkeletalBinding {
         // f32 rounding may move the sum a few ulps from one. Correct the
         // strongest weight without changing the represented joint set.
         let sum: f32 = sample.weights.iter().sum();
-        let strongest = sample.weights.iter().enumerate()
+        let strongest = sample
+            .weights
+            .iter()
+            .enumerate()
             .max_by(|a, b| a.1.total_cmp(b.1))
-            .map(|(i, _)| i).expect("four slots");
+            .map(|(i, _)| i)
+            .expect("four slots");
         sample.weights[strongest] += 1.0 - sum;
         Ok(sample)
     }
@@ -313,15 +330,21 @@ impl SkeletalBinding {
 /// Checked inverse bind matrices in the SAME local/world frame as the input
 /// geometry. Fails closed rather than invoking Mat4::inverse on singular rigs.
 pub fn inverse_binds(rest_world: &[Mat4]) -> Result<Vec<Mat4>, String> {
-    rest_world.iter().enumerate().map(|(i, m)| {
-        if !m.m.iter().all(|x| x.is_finite())
-            || !m.linear_det().is_finite()
-            || m.linear_det().abs() < 1e-12
-        {
-            return Err(format!("skinning: non-invertible rest transform for joint {i}"));
-        }
-        Ok(m.inverse())
-    }).collect()
+    rest_world
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            if !m.m.iter().all(|x| x.is_finite())
+                || !m.linear_det().is_finite()
+                || m.linear_det().abs() < 1e-12
+            {
+                return Err(format!(
+                    "skinning: non-invertible rest transform for joint {i}"
+                ));
+            }
+            Ok(m.inverse())
+        })
+        .collect()
 }
 
 /// Replicate source-vertex samples in the exact per-triangle corner order
@@ -334,11 +357,15 @@ pub fn samples_for_corners(
 ) -> Result<Vec<SkinSample>, String> {
     let mut out = Vec::with_capacity(triangle_order.len() * 3);
     for &ti in triangle_order {
-        let tri = triangles.get(ti)
+        let tri = triangles
+            .get(ti)
             .ok_or_else(|| format!("skinning: triangle index {ti} is missing"))?;
         for &vi in tri {
-            out.push(*source_samples.get(vi as usize)
-                .ok_or_else(|| format!("skinning: vertex index {vi} is missing"))?);
+            out.push(
+                *source_samples
+                    .get(vi as usize)
+                    .ok_or_else(|| format!("skinning: vertex index {vi} is missing"))?,
+            );
         }
     }
     Ok(out)
@@ -347,14 +374,15 @@ pub fn samples_for_corners(
 /// World matrices of the **actual exported rest-node hierarchy**.
 /// Uses the established animation baker's special exact travel rest frames;
 /// `rigmath::joint_worlds` is not equivalent for travel nodes at rest.
-pub fn rest_joint_worlds(
-    joints: &[crate::rigmath::Joint],
-) -> Result<Vec<Mat4>, String> {
+pub fn rest_joint_worlds(joints: &[crate::rigmath::Joint]) -> Result<Vec<Mat4>, String> {
     use std::collections::HashMap;
 
     let locals = crate::anim::rest_node_transforms(joints);
-    let by_id: HashMap<&str, usize> = joints.iter().enumerate()
-        .map(|(i, j)| (j.id.as_str(), i)).collect();
+    let by_id: HashMap<&str, usize> = joints
+        .iter()
+        .enumerate()
+        .map(|(i, j)| (j.id.as_str(), i))
+        .collect();
     if by_id.len() != joints.len() {
         return Err("skinning: duplicate joint identities in rig".into());
     }
@@ -373,16 +401,23 @@ pub fn rest_joint_worlds(
             return Ok(w.clone());
         }
         if visiting[i] {
-            return Err(format!("skinning: joint cycle involving '{}'", joints[i].id));
+            return Err(format!(
+                "skinning: joint cycle involving '{}'",
+                joints[i].id
+            ));
         }
         visiting[i] = true;
-        let (t, q) = locals.get(&joints[i].id)
+        let (t, q) = locals
+            .get(&joints[i].id)
             .ok_or_else(|| format!("skinning: missing rest transform '{}'", joints[i].id))?;
         let local = Mat4::translate(*t).matmul(&crate::rigmath::quat_to_mat4(*q));
         let world = match joints[i].parent.as_deref() {
             Some(p) => {
                 let &parent = by_id.get(p).ok_or_else(|| {
-                    format!("skinning: unknown parent joint '{}' of '{}'", p, joints[i].id)
+                    format!(
+                        "skinning: unknown parent joint '{}' of '{}'",
+                        p, joints[i].id
+                    )
                 })?;
                 resolve(parent, joints, locals, by_id, out, visiting)?.matmul(&local)
             }
@@ -396,7 +431,10 @@ pub fn rest_joint_worlds(
     for i in 0..joints.len() {
         resolve(i, joints, &locals, &by_id, &mut out, &mut visiting)?;
     }
-    Ok(out.into_iter().map(|m| m.expect("all joints resolved")).collect())
+    Ok(out
+        .into_iter()
+        .map(|m| m.expect("all joints resolved"))
+        .collect())
 }
 
 /// Inverse binds for a scene-root skinned mesh, in glTF's Y-up,
@@ -405,28 +443,28 @@ pub fn rest_joint_worlds(
 /// Joint hierarchy/rest pose must match the actual exported glTF node tree.
 pub fn gltf_inverse_binds(rest_world: &[Mat4]) -> Result<Vec<[f32; 16]>, String> {
     let basis = Mat4::of([
-        1.0, 0.0, 0.0, 0.0,
-        0.0, 0.0, 1.0, 0.0,
-        0.0, -1.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.0,
+        1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0,
     ]);
     let reverse = basis.ortho_inverse();
-    inverse_binds(rest_world)?.iter().map(|inv| {
-        let m = basis.matmul(inv).matmul(&reverse);
-        let mut columns = [0.0f32; 16];
-        for row in 0..4 {
-            for col in 0..4 {
-                let v = m.m[row * 4 + col];
-                if !v.is_finite() || v.abs() > f32::MAX as f64 {
-                    return Err(
-                        "skinning: inverse bind cannot be represented in glTF f32".into(),
-                    );
+    inverse_binds(rest_world)?
+        .iter()
+        .map(|inv| {
+            let m = basis.matmul(inv).matmul(&reverse);
+            let mut columns = [0.0f32; 16];
+            for row in 0..4 {
+                for col in 0..4 {
+                    let v = m.m[row * 4 + col];
+                    if !v.is_finite() || v.abs() > f32::MAX as f64 {
+                        return Err(
+                            "skinning: inverse bind cannot be represented in glTF f32".into()
+                        );
+                    }
+                    columns[col * 4 + row] = v as f32;
                 }
-                columns[col * 4 + row] = v as f32;
             }
-        }
-        Ok(columns)
-    }).collect()
+            Ok(columns)
+        })
+        .collect()
 }
 
 /// Engine-independent LBS over the entire normalized influence set.
@@ -446,15 +484,23 @@ pub fn evaluate_lbs_full(
         if !weight.is_finite() || weight < 0.0 {
             return Err("skinning: invalid normalized influence".into());
         }
-        if weight == 0.0 { continue; }
+        if weight == 0.0 {
+            continue;
+        }
         let (Some(j), Some(inv)) = (posed_world.get(index), inverse_bind.get(index)) else {
-            return Err(format!("skinning: missing transform for joint index {index}"));
+            return Err(format!(
+                "skinning: missing transform for joint index {index}"
+            ));
         };
         if !j.m.iter().chain(inv.m.iter()).all(|v| v.is_finite()) {
-            return Err(format!("skinning: non-finite transform for joint index {index}"));
+            return Err(format!(
+                "skinning: non-finite transform for joint index {index}"
+            ));
         }
         let posed = j.matmul(inv).xform_point(point);
-        for c in 0..3 { out[c] += weight * posed[c]; }
+        for c in 0..3 {
+            out[c] += weight * posed[c];
+        }
         total += weight;
     }
     if (total - 1.0f64).abs() > 1e-5 || !finite_vec3(out) {
@@ -491,17 +537,24 @@ mod tests {
 
     fn joint_pair() -> SkeletalBinding {
         let tip = WeightField::Ramp {
-            axis: [1.0, 0.0, 0.0], start: 0.0, end: 2.0,
+            axis: [1.0, 0.0, 0.0],
+            start: 0.0,
+            end: 2.0,
         };
-        SkeletalBinding { influences: vec![
-            JointInfluence {
-                joint: "root".into(),
-                field: WeightField::Complement {
-                    of: Box::new(tip.clone()),
+        SkeletalBinding {
+            influences: vec![
+                JointInfluence {
+                    joint: "root".into(),
+                    field: WeightField::Complement {
+                        of: Box::new(tip.clone()),
+                    },
                 },
-            },
-            JointInfluence { joint: "elbow".into(), field: tip },
-        ]}
+                JointInfluence {
+                    joint: "elbow".into(),
+                    field: tip,
+                },
+            ],
+        }
     }
 
     #[test]
@@ -510,7 +563,10 @@ mod tests {
         let middle = b.sample([1.0, 0.0, 0.0], &names()).unwrap();
         assert_eq!(middle.joints[..2], [0, 1]);
         assert_eq!(middle.weights[..2], [0.5, 0.5]);
-        assert_eq!(b.sample_points(&[[1.0, 0.0, 0.0]], &names()).unwrap()[0], middle);
+        assert_eq!(
+            b.sample_points(&[[1.0, 0.0, 0.0]], &names()).unwrap()[0],
+            middle
+        );
         let refined = [
             [0.0, 0.0, 0.0],
             [0.5, 0.0, 0.0],
@@ -519,8 +575,8 @@ mod tests {
             [2.0, 0.0, 0.0],
         ];
         assert_eq!(b.sample_points(&refined, &names()).unwrap()[2], middle);
-        assert_eq!(b.sample([0.0,0.0,0.0], &names()).unwrap().weights[0], 1.0);
-        let end = b.sample([2.0,0.0,0.0], &names()).unwrap();
+        assert_eq!(b.sample([0.0, 0.0, 0.0], &names()).unwrap().weights[0], 1.0);
+        let end = b.sample([2.0, 0.0, 0.0], &names()).unwrap();
         assert_eq!(end.joints[0], 1);
         assert_eq!(end.weights[0], 1.0);
     }
@@ -529,24 +585,51 @@ mod tests {
     fn invalid_bindings_fail_closed() {
         let mut b = joint_pair();
         b.influences[1].joint = "missing".into();
-        assert!(b.sample([0.0;3], &names()).unwrap_err().contains("unknown"));
+        assert!(b
+            .sample([0.0; 3], &names())
+            .unwrap_err()
+            .contains("unknown"));
         b.influences[1].joint = "root".into();
-        assert!(b.sample([0.0;3], &names()).unwrap_err().contains("duplicate"));
-        let empty = SkeletalBinding { influences: vec![JointInfluence {
-            joint: "root".into(), field: WeightField::Constant { value: 0.0 },
-        }] };
-        assert!(empty.sample([0.0;3], &names()).unwrap_err().contains("no positive"));
-        let negative = SkeletalBinding { influences: vec![JointInfluence {
-            joint: "root".into(), field: WeightField::Constant { value: -1.0 },
-        }] };
-        assert!(negative.sample([0.0;3], &names()).unwrap_err().contains("negative"));
-        let zero_axis = WeightField::Ramp { axis: [0.0;3], start: 0.0, end: 1.0 };
-        assert!(zero_axis.evaluate([0.0;3]).unwrap_err().contains("axis"));
-        let five = SkeletalBinding { influences: (0..5).map(|i| JointInfluence {
-            joint: format!("joint{i}"), field: WeightField::Constant { value: 1.0 },
-        }).collect() };
+        assert!(b
+            .sample([0.0; 3], &names())
+            .unwrap_err()
+            .contains("duplicate"));
+        let empty = SkeletalBinding {
+            influences: vec![JointInfluence {
+                joint: "root".into(),
+                field: WeightField::Constant { value: 0.0 },
+            }],
+        };
+        assert!(empty
+            .sample([0.0; 3], &names())
+            .unwrap_err()
+            .contains("no positive"));
+        let negative = SkeletalBinding {
+            influences: vec![JointInfluence {
+                joint: "root".into(),
+                field: WeightField::Constant { value: -1.0 },
+            }],
+        };
+        assert!(negative
+            .sample([0.0; 3], &names())
+            .unwrap_err()
+            .contains("negative"));
+        let zero_axis = WeightField::Ramp {
+            axis: [0.0; 3],
+            start: 0.0,
+            end: 1.0,
+        };
+        assert!(zero_axis.evaluate([0.0; 3]).unwrap_err().contains("axis"));
+        let five = SkeletalBinding {
+            influences: (0..5)
+                .map(|i| JointInfluence {
+                    joint: format!("joint{i}"),
+                    field: WeightField::Constant { value: 1.0 },
+                })
+                .collect(),
+        };
         let ids = (0..5).map(|i| format!("joint{i}")).collect::<Vec<_>>();
-        let rich = five.weights([0.0;3], &ids).unwrap();
+        let rich = five.weights([0.0; 3], &ids).unwrap();
         assert_eq!(rich.len(), 5);
         assert!(rich.iter().all(|(_, weight)| (*weight - 0.2).abs() < 1e-12));
         let world = vec![Mat4::IDENT; 5];
@@ -555,26 +638,29 @@ mod tests {
         for (a, b) in posed.into_iter().zip([1.0, 2.0, 3.0]) {
             assert!((a - b).abs() < 1e-12);
         }
-        assert!(five.sample([0.0;3], &ids).unwrap_err().contains("four"));
+        assert!(five.sample([0.0; 3], &ids).unwrap_err().contains("four"));
     }
 
     #[test]
     fn bind_pose_may_have_nonzero_rest_rotation() {
         let rest_world = vec![
             Mat4::IDENT,
-            Mat4::translate([1.0,0.0,0.0]).matmul(&Mat4::rot('z', FRAC_PI_2)),
+            Mat4::translate([1.0, 0.0, 0.0]).matmul(&Mat4::rot('z', FRAC_PI_2)),
         ];
         let inv = inverse_binds(&rest_world).unwrap();
-        let p = [2.0,0.0,0.0];
-        let binding = SkeletalBinding { influences: vec![
-            JointInfluence { joint: "elbow".into(), field: WeightField::Constant { value: 1.0 } }
-        ] };
+        let p = [2.0, 0.0, 0.0];
+        let binding = SkeletalBinding {
+            influences: vec![JointInfluence {
+                joint: "elbow".into(),
+                field: WeightField::Constant { value: 1.0 },
+            }],
+        };
         let s = binding.sample(p, &names()).unwrap();
         let neutral = evaluate_lbs(p, s, &rest_world, &inv).unwrap();
         assert!(neutral.iter().zip(p).all(|(a, b)| (*a - b).abs() < 1e-10));
         let posed = vec![
             Mat4::IDENT,
-            Mat4::translate([1.0,0.0,0.0]).matmul(&Mat4::rot('z', std::f64::consts::PI)),
+            Mat4::translate([1.0, 0.0, 0.0]).matmul(&Mat4::rot('z', std::f64::consts::PI)),
         ];
         let rotated = evaluate_lbs(p, s, &posed, &inv).unwrap();
         assert!((rotated[0] - 1.0).abs() < 1e-9);
@@ -616,34 +702,62 @@ mod tests {
             name: "elbow_bulge".into(),
             displacement: DisplacementField {
                 vector: [0.0, 0.2, 0.0],
-                mask: WeightField::Ramp { axis: [1.0,0.0,0.0], start: 0.0, end: 1.0 },
+                mask: WeightField::Ramp {
+                    axis: [1.0, 0.0, 0.0],
+                    start: 0.0,
+                    end: 1.0,
+                },
             },
-            driver: PoseDriver { factors: vec![
-                PoseFactor { joint: "elbow".into(), start: 0.0, end: 2.0 },
-                PoseFactor { joint: "twist".into(), start: 0.0, end: 1.0 },
-            ] },
+            driver: PoseDriver {
+                factors: vec![
+                    PoseFactor {
+                        joint: "elbow".into(),
+                        start: 0.0,
+                        end: 2.0,
+                    },
+                    PoseFactor {
+                        joint: "twist".into(),
+                        start: 0.0,
+                        end: 1.0,
+                    },
+                ],
+            },
         };
-        let deformation = Deformation { skin: joint_pair(), correctives: vec![corrective] };
+        let deformation = Deformation {
+            skin: joint_pair(),
+            correctives: vec![corrective],
+        };
         deformation.check_neutral(&q).unwrap();
-        assert_eq!(deformation.corrected_point([1.0,0.0,0.0], &q).unwrap(), [1.0,0.0,0.0]);
+        assert_eq!(
+            deformation.corrected_point([1.0, 0.0, 0.0], &q).unwrap(),
+            [1.0, 0.0, 0.0]
+        );
         q.insert("elbow".into(), 1.0);
         q.insert("twist".into(), 0.5);
-        let point = deformation.corrected_point([1.0,0.0,0.0], &q).unwrap();
+        let point = deformation.corrected_point([1.0, 0.0, 0.0], &q).unwrap();
         assert!((point[1] - 0.05).abs() < 1e-12);
         let mut bad = q.clone();
         bad.insert("elbow".into(), 2.0);
         bad.insert("twist".into(), 1.0);
-        assert!(deformation.check_neutral(&bad).unwrap_err().contains("activates at rest"));
+        assert!(deformation
+            .check_neutral(&bad)
+            .unwrap_err()
+            .contains("activates at rest"));
         q.remove("twist");
-        assert!(deformation.corrected_point([1.0,0.0,0.0], &q).is_err());
+        assert!(deformation.corrected_point([1.0, 0.0, 0.0], &q).is_err());
     }
 
     #[test]
     fn singular_rest_and_unbalanced_samples_fail() {
         assert!(inverse_binds(&[Mat4::scale([1.0, 0.0, 1.0])])
-            .unwrap_err().contains("non-invertible"));
-        let bad = SkinSample { joints: [0;4], weights: [0.25,0.0,0.0,0.0] };
-        assert!(evaluate_lbs([0.0;3], bad, &[Mat4::IDENT], &[Mat4::IDENT])
-            .unwrap_err().contains("normalized"));
+            .unwrap_err()
+            .contains("non-invertible"));
+        let bad = SkinSample {
+            joints: [0; 4],
+            weights: [0.25, 0.0, 0.0, 0.0],
+        };
+        assert!(evaluate_lbs([0.0; 3], bad, &[Mat4::IDENT], &[Mat4::IDENT])
+            .unwrap_err()
+            .contains("normalized"));
     }
 }

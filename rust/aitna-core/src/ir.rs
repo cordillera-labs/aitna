@@ -202,9 +202,12 @@ impl PartNode {
     /// source-identity-preserving record on the *part*, not an incidental mesh
     /// index attribute. Existing 6.0 programs emit no new wire keys.
     pub fn deformation(&self) -> Result<Option<crate::skinning::Deformation>, String> {
-        self.extra.get("deformation")
-            .map(|v| serde_json::from_value(v.clone())
-                .map_err(|e| format!("part '{}': invalid deformation: {e}", self.id)))
+        self.extra
+            .get("deformation")
+            .map(|v| {
+                serde_json::from_value(v.clone())
+                    .map_err(|e| format!("part '{}': invalid deformation: {e}", self.id))
+            })
             .transpose()
     }
 
@@ -311,7 +314,6 @@ pub struct InstanceNode {
     #[serde(default)]
     pub source_ref: Option<SourceRef>,
 }
-
 
 /// Source provenance for one instance-record datum. Distinct from [`SourceRef`]:
 /// a record's `name` is NULL where the datum names no head — `place (<piped
@@ -466,7 +468,10 @@ pub struct AssetIR {
     #[serde(default)]
     pub source: Option<String>,
     #[serde(default)]
-    #[serde(serialize_with = "crate::ir::ser_param_values", deserialize_with = "crate::ir::de_param_values")]
+    #[serde(
+        serialize_with = "crate::ir::ser_param_values",
+        deserialize_with = "crate::ir::de_param_values"
+    )]
     pub param_values: BTreeMap<String, crate::exactnum::Num>,
     #[serde(default)]
     pub params: Value,
@@ -515,7 +520,11 @@ pub fn de_param_values<'de, D: serde::Deserializer<'de>>(
 ) -> Result<BTreeMap<String, crate::exactnum::Num>, D::Error> {
     let raw: BTreeMap<String, Value> = serde::Deserialize::deserialize(d)?;
     raw.into_iter()
-        .map(|(k, v)| crate::exactnum::param_value(&v).map(|n| (k, n)).map_err(serde::de::Error::custom))
+        .map(|(k, v)| {
+            crate::exactnum::param_value(&v)
+                .map(|n| (k, n))
+                .map_err(serde::de::Error::custom)
+        })
         .collect()
 }
 
@@ -644,7 +653,8 @@ mod deformation_wire_tests {
         let mut part: PartNode = serde_json::from_value(serde_json::json!({
             "id": "soft_tissue",
             "geo": null,
-        })).unwrap();
+        }))
+        .unwrap();
         assert!(part.deformation().unwrap().is_none());
         let base = serde_json::to_value(&part).unwrap();
         assert!(base.get("deformation").is_none());
@@ -673,7 +683,11 @@ mod deformation_wire_tests {
             "deformation": {"skin": {"influences": [
                 {"joint": "elbow", "field": {"kind": "invalid"}}
             ]}},
-        })).unwrap();
-        assert!(part.deformation().unwrap_err().contains("invalid deformation"));
+        }))
+        .unwrap();
+        assert!(part
+            .deformation()
+            .unwrap_err()
+            .contains("invalid deformation"));
     }
 }

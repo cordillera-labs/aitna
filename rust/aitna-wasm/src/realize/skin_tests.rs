@@ -29,9 +29,14 @@ fn fixture() -> (Vec<PartOut>, Vec<Joint>, Vec<GltfClip>) {
             influences: vec![
                 JointInfluence {
                     joint: "upper".into(),
-                    field: WeightField::Complement { of: Box::new(ramp.clone()) },
+                    field: WeightField::Complement {
+                        of: Box::new(ramp.clone()),
+                    },
                 },
-                JointInfluence { joint: "elbow".into(), field: ramp },
+                JointInfluence {
+                    joint: "elbow".into(),
+                    field: ramp,
+                },
             ],
         },
         correctives: vec![CorrectiveTarget {
@@ -39,16 +44,18 @@ fn fixture() -> (Vec<PartOut>, Vec<Joint>, Vec<GltfClip>) {
             displacement: DisplacementField {
                 vector: [0.0, 0.2, 0.0],
                 mask: WeightField::Ramp {
-                    axis: [1.0, 0.0, 0.0], start: 0.0, end: 2.0,
+                    axis: [1.0, 0.0, 0.0],
+                    start: 0.0,
+                    end: 2.0,
                 },
             },
-            driver: PoseDriver { factors: vec![
-                PoseFactor {
+            driver: PoseDriver {
+                factors: vec![PoseFactor {
                     joint: "elbow".into(),
                     start: 0.0,
                     end: std::f64::consts::FRAC_PI_2,
-                },
-            ] },
+                }],
+            },
         }],
     };
     let parts = vec![PartOut {
@@ -92,10 +99,7 @@ fn fixture() -> (Vec<PartOut>, Vec<Joint>, Vec<GltfClip>) {
         tracks: vec![JointTrack {
             joint: "elbow".into(),
             translation: None,
-            rotation: Some(vec![
-                [1.0, 0.0, 0.0, 0.0],
-                [a.cos(), 0.0, 0.0, a.sin()],
-            ]),
+            rotation: Some(vec![[1.0, 0.0, 0.0, 0.0], [a.cos(), 0.0, 0.0, a.sin()]]),
         }],
         rest_hold: Vec::new(),
         advisories: Vec::new(),
@@ -108,7 +112,10 @@ fn fixture() -> (Vec<PartOut>, Vec<Joint>, Vec<GltfClip>) {
 fn decode(bytes: &[u8]) -> (Value, &[u8]) {
     assert_eq!(&bytes[0..4], b"glTF");
     assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2);
-    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize, bytes.len());
+    assert_eq!(
+        u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize,
+        bytes.len()
+    );
     let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
     assert_eq!(&bytes[16..20], b"JSON");
     let doc: Value = serde_json::from_slice(&bytes[20..20 + json_len]).unwrap();
@@ -142,14 +149,18 @@ fn accessor<'a>(doc: &Value, bin: &'a [u8], index: usize) -> (&'a [u8], usize) {
 
 fn read_f32(doc: &Value, bin: &[u8], index: usize) -> Vec<f32> {
     assert_eq!(doc["accessors"][index]["componentType"], 5126);
-    accessor(doc, bin, index).0.chunks_exact(4)
+    accessor(doc, bin, index)
+        .0
+        .chunks_exact(4)
         .map(|x| f32::from_le_bytes(x.try_into().unwrap()))
         .collect()
 }
 
 fn read_u16(doc: &Value, bin: &[u8], index: usize) -> Vec<u16> {
     assert_eq!(doc["accessors"][index]["componentType"], 5123);
-    accessor(doc, bin, index).0.chunks_exact(2)
+    accessor(doc, bin, index)
+        .0
+        .chunks_exact(2)
         .map(|x| u16::from_le_bytes(x.try_into().unwrap()))
         .collect()
 }
@@ -157,31 +168,44 @@ fn read_u16(doc: &Value, bin: &[u8], index: usize) -> Vec<u16> {
 // Independent, glTF-column-major 4x4 application, not the core Mat4 evaluator.
 fn apply_glb_matrix(m: &[f32], v: [f32; 3]) -> [f32; 3] {
     [
-        m[0]*v[0]+m[4]*v[1]+m[8]*v[2]+m[12],
-        m[1]*v[0]+m[5]*v[1]+m[9]*v[2]+m[13],
-        m[2]*v[0]+m[6]*v[1]+m[10]*v[2]+m[14],
+        m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12],
+        m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13],
+        m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14],
     ]
 }
 
 // Rotate using the exported glTF (x,y,z,w) quaternion.
 fn rotate_quaternion(v: [f32; 3], q: [f32; 4]) -> [f32; 3] {
-    let cross = |a: [f32; 3], b: [f32; 3]| [
-        a[1]*b[2]-a[2]*b[1],
-        a[2]*b[0]-a[0]*b[2],
-        a[0]*b[1]-a[1]*b[0],
-    ];
+    let cross = |a: [f32; 3], b: [f32; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
     let xyz = [q[0], q[1], q[2]];
     let c = cross(xyz, v);
-    let t = [2.0*c[0], 2.0*c[1], 2.0*c[2]];
+    let t = [2.0 * c[0], 2.0 * c[1], 2.0 * c[2]];
     let d = cross(xyz, t);
-    [v[0]+q[3]*t[0]+d[0], v[1]+q[3]*t[1]+d[1], v[2]+q[3]*t[2]+d[2]]
+    [
+        v[0] + q[3] * t[0] + d[0],
+        v[1] + q[3] * t[1] + d[1],
+        v[2] + q[3] * t[2] + d[2],
+    ]
 }
 
 #[test]
 fn production_glb_emits_skin_morph_and_pose_baked_weight_animation() {
     let (parts, joints, clips) = fixture();
     let (bytes, _) = build_glb(
-        &parts, &joints, &clips, None, &profile::GENERIC, None, None, None,
+        &parts,
+        &joints,
+        &clips,
+        None,
+        &profile::GENERIC,
+        None,
+        None,
+        None,
     );
     let (doc, bin) = decode(&bytes);
 
@@ -196,11 +220,11 @@ fn production_glb_emits_skin_morph_and_pose_baked_weight_animation() {
     let positions = read_f32(&doc, bin, idx(&attrs["POSITION"]));
     let weights = read_f32(&doc, bin, idx(&attrs["WEIGHTS_0"]));
     let joint_ids = read_u16(&doc, bin, idx(&attrs["JOINTS_0"]));
-    assert_eq!(positions.len(), 5*3);
-    assert_eq!(weights.len(), 5*4);
-    assert_eq!(joint_ids.len(), 5*4);
+    assert_eq!(positions.len(), 5 * 3);
+    assert_eq!(weights.len(), 5 * 4);
+    assert_eq!(joint_ids.len(), 5 * 4);
     for ws in weights.chunks_exact(4) {
-        assert!((ws.iter().sum::<f32>()-1.0).abs() < 2e-6);
+        assert!((ws.iter().sum::<f32>() - 1.0).abs() < 2e-6);
     }
 
     let targets = primitive["targets"].as_array().unwrap();
@@ -215,24 +239,39 @@ fn production_glb_emits_skin_morph_and_pose_baked_weight_animation() {
     assert_eq!(&weights[8..12], &[1.0, 0.0, 0.0, 0.0]);
     assert_eq!(joint_ids[8], 1);
     let morph = read_f32(&doc, bin, idx(&targets[0]["POSITION"]));
-    assert!((morph[2*3+2] + 0.2).abs() < 1e-6);
+    assert!((morph[2 * 3 + 2] + 0.2).abs() < 1e-6);
 
     let ibm = read_f32(&doc, bin, idx(&doc["skins"][0]["inverseBindMatrices"]));
     assert_eq!(ibm.len(), 32);
     assert!((ibm[16 + 12] + 1.0).abs() < 1e-6);
     let anim = &doc["animations"][0];
-    let node = doc["nodes"].as_array().unwrap().iter().position(|n| n["name"] == "continuous_arm").unwrap();
+    let node = doc["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|n| n["name"] == "continuous_arm")
+        .unwrap();
     assert_eq!(doc["nodes"][node]["skin"], 0);
-    let morph_channel = anim["channels"].as_array().unwrap().iter()
+    let morph_channel = anim["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
         .find(|c| c["target"]["node"] == node && c["target"]["path"] == "weights")
         .unwrap();
     let morph_sampler = &anim["samplers"][idx(&morph_channel["sampler"])];
     let driven_weights = read_f32(&doc, bin, idx(&morph_sampler["output"]));
     assert_eq!(driven_weights, vec![0.0, 1.0]);
 
-    let elbow_node = doc["nodes"].as_array().unwrap().iter()
-        .position(|n| n["name"] == "elbow").unwrap();
-    let rot_channel = anim["channels"].as_array().unwrap().iter()
+    let elbow_node = doc["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|n| n["name"] == "elbow")
+        .unwrap();
+    let rot_channel = anim["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
         .find(|c| c["target"]["node"] == elbow_node && c["target"]["path"] == "rotation")
         .unwrap();
     let rot_sampler = &anim["samplers"][idx(&rot_channel["sampler"])];
@@ -243,20 +282,23 @@ fn production_glb_emits_skin_morph_and_pose_baked_weight_animation() {
     // of Aitna's evaluator. At 90-degree flexion, source point (2,0,0)
     // becomes (0.8,1,0) in Aitna Z-up, or (0.8,0,-1) in glTF Y-up.
     let p = [
-        positions[6]+morph[6]*driven_weights[1],
-        positions[7]+morph[7]*driven_weights[1],
-        positions[8]+morph[8]*driven_weights[1],
+        positions[6] + morph[6] * driven_weights[1],
+        positions[7] + morph[7] * driven_weights[1],
+        positions[8] + morph[8] * driven_weights[1],
     ];
     let local = apply_glb_matrix(&ibm[16..32], p);
     let rotated = rotate_quaternion(local, q);
     let t = doc["nodes"][elbow_node]["translation"].as_array().unwrap();
     let out = [
-        rotated[0]+t[0].as_f64().unwrap() as f32,
-        rotated[1]+t[1].as_f64().unwrap() as f32,
-        rotated[2]+t[2].as_f64().unwrap() as f32,
+        rotated[0] + t[0].as_f64().unwrap() as f32,
+        rotated[1] + t[1].as_f64().unwrap() as f32,
+        rotated[2] + t[2].as_f64().unwrap() as f32,
     ];
     for (got, expected) in out.into_iter().zip([0.8, 0.0, -1.0]) {
-        assert!((got - expected).abs() < 3e-5, "GLB skin+morph mismatch: {got} != {expected}");
+        assert!(
+            (got - expected).abs() < 3e-5,
+            "GLB skin+morph mismatch: {got} != {expected}"
+        );
     }
 }
 
@@ -265,12 +307,22 @@ fn production_glb_without_deformation_has_no_skin_or_morph_channel() {
     let (mut parts, joints, clips) = fixture();
     parts[0].deformation = None;
     let (bytes, _) = build_glb(
-        &parts, &joints, &clips, None, &profile::GENERIC, None, None, None,
+        &parts,
+        &joints,
+        &clips,
+        None,
+        &profile::GENERIC,
+        None,
+        None,
+        None,
     );
     let (doc, _) = decode(&bytes);
     assert!(doc.get("skins").is_none());
     assert!(doc["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"].is_null());
     assert!(doc["meshes"][0]["primitives"][0].get("targets").is_none());
-    assert!(!doc["animations"][0]["channels"].as_array().unwrap().iter()
+    assert!(!doc["animations"][0]["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
         .any(|c| c["target"]["path"] == "weights"));
 }
