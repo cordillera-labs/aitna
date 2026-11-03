@@ -1319,6 +1319,10 @@ pub struct GltfClip {
     pub duration: f64,
     /// Key times in SECONDS, `0 … duration` inclusive.
     pub times: Vec<f64>,
+    /// The original authored DOF samples, before conversion to node TRS.
+    /// Corrective pose drivers read these exact joint values, not an angle
+    /// inferred by trying to reverse exported quaternions.
+    pub joint_dofs: BTreeMap<String, Vec<f64>>,
     pub tracks: Vec<JointTrack>,
     /// The REST-HOLD tracks of a named clip: every joint the clip does NOT
     /// drive, at its rest node-local TRS, ONE key. This is what makes a runtime
@@ -1790,6 +1794,7 @@ fn bake_from_ctx(
         name: name.to_string(),
         duration,
         times,
+        joint_dofs: dof_tracks.into_iter().collect(),
         tracks,
         rest_hold,
         advisories: dead_channels(
