@@ -1,0 +1,20 @@
+# EXPERIMENTAL anatomical stress fixture, not medically validated geometry.
+# Human elbow and axial forearm twist; drawn from six PR #46 stress categories.
+# Geometry is a simple circular sweep; neither muscle volume nor cross-section
+# anisotropy is represented. Structural source → skin/morph GLB validation only.
+human_forearm_twist = shape {
+  part tissue = sweep(circle(0.15)) along polyline([(0, 0, 0), (-0.45, 0, 0), (-0.9, 0, 0), (-1.1, 0, 0), (-1.5, 0, 0), (-2, 0, 0)])
+  part guide_shoulder = box((-0.08, -0.035, -0.035), (0.08, 0.035, 0.035))
+  anchor axis_shoulder = axis(segment((0, 0, -0.06), (0, 0, 0.06)))
+  part guide_elbow = box((-1.02, -0.035, -0.035), (-0.86, 0.035, 0.035))
+  anchor axis_elbow = axis(segment((-0.9, 0, -0.06), (-0.9, 0, 0.06)))
+  part guide_twist = box((-1.3, -0.035, -0.035), (-1.14, 0.035, 0.035))
+  anchor axis_twist = axis(segment((-1.16, 0, 0), (-1.04, 0, 0)))
+  joint shoulder = hinge guide_shoulder to:axis_shoulder -> shoulder_a: angle in -0.2..0.2 rest: 0
+  joint elbow = hinge guide_elbow on shoulder to:axis_elbow -> elbow_a: angle in 0..1.58 rest: 0
+  joint twist = hinge guide_twist on elbow to:axis_twist -> twist_a: angle in 0..2.1 rest: 0
+  deform tissue with:weights(shoulder: complement(ramp(along: (-1, 0, 0), over: 0.85..1.09)), elbow: (ramp(along: (-1, 0, 0), over: 0.85..1.09) * complement(ramp(along: (-1, 0, 0), over: 1.18..1.55))), twist: ramp(along: (-1, 0, 0), over: 1.18..1.55))
+  finish tissue with:material(base_colour: (0.7, 0.47, 0.34), roughness: 0.68)
+  animate elbow_a pingpong period: 2.2
+  animate twist_a pingpong period: 2.4
+}
