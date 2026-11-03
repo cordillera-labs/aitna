@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 10:29 PST — duplicate rest-rig identities rejected before animation baking; current-head CI running  
+**Last review:** 2026-11-03 11:36 PST — qualified instance hierarchy and inverse-bind regression added; current-head CI pending  
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Active implementation; production GLB path and corrected morph architecture are unverified pending clean CI.
@@ -18,8 +18,8 @@
 
 | Priority | Area | State | Acceptance criterion |
 |---|---|---|---|
-| P0 | Resolve PR #47 CI / Rust compilation | **Direct-push CI green on 5374b58; latest 32be971 still running** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
-| P0 | Format and validate the new GLB writer | **Debian build/parity green on 5374b58; latest head pending** | `cargo fmt --all --check`, texture exporter, release test workflow green; remove temporary formatting-repair workflow after use |
+| P0 | Resolve PR #47 CI / Rust compilation | **Debug, strict IR and optimized geometry passed on 284bc60; optimized mesh running; new test pending** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
+| P0 | Format and validate the new GLB writer | **Debian build/parity green on 5374b58; 284bc60 CI still running** | `cargo fmt --all --check`, texture exporter, release test workflow green; remove temporary formatting-repair workflow after use |
 | P0 | Run VTK smoke on AVX-capable runner | **AVX preflight passed; release fixture compatibility repaired; current run queued** | `gh release` can find packages with explicit `GH_REPO`; harness can render reference asset |
 | P1 | Independent GLB skin+morph correctness | **End-point, blended-vertex and duplicated seam-corner tests authored; new checks not yet observed** | Independent decoder reconstructs neutral and posed vertices; validates bind matrices, joint and morph channels, normals, textured UV seams |
 | P1 | Preserve Python/Rust IR parity | **Partially implemented** | Optional `PartNode.deformation` round-trips losslessly; ordinary 6.0 IR unchanged; parser/compiler and feature parity tested |
@@ -53,6 +53,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 11:36 PST — qualified instance hierarchy rest-frame regression
+
+- **Engineering (same atomic commit as this log):** add a four-joint, two-instance rest-hierarchy regression in `rust/aitna-core/src/skinning.rs`, checking inverse-bind round trips for independently placed left/right root and elbow nodes and rejection of unknown parents and cycles. This tests the core rest-frame boundary, **not** production exporter instance remapping or authored syntax.
+- **Checks:** [Debian 41684913620](https://github.com/cordillera-labs/aitna/actions/runs/41684913620) on prior `284bc60` was **in progress**: debug tests, strict IR comparison and optimized geometry parity succeeded; optimized mesh parity running. This new test has **not** executed. Latest previously completed Debian [41665264577](https://github.com/cordillera-labs/aitna/actions/runs/41665264577) passed on `5374b58`. No current-head green claim. Release corpus 418 vs 432 remains blocked.
+- **Architecture:** November 2 integration and syntax proposals remain unratified; PR #46 anatomical inversions remain a quality blocker. PR #47 remains draft. No temporary formatting-repair workflow remains according to prior iteration log; no release publication.
+- **Next:** inspect the triggered Debian run for this commit and repair its first failure; then build the production GLB two-instance fixture with independently animated qualified joints and actual UV/material seam expansion.
+
 
 ### 2026-11-03 10:29 PST — validate rest-rig identities before animation baking
 

@@ -723,6 +723,42 @@ mod tests {
     }
 
     #[test]
+    fn qualified_instance_hierarchies_have_independent_rest_frames() {
+        use crate::rigmath::{Joint, JointKind};
+        let make = |id: &str, parent: Option<&str>, pivot: Vec3| Joint {
+            id: id.into(),
+            kind: JointKind::Hinge,
+            pivot,
+            axis: [0.0, 0.0, 1.0],
+            path_pieces: None,
+            parent: parent.map(str::to_owned),
+            rest: 0.0,
+        };
+        let joints = [
+            make("left/root", None, [1.0, 0.0, 0.0]),
+            make("left/elbow", Some("left/root"), [2.0, 0.0, 0.0]),
+            make("right/root", None, [10.0, 0.0, 0.0]),
+            make("right/elbow", Some("right/root"), [11.0, 0.0, 0.0]),
+        ];
+        let worlds = rest_joint_worlds(&joints).unwrap();
+        let ibm = inverse_binds(&worlds).unwrap();
+        for (i, expected) in [[1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [10.0, 0.0, 0.0], [11.0, 0.0, 0.0]]
+            .into_iter()
+            .enumerate()
+        {
+            let transformed = worlds[i].matmul(&ibm[i]).transform_point(expected);
+            for (actual, wanted) in transformed.into_iter().zip(expected) {
+                assert!((actual - wanted).abs() < 1e-10);
+            }
+        }
+        let mut broken = joints.to_vec();
+        broken[3].parent = Some("left/missing".into());
+        assert!(rest_joint_worlds(&broken).unwrap_err().contains("unknown parent"));
+        broken[3].parent = Some("right/elbow".into());
+        assert!(rest_joint_worlds(&broken).unwrap_err().contains("cycle"));
+    }
+
+    #[test]
     fn bind_pose_may_have_nonzero_rest_rotation() {
         let rest_world = vec![
             Mat4::IDENT,
