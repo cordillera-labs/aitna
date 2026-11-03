@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 07:30 PDT — quarter-time SLERP seam regression added (CI pending)  
+**Last review:** 2026-11-03 08:33 PST — direct-push CI coverage restored for draft deformation branch (validation pending)  
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Active implementation; production GLB path and corrected morph architecture are unverified pending clean CI.
@@ -18,7 +18,7 @@
 
 | Priority | Area | State | Acceptance criterion |
 |---|---|---|---|
-| P0 | Resolve PR #47 CI / Rust compilation | **Worktree collision repair prepared; new run pending** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
+| P0 | Resolve PR #47 CI / Rust compilation | **Worktree collision repair prepared; direct-push CI trigger added; verification pending** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
 | P0 | Format and validate the new GLB writer | **Formatting repairs committed; CI verification pending** | `cargo fmt --all --check`, texture exporter, release test workflow green; remove temporary formatting-repair workflow after use |
 | P0 | Run VTK smoke on AVX-capable runner | **AVX preflight passed; release fixture compatibility repaired; current run queued** | `gh release` can find packages with explicit `GH_REPO`; harness can render reference asset |
 | P1 | Independent GLB skin+morph correctness | **End-point, blended-vertex and duplicated seam-corner tests authored; new checks not yet observed** | Independent decoder reconstructs neutral and posed vertices; validates bind matrices, joint and morph channels, normals, textured UV seams |
@@ -53,6 +53,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 08:33 PST — restore executable CI coverage for draft deformation branch
+
+- **Root cause:** GitHub Actions showed no runs beyond head `063ecf7` despite six later commits, including skinning numerical tests and the isolated parity-worktree repair. The release workflow only triggered on `pull_request` and `releases/latest` pushes. Connector-authored updates to the draft head were not producing visible PR synchronize runs; the numerical regressions and worktree repair therefore had no CI evidence.
+- **Engineering commit:** [`5374b58`](https://github.com/cordillera-labs/aitna/commit/5374b588aa962c71146c5e423f8f1db1e84b6cf4) adds a *branch-scoped* direct-push trigger to the existing Debian CLI test/parity workflow. Feature-branch pushes use a merge-base IR baseline (as PRs do) and **never package or publish**. Release pushes still use current `main` for strict corpus comparison, and publishing remains restricted to `releases/latest`. No grammar changes.
+- **Checks:** at inspection the latest completed render [41610140616](https://github.com/cordillera-labs/aitna/actions/runs/41610140616) and texture [41610140584](https://github.com/cordillera-labs/aitna/actions/runs/41610140584) were green on older `063ecf7`; Debian [41610140569](https://github.com/cordillera-labs/aitna/actions/runs/41610140569) failed at shared worktree creation. Release [41610140440](https://github.com/cordillera-labs/aitna/actions/runs/41610140440) failed genuine 418/432 IR corpus regression. New run at observation: [41665264577](https://github.com/cordillera-labs/aitna/actions/runs/41665264577) (in_progress). **No new test pass claimed.**
+- **Next:** inspect first direct-push Debian job and its failure logs. If green, proceed to real material/UV seam and instanced-joint identity tests. PR #46 still reports anatomical inversion; `deform`/`correct` remains unratified, PR #47 draft, no release promotion.
+
 
 ### 2026-11-03 07:30 PDT — non-midpoint glTF quaternion interpolation regression
 
