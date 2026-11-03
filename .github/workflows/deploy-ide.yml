@@ -26,6 +26,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
+        # Shared older x64 runners need the non-SSE4.1 rustup bootstrap.
+        env:
+          RUSTUP_VERSION: '1.29.1'
         with:
           targets: wasm32-unknown-unknown
 
