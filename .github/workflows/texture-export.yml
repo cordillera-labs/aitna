@@ -109,6 +109,21 @@ jobs:
           assert set(fixed)=={1024},fixed
           print('Auto:',auto,'Fixed:',fixed)
           PY
+      - name: Export all six authored anatomical skinning GLBs
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/anatomy
+          for case in human_arm human_forearm_twist human_leg quadruped_fore quadruped_hind raptor_tail; do
+            rust/target/debug/aitna export glb "aitna/eval/programs/anatomy_deform/${case}.aitna" \
+              --output "evidence/anatomy/${case}.glb" --json > "evidence/anatomy/${case}.json"
+          done
+          python3 packaging/validate-glb.py evidence/anatomy/*.glb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aitna-authored-anatomy-six-glbs
+          path: evidence/anatomy/
+          if-no-files-found: error
+          retention-days: 14
       - name: Build optimized CLI for real local material comparison
         working-directory: rust
         run: cargo build --release --locked -p aitna-cli
