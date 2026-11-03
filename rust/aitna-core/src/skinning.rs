@@ -812,6 +812,43 @@ mod tests {
     }
 
     #[test]
+    fn gltf_inverse_binds_round_trip_rotated_and_translated_rest_frames() {
+        // Decode the exported column-major f32 accessor independently, then
+        // apply the Y-up basis to the original rest frames. This catches
+        // transpose mistakes hidden by translation-only bind tests.
+        let basis = Mat4::of([
+            1.0, 0.0, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
+            0.0, -1.0, 0.0, 0.0,
+            0.0, 0.0, 0.0, 1.0,
+        ]);
+        let reverse = basis.ortho_inverse();
+        let worlds = [
+            Mat4::translate([1.25, -2.0, 3.5])
+                .matmul(&Mat4::rot('z', FRAC_PI_2)),
+            Mat4::translate([-4.0, 1.0, 0.5])
+                .matmul(&Mat4::rot('x', FRAC_PI_2)),
+        ];
+        let exported = gltf_inverse_binds(&worlds).unwrap();
+        for (world, columns) in worlds.iter().zip(exported) {
+            let mut row_major = [0.0; 16];
+            for row in 0..4 {
+                for col in 0..4 {
+                    row_major[row * 4 + col] = f64::from(columns[col * 4 + row]);
+                }
+            }
+            let decoded = Mat4::of(row_major);
+            let gltf_world = basis.matmul(world).matmul(&reverse);
+            for point in [[0.0, 0.0, 0.0], [2.0, -1.0, 3.0]] {
+                let restored = gltf_world.matmul(&decoded).xform_point(point);
+                for (actual, expected) in restored.into_iter().zip(point) {
+                    assert!((actual - expected).abs() < 2e-6);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn additive_correctives_are_neutral_at_rest_and_pose_driven() {
         use std::collections::BTreeMap;
         let mut q = BTreeMap::from([("elbow".into(), 0.0), ("twist".into(), 0.0)]);

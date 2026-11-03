@@ -54,6 +54,15 @@
 
 ## Iteration log
 
+### 2026-11-03 12:32 PST — rotated glTF inverse-bind decoding regression
+
+- **Engineering:** added an independent column-major f32 inverse-bind decode and neutral-pose round-trip regression for two nontrivial rotated/translated rest joints in `rust/aitna-core/src/skinning.rs`. Unlike the earlier translation-only assertion, this detects row/column transposition and Y-up basis errors; it is not yet a full production GLB two-instance fixture.
+- **Checks inspected:** [Debian 41684913620](https://github.com/cordillera-labs/aitna/actions/runs/41684913620) completed **successfully** on preceding `284bc60`, including debug tests, strict IR comparison, optimized geometry/mesh parity, CLI build and GLB validation. [Debian 41676105812](https://github.com/cordillera-labs/aitna/actions/runs/41676105812) also passed. The new regression has **not yet been executed** by CI; no current-head green claim. Release corpus mismatch (418 vs 432) remains separate.
+- **Architecture and blockers:** November 2 integration and syntax proposals remain unratified; PR #46 anatomy research reports deep-flexion inversions and invalid hindleg rest mesh. No release promotion. This atomic commit modifies the test and this tracker together; the resulting SHA is available in the branch history.
+- **Next:** inspect current-head Debian logs and repair failures, then exercise actual production GLB with two separately animated instances and UV/material seam duplication.
+
+
+
 ### 2026-11-03 11:36 PST — qualified instance hierarchy rest-frame regression
 
 - **Engineering (same atomic commit as this log):** add a four-joint, two-instance rest-hierarchy regression (follow-up API spelling repair `xform_point`) in `rust/aitna-core/src/skinning.rs`, checking inverse-bind round trips for independently placed left/right root and elbow nodes and rejection of unknown parents and cycles. This tests the core rest-frame boundary, **not** production exporter instance remapping or authored syntax.
