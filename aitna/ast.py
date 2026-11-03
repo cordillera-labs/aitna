@@ -208,6 +208,13 @@ class AttachStmt(Node):
 
 
 @dataclass
+class DeformStmt(Node):
+    """Experimental rest-space influence relation on an existing part."""
+    target: Node = None
+    weights: Node = None
+
+
+@dataclass
 class FinishStmt(Node):             # finish <region> with:<material> [uv:box|triplanar|generated]
     target: Node = None            # part name / .front/.back / region selector (Solid|Surface)
     material: Node = None          # an expr of sort Material
