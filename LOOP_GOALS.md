@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 08:33 PST — direct-push CI coverage restored for draft deformation branch (validation pending)  
+**Last review:** 2026-11-03 09:36 PST — ambiguous instanced joint palette rejected; current-head CI pending  
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Active implementation; production GLB path and corrected morph architecture are unverified pending clean CI.
@@ -24,7 +24,7 @@
 | P1 | Independent GLB skin+morph correctness | **End-point, blended-vertex and duplicated seam-corner tests authored; new checks not yet observed** | Independent decoder reconstructs neutral and posed vertices; validates bind matrices, joint and morph channels, normals, textured UV seams |
 | P1 | Preserve Python/Rust IR parity | **Partially implemented** | Optional `PartNode.deformation` round-trips losslessly; ordinary 6.0 IR unchanged; parser/compiler and feature parity tested |
 | P1 | Implement authored deformation syntax | **Design candidate only** | Cold authoring test for relation-based `deform … with: weights(…)` and `correct … on … with: … when: …`; parser/AST/value/type/sort/compiler Python+Rust, diagnostics and grammar-freeze tests |
-| P1 | Compound/instanced rigs | **Not started** | Fully qualified joint IDs, source provenance, rest-coordinate mapping and no cross-instance leakage; skeleton-only joints addressed |
+| P1 | Compound/instanced rigs | **Palette uniqueness validation + instance isolation regression committed; exporter namespace wiring pending** | Fully qualified joint IDs, source provenance, rest-coordinate mapping and no cross-instance leakage; skeleton-only joints addressed |
 | P2 | Anatomy correctness fixtures | **Research available** | Human elbow, knee, quadruped foreleg/hindleg, tail and twist fixtures; quantitative volume, topology/inversion, and silhouette results at multiple resolutions and extreme poses |
 | P2 | Corrective authoring workflow | **Not integrated** | Reproducible fitting pipeline from posed reference forms to compact rest-space displacement functions; inspect/export/import with stable identities, no mandatory optimizer dependency |
 | P2 | Consumer capability profiles | **Partially implemented** | Explicit notice: generic GLB bakes pose-to-morph drivers into clips and does not preserve arbitrary interactive drivers; optionally add richer target profiles |
@@ -53,6 +53,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 09:36 PST — fail closed on ambiguous instanced joint palettes
+
+- **Engineering commit:** [`6c36806`](https://github.com/cordillera-labs/aitna/commit/6c3680691d5d532c3d6e4340ded4db1ea872eb10) rejects duplicate joint identities in the supplied palette *before* sampling, even if the binding references that ID only once. Previously `position()` silently selected the first duplicate, permitting cross-instance joint misrouting. Added a Rust regression with distinct `left/elbow` and `right/elbow` IDs, independently posed transforms, unresolved unqualified references, and duplicate-palette errors for both full and glTF-lowered sampling. This is an identity guard, **not** complete instance namespace remapping.
+- **Architecture:** re-read both November 2 plans and PR #46 anatomy research file inventory; preserved proposed/unratified `deform`/`correct` syntax and existing IR wire. Main latest `77eb865`; PR #47 remains draft, PR #46 unmerged.
+- **Checks:** direct-push Debian [41665264577](https://github.com/cordillera-labs/aitna/actions/runs/41665264577) was still running on `5374b58`; [41665297015](https://github.com/cordillera-labs/aitna/actions/runs/41665297015) was cancelled; [41676060303](https://github.com/cordillera-labs/aitna/actions/runs/41676060303) queued on `6c36806`. No passing result for this new test. Last successful render [41610140616](https://github.com/cordillera-labs/aitna/actions/runs/41610140616) and texture [41610140584](https://github.com/cordillera-labs/aitna/actions/runs/41610140584) remain on older `063ecf7`. Release branch strict 418/432 corpus mismatch remains unresolved.
+- **Next:** inspect active Debian test/parity logs and fix first failure; then verify instance-local palette construction in the actual GLB exporter and add a source-to-GLB two-instance fixture. Run cargo format/test gates on the runner before treating this as verified.
+
 
 ### 2026-11-03 08:33 PST — restore executable CI coverage for draft deformation branch
 
