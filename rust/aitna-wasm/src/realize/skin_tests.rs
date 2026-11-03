@@ -405,4 +405,84 @@ fn duplicated_surface_corners_retain_identical_skin_and_corrective_samples() {
     assert_eq!(&morph[3..6], &morph[15..18]);
     assert_eq!(&weights[20..24], &[0.5, 0.5, 0.0, 0.0]);
     assert!((morph[17] + 0.1).abs() < 1e-6);
+
+    // Reconstruct both seam corners at the *animated* pose, not just at rest.
+    // This catches divergent skinning after export even when the static
+    // attributes happen to compare equal.
+    let ibm = read_f32(
+        &doc,
+        bin,
+        index(&doc["skins"][0]["inverseBindMatrices"]),
+    );
+    let anim = &doc["animations"][0];
+    let elbow_node = doc["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|node| node["name"] == "elbow")
+        .unwrap();
+    let rotation_channel = anim["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|channel| {
+            channel["target"]["node"] == elbow_node
+                && channel["target"]["path"] == "rotation"
+        })
+        .unwrap();
+    let rotation_sampler = &anim["samplers"][index(&rotation_channel["sampler"])];
+    let rotations = read_f32(&doc, bin, index(&rotation_sampler["output"]));
+    let q: [f32; 4] = rotations[4..8].try_into().unwrap();
+    let translation = doc["nodes"][elbow_node]["translation"].as_array().unwrap();
+    let t = [
+        translation[0].as_f64().unwrap() as f32,
+        translation[1].as_f64().unwrap() as f32,
+        translation[2].as_f64().unwrap() as f32,
+    ];
+    let morph_channel = anim["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|channel| channel["target"]["path"] == "weights")
+        .unwrap();
+    let morph_sampler = &anim["samplers"][index(&morph_channel["sampler"])];
+    let animated_weights = read_f32(&doc, bin, index(&morph_sampler["output"]));
+    assert_eq!(animated_weights, vec![0.0, 1.0]);
+    let posed = |vertex: usize| -> [f32; 3] {
+        let base = vertex * 3;
+        let p = [
+            positions[base] + morph[base] * animated_weights[1],
+            positions[base + 1] + morph[base + 1] * animated_weights[1],
+            positions[base + 2] + morph[base + 2] * animated_weights[1],
+        ];
+        let elbow_local = apply_glb_matrix(&ibm[16..32], p);
+        let elbow_rotated = rotate_quaternion(elbow_local, q);
+        let elbow_posed = [
+            elbow_rotated[0] + t[0],
+            elbow_rotated[1] + t[1],
+            elbow_rotated[2] + t[2],
+        ];
+        let mut out = [0.0; 3];
+        for slot in 0..4 {
+            let weight = weights[vertex * 4 + slot];
+            let joint = joints[vertex * 4 + slot];
+            let transformed = match joint {
+                0 => p,
+                1 => elbow_posed,
+                other => panic!("unexpected joint palette index {other}"),
+            };
+            for axis in 0..3 {
+                out[axis] += weight * transformed[axis];
+            }
+        }
+        out
+    };
+    for vertex in [1, 5] {
+        for (actual, expected) in posed(vertex).into_iter().zip([0.95, 0.0, -0.05]) {
+            assert!(
+                (actual - expected).abs() < 3e-5,
+                "animated seam vertex {vertex}: {actual} != {expected}"
+            );
+        }
+    }
 }

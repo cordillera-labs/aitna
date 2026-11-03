@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 04:28 PST — duplicated seam-corner GLB regression added (CI pending)  
+**Last review:** 2026-11-03 05:31 PST — animated seam-corner GLB reconstruction added (CI pending)  
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Active implementation; production GLB path and corrected morph architecture are unverified pending clean CI.
@@ -53,6 +53,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 05:31 PST — independent animated seam reconstruction
+
+- **Engineering (this atomic commit):** extend `duplicated_surface_corners_retain_identical_skin_and_corrective_samples` with independently decoded glTF inverse-bind matrices, rotation and morph animation channels. Numerically reconstruct both coincident but topologically distinct corners at 90° elbow flexion, including 50/50 LBS and morph-before-skin; both must yield (0.95, 0, -0.05) in glTF coordinates within 3e-5. The existing static attribute equality remains. This is **not** yet a true UV/material split.
+- **Observed CI:** API latest still shows [render 41610140616](https://github.com/cordillera-labs/aitna/actions/runs/41610140616) and [texture 41610140584](https://github.com/cordillera-labs/aitna/actions/runs/41610140584) successful on `063ecf7`; [Debian 41610140569](https://github.com/cordillera-labs/aitna/actions/runs/41610140569) failed on the previously diagnosed fixed worktree path. No newer run is visible for worktree fix `da44c31` or seam changes. No test execution or passing result is claimed for this commit.
+- **Architecture:** Candidate `deform`/`correct` syntax remains unratified; PR #46's sampled anatomical inversions remain a hard quality blocker. Main's recent changes were inspected; do not merge the draft.
+- **Next:** obtain real CI execution for this branch, diagnose any failure from job logs, then exercise an actual UV/material seam and instance-local joint remapping. Release branch still needs IR corpus reconciliation (418 vs main 432).
+
 
 ### 2026-11-03 04:28 PST — independent duplicated-corner deformation regression
 
