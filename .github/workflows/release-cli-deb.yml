@@ -10,7 +10,9 @@ on:
       - '**.md'
       - 'agent-plans/**'
   push:
-    branches: [releases/latest]
+    # Connector commits to the draft branch do not always produce a PR
+    # synchronize event; exercise numerical regressions on every head push.
+    branches: [releases/latest, feat/skinned-deformation-phase1]
   workflow_dispatch:
 
 permissions:
@@ -37,7 +39,7 @@ jobs:
       # Packaging runs on a release push, a manual run, and a promotion PR
       # into releases/latest. An ordinary PR into main runs the tests and the
       # parity gates only: nothing consumes its package.
-      PACKAGE: ${{ github.event_name != 'pull_request' || github.base_ref == 'releases/latest' }}
+      PACKAGE: ${{ github.ref == 'refs/heads/releases/latest' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/releases/latest') || github.base_ref == 'releases/latest' }}
       # Do not let either host's AVX support leak into release binaries.
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
     steps:
@@ -81,7 +83,7 @@ jobs:
           # look like deleted fixtures on a long-lived PR. Release promotion
           # continues to compare against current main and fails if behind.
           git fetch --no-tags origin main:refs/remotes/origin/main
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" || "$GITHUB_REF" == "refs/heads/feat/skinned-deformation-phase1" ]]; then
             git fetch --no-tags --unshallow origin 2>/dev/null || true
             baseline="$(git merge-base HEAD refs/remotes/origin/main)"
             test -n "$baseline"
