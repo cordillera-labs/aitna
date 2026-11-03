@@ -47,6 +47,8 @@ use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
 mod session;
+#[cfg(test)]
+mod skin_tests;
 pub use session::BuildSession;
 
 /// One realized part: the export name, the mesh (Y-up f32 positions ready for
