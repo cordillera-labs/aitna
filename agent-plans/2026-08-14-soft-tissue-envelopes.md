@@ -142,3 +142,17 @@ and the GLSL emitter are hand-rolled small).
   cold authors call these things unprimed.
 - Eval round before any spelling, as always: what do cold authors
   reach for when a brief demands a creature limb that bends smoothly?
+
+## 2026-11-02 research result: posed path sweeps (NOT RATIFIED)
+
+The [posed-path sweep experiment](attachments/2026-11-02-posed-path-sweep-spike.md)
+compares an alternative organic denotation reusing Aitna's existing
+`Path{Framed}`, `sweep`, and loft-like section profiles. A stdlib-only
+mathematical probe based on the dinosaur-earth raptor tail finds a workable
+continuous surface with persistent section coordinates in ordinary poses,
+but also shows why centerline-only deformation loses axial twist and why
+strong bends can locally invert a thick swept surface. The experimental
+surface and conventional rest-mesh linear skinning disagree even when driven
+by the same bone transforms. This **does not replace** the bone-field
+approach or ratify new syntax. Next evaluate both against shared anatomical
+briefs and declared animation-domain validity tests.

@@ -1,0 +1,165 @@
+{
+  "rest": {
+    "centerline_length_ratio": 1,
+    "minimum_posed_tangent_norm": 4.913163,
+    "max_curvature_times_radius": 0.137565,
+    "adjacent_direct_frame_flips": 0,
+    "lbs_vs_sweep_rms": 0,
+    "lbs_vs_sweep_max": 0,
+    "inverted_fraction": 0,
+    "minimum_signed_area_jacobian": 0.273687
+  },
+  "gentle": {
+    "centerline_length_ratio": 1.000413,
+    "minimum_posed_tangent_norm": 4.884647,
+    "max_curvature_times_radius": 0.431087,
+    "adjacent_direct_frame_flips": 0,
+    "lbs_vs_sweep_rms": 0.00661,
+    "lbs_vs_sweep_max": 0.026941,
+    "inverted_fraction": 0,
+    "minimum_signed_area_jacobian": 0.273687
+  },
+  "strong": {
+    "centerline_length_ratio": 1.008379,
+    "minimum_posed_tangent_norm": 4.186773,
+    "max_curvature_times_radius": 1.895932,
+    "adjacent_direct_frame_flips": 0,
+    "lbs_vs_sweep_rms": 0.030299,
+    "lbs_vs_sweep_max": 0.110518,
+    "inverted_fraction": 0.020833,
+    "minimum_signed_area_jacobian": -1.308441
+  },
+  "fold": {
+    "centerline_length_ratio": 1.010013,
+    "minimum_posed_tangent_norm": 3.245561,
+    "max_curvature_times_radius": 6.603019,
+    "adjacent_direct_frame_flips": 0,
+    "lbs_vs_sweep_rms": 0.05403,
+    "lbs_vs_sweep_max": 0.213274,
+    "inverted_fraction": 0.045833,
+    "minimum_signed_area_jacobian": -7.420194
+  },
+  "axial": {
+    "centerline_length_ratio": 1.000232,
+    "minimum_posed_tangent_norm": 4.904271,
+    "max_curvature_times_radius": 0.338606,
+    "adjacent_direct_frame_flips": 0,
+    "lbs_vs_sweep_rms": 0.019163,
+    "lbs_vs_sweep_max": 0.081605,
+    "inverted_fraction": 0,
+    "minimum_signed_area_jacobian": 0.273687
+  },
+  "sampling_comparison": {
+    "rmf_24_vs_256_at_s_0_77": 0.000128596,
+    "rmf_256_vs_1024_at_s_0_77": 0.000001483,
+    "direct_repeat_same_s_theta": true
+  },
+  "axial_straight_path": {
+    "max_centerline_difference_from_rest": 0,
+    "rmf_vs_orientation_aware_surface_at_s_0_6": 0.548329
+  },
+  "mesh_tessellation_error": {
+    "16x12": 0.06573892,
+    "32x24": 0.01955156,
+    "64x48": 0.01160382,
+    "128x96": 0.00134141
+  },
+  "strong_amplitude_sweep": [
+    {
+      "amplitude": 0,
+      "curvature_radius": 0.134,
+      "inverted_fraction": 0,
+      "minimum_signed_area_jacobian": 0.302053
+    },
+    {
+      "amplitude": 0.1,
+      "curvature_radius": 0.253,
+      "inverted_fraction": 0,
+      "minimum_signed_area_jacobian": 0.302053
+    },
+    {
+      "amplitude": 0.2,
+      "curvature_radius": 0.396,
+      "inverted_fraction": 0,
+      "minimum_signed_area_jacobian": 0.302053
+    },
+    {
+      "amplitude": 0.3,
+      "curvature_radius": 0.54,
+      "inverted_fraction": 0,
+      "minimum_signed_area_jacobian": 0.302053
+    },
+    {
+      "amplitude": 0.4,
+      "curvature_radius": 0.68,
+      "inverted_fraction": 0,
+      "minimum_signed_area_jacobian": 0.302053
+    },
+    {
+      "amplitude": 0.5,
+      "curvature_radius": 0.834,
+      "inverted_fraction": 0,
+      "minimum_signed_area_jacobian": 0.302053
+    },
+    {
+      "amplitude": 0.6,
+      "curvature_radius": 1.023,
+      "inverted_fraction": 0,
+      "minimum_signed_area_jacobian": 0.302053
+    },
+    {
+      "amplitude": 0.7,
+      "curvature_radius": 1.221,
+      "inverted_fraction": 0.002083,
+      "minimum_signed_area_jacobian": -0.005518
+    },
+    {
+      "amplitude": 0.8,
+      "curvature_radius": 1.43,
+      "inverted_fraction": 0.00625,
+      "minimum_signed_area_jacobian": -0.359779
+    },
+    {
+      "amplitude": 0.9,
+      "curvature_radius": 1.651,
+      "inverted_fraction": 0.0125,
+      "minimum_signed_area_jacobian": -0.719688
+    },
+    {
+      "amplitude": 1,
+      "curvature_radius": 1.885,
+      "inverted_fraction": 0.025,
+      "minimum_signed_area_jacobian": -1.084739
+    },
+    {
+      "amplitude": 1.1,
+      "curvature_radius": 2.135,
+      "inverted_fraction": 0.029167,
+      "minimum_signed_area_jacobian": -1.454172
+    },
+    {
+      "amplitude": 1.2,
+      "curvature_radius": 2.402,
+      "inverted_fraction": 0.033333,
+      "minimum_signed_area_jacobian": -1.826916
+    },
+    {
+      "amplitude": 1.3,
+      "curvature_radius": 2.687,
+      "inverted_fraction": 0.039583,
+      "minimum_signed_area_jacobian": -2.201523
+    },
+    {
+      "amplitude": 1.4,
+      "curvature_radius": 2.992,
+      "inverted_fraction": 0.04375,
+      "minimum_signed_area_jacobian": -2.576089
+    },
+    {
+      "amplitude": 1.5,
+      "curvature_radius": 3.317,
+      "inverted_fraction": 0.047917,
+      "minimum_signed_area_jacobian": -2.948183
+    }
+  ]
+}
