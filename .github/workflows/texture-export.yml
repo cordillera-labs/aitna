@@ -12,9 +12,17 @@ permissions:
   contents: read
 jobs:
   exporter:
-    runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64]
+    container:
+      image: ubuntu:24.04
     timeout-minutes: 35
     steps:
+      - name: Prepare isolated Rust build environment
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git sudo build-essential pkg-config libssl-dev python3
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
