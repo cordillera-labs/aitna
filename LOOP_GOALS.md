@@ -54,6 +54,14 @@
 
 ## Iteration log
 
+### 2026-11-03 13:34 PST — five-influence numerical oracle regression
+
+- **Engineering (atomic commit with this tracker):** added a five-joint, nonuniform-weight numerical LBS regression in `rust/aitna-core/src/skinning.rs`. All five joints have different translations and an independently computed weighted analytic target; the full engine-independent evaluator must preserve every contribution, while the four-slot glTF sample explicitly rejects the unsupported realization. This enforces the architecture's authored-value vs consumer-lowering boundary without ratifying source syntax.
+- **Repository inspection:** PR #47 remains draft at `5cfcf929a6f7f4a85f48bf487705279c93a89214`; main has newer fixture/CI changes (including `77eb865`) not assumed merged into this branch. PR #46 still reports deep-flexion inversions and invalid hindleg neutral geometry. The November 2 architecture and syntax candidates remain proposals.
+- **Checks:** previously completed [Debian run 41684913620](https://github.com/cordillera-labs/aitna/actions/runs/41684913620) passed on an older commit. The new test has **not been executed** locally or by CI. No new success claim; check the next branch push workflow and repair any failure.
+- **Blockers / next:** verify current-head CI; implement production two-instance animated GLB decoding and actual UV/material seam, then authored syntax/parity and reproducible anatomy quality measurements. Release branch 418-vs-432 corpus mismatch remains separately blocked. No release or syntax ratification.
+
+
 ### 2026-11-03 12:32 PST — rotated glTF inverse-bind decoding regression
 
 - **Engineering:** added an independent column-major f32 inverse-bind decode and neutral-pose round-trip regression for two nontrivial rotated/translated rest joints in `rust/aitna-core/src/skinning.rs`. Unlike the earlier translation-only assertion, this detects row/column transposition and Y-up basis errors; it is not yet a full production GLB two-instance fixture.

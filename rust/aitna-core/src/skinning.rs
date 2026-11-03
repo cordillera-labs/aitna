@@ -902,6 +902,39 @@ mod tests {
     }
 
     #[test]
+    fn full_influence_oracle_preserves_five_independent_joint_contributions() {
+        // Five active influences are valid in the authored value model even
+        // though the initial glTF consumer only supports four slots.
+        let ids: Vec<String> = (0..5).map(|i| format!("joint{i}")).collect();
+        let binding = SkeletalBinding {
+            influences: (0..5)
+                .map(|i| JointInfluence {
+                    joint: ids[i].clone(),
+                    field: WeightField::Constant {
+                        value: f64::from(i + 1),
+                    },
+                })
+                .collect(),
+        };
+        let point = [0.5, -1.0, 2.0];
+        let weights = binding.weights(point, &ids).unwrap();
+        assert_eq!(weights.len(), 5);
+        assert!(binding.sample(point, &ids).unwrap_err().contains("four"));
+
+        let posed: Vec<Mat4> = (0..5)
+            .map(|i| Mat4::translate([f64::from(i), f64::from(i * i), 0.0]))
+            .collect();
+        let inverse_bind = vec![Mat4::IDENT; 5];
+        let result = evaluate_lbs_full(point, &weights, &posed, &inverse_bind).unwrap();
+        let denominator: f64 = (1..=5).map(f64::from).sum();
+        let dx: f64 = (0..5).map(|i| f64::from((i + 1) * i)).sum::<f64>() / denominator;
+        let dy: f64 = (0..5).map(|i| f64::from((i + 1) * i * i)).sum::<f64>() / denominator;
+        for (actual, expected) in result.into_iter().zip([point[0] + dx, point[1] + dy, point[2]]) {
+            assert!((actual - expected).abs() < 1e-12);
+        }
+    }
+
+    #[test]
     fn singular_rest_and_unbalanced_samples_fail() {
         assert!(inverse_binds(&[Mat4::scale([1.0, 0.0, 1.0])])
             .unwrap_err()
