@@ -386,15 +386,18 @@ pub fn samples_for_corners(
 pub fn rest_joint_worlds(joints: &[crate::rigmath::Joint]) -> Result<Vec<Mat4>, String> {
     use std::collections::HashMap;
 
-    let locals = crate::anim::rest_node_transforms(joints);
-    let by_id: HashMap<&str, usize> = joints
-        .iter()
-        .enumerate()
-        .map(|(i, j)| (j.id.as_str(), i))
-        .collect();
-    if by_id.len() != joints.len() {
-        return Err("skinning: duplicate joint identities in rig".into());
+    // Validate identities before calling the animation baker: it indexes rest
+    // transforms by joint name, so duplicates would already have been collapsed.
+    let mut by_id = HashMap::with_capacity(joints.len());
+    for (i, joint) in joints.iter().enumerate() {
+        if by_id.insert(joint.id.as_str(), i).is_some() {
+            return Err(format!(
+                "skinning: duplicate joint identity '{}' in rig",
+                joint.id
+            ));
+        }
     }
+    let locals = crate::anim::rest_node_transforms(joints);
     let mut out: Vec<Option<Mat4>> = vec![None; joints.len()];
     let mut visiting = vec![false; joints.len()];
 
@@ -693,6 +696,30 @@ mod tests {
         let duplicate_ids = vec!["left/elbow".into(), "left/elbow".into()];
         assert!(left.sample(point, &duplicate_ids).unwrap_err().contains("duplicate joint identity"));
         assert!(left.weights(point, &duplicate_ids).unwrap_err().contains("duplicate joint identity"));
+    }
+
+    #[test]
+    fn rest_joint_worlds_reject_duplicate_names_before_animation_baking() {
+        use crate::rigmath::{Joint, JointKind};
+        let root = Joint {
+            id: "instance/elbow".into(),
+            kind: JointKind::Hinge,
+            pivot: [0.0; 3],
+            axis: [0.0, 0.0, 1.0],
+            path_pieces: None,
+            parent: None,
+            rest: 0.0,
+        };
+        let mut duplicate = root.clone();
+        duplicate.pivot = [100.0, 0.0, 0.0];
+        let err = rest_joint_worlds(&[root.clone(), duplicate]).unwrap_err();
+        assert!(err.contains("duplicate joint identity 'instance/elbow'"));
+
+        let mut independent = root;
+        independent.id = "other/elbow".into();
+        independent.pivot = [2.0, 0.0, 0.0];
+        let worlds = rest_joint_worlds(&[independent]).unwrap();
+        assert_eq!(worlds.len(), 1);
     }
 
     #[test]

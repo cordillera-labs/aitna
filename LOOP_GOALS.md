@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 09:36 PST — ambiguous instanced joint palette rejected; current-head CI pending  
+**Last review:** 2026-11-03 10:29 PST — duplicate rest-rig identities rejected before animation baking; current-head CI running  
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Active implementation; production GLB path and corrected morph architecture are unverified pending clean CI.
@@ -18,8 +18,8 @@
 
 | Priority | Area | State | Acceptance criterion |
 |---|---|---|---|
-| P0 | Resolve PR #47 CI / Rust compilation | **Worktree collision repair prepared; direct-push CI trigger added; verification pending** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
-| P0 | Format and validate the new GLB writer | **Formatting repairs committed; CI verification pending** | `cargo fmt --all --check`, texture exporter, release test workflow green; remove temporary formatting-repair workflow after use |
+| P0 | Resolve PR #47 CI / Rust compilation | **Direct-push CI green on 5374b58; latest 32be971 still running** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
+| P0 | Format and validate the new GLB writer | **Debian build/parity green on 5374b58; latest head pending** | `cargo fmt --all --check`, texture exporter, release test workflow green; remove temporary formatting-repair workflow after use |
 | P0 | Run VTK smoke on AVX-capable runner | **AVX preflight passed; release fixture compatibility repaired; current run queued** | `gh release` can find packages with explicit `GH_REPO`; harness can render reference asset |
 | P1 | Independent GLB skin+morph correctness | **End-point, blended-vertex and duplicated seam-corner tests authored; new checks not yet observed** | Independent decoder reconstructs neutral and posed vertices; validates bind matrices, joint and morph channels, normals, textured UV seams |
 | P1 | Preserve Python/Rust IR parity | **Partially implemented** | Optional `PartNode.deformation` round-trips losslessly; ordinary 6.0 IR unchanged; parser/compiler and feature parity tested |
@@ -53,6 +53,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 10:29 PST — validate rest-rig identities before animation baking
+
+- **Engineering:** `rust/aitna-core/src/skinning.rs` now rejects duplicate fully qualified joint IDs *before* `anim::rest_node_transforms` builds a name-keyed map. Previously this routine validated only after the animation baker had already collapsed duplicate identities. Added regression with duplicate `instance/elbow` entries carrying different pivots and a distinct `other/elbow` identity. This is a targeted identity-boundary repair, not complete exporter instance remapping.
+- **Checks:** [direct-push Debian 41665264577](https://github.com/cordillera-labs/aitna/actions/runs/41665264577) **passed** on earlier `5374b58`, including debug tests, strict IR parity (main and head both 415/432 exact, same 17 mismatches), optimized geometry/mesh parity, optimized CLI and local GLB validation. [current-head Debian 41676105812](https://github.com/cordillera-labs/aitna/actions/runs/41676105812) on `32be971` was **in progress** (debug tests and strict IR comparison passed; optimized mesh parity running). This new rest-rig test is **unexecuted** pending next CI.
+- **Architecture:** reconciled both November 2 integration/syntax proposals and PR #46's sampled anatomy inversions; `deform`/`correct` syntax remains unratified. Main's recent commits address release fixture compatibility and worktree trust. Release branch still fails strict 418-vs-432 corpus check; no release promotion.
+- **Next:** verify next direct-push Debian test for this new regression, then construct a production GLB fixture with two independently posed qualified instances and real UV/material corner expansion. Resolve instance-local ID remapping and release corpus mismatch without weakening strict checks.
+
 
 ### 2026-11-03 09:36 PST — fail closed on ambiguous instanced joint palettes
 
