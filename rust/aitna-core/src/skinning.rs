@@ -327,6 +327,61 @@ pub fn samples_for_corners(
     Ok(out)
 }
 
+/// World matrices of the **actual exported rest-node hierarchy**.
+/// Uses the established animation baker's special exact travel rest frames;
+/// `rigmath::joint_worlds` is not equivalent for travel nodes at rest.
+pub fn rest_joint_worlds(
+    joints: &[crate::rigmath::Joint],
+) -> Result<Vec<Mat4>, String> {
+    use std::collections::HashMap;
+
+    let locals = crate::anim::rest_node_transforms(joints);
+    let by_id: HashMap<&str, usize> = joints.iter().enumerate()
+        .map(|(i, j)| (j.id.as_str(), i)).collect();
+    if by_id.len() != joints.len() {
+        return Err("skinning: duplicate joint identities in rig".into());
+    }
+    let mut out: Vec<Option<Mat4>> = vec![None; joints.len()];
+    let mut visiting = vec![false; joints.len()];
+
+    fn resolve(
+        i: usize,
+        joints: &[crate::rigmath::Joint],
+        locals: &std::collections::BTreeMap<String, (Vec3, crate::rigmath::Quat)>,
+        by_id: &HashMap<&str, usize>,
+        out: &mut [Option<Mat4>],
+        visiting: &mut [bool],
+    ) -> Result<Mat4, String> {
+        if let Some(w) = &out[i] {
+            return Ok(w.clone());
+        }
+        if visiting[i] {
+            return Err(format!("skinning: joint cycle involving '{}'", joints[i].id));
+        }
+        visiting[i] = true;
+        let (t, q) = locals.get(&joints[i].id)
+            .ok_or_else(|| format!("skinning: missing rest transform '{}'", joints[i].id))?;
+        let local = Mat4::translate(*t).matmul(&crate::rigmath::quat_to_mat4(*q));
+        let world = match joints[i].parent.as_deref() {
+            Some(p) => {
+                let &parent = by_id.get(p).ok_or_else(|| {
+                    format!("skinning: unknown parent joint '{}' of '{}'", p, joints[i].id)
+                })?;
+                resolve(parent, joints, locals, by_id, out, visiting)?.matmul(&local)
+            }
+            None => local,
+        };
+        visiting[i] = false;
+        out[i] = Some(world.clone());
+        Ok(world)
+    }
+
+    for i in 0..joints.len() {
+        resolve(i, joints, &locals, &by_id, &mut out, &mut visiting)?;
+    }
+    Ok(out.into_iter().map(|m| m.expect("all joints resolved")).collect())
+}
+
 /// Inverse binds for a scene-root skinned mesh, in glTF's Y-up,
 /// **column-major f32 MAT4** accessor order. Input world frames are in
 /// Aitna's Z-up rest-geometry coordinates and already include all parents.
