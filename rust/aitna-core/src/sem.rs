@@ -4788,6 +4788,12 @@ impl Sem {
             StmtKind::Emit(e) => {
                 self.infer(e);
             }
+            StmtKind::Deform { subject, .. } => {
+                // Field constructors are a separate rest-space algebra; they are
+                // validated by authored_deformation rather than value inference.
+                // Only the declared part subject is an ordinary Aitna expression.
+                self.infer(subject);
+            }
             StmtKind::Finish { subject, material, uv } => {
                 // `check_finish` (4538): `finish all` — `all` is a shape-wide region
                 // keyword, not a reference. Else the target must be a Solid/Surface/
