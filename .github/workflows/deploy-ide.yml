@@ -14,8 +14,15 @@ on:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
+    container:
+      image: ubuntu:24.04
     steps:
+      - name: Prepare isolated IDE build environment
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git sudo build-essential pkg-config libssl-dev
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
