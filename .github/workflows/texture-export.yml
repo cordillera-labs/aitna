@@ -25,7 +25,7 @@ on:
 # The same shared runners handle Rust packaging and other projects.
 concurrency:
   group: aitna-texture-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/feat/skinned-deformation-phase1' }}
 
 permissions:
   contents: read
