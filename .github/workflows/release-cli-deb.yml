@@ -77,8 +77,19 @@ jobs:
           # a different host UID. Trust only this checked-out repository, not
           # every checkout on the runner.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
-          git worktree add --detach "$RUNNER_TEMP/aitna-ir-base" refs/remotes/origin/main
+          # PR parity uses the common ancestor; new fixtures on main must not
+          # look like deleted fixtures on a long-lived PR. Release promotion
+          # continues to compare against current main and fails if behind.
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            git fetch --no-tags --unshallow origin 2>/dev/null || true
+            baseline="$(git merge-base HEAD refs/remotes/origin/main)"
+            test -n "$baseline"
+          else
+            baseline="refs/remotes/origin/main"
+          fi
+          echo "IR parity baseline: $baseline" >> "$GITHUB_STEP_SUMMARY"
+          git worktree add --detach "$RUNNER_TEMP/aitna-ir-base" "$baseline"
           cargo build --locked --manifest-path "$RUNNER_TEMP/aitna-ir-base/rust/Cargo.toml" -p aitna-cli
           base="$RUNNER_TEMP/aitna-ir-base"
           (cd "$base"; PYTHONPATH="$base" AITNA_RUST_BIN="$base/rust/target/debug/aitna" \
