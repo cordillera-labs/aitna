@@ -498,7 +498,12 @@ fn realize_parts(
     let rest_dofs: BTreeMap<String, f64> = joints.iter()
         .map(|j| (j.id.clone(), j.rest)).collect();
     let joint_ids: Vec<String> = joints.iter().map(|j| j.id.clone()).collect();
-    let bind_worlds = skinning::rest_joint_worlds(&joints);
+    let bind_worlds = if ir.parts.iter().any(|p| p.extra.contains_key("deformation")) {
+        skinning::rest_joint_worlds(&joints)
+    } else {
+        // Existing rigid-only assets do not pay for a second pose traversal.
+        Ok(Vec::new())
+    };
     // Realize in the part's OWN frame first. Every finish selector resolves on
     // the LOCAL mesh — the reference paints before the rig poses anything — so
     // the rest-pose transform lands only after `apply_finishes` has run.
