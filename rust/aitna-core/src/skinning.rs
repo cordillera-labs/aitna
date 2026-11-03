@@ -746,7 +746,7 @@ mod tests {
             .into_iter()
             .enumerate()
         {
-            let transformed = worlds[i].matmul(&ibm[i]).transform_point(expected);
+            let transformed = worlds[i].matmul(&ibm[i]).xform_point(expected);
             for (actual, wanted) in transformed.into_iter().zip(expected) {
                 assert!((actual - wanted).abs() < 1e-10);
             }
