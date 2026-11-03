@@ -3554,7 +3554,7 @@ fn build_glb(
         doc["textures"] = serde_json::json!(bank.textures);
     }
     if !clips.is_empty() {
-        write_animation(&mut doc, &mut bin, &joint_node, clips);
+        write_animation(&mut doc, &mut bin, &joint_node, clips, &morph_nodes);
     }
     // The POINTER lowering, for a target that reads it. It runs after the
     // materials exist, because a channel addresses a material by INDEX.
@@ -3741,6 +3741,7 @@ fn write_animation(
     bin: &mut Vec<u8>,
     joint_node: &HashMap<&str, usize>,
     clips: &[GltfClip],
+    morph_nodes: &[(usize, Vec<aitna_core::skinning::CorrectiveTarget>)],
 ) {
     let mut buf = AnimBuf::new(doc);
     let mut animations: Vec<serde_json::Value> = Vec::new();
@@ -3804,6 +3805,34 @@ fn write_animation(
         if let Some(input) = time_acc {
             for tr in &clip.tracks {
                 emit(&mut buf, bin, &mut samplers, &mut channels, input, tr);
+            }
+        }
+        if let Some(input) = time_acc {
+            // Morph weight channels are baked from the original *authored*
+            // DOF samples. They share the joint clip's exact key timebase,
+            // but glTF alone cannot re-drive weights under arbitrary poses.
+            for (node, targets) in morph_nodes {
+                if targets.is_empty() { continue; }
+                let mut values: Vec<f32> = Vec::with_capacity(clip.times.len() * targets.len());
+                for i in 0..clip.times.len() {
+                    let pose: BTreeMap<String, f64> = clip.joint_dofs.iter()
+                        .filter_map(|(name, v)| v.get(i).copied()
+                            .map(|q| (name.clone(), q)))
+                        .collect();
+                    for target in targets {
+                        let w = target.driver.evaluate(&pose)
+                            .expect("validated corrective pose driver");
+                        values.push(w as f32);
+                    }
+                }
+                let acc = buf.push_values(bin, &values, "SCALAR", values.len());
+                samplers.push(serde_json::json!({
+                    "input": input, "output": acc, "interpolation": "LINEAR",
+                }));
+                channels.push(serde_json::json!({
+                    "sampler": samplers.len()-1,
+                    "target": { "node": node, "path": "weights" },
+                }));
             }
         }
         if !clip.rest_hold.is_empty() && !clip.tracks.is_empty() {
