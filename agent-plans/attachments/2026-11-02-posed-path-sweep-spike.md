@@ -155,3 +155,14 @@ Published methodological context (not numerical sources for THIS raptor):
 - Taylor (2014), *Quantifying the effect of intervertebral cartilage on neutral posture in the necks of sauropod dinosaurs*, DOI: `10.7717/peerj.712`.
 
 No real dromaeosaur tail ROM values are asserted in this spike.
+## 2026-11-02: Animated human, quadruped and tail viability tests
+
+The [anatomy joint stress test](2026-11-02-anatomy-joint-stress-test.md)
+uses six animated FK fixtures to test the SAME proposed posed-path sweep
+against conventional LBS and local surface inversion checks. Human elbow
+(60°), human knee (45°) and quadruped foreleg (40°) flexions already produce
+inverted swept surfaces; the bent quadruped hindleg fails even at rest.
+These results **invalidate the current candidate deformation law for general
+basic limb modelling**, not every possible pose-dependent path model. The
+original soft-tissue field approach remains open. No Aitna syntax or DOF
+changes are proposed.

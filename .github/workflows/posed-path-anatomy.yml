@@ -1,0 +1,35 @@
+name: Posed-path anatomical deformation research
+
+on:
+  workflow_dispatch:
+
+jobs:
+  anatomy-spike:
+    name: Reproduce tests and 6 deforming mesh animations
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install visualization dependencies
+        run: python -m pip install 'numpy>=2,<3' 'matplotlib>=3.8,<4' 'pillow>=10,<12'
+      - name: Run original posed-path tests
+        run: python tools/research/pose_sweep_spike.py --test
+      - name: Run biped, quadruped and tail joint tests
+        run: python tools/research/pose_sweep_anatomy.py --test
+      - name: Produce animated geometries and measurements
+        run: >-
+          python tools/research/pose_sweep_anatomy.py --render
+          --frames 25 --fps 12
+          --output build/anatomy_results.json
+          --render-dir build/anatomy_animations
+      - name: Upload six reproducible GIFs + JSON
+        uses: actions/upload-artifact@v4
+        with:
+          name: posed-path-anatomy-animations
+          path: |
+            build/anatomy_results.json
+            build/anatomy_animations/*.gif
+          if-no-files-found: error
