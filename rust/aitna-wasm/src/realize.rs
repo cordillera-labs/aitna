@@ -3313,6 +3313,103 @@ fn build_glb(
             }
         }
 
+        // Deformation is sampled in the original rest geometry domain,
+        // THEN expanded to UV/material corner order if this mesh has seams.
+        // A corrected target is a rest-space delta; glTF applies it before
+        // the ordinary LBS skin matrices.
+        let mut skin_attrs: Option<(usize, usize, usize)> = None;
+        let mut morph_attrs: Vec<serde_json::Value> = Vec::new();
+        if let Some(d) = &p.deformation {
+            let source = d.skin.sample_points(&mesh.pos, &joint_ids)
+                .expect("deformation weights validated by realize_parts");
+            let samples = if textured {
+                skinning::samples_for_corners(&source, &mesh.tris, &corner_order)
+                    .expect("valid writer corner ordering")
+            } else {
+                source
+            };
+            debug_assert_eq!(samples.len(), pos_count);
+            while !bin.len().is_multiple_of(4) { bin.push(0); }
+            let joff = bin.len();
+            for sm in &samples {
+                for &v in &sm.joints { bin.extend_from_slice(&v.to_le_bytes()); }
+            }
+            let jview = buffer_views.len();
+            buffer_views.push(serde_json::json!({
+                "buffer": 0, "byteOffset": joff, "byteLength": bin.len()-joff,
+                "target": 34962,
+            }));
+            let joint_acc = accessors.len();
+            accessors.push(serde_json::json!({
+                "bufferView": jview, "componentType": 5123, "type": "VEC4",
+                "count": pos_count,
+            }));
+            let weights: Vec<f32> = samples.iter().flat_map(|s| s.weights).collect();
+            let weight_acc = skin_push_f32_attribute(
+                &mut bin, &mut buffer_views, &mut accessors,
+                &weights, "VEC4", pos_count,
+            );
+            let base_normals = skin_vertex_normals(&mesh.pos, &mesh.tris);
+            let mut normals = Vec::with_capacity(pos_count * 3);
+            let push_normal = |src: usize, buf: &mut Vec<f32>| {
+                let v = yup(base_normals[src]);
+                buf.extend_from_slice(&[v[0] as f32, v[1] as f32, v[2] as f32]);
+            };
+            if textured {
+                for &ti in &corner_order {
+                    for &vi in &mesh.tris[ti] { push_normal(vi as usize, &mut normals); }
+                }
+            } else {
+                for i in 0..mesh.pos.len() { push_normal(i, &mut normals); }
+            }
+            let normal_acc = skin_push_f32_attribute(
+                &mut bin, &mut buffer_views, &mut accessors,
+                &normals, "VEC3", pos_count,
+            );
+            skin_attrs = Some((joint_acc, weight_acc, normal_acc));
+
+            for target in &d.correctives {
+                let displacements: Vec<[f64; 3]> = mesh.pos.iter()
+                    .map(|&p| target.displacement.evaluate(p)
+                        .expect("validated corrective displacement"))
+                    .collect();
+                let corrected: Vec<[f64; 3]> = mesh.pos.iter().zip(&displacements)
+                    .map(|(p, d)| [p[0]+d[0], p[1]+d[1], p[2]+d[2]])
+                    .collect();
+                let target_normals = skin_vertex_normals(&corrected, &mesh.tris);
+                let mut delta_positions = Vec::with_capacity(pos_count * 3);
+                let mut delta_normals = Vec::with_capacity(pos_count * 3);
+                let mut add_vertex = |vi: usize| {
+                    let dp = yup(displacements[vi]);
+                    let dn = yup([
+                        target_normals[vi][0] - base_normals[vi][0],
+                        target_normals[vi][1] - base_normals[vi][1],
+                        target_normals[vi][2] - base_normals[vi][2],
+                    ]);
+                    for x in dp { delta_positions.push(x as f32); }
+                    for x in dn { delta_normals.push(x as f32); }
+                };
+                if textured {
+                    for &ti in &corner_order {
+                        for &vi in &mesh.tris[ti] { add_vertex(vi as usize); }
+                    }
+                } else {
+                    for i in 0..mesh.pos.len() { add_vertex(i); }
+                }
+                let pos_delta_acc = skin_push_f32_attribute(
+                    &mut bin, &mut buffer_views, &mut accessors,
+                    &delta_positions, "VEC3", pos_count,
+                );
+                let normal_delta_acc = skin_push_f32_attribute(
+                    &mut bin, &mut buffer_views, &mut accessors,
+                    &delta_normals, "VEC3", pos_count,
+                );
+                morph_attrs.push(serde_json::json!({
+                    "POSITION": pos_delta_acc, "NORMAL": normal_delta_acc,
+                }));
+            }
+        }
+
         let mut primitives = Vec::with_capacity(by_slot.len());
         let mut corner_base = 0u32;
         for (si, tris) in by_slot.iter().enumerate() {
@@ -3348,11 +3445,20 @@ fn build_glb(
             for (k, a) in metric_accs.iter().enumerate() {
                 attrs[format!("TEXCOORD_{}", k + 1)] = serde_json::json!(a);
             }
-            primitives.push(serde_json::json!({
+            if let Some((j, w, n)) = skin_attrs {
+                attrs["JOINTS_0"] = serde_json::json!(j);
+                attrs["WEIGHTS_0"] = serde_json::json!(w);
+                attrs["NORMAL"] = serde_json::json!(n);
+            }
+            let mut primitive = serde_json::json!({
                 "attributes": attrs,
                 "indices": idx_acc,
                 "material": m,
-            }));
+            });
+            if !morph_attrs.is_empty() {
+                primitive["targets"] = serde_json::json!(morph_attrs);
+            }
+            primitives.push(primitive);
         }
         if primitives.is_empty() {
             continue;
