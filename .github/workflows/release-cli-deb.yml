@@ -38,6 +38,8 @@ jobs:
       # into releases/latest. An ordinary PR into main runs the tests and the
       # parity gates only: nothing consumes its package.
       PACKAGE: ${{ github.event_name != 'pull_request' || github.base_ref == 'releases/latest' }}
+      # Do not let either host's AVX support leak into release binaries.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
     steps:
       - name: Prepare isolated Ubuntu 22.04 release build environment
         run: |
