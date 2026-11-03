@@ -477,6 +477,49 @@ fn duplicated_surface_corners_retain_identical_skin_and_corrective_samples() {
         }
         out
     };
+    // glTF channels interpolate between keyframes: SLERP for rotation,
+    // linear interpolation for the morph weight. Exercise half-time too.
+    let q_half_raw = [q[0], q[1], q[2], q[3] + 1.0];
+    let q_half_norm = q_half_raw.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let q_half = q_half_raw.map(|v| v / q_half_norm);
+    let posed_half = |vertex: usize| -> [f32; 3] {
+        let base = vertex * 3;
+        let p = [
+            positions[base] + 0.5 * morph[base],
+            positions[base + 1] + 0.5 * morph[base + 1],
+            positions[base + 2] + 0.5 * morph[base + 2],
+        ];
+        let local = apply_glb_matrix(&ibm[16..32], p);
+        let rotated = rotate_quaternion(local, q_half);
+        let elbow = [rotated[0] + t[0], rotated[1] + t[1], rotated[2] + t[2]];
+        let mut out = [0.0; 3];
+        for slot in 0..4 {
+            let point = match joints[vertex * 4 + slot] {
+                0 => p,
+                1 => elbow,
+                other => panic!("unexpected joint palette index {other}"),
+            };
+            for axis in 0..3 {
+                out[axis] += weights[vertex * 4 + slot] * point[axis];
+            }
+        }
+        out
+    };
+    // Half morph gives (1,0,-0.05); elbow-relative offset rotates 45 degrees.
+    let expected_half = [
+        1.0 - 0.025 * std::f32::consts::FRAC_1_SQRT_2,
+        0.0,
+        -0.025 * (1.0 + std::f32::consts::FRAC_1_SQRT_2),
+    ];
+    for vertex in [1, 5] {
+        for (actual, expected) in posed_half(vertex).into_iter().zip(expected_half) {
+            assert!(
+                (actual - expected).abs() < 3e-5,
+                "interpolated seam vertex {vertex}: {actual} != {expected}"
+            );
+        }
+    }
+
     for vertex in [1, 5] {
         for (actual, expected) in posed(vertex).into_iter().zip([0.95, 0.0, -0.05]) {
             assert!(

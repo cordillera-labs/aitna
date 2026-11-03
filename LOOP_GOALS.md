@@ -54,6 +54,14 @@
 
 ## Iteration log
 
+### 2026-11-03 06:33 PDT — interpolated skinned seam regression
+
+- **Engineering (this atomic commit):** production GLB duplicate-corner test now reconstructs both corners at half-time, independently interpolating the decoded joint quaternion and morph weight before inverse-bind LBS. Analytic 45-degree expectation and 3e-5 tolerance catch non-keyframe deformation drift. Not yet a real UV/material split.
+- **Checks:** latest API-visible rendering [41610140616](https://github.com/cordillera-labs/aitna/actions/runs/41610140616) and texture [41610140584](https://github.com/cordillera-labs/aitna/actions/runs/41610140584) passed on older 063ecf7; Debian [41610140569](https://github.com/cordillera-labs/aitna/actions/runs/41610140569) failed at worktree setup; release [41610140440](https://github.com/cordillera-labs/aitna/actions/runs/41610140440) failed genuine 418 vs 432 IR corpus regression. **This new test has not executed**, and no pass is claimed.
+- **Design:** reviewed both November 2 architecture/syntax plans and open anatomy PR #46; candidate `deform`/`correct` remains unratified, sampled anatomy inversions unresolved. Main latest 77eb865 safe-directory fix.
+- **Next:** obtain current-head CI and debug the parity gate; then real UV/material seam and instance-local joint identity. No release publication while corpus gate fails.
+
+
 ### 2026-11-03 05:31 PST — independent animated seam reconstruction
 
 - **Engineering (this atomic commit):** extend `duplicated_surface_corners_retain_identical_skin_and_corrective_samples` with independently decoded glTF inverse-bind matrices, rotation and morph animation channels. Numerically reconstruct both coincident but topologically distinct corners at 90° elbow flexion, including 50/50 LBS and morph-before-skin; both must yield (0.95, 0, -0.05) in glTF coordinates within 3e-5. The existing static attribute equality remains. This is **not** yet a true UV/material split.
