@@ -29,6 +29,9 @@ jobs:
     # Preserve the release ABI baseline independently of the runner host.
     container:
       image: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 90
     env:
       # Packaging runs on a release push, a manual run, and a promotion PR
@@ -131,6 +134,9 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     container:
       image: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
     permissions:
       contents: write
     outputs:
@@ -171,6 +177,9 @@ jobs:
     runs-on: [self-hosted, linux, x64]
     container:
       image: ubuntu:24.04
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 30
     steps:
       - name: Prepare isolated release install environment
