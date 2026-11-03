@@ -42,6 +42,7 @@ use aitna_core::ast::StmtKind;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
 use aitna_core::profile::{self, Profile};
 use aitna_core::realize::Mesh;
+use aitna_core::skinning::{self, Deformation};
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
@@ -55,6 +56,7 @@ struct PartOut {
     part_id: String,
     /// The joint that moves this part, or `None` for a static part.
     owner: Option<String>,
+    deformation: Option<Deformation>,
     mesh: Option<Mesh>,
     /// The resolved material slots + the slot each triangle carries. `None` when
     /// the finish pass declined to answer for this part, which makes the writer
@@ -491,6 +493,10 @@ fn realize_parts(
         })
         .collect();
     let mut parts: Vec<PartOut> = Vec::with_capacity(ir.parts.len());
+    let rest_dofs: BTreeMap<String, f64> = joints.iter()
+        .map(|j| (j.id.clone(), j.rest)).collect();
+    let joint_ids: Vec<String> = joints.iter().map(|j| j.id.clone()).collect();
+    let bind_worlds = skinning::rest_joint_worlds(&joints);
     // Realize in the part's OWN frame first. Every finish selector resolves on
     // the LOCAL mesh — the reference paints before the rig poses anything — so
     // the rest-pose transform lands only after `apply_finishes` has run.
@@ -504,11 +510,34 @@ fn realize_parts(
             aitna_core::realize::realize_value(&p.geo)
         }))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
+        // Deformation lives on an existing part in the experimental wire.
+        // A malformed/unsupported binding fails the part, never falling back
+        // silently to rigid rendering.
+        let realized = realized.and_then(|mesh| {
+            let Some(mesh) = mesh else { return Ok(None) };
+            let deformation: Option<Deformation> = p.extra.get("deformation")
+                .map(|v| serde_json::from_value(v.clone())
+                    .map_err(|e| format!("deformation: invalid part binding: {e}")))
+                .transpose()?;
+            if let Some(d) = &deformation {
+                if p.owner.is_some() {
+                    return Err("deformation: a skinned part cannot also have a rigid joint owner".into());
+                }
+                bind_worlds.as_ref().map_err(Clone::clone)?;
+                d.skin.sample_points(&mesh.pos, &joint_ids)?;
+                d.check_neutral(&rest_dofs)?;
+                for t in &d.correctives {
+                    for &v in &mesh.pos { t.displacement.evaluate(v)?; }
+                }
+            }
+            Ok(Some((mesh, deformation)))
+        });
         match realized {
-            Ok(Some(mesh)) => parts.push(PartOut {
+            Ok(Some((mesh, deformation))) => parts.push(PartOut {
                 name,
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
+                deformation,
                 mesh: Some(mesh),
                 mats: None,
                 error: None,
@@ -520,6 +549,7 @@ fn realize_parts(
                 name,
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
+                deformation: None,
                 mesh: None,
                 mats: None,
                 error: Some(msg),
