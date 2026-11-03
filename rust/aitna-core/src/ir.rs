@@ -633,3 +633,47 @@ impl AssetIR {
         self.joints.iter().find(|j| j.id == id)
     }
 }
+
+#[cfg(test)]
+mod deformation_wire_tests {
+    use super::*;
+    use crate::skinning::{Deformation, JointInfluence, SkeletalBinding, WeightField};
+
+    #[test]
+    fn optional_part_deformation_roundtrips_without_affecting_unbound_parts() {
+        let mut part: PartNode = serde_json::from_value(serde_json::json!({
+            "id": "soft_tissue",
+            "geo": null,
+        })).unwrap();
+        assert!(part.deformation().unwrap().is_none());
+        let base = serde_json::to_value(&part).unwrap();
+        assert!(base.get("deformation").is_none());
+
+        let d = Deformation {
+            skin: SkeletalBinding {
+                influences: vec![JointInfluence {
+                    joint: "elbow".into(),
+                    field: WeightField::Constant { value: 1.0 },
+                }],
+            },
+            correctives: Vec::new(),
+        };
+        part.set_deformation(&d).unwrap();
+        let wire = serde_json::to_value(&part).unwrap();
+        assert!(wire.get("deformation").is_some());
+        let other: PartNode = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(other.deformation().unwrap(), Some(d));
+        assert_eq!(serde_json::to_value(other).unwrap(), wire);
+    }
+
+    #[test]
+    fn invalid_part_deformation_is_not_silently_ignored() {
+        let part: PartNode = serde_json::from_value(serde_json::json!({
+            "id": "flesh",
+            "deformation": {"skin": {"influences": [
+                {"joint": "elbow", "field": {"kind": "invalid"}}
+            ]}},
+        })).unwrap();
+        assert!(part.deformation().unwrap_err().contains("invalid deformation"));
+    }
+}
