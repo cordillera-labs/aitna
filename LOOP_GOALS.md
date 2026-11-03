@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 02:34 PDT — CI strict IR parity baseline scope and release blocker  
+**Last review:** 2026-11-03 03:37 PST — self-hosted worktree collision repair (CI pending)  
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Active implementation; production GLB path and corrected morph architecture are unverified pending clean CI.
@@ -18,7 +18,7 @@
 
 | Priority | Area | State | Acceptance criterion |
 |---|---|---|---|
-| P0 | Resolve PR #47 CI / Rust compilation | **PR merge-base parity repair committed; new run pending** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
+| P0 | Resolve PR #47 CI / Rust compilation | **Worktree collision repair prepared; new run pending** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
 | P0 | Format and validate the new GLB writer | **Formatting repairs committed; CI verification pending** | `cargo fmt --all --check`, texture exporter, release test workflow green; remove temporary formatting-repair workflow after use |
 | P0 | Run VTK smoke on AVX-capable runner | **AVX preflight passed; release fixture compatibility repaired; current run queued** | `gh release` can find packages with explicit `GH_REPO`; harness can render reference asset |
 | P1 | Independent GLB skin+morph correctness | **End-point and blended-vertex tests authored; current run queued** | Independent decoder reconstructs neutral and posed vertices; validates bind matrices, joint and morph channels, normals, textured UV seams |
@@ -53,6 +53,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 03:37 PST — isolate IR comparison worktrees
+
+- **Observed:** [Debian PR run 41610140569](https://github.com/cordillera-labs/aitna/actions/runs/41610140569) failed after debug Rust tests in strict IR parity setup: `fatal: '/__w/_temp/aitna-ir-base' already exists`. The static `$RUNNER_TEMP/aitna-ir-base` path collides on a shared self-hosted runner; this is infrastructure, not a reported compiler or numerical deformation failure. [Rendering 41610140616](https://github.com/cordillera-labs/aitna/actions/runs/41610140616) and [texture exporter 41610140584](https://github.com/cordillera-labs/aitna/actions/runs/41610140584) both passed on `063ecf7`. [Release promotion 41610140440](https://github.com/cordillera-labs/aitna/actions/runs/41610140440) still fails real corpus regression: main 432 vs release 418.
+- **Engineering change (this commit):** replace fixed IR baseline worktree directory with `mktemp -d` per job, install EXIT trap to remove the worktree and its metadata, retain PR merge-base and strict comparison behavior. Avoid a global `git worktree prune` that could affect other jobs. This commit includes this log and workflow together; GitHub commit SHA is available in the branch history.
+- **Verification:** no new checks have run against this fix yet. A future CI pass must demonstrate unique worktree creation, parity comparison, and optimized tests; release promotion remains blocked until its corpus is reconciled.
+- **Next:** read new Debian PR run. If green, add independent material/UV duplicated-corner and instanced-joint numerical reconstruction tests, then advance authored-source compiler parity without ratifying candidate syntax.
+
 
 ### 2026-11-03 02:34 PDT — strict IR baseline scope repair
 
