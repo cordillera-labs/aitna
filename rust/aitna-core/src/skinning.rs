@@ -240,13 +240,14 @@ impl WeightField {
 }
 
 impl SkeletalBinding {
-    /// Resolve named joint fields into a four-slot sample at any rest point.
-    ///
-    /// Input joint order is the bind/skin table order, NOT the global GLB node
-    /// number. Explicit positive fields are normalized by their total so
-    /// equivalent expressions produce equivalent vertex weights. More than
-    /// four nonzero influences are rejected (never silently truncated).
-    pub fn sample(&self, p: Vec3, joint_ids: &[String]) -> Result<SkinSample, String> {
+    /// The full, engine-independent value at a rest point. This retains every
+    /// active joint and f64 weight. A consumer that supports more than four
+    /// joint influences can lower this without changing Aitna's semantics.
+    pub fn weights(
+        &self,
+        p: Vec3,
+        joint_ids: &[String],
+    ) -> Result<Vec<(usize, f64)>, String> {
         if self.influences.is_empty() {
             return Err("skinning: a binding has no influences".into());
         }
@@ -259,8 +260,6 @@ impl SkeletalBinding {
             }
             let idx = joint_ids.iter().position(|s| s == &inf.joint)
                 .ok_or_else(|| format!("skinning: unknown joint '{}'", inf.joint))?;
-            let idx = u16::try_from(idx)
-                .map_err(|_| "skinning: joint table exceeds u16 glTF indices".to_owned())?;
             let w = inf.field.evaluate(p)?;
             if w > 0.0 {
                 entries.push((idx, w));
@@ -270,6 +269,14 @@ impl SkeletalBinding {
         if !total.is_finite() || total <= 0.0 {
             return Err("skinning: no positive influence covers rest-space point".into());
         }
+        Ok(entries.into_iter().map(|(j, w)| (j, w / total)).collect())
+    }
+
+    /// Lower the full weight value into glTF v1's four-joint palette. The
+    /// count limit and u16 joint indices are **export constraints**, never
+    /// properties of the authored binding.
+    pub fn sample(&self, p: Vec3, joint_ids: &[String]) -> Result<SkinSample, String> {
+        let entries = self.weights(p, joint_ids)?;
         if entries.len() > 4 {
             return Err(format!(
                 "skinning: {} active joints exceed four-influence GLB limit",
@@ -278,10 +285,11 @@ impl SkeletalBinding {
         }
         let mut sample = SkinSample { joints: [0; 4], weights: [0.0; 4] };
         for (i, (idx, weight)) in entries.into_iter().enumerate() {
-            sample.joints[i] = idx;
-            sample.weights[i] = (weight / total) as f32;
+            sample.joints[i] = u16::try_from(idx)
+                .map_err(|_| "skinning: joint table exceeds u16 glTF indices".to_owned())?;
+            sample.weights[i] = weight as f32;
         }
-        // f32 rounding can move the sum a few ulps from 1. Correct the
+        // f32 rounding may move the sum a few ulps from one. Correct the
         // strongest weight without changing the represented joint set.
         let sum: f32 = sample.weights.iter().sum();
         let strongest = sample.weights.iter().enumerate()
@@ -421,6 +429,40 @@ pub fn gltf_inverse_binds(rest_world: &[Mat4]) -> Result<Vec<[f32; 16]>, String>
     }).collect()
 }
 
+/// Engine-independent LBS over the entire normalized influence set.
+/// A richer consumer is not bound by glTF's four-slot or u16 limitations.
+pub fn evaluate_lbs_full(
+    point: Vec3,
+    weights: &[(usize, f64)],
+    posed_world: &[Mat4],
+    inverse_bind: &[Mat4],
+) -> Result<Vec3, String> {
+    if !finite_vec3(point) {
+        return Err("skinning: non-finite rest point".into());
+    }
+    let mut out = [0.0; 3];
+    let mut total = 0.0;
+    for &(index, weight) in weights {
+        if !weight.is_finite() || weight < 0.0 {
+            return Err("skinning: invalid normalized influence".into());
+        }
+        if weight == 0.0 { continue; }
+        let (Some(j), Some(inv)) = (posed_world.get(index), inverse_bind.get(index)) else {
+            return Err(format!("skinning: missing transform for joint index {index}"));
+        };
+        if !j.m.iter().chain(inv.m.iter()).all(|v| v.is_finite()) {
+            return Err(format!("skinning: non-finite transform for joint index {index}"));
+        }
+        let posed = j.matmul(inv).xform_point(point);
+        for c in 0..3 { out[c] += weight * posed[c]; }
+        total += weight;
+    }
+    if (total - 1.0f64).abs() > 1e-5 || !finite_vec3(out) {
+        return Err(format!("skinning: invalid normalized sample (sum {total})"));
+    }
+    Ok(out)
+}
+
 /// Portable linear-blend skinning oracle in rest/global geometry coordinates.
 ///
 /// `posed_world[j] * inverse_bind[j]` is the deformation transform. The same
@@ -432,36 +474,10 @@ pub fn evaluate_lbs(
     posed_world: &[Mat4],
     inverse_bind: &[Mat4],
 ) -> Result<Vec3, String> {
-    if !finite_vec3(rest_point) {
-        return Err("skinning: non-finite rest point".into());
-    }
-    let mut out = [0.0; 3];
-    let mut total = 0.0f64;
-    for i in 0..4 {
-        let w = f64::from(sample.weights[i]);
-        if !w.is_finite() || w < 0.0 {
-            return Err("skinning: invalid sampled weight".into());
-        }
-        if w == 0.0 {
-            continue;
-        }
-        let idx = usize::from(sample.joints[i]);
-        let (Some(j), Some(inv)) = (posed_world.get(idx), inverse_bind.get(idx)) else {
-            return Err(format!("skinning: missing transform for joint index {idx}"));
-        };
-        if !j.m.iter().chain(inv.m.iter()).all(|v| v.is_finite()) {
-            return Err(format!("skinning: non-finite transform for joint index {idx}"));
-        }
-        let p = j.matmul(inv).xform_point(rest_point);
-        for c in 0..3 {
-            out[c] += w * p[c];
-        }
-        total += w;
-    }
-    if (total - 1.0).abs() > 1e-5 || !finite_vec3(out) {
-        return Err(format!("skinning: invalid normalized sample (sum {total})"));
-    }
-    Ok(out)
+    let weights: Vec<(usize, f64)> = (0..4)
+        .map(|i| (usize::from(sample.joints[i]), f64::from(sample.weights[i])))
+        .collect();
+    evaluate_lbs_full(rest_point, &weights, posed_world, inverse_bind)
 }
 
 #[cfg(test)]
@@ -530,6 +546,15 @@ mod tests {
             joint: format!("joint{i}"), field: WeightField::Constant { value: 1.0 },
         }).collect() };
         let ids = (0..5).map(|i| format!("joint{i}")).collect::<Vec<_>>();
+        let rich = five.weights([0.0;3], &ids).unwrap();
+        assert_eq!(rich.len(), 5);
+        assert!(rich.iter().all(|(_, weight)| (*weight - 0.2).abs() < 1e-12));
+        let world = vec![Mat4::IDENT; 5];
+        let inv = inverse_binds(&world).unwrap();
+        assert_eq!(
+            evaluate_lbs_full([1.0, 2.0, 3.0], &rich, &world, &inv).unwrap(),
+            [1.0, 2.0, 3.0],
+        );
         assert!(five.sample([0.0;3], &ids).unwrap_err().contains("four"));
     }
 
