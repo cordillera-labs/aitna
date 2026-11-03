@@ -1965,37 +1965,6 @@ fn solid_plan(parts: &[PartOut], base_dir: Option<&Path>, texture_size: Option<u
     let mut accs: BTreeMap<String, SolidAcc> = BTreeMap::new();
     let mut not_solid: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut boxes: Vec<([f64; 3], [f64; 3])> = vec![([0.0; 3], [0.0; 3]); parts.len()];
-    // A skinned part uses the scene-root mesh coordinate system and the
-    // exported *rest* joint tree. The same (ordered) skin table is shared
-    // between all bound parts. Non-skinned assets emit no skin payload.
-    let joint_ids: Vec<String> = joints.iter().map(|j| j.id.clone()).collect();
-    let skin_doc = if parts.iter().any(|p| p.mesh.is_some() && p.deformation.is_some()) {
-        let world = skinning::rest_joint_worlds(joints)
-            .expect("deformation rest hierarchy validated by realize_parts");
-        let ibms = skinning::gltf_inverse_binds(&world)
-            .expect("deformation inverse binds validated by realize_parts");
-        while !bin.len().is_multiple_of(4) { bin.push(0); }
-        let off = bin.len();
-        for m in &ibms {
-            for &v in m { bin.extend_from_slice(&v.to_le_bytes()); }
-        }
-        let view = buffer_views.len();
-        buffer_views.push(serde_json::json!({
-            "buffer": 0, "byteOffset": off, "byteLength": bin.len()-off,
-        }));
-        let acc = accessors.len();
-        accessors.push(serde_json::json!({
-            "bufferView": view, "componentType": 5126, "type": "MAT4",
-            "count": ibms.len(),
-        }));
-        Some(serde_json::json!({
-            "joints": joints.iter().map(|j| joint_node[j.id.as_str()]).collect::<Vec<_>>(),
-            "inverseBindMatrices": acc,
-        }))
-    } else {
-        None
-    };
-
     for (pi, p) in parts.iter().enumerate() {
         let (Some(mesh), Some(pm)) = (&p.mesh, &p.mats) else {
             continue;
@@ -3041,6 +3010,37 @@ fn build_glb(
             _ => roots.push(me),
         }
     }
+
+    // A skinned part uses the scene-root mesh coordinate system and the
+    // exported *rest* joint tree. The same (ordered) skin table is shared
+    // between all bound parts. Non-skinned assets emit no skin payload.
+    let joint_ids: Vec<String> = joints.iter().map(|j| j.id.clone()).collect();
+    let skin_doc = if parts.iter().any(|p| p.mesh.is_some() && p.deformation.is_some()) {
+        let world = skinning::rest_joint_worlds(joints)
+            .expect("deformation rest hierarchy validated by realize_parts");
+        let ibms = skinning::gltf_inverse_binds(&world)
+            .expect("deformation inverse binds validated by realize_parts");
+        while !bin.len().is_multiple_of(4) { bin.push(0); }
+        let off = bin.len();
+        for m in &ibms {
+            for &v in m { bin.extend_from_slice(&v.to_le_bytes()); }
+        }
+        let view = buffer_views.len();
+        buffer_views.push(serde_json::json!({
+            "buffer": 0, "byteOffset": off, "byteLength": bin.len()-off,
+        }));
+        let acc = accessors.len();
+        accessors.push(serde_json::json!({
+            "bufferView": view, "componentType": 5126, "type": "MAT4",
+            "count": ibms.len(),
+        }));
+        Some(serde_json::json!({
+            "joints": joints.iter().map(|j| joint_node[j.id.as_str()]).collect::<Vec<_>>(),
+            "inverseBindMatrices": acc,
+        }))
+    } else {
+        None
+    };
 
     for (pi, p) in parts.iter().enumerate() {
         let Some(mesh) = &p.mesh else { continue };
