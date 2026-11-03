@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - 'tools/iterate/**'
-      - 'aitna/eval/programs/beacon_plinth.aitna'
       - '.github/workflows/iterate-smoke.yml'
   workflow_dispatch:
 
@@ -68,7 +67,7 @@ jobs:
         run: python -m unittest discover -s tools/iterate/tests -v
       - name: Render reference geometry into four-view contact sheet
         run: |
-          python tools/iterate/iterate.py aitna/eval/programs/beacon_plinth.aitna \
+          python tools/iterate/iterate.py tools/iterate/fixtures/beacon_plinth_release.aitna \
             --out evidence --views iso,front,right,top --size 256
           python - <<'PY'
           from pathlib import Path
