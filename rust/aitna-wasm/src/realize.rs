@@ -517,15 +517,13 @@ fn realize_parts(
         // silently to rigid rendering.
         let realized = realized.and_then(|mesh| {
             let Some(mesh) = mesh else { return Ok(None) };
-            let deformation: Option<Deformation> = p.extra.get("deformation")
-                .map(|v| serde_json::from_value(v.clone())
-                    .map_err(|e| format!("deformation: invalid part binding: {e}")))
-                .transpose()?;
+            let deformation = p.deformation()?;
             if let Some(d) = &deformation {
                 if p.owner.is_some() {
                     return Err("deformation: a skinned part cannot also have a rigid joint owner".into());
                 }
-                bind_worlds.as_ref().map_err(Clone::clone)?;
+                let world = bind_worlds.as_ref().map_err(Clone::clone)?;
+                skinning::gltf_inverse_binds(world)?;
                 d.skin.sample_points(&mesh.pos, &joint_ids)?;
                 d.check_neutral(&rest_dofs)?;
                 for t in &d.correctives {
