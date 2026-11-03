@@ -182,6 +182,54 @@ pub fn inverse_binds(rest_world: &[Mat4]) -> Result<Vec<Mat4>, String> {
     }).collect()
 }
 
+/// Replicate source-vertex samples in the exact per-triangle corner order
+/// the textured GLB material writer emits. This is an exporter adaptation,
+/// not a new semantic domain or an interpolation of weights.
+pub fn samples_for_corners(
+    source_samples: &[SkinSample],
+    triangles: &[[u32; 3]],
+    triangle_order: &[usize],
+) -> Result<Vec<SkinSample>, String> {
+    let mut out = Vec::with_capacity(triangle_order.len() * 3);
+    for &ti in triangle_order {
+        let tri = triangles.get(ti)
+            .ok_or_else(|| format!("skinning: triangle index {ti} is missing"))?;
+        for &vi in tri {
+            out.push(*source_samples.get(vi as usize)
+                .ok_or_else(|| format!("skinning: vertex index {vi} is missing"))?);
+        }
+    }
+    Ok(out)
+}
+
+/// Inverse binds for a scene-root skinned mesh, in glTF's Y-up,
+/// **column-major f32 MAT4** accessor order. Input world frames are in
+/// Aitna's Z-up rest-geometry coordinates and already include all parents.
+/// Joint hierarchy/rest pose must match the actual exported glTF node tree.
+pub fn gltf_inverse_binds(rest_world: &[Mat4]) -> Result<Vec<[f32; 16]>, String> {
+    let basis = Mat4::of([
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, -1.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
+    ]);
+    let reverse = basis.ortho_inverse();
+    inverse_binds(rest_world)?.iter().map(|inv| {
+        let m = basis.matmul(inv).matmul(&reverse);
+        let mut columns = [0.0f32; 16];
+        for row in 0..4 {
+            for col in 0..4 {
+                let v = m.m[row * 4 + col];
+                if !v.is_finite() || v.abs() > f32::MAX as f64 {
+                    return Err("skinning: inverse bind cannot be represented in glTF f32".into());
+                }
+                columns[col * 4 + row] = v as f32;
+            }
+        }
+        Ok(columns)
+    }).collect()
+}
+
 /// Portable linear-blend skinning oracle in rest/global geometry coordinates.
 ///
 /// `posed_world[j] * inverse_bind[j]` is the deformation transform. The same
@@ -303,6 +351,33 @@ mod tests {
         let rotated = evaluate_lbs(p, s, &posed, &inv).unwrap();
         assert!((rotated[0] - 1.0).abs() < 1e-9);
         assert!((rotated[1] - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn corner_expansion_preserves_material_sorted_vertex_influences() {
+        let b = joint_pair();
+        let points = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]];
+        let shared = b.sample_points(&points, &names()).unwrap();
+        let tris = [[0, 1, 2], [2, 1, 0]];
+        // A material writer can output the second triangle first.
+        let corners = samples_for_corners(&shared, &tris, &[1, 0]).unwrap();
+        assert_eq!(corners.len(), 6);
+        assert_eq!(corners[0], shared[2]);
+        assert_eq!(corners[1], shared[1]);
+        assert_eq!(corners[2], shared[0]);
+        assert_eq!(corners[3], shared[0]);
+        assert!(samples_for_corners(&shared, &tris, &[2]).is_err());
+        assert!(samples_for_corners(&shared[..2], &tris, &[0]).is_err());
+    }
+
+    #[test]
+    fn gltf_inverse_binds_use_y_up_column_major_coordinates() {
+        let bind = gltf_inverse_binds(&[Mat4::translate([0.0, 0.0, 2.0])]).unwrap();
+        assert_eq!(bind.len(), 1);
+        assert_eq!(bind[0][12], 0.0);
+        assert_eq!(bind[0][13], -2.0);
+        assert_eq!(bind[0][14], 0.0);
+        assert_eq!(bind[0][15], 1.0);
     }
 
     #[test]
