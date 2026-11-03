@@ -33,7 +33,7 @@ CLAUSE_EXPR = {"along", "from", "with"}
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
            "import", "param", "where", "attach", "animate", "finish",
-           "emboss", "engrave"}
+           "emboss", "engrave", "deform"}
 ANIM_MODES = vocab.ANIM_MODES              # single source (vocab) — shared with the checker
 ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
 
@@ -259,6 +259,8 @@ class Parser:
             return self.parse_joint()
         if self.at_word("attach"):
             return self.parse_attach()
+        if self.at_word("deform"):
+            return self.parse_deform()
         if self.at_word("finish"):
             return self.parse_finish()
         if self.at_word("emboss", "engrave"):
@@ -611,6 +613,17 @@ class Parser:
             else:
                 break
         return self._finish(A.AttachStmt(t.line, t.col, shape=shape, to=to, by=by, at=at, roll=roll, flip=flip))
+
+    def parse_deform(self) -> A.Node:
+        """Bind continuous weights to an existing part (prototype syntax)."""
+        t = self.next()
+        target = self.parse_postfix()
+        slot = self.peek()
+        if slot.kind != "KEYARG" or slot.val != "with":
+            raise ParseError("deform requires with:weights(...)", slot.line, slot.col)
+        self.next()
+        weights = self.parse_postfix()
+        return self._finish(A.DeformStmt(t.line, t.col, target=target, weights=weights))
 
     def parse_finish(self) -> A.Node:
         # finish <region> with:<material> [uv:box|triplanar|generated]
