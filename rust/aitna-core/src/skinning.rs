@@ -309,7 +309,17 @@ impl SkeletalBinding {
         for (i, (idx, weight)) in entries.into_iter().enumerate() {
             sample.joints[i] = u16::try_from(idx)
                 .map_err(|_| "skinning: joint table exceeds u16 glTF indices".to_owned())?;
-            sample.weights[i] = weight as f32;
+            // The authored f64 field may contain a contribution too small for
+            // glTF's f32 weight accessor. Never silently drop an active joint:
+            // that changes the deformation and hides a consumer limitation.
+            let lowered = weight as f32;
+            if lowered == 0.0 && weight > 0.0 {
+                return Err(format!(
+                    "skinning: active joint '{}' weight underflows glTF f32",
+                    joint_ids[idx]
+                ));
+            }
+            sample.weights[i] = lowered;
         }
         // f32 rounding may move the sum a few ulps from one. Correct the
         // strongest weight without changing the represented joint set.
@@ -651,6 +661,29 @@ mod tests {
             assert!((a - b).abs() < 1e-12);
         }
         assert!(five.sample([0.0; 3], &ids).unwrap_err().contains("four"));
+    }
+
+    #[test]
+    fn gltf_lowering_rejects_underflow_instead_of_dropping_active_joint() {
+        let ids = vec!["dominant".into(), "tiny".into()];
+        let binding = SkeletalBinding {
+            influences: vec![
+                JointInfluence {
+                    joint: "dominant".into(),
+                    field: WeightField::Constant { value: 1.0 },
+                },
+                JointInfluence {
+                    joint: "tiny".into(),
+                    field: WeightField::Constant { value: 1e-50 },
+                },
+            ],
+        };
+        let full = binding.weights([0.0; 3], &ids).unwrap();
+        assert_eq!(full.len(), 2);
+        assert!(full[1].1 > 0.0);
+        let err = binding.sample([0.0; 3], &ids).unwrap_err();
+        assert!(err.contains("underflows glTF f32"), "{err}");
+        assert!(err.contains("tiny"), "{err}");
     }
 
     #[test]

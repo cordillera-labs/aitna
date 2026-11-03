@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 11:36 PST — qualified instance hierarchy and inverse-bind regression added; current-head CI pending  
+**Last review:** 2026-11-03 14:29 PST — f32 influence-underflow safety regression committed; current-head CI pending  
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Active implementation; production GLB path and corrected morph architecture are unverified pending clean CI.
@@ -53,6 +53,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 14:29 PST — fail closed on f32 glTF weight underflow
+
+- **Engineering (same atomic commit as tracker):** GLB four-slot lowering now rejects positive authored f64 joint influences that become zero on conversion to glTF f32, naming the affected joint. New regression verifies the full-resolution evaluator retains a 1e-50 contribution while the consumer lowering fails explicitly. This prevents silently dropping an active joint; it does not restrict authored semantics or ratify syntax.
+- **Branch/architecture:** PR #47 remains draft at parent f89d047bbfcaa2f3a18b2169eece465a372d15f9; PR #46's anatomical inversions remain unresolved. Reviewed both November 2 architecture/syntax plans and recent main CI/fixture changes through 77eb865; no grammar or IR changes.
+- **Checks:** [Debian run 41684913620](https://github.com/cordillera-labs/aitna/actions/runs/41684913620) completed successfully on older 284bc60, including debug tests, strict IR parity, optimized geometry/mesh parity, CLI build and GLB validation. Current-head PR run lookup returned no PR-triggered runs; direct-push runs are not included by that endpoint. New test **not executed**; do not claim pass. No temporary repair workflow changed.
+- **Next:** obtain direct-push CI status/logs for this head and fix first failure; then implement genuine production GLB two-instance animation with UV/material seam decoding. Release 418-vs-432 corpus mismatch and anatomy failures remain blockers.
+
 
 ### 2026-11-03 13:34 PST — five-influence numerical oracle regression
 
