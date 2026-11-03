@@ -18,11 +18,25 @@ concurrency:
 jobs:
   build-deb:
     name: Build, test and package native CLI
-    runs-on: ubuntu-22.04
+    runs-on: [self-hosted, linux, x64]
+    # Maintain the Ubuntu 22.04 glibc release baseline on any runner host.
+    container:
+      image: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 90
     steps:
+      - name: Prepare isolated release build environment
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git sudo build-essential pkg-config libssl-dev \
+            python3 python3-pip docker.io
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        env:
+          RUSTUP_VERSION: '1.29.1'
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
@@ -100,12 +114,21 @@ jobs:
     name: Publish GitHub Release
     needs: build-deb
     if: github.event_name == 'push' && github.ref == 'refs/heads/releases/latest'
-    runs-on: ubuntu-22.04
+    runs-on: [self-hosted, linux, x64]
+    container:
+      image: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
     permissions:
       contents: write
     outputs:
       tag: ${{ steps.release.outputs.tag }}
     steps:
+      - name: Prepare isolated release publisher
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gh
       - uses: actions/download-artifact@v4
         with:
           name: aitna-debian-package
@@ -134,9 +157,19 @@ jobs:
   install-from-release:
     name: Install published .deb and render GLB
     needs: publish
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64]
+    container:
+      image: ubuntu:24.04
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 30
     steps:
+      - name: Prepare isolated release install environment
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git sudo gh python3 python3-pip file
       - uses: actions/checkout@v4
       - name: Download binary package from GitHub Release (not CI artifact)
         env:
