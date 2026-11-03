@@ -390,12 +390,12 @@ fn duplicated_surface_corners_retain_identical_skin_and_corrective_samples() {
     let positions = read_f32(&doc, bin, index(&attrs["POSITION"]));
     let weights = read_f32(&doc, bin, index(&attrs["WEIGHTS_0"]));
     let joints = read_u16(&doc, bin, index(&attrs["JOINTS_0"]));
-    let morph = read_f32(
-        &doc,
-        bin,
-        index(&primitive["targets"][0]["POSITION"]),
+    let morph = read_f32(&doc, bin, index(&primitive["targets"][0]["POSITION"]));
+    assert_eq!(
+        positions.len(),
+        6 * 3,
+        "seam corner was unexpectedly welded"
     );
-    assert_eq!(positions.len(), 6 * 3, "seam corner was unexpectedly welded");
     assert_eq!(weights.len(), 6 * 4);
     assert_eq!(joints.len(), 6 * 4);
     assert_eq!(morph.len(), 6 * 3);
@@ -409,11 +409,7 @@ fn duplicated_surface_corners_retain_identical_skin_and_corrective_samples() {
     // Reconstruct both seam corners at the *animated* pose, not just at rest.
     // This catches divergent skinning after export even when the static
     // attributes happen to compare equal.
-    let ibm = read_f32(
-        &doc,
-        bin,
-        index(&doc["skins"][0]["inverseBindMatrices"]),
-    );
+    let ibm = read_f32(&doc, bin, index(&doc["skins"][0]["inverseBindMatrices"]));
     let anim = &doc["animations"][0];
     let elbow_node = doc["nodes"]
         .as_array()
@@ -426,8 +422,7 @@ fn duplicated_surface_corners_retain_identical_skin_and_corrective_samples() {
         .unwrap()
         .iter()
         .find(|channel| {
-            channel["target"]["node"] == elbow_node
-                && channel["target"]["path"] == "rotation"
+            channel["target"]["node"] == elbow_node && channel["target"]["path"] == "rotation"
         })
         .unwrap();
     let rotation_sampler = &anim["samplers"][index(&rotation_channel["sampler"])];
@@ -530,9 +525,7 @@ fn duplicated_surface_corners_retain_identical_skin_and_corrective_samples() {
     assert!(omega > 0.1, "fixture must have a nontrivial rotation");
     let sin_omega = omega.sin();
     let quarter_q: [f32; 4] = std::array::from_fn(|axis| {
-        ((0.75 * omega).sin() * q_start[axis]
-            + (0.25 * omega).sin() * sign * q[axis])
-            / sin_omega
+        ((0.75 * omega).sin() * q_start[axis] + (0.25 * omega).sin() * sign * q[axis]) / sin_omega
     });
     let quarter_expected = [
         1.0 - 0.0125 * 22.5_f32.to_radians().sin(),

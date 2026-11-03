@@ -54,6 +54,14 @@
 
 ## Iteration log
 
+### 2026-11-03 16:51 PDT — authored joint IDs now drive six GLB fixtures
+
+- **Cause verified in [release run 41740526965](https://github.com/cordillera-labs/aitna/actions/runs/41740526965):** all three Rust crates compiled and a valid skinned GLB reached the CLI fixture test, but `animations` was absent. The fixture's `animate elbow_a` named an independent DOF label, not the declared joint node `elbow`. Both production Rust and reference Python channel resolvers classify **joint IDs** as directly animatable. Fixed all six source fixtures to animate joint IDs while retaining their DOF names and domains ([7cc4801](https://github.com/cordillera-labs/aitna/commit/7cc4801a6d8c63fb225a1688212be386f849bb79)).
+- **Formatting gate:** [exporter run 41740526909](https://github.com/cordillera-labs/aitna/actions/runs/41740526909) reported four Rustfmt diffs in the indirectly included `realize/skin_tests.rs`; applied those exact rewrites.
+- **Stronger true-animation check:** the CLI test now rejects non-null `animation_error` in the export review and reads the actual glTF quaternion data to ensure at least one nonconstant rotation of a palette joint rather than merely a channel label.
+- **Evidence status:** latest-head CI still pending; do not mark source-to-animated GLB supported until native test and exporter artifact pipeline are green. Next fix any new fixture errors and ensure six GLBs are exported as artifacts; then pursue Python/Rust IR parity and posed-vertex reconstruction.
+
+
 ### 2026-11-03 16:36 PDT — repair first authored-deformation compiler failures
 
 - **CI root cause:** [Debian 41731905072](https://github.com/cordillera-labs/aitna/actions/runs/41731905072) failed Rust E0004 in six match sites across parser, probe (twice), rewrite, sem and texdecode. [Texture exporter 41731879863](https://github.com/cordillera-labs/aitna/actions/runs/41731879863) failed formatting before tests.

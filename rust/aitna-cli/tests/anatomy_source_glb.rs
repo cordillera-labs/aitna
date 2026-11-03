@@ -44,6 +44,10 @@ fn six_authored_anatomy_types_export_continuous_skinned_gltf() {
             "{name}: stdout: {}\nstderr: {}",
             String::from_utf8_lossy(&result.stdout),
             String::from_utf8_lossy(&result.stderr));
+        let review: serde_json::Value = serde_json::from_slice(&result.stdout)
+            .expect("CLI --json returned export review");
+        assert!(review["animation_error"].is_null(),
+            "{name}: animation bake failed: {}", review["animation_error"]);
         let bytes = std::fs::read(&dest).expect("source produced a GLB");
         let (doc, bin) = document(&bytes);
         let skins = doc["skins"].as_array().expect("source should emit glTF skins");
@@ -115,6 +119,7 @@ fn six_authored_anatomy_types_export_continuous_skinned_gltf() {
             .collect();
         assert_eq!(palette.len(), joint_count, "{name}: duplicate skin joint nodes");
         let mut animated_skin_joints = std::collections::BTreeSet::new();
+        let mut nontrivial_rotation = false;
         for clip in animation {
             for channel in clip["channels"].as_array().expect("animation channels") {
                 if channel["target"]["path"] == "rotation" {
@@ -123,12 +128,40 @@ fn six_authored_anatomy_types_export_continuous_skinned_gltf() {
                         .expect("rotation target node") as usize;
                     assert!(palette.contains(&node),
                         "{name}: rotation channel targets non-skin node {node}");
+                    let sampler_id = channel["sampler"].as_u64().expect("sampler ID") as usize;
+                    let sampler = &clip["samplers"][sampler_id];
+                    let output_id = sampler["output"].as_u64().expect("output accessor") as usize;
+                    let output = &doc["accessors"][output_id];
+                    assert_eq!(output["type"], "VEC4", "{name}: rotation output type");
+                    assert_eq!(output["componentType"], 5126);
+                    let count = output["count"].as_u64().unwrap() as usize;
+                    assert!(count > 1, "{name}: rotation output needs multiple keys");
+                    let view = &doc["bufferViews"][output["bufferView"].as_u64().unwrap() as usize];
+                    let start = view["byteOffset"].as_u64().unwrap_or(0) as usize
+                        + output["byteOffset"].as_u64().unwrap_or(0) as usize;
+                    let quaternion = |i: usize| -> [f32; 4] {
+                        std::array::from_fn(|k| {
+                            let off = start + (i * 4 + k) * 4;
+                            f32::from_le_bytes(bin[off..off + 4].try_into().unwrap())
+                        })
+                    };
+                    let first = quaternion(0);
+                    assert!(first.iter().all(|q| q.is_finite()));
+                    for i in 1..count {
+                        let next = quaternion(i);
+                        assert!(next.iter().all(|q| q.is_finite()));
+                        let dot: f32 = first.iter().zip(next).map(|(a, b)| a * b).sum();
+                        if (1.0 - dot.abs()).abs() > 1e-4 {
+                            nontrivial_rotation = true;
+                        }
+                    }
                     animated_skin_joints.insert(node);
                 }
             }
         }
         assert!(!animated_skin_joints.is_empty(),
             "{name}: no skin palette joint has a rotation animation");
+        assert!(nontrivial_rotation, "{name}: all exported quaternion samples are the same pose");
         std::fs::remove_file(dest).unwrap();
     }
 }
