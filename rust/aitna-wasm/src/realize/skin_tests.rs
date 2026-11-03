@@ -227,6 +227,12 @@ fn production_glb_emits_skin_morph_and_pose_baked_weight_animation() {
         assert!((ws.iter().sum::<f32>() - 1.0).abs() < 2e-6);
     }
 
+    // Vertex #1 lies exactly in the two-joint blend zone. This is the
+    // numerical case a fully weighted tip-only assertion cannot exercise.
+    // It must survive the writer as two half weights, in palette order.
+    assert_eq!(&joint_ids[4..8], &[0, 1, 0, 0]);
+    assert_eq!(&weights[4..8], &[0.5, 0.5, 0.0, 0.0]);
+
     let targets = primitive["targets"].as_array().unwrap();
     assert_eq!(targets.len(), 1);
     assert!(targets[0]["POSITION"].is_number());
@@ -240,6 +246,10 @@ fn production_glb_emits_skin_morph_and_pose_baked_weight_animation() {
     assert_eq!(joint_ids[8], 1);
     let morph = read_f32(&doc, bin, idx(&targets[0]["POSITION"]));
     assert!((morph[2 * 3 + 2] + 0.2).abs() < 1e-6);
+
+    // At the blend vertex, the same corrective has half the displacement
+    // of the tip. This checks continuous field sampling, not just endpoints.
+    assert!((morph[1 * 3 + 2] + 0.1).abs() < 1e-6);
 
     let ibm = read_f32(&doc, bin, idx(&doc["skins"][0]["inverseBindMatrices"]));
     assert_eq!(ibm.len(), 32);
@@ -298,6 +308,33 @@ fn production_glb_emits_skin_morph_and_pose_baked_weight_animation() {
         assert!(
             (got - expected).abs() < 3e-5,
             "GLB skin+morph mismatch: {got} != {expected}"
+        );
+    }
+    // Independently reconstruct the blended vertex at 90 degrees. In glTF
+    // coordinates its morphed point is (1, 0, -0.1). Root contributes half
+    // unchanged; elbow contributes half after inverse-bind and rotation:
+    // (0.9, 0, 0). Expected final result: (0.95, 0, -0.05).
+    let blend = [
+        positions[3] + morph[3] * driven_weights[1],
+        positions[4] + morph[4] * driven_weights[1],
+        positions[5] + morph[5] * driven_weights[1],
+    ];
+    let elbow_local = apply_glb_matrix(&ibm[16..32], blend);
+    let elbow_rotated = rotate_quaternion(elbow_local, q);
+    let elbow_posed = [
+        elbow_rotated[0] + t[0].as_f64().unwrap() as f32,
+        elbow_rotated[1] + t[1].as_f64().unwrap() as f32,
+        elbow_rotated[2] + t[2].as_f64().unwrap() as f32,
+    ];
+    let blended = [
+        0.5 * blend[0] + 0.5 * elbow_posed[0],
+        0.5 * blend[1] + 0.5 * elbow_posed[1],
+        0.5 * blend[2] + 0.5 * elbow_posed[2],
+    ];
+    for (got, expected) in blended.into_iter().zip([0.95, 0.0, -0.05]) {
+        assert!(
+            (got - expected).abs() < 3e-5,
+            "GLB blended skin+morph mismatch: {got} != {expected}"
         );
     }
 }
