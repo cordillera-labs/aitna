@@ -526,8 +526,23 @@ fn realize_parts(
                 skinning::gltf_inverse_binds(world)?;
                 d.skin.sample_points(&mesh.pos, &joint_ids)?;
                 d.check_neutral(&rest_dofs)?;
-                for t in &d.correctives {
-                    for &v in &mesh.pos { t.displacement.evaluate(v)?; }
+                for &v in &mesh.pos {
+                    if v.iter().any(|c| !c.is_finite() || c.abs() > f32::MAX as f64) {
+                        return Err("deformation: rest vertex cannot be exported as glTF f32".into());
+                    }
+                    for t in &d.correctives {
+                        let delta = t.displacement.evaluate(v)?;
+                        if (0..3).any(|i| {
+                            delta[i].abs() > f32::MAX as f64
+                                || !((v[i] + delta[i]).is_finite())
+                                || (v[i] + delta[i]).abs() > f32::MAX as f64
+                        }) {
+                            return Err(format!(
+                                "deformation: corrective '{}' exceeds glTF vertex range",
+                                t.name
+                            ));
+                        }
+                    }
                 }
             }
             Ok(Some((mesh, deformation)))
@@ -2861,6 +2876,11 @@ fn skin_push_f32_attribute(
     kind: &str,
     count: usize,
 ) -> usize {
+    let arity = match kind {
+        "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4,
+        _ => unreachable!("skin attribute must have a scalar/vector type"),
+    };
+    assert_eq!(data.len(), count * arity, "skinning: malformed accessor shape");
     while !bin.len().is_multiple_of(4) { bin.push(0); }
     let off = bin.len();
     for &v in data { bin.extend_from_slice(&v.to_le_bytes()); }
