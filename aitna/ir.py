@@ -1520,6 +1520,31 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             x=j.get("x"),
         ))
 
+    # Direct authored deformation uses the same rest-space field IR as Rust.
+    # Do not attach to a rigid-owned or seated part: double transforms would
+    # make the GLB incorrect. Explicitly reject unresolved instance members.
+    from .deform_authoring import lower_binding
+    _part_by_id = {p.id: p for p in parts}
+    _joint_names = {j.id for j in joints}
+    _bound = set()
+    for st in sd.body:
+        if not isinstance(st, A.DeformStmt):
+            continue
+        if not isinstance(st.target, A.Name):
+            raise ValueError("deform: subject must be one declared part name")
+        part_name = st.target.id
+        if part_name in _bound:
+            raise ValueError(f"deform: duplicate binding for part {part_name!r}")
+        _bound.add(part_name)
+        part = _part_by_id.get(part_name)
+        if part is None or part.instance is not None:
+            raise ValueError(f"deform: unknown or instanced part {part_name!r}")
+        if part.owner is not None or part.attach_parent is not None:
+            raise ValueError(f"deform: part {part_name!r} already has rigid ownership/attachment")
+        if part.deformation is not None:
+            raise ValueError(f"deform: part {part_name!r} has an existing binding")
+        part.deformation = lower_binding(st.weights, _joint_names)
+
     drivers: Dict[str, List[str]] = {}
     for j in joints:
         for d in j.drivers:
