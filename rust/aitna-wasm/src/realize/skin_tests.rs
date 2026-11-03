@@ -212,8 +212,8 @@ fn production_glb_emits_skin_morph_and_pose_baked_weight_animation() {
 
     // Source vertex #2 is fully carried by elbow. Its corrective moves
     // +0.2 in authored Y, which is -0.2 in glTF Z.
-    assert_eq!(&weights[8..12], &[0.0, 1.0, 0.0, 0.0]);
-    assert_eq!(joint_ids[9], 1);
+    assert_eq!(&weights[8..12], &[1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(joint_ids[8], 1);
     let morph = read_f32(&doc, bin, idx(&targets[0]["POSITION"]));
     assert!((morph[2*3+2] + 0.2).abs() < 1e-6);
 
