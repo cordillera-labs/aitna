@@ -1,0 +1,101 @@
+//! Experimental authored `deform part with:weights(...)` lowering.
+//!
+//! A binding is a continuous REST-space value, not vertex-index weights.
+//! This deliberately small expression grammar is the first source→IR seam;
+//! the syntax remains experimental pending language review and parity gates.
+use std::collections::BTreeSet;
+use crate::ast::{Expr, ExprKind};
+use crate::skinning::{Deformation, JointInfluence, SkeletalBinding, WeightField};
+
+fn num(e: &Expr) -> Result<f64, String> {
+    let v = match &e.kind {
+        ExprKind::Num(s) => s.parse::<f64>().map_err(|_| format!("deform: expected finite numeric literal, got {s:?}"))?,
+        ExprKind::Unary(op, value) if op == "-" || op == "neg" => -num(value)?,
+        _ => return Err("deform: expected a numeric literal (parameter-dependent fields are not supported yet)".into()),
+    };
+    if !v.is_finite() {
+        return Err("deform: all numeric field parameters must be finite".into());
+    }
+    Ok(v)
+}
+
+fn call<'a>(e: &'a Expr, expected: &str) -> Result<(&'a [Expr], &'a [(String, Expr)]), String> {
+    let ExprKind::Call { head, pos, named } = &e.kind else {
+        return Err(format!("deform: expected {expected}(...)"));
+    };
+    if !matches!(&head.kind, ExprKind::Name(s) if s == expected) {
+        return Err(format!("deform: expected {expected}(...)"));
+    }
+    Ok((pos, named))
+}
+
+fn arg<'a>(named: &'a [(String, Expr)], key: &str) -> Result<&'a Expr, String> {
+    named.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+        .ok_or_else(|| format!("deform: missing {key}: argument"))
+}
+
+fn field(e: &Expr) -> Result<WeightField, String> {
+    match &e.kind {
+        ExprKind::Num(_) | ExprKind::Unary(_, _) => Ok(WeightField::Constant { value: num(e)? }),
+        ExprKind::Bin(op, a, b) if op == "*" => Ok(WeightField::Product {
+            factors: vec![field(a)?, field(b)?],
+        }),
+        ExprKind::Bin(op, a, b) if op == "+" => Ok(WeightField::Sum {
+            terms: vec![field(a)?, field(b)?],
+        }),
+        ExprKind::Bin(op, a, b) if op == "-" && num(a).ok() == Some(1.0) =>
+            Ok(WeightField::Complement { of: Box::new(field(b)?) }),
+        ExprKind::Call { head, .. } if matches!(&head.kind, ExprKind::Name(s) if s == "complement") => {
+            let (pos, named) = call(e, "complement")?;
+            if pos.len() != 1 || !named.is_empty() {
+                return Err("deform: complement expects one field".into());
+            }
+            Ok(WeightField::Complement { of: Box::new(field(&pos[0])?) })
+        }
+        ExprKind::Call { head, .. } if matches!(&head.kind, ExprKind::Name(s) if s == "ramp") => {
+            let (pos, named) = call(e, "ramp")?;
+            if !pos.is_empty() || named.len() != 2 ||
+                named.iter().any(|(k, _)| k != "along" && k != "over") {
+                return Err("deform: ramp expects along:(x,y,z), over:start..end".into());
+            }
+            let axis = match &arg(named, "along")?.kind {
+                ExprKind::Vec(v) if v.len() == 3 => [num(&v[0])?, num(&v[1])?, num(&v[2])?],
+                _ => return Err("deform: ramp along: requires a 3-vector".into()),
+            };
+            let ExprKind::Range(start, end) = &arg(named, "over")?.kind else {
+                return Err("deform: ramp over: requires start..end".into());
+            };
+            let start = num(start)?;
+            let end = num(end)?;
+            if end <= start || axis.iter().all(|a| *a == 0.0) {
+                return Err("deform: ramp needs increasing bounds and a nonzero axis".into());
+            }
+            Ok(WeightField::Ramp { axis, start, end })
+        }
+        _ => Err("deform: expected finite weight, ramp(...), complement(...), or +/* field expression".into()),
+    }
+}
+
+/// Lower the source binding against the actually compiled joint palette.
+/// Refuses unknown and duplicate identities; never picks a joint by suffix.
+pub fn lower_binding(expr: &Expr, joints: &[String]) -> Result<Deformation, String> {
+    let (pos, named) = call(expr, "weights")?;
+    if !pos.is_empty() || named.is_empty() {
+        return Err("deform: weights expects one or more named joint fields".into());
+    }
+    let mut seen = BTreeSet::new();
+    let mut influences = Vec::new();
+    for (joint, value) in named {
+        if !seen.insert(joint.as_str()) {
+            return Err(format!("deform: duplicate influence {joint:?}"));
+        }
+        if !joints.iter().any(|j| j == joint) {
+            return Err(format!("deform: unknown joint {joint:?}"));
+        }
+        influences.push(JointInfluence { joint: joint.clone(), field: field(value)? });
+    }
+    Ok(Deformation {
+        skin: SkeletalBinding { influences },
+        correctives: Vec::new(),
+    })
+}
