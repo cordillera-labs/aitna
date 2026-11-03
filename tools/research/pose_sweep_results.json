@@ -69,97 +69,245 @@
       "amplitude": 0,
       "curvature_radius": 0.134,
       "inverted_fraction": 0,
-      "minimum_signed_area_jacobian": 0.302053
+      "minimum_signed_area_jacobian": 0.302053,
+      "max_local_so3_angle_deg": 0
     },
     {
       "amplitude": 0.1,
       "curvature_radius": 0.253,
       "inverted_fraction": 0,
-      "minimum_signed_area_jacobian": 0.302053
+      "minimum_signed_area_jacobian": 0.302053,
+      "max_local_so3_angle_deg": 7.367
     },
     {
       "amplitude": 0.2,
       "curvature_radius": 0.396,
       "inverted_fraction": 0,
-      "minimum_signed_area_jacobian": 0.302053
+      "minimum_signed_area_jacobian": 0.302053,
+      "max_local_so3_angle_deg": 14.727
     },
     {
       "amplitude": 0.3,
       "curvature_radius": 0.54,
       "inverted_fraction": 0,
-      "minimum_signed_area_jacobian": 0.302053
+      "minimum_signed_area_jacobian": 0.302053,
+      "max_local_so3_angle_deg": 22.073
     },
     {
       "amplitude": 0.4,
       "curvature_radius": 0.68,
       "inverted_fraction": 0,
-      "minimum_signed_area_jacobian": 0.302053
+      "minimum_signed_area_jacobian": 0.302053,
+      "max_local_so3_angle_deg": 29.398
     },
     {
       "amplitude": 0.5,
       "curvature_radius": 0.834,
       "inverted_fraction": 0,
-      "minimum_signed_area_jacobian": 0.302053
+      "minimum_signed_area_jacobian": 0.302053,
+      "max_local_so3_angle_deg": 36.694
     },
     {
       "amplitude": 0.6,
       "curvature_radius": 1.023,
       "inverted_fraction": 0,
-      "minimum_signed_area_jacobian": 0.302053
+      "minimum_signed_area_jacobian": 0.302053,
+      "max_local_so3_angle_deg": 43.954
     },
     {
       "amplitude": 0.7,
       "curvature_radius": 1.221,
       "inverted_fraction": 0.002083,
-      "minimum_signed_area_jacobian": -0.005518
+      "minimum_signed_area_jacobian": -0.005518,
+      "max_local_so3_angle_deg": 51.17
     },
     {
       "amplitude": 0.8,
       "curvature_radius": 1.43,
       "inverted_fraction": 0.00625,
-      "minimum_signed_area_jacobian": -0.359779
+      "minimum_signed_area_jacobian": -0.359779,
+      "max_local_so3_angle_deg": 58.334
     },
     {
       "amplitude": 0.9,
       "curvature_radius": 1.651,
       "inverted_fraction": 0.0125,
-      "minimum_signed_area_jacobian": -0.719688
+      "minimum_signed_area_jacobian": -0.719688,
+      "max_local_so3_angle_deg": 65.438
     },
     {
       "amplitude": 1,
       "curvature_radius": 1.885,
       "inverted_fraction": 0.025,
-      "minimum_signed_area_jacobian": -1.084739
+      "minimum_signed_area_jacobian": -1.084739,
+      "max_local_so3_angle_deg": 72.473
     },
     {
       "amplitude": 1.1,
       "curvature_radius": 2.135,
       "inverted_fraction": 0.029167,
-      "minimum_signed_area_jacobian": -1.454172
+      "minimum_signed_area_jacobian": -1.454172,
+      "max_local_so3_angle_deg": 79.428
     },
     {
       "amplitude": 1.2,
       "curvature_radius": 2.402,
       "inverted_fraction": 0.033333,
-      "minimum_signed_area_jacobian": -1.826916
+      "minimum_signed_area_jacobian": -1.826916,
+      "max_local_so3_angle_deg": 86.296
     },
     {
       "amplitude": 1.3,
       "curvature_radius": 2.687,
       "inverted_fraction": 0.039583,
-      "minimum_signed_area_jacobian": -2.201523
+      "minimum_signed_area_jacobian": -2.201523,
+      "max_local_so3_angle_deg": 93.063
     },
     {
       "amplitude": 1.4,
       "curvature_radius": 2.992,
       "inverted_fraction": 0.04375,
-      "minimum_signed_area_jacobian": -2.576089
+      "minimum_signed_area_jacobian": -2.576089,
+      "max_local_so3_angle_deg": 99.721
     },
     {
       "amplitude": 1.5,
       "curvature_radius": 3.317,
       "inverted_fraction": 0.047917,
-      "minimum_signed_area_jacobian": -2.948183
+      "minimum_signed_area_jacobian": -2.948183,
+      "max_local_so3_angle_deg": 106.256
     }
-  ]
+  ],
+  "angular_input_mapping": {
+    "note": "Angles are local X/Y/Z radian inputs scaled uniformly; these are coarse deformation controls, NOT validated vertebral ROM limits.",
+    "reference_pose": "STRONG",
+    "samples": {
+      "0.6": [
+        {
+          "control": 0,
+          "pivot_s": 0,
+          "local_xyz_deg": [
+            0,
+            0,
+            0
+          ],
+          "local_so3_angle_deg": 0
+        },
+        {
+          "control": 1,
+          "pivot_s": 0.25,
+          "local_xyz_deg": [
+            0,
+            22.689,
+            18.908
+          ],
+          "local_so3_angle_deg": 29.455
+        },
+        {
+          "control": 2,
+          "pivot_s": 0.5,
+          "local_xyz_deg": [
+            0,
+            -35.409,
+            -26.471
+          ],
+          "local_so3_angle_deg": 43.954
+        },
+        {
+          "control": 3,
+          "pivot_s": 0.75,
+          "local_xyz_deg": [
+            0,
+            30.94,
+            23.033
+          ],
+          "local_so3_angle_deg": 38.403
+        }
+      ],
+      "0.7": [
+        {
+          "control": 0,
+          "pivot_s": 0,
+          "local_xyz_deg": [
+            0,
+            0,
+            0
+          ],
+          "local_so3_angle_deg": 0
+        },
+        {
+          "control": 1,
+          "pivot_s": 0.25,
+          "local_xyz_deg": [
+            0,
+            26.471,
+            22.059
+          ],
+          "local_so3_angle_deg": 34.33
+        },
+        {
+          "control": 2,
+          "pivot_s": 0.5,
+          "local_xyz_deg": [
+            0,
+            -41.31,
+            -30.882
+          ],
+          "local_so3_angle_deg": 51.17
+        },
+        {
+          "control": 3,
+          "pivot_s": 0.75,
+          "local_xyz_deg": [
+            0,
+            36.096,
+            26.872
+          ],
+          "local_so3_angle_deg": 44.731
+        }
+      ],
+      "1.0": [
+        {
+          "control": 0,
+          "pivot_s": 0,
+          "local_xyz_deg": [
+            0,
+            0,
+            0
+          ],
+          "local_so3_angle_deg": 0
+        },
+        {
+          "control": 1,
+          "pivot_s": 0.25,
+          "local_xyz_deg": [
+            0,
+            37.815,
+            31.513
+          ],
+          "local_so3_angle_deg": 48.852
+        },
+        {
+          "control": 2,
+          "pivot_s": 0.5,
+          "local_xyz_deg": [
+            0,
+            -59.015,
+            -44.118
+          ],
+          "local_so3_angle_deg": 72.473
+        },
+        {
+          "control": 3,
+          "pivot_s": 0.75,
+          "local_xyz_deg": [
+            0,
+            51.566,
+            38.388
+          ],
+          "local_so3_angle_deg": 63.491
+        }
+      ]
+    }
+  }
 }

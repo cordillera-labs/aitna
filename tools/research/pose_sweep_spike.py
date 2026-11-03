@@ -379,10 +379,47 @@ FOLD = [(0.,0.,0.),(0.,0.,1.7),(0.,0.,1.7),(0.,0.,0.6)]
 AXIAL = [(0.,0.,0.),(1.1,0.,0.),(0.7,0.,0.),(-0.45,0.,0.)]
 
 
+def rotation_degree_mapping(angles, scale: float):
+    """Report local FK controls, NOT vertebral limits or physical bend angles.
+
+    `scale` multiplies each Euler-like angular input in radians before local
+    X→Y→Z quaternion composition. The geodesic local SO(3) angle is the
+    shortest rotation from identity; it is not a dorsoventral-flexion measure.
+    """
+    if not math.isfinite(scale) or scale < 0:
+        raise ValueError("Amplitudes must be finite and nonnegative")
+    result=[]
+    for index, (x,y,z) in enumerate(angles):
+        x,y,z=x*scale,y*scale,z*scale
+        q=qmul(qmul(quat((1,0,0),x),quat((0,1,0),y)),quat((0,0,1),z))
+        angle=2*math.acos(min(1.0,abs(q[0])))
+        result.append({
+            "control": index,
+            "pivot_s": (0.0,0.25,0.50,0.75)[index],
+            "local_xyz_deg": [round(math.degrees(value),3) for value in (x,y,z)],
+            "local_so3_angle_deg": round(math.degrees(angle),3),
+        })
+    return result
+
+
 class SpikeTests(unittest.TestCase):
     def setUp(self):
         self.path=raptor_tail()
         self.rest=Deform(self.path,REST)
+
+    def test_amplitude_is_rotation_scale_not_anatomical_dof_limit(self):
+        rows=rotation_degree_mapping(STRONG,0.7)
+        self.assertEqual([row["pivot_s"] for row in rows],[0.0,0.25,0.5,0.75])
+        self.assertAlmostEqual(rows[1]["local_xyz_deg"][1],26.471,places=3)
+        self.assertAlmostEqual(rows[2]["local_xyz_deg"][2],-30.882,places=3)
+        self.assertGreater(rows[2]["local_so3_angle_deg"],50)
+        # Composite SO(3) rotation is not the sum of Euler inputs.
+        self.assertLess(rows[2]["local_so3_angle_deg"],abs(rows[2]["local_xyz_deg"][1])+abs(rows[2]["local_xyz_deg"][2]))
+
+    def test_amplitude_rejects_nonfinite_values(self):
+        for value in (float("nan"),float("inf"),-0.1):
+            with self.assertRaises(ValueError):
+                rotation_degree_mapping(STRONG,value)
 
     def test_identical_pose_matches_rest_center(self):
         for i in range(301):
@@ -511,8 +548,15 @@ def run_report():
         f"{rings}x{sectors}":round(mesh_interpolation_error(d,rings,sectors),8)
         for rings,sectors in ((16,12),(32,24),(64,48),(128,96))
     }
+    results["angular_input_mapping"] = {
+        "note": "Angles are local X/Y/Z radian inputs scaled uniformly; these are coarse deformation controls, NOT validated vertebral ROM limits.",
+        "reference_pose": "STRONG",
+        "samples": {str(scale): rotation_degree_mapping(STRONG,scale)
+                    for scale in (0.6,0.7,1.0)}
+    }
     results["strong_amplitude_sweep"] = [
         {"amplitude":round(scale,2),
+         "max_local_so3_angle_deg": max(row["local_so3_angle_deg"] for row in rotation_degree_mapping(STRONG,scale)),
          "curvature_radius":round(curvature_margin(Deform(path,[(a*scale,b*scale,c*scale) for a,b,c in STRONG]),200),3),
          **local_surface_folds(Deform(path,[(a*scale,b*scale,c*scale) for a,b,c in STRONG]),31,16)}
         for scale in [i/10 for i in range(16)]

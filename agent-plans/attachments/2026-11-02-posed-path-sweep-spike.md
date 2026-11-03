@@ -93,3 +93,65 @@ Compare **three** pose-dependent organic constructions under identical reference
 Test a straight tail, raptor tail, raptor neck with jaw, and one branching thigh/pelvis. Require stable charts/feature IDs, no unexplained orientation flips, thickness/volume metrics, declared DOF-domain validity diagnostics, and comparable Unreal-target GLB exports. Benchmark exact shape vs. skinned output and direct preview cost. Keep source geometry semantics distinct from realization resolution.
 
 Only after that should Aitna choose whether a **deformation scope** denotes a general `pose → geometry` family of values (likely more reusable) and whether a new keyword is warranted. Do not repurpose an existing `skin` head without reviewing the current grammar and terminology collision flagged in the existing envelope plan.
+
+## 2026-11-02 clarification: angular deformation versus the stress-test amplitude
+
+The prototype's `STRONG` pose has four FK **controls**, of which the root is
+identity. The remaining three controls are placed at normalized rest-path
+`s = 0.25, 0.50, 0.75` and carry the following **local** angles:
+
+| Control | STRONG Y (rad) | STRONG Z (rad) | 0.7× Y/Z (degrees) | 0.7× combined local SO(3) angle |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | +0.66 | +0.55 | +26.5°, +22.1° | 34.3° |
+| 2 | −1.03 | −0.77 | −41.3°, −30.9° | 51.2° |
+| 3 | +0.90 | +0.67 | +36.1°, +26.9° | 44.7° |
+
+Each input is scaled in **radians** before local quaternion composition
+`Qx(ax) Qy(ay) Qz(az)` and FK. Thus amplitude 0.7 denotes ONE sampled
+point on a one-dimensional ray through the 9-dimensional rotation-control
+space (3 controls × 3 rotational DOF). Neither a geodesic SO(3) angle nor
+its Euler components should be called a biological joint flexion angle
+unless the local anatomical axes are explicitly established. Cancellations
+from the alternating signs mean net tip orientation is likewise not the
+sum of absolute control angles.
+
+**The test controls are not vertebrae.** No vertebral count, specimen,
+articulating facets, intervertebral disc/cartilage thickness, neutral pose,
+or tissue constraints were modelled. The 0.7 fold threshold is therefore
+not an anatomical maximum. It would be incorrect to compare these numbers
+to per-vertebra fossil ROM estimates as though they described the same joint.
+
+### Requirement for the next research slice: an anatomical feasible-pose set
+
+1. Author named anatomical axes and rest frames at actual joints; specify
+   whether each control represents ONE intervertebral joint or a coarser
+   anatomical segment comprising many joints. In the latter case explicitly
+   define how joint rotations are distributed along that segment.
+2. Represent a *coupled feasible-pose set* `A_i` for each joint, rather
+   than a scalar maximum bend. At minimum include asymmetric dorsal/ventral
+   and lateral ROM, axial torsion, and coupling between these axes. Use an
+   empirical feasible volume where measured; an ellipsoid/convex function
+   is an approximation, not the denotation of anatomy by fiat.
+3. Consider translations where mobility reconstruction requires them.
+   A rotational box can exclude viable poses; there is published evidence
+   that real articular mobility can require all 6 DOF.
+4. For a smooth tail/neck spline, represent local *curvature and torsion
+   density* as another possible control-space view, with an explicit
+   mapping to vertebral joint rotations and finite arc lengths. Reuse
+   Aitna's path+frame semantics; keep the rest-shape authoring separate
+   from pose deformation.
+5. Validity has TWO gates: the anatomical joint configuration is within
+   its feasible-pose set, AND the posed surface is geometrically valid.
+   A biologically allowed posture that folds the authored sweep is a
+   modelling/representation failure requiring diagnosis; it must not
+   silently shrink the animal's ROM to fit the mesher.
+6. Capture provenance and uncertainty for every fossil-derived bound.
+   Fossil bone geometry alone does not fix in-vivo motion because cartilage,
+   ligaments, muscle, and pose-dependent articulation are not preserved.
+
+Published methodological context (not numerical sources for THIS raptor):
+- Manafzadeh & Gatesy (2022), *Advances and Challenges in Paleobiological Reconstructions of Joint Mobility*, DOI: `10.1093/icb/icac008`.
+- Manafzadeh et al. (2021), *Paleobiological reconstructions of articular function require all six degrees of freedom*, DOI: `10.1111/joa.13513`.
+- Taylor (2014), *Quantifying the effect of intervertebral cartilage on neutral posture in the necks of sauropod dinosaurs*, DOI: `10.7717/peerj.712`.
+
+No real dromaeosaur tail ROM values are asserted in this spike.
