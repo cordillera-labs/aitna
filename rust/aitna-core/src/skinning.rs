@@ -551,10 +551,10 @@ mod tests {
         assert!(rich.iter().all(|(_, weight)| (*weight - 0.2).abs() < 1e-12));
         let world = vec![Mat4::IDENT; 5];
         let inv = inverse_binds(&world).unwrap();
-        assert_eq!(
-            evaluate_lbs_full([1.0, 2.0, 3.0], &rich, &world, &inv).unwrap(),
-            [1.0, 2.0, 3.0],
-        );
+        let posed = evaluate_lbs_full([1.0, 2.0, 3.0], &rich, &world, &inv).unwrap();
+        for (a, b) in posed.into_iter().zip([1.0, 2.0, 3.0]) {
+            assert!((a - b).abs() < 1e-12);
+        }
         assert!(five.sample([0.0;3], &ids).unwrap_err().contains("four"));
     }
 
