@@ -161,9 +161,11 @@ impl SkeletalBinding {
 
     /// Sample arbitrary resolution. Each call evaluates the same field value
     /// at the same rest point: the caller chooses the tessellation.
-    pub fn sample_points(&self, points: &[Vec3], joint_ids: &[String])
-        -> Result<Vec<SkinSample>, String>
-    {
+    pub fn sample_points(
+        &self,
+        points: &[Vec3],
+        joint_ids: &[String],
+    ) -> Result<Vec<SkinSample>, String> {
         points.iter().map(|p| self.sample(*p, joint_ids)).collect()
     }
 }
@@ -221,7 +223,9 @@ pub fn gltf_inverse_binds(rest_world: &[Mat4]) -> Result<Vec<[f32; 16]>, String>
             for col in 0..4 {
                 let v = m.m[row * 4 + col];
                 if !v.is_finite() || v.abs() > f32::MAX as f64 {
-                    return Err("skinning: inverse bind cannot be represented in glTF f32".into());
+                    return Err(
+                        "skinning: inverse bind cannot be represented in glTF f32".into(),
+                    );
                 }
                 columns[col * 4 + row] = v as f32;
             }
@@ -287,7 +291,12 @@ mod tests {
             axis: [1.0, 0.0, 0.0], start: 0.0, end: 2.0,
         };
         SkeletalBinding { influences: vec![
-            JointInfluence { joint: "root".into(), field: WeightField::Complement { of: Box::new(tip.clone()) } },
+            JointInfluence {
+                joint: "root".into(),
+                field: WeightField::Complement {
+                    of: Box::new(tip.clone()),
+                },
+            },
             JointInfluence { joint: "elbow".into(), field: tip },
         ]}
     }
@@ -299,7 +308,14 @@ mod tests {
         assert_eq!(middle.joints[..2], [0, 1]);
         assert_eq!(middle.weights[..2], [0.5, 0.5]);
         assert_eq!(b.sample_points(&[[1.0, 0.0, 0.0]], &names()).unwrap()[0], middle);
-        assert_eq!(b.sample_points(&[[0.0,0.0,0.0],[0.5,0.0,0.0],[1.0,0.0,0.0],[1.5,0.0,0.0],[2.0,0.0,0.0]], &names()).unwrap()[2], middle);
+        let refined = [
+            [0.0, 0.0, 0.0],
+            [0.5, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.5, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+        ];
+        assert_eq!(b.sample_points(&refined, &names()).unwrap()[2], middle);
         assert_eq!(b.sample([0.0,0.0,0.0], &names()).unwrap().weights[0], 1.0);
         let end = b.sample([2.0,0.0,0.0], &names()).unwrap();
         assert_eq!(end.joints[0], 1);
@@ -343,7 +359,7 @@ mod tests {
         ] };
         let s = binding.sample(p, &names()).unwrap();
         let neutral = evaluate_lbs(p, s, &rest_world, &inv).unwrap();
-        assert!(neutral.iter().zip(p).all(|(a,b)| (a-b).abs() < 1e-10));
+        assert!(neutral.iter().zip(p).all(|(a, b)| (*a - b).abs() < 1e-10));
         let posed = vec![
             Mat4::IDENT,
             Mat4::translate([1.0,0.0,0.0]).matmul(&Mat4::rot('z', std::f64::consts::PI)),
