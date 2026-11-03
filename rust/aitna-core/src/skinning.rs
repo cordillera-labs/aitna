@@ -256,6 +256,15 @@ impl SkeletalBinding {
         if self.influences.is_empty() {
             return Err("skinning: a binding has no influences".into());
         }
+        // A duplicated palette ID is ambiguous even if a particular binding
+        // only names it once. Selecting the first match would silently route
+        // an instanced part to another instance's joint.
+        let mut palette_ids = BTreeSet::new();
+        for id in joint_ids {
+            if !palette_ids.insert(id.as_str()) {
+                return Err(format!("skinning: duplicate joint identity '{id}' in palette"));
+            }
+        }
         let mut seen = BTreeSet::new();
         let mut entries = Vec::new();
         let mut total = 0.0f64;
@@ -639,6 +648,51 @@ mod tests {
             assert!((a - b).abs() < 1e-12);
         }
         assert!(five.sample([0.0; 3], &ids).unwrap_err().contains("four"));
+    }
+
+    #[test]
+    fn instance_qualified_joint_palette_never_silently_aliases() {
+        let ids = vec![
+            "left/elbow".to_owned(),
+            "right/elbow".to_owned(),
+        ];
+        let left = SkeletalBinding {
+            influences: vec![JointInfluence {
+                joint: "left/elbow".into(),
+                field: WeightField::Constant { value: 1.0 },
+            }],
+        };
+        let right = SkeletalBinding {
+            influences: vec![JointInfluence {
+                joint: "right/elbow".into(),
+                field: WeightField::Constant { value: 1.0 },
+            }],
+        };
+        let point = [2.0, 0.0, 0.0];
+        assert_eq!(left.sample(point, &ids).unwrap().joints[0], 0);
+        assert_eq!(right.sample(point, &ids).unwrap().joints[0], 1);
+        // Independent instance poses must not leak into the other instance.
+        let posed = vec![
+            Mat4::translate([1.0, 0.0, 0.0]),
+            Mat4::translate([0.0, 2.0, 0.0]),
+        ];
+        let inv = vec![Mat4::IDENT; 2];
+        assert_eq!(evaluate_lbs(point, left.sample(point, &ids).unwrap(), &posed, &inv).unwrap(), [3.0, 0.0, 0.0]);
+        assert_eq!(evaluate_lbs(point, right.sample(point, &ids).unwrap(), &posed, &inv).unwrap(), [2.0, 2.0, 0.0]);
+
+        // An unresolved local name must be diagnosed rather than matched by
+        // suffix. Likewise, a duplicate palette must fail even if only one
+        // of its entries is referenced.
+        let local = SkeletalBinding {
+            influences: vec![JointInfluence {
+                joint: "elbow".into(),
+                field: WeightField::Constant { value: 1.0 },
+            }],
+        };
+        assert!(local.sample(point, &ids).unwrap_err().contains("unknown joint"));
+        let duplicate_ids = vec!["left/elbow".into(), "left/elbow".into()];
+        assert!(left.sample(point, &duplicate_ids).unwrap_err().contains("duplicate joint identity"));
+        assert!(left.weights(point, &duplicate_ids).unwrap_err().contains("duplicate joint identity"));
     }
 
     #[test]
