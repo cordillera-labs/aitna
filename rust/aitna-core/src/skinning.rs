@@ -1,0 +1,316 @@
+//! Resolution-independent *internal* skeletal binding evaluator (Phase 1).
+//!
+//! This module does not introduce new source syntax or a wire schema. It defines
+//! the numeric meaning of explicit influence fields so an eventual compiler,
+//! authoring tool and GLB realizer can agree on it before a grammar is ratified.
+//! A field is evaluated at a REST-space position, not at a tessellated index.
+//!
+//! See agent-plans/2026-11-02-skeletal-deformation-integration.md.
+
+use std::collections::BTreeSet;
+
+use crate::mat4::{Mat4, Vec3};
+
+/// A scalar influence field on the part's REST-geometry coordinate domain.
+///
+/// The algebra is deliberately small and **not a ratified Aitna grammar**.
+/// `Ramp` measures signed distance projected along a unit axis: it is zero
+/// at/below `start`, one at/above `end`, and linear in between.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum WeightField {
+    Constant { value: f64 },
+    Ramp { axis: Vec3, start: f64, end: f64 },
+    Complement { of: Box<WeightField> },
+    Product { factors: Vec<WeightField> },
+    Sum { terms: Vec<WeightField> },
+}
+
+/// One named joint and its explicit scalar field.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct JointInfluence {
+    pub joint: String,
+    pub field: WeightField,
+}
+
+/// A rest-space binding to *existing* articulated joint identifiers.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SkeletalBinding {
+    pub influences: Vec<JointInfluence>,
+}
+
+/// One glTF-compatible four-slot sample. Slots are indices into the caller's
+/// ordered joint table; unused slots have zero weight. The abstract value is
+/// `SkeletalBinding`, not this sampled representation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkinSample {
+    pub joints: [u16; 4],
+    pub weights: [f32; 4],
+}
+
+fn finite_vec3(p: Vec3) -> bool {
+    p.iter().all(|n| n.is_finite())
+}
+
+impl WeightField {
+    /// Evaluate the *un-normalized* nonnegative field at a rest-space point.
+    /// Validation is strict: an invalid field is not clamped or silently
+    /// converted to zero. Only the explicit ramp law clamps to [0, 1].
+    pub fn evaluate(&self, p: Vec3) -> Result<f64, String> {
+        if !finite_vec3(p) {
+            return Err("skinning: non-finite rest-space point".into());
+        }
+        let value = match self {
+            Self::Constant { value } => *value,
+            Self::Ramp { axis, start, end } => {
+                if !finite_vec3(*axis) || !start.is_finite() || !end.is_finite() {
+                    return Err("skinning: ramp contains a non-finite parameter".into());
+                }
+                if end <= start {
+                    return Err("skinning: ramp end must exceed start".into());
+                }
+                let len = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+                if !len.is_finite() || len <= 1e-12 {
+                    return Err("skinning: ramp axis is degenerate".into());
+                }
+                let along = (axis[0] * p[0] + axis[1] * p[1] + axis[2] * p[2]) / len;
+                ((along - start) / (end - start)).clamp(0.0, 1.0)
+            }
+            Self::Complement { of } => 1.0 - of.evaluate(p)?,
+            Self::Product { factors } => {
+                if factors.is_empty() {
+                    return Err("skinning: empty field product".into());
+                }
+                let mut result = 1.0;
+                for f in factors {
+                    result *= f.evaluate(p)?;
+                }
+                result
+            }
+            Self::Sum { terms } => {
+                if terms.is_empty() {
+                    return Err("skinning: empty field sum".into());
+                }
+                let mut result = 0.0;
+                for f in terms {
+                    result += f.evaluate(p)?;
+                }
+                result
+            }
+        };
+        if !value.is_finite() || value < 0.0 {
+            return Err(format!(
+                "skinning: influence is non-finite or negative ({value}); no implicit clipping"
+            ));
+        }
+        Ok(value)
+    }
+}
+
+impl SkeletalBinding {
+    /// Resolve named joint fields into a four-slot sample at any rest point.
+    ///
+    /// Input joint order is the bind/skin table order, NOT the global GLB node
+    /// number. Explicit positive fields are normalized by their total so
+    /// equivalent expressions produce equivalent vertex weights. More than
+    /// four nonzero influences are rejected (never silently truncated).
+    pub fn sample(&self, p: Vec3, joint_ids: &[String]) -> Result<SkinSample, String> {
+        if self.influences.is_empty() {
+            return Err("skinning: a binding has no influences".into());
+        }
+        let mut seen = BTreeSet::new();
+        let mut entries = Vec::new();
+        let mut total = 0.0f64;
+        for inf in &self.influences {
+            if !seen.insert(inf.joint.as_str()) {
+                return Err(format!("skinning: duplicate joint influence '{}'", inf.joint));
+            }
+            let idx = joint_ids.iter().position(|s| s == &inf.joint)
+                .ok_or_else(|| format!("skinning: unknown joint '{}'", inf.joint))?;
+            let idx = u16::try_from(idx)
+                .map_err(|_| "skinning: joint table exceeds u16 glTF indices".to_owned())?;
+            let w = inf.field.evaluate(p)?;
+            if w > 0.0 {
+                entries.push((idx, w));
+                total += w;
+            }
+        }
+        if !total.is_finite() || total <= 0.0 {
+            return Err("skinning: no positive influence covers rest-space point".into());
+        }
+        if entries.len() > 4 {
+            return Err(format!(
+                "skinning: {} active joints exceed four-influence GLB limit",
+                entries.len()
+            ));
+        }
+        let mut sample = SkinSample { joints: [0; 4], weights: [0.0; 4] };
+        for (i, (idx, weight)) in entries.into_iter().enumerate() {
+            sample.joints[i] = idx;
+            sample.weights[i] = (weight / total) as f32;
+        }
+        // f32 rounding can move the sum a few ulps from 1. Correct the
+        // strongest weight without changing the represented joint set.
+        let sum: f32 = sample.weights.iter().sum();
+        let strongest = sample.weights.iter().enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(i, _)| i).expect("four slots");
+        sample.weights[strongest] += 1.0 - sum;
+        Ok(sample)
+    }
+
+    /// Sample arbitrary resolution. Each call evaluates the same field value
+    /// at the same rest point: the caller chooses the tessellation.
+    pub fn sample_points(&self, points: &[Vec3], joint_ids: &[String])
+        -> Result<Vec<SkinSample>, String>
+    {
+        points.iter().map(|p| self.sample(*p, joint_ids)).collect()
+    }
+}
+
+/// Checked inverse bind matrices in the SAME local/world frame as the input
+/// geometry. Fails closed rather than invoking Mat4::inverse on singular rigs.
+pub fn inverse_binds(rest_world: &[Mat4]) -> Result<Vec<Mat4>, String> {
+    rest_world.iter().enumerate().map(|(i, m)| {
+        if !m.m.iter().all(|x| x.is_finite())
+            || !m.linear_det().is_finite()
+            || m.linear_det().abs() < 1e-12
+        {
+            return Err(format!("skinning: non-invertible rest transform for joint {i}"));
+        }
+        Ok(m.inverse())
+    }).collect()
+}
+
+/// Portable linear-blend skinning oracle in rest/global geometry coordinates.
+///
+/// `posed_world[j] * inverse_bind[j]` is the deformation transform. The same
+/// function is valid for neutral or animated poses, and is intentionally not a
+/// glTF decoder or a renderer implementation.
+pub fn evaluate_lbs(
+    rest_point: Vec3,
+    sample: SkinSample,
+    posed_world: &[Mat4],
+    inverse_bind: &[Mat4],
+) -> Result<Vec3, String> {
+    if !finite_vec3(rest_point) {
+        return Err("skinning: non-finite rest point".into());
+    }
+    let mut out = [0.0; 3];
+    let mut total = 0.0f64;
+    for i in 0..4 {
+        let w = f64::from(sample.weights[i]);
+        if !w.is_finite() || w < 0.0 {
+            return Err("skinning: invalid sampled weight".into());
+        }
+        if w == 0.0 {
+            continue;
+        }
+        let idx = usize::from(sample.joints[i]);
+        let (Some(j), Some(inv)) = (posed_world.get(idx), inverse_bind.get(idx)) else {
+            return Err(format!("skinning: missing transform for joint index {idx}"));
+        };
+        if !j.m.iter().chain(inv.m.iter()).all(|v| v.is_finite()) {
+            return Err(format!("skinning: non-finite transform for joint index {idx}"));
+        }
+        let p = j.matmul(inv).xform_point(rest_point);
+        for c in 0..3 {
+            out[c] += w * p[c];
+        }
+        total += w;
+    }
+    if (total - 1.0).abs() > 1e-5 || !finite_vec3(out) {
+        return Err(format!("skinning: invalid normalized sample (sum {total})"));
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::FRAC_PI_2;
+
+    fn names() -> Vec<String> {
+        vec!["root".into(), "elbow".into()]
+    }
+
+    fn joint_pair() -> SkeletalBinding {
+        let tip = WeightField::Ramp {
+            axis: [1.0, 0.0, 0.0], start: 0.0, end: 2.0,
+        };
+        SkeletalBinding { influences: vec![
+            JointInfluence { joint: "root".into(), field: WeightField::Complement { of: Box::new(tip.clone()) } },
+            JointInfluence { joint: "elbow".into(), field: tip },
+        ]}
+    }
+
+    #[test]
+    fn fields_are_resolution_independent_and_normalized() {
+        let b = joint_pair();
+        let middle = b.sample([1.0, 0.0, 0.0], &names()).unwrap();
+        assert_eq!(middle.joints[..2], [0, 1]);
+        assert_eq!(middle.weights[..2], [0.5, 0.5]);
+        assert_eq!(b.sample_points(&[[1.0, 0.0, 0.0]], &names()).unwrap()[0], middle);
+        assert_eq!(b.sample_points(&[[0.0,0.0,0.0],[0.5,0.0,0.0],[1.0,0.0,0.0],[1.5,0.0,0.0],[2.0,0.0,0.0]], &names()).unwrap()[2], middle);
+        assert_eq!(b.sample([0.0,0.0,0.0], &names()).unwrap().weights[0], 1.0);
+        let end = b.sample([2.0,0.0,0.0], &names()).unwrap();
+        assert_eq!(end.joints[0], 1);
+        assert_eq!(end.weights[0], 1.0);
+    }
+
+    #[test]
+    fn invalid_bindings_fail_closed() {
+        let mut b = joint_pair();
+        b.influences[1].joint = "missing".into();
+        assert!(b.sample([0.0;3], &names()).unwrap_err().contains("unknown"));
+        b.influences[1].joint = "root".into();
+        assert!(b.sample([0.0;3], &names()).unwrap_err().contains("duplicate"));
+        let empty = SkeletalBinding { influences: vec![JointInfluence {
+            joint: "root".into(), field: WeightField::Constant { value: 0.0 },
+        }] };
+        assert!(empty.sample([0.0;3], &names()).unwrap_err().contains("no positive"));
+        let negative = SkeletalBinding { influences: vec![JointInfluence {
+            joint: "root".into(), field: WeightField::Constant { value: -1.0 },
+        }] };
+        assert!(negative.sample([0.0;3], &names()).unwrap_err().contains("negative"));
+        let zero_axis = WeightField::Ramp { axis: [0.0;3], start: 0.0, end: 1.0 };
+        assert!(zero_axis.evaluate([0.0;3]).unwrap_err().contains("axis"));
+        let five = SkeletalBinding { influences: (0..5).map(|i| JointInfluence {
+            joint: format!("joint{i}"), field: WeightField::Constant { value: 1.0 },
+        }).collect() };
+        let ids = (0..5).map(|i| format!("joint{i}")).collect::<Vec<_>>();
+        assert!(five.sample([0.0;3], &ids).unwrap_err().contains("four"));
+    }
+
+    #[test]
+    fn bind_pose_may_have_nonzero_rest_rotation() {
+        let rest_world = vec![
+            Mat4::IDENT,
+            Mat4::translate([1.0,0.0,0.0]).matmul(&Mat4::rot('z', FRAC_PI_2)),
+        ];
+        let inv = inverse_binds(&rest_world).unwrap();
+        let p = [2.0,0.0,0.0];
+        let binding = SkeletalBinding { influences: vec![
+            JointInfluence { joint: "elbow".into(), field: WeightField::Constant { value: 1.0 } }
+        ] };
+        let s = binding.sample(p, &names()).unwrap();
+        let neutral = evaluate_lbs(p, s, &rest_world, &inv).unwrap();
+        assert!(neutral.iter().zip(p).all(|(a,b)| (a-b).abs() < 1e-10));
+        let posed = vec![
+            Mat4::IDENT,
+            Mat4::translate([1.0,0.0,0.0]).matmul(&Mat4::rot('z', std::f64::consts::PI)),
+        ];
+        let rotated = evaluate_lbs(p, s, &posed, &inv).unwrap();
+        assert!((rotated[0] - 1.0).abs() < 1e-9);
+        assert!((rotated[1] - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn singular_rest_and_unbalanced_samples_fail() {
+        assert!(inverse_binds(&[Mat4::scale([1.0, 0.0, 1.0])])
+            .unwrap_err().contains("non-invertible"));
+        let bad = SkinSample { joints: [0;4], weights: [0.25,0.0,0.0,0.0] };
+        assert!(evaluate_lbs([0.0;3], bad, &[Mat4::IDENT], &[Mat4::IDENT])
+            .unwrap_err().contains("normalized"));
+    }
+}
