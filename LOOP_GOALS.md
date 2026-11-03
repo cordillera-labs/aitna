@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 05:31 PST — animated seam-corner GLB reconstruction added (CI pending)  
+**Last review:** 2026-11-03 07:30 PDT — quarter-time SLERP seam regression added (CI pending)  
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Active implementation; production GLB path and corrected morph architecture are unverified pending clean CI.
@@ -53,6 +53,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 07:30 PDT — non-midpoint glTF quaternion interpolation regression
+
+- **Engineering (same atomic commit):** extend the production decoded-GLB duplicate-corner test to reconstruct quarter-time (22.5-degree) pose from exported quaternion endpoints using shortest-path SLERP, linear morph interpolation and independent inverse-bind LBS. Analytic target checks both coincident corners within 3e-5. Unlike the existing half-time test, quarter-time distinguishes SLERP from normalized linear quaternion interpolation. This is still not a true UV/material split.
+- **Checks inspected:** [render 41610140616](https://github.com/cordillera-labs/aitna/actions/runs/41610140616) and [texture 41610140584](https://github.com/cordillera-labs/aitna/actions/runs/41610140584) passed at older `063ecf7`; [Debian 41610140569](https://github.com/cordillera-labs/aitna/actions/runs/41610140569) failed during temporary worktree setup; [release 41610140440](https://github.com/cordillera-labs/aitna/actions/runs/41610140440) failed strict IR corpus (418 vs main 432). No current-head CI runs surfaced; new regression is **unexecuted**.
+- **Architecture:** PR #47 remains draft, PR #46 anatomy findings remain unmerged; candidate source syntax remains unratified. Recent main head `77eb865` contains the checkout trust repair.
+- **Next:** get CI to run against the current PR head and inspect failures; then implement real material/UV corner expansion and stable instance-local joint remapping. Preserve strict release corpus gate; do not publish.
+
 
 ### 2026-11-03 06:33 PDT — interpolated skinned seam regression
 

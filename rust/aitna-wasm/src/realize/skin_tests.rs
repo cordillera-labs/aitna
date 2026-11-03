@@ -520,6 +520,54 @@ fn duplicated_surface_corners_retain_identical_skin_and_corrective_samples() {
         }
     }
 
+    // Quarter-time is not the quaternion midpoint: glTF uses spherical
+    // interpolation, whereas normalized linear interpolation differs here.
+    // Independently reconstruct a 22.5-degree pose from exported endpoints.
+    let q_start: [f32; 4] = rotations[0..4].try_into().unwrap();
+    let dot = q_start.iter().zip(q).map(|(a, b)| a * b).sum::<f32>();
+    let sign = if dot < 0.0 { -1.0 } else { 1.0 };
+    let omega = dot.abs().clamp(-1.0, 1.0).acos();
+    assert!(omega > 0.1, "fixture must have a nontrivial rotation");
+    let sin_omega = omega.sin();
+    let quarter_q: [f32; 4] = std::array::from_fn(|axis| {
+        ((0.75 * omega).sin() * q_start[axis]
+            + (0.25 * omega).sin() * sign * q[axis])
+            / sin_omega
+    });
+    let quarter_expected = [
+        1.0 - 0.0125 * 22.5_f32.to_radians().sin(),
+        0.0,
+        -0.0125 * (1.0 + 22.5_f32.to_radians().cos()),
+    ];
+    for vertex in [1, 5] {
+        let base = vertex * 3;
+        let p = [
+            positions[base] + 0.25 * morph[base],
+            positions[base + 1] + 0.25 * morph[base + 1],
+            positions[base + 2] + 0.25 * morph[base + 2],
+        ];
+        let local = apply_glb_matrix(&ibm[16..32], p);
+        let rotated = rotate_quaternion(local, quarter_q);
+        let elbow = [rotated[0] + t[0], rotated[1] + t[1], rotated[2] + t[2]];
+        let mut result = [0.0; 3];
+        for slot in 0..4 {
+            let point = match joints[vertex * 4 + slot] {
+                0 => p,
+                1 => elbow,
+                other => panic!("unexpected joint palette index {other}"),
+            };
+            for axis in 0..3 {
+                result[axis] += weights[vertex * 4 + slot] * point[axis];
+            }
+        }
+        for (actual, expected) in result.into_iter().zip(quarter_expected) {
+            assert!(
+                (actual - expected).abs() < 3e-5,
+                "quarter-time seam vertex {vertex}: {actual} != {expected}"
+            );
+        }
+    }
+
     for vertex in [1, 5] {
         for (actual, expected) in posed(vertex).into_iter().zip([0.95, 0.0, -0.05]) {
             assert!(
