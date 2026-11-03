@@ -73,6 +73,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
+          # A checkout bind-mounted into a root-owned job container can have
+          # a different host UID. Trust only this checked-out repository, not
+          # every checkout on the runner.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
           git worktree add --detach "$RUNNER_TEMP/aitna-ir-base" refs/remotes/origin/main
           cargo build --locked --manifest-path "$RUNNER_TEMP/aitna-ir-base/rust/Cargo.toml" -p aitna-cli
