@@ -127,7 +127,9 @@ class HarnessTests(unittest.TestCase):
             from PIL import Image
         except ImportError:
             self.skipTest("VTK and Pillow not installed")
-        source=ROOT/"aitna"/"eval"/"programs"/"beacon_plinth.aitna"
+        # Exercise the published native CLI, not the current branch's language.
+        # Its release wire uses base_color, whereas current Aitna uses base_colour.
+        source=HERE/"fixtures"/"beacon_plinth_release.aitna"
         with tempfile.TemporaryDirectory() as td:
             cmd=[sys.executable,str(HERE/"iterate.py"),str(source),
                  "--out",td,"--size","128","--views","iso,front"]
