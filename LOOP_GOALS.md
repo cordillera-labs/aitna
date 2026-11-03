@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 03:37 PST — self-hosted worktree collision repair (CI pending)  
+**Last review:** 2026-11-03 04:28 PST — duplicated seam-corner GLB regression added (CI pending)  
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Active implementation; production GLB path and corrected morph architecture are unverified pending clean CI.
@@ -21,7 +21,7 @@
 | P0 | Resolve PR #47 CI / Rust compilation | **Worktree collision repair prepared; new run pending** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
 | P0 | Format and validate the new GLB writer | **Formatting repairs committed; CI verification pending** | `cargo fmt --all --check`, texture exporter, release test workflow green; remove temporary formatting-repair workflow after use |
 | P0 | Run VTK smoke on AVX-capable runner | **AVX preflight passed; release fixture compatibility repaired; current run queued** | `gh release` can find packages with explicit `GH_REPO`; harness can render reference asset |
-| P1 | Independent GLB skin+morph correctness | **End-point and blended-vertex tests authored; current run queued** | Independent decoder reconstructs neutral and posed vertices; validates bind matrices, joint and morph channels, normals, textured UV seams |
+| P1 | Independent GLB skin+morph correctness | **End-point, blended-vertex and duplicated seam-corner tests authored; new checks not yet observed** | Independent decoder reconstructs neutral and posed vertices; validates bind matrices, joint and morph channels, normals, textured UV seams |
 | P1 | Preserve Python/Rust IR parity | **Partially implemented** | Optional `PartNode.deformation` round-trips losslessly; ordinary 6.0 IR unchanged; parser/compiler and feature parity tested |
 | P1 | Implement authored deformation syntax | **Design candidate only** | Cold authoring test for relation-based `deform … with: weights(…)` and `correct … on … with: … when: …`; parser/AST/value/type/sort/compiler Python+Rust, diagnostics and grammar-freeze tests |
 | P1 | Compound/instanced rigs | **Not started** | Fully qualified joint IDs, source provenance, rest-coordinate mapping and no cross-instance leakage; skeleton-only joints addressed |
@@ -53,6 +53,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 04:28 PST — independent duplicated-corner deformation regression
+
+- **Engineering:** commit `50d8ba9` adds `duplicated_surface_corners_retain_identical_skin_and_corrective_samples` to production GLB tests. The fixture duplicates the rest-space point at the two-joint transition into a distinct mesh vertex referenced by a different triangle. Independent buffer decoding asserts the exporter retains six distinct vertices, identical POSITION/JOINTS_0/WEIGHTS_0/morph displacement at both coincident corners, and the expected 0.5/0.5 blend and -0.1 glTF-Z corrective. This tests geometric seam invariance, **not yet an actual UV/material split**.
+- **Evidence:** latest API-visible completed runs remain [render 41610140616](https://github.com/cordillera-labs/aitna/actions/runs/41610140616) and [texture 41610140584](https://github.com/cordillera-labs/aitna/actions/runs/41610140584) green on `063ecf7`; [Debian 41610140569](https://github.com/cordillera-labs/aitna/actions/runs/41610140569) failed at fixed-name temporary worktree creation. The worktree isolation fix `da44c31` and this regression have **no API-visible CI run yet**. No test execution is claimed.
+- **Branch and design:** PR #47 remains draft, PR #46 anatomy findings remain research (sampled local inversions in basic flexion). Recent main commits retain published-CLI compatibility without changing canonical `base_colour`. Relation-based `deform`/`correct` remains unratified; this test exercises only the IR/export seam.
+- **Next:** wait for CI on `da44c31` and `50d8ba9`, fix the first actual failure, then add a material/UV-expanded seam case and instance-local joint remapping tests. Release promotion remains blocked by `releases/latest` corpus 418 vs main 432; do not relax strict parity or publish.
+
 
 ### 2026-11-03 03:37 PST — isolate IR comparison worktrees
 
