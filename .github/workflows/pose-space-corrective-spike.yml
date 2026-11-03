@@ -1,0 +1,49 @@
+name: Pose-space corrective morph research
+on:
+  workflow_dispatch:
+
+jobs:
+  correctives:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install offline research dependencies
+        run: python -m pip install 'numpy>=2,<3' 'torch>=2,<3' 'pillow>=10,<13' 'trimesh>=4,<5'
+      - name: Test prior anatomical fixtures and GLB bindings
+        run: |
+          python tools/research/pose_sweep_spike.py --test
+          python tools/research/pose_sweep_anatomy.py --test
+          python tools/research/procedural_skinning_spike.py --test
+      - name: Test pose-space fitting and exported morph roundtrip
+        run: python tools/research/pose_space_corrective_spike.py --test
+      - name: Export six corrective GLBs, metrics and GIFs
+        run: >-
+          python tools/research/pose_space_corrective_spike.py
+          --output build/pose_space_correctives
+          --iterations 180 --rings 40 --render --frames 21
+      - name: Validate with independent glTF reader
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import trimesh
+          paths = sorted(Path('build/pose_space_correctives').glob('*_corrected.glb'))
+          assert len(paths) == 6
+          for path in paths:
+              scene = trimesh.load(path, force='scene', process=False)
+              assert len(scene.geometry) > 0, path
+              print('opened',path)
+          PY
+      - name: Upload animated corrective research fixtures
+        uses: actions/upload-artifact@v4
+        with:
+          name: aitna-pose-space-corrective-glbs-and-animations
+          path: |
+            build/pose_space_correctives/metrics.json
+            build/pose_space_correctives/*_corrected.glb
+            build/pose_space_correctives/animations/*.gif
+            build/pose_space_correctives/animations/*_peak.png
+          if-no-files-found: error
