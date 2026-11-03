@@ -43,6 +43,9 @@ jobs:
       - name: Install latest published native Aitna .deb
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Explicit repository avoids gh's git-based discovery in a root
+          # container whose bind-mounted checkout has a different owner.
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           tag=$(gh release list --limit 20 --json tagName --jq '.[].tagName' | grep '^cli-v' | head -1)
