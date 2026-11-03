@@ -39,6 +39,129 @@ pub struct SkeletalBinding {
     pub influences: Vec<JointInfluence>,
 }
 
+/// An authored displacement field on the **same** rest domain as skin
+/// influences. Evaluation returns a vector, without choosing a mesh density.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DisplacementField {
+    pub vector: Vec3,
+    pub mask: WeightField,
+}
+
+/// A scalar pose interval on an *existing* joint's articulated DOF.
+/// Forward and reverse intervals both work; `start == end` does not.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PoseFactor {
+    pub joint: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// A corrective's activation is the product of its factor ramps. This gives
+/// deterministic, continuous activation for a flexion+twist combination and
+/// requires no additional anatomy-specific degrees of freedom.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PoseDriver {
+    pub factors: Vec<PoseFactor>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CorrectiveTarget {
+    pub name: String,
+    pub displacement: DisplacementField,
+    pub driver: PoseDriver,
+}
+
+/// Binding plus optional corrective morphs; designed to live on an existing
+/// part. This is currently an **internal/wire prototype**, not approved syntax.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Deformation {
+    pub skin: SkeletalBinding,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub correctives: Vec<CorrectiveTarget>,
+}
+
+impl DisplacementField {
+    pub fn evaluate(&self, point: Vec3) -> Result<Vec3, String> {
+        if !finite_vec3(self.vector) {
+            return Err("corrective: non-finite displacement vector".into());
+        }
+        let w = self.mask.evaluate(point)?;
+        let v = self.vector.map(|c| c * w);
+        if !finite_vec3(v) {
+            return Err("corrective: displacement is not finite".into());
+        }
+        Ok(v)
+    }
+}
+
+impl PoseDriver {
+    pub fn evaluate(
+        &self,
+        pose: &std::collections::BTreeMap<String, f64>,
+    ) -> Result<f64, String> {
+        if self.factors.is_empty() {
+            return Err("corrective: pose driver needs at least one factor".into());
+        }
+        let mut weight = 1.0;
+        for f in &self.factors {
+            let q = *pose.get(&f.joint).ok_or_else(|| {
+                format!("corrective: unknown pose joint '{}'", f.joint)
+            })?;
+            if !q.is_finite() || !f.start.is_finite() || !f.end.is_finite()
+                || (f.end - f.start).abs() < 1e-12
+            {
+                return Err(format!("corrective: invalid pose interval for '{}'", f.joint));
+            }
+            weight *= ((q - f.start) / (f.end - f.start)).clamp(0.0, 1.0);
+        }
+        Ok(weight)
+    }
+}
+
+impl Deformation {
+    /// Correct rest-space position first; the caller then skins it using
+    /// `evaluate_lbs`. Multiple correctives compose additively.
+    pub fn corrected_point(
+        &self,
+        point: Vec3,
+        pose: &std::collections::BTreeMap<String, f64>,
+    ) -> Result<Vec3, String> {
+        let mut out = point;
+        for target in &self.correctives {
+            let a = target.driver.evaluate(pose)?;
+            let delta = target.displacement.evaluate(point)?;
+            for i in 0..3 {
+                out[i] += a * delta[i];
+            }
+        }
+        if !finite_vec3(out) {
+            return Err("corrective: non-finite corrected point".into());
+        }
+        Ok(out)
+    }
+
+    pub fn check_neutral(
+        &self,
+        rest_pose: &std::collections::BTreeMap<String, f64>,
+    ) -> Result<(), String> {
+        let mut names = BTreeSet::new();
+        for t in &self.correctives {
+            if t.name.is_empty() || !names.insert(t.name.as_str()) {
+                return Err(format!("corrective: empty or duplicate target '{}'", t.name));
+            }
+            let weight = t.driver.evaluate(rest_pose)?;
+            if weight.abs() > 1e-9 {
+                return Err(format!(
+                    "corrective: '{}' activates at rest (weight {weight}); \
+                     rest-space targets must be neutral at bind pose",
+                    t.name
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// One glTF-compatible four-slot sample. Slots are indices into the caller's
 /// ordered joint table; unused slots have zero weight. The abstract value is
 /// `SkeletalBinding`, not this sampled representation.
@@ -394,6 +517,36 @@ mod tests {
         assert_eq!(bind[0][13], -2.0);
         assert_eq!(bind[0][14], 0.0);
         assert_eq!(bind[0][15], 1.0);
+    }
+
+    #[test]
+    fn additive_correctives_are_neutral_at_rest_and_pose_driven() {
+        use std::collections::BTreeMap;
+        let mut q = BTreeMap::from([("elbow".into(), 0.0), ("twist".into(), 0.0)]);
+        let corrective = CorrectiveTarget {
+            name: "elbow_bulge".into(),
+            displacement: DisplacementField {
+                vector: [0.0, 0.2, 0.0],
+                mask: WeightField::Ramp { axis: [1.0,0.0,0.0], start: 0.0, end: 1.0 },
+            },
+            driver: PoseDriver { factors: vec![
+                PoseFactor { joint: "elbow".into(), start: 0.0, end: 2.0 },
+                PoseFactor { joint: "twist".into(), start: 0.0, end: 1.0 },
+            ] },
+        };
+        let deformation = Deformation { skin: joint_pair(), correctives: vec![corrective] };
+        deformation.check_neutral(&q).unwrap();
+        assert_eq!(deformation.corrected_point([1.0,0.0,0.0], &q).unwrap(), [1.0,0.0,0.0]);
+        q.insert("elbow".into(), 1.0);
+        q.insert("twist".into(), 0.5);
+        let point = deformation.corrected_point([1.0,0.0,0.0], &q).unwrap();
+        assert!((point[1] - 0.05).abs() < 1e-12);
+        let mut bad = q.clone();
+        bad.insert("elbow".into(), 2.0);
+        bad.insert("twist".into(), 1.0);
+        assert!(deformation.check_neutral(&bad).unwrap_err().contains("activates at rest"));
+        q.remove("twist");
+        assert!(deformation.corrected_point([1.0,0.0,0.0], &q).is_err());
     }
 
     #[test]
