@@ -230,6 +230,12 @@ pub enum StmtKind {
         value: Expr,
     },
     Emit(Expr),
+    /// Experimental authored binding to existing joint IDs. The field algebra
+    /// is lowered by the compiler, never by mesh-index sampling.
+    Deform {
+        subject: Expr,
+        weights: Expr,
+    },
     Finish {
         subject: Expr,
         material: Option<Expr>,
