@@ -450,6 +450,10 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
                 walk_expr_for_applied_value(e, hits);
             }
         }
+        StmtKind::Deform { subject, weights } => {
+            walk_expr_for_applied_value(subject, hits);
+            walk_expr_for_applied_value(weights, hits);
+        }
         StmtKind::Import { .. } => {}
         StmtKind::Shape { body, .. } => {
             for st in body {

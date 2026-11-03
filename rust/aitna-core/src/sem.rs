@@ -11476,6 +11476,10 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
                 collect_stmt_refs(s, out);
             }
         }
+        StmtKind::Deform { subject, weights } => {
+            refd_names(subject, out);
+            refd_names(weights, out);
+        }
         StmtKind::Import { .. } => {}
     }
 }

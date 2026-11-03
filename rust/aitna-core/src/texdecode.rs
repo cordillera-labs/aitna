@@ -406,6 +406,10 @@ impl<'a, 'm> Walk<'a, 'm> {
                     self.expr(e, scopes);
                 }
             }
+            StmtKind::Deform { subject, weights } => {
+                self.expr(subject, scopes);
+                self.expr(weights, scopes);
+            }
             StmtKind::Import { .. } => {}
             StmtKind::Shape { body, .. } => {
                 scopes.push(scope_of(body));

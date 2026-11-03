@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 15:33 America/Vancouver — source GLB animation/skin palette identity regression added; CI unverified
+**Last review:** 2026-11-03 16:36 America/Vancouver — repair Deform AST exhaustive matches; current-head CI unverified
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Experimental source → skin IR → GLB pipeline and six anatomy fixtures committed; no current-head build/test pass yet. PR draft; syntax unratified.
@@ -18,7 +18,7 @@
 
 | Priority | Area | State | Acceptance criterion |
 |---|---|---|---|
-| P0 | Resolve PR #47 CI / Rust compilation | **Debug, strict IR and optimized geometry passed on 284bc60; optimized mesh running; new test pending** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
+| P0 | Resolve PR #47 CI / Rust compilation | **Six E0004 matches repaired; current-head CI unverified** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
 | P0 | Format and validate the new GLB writer | **Debian build/parity green on 5374b58; 284bc60 CI still running** | `cargo fmt --all --check`, texture exporter, release test workflow green; remove temporary formatting-repair workflow after use |
 | P0 | Run VTK smoke on AVX-capable runner | **AVX preflight passed; release fixture compatibility repaired; current run queued** | `gh release` can find packages with explicit `GH_REPO`; harness can render reference asset |
 | P1 | Independent GLB skin+morph correctness | **End-point, blended-vertex and duplicated seam-corner tests authored; new checks not yet observed** | Independent decoder reconstructs neutral and posed vertices; validates bind matrices, joint and morph channels, normals, textured UV seams |
@@ -53,6 +53,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 16:36 PDT — repair first authored-deformation compiler failures
+
+- **CI root cause:** [Debian 41731905072](https://github.com/cordillera-labs/aitna/actions/runs/41731905072) failed Rust E0004 in six match sites across parser, probe (twice), rewrite, sem and texdecode. [Texture exporter 41731879863](https://github.com/cordillera-labs/aitna/actions/runs/41731879863) failed formatting before tests.
+- **Engineering:** Handle Deform subject and weights exhaustively in applied-value validation, expression probing, statement classification, rewrite traversal, semantic reference collection and texture traversal. Preserve expression diagnostics rather than hiding the variant behind a wildcard.
+- **Commit context:** atomic source and tracker change based on 8a824fa41555ca9787bf85c1e68380435a6063c9; the commit containing this entry is the resulting SHA. No local Rust formatter or tests executed. New-head CI pending/unverified; more errors may remain.
+- **Next:** inspect Debian and texture CI for further errors, repair formatting, then verify source-to-GLB numerical decoding and Python/Rust parity. PR #47 remains draft; no release.
+
 
 ### 2026-11-03 15:33 PDT — source GLB animation targets actual skin palette
 
