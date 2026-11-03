@@ -43,9 +43,12 @@ use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
 use aitna_core::profile::{self, Profile};
 use aitna_core::realize::Mesh;
 use aitna_core::rigmath::{Joint, JointKind};
+use aitna_core::skinning::{self, Deformation};
 use wasm_bindgen::prelude::*;
 
 mod session;
+#[cfg(test)]
+mod skin_tests;
 pub use session::BuildSession;
 
 /// One realized part: the export name, the mesh (Y-up f32 positions ready for
@@ -55,6 +58,7 @@ struct PartOut {
     part_id: String,
     /// The joint that moves this part, or `None` for a static part.
     owner: Option<String>,
+    deformation: Option<Deformation>,
     mesh: Option<Mesh>,
     /// The resolved material slots + the slot each triangle carries. `None` when
     /// the finish pass declined to answer for this part, which makes the writer
@@ -373,8 +377,9 @@ fn realize_envelope(
     let anim = bake_animation(
         name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs,
     );
-    let mat_clip =
-        material_clip(prof, name, body, src, path, params, &prog, base_dir, resolver, &ir);
+    let mat_clip = material_clip(
+        prof, name, body, src, path, params, &prog, base_dir, resolver, &ir,
+    );
     assemble(
         &ir.shape,
         &real,
@@ -491,6 +496,14 @@ fn realize_parts(
         })
         .collect();
     let mut parts: Vec<PartOut> = Vec::with_capacity(ir.parts.len());
+    let rest_dofs: BTreeMap<String, f64> = joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
+    let joint_ids: Vec<String> = joints.iter().map(|j| j.id.clone()).collect();
+    let bind_worlds = if ir.parts.iter().any(|p| p.extra.contains_key("deformation")) {
+        skinning::rest_joint_worlds(&joints)
+    } else {
+        // Existing rigid-only assets do not pay for a second pose traversal.
+        Ok(Vec::new())
+    };
     // Realize in the part's OWN frame first. Every finish selector resolves on
     // the LOCAL mesh — the reference paints before the rig poses anything — so
     // the rest-pose transform lands only after `apply_finishes` has run.
@@ -504,11 +517,53 @@ fn realize_parts(
             aitna_core::realize::realize_value(&p.geo)
         }))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
+        // Deformation lives on an existing part in the experimental wire.
+        // A malformed/unsupported binding fails the part, never falling back
+        // silently to rigid rendering.
+        let realized = realized.and_then(|mesh| {
+            let Some(mesh) = mesh else { return Ok(None) };
+            let deformation = p.deformation()?;
+            if let Some(d) = &deformation {
+                if p.owner.is_some() {
+                    return Err(
+                        "deformation: a skinned part cannot also have a rigid joint owner".into(),
+                    );
+                }
+                let world = bind_worlds.as_ref().map_err(Clone::clone)?;
+                skinning::gltf_inverse_binds(world)?;
+                d.skin.sample_points(&mesh.pos, &joint_ids)?;
+                d.check_neutral(&rest_dofs)?;
+                for &v in &mesh.pos {
+                    if v.iter()
+                        .any(|c| !c.is_finite() || c.abs() > f32::MAX as f64)
+                    {
+                        return Err(
+                            "deformation: rest vertex cannot be exported as glTF f32".into()
+                        );
+                    }
+                    for t in &d.correctives {
+                        let delta = t.displacement.evaluate(v)?;
+                        if (0..3).any(|i| {
+                            delta[i].abs() > f32::MAX as f64
+                                || !((v[i] + delta[i]).is_finite())
+                                || (v[i] + delta[i]).abs() > f32::MAX as f64
+                        }) {
+                            return Err(format!(
+                                "deformation: corrective '{}' exceeds glTF vertex range",
+                                t.name
+                            ));
+                        }
+                    }
+                }
+            }
+            Ok(Some((mesh, deformation)))
+        });
         match realized {
-            Ok(Some(mesh)) => parts.push(PartOut {
+            Ok(Some((mesh, deformation))) => parts.push(PartOut {
                 name,
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
+                deformation,
                 mesh: Some(mesh),
                 mats: None,
                 error: None,
@@ -520,6 +575,7 @@ fn realize_parts(
                 name,
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
+                deformation: None,
                 mesh: None,
                 mats: None,
                 error: Some(msg),
@@ -559,13 +615,9 @@ fn realize_parts(
         if let Some(pm) = resolved.get(k) {
             match &pm.error {
                 None => parts[i].mats = Some(pm.clone()),
-                Some(why) => finish_notes.push(dropped_finish_note(
-                    &parts[i].name,
-                    why,
-                    body,
-                    src,
-                    &li,
-                )),
+                Some(why) => {
+                    finish_notes.push(dropped_finish_note(&parts[i].name, why, body, src, &li))
+                }
             }
         }
     }
@@ -904,6 +956,38 @@ fn assemble(
             "message": why,
         }));
     }
+    let skinned: Vec<&PartOut> = parts
+        .iter()
+        .filter(|p| p.mesh.is_some() && p.deformation.is_some())
+        .collect();
+    if !skinned.is_empty() {
+        review["deformation"] = serde_json::json!({
+            "parts": skinned.iter().map(|p| serde_json::json!({
+                "id": p.part_id,
+                "joints": p.deformation.as_ref().map(|d| d.skin.influences.len()).unwrap_or(0),
+                "corrective_targets": p.deformation.as_ref()
+                    .map(|d| d.correctives.len()).unwrap_or(0),
+            })).collect::<Vec<_>>(),
+            "skin_lowering": "LBS",
+            "morph_order": "morph-before-skin",
+        });
+        let corrective_parts: Vec<&str> = skinned
+            .iter()
+            .filter(|p| {
+                p.deformation
+                    .as_ref()
+                    .is_some_and(|d| !d.correctives.is_empty())
+            })
+            .map(|p| p.part_id.as_str())
+            .collect();
+        if !corrective_parts.is_empty() {
+            notes.push(serde_json::json!({
+                "code": "W-POSE-MORPH-DRIVER",
+                "channel": corrective_parts.join(", "),
+                "message": "pose-dependent corrective weights were baked into exported                             animation clips; glTF core does not drive morph                             targets from freely posed joints at runtime.                             Preserve the authored pose drivers in Aitna.",
+            }));
+        }
+    }
     notes.extend(finish_notes.iter().cloned());
     if !notes.is_empty() {
         review["advisories"] = serde_json::json!(notes);
@@ -1055,12 +1139,7 @@ impl TexBank {
     /// The PNG of one raster of a SOLID bake, encoded once for every slot that
     /// shares the bake. `tag` names the raster inside the bake; the key is the
     /// address of the shared [`SolidCore`], which lives as long as the export.
-    fn solid_png(
-        &mut self,
-        b: &SolidBake,
-        tag: &str,
-        img: &aitna_core::texbake::Image,
-    ) -> Vec<u8> {
+    fn solid_png(&mut self, b: &SolidBake, tag: &str, img: &aitna_core::texbake::Image) -> Vec<u8> {
         let key = format!("solid|{:p}|{tag}", std::sync::Arc::as_ptr(&b.core));
         self.baked(key, || (img.png(), None, false)).0
     }
@@ -2074,9 +2153,9 @@ impl SolidPlan {
         let cap = self.texture_size.unwrap_or(texbake::AUTO_MAX_PX);
         let stripped = strip_groups(&acc.trees, &self.spans, &parts_of_slot, cap);
         let in_strip = |key: &str| {
-            STRIP_GROUPS.iter().any(|(g, keys)| {
-                keys.contains(&key) && stripped.iter().any(|(sg, _)| sg == g)
-            })
+            STRIP_GROUPS
+                .iter()
+                .any(|(g, keys)| keys.contains(&key) && stripped.iter().any(|(sg, _)| sg == g))
         };
         let rest: Vec<&(&'static str, texbake::TexNode)> = acc
             .trees
@@ -2093,7 +2172,9 @@ impl SolidPlan {
         let mut strips: HashMap<&'static str, Strip> = HashMap::new();
         for &(group, scale) in &stripped {
             let img = match group {
-                "base_colour" | "emission" => tree(group).map(|n| texbake::bake_strip(n, scale, true)),
+                "base_colour" | "emission" => {
+                    tree(group).map(|n| texbake::bake_strip(n, scale, true))
+                }
                 "mr" => Some(texbake::bake_strip_mr(
                     tree("roughness"),
                     tree("metallic"),
@@ -2290,7 +2371,11 @@ fn gltf_material(
         tree_px(&t.node, texture_size).map(|px| {
             let key = format!("basetree|{:?}|{px}|{chart}", tree_of("base_colour"));
             let (png, _, _) = bank.baked(key, || {
-                (texbake::bake_node_tile(&t.node, px, true).png(), None, false)
+                (
+                    texbake::bake_node_tile(&t.node, px, true).png(),
+                    None,
+                    false,
+                )
             });
             (bank.add(png, "image/png", false, bin, views), None)
         })
@@ -2559,7 +2644,11 @@ fn gltf_material(
     if let Some(normal_def) = has_tex("normal") {
         let normal_strip = solid.and_then(|b| b.strips.get("normal"));
         let t = if let Some(st) = normal_strip {
-            let png = bank.solid_png(solid.expect("a strip implies a bake"), "strip.normal", &st.img);
+            let png = bank.solid_png(
+                solid.expect("a strip implies a bake"),
+                "strip.normal",
+                &st.img,
+            );
             let i = bank.add(png, "image/png", false, bin, views);
             mat["normalTexture"] = sets.strip_info(i, st.scale);
             extras.insert("normal".into(), normal_def.clone());
@@ -2576,8 +2665,7 @@ fn gltf_material(
                 .and_then(|(bytes, _)| image::load_from_memory(&bytes).ok())
                 .map(|img| {
                     let tile = texbake::image_tile_m(normal_def);
-                    let bumped =
-                        normal_from_height_image(&img.to_rgb8(), tile.unwrap_or(uv_unit));
+                    let bumped = normal_from_height_image(&img.to_rgb8(), tile.unwrap_or(uv_unit));
                     let nearest = normal_def.get("filter").and_then(serde_json::Value::as_str)
                         == Some("nearest");
                     (
@@ -2591,9 +2679,16 @@ fn gltf_material(
             // The unit is a sqrt of area sums, so two copies of one part
             // differ in its last f64 bits. The key takes the float32 value.
             let unit = spec.tile_m.unwrap_or(uv_unit);
-            let (png, _, _) = bank.baked(format!("normal|{spec:?}|{px}|{:x}", (unit as f32).to_bits()), || {
-                (texbake::bake_normal_tile(&spec, px, unit).png(), None, false)
-            });
+            let (png, _, _) = bank.baked(
+                format!("normal|{spec:?}|{px}|{:x}", (unit as f32).to_bits()),
+                || {
+                    (
+                        texbake::bake_normal_tile(&spec, px, unit).png(),
+                        None,
+                        false,
+                    )
+                },
+            );
             Some((bank.add(png, "image/png", false, bin, views), spec.tile_m))
         } else {
             None
@@ -2619,7 +2714,11 @@ fn gltf_material(
                 (bank.add(png, "image/png", true, bin, views), None)
             });
         let emissive = if let Some(st) = strip {
-            let png = bank.solid_png(solid.expect("a strip implies a bake"), "strip.emission", &st.img);
+            let png = bank.solid_png(
+                solid.expect("a strip implies a bake"),
+                "strip.emission",
+                &st.img,
+            );
             let i = bank.add(png, "image/png", false, bin, views);
             Some(sets.strip_info(i, st.scale))
         } else {
@@ -2728,6 +2827,85 @@ fn yup_quat(q: [f64; 4]) -> [f64; 4] {
 /// glTF orders a quaternion `(x, y, z, w)`; the core orders it `(w, x, y, z)`.
 fn gltf_quat(q: [f64; 4]) -> [f64; 4] {
     [q[1], q[2], q[3], q[0]]
+}
+
+/// Area-weighted per-source-vertex normals. The GLB writer may later
+/// duplicate vertices by material-ordered corners; normals duplicate with
+/// their source vertex, rather than depending on arbitrary UV seams.
+fn skin_vertex_normals(points: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 3]> {
+    let mut out = vec![[0.0; 3]; points.len()];
+    for tri in tris {
+        let (Some(&a), Some(&b), Some(&c)) = (
+            points.get(tri[0] as usize),
+            points.get(tri[1] as usize),
+            points.get(tri[2] as usize),
+        ) else {
+            continue;
+        };
+        let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        for &vi in tri {
+            for k in 0..3 {
+                out[vi as usize][k] += n[k];
+            }
+        }
+    }
+    for n in &mut out {
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if len > 1e-15 {
+            for c in n {
+                *c /= len;
+            }
+        } else {
+            *n = [0.0, 0.0, 1.0];
+        }
+    }
+    out
+}
+
+/// A tightly-packed, four-byte-aligned vertex accessor. glTF's mesh-space
+/// attributes (including morph deltas) all use ARRAY_BUFFER data views.
+fn skin_push_f32_attribute(
+    bin: &mut Vec<u8>,
+    views: &mut Vec<serde_json::Value>,
+    accessors: &mut Vec<serde_json::Value>,
+    data: &[f32],
+    kind: &str,
+    count: usize,
+) -> usize {
+    let arity = match kind {
+        "SCALAR" => 1,
+        "VEC2" => 2,
+        "VEC3" => 3,
+        "VEC4" => 4,
+        _ => unreachable!("skin attribute must have a scalar/vector type"),
+    };
+    assert_eq!(
+        data.len(),
+        count * arity,
+        "skinning: malformed accessor shape"
+    );
+    while !bin.len().is_multiple_of(4) {
+        bin.push(0);
+    }
+    let off = bin.len();
+    for &v in data {
+        bin.extend_from_slice(&v.to_le_bytes());
+    }
+    let view = views.len();
+    views.push(serde_json::json!({
+        "buffer": 0, "byteOffset": off, "byteLength": bin.len()-off, "target": 34962
+    }));
+    let acc = accessors.len();
+    accessors.push(serde_json::json!({
+        "bufferView": view, "componentType": 5126, "type": kind, "count": count
+    }));
+    acc
 }
 
 /// Emit a valid glTF 2.0 binary: the JOINT TREE as nodes carrying their rest
@@ -2847,6 +3025,7 @@ fn build_glb(
     // ---- the joint tree: one node per joint, RAW id as the name (the rig
     // manifest's by-name contract), rest TRS on the node.
     let rest = aitna_core::anim::rest_node_transforms(joints);
+    let mut morph_nodes: Vec<(usize, Vec<aitna_core::skinning::CorrectiveTarget>)> = Vec::new();
     let mut joint_node: HashMap<&str, usize> = HashMap::new();
     for j in joints {
         let (t, q) = rest
@@ -2870,6 +3049,44 @@ fn build_glb(
             _ => roots.push(me),
         }
     }
+
+    // A skinned part uses the scene-root mesh coordinate system and the
+    // exported *rest* joint tree. The same (ordered) skin table is shared
+    // between all bound parts. Non-skinned assets emit no skin payload.
+    let joint_ids: Vec<String> = joints.iter().map(|j| j.id.clone()).collect();
+    let skin_doc = if parts
+        .iter()
+        .any(|p| p.mesh.is_some() && p.deformation.is_some())
+    {
+        let world = skinning::rest_joint_worlds(joints)
+            .expect("deformation rest hierarchy validated by realize_parts");
+        let ibms = skinning::gltf_inverse_binds(&world)
+            .expect("deformation inverse binds validated by realize_parts");
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+        let off = bin.len();
+        for m in &ibms {
+            for &v in m {
+                bin.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        let view = buffer_views.len();
+        buffer_views.push(serde_json::json!({
+            "buffer": 0, "byteOffset": off, "byteLength": bin.len()-off,
+        }));
+        let acc = accessors.len();
+        accessors.push(serde_json::json!({
+            "bufferView": view, "componentType": 5126, "type": "MAT4",
+            "count": ibms.len(),
+        }));
+        Some(serde_json::json!({
+            "joints": joints.iter().map(|j| joint_node[j.id.as_str()]).collect::<Vec<_>>(),
+            "inverseBindMatrices": acc,
+        }))
+    } else {
+        None
+    };
 
     for (pi, p) in parts.iter().enumerate() {
         let Some(mesh) = &p.mesh else { continue };
@@ -2912,9 +3129,8 @@ fn build_glb(
                     *mat_index.entry(slot.name.clone()).or_insert_with(|| {
                         // A slot with a texture channel bakes its rasters
                         // here; an untextured slot is document assembly.
-                        let has_tex = !slot.tex.is_empty()
-                            || slot.flow.is_some()
-                            || !slot.decal.is_empty();
+                        let has_tex =
+                            !slot.tex.is_empty() || slot.flow.is_some() || !slot.decal.is_empty();
                         let _t = has_tex.then(|| {
                             aitna_core::timings::span_labelled(
                                 aitna_core::timings::Stage::Bake,
@@ -3144,9 +3360,7 @@ fn build_glb(
                                 let m = metres[3 * t + c];
                                 // V down the image, as TEXCOORD_0 writes it
                                 bin.extend_from_slice(&((m[0] / tile) as f32).to_le_bytes());
-                                bin.extend_from_slice(
-                                    &((1.0 - m[1] / tile) as f32).to_le_bytes(),
-                                );
+                                bin.extend_from_slice(&((1.0 - m[1] / tile) as f32).to_le_bytes());
                             }
                         }
                         UvSet::Strip(scale) => {
@@ -3191,6 +3405,146 @@ fn build_glb(
             }
         }
 
+        // Deformation is sampled in the original rest geometry domain,
+        // THEN expanded to UV/material corner order if this mesh has seams.
+        // A corrected target is a rest-space delta; glTF applies it before
+        // the ordinary LBS skin matrices.
+        let mut skin_attrs: Option<(usize, usize, usize)> = None;
+        let mut morph_attrs: Vec<serde_json::Value> = Vec::new();
+        if let Some(d) = &p.deformation {
+            let source = d
+                .skin
+                .sample_points(&mesh.pos, &joint_ids)
+                .expect("deformation weights validated by realize_parts");
+            let samples = if textured {
+                skinning::samples_for_corners(&source, &mesh.tris, &corner_order)
+                    .expect("valid writer corner ordering")
+            } else {
+                source
+            };
+            debug_assert_eq!(samples.len(), pos_count);
+            while !bin.len().is_multiple_of(4) {
+                bin.push(0);
+            }
+            let joff = bin.len();
+            for sm in &samples {
+                for &v in &sm.joints {
+                    bin.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+            let jview = buffer_views.len();
+            buffer_views.push(serde_json::json!({
+                "buffer": 0, "byteOffset": joff, "byteLength": bin.len()-joff,
+                "target": 34962,
+            }));
+            let joint_acc = accessors.len();
+            accessors.push(serde_json::json!({
+                "bufferView": jview, "componentType": 5123, "type": "VEC4",
+                "count": pos_count,
+            }));
+            let weights: Vec<f32> = samples.iter().flat_map(|s| s.weights).collect();
+            let weight_acc = skin_push_f32_attribute(
+                &mut bin,
+                &mut buffer_views,
+                &mut accessors,
+                &weights,
+                "VEC4",
+                pos_count,
+            );
+            let base_normals = skin_vertex_normals(&mesh.pos, &mesh.tris);
+            let mut normals = Vec::with_capacity(pos_count * 3);
+            let push_normal = |src: usize, buf: &mut Vec<f32>| {
+                let v = yup(base_normals[src]);
+                buf.extend_from_slice(&[v[0] as f32, v[1] as f32, v[2] as f32]);
+            };
+            if textured {
+                for &ti in &corner_order {
+                    for &vi in &mesh.tris[ti] {
+                        push_normal(vi as usize, &mut normals);
+                    }
+                }
+            } else {
+                for i in 0..mesh.pos.len() {
+                    push_normal(i, &mut normals);
+                }
+            }
+            let normal_acc = skin_push_f32_attribute(
+                &mut bin,
+                &mut buffer_views,
+                &mut accessors,
+                &normals,
+                "VEC3",
+                pos_count,
+            );
+            skin_attrs = Some((joint_acc, weight_acc, normal_acc));
+
+            for target in &d.correctives {
+                let displacements: Vec<[f64; 3]> = mesh
+                    .pos
+                    .iter()
+                    .map(|&p| {
+                        target
+                            .displacement
+                            .evaluate(p)
+                            .expect("validated corrective displacement")
+                    })
+                    .collect();
+                let corrected: Vec<[f64; 3]> = mesh
+                    .pos
+                    .iter()
+                    .zip(&displacements)
+                    .map(|(p, d)| [p[0] + d[0], p[1] + d[1], p[2] + d[2]])
+                    .collect();
+                let target_normals = skin_vertex_normals(&corrected, &mesh.tris);
+                let mut delta_positions = Vec::with_capacity(pos_count * 3);
+                let mut delta_normals = Vec::with_capacity(pos_count * 3);
+                let mut add_vertex = |vi: usize| {
+                    let dp = yup(displacements[vi]);
+                    let dn = yup([
+                        target_normals[vi][0] - base_normals[vi][0],
+                        target_normals[vi][1] - base_normals[vi][1],
+                        target_normals[vi][2] - base_normals[vi][2],
+                    ]);
+                    for x in dp {
+                        delta_positions.push(x as f32);
+                    }
+                    for x in dn {
+                        delta_normals.push(x as f32);
+                    }
+                };
+                if textured {
+                    for &ti in &corner_order {
+                        for &vi in &mesh.tris[ti] {
+                            add_vertex(vi as usize);
+                        }
+                    }
+                } else {
+                    for i in 0..mesh.pos.len() {
+                        add_vertex(i);
+                    }
+                }
+                let pos_delta_acc = skin_push_f32_attribute(
+                    &mut bin,
+                    &mut buffer_views,
+                    &mut accessors,
+                    &delta_positions,
+                    "VEC3",
+                    pos_count,
+                );
+                let normal_delta_acc = skin_push_f32_attribute(
+                    &mut bin,
+                    &mut buffer_views,
+                    &mut accessors,
+                    &delta_normals,
+                    "VEC3",
+                    pos_count,
+                );
+                morph_attrs.push(serde_json::json!({
+                    "POSITION": pos_delta_acc, "NORMAL": normal_delta_acc,
+                }));
+            }
+        }
+
         let mut primitives = Vec::with_capacity(by_slot.len());
         let mut corner_base = 0u32;
         for (si, tris) in by_slot.iter().enumerate() {
@@ -3226,38 +3580,67 @@ fn build_glb(
             for (k, a) in metric_accs.iter().enumerate() {
                 attrs[format!("TEXCOORD_{}", k + 1)] = serde_json::json!(a);
             }
-            primitives.push(serde_json::json!({
+            if let Some((j, w, n)) = skin_attrs {
+                attrs["JOINTS_0"] = serde_json::json!(j);
+                attrs["WEIGHTS_0"] = serde_json::json!(w);
+                attrs["NORMAL"] = serde_json::json!(n);
+            }
+            let mut primitive = serde_json::json!({
                 "attributes": attrs,
                 "indices": idx_acc,
                 "material": m,
-            }));
+            });
+            if !morph_attrs.is_empty() {
+                primitive["targets"] = serde_json::json!(morph_attrs);
+            }
+            primitives.push(primitive);
         }
         if primitives.is_empty() {
             continue;
         }
         let mesh_idx = meshes.len();
-        meshes.push(serde_json::json!({ "primitives": primitives }));
+        let mut mesh_doc = serde_json::json!({ "primitives": primitives });
+        if let Some(d) = &p.deformation {
+            if !d.correctives.is_empty() {
+                mesh_doc["weights"] = serde_json::json!(vec![0.0f32; d.correctives.len()]);
+                mesh_doc["extras"] = serde_json::json!({
+                    "targetNames": d.correctives.iter().map(|t| t.name.as_str()).collect::<Vec<_>>()
+                });
+            }
+        }
+        meshes.push(mesh_doc);
         let node_idx = nodes.len();
         // The part's own frame sits at the owning joint's pivot-inverse; an
         // unowned part is static at the scene root.
-        let owner = p.owner.as_deref().and_then(|o| {
-            joints
-                .iter()
-                .find(|j| j.id == o)
-                .map(|j| (j, joint_node[j.id.as_str()]))
-        });
+        let owner = p
+            .owner
+            .as_deref()
+            .filter(|_| p.deformation.is_none())
+            .and_then(|o| {
+                joints
+                    .iter()
+                    .find(|j| j.id == o)
+                    .map(|j| (j, joint_node[j.id.as_str()]))
+            });
         let translation = match owner {
             Some((j, _)) if j.kind != JointKind::Travel => {
                 yup([-j.pivot[0], -j.pivot[1], -j.pivot[2]])
             }
             _ => [0.0, 0.0, 0.0],
         };
-        nodes.push(serde_json::json!({
+        let mut mesh_node = serde_json::json!({
             "name": p.name,
             "mesh": mesh_idx,
             "translation": translation,
             "extras": { "aitna_part_id": p.part_id, "aitna_part_flat": p.name },
-        }));
+        });
+        if let Some(d) = &p.deformation {
+            mesh_node["skin"] = serde_json::json!(0);
+            if !d.correctives.is_empty() {
+                morph_nodes.push((node_idx, d.correctives.clone()));
+            }
+        }
+        nodes.push(mesh_node);
         match owner {
             Some((_, jn)) => children.entry(jn).or_default().push(node_idx),
             None => roots.push(node_idx),
@@ -3281,6 +3664,9 @@ fn build_glb(
         "scenes": [{ "nodes": roots }],
         "scene": 0,
     });
+    if let Some(skin) = skin_doc {
+        doc["skins"] = serde_json::json!([skin]);
+    }
     if !bank.images.is_empty() {
         // Sampler 0 REPEATS, so a `uv:chart` coordinate that runs past 1 tiles
         // the pattern, exactly as the reference's mapping node does. Sampler 1
@@ -3307,7 +3693,7 @@ fn build_glb(
         doc["textures"] = serde_json::json!(bank.textures);
     }
     if !clips.is_empty() {
-        write_animation(&mut doc, &mut bin, &joint_node, clips);
+        write_animation(&mut doc, &mut bin, &joint_node, clips, &morph_nodes);
     }
     // The POINTER lowering, for a target that reads it. It runs after the
     // materials exist, because a channel addresses a material by INDEX.
@@ -3494,6 +3880,7 @@ fn write_animation(
     bin: &mut Vec<u8>,
     joint_node: &HashMap<&str, usize>,
     clips: &[GltfClip],
+    morph_nodes: &[(usize, Vec<aitna_core::skinning::CorrectiveTarget>)],
 ) {
     let mut buf = AnimBuf::new(doc);
     let mut animations: Vec<serde_json::Value> = Vec::new();
@@ -3557,6 +3944,39 @@ fn write_animation(
         if let Some(input) = time_acc {
             for tr in &clip.tracks {
                 emit(&mut buf, bin, &mut samplers, &mut channels, input, tr);
+            }
+        }
+        if let Some(input) = time_acc {
+            // Morph weight channels are baked from the original *authored*
+            // DOF samples. They share the joint clip's exact key timebase,
+            // but glTF alone cannot re-drive weights under arbitrary poses.
+            for (node, targets) in morph_nodes {
+                if targets.is_empty() {
+                    continue;
+                }
+                let mut values: Vec<f32> = Vec::with_capacity(clip.times.len() * targets.len());
+                for i in 0..clip.times.len() {
+                    let pose: BTreeMap<String, f64> = clip
+                        .joint_dofs
+                        .iter()
+                        .filter_map(|(name, v)| v.get(i).copied().map(|q| (name.clone(), q)))
+                        .collect();
+                    for target in targets {
+                        let w = target
+                            .driver
+                            .evaluate(&pose)
+                            .expect("validated corrective pose driver");
+                        values.push(w as f32);
+                    }
+                }
+                let acc = buf.push_values(bin, &values, "SCALAR", values.len());
+                samplers.push(serde_json::json!({
+                    "input": input, "output": acc, "interpolation": "LINEAR",
+                }));
+                channels.push(serde_json::json!({
+                    "sampler": samplers.len()-1,
+                    "target": { "node": node, "path": "weights" },
+                }));
             }
         }
         if !clip.rest_hold.is_empty() && !clip.tracks.is_empty() {
@@ -4027,7 +4447,10 @@ mini = shape {{
         };
         // The slope along u that a pixel of a tangent-space normal map encodes.
         let slope = |p: &[u8]| {
-            let (nx, nz) = (p[0] as f64 / 255.0 * 2.0 - 1.0, p[2] as f64 / 255.0 * 2.0 - 1.0);
+            let (nx, nz) = (
+                p[0] as f64 / 255.0 * 2.0 - 1.0,
+                p[2] as f64 / 255.0 * 2.0 - 1.0,
+            );
             -nx / nz
         };
         let unit_m = 0.01;

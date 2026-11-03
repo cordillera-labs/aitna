@@ -188,6 +188,9 @@ class PartNode:
     scale_z_source_ref: Optional[SourceRef] = None
     source_ref: Optional[SourceRef] = None
     placement_source_ref: Optional[SourceRef] = None
+    # Optional authored deformation prototype; absent on legacy/default 6.0 wire.
+    # Stored as plain JSON until the source spelling passes the grammar review.
+    deformation: Optional[dict] = None
 
 
 @dataclass
@@ -1717,6 +1720,12 @@ def asset_to_json(ir: AssetIR) -> dict:
     def rec(x):
         d = {}
         for f in dataclasses.fields(x):
+            if f.name == "deformation" and isinstance(x, PartNode):
+                # Only present for bound parts: default corpus wire stays
+                # byte-identical, and no geometry decoder touches this value.
+                if x.deformation is not None:
+                    d["deformation"] = x.deformation
+                continue
             if f.name == "x" and isinstance(x, (JointNode, AnchorNode)):
                 # the exact record: on the 6.0 wire only, and only when it is
                 # exact (ruling Q16)
@@ -1844,6 +1853,9 @@ def _rec_from(cls, d: dict):
     vals = {}
     for k, v in d.items():
         if k not in names:
+            continue
+        if k == "deformation" and cls is PartNode:
+            vals[k] = v  # a backend-neutral JSON value, not a Geo node
             continue
         if k == "x" and cls in (JointNode, AnchorNode):
             vals[k] = _exact_record_from_wire(v) if v is not None else None

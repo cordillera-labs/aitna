@@ -101,6 +101,8 @@ pub mod relations;
 // the same gated tier as them — ungated it silently broke the lean (no-feature) build.
 pub mod relief;
 pub mod rigmath;
+/// Engine-independent skeletal binding fields and portable LBS oracle.
+pub mod skinning;
 pub mod sdf;
 pub mod seat;
 /// The seat-decline side channel `B-SEAT-APPROX` reads.

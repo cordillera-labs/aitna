@@ -34,8 +34,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-use crate::compile::Params;
 use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
+use crate::compile::Params;
 use crate::easing::{self, Ease};
 use crate::eval::Env;
 use crate::ir::AssetIR;
@@ -260,7 +260,9 @@ fn eval_ease_at(node: &Expr, env: &mut Env, depth: usize, at_pos: bool) -> Optio
             None
         }
         ExprKind::Call { head, pos, .. } => {
-            let ExprKind::Name(h) = &head.kind else { return None };
+            let ExprKind::Name(h) = &head.kind else {
+                return None;
+            };
             let num = |env: &mut Env, e: &Expr| -> Option<f64> {
                 match env.eval(e).ok()? {
                     crate::eval::Val::Num(n) => Some(n.f()),
@@ -293,7 +295,12 @@ fn eval_ease_at(node: &Expr, env: &mut Env, depth: usize, at_pos: bool) -> Optio
                     }
                     Some(easing::stops(&vs))
                 }
-                "reverse" => Some(easing::reverse(eval_ease_at(pos.first()?, env, depth + 1, at_pos)?)),
+                "reverse" => Some(easing::reverse(eval_ease_at(
+                    pos.first()?,
+                    env,
+                    depth + 1,
+                    at_pos,
+                )?)),
                 // the scalar maps lifted over time (opsem §9, DECISIONS
                 // 2026-10-21): the Ease is first, then `lo` and `hi`.
                 "remap" | "clamp" | "smoothstep" => {
@@ -320,16 +327,24 @@ fn eval_ease_at(node: &Expr, env: &mut Env, depth: usize, at_pos: bool) -> Optio
         // first (`evaluator.py` `_ev_Pipe`, the texture-head branch). Only the
         // three maps take a piped subject, as in the reference.
         ExprKind::Pipe(subj, right) => {
-            let ExprKind::Call { head, pos, named } = &right.kind else { return None };
-            let ExprKind::Name(h) = &head.kind else { return None };
+            let ExprKind::Call { head, pos, named } = &right.kind else {
+                return None;
+            };
+            let ExprKind::Name(h) = &head.kind else {
+                return None;
+            };
             if !matches!(h.as_str(), "remap" | "clamp" | "smoothstep") {
                 return None;
             }
             let mut p2 = Vec::with_capacity(pos.len() + 1);
             p2.push((**subj).clone());
             p2.extend(pos.iter().cloned());
-            let call = ExprKind::Call { head: head.clone(), pos: p2, named: named.clone() }
-                .spanned(node.span);
+            let call = ExprKind::Call {
+                head: head.clone(),
+                pos: p2,
+                named: named.clone(),
+            }
+            .spanned(node.span);
             eval_ease_at(&call, env, depth + 1, at_pos)
         }
         _ => None,
@@ -394,10 +409,14 @@ pub fn sample_channel(ch: &Channel, cycles: i64, n: usize) -> Vec<f64> {
     (0..n)
         .map(|i| {
             let phase = (i as f64 / n as f64) * cycles as f64;
-            rigmath::sweep_value(&ch.meta, phase, ch.ease.as_ref().map(|e| {
-                let f: &dyn Fn(f64) -> f64 = &**e;
-                f
-            }))
+            rigmath::sweep_value(
+                &ch.meta,
+                phase,
+                ch.ease.as_ref().map(|e| {
+                    let f: &dyn Fn(f64) -> f64 = &**e;
+                    f
+                }),
+            )
         })
         .collect()
 }
@@ -526,7 +545,15 @@ fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
     }
     let mut out = Vec::new();
     for st in body {
-        let StmtKind::Animate { name, domain, mode, period, rate, ease } = &st.kind else {
+        let StmtKind::Animate {
+            name,
+            domain,
+            mode,
+            period,
+            rate,
+            ease,
+        } = &st.kind
+        else {
             continue;
         };
         let dom = crate::compile::domain_range_expr(domain.as_ref(), env)
@@ -569,7 +596,10 @@ type ParamMeta = (Option<String>, Option<(f64, f64)>);
 fn param_metas(body: &[Stmt], env: &mut Env) -> HashMap<String, ParamMeta> {
     let mut out = HashMap::new();
     for st in body {
-        if let StmtKind::Param { name, kind, domain, .. } = &st.kind {
+        if let StmtKind::Param {
+            name, kind, domain, ..
+        } = &st.kind
+        {
             let dom = match domain {
                 Some(Domain::Range(_)) => crate::compile::domain_range(domain, env),
                 _ => None,
@@ -592,7 +622,10 @@ fn material_drivers(body: &[Stmt]) -> BTreeSet<String> {
         .collect();
     let mut out = BTreeSet::new();
     for st in body {
-        if let StmtKind::Finish { material: Some(m), .. } = &st.kind {
+        if let StmtKind::Finish {
+            material: Some(m), ..
+        } = &st.kind
+        {
             for n in crate::sem::ref_closure(body, m) {
                 if params.contains(&n) {
                     out.insert(n);
@@ -705,7 +738,9 @@ fn assembly_animations(
                 None => continue,
             },
             Some((alias, member)) => {
-                let Some(m) = imports.module(alias) else { continue };
+                let Some(m) = imports.module(alias) else {
+                    continue;
+                };
                 local = m;
                 match find_shape(&local.nodes, member) {
                     Some(b) => (b, local.nodes.as_slice(), Some(local)),
@@ -829,12 +864,19 @@ fn resolve_channels(
         // `{**param_meta, **animate_line}`: the animate line's own range wins;
         // an ABSENT range lets the param's declared domain survive.
         let domain = a.domain.or(pdom);
-        let meta = ChannelMeta { kind, domain, mode: Some(a.mode.clone()) };
+        let meta = ChannelMeta {
+            kind,
+            domain,
+            mode: Some(a.mode.clone()),
+        };
         let (bucket, targets) = if rig_names.contains(&a.name) {
             (Bucket::JointKeyed, vec![a.name.clone()])
         } else if let Some(ds) = drivers.get(&a.name) {
-            let targets: Vec<String> =
-                ds.iter().filter(|d| rig_names.contains(*d)).cloned().collect();
+            let targets: Vec<String> = ds
+                .iter()
+                .filter(|d| rig_names.contains(*d))
+                .cloned()
+                .collect();
             if targets.is_empty() {
                 (Bucket::Geom, Vec::new())
             } else {
@@ -912,8 +954,11 @@ impl PhaseMemo {
             let phased = crate::compile::compile_static_with_params(
                 a.shape, a.body, a.src, a.source, &binding, a.program, a.base_dir, a.resolver,
             )?;
-            let dv: HashMap<String, f64> =
-                phased.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
+            let dv: HashMap<String, f64> = phased
+                .joints
+                .iter()
+                .map(|j| (j.id.clone(), j.rest))
+                .collect();
             self.rests.insert(key.clone(), dv);
         }
         Ok(&self.rests[&key])
@@ -996,10 +1041,24 @@ pub fn bake(
     // not reach.
     let mut dof_tracks: HashMap<String, Vec<f64>> = rig_names
         .iter()
-        .map(|jn| (jn.clone(), vec![rest_map.get(jn).copied().unwrap_or(0.0); N_PHASES]))
+        .map(|jn| {
+            (
+                jn.clone(),
+                vec![rest_map.get(jn).copied().unwrap_or(0.0); N_PHASES],
+            )
+        })
         .collect();
 
-    let args = PhaseArgs { params: &empty, shape, body, src, source, program, base_dir, resolver };
+    let args = PhaseArgs {
+        params: &empty,
+        shape,
+        body,
+        src,
+        source,
+        program,
+        base_dir,
+        resolver,
+    };
     let mut memo = PhaseMemo::default();
     for c in &channels {
         if c.bucket == Bucket::Geom {
@@ -1008,7 +1067,10 @@ pub fn bake(
         let cyc = channel_cycles(c.period, t);
         // Quantized: see [`round9`] — the coupled re-assembly below must read
         // exactly the driver value this record publishes.
-        let curve: Vec<f64> = sample_channel(c, cyc, N_PHASES).into_iter().map(round9).collect();
+        let curve: Vec<f64> = sample_channel(c, cyc, N_PHASES)
+            .into_iter()
+            .map(round9)
+            .collect();
         channel_cyc.insert(c.name.clone(), cyc);
         match c.bucket {
             Bucket::JointKeyed => {
@@ -1017,8 +1079,11 @@ pub fn bake(
             Bucket::Coupled => {
                 // Re-assemble at each phase's driver value and read every target
                 // joint's actuated DOF (`render.drive_rig`'s coupled branch).
-                let mut tracks: HashMap<&str, Vec<f64>> =
-                    c.targets.iter().map(|jn| (jn.as_str(), Vec::new())).collect();
+                let mut tracks: HashMap<&str, Vec<f64>> = c
+                    .targets
+                    .iter()
+                    .map(|jn| (jn.as_str(), Vec::new()))
+                    .collect();
                 for s in &curve {
                     let dv = memo.rests(&args, &c.name, *s)?;
                     for jn in &c.targets {
@@ -1059,14 +1124,19 @@ pub fn bake(
         let jw = rigmath::joint_worlds(&joints, &dofs);
         for jn in &actuated {
             if let Some(m) = jw.get(jn) {
-                joint_curves.get_mut(jn).expect("an actuated curve").push(m.m.to_vec());
+                joint_curves
+                    .get_mut(jn)
+                    .expect("an actuated curve")
+                    .push(m.m.to_vec());
             }
         }
     }
 
     let rest_jw = rigmath::joint_worlds(&joints, &rest_map);
-    let rest_pose: BTreeMap<String, Vec<f64>> =
-        rest_jw.iter().map(|(k, m)| (k.clone(), m.m.to_vec())).collect();
+    let rest_pose: BTreeMap<String, Vec<f64>> = rest_jw
+        .iter()
+        .map(|(k, m)| (k.clone(), m.m.to_vec()))
+        .collect();
 
     let clips = synth_clips(&channels, &rig_names, &rest_jw);
 
@@ -1161,8 +1231,7 @@ pub fn channel_tracks_of(
 ) -> Result<ChannelTracks, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
     let rig_names: BTreeSet<String> = ir.joints.iter().map(|j| j.id.clone()).collect();
-    let rest_map: HashMap<String, f64> =
-        ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
+    let rest_map: HashMap<String, f64> = ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
 
     let imports = crate::compile::Imports::load(program, base_dir, resolver);
     let mut env = Env::from_body(body);
@@ -1179,12 +1248,17 @@ pub fn channel_tracks_of(
     for c in &channels {
         // Only a channel the IR names as a DRIVER gets a table — `service.py`'s
         // `if ch.name not in asset.drivers: continue`.
-        let Some(targets) = ir.drivers.get(&c.name) else { continue };
-        let (lo, hi) = c.meta.domain.unwrap_or(if c.meta.kind.as_deref() == Some("angle") {
-            (0.0, 2.0 * std::f64::consts::PI)
-        } else {
-            (0.0, 1.0)
-        });
+        let Some(targets) = ir.drivers.get(&c.name) else {
+            continue;
+        };
+        let (lo, hi) = c
+            .meta
+            .domain
+            .unwrap_or(if c.meta.kind.as_deref() == Some("angle") {
+                (0.0, 2.0 * std::f64::consts::PI)
+            } else {
+                (0.0, 1.0)
+            });
         let n = samples.max(2);
         let values: Vec<f64> = (0..n)
             .map(|i| lo + (hi - lo) * (i as f64) / ((n - 1) as f64))
@@ -1195,8 +1269,11 @@ pub fn channel_tracks_of(
             let phased = crate::compile::compile_static_with_params(
                 shape, body, src, source, &binding, program, base_dir, resolver,
             )?;
-            let dv: HashMap<&str, f64> =
-                phased.joints.iter().map(|j| (j.id.as_str(), j.rest)).collect();
+            let dv: HashMap<&str, f64> = phased
+                .joints
+                .iter()
+                .map(|j| (j.id.as_str(), j.rest))
+                .collect();
             for jn in targets {
                 let x = dv
                     .get(jn.as_str())
@@ -1205,9 +1282,20 @@ pub fn channel_tracks_of(
                 joints.entry(jn.clone()).or_default().push(round9(x));
             }
         }
-        out.insert(c.name.clone(), ChannelTrack { domain: [lo, hi], values, joints });
+        out.insert(
+            c.name.clone(),
+            ChannelTrack {
+                domain: [lo, hi],
+                values,
+                joints,
+            },
+        );
     }
-    Ok(ChannelTracks { rig_key, samples, channels: out })
+    Ok(ChannelTracks {
+        rig_key,
+        samples,
+        channels: out,
+    })
 }
 
 /// `service.py::channel_tracks`'s cache key, byte for byte: the sha256 of a
@@ -1218,16 +1306,7 @@ fn tracks_rig_key(rel_path: &str, ir: &AssetIR, samples: usize) -> String {
     let joints: Vec<serde_json::Value> = ir
         .joints
         .iter()
-        .map(|j| {
-            serde_json::json!([
-                j.id,
-                j.kind,
-                j.dof,
-                j.rest,
-                j.domain,
-                j.drivers,
-            ])
-        })
+        .map(|j| serde_json::json!([j.id, j.kind, j.dof, j.rest, j.domain, j.drivers,]))
         .collect();
     let chans: Vec<serde_json::Value> = ir
         .channels
@@ -1264,8 +1343,10 @@ fn synth_clips(
         }
         let mut names: Vec<String> = group.iter().map(|c| c.name.clone()).collect();
         names.sort();
-        let member_joints: BTreeSet<String> =
-            group.iter().flat_map(|c| c.targets.iter().cloned()).collect();
+        let member_joints: BTreeSet<String> = group
+            .iter()
+            .flat_map(|c| c.targets.iter().cloned())
+            .collect();
         let clip_t = loop_secs(group);
         let rest_hold: BTreeMap<String, Vec<f64>> = rig_names
             .iter()
@@ -1282,7 +1363,6 @@ fn synth_clips(
     }
     out
 }
-
 
 // --------------------------------------------------------------------------- //
 //  the glTF clip                                                               //
@@ -1319,6 +1399,10 @@ pub struct GltfClip {
     pub duration: f64,
     /// Key times in SECONDS, `0 … duration` inclusive.
     pub times: Vec<f64>,
+    /// The original authored DOF samples, before conversion to node TRS.
+    /// Corrective pose drivers read these exact joint values, not an angle
+    /// inferred by trying to reverse exported quaternions.
+    pub joint_dofs: BTreeMap<String, Vec<f64>>,
     pub tracks: Vec<JointTrack>,
     /// The REST-HOLD tracks of a named clip: every joint the clip does NOT
     /// drive, at its rest node-local TRS, ONE key. This is what makes a runtime
@@ -1532,8 +1616,11 @@ pub fn bake_named_clips(
     let mut clips = Vec::new();
     for name in &order {
         let want = &merged[name];
-        let members: BTreeSet<String> =
-            want.iter().filter(|c| rig_channels.contains(*c)).cloned().collect();
+        let members: BTreeSet<String> = want
+            .iter()
+            .filter(|c| rig_channels.contains(*c))
+            .cloned()
+            .collect();
         let missing: Vec<String> = want
             .iter()
             .filter(|c| !rig_channels.contains(*c))
@@ -1686,12 +1773,26 @@ fn bake_from_ctx(
 
     let mut dof_tracks: HashMap<String, Vec<f64>> = rig_names
         .iter()
-        .map(|jn| (jn.clone(), vec![rest_map.get(jn).copied().unwrap_or(0.0); samples]))
+        .map(|jn| {
+            (
+                jn.clone(),
+                vec![rest_map.get(jn).copied().unwrap_or(0.0); samples],
+            )
+        })
         .collect();
     let mut curves: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     let mut actuated: BTreeSet<String> = BTreeSet::new();
 
-    let args = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver };
+    let args = PhaseArgs {
+        params,
+        shape,
+        body,
+        src,
+        source,
+        program,
+        base_dir,
+        resolver,
+    };
     let mut memo = ctx.phase_memo.borrow_mut();
     for c in channels {
         if c.bucket == Bucket::Geom || !is_member(c) {
@@ -1706,8 +1807,11 @@ fn bake_from_ctx(
                 actuated.insert(c.name.clone());
             }
             Bucket::Coupled => {
-                let mut tracks: HashMap<&str, Vec<f64>> =
-                    c.targets.iter().map(|jn| (jn.as_str(), Vec::new())).collect();
+                let mut tracks: HashMap<&str, Vec<f64>> = c
+                    .targets
+                    .iter()
+                    .map(|jn| (jn.as_str(), Vec::new()))
+                    .collect();
                 for s in &curve {
                     let dv = memo.rests(&args, &c.name, *s)?;
                     for jn in &c.targets {
@@ -1729,7 +1833,9 @@ fn bake_from_ctx(
     let by: HashMap<&str, &Joint> = joints.iter().map(|j| (j.id.as_str(), j)).collect();
     let mut tracks = Vec::new();
     for jn in &actuated {
-        let Some(j) = by.get(jn.as_str()).copied() else { continue };
+        let Some(j) = by.get(jn.as_str()).copied() else {
+            continue;
+        };
         let parent = j.parent.as_deref().and_then(|p| by.get(p).copied());
         let dofs = &dof_tracks[jn];
         let mut ts = Vec::with_capacity(samples);
@@ -1784,12 +1890,15 @@ fn bake_from_ctx(
     let times: Vec<f64> = if tracks.is_empty() {
         Vec::new()
     } else {
-        (0..samples).map(|i| (i as f64 / n as f64) * duration).collect()
+        (0..samples)
+            .map(|i| (i as f64 / n as f64) * duration)
+            .collect()
     };
     Ok(GltfClip {
         name: name.to_string(),
         duration,
         times,
+        joint_dofs: dof_tracks.into_iter().collect(),
         tracks,
         rest_hold,
         advisories: dead_channels(
@@ -1878,14 +1987,23 @@ fn materials_by_mid(ir: &AssetIR) -> BTreeMap<String, MaterialSample> {
         });
         out.insert(
             crate::finish::mat_identity(m),
-            MaterialSample { emission, strength: f("emission_strength"), flow: f("flow") },
+            MaterialSample {
+                emission,
+                strength: f("emission_strength"),
+                flow: f("flow"),
+            },
         );
     };
     for fin in &ir.finishes {
         if let Some(m) = fin.get("material") {
             take(m);
         }
-        for m in fin.get("cycle").and_then(|c| c.as_array()).into_iter().flatten() {
+        for m in fin
+            .get("cycle")
+            .and_then(|c| c.as_array())
+            .into_iter()
+            .flatten()
+        {
             take(m);
         }
     }
@@ -1918,8 +2036,11 @@ pub fn bake_material_clip(
 ) -> Result<Option<MaterialClip>, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
     let ctx = clip_ctx(body, params, program, base_dir, resolver, ir);
-    let chans: Vec<&Channel> =
-        ctx.channels.iter().filter(|c| c.bucket == Bucket::Material).collect();
+    let chans: Vec<&Channel> = ctx
+        .channels
+        .iter()
+        .filter(|c| c.bucket == Bucket::Material)
+        .collect();
     if chans.is_empty() {
         return Ok(None);
     }
@@ -1929,7 +2050,12 @@ pub fn bake_material_clip(
     let samples = n + 1;
     let curves: Vec<(String, Vec<f64>)> = chans
         .iter()
-        .map(|c| (c.name.clone(), sample_channel_closed(c, channel_cycles(c.period, t), n)))
+        .map(|c| {
+            (
+                c.name.clone(),
+                sample_channel_closed(c, channel_cycles(c.period, t), n),
+            )
+        })
         .collect();
 
     let mut mats: BTreeMap<String, Vec<MaterialSample>> = BTreeMap::new();
@@ -1942,7 +2068,9 @@ pub fn bake_material_clip(
             shape, body, src, source, &binding, program, base_dir, resolver,
         )?;
         for (mid, s) in materials_by_mid(&phased) {
-            mats.entry(mid).or_insert_with(|| Vec::with_capacity(samples)).push(s);
+            mats.entry(mid)
+                .or_insert_with(|| Vec::with_capacity(samples))
+                .push(s);
         }
     }
     // A material only SOME keys produced cannot be animated coherently — a
@@ -1955,7 +2083,9 @@ pub fn bake_material_clip(
     Ok(Some(MaterialClip {
         channels,
         duration,
-        times: (0..samples).map(|i| (i as f64 / n as f64) * duration).collect(),
+        times: (0..samples)
+            .map(|i| (i as f64 / n as f64) * duration)
+            .collect(),
         mats,
     }))
 }
@@ -1982,8 +2112,15 @@ mod tests {
         let c = sample_channel(&ch, 1, N_PHASES);
         assert_eq!(c.len(), N_PHASES);
         let want = (N_PHASES - 1) as f64 / N_PHASES as f64;
-        assert!((c[N_PHASES - 1] - want).abs() < 1e-12, "{}", c[N_PHASES - 1]);
-        assert!((c[N_PHASES - 1] - 1.0).abs() > 1e-6, "reached the hi endpoint");
+        assert!(
+            (c[N_PHASES - 1] - want).abs() < 1e-12,
+            "{}",
+            c[N_PHASES - 1]
+        );
+        assert!(
+            (c[N_PHASES - 1] - 1.0).abs() > 1e-6,
+            "reached the hi endpoint"
+        );
     }
 
     #[test]
@@ -2059,7 +2196,11 @@ mod tests {
         let mut env = Env::from_body(&body);
         let anims = shape_animations(&body, &mut env);
         let ease = |n: &str| {
-            anims.iter().find(|a| a.name == n).and_then(|a| a.ease.clone()).expect("an ease")
+            anims
+                .iter()
+                .find(|a| a.name == n)
+                .and_then(|a| a.ease.clone())
+                .expect("an ease")
         };
         let (ca, cb, cc) = (ease("a"), ease("b"), ease("c"));
         let bo = crate::easing::family("back", "out").unwrap();
@@ -2083,9 +2224,17 @@ mod tests {
         // apart at t = 0.3 (RESEARCH). So the pins hold to 1e-15, not bit for bit.
         for (t, cv, sv) in pins {
             if let Some(cv) = cv {
-                assert!((ca(t) - cv).abs() <= 1e-15, "clamp at {t}: {} vs {cv}", ca(t));
+                assert!(
+                    (ca(t) - cv).abs() <= 1e-15,
+                    "clamp at {t}: {} vs {cv}",
+                    ca(t)
+                );
             }
-            assert!((cc(t) - sv).abs() <= 1e-15, "smoothstep at {t}: {} vs {sv}", cc(t));
+            assert!(
+                (cc(t) - sv).abs() <= 1e-15,
+                "smoothstep at {t}: {} vs {sv}",
+                cc(t)
+            );
         }
     }
 
@@ -2115,7 +2264,11 @@ mod tests {
         let mut env = Env::from_body(&body);
         let anims = shape_animations(&body, &mut env);
         let ease = |n: &str| {
-            anims.iter().find(|a| a.name == n).and_then(|a| a.ease.clone()).expect("an ease")
+            anims
+                .iter()
+                .find(|a| a.name == n)
+                .and_then(|a| a.ease.clone())
+                .expect("an ease")
         };
         let quad = crate::easing::family("quad", "inOut").unwrap();
         let quad_in = crate::easing::family("quad", "in").unwrap();
@@ -2123,7 +2276,11 @@ mod tests {
         for i in 0..=10 {
             let t = i as f64 / 10.0;
             assert_eq!(ease("a")(t), quad(t), "`ease: quad` is the family at {t}");
-            assert_eq!(ease("b")(t), quad_in(t).clamp(0.0, 0.4), "the piped family at {t}");
+            assert_eq!(
+                ease("b")(t),
+                quad_in(t).clamp(0.0, 0.4),
+                "the piped family at {t}"
+            );
             assert_eq!(ease("c")(t), bez(t), "`ease: tame` reads `let quad` at {t}");
         }
     }
