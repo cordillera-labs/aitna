@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 — heterogeneous runner AVX policy  
+**Last review:** 2026-11-03 01:36 PDT — released-CLI smoke compatibility and blended GLB regression  
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Active implementation; production GLB path and corrected morph architecture are unverified pending clean CI.
@@ -20,8 +20,8 @@
 |---|---|---|---|
 | P0 | Resolve PR #47 CI / Rust compilation | **In progress** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
 | P0 | Format and validate the new GLB writer | **Formatting repairs committed; CI verification pending** | `cargo fmt --all --check`, texture exporter, release test workflow green; remove temporary formatting-repair workflow after use |
-| P0 | Run VTK smoke on AVX-capable runner | **AVX scheduling policy committed; requires runner label** | `gh release` can find packages with explicit `GH_REPO`; harness can render reference asset |
-| P1 | Independent GLB skin+morph correctness | **Test authored, unverified** | Independent decoder reconstructs neutral and posed vertices; validates bind matrices, joint and morph channels, normals, textured UV seams |
+| P0 | Run VTK smoke on AVX-capable runner | **AVX preflight passed; release fixture compatibility repaired; current run queued** | `gh release` can find packages with explicit `GH_REPO`; harness can render reference asset |
+| P1 | Independent GLB skin+morph correctness | **End-point and blended-vertex tests authored; current run queued** | Independent decoder reconstructs neutral and posed vertices; validates bind matrices, joint and morph channels, normals, textured UV seams |
 | P1 | Preserve Python/Rust IR parity | **Partially implemented** | Optional `PartNode.deformation` round-trips losslessly; ordinary 6.0 IR unchanged; parser/compiler and feature parity tested |
 | P1 | Implement authored deformation syntax | **Design candidate only** | Cold authoring test for relation-based `deform … with: weights(…)` and `correct … on … with: … when: …`; parser/AST/value/type/sort/compiler Python+Rust, diagnostics and grammar-freeze tests |
 | P1 | Compound/instanced rigs | **Not started** | Fully qualified joint IDs, source provenance, rest-coordinate mapping and no cross-instance leakage; skeleton-only joints addressed |
@@ -53,6 +53,16 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 01:36 PDT — release fixture and blended deformation verification
+
+- **Branch:** draft PR #47 remains open. Recent `main` commits `36b7a66`, `86d25a6`, `8e56491`, `ade1212` isolate the published-CLI compatibility fixture; the current branch contains equivalent commits ending in `1185260`. Canonical `beacon_plinth.aitna` correctly retains `base_colour`; published Debian CLI uses `base_color`. The smoke harness now uses `tools/iterate/fixtures/beacon_plinth_release.aitna`. Do not conflate release syntax with current language.
+- **Failed log read:** [smoke 41602534141](https://github.com/cordillera-labs/aitna/actions/runs/41602534141) passed AVX preflight and native CLI installation, then failed `test_export_and_render_cache_and_force` on three `base_colour` arguments rejected by the published CLI. The versioned fixture is a targeted fix, **not yet verified**.
+- **New engineering commit:** `c4f4d73` extends `rust/aitna-wasm/src/realize/skin_tests.rs` with independent GLB-buffer numerical assertions for a *blended* two-joint vertex (0.5/0.5 influences), a half-strength morph offset and a reconstructed 90° posed point. This closes a gap in the previous tip-only 100%-elbow check. No grammar change or unratified source syntax merged.
+- **CI at start of iteration:** [smoke 41604349701](https://github.com/cordillera-labs/aitna/actions/runs/41604349701), [texture exporter 41604349715](https://github.com/cordillera-labs/aitna/actions/runs/41604349715), and [Debian CLI 41604349744](https://github.com/cordillera-labs/aitna/actions/runs/41604349744) were queued on `1185260`. The new `c4f4d73` commit supersedes these checks; **no test pass is claimed**. Read the latest head's job logs before additional changes.
+- **Architecture review:** `agent-plans/2026-11-02-skeletal-deformation-integration.md` and `agent-plans/2026-11-02-deformation-syntax-evaluation.md` retain a resolution-independent field and morph-before-skin denotation; `deform`/`correct` remains unratified. [Anatomy PR #46](https://github.com/cordillera-labs/aitna/pull/46) is still open, so do not infer its experiments were integrated.
+- **Next:** inspect newest self-hosted build and smoke results. Fix any numerical failure at its root cause, then add a material/UV corner-expanded skinned fixture and an independently decoded animated neutral-pose comparison. Do not start syntax ratification before compiler/IR parity is designed.
+
 
 ### 2026-11-03 — mixed AVX/no-AVX CI pool
 
