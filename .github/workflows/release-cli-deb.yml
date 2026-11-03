@@ -26,6 +26,9 @@ jobs:
       run:
         shell: bash
     timeout-minutes: 90
+    env:
+      # The package must run on both AVX and no-AVX x86-64 hosts.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
     steps:
       - name: Prepare isolated release build environment
         run: |
