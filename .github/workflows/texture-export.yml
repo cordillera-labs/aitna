@@ -49,12 +49,14 @@ jobs:
             aitna-core/src/texbake.rs \
             aitna-wasm/src/realize.rs \
             aitna-cli/tests/export_glb_cmd.rs
+            aitna-cli/tests/anatomy_source_glb.rs
       - name: 'Unit tests: rasterization, GLB PBR packing, and CLI'
         working-directory: rust
         run: |
           cargo test --locked -p aitna-core --lib -- texbake::tests
           cargo test --locked -p aitna-wasm --lib -- texture_export_tests
           cargo test --locked -p aitna-cli --test export_glb_cmd
+          cargo test --locked -p aitna-cli --test anatomy_source_glb
       - name: Compile browser WASM target with image decoder enabled
         working-directory: rust
         run: |
