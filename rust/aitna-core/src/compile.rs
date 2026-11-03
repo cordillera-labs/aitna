@@ -1511,7 +1511,8 @@ pub fn compile_static_with_params<'a>(
                 ..
             }
             | StmtKind::Finish { .. }
-            | StmtKind::Relief { .. } => {}
+            | StmtKind::Relief { .. }
+            | StmtKind::Deform { .. } => {}
             // Joints + animation channels are resolved in second passes below
             // (they need every part + the relation graph in hand).
             StmtKind::Joint { .. } | StmtKind::Animate { .. } => {}
@@ -1836,6 +1837,35 @@ pub fn compile_static_with_params<'a>(
     }
     // ---- animation channels (S8) ----
     let channels = shape_channels(body, &rel);
+
+    // ---- authored skeletal bindings ----
+    // Only a direct, unowned part is eligible; the glTF exporter cannot
+    // combine rigid parent ownership with a skin on one mesh. Resolve after
+    // the joint/instance harvest so the palette is the production palette.
+    let joint_ids: Vec<String> = joints.iter().map(|j| j.id.clone()).collect();
+    let mut bound_parts = HashSet::new();
+    for st in body {
+        let StmtKind::Deform { subject, weights } = &st.kind else {
+            continue;
+        };
+        let ExprKind::Name(part_id) = &subject.kind else {
+            return Err("deform: subject must be one declared part name".into());
+        };
+        if !bound_parts.insert(part_id.clone()) {
+            return Err(format!("deform: duplicate binding for part '{part_id}'"));
+        }
+        let part = parts.iter_mut()
+            .find(|p| p.id == *part_id && p.instance.is_none())
+            .ok_or_else(|| format!("deform: unknown or instanced part '{part_id}'"))?;
+        if part.owner.is_some() || part.attach_parent.is_some() {
+            return Err(format!("deform: part '{part_id}' already has rigid ownership/attachment"));
+        }
+        if part.extra.contains_key("deformation") {
+            return Err(format!("deform: part '{part_id}' has an existing binding"));
+        }
+        let authored = crate::authored_deformation::lower_binding(weights, &joint_ids)?;
+        part.set_deformation(&authored)?;
+    }
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
     // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
@@ -8530,6 +8560,7 @@ fn stmt_kind(s: &Stmt) -> &'static str {
         StmtKind::Named { .. } => "named",
         StmtKind::Def { .. } => "def",
         StmtKind::Emit(_) => "emit",
+        StmtKind::Deform { .. } => "deform",
         StmtKind::Finish { .. } => "finish",
         StmtKind::Relief { .. } => "relief",
         StmtKind::Attach { .. } => "attach",
