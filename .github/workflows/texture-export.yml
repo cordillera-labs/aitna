@@ -64,6 +64,8 @@ jobs:
             aitna-wasm/src/realize.rs \
             aitna-cli/tests/export_glb_cmd.rs
             aitna-cli/tests/anatomy_source_glb.rs
+      - name: Python reference source-to-IR parity for all six anatomy cases
+        run: PYTHONPATH=. python3 -m unittest discover -s tests -p 'test_deform_authoring.py' -v
       - name: 'Unit tests: rasterization, GLB PBR packing, and CLI'
         working-directory: rust
         run: |
