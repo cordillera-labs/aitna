@@ -107,9 +107,28 @@ fn six_authored_anatomy_types_export_continuous_skinned_gltf() {
                 "{name}: expected spatially distributed joint influence, got {seen_joints:?}");
         let animation = doc["animations"].as_array().expect("authored joint animation channels");
         assert!(!animation.is_empty(), "{name}: missing animation");
-        assert!(animation.iter().any(|a| a["channels"].as_array()
-            .is_some_and(|v| v.iter().any(|c| c["target"]["path"] == "rotation"))),
-            "{name}: missing joint rotation channels");
+        let palette: std::collections::BTreeSet<usize> = skin["joints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|node| node.as_u64().expect("skin joint node index") as usize)
+            .collect();
+        assert_eq!(palette.len(), joint_count, "{name}: duplicate skin joint nodes");
+        let mut animated_skin_joints = std::collections::BTreeSet::new();
+        for clip in animation {
+            for channel in clip["channels"].as_array().expect("animation channels") {
+                if channel["target"]["path"] == "rotation" {
+                    let node = channel["target"]["node"]
+                        .as_u64()
+                        .expect("rotation target node") as usize;
+                    assert!(palette.contains(&node),
+                        "{name}: rotation channel targets non-skin node {node}");
+                    animated_skin_joints.insert(node);
+                }
+            }
+        }
+        assert!(!animated_skin_joints.is_empty(),
+            "{name}: no skin palette joint has a rotation animation");
         std::fs::remove_file(dest).unwrap();
     }
 }
