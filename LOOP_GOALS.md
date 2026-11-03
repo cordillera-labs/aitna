@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 15:30 America/Vancouver — source authored deformation vertical slice committed; CI pending
+**Last review:** 2026-11-03 15:33 America/Vancouver — source GLB animation/skin palette identity regression added; CI unverified
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Experimental source → skin IR → GLB pipeline and six anatomy fixtures committed; no current-head build/test pass yet. PR draft; syntax unratified.
@@ -53,6 +53,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 15:33 PDT — source GLB animation targets actual skin palette
+
+- **Engineering:** [eb119a7](https://github.com/cordillera-labs/aitna/commit/eb119a7517ab3d167dbd815dce767c708367351f) strengthens `rust/aitna-cli/tests/anatomy_source_glb.rs`: across all six source fixtures, require distinct skin joint node IDs and rotation animation channels that target those exact skin palette nodes, rather than accepting an unrelated animated node. This is a structural identity gate, not independent posed-vertex reconstruction.
+- **Repository review:** PR #47 remains draft; latest main `77eb865` fixes worktree checkout trust; PR #46 still documents deep-flexion inversions and invalid hindleg rest geometry. The November 2 integration/syntax proposals remain unratified. Current branch recently gained source→IR→GLB fixture code and concurrency cancellation of superseded push builds (`d91a2ba`).
+- **Checks:** [exporter 41730773768](https://github.com/cordillera-labs/aitna/actions/runs/41730773768) was **cancelled**, not passed; [Debian 41730773709](https://github.com/cordillera-labs/aitna/actions/runs/41730773709) had no jobs returned at inspection. No Rust toolchain execution available in this connector session; the new regression has **not run**. CI must establish compilation and results on the new head. No temporary one-off repair workflow was created.
+- **Blockers / next:** inspect the next non-cancelled current-head self-hosted exporter/Debian logs; fix first compiler or runtime failure. Then independently decode posed skinning for the six source fixtures, compare Python/Rust IR, and measure anatomical inversions/strain. Do not merge or ratify syntax.
+
 
 ### 2026-11-03 15:30 PDT — experimental source-to-GLB anatomy vertical slice
 
