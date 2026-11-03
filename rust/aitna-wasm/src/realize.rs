@@ -1921,6 +1921,37 @@ fn solid_plan(parts: &[PartOut], base_dir: Option<&Path>, texture_size: Option<u
     let mut accs: BTreeMap<String, SolidAcc> = BTreeMap::new();
     let mut not_solid: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut boxes: Vec<([f64; 3], [f64; 3])> = vec![([0.0; 3], [0.0; 3]); parts.len()];
+    // A skinned part uses the scene-root mesh coordinate system and the
+    // exported *rest* joint tree. The same (ordered) skin table is shared
+    // between all bound parts. Non-skinned assets emit no skin payload.
+    let joint_ids: Vec<String> = joints.iter().map(|j| j.id.clone()).collect();
+    let skin_doc = if parts.iter().any(|p| p.mesh.is_some() && p.deformation.is_some()) {
+        let world = skinning::rest_joint_worlds(joints)
+            .expect("deformation rest hierarchy validated by realize_parts");
+        let ibms = skinning::gltf_inverse_binds(&world)
+            .expect("deformation inverse binds validated by realize_parts");
+        while !bin.len().is_multiple_of(4) { bin.push(0); }
+        let off = bin.len();
+        for m in &ibms {
+            for &v in m { bin.extend_from_slice(&v.to_le_bytes()); }
+        }
+        let view = buffer_views.len();
+        buffer_views.push(serde_json::json!({
+            "buffer": 0, "byteOffset": off, "byteLength": bin.len()-off,
+        }));
+        let acc = accessors.len();
+        accessors.push(serde_json::json!({
+            "bufferView": view, "componentType": 5126, "type": "MAT4",
+            "count": ibms.len(),
+        }));
+        Some(serde_json::json!({
+            "joints": joints.iter().map(|j| joint_node[j.id.as_str()]).collect::<Vec<_>>(),
+            "inverseBindMatrices": acc,
+        }))
+    } else {
+        None
+    };
+
     for (pi, p) in parts.iter().enumerate() {
         let (Some(mesh), Some(pm)) = (&p.mesh, &p.mats) else {
             continue;
@@ -2760,6 +2791,66 @@ fn gltf_quat(q: [f64; 4]) -> [f64; 4] {
     [q[1], q[2], q[3], q[0]]
 }
 
+/// Area-weighted per-source-vertex normals. The GLB writer may later
+/// duplicate vertices by material-ordered corners; normals duplicate with
+/// their source vertex, rather than depending on arbitrary UV seams.
+fn skin_vertex_normals(
+    points: &[[f64; 3]],
+    tris: &[[u32; 3]],
+) -> Vec<[f64; 3]> {
+    let mut out = vec![[0.0; 3]; points.len()];
+    for tri in tris {
+        let (Some(&a), Some(&b), Some(&c)) = (
+            points.get(tri[0] as usize),
+            points.get(tri[1] as usize),
+            points.get(tri[2] as usize),
+        ) else { continue };
+        let u = [b[0]-a[0], b[1]-a[1], b[2]-a[2]];
+        let v = [c[0]-a[0], c[1]-a[1], c[2]-a[2]];
+        let n = [
+            u[1]*v[2]-u[2]*v[1],
+            u[2]*v[0]-u[0]*v[2],
+            u[0]*v[1]-u[1]*v[0],
+        ];
+        for &vi in tri {
+            for k in 0..3 { out[vi as usize][k] += n[k]; }
+        }
+    }
+    for n in &mut out {
+        let len = (n[0]*n[0]+n[1]*n[1]+n[2]*n[2]).sqrt();
+        if len > 1e-15 {
+            for c in n { *c /= len; }
+        } else {
+            *n = [0.0, 0.0, 1.0];
+        }
+    }
+    out
+}
+
+/// A tightly-packed, four-byte-aligned vertex accessor. glTF's mesh-space
+/// attributes (including morph deltas) all use ARRAY_BUFFER data views.
+fn skin_push_f32_attribute(
+    bin: &mut Vec<u8>,
+    views: &mut Vec<serde_json::Value>,
+    accessors: &mut Vec<serde_json::Value>,
+    data: &[f32],
+    kind: &str,
+    count: usize,
+) -> usize {
+    while !bin.len().is_multiple_of(4) { bin.push(0); }
+    let off = bin.len();
+    for &v in data { bin.extend_from_slice(&v.to_le_bytes()); }
+    let view = views.len();
+    views.push(serde_json::json!({
+        "buffer": 0, "byteOffset": off, "byteLength": bin.len()-off, "target": 34962
+    }));
+    let acc = accessors.len();
+    accessors.push(serde_json::json!({
+        "bufferView": view, "componentType": 5126, "type": kind, "count": count
+    }));
+    acc
+}
+
 /// Emit a valid glTF 2.0 binary: the JOINT TREE as nodes carrying their rest
 /// TRS, each part mesh parented under the joint that moves it, per-part position
 /// and per-SLOT index accessors, one material per resolved slot, one scene, and
@@ -2877,6 +2968,7 @@ fn build_glb(
     // ---- the joint tree: one node per joint, RAW id as the name (the rig
     // manifest's by-name contract), rest TRS on the node.
     let rest = aitna_core::anim::rest_node_transforms(joints);
+    let mut morph_nodes: Vec<(usize, Vec<aitna_core::skinning::CorrectiveTarget>)> = Vec::new();
     let mut joint_node: HashMap<&str, usize> = HashMap::new();
     for j in joints {
         let (t, q) = rest
@@ -3266,11 +3358,20 @@ fn build_glb(
             continue;
         }
         let mesh_idx = meshes.len();
-        meshes.push(serde_json::json!({ "primitives": primitives }));
+        let mut mesh_doc = serde_json::json!({ "primitives": primitives });
+        if let Some(d) = &p.deformation {
+            if !d.correctives.is_empty() {
+                mesh_doc["weights"] = serde_json::json!(vec![0.0f32; d.correctives.len()]);
+                mesh_doc["extras"] = serde_json::json!({
+                    "targetNames": d.correctives.iter().map(|t| t.name.as_str()).collect::<Vec<_>>()
+                });
+            }
+        }
+        meshes.push(mesh_doc);
         let node_idx = nodes.len();
         // The part's own frame sits at the owning joint's pivot-inverse; an
         // unowned part is static at the scene root.
-        let owner = p.owner.as_deref().and_then(|o| {
+        let owner = p.owner.as_deref().filter(|_| p.deformation.is_none()).and_then(|o| {
             joints
                 .iter()
                 .find(|j| j.id == o)
@@ -3282,12 +3383,19 @@ fn build_glb(
             }
             _ => [0.0, 0.0, 0.0],
         };
-        nodes.push(serde_json::json!({
+        let mut mesh_node = serde_json::json!({
             "name": p.name,
             "mesh": mesh_idx,
             "translation": translation,
             "extras": { "aitna_part_id": p.part_id, "aitna_part_flat": p.name },
-        }));
+        });
+        if let Some(d) = &p.deformation {
+            mesh_node["skin"] = serde_json::json!(0);
+            if !d.correctives.is_empty() {
+                morph_nodes.push((node_idx, d.correctives.clone()));
+            }
+        }
+        nodes.push(mesh_node);
         match owner {
             Some((_, jn)) => children.entry(jn).or_default().push(node_idx),
             None => roots.push(node_idx),
@@ -3311,6 +3419,9 @@ fn build_glb(
         "scenes": [{ "nodes": roots }],
         "scene": 0,
     });
+    if let Some(skin) = skin_doc {
+        doc["skins"] = serde_json::json!([skin]);
+    }
     if !bank.images.is_empty() {
         // Sampler 0 REPEATS, so a `uv:chart` coordinate that runs past 1 tiles
         // the pattern, exactly as the reference's mapping node does. Sampler 1
