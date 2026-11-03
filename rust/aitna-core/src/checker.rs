@@ -149,6 +149,10 @@ impl Checker {
                 self.walk_stmts(body);
             }
             StmtKind::Where(e) | StmtKind::Emit(e) => self.walk_expr(e),
+            StmtKind::Deform { subject, weights } => {
+                self.walk_expr(subject);
+                self.walk_expr(weights);
+            }
             StmtKind::Finish { subject, material, .. } => {
                 self.walk_expr(subject);
                 if let Some(m) = material {
