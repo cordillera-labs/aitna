@@ -1,8 +1,22 @@
 name: Aitna texture exporter
 on:
+  # Engineering-loop direct commits do not reliably generate pull_request
+  # synchronize events. Run the real exporter and authored-source gate on push.
+  push:
+    branches: [feat/skinned-deformation-phase1]
+    paths:
+      - 'aitna/eval/programs/anatomy_deform/**'
+      - 'rust/**'
+      - '.github/workflows/texture-export.yml'
   pull_request:
     paths:
       - 'rust/aitna-core/src/texbake.rs'
+      - 'rust/aitna-core/src/authored_deformation.rs'
+      - 'rust/aitna-core/src/ast.rs'
+      - 'rust/aitna-core/src/parser.rs'
+      - 'rust/aitna-core/src/compile.rs'
+      - 'rust/aitna-core/src/sem.rs'
+      - 'aitna/eval/programs/anatomy_deform/**'
       - 'rust/aitna-wasm/**'
       - 'rust/aitna-cli/**'
       - 'rust/Cargo.lock'
