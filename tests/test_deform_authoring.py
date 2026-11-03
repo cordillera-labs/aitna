@@ -1,0 +1,57 @@
+"""Source -> Python reference IR regression for experimental anatomy bindings."""
+from pathlib import Path
+import unittest
+
+from aitna import ast as A
+from aitna.parser_postfreeze import parse
+from aitna.deform_authoring import lower_binding
+from aitna.ir import compile_ir
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "aitna/eval/programs/anatomy_deform"
+COUNTS = {
+    "human_arm": 2,
+    "human_forearm_twist": 3,
+    "human_leg": 3,
+    "quadruped_fore": 3,
+    "quadruped_hind": 3,
+    "raptor_tail": 4,
+}
+
+
+class AuthoredDeformationTests(unittest.TestCase):
+    def test_six_source_files_compile_to_continuous_skin_ir(self):
+        for name, count in COUNTS.items():
+            with self.subTest(fixture=name):
+                path = FIXTURES / (name + ".aitna")
+                nodes = parse(path.read_text(encoding="utf-8"))
+                shape = next(x for x in nodes if isinstance(x, A.ShapeDef) and x.name == name)
+                bindings = [s for s in shape.body if isinstance(s, A.DeformStmt)]
+                self.assertEqual(len(bindings), 1, name)
+                direct_joints = {s.name for s in shape.body if isinstance(s, A.JointStmt)}
+                self.assertEqual(len(direct_joints), count)
+                authored = lower_binding(bindings[0].weights, direct_joints)
+                self.assertEqual(len(authored["skin"]["influences"]), count)
+                self.assertTrue(all(x["field"]["kind"] in {"ramp", "complement", "product"}
+                                    for x in authored["skin"]["influences"]))
+                compiled = compile_ir(shape, program=nodes)
+                tissue = next(p for p in compiled.parts if p.id == "tissue")
+                self.assertEqual(tissue.deformation, authored)
+                self.assertEqual(tissue.owner, None)
+
+    def test_invalid_joint_does_not_downgrade_to_rigid_export(self):
+        src = """invalid = shape {
+          part tissue = cube((0.1, 0.1, 0.1))
+          part guide = cube((0.05, 0.05, 0.05))
+          anchor pivot = axis(segment((0,0,0), (0,0,1)))
+          joint shoulder = hinge guide to:pivot -> theta: angle in 0..1 rest: 0
+          deform tissue with:weights(typo: 1)
+        }"""
+        nodes = parse(src)
+        shape = next(x for x in nodes if isinstance(x, A.ShapeDef))
+        with self.assertRaisesRegex(ValueError, "unknown joint"):
+            compile_ir(shape, program=nodes)
+
+
+if __name__ == "__main__":
+    unittest.main()
