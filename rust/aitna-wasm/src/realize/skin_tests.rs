@@ -363,3 +363,46 @@ fn production_glb_without_deformation_has_no_skin_or_morph_channel() {
         .iter()
         .any(|c| c["target"]["path"] == "weights"));
 }
+
+#[test]
+fn duplicated_surface_corners_retain_identical_skin_and_corrective_samples() {
+    // Two topologically distinct vertices at the same rest-space point mimic
+    // a material/UV seam. Deformation is sampled from the continuous rest
+    // domain, not from incidental vertex indices or triangle ownership.
+    let (mut parts, joints, clips) = fixture();
+    let mesh = parts[0].mesh.as_mut().unwrap();
+    mesh.pos.push(mesh.pos[1]);
+    mesh.tris[1][0] = 5;
+    let (bytes, _) = build_glb(
+        &parts,
+        &joints,
+        &clips,
+        None,
+        &profile::GENERIC,
+        None,
+        None,
+        None,
+    );
+    let (doc, bin) = decode(&bytes);
+    let primitive = &doc["meshes"][0]["primitives"][0];
+    let attrs = &primitive["attributes"];
+    let index = |v: &Value| v.as_u64().unwrap() as usize;
+    let positions = read_f32(&doc, bin, index(&attrs["POSITION"]));
+    let weights = read_f32(&doc, bin, index(&attrs["WEIGHTS_0"]));
+    let joints = read_u16(&doc, bin, index(&attrs["JOINTS_0"]));
+    let morph = read_f32(
+        &doc,
+        bin,
+        index(&primitive["targets"][0]["POSITION"]),
+    );
+    assert_eq!(positions.len(), 6 * 3, "seam corner was unexpectedly welded");
+    assert_eq!(weights.len(), 6 * 4);
+    assert_eq!(joints.len(), 6 * 4);
+    assert_eq!(morph.len(), 6 * 3);
+    assert_eq!(&positions[3..6], &positions[15..18]);
+    assert_eq!(&weights[4..8], &weights[20..24]);
+    assert_eq!(&joints[4..8], &joints[20..24]);
+    assert_eq!(&morph[3..6], &morph[15..18]);
+    assert_eq!(&weights[20..24], &[0.5, 0.5, 0.0, 0.0]);
+    assert!((morph[17] + 0.1).abs() < 1e-6);
+}
