@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 01:36 PDT — released-CLI smoke compatibility and blended GLB regression  
+**Last review:** 2026-11-03 02:34 PDT — CI strict IR parity baseline scope and release blocker  
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Active implementation; production GLB path and corrected morph architecture are unverified pending clean CI.
@@ -18,7 +18,7 @@
 
 | Priority | Area | State | Acceptance criterion |
 |---|---|---|---|
-| P0 | Resolve PR #47 CI / Rust compilation | **In progress** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
+| P0 | Resolve PR #47 CI / Rust compilation | **PR merge-base parity repair committed; new run pending** | `aitna-core`, `aitna-wasm`, `aitna-cli` compile and all affected tests pass on self-hosted runners |
 | P0 | Format and validate the new GLB writer | **Formatting repairs committed; CI verification pending** | `cargo fmt --all --check`, texture exporter, release test workflow green; remove temporary formatting-repair workflow after use |
 | P0 | Run VTK smoke on AVX-capable runner | **AVX preflight passed; release fixture compatibility repaired; current run queued** | `gh release` can find packages with explicit `GH_REPO`; harness can render reference asset |
 | P1 | Independent GLB skin+morph correctness | **End-point and blended-vertex tests authored; current run queued** | Independent decoder reconstructs neutral and posed vertices; validates bind matrices, joint and morph channels, normals, textured UV seams |
@@ -53,6 +53,15 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 02:34 PDT — strict IR baseline scope repair
+
+- **CI evidence:** [texture exporter 41610140584](https://github.com/cordillera-labs/aitna/actions/runs/41610140584) passed on `063ecf7`; [render harness 41610140616](https://github.com/cordillera-labs/aitna/actions/runs/41610140616) and [Debian PR 41610140569](https://github.com/cordillera-labs/aitna/actions/runs/41610140569) were still running when inspected. Prior [release promotion 41610140440](https://github.com/cordillera-labs/aitna/actions/runs/41610140440) failed strict IR comparison after debug tests: current main has 432 corpus shapes, release head 418. This is a real release blocker; do **not** relax the release corpus gate or publish until the release branch incorporates main's corpus.
+- **Engineering commit:** `2c8dce7` changes the *PR-only* IR comparison to use the actual Git merge base of the PR head and main, so newly added main fixtures are not mistaken for deletions on a long-lived feature branch. For release pushes/manual promotions, the comparator still uses current main and rejects shrinkage. Previous `063ecf7` fixed Git safe-directory ownership for the parity worktree. The comparator still fails closed on malformed reports, newly introduced mismatches, skips and corpus regression relative to the selected baseline.
+- **Architecture reconciliation:** PR #46 remains open and demonstrates anatomical inversion at deep elbow/knee poses despite corrective fitting. PR #47 remains draft; relation-based `deform`/`correct` is unratified, and the optional IR seam is not source syntax. Do not interpret GLB numerical tests as anatomical validation.
+- **Checks:** no new run has completed for `2c8dce7` yet; the earlier `063ecf7` texture job passed. Follow up on new release PR logs and ensure merge-base can be computed from the runner's shallow checkout; do not claim this repair is verified until CI finishes.
+- **Next:** reconcile `releases/latest` with current main **without** bypassing strict IR corpus checks, then verify new PR parity gate and expand material/UV seam and instance identity numerical tests.
+
 
 ### 2026-11-03 01:36 PDT — release fixture and blended deformation verification
 
