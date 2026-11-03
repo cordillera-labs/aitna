@@ -2600,6 +2600,22 @@ class Checker:
             self.check_joint(st)
         elif isinstance(st, A.AttachStmt):
             self.check_attach(st)
+        elif isinstance(st, A.DeformStmt):
+            # The experimental field constructors are not ordinary geometry
+            # expressions; lowering validates their literal algebra and joint
+            # identities against the complete shape, independently of order.
+            from .deform_authoring import lower_binding
+            if not isinstance(st.target, A.Name):
+                self.err("E-REL-SUBJECT", "deform subject must be a named part", st)
+            else:
+                parts = {x.name for x in self._sd.body if isinstance(x, A.PartStmt)}
+                joints = {x.name for x in self._sd.body if isinstance(x, A.JointStmt)}
+                if st.target.id not in parts:
+                    self.err("E-REL-SUBJECT", f"deform: unknown part {st.target.id!r}", st)
+                try:
+                    lower_binding(st.weights, joints)
+                except ValueError as exc:
+                    self.err("E-ARG", str(exc), st)
         elif isinstance(st, A.FinishStmt):
             self.check_finish(st)
         elif isinstance(st, A.ReliefStmt):
