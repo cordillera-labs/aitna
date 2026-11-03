@@ -107,12 +107,17 @@ impl PoseDriver {
             let q = *pose.get(&f.joint).ok_or_else(|| {
                 format!("corrective: unknown pose joint '{}'", f.joint)
             })?;
+            let span = f.end - f.start;
             if !q.is_finite() || !f.start.is_finite() || !f.end.is_finite()
-                || (f.end - f.start).abs() < 1e-12
+                || !span.is_finite() || span.abs() < 1e-12
             {
                 return Err(format!("corrective: invalid pose interval for '{}'", f.joint));
             }
-            weight *= ((q - f.start) / (f.end - f.start)).clamp(0.0, 1.0);
+            let t = (q - f.start) / span;
+            if t.is_nan() {
+                return Err(format!("corrective: undefined activation for '{}'", f.joint));
+            }
+            weight *= t.clamp(0.0, 1.0);
         }
         Ok(weight)
     }
@@ -196,8 +201,12 @@ impl WeightField {
                 if !len.is_finite() || len <= 1e-12 {
                     return Err("skinning: ramp axis is degenerate".into());
                 }
+                let span = end - start;
                 let along = (axis[0] * p[0] + axis[1] * p[1] + axis[2] * p[2]) / len;
-                ((along - start) / (end - start)).clamp(0.0, 1.0)
+                if !span.is_finite() || !along.is_finite() {
+                    return Err("skinning: ramp projection or extent overflows".into());
+                }
+                ((along - start) / span).clamp(0.0, 1.0)
             }
             Self::Complement { of } => 1.0 - of.evaluate(p)?,
             Self::Product { factors } => {
