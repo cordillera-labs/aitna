@@ -21,7 +21,7 @@ permissions:
 concurrency:
   group: aitna-cli-release-${{ github.ref }}
   # Replace outdated PR runs, but never cancel an active promotion release.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/feat/skinned-deformation-phase1' }}
 
 jobs:
   build-deb:
