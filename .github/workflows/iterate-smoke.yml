@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'tools/iterate/**'
+      - 'aitna/eval/programs/beacon_plinth.aitna'
       - '.github/workflows/iterate-smoke.yml'
   workflow_dispatch:
 
