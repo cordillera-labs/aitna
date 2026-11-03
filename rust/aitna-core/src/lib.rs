@@ -30,6 +30,7 @@ pub mod anim;
 /// and the per-texel bake of a field over that layout.
 pub mod atlas;
 pub mod ast;
+pub mod authored_deformation;
 pub mod bevel;
 pub mod bridge;
 pub mod chart;
