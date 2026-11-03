@@ -24,7 +24,11 @@ concurrency:
 jobs:
   build-deb:
     name: Build, test and package native CLI
-    runs-on: ubuntu-22.04
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64]
+    # Preserve the release ABI baseline independently of the runner host.
+    container:
+      image: ubuntu:22.04
     timeout-minutes: 90
     env:
       # Packaging runs on a release push, a manual run, and a promotion PR
@@ -32,6 +36,12 @@ jobs:
       # parity gates only: nothing consumes its package.
       PACKAGE: ${{ github.event_name != 'pull_request' || github.base_ref == 'releases/latest' }}
     steps:
+      - name: Prepare isolated Ubuntu 22.04 release build environment
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git sudo build-essential pkg-config libssl-dev \
+            python3 python3-pip docker.io
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -115,12 +125,18 @@ jobs:
     name: Publish GitHub Release
     needs: build-deb
     if: github.event_name == 'push' && github.ref == 'refs/heads/releases/latest'
-    runs-on: ubuntu-22.04
+    runs-on: [self-hosted, linux, x64]
+    container:
+      image: ubuntu:22.04
     permissions:
       contents: write
     outputs:
       tag: ${{ steps.release.outputs.tag }}
     steps:
+      - name: Prepare isolated release publisher
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gh
       - uses: actions/download-artifact@v4
         with:
           name: aitna-debian-package
@@ -149,9 +165,16 @@ jobs:
   install-from-release:
     name: Install published .deb and render GLB
     needs: publish
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64]
+    container:
+      image: ubuntu:24.04
     timeout-minutes: 30
     steps:
+      - name: Prepare isolated release install environment
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git sudo gh python3 python3-pip file
       - uses: actions/checkout@v4
       - name: Download binary package from GitHub Release (not CI artifact)
         env:
