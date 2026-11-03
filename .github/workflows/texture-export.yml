@@ -25,6 +25,10 @@ jobs:
       run:
         shell: bash
     timeout-minutes: 35
+    env:
+      # Keep native artifacts portable across the AVX and no-AVX hosts;
+      # target-specific flags do not apply to the wasm32 cross-check.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
     steps:
       - name: Prepare isolated Rust build environment
         run: |
