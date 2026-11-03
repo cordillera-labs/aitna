@@ -700,6 +700,17 @@ def p_emit(toks, i):
     return (('emit', r[0]), r[1]) if r else None
 
 
+def p_deform(toks, i):
+    # Source-level skeletal binding, interpreted over rest coordinates.
+    subject = p_operand(toks, i + 1)
+    if not subject or not is_label(toks[subject[1]], 'with'):
+        return None
+    weights = p_operand(toks, subject[1] + 1)
+    if not weights:
+        return None
+    return (('deform', subject[0], weights[0]), weights[1])
+
+
 def p_finish(toks, i):           # 'finish' operand ('with:' operand | 'uv:' NAME)*
     r = p_operand(toks, i + 1)
     if not r:
@@ -922,6 +933,7 @@ def p_shape_stmt(toks, i):
         if v == 'surface':return p_named_def(toks, i, 'surface')
         if v == 'joint':  return p_joint(toks, i)
         if v == 'attach': return p_attach(toks, i)
+        if v == 'deform': return p_deform(toks, i)
         if v == 'finish': return p_finish(toks, i)
         if v in ('emboss', 'engrave'): return p_relief(toks, i)
         if v == 'emit':   return p_emit(toks, i)
