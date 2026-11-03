@@ -197,6 +197,27 @@ pub struct PartNode {
     pub extra: BTreeMap<String, Value>,
 }
 
+impl PartNode {
+    /// The experimental, optional part deformation value. This is an explicit
+    /// source-identity-preserving record on the *part*, not an incidental mesh
+    /// index attribute. Existing 6.0 programs emit no new wire keys.
+    pub fn deformation(&self) -> Result<Option<crate::skinning::Deformation>, String> {
+        self.extra.get("deformation")
+            .map(|v| serde_json::from_value(v.clone())
+                .map_err(|e| format!("part '{}': invalid deformation: {e}", self.id)))
+            .transpose()
+    }
+
+    pub fn set_deformation(
+        &mut self,
+        binding: &crate::skinning::Deformation,
+    ) -> Result<(), String> {
+        let value = serde_json::to_value(binding).map_err(|e| e.to_string())?;
+        self.extra.insert("deformation".to_owned(), value);
+        Ok(())
+    }
+}
+
 /// A joint — one articulated degree of freedom.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct JointNode {
@@ -522,6 +543,7 @@ impl AssetIR {
             ));
         }
         for p in &ir.parts {
+            p.deformation()?;
             require_known_tex_ops(&p.geo)?;
         }
         for f in &ir.finishes {
