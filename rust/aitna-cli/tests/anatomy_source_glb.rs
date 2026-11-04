@@ -52,14 +52,18 @@ fn six_authored_anatomy_types_export_continuous_skinned_gltf() {
         // emit a structurally valid but physically misleading animation.
         // Other five fixtures still have to export and decode successfully.
         if name == "raptor_tail" {
-            let error = review["animation_error"].as_str()
-                .expect("long-period tail must report an animation bake error");
-            assert!(error.contains("E-ANIM-GLTF-TIMEBASE"),
-                "unexpected tail export error: {error}");
-            assert!(error.contains("4096"),
-                "tail error must explain the bounded sampling budget: {error}");
-            let _ = std::fs::remove_file(&dest);
-            continue;
+            // An exporter may avoid the pathological LCM by baking separate
+            // clips. In that case it MUST pass the same real GLB decoding
+            // assertions as every other fixture below. Only an explicit
+            // bounded-timebase diagnostic permits skipping those assertions.
+            if let Some(error) = review["animation_error"].as_str() {
+                assert!(error.contains("E-ANIM-GLTF-TIMEBASE"),
+                    "unexpected tail export error: {error}");
+                assert!(error.contains("4096"),
+                    "tail error must explain the bounded sampling budget: {error}");
+                let _ = std::fs::remove_file(&dest);
+                continue;
+            }
         }
         assert!(review["animation_error"].is_null(),
             "{name}: animation bake failed: {}", review["animation_error"]);
