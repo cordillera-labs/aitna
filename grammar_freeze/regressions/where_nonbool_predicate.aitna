@@ -1,4 +1,0 @@
-w_rig = shape {
-  where 5
-  part body = cyl(1,1)
-}

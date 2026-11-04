@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 23:33 America/Vancouver — distinct joint channels with shared DOF label regression authored; current-head CI unverified
+**Last review:** 2026-11-04 00:33 America/Vancouver — six anatomy source fixture channel identity gate authored; current-head CI unverified
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Native source → **animated** skinned GLB gate passed for all six anatomy fixtures on 41743076023; whole-corpus grammar parity still requires 4b1d475 verification. PR draft; syntax unratified.
@@ -61,6 +61,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-04 00:33 PDT — anatomy fixture animation identity regression
+
+- **Engineering:** Added `test_anatomy_fixtures_animate_joint_ids_not_independent_dof_labels` to check all six real authored anatomy fixtures: compiled animation targets are existing joint IDs, distinct, with positive periods. This extends the synthetic DOF collision checks to source fixtures without changing provisional syntax or IR.
+- **Inspection:** Draft PR #47 head before this change: `72197daf34a7`; PR #46 anatomy research and both November 2 plans reviewed. Latest indexed main commit `77eb865` concerns checkout trust. CI for this head returned no PR-triggered runs.
+- **Failed CI evidence:** [Debian 41755058585](https://github.com/cordillera-labs/aitna/actions/runs/41755058585) job 126329345191: geometry review baseline gate fails `no_golden 0 -> 6` for the six anatomy fixtures; no right-way baseline ratchet or Blender goldens produced. The new test is **not executed**; no pass claimed.
+- **Next:** execute focused Python authored deformation suite and current-head Rust CI; produce and review six Blender goldens without weakening baseline; then Rust `E-ANIM-DOF-TARGET` checker and GLB fail-closed parity. No temporary CI repair workflow touched.
+
 
 ### 2026-11-03 23:33 PDT — shared independent DOF labels preserve channel identity
 

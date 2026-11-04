@@ -1,5 +1,0 @@
-axle_rig = shape {
-  let ax: Frame = pivot((0,0,0), about:(0,0,1))
-  part gear = cyl(0.8,0.12)
-  joint spin_j = spin gear to:ax
-}

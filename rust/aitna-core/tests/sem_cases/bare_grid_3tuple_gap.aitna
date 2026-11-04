@@ -1,3 +1,0 @@
-s = shape {
-  part b = grid(rows:2, cols:2, gap:(0.3, 0.3, 0.9)) of { cube(0.05) }
-}

@@ -1,6 +1,0 @@
-s = shape {
-  let a: Solid = cube(1)
-
-    ∖ sphere(0.4)
-  part p = a
-}

@@ -1,1 +1,0 @@
-[["shape","channel_probe",[["param","wave","ratio",["range",["num","0"],["num","1"]],["num","0.5"]],["part","bar",["pipe",["call",["name","cube"],[["vec",[["num","0.3"],["num","0.1"],["num","0.1"]]]],[]],["call",["name","move"],[["vec",[["name","wave"],["num","0"],["num","0"]]]],[]]]],["animate","wave",null,"loop",["num","1"],null,null]]]]

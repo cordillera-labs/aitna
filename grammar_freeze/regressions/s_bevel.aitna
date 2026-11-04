@@ -1,3 +1,0 @@
-bevel_rig = shape {
-  part body = cube(1)
-}

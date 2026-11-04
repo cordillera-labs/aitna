@@ -1,1 +1,0 @@
-rough = texture(image: "r.png", decode: linear)

@@ -1,5 +1,0 @@
-s = shape {
-  part b = cyl(1, 2)
-  anchor rail = segment((0,0,0), (0,0,1))
-  attach b to:rail
-}

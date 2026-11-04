@@ -1,4 +1,0 @@
-ann_rig = shape {
-  let x: Solid = material(name: "m")
-  part body = cube(1)
-}

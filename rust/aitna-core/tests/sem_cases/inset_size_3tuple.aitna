@@ -1,4 +1,0 @@
-s = shape {
-  part b = cube((0.6, 0.6, 0.1))
-  part h = b |> inset(size:(0.4, 0.3, 0.9)) on (planar(normal: (0, 0, 1)))
-}

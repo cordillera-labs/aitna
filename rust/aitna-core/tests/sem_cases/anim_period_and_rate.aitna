@@ -1,5 +1,0 @@
-s = shape {
-  param a: angle in 0..tau = 0
-  part b = cube(1) |> rotz(a)
-  animate a loop period: 1 rate: 1
-}

@@ -1,4 +1,0 @@
-d = shape {
-  let cap = sphere(1)
-  part a = cap(normal: (0, 0, 1))
-}

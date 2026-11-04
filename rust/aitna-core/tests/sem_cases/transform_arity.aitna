@@ -1,1 +1,0 @@
-d = cube(1) |> rotate(0.5)

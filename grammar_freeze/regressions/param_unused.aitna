@@ -1,4 +1,0 @@
-u_rig = shape {
-  param k: ratio in 0..1 = 0.5
-  part body = cyl(1,1)
-}

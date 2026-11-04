@@ -1,5 +1,0 @@
-import "lib/tex_default" as t
-w = shape {
-  part b = cube(1)
-  finish b with: material(base_colour: t.rough)
-}

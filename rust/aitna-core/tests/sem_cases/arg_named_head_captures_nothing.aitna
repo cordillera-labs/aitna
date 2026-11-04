@@ -1,4 +1,0 @@
-fn f(hull: Distance): Solid = cyl(hull, 0.2)
-s = shape {
-  part b = f(0.3)
-}

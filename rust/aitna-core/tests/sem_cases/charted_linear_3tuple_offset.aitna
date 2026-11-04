@@ -1,5 +1,0 @@
-s = shape {
-  part b = cube((1, 1, 1))
-  surface top = planar(normal: (0, 0, 1)) on b
-  part g = linear(count:3, offset:(0.3, 0.9, 0.9)) on top of { cube(0.05) }
-}

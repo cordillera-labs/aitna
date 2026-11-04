@@ -39,6 +39,25 @@ class AuthoredDeformationTests(unittest.TestCase):
                 self.assertEqual(tissue.deformation, authored)
                 self.assertEqual(tissue.owner, None)
 
+    def test_anatomy_fixtures_animate_joint_ids_not_independent_dof_labels(self):
+        # Check the actual authored fixtures, not only synthetic one-joint
+        # examples. A channel that resolves only to a DOF label would export
+        # as static geometry even though its source looks animated.
+        for name in COUNTS:
+            with self.subTest(fixture=name):
+                nodes = parse((FIXTURES / (name + ".aitna")).read_text(encoding="utf-8"))
+                shape = next(x for x in nodes if isinstance(x, A.ShapeDef) and x.name == name)
+                compiled = compile_ir(shape, program=nodes)
+                joint_ids = {joint.id for joint in compiled.joints}
+                self.assertEqual(len(joint_ids), COUNTS[name])
+                self.assertTrue(compiled.channels, "fixture has no animation channels")
+                channel_names = [channel.name for channel in compiled.channels]
+                self.assertEqual(len(channel_names), len(set(channel_names)))
+                for channel in compiled.channels:
+                    self.assertIn(channel.name, joint_ids)
+                    self.assertIsNotNone(channel.period)
+                    self.assertGreater(float(channel.period), 0)
+
     def test_independent_dof_label_is_not_an_animation_target(self):
         src = """mistarget = shape {
           part tissue = box((0,0,0), (1,1,1))

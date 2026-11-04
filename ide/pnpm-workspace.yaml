@@ -1,5 +1,0 @@
-# pnpm refuses a dependency lifecycle script unless it is approved here.
-# esbuild's postinstall installs the platform-specific binary that vite needs
-# to build the IDE. Without it, `pnpm build` fails.
-allowBuilds:
-  esbuild: true

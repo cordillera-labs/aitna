@@ -1,4 +1,0 @@
-d = shape {
-  part p = cube(1)
-  finish p with: material(normal: pattern(noise, scale: 4) + pattern(wave, scale: 3))
-}

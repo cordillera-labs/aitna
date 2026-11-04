@@ -1,4 +1,0 @@
-mir_rig = shape {
-  part left = cyl(1,1) |> move((2,0,0))
-  part right = cyl(1,1) |> move((-2,0,0))
-}

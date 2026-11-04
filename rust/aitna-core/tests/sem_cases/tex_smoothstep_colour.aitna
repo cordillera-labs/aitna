@@ -1,4 +1,0 @@
-d = shape {
-  part p = cube(1)
-  finish p with: material(roughness: smoothstep(texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]), 0.4, 0.6))
-}

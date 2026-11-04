@@ -1,9 +1,0 @@
-s = shape {
-  part drum = cyl(0.5, 0.5)
-  part lid = cyl(0.5, 0.1) |> move((0, 0, 0.3))
-  anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))
-  joint spin = hinge drum to:ax -> a: angle in 0..tau
-  joint tilt = hinge lid to:ax -> b: angle in 0..tau
-  animate spin loop period: 1.6
-  animate tilt loop period: 3
-}

@@ -1,5 +1,0 @@
-s = shape {
-  param w: ratio in 0..1 = 0.8
-  where w < 0.5
-  part b = cube(w)
-}

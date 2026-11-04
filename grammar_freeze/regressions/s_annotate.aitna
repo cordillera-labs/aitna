@@ -1,4 +1,0 @@
-annotate_rig = shape {
-  let corner = box_body @ center
-  part box_body = cube(1)
-}

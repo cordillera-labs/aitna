@@ -1,6 +1,0 @@
-s = shape {
-  param len: distance in 0..1 = 0.2
-  part b = cyl(1, 2)
-  anchor pin = axis(segment((0,0,0), (0,0,1)))
-  joint sw = hinge b to:pin -> t = len
-}

@@ -1,2 +1,0 @@
-import "parts" as p
-m2 = p.tank

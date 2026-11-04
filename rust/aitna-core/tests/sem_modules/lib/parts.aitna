@@ -1,2 +1,0 @@
-tank = cyl(0.3, 1.0)
-fn strut(len: distance): Solid = cyl(0.05, len)

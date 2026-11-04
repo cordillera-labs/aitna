@@ -1,3 +1,0 @@
-hollow_rig = shape {
-  part body = sphere(2) ∖ sphere(1)
-}

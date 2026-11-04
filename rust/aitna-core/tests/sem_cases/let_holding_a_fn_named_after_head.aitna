@@ -1,5 +1,0 @@
-fn big(r: Distance): Solid = sphere(r)
-let cube = big
-s = shape {
-  part p = cube(1)
-}

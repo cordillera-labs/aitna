@@ -1,8 +1,0 @@
-{
-  "_": "The ratchet baseline of ide/tools/pipeline-timings.mjs. One entry per \"<machine>/<mode>\", written only by `--update-baseline` on that machine. The reference machine is phobos (ruling P1, live-edit pipeline plan). No entry exists yet, so `--gate` is inactive everywhere. A metric fails when it is greater than (baseline x (1 + relative) + absolute_ms). Metrics: corpus_p95 and the p95 of each heavy class (sdf_p95, bake_p95, solar_p95), in milliseconds.",
-  "margin": {
-    "relative": 0.1,
-    "absolute_ms": 25
-  },
-  "machines": {}
-}

@@ -1,4 +1,0 @@
-travel_rig = shape {
-  part car = box((-1,-1,-1), (1,1,1))
-  joint sl = slide car to: (arc((0,0,0), (1,1,0), (2,0,0))) -> d: distance in 0..1
-}

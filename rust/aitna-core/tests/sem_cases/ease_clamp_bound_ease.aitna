@@ -1,5 +1,0 @@
-d = shape {
-  param k: ratio in 0..1 = 0
-  animate k period: 2 ease: clamp(back.out, 0, sine)
-  part p = cube(1) |> move((k, 0, 0))
-}

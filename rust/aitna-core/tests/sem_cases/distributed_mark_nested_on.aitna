@@ -1,6 +1,0 @@
-s = shape {
-  part b = cube((1,1,1))
-  surface top  = planar(normal:(0,0,1)) on b
-  surface side = planar(normal:(0,1,0)) on b
-  surface m = grid(rows:2, cols:2) on top of { disc(0.1) on side }
-}

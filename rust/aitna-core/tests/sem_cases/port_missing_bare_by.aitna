@@ -1,5 +1,0 @@
-s = shape {
-  part b = cube(1)
-  anchor seat = point((0,0,1))
-  attach b to:seat by:nope
-}

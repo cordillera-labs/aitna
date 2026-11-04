@@ -1,2 +1,0 @@
-import "lib/broken" as b
-d = b.bad

@@ -1,6 +1,0 @@
-plate = shape {
-  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))
-  surface top = planar(normal: (0, 0, 1)) on slab
-  let seats = ring(count:4, radius:0.1) on top
-  part g = map(seats) of { i -> cyl(0.01, 0.02) |> move((0, 0, i * 0.01)) }
-}

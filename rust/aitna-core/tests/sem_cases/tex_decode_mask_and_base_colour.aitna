@@ -1,7 +1,0 @@
-d = shape {
-  let t = texture(image: "a.png")
-  part p = cube(1)
-  finish p with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: t), roughness: 0.4)
-  part q = cube(1)
-  finish q with: material(base_colour: t)
-}

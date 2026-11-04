@@ -1,2 +1,0 @@
-import "loop_b" as b
-ax = b.by

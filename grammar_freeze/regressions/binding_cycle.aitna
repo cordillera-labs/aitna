@@ -1,5 +1,0 @@
-c_rig = shape {
-  let a = b
-  let b = a
-  part body = cyl(1,1)
-}

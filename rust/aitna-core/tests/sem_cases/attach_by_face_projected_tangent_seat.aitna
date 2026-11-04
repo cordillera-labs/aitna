@@ -1,6 +1,0 @@
-s = shape {
-  part mast = cyl(0.15, 0.6)
-  part lid = cyl(0.1, 0.02)
-  surface wall = cylindrical(axis:(0, 0, 1)) on mast
-  attach lid to:(wall @ (0, 0.3)) by:(planar(normal:(0, 0, -1)) on lid @ center)
-}

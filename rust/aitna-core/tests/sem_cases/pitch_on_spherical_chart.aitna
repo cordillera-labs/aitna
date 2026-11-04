@@ -1,5 +1,0 @@
-let m = material(roughness: texture(pattern: noise, pitch: 0.01))
-d = shape {
-  part b = sphere(1)
-  finish (spherical() on b) with: m uv:chart
-}

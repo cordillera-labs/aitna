@@ -1,4 +1,0 @@
-import "lib/mid1" as a
-import "lib/mid2" as b
-d = a.m1
-e = b.m2

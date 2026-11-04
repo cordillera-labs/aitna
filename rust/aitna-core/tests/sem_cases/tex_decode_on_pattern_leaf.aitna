@@ -1,4 +1,0 @@
-d = shape {
-  part p = cube(1)
-  finish p with: texture(pattern: noise, decode: srgb)
-}

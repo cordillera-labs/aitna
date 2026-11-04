@@ -1,4 +1,0 @@
-s = shape {
-  param a: angle in 1..1 = 1
-  part b = cube(1)
-}

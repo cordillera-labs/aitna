@@ -1,7 +1,0 @@
-s = shape {
-  param a: angle in 0..tau = 0
-  param b: angle in 0..tau = 0
-  part body = cube(1) |> rotz(a) |> rotx(b)
-  animate a loop period: 1
-  animate b loop period: 1
-}

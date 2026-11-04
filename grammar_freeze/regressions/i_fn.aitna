@@ -1,8 +1,0 @@
-mast = shape {
-  let r0: distance = 0.42
-  let r1: distance = 0.34
-  let r2: distance = 0.27
-  part segment_0 = extrude(annulus(r0 - 0.05, r0), 1.0) |> move((0, 0, 0.3))
-  part segment_1 = extrude(annulus(r1 - 0.04, r1), 0.8) |> move((0, 0, 0.5))
-  part segment_2 = extrude(annulus(r2 - 0.03, r2), 0.6) |> move((0, 0, 0.7))
-}

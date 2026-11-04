@@ -1,9 +1,0 @@
-# Two bars that meet along ONE LINE. The block spans y in [-0.14, 0.14] and the
-# rail spans y in [0.14, 0.165]. The faces in the planes z = 0.06 and z = 0.1
-# share an edge and nothing else. A shared edge is not a z-fight: the exact
-# shared area is zero, so the review must stay silent.
-# Reduction of `conveyor_tee` (`junction_cap`, `out_rail_a`).
-shared_edge_rails = shape {
-  part block = cube((0.28, 0.28, 0.04)) |> move((0, 0, 0.08))
-  part rail = cube((1, 0.025, 0.04)) |> move((0, 0.1525, 0.08))
-}

@@ -1,7 +1,0 @@
-s = shape {
-  part hub = cyl(1, 2)
-  part vane = box((0,0,0), (1, 0.1, 0.1))
-  anchor ax = axis(segment((0,0,0), (0,0,1)))
-  joint turn = hinge hub to:ax -> drive: angle in 0..tau
-  joint follow = hinge vane on turn to:ax -> a = drive
-}

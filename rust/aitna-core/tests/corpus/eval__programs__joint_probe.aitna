@@ -1,5 +1,0 @@
-joint_probe = shape {
-  part arm = cube((0.4, 0.1, 0.1))
-  anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))
-  joint swing = hinge arm to:pin -> a: angle in 0..tau rest: 0
-}

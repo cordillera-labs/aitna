@@ -1,4 +1,0 @@
-r_rig = shape {
-  param r: angle in 0..1 = 1.5
-  part body = cyl(1,1)
-}

@@ -1,6 +1,0 @@
-let tame: Ease = back.out |> clamp(0, 1)
-s = shape {
-  param k: angle in 0..1 = 0.5
-  part p = cube(0.1) |> rotz(k)
-  animate k loop period: 2 ease: tame
-}

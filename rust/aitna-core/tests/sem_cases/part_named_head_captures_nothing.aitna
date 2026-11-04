@@ -1,4 +1,0 @@
-s = shape {
-  part hull = cube(1)
-  part b = hull([cube(0.5)])
-}

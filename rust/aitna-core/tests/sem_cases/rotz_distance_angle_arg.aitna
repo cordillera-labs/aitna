@@ -1,4 +1,0 @@
-s = shape {
-  param d: distance in 0..1 = 0.3
-  part p = cube(1) |> rotz(d)
-}

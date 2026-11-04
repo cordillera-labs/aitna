@@ -1,6 +1,0 @@
-s = shape {
-  param phase: angle in 0..1 = 0.5
-  part b = cyl(1, 2)
-  anchor pin = segment((0,0,0), (1,0,0))
-  joint sw = slide b to:pin -> t = sin(phase)
-}

@@ -1,5 +1,0 @@
-d = shape {
-  let cube: Solid = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))
-  part a = sphere(1) ∪ cube
-  finish (faces from cube(normal: (0, 0, 1))) with: material(base_colour: (0, 1, 0))
-}

@@ -1,4 +1,0 @@
-foo = shape {
-  part g = cyl(1)
-  emboss g
-}

@@ -1,8 +1,0 @@
-s = shape {
-  param r: distance in 0.01..1 = 0.2
-  part b = cube((1, 1, 1)) |> move((r, 0, 0))
-  surface top = planar(normal: (0, 0, 1)) on b
-  surface m = (disc(0.2) on top) @ (0.5, 0.5)
-  emboss m depth:r
-  animate r loop period: 1
-}

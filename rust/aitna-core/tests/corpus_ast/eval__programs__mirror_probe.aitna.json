@@ -1,1 +1,0 @@
-[["shape","leaf",[["part","blade",["pipe",["call",["name","cube"],[["vec",[["num","0.1"],["num","0.1"],["num","0.2"]]]],[]],["call",["name","move"],[["vec",[["num","0.25"],["num","0"],["num","0.1"]]]],[]]]]]],["shape","mirror_probe",[["part","wings",["clause","of",["call",["name","mirror"],[],[["axis",["name","x"]]]],["closure",[],["block",[],["name","leaf"]]]]]]]]

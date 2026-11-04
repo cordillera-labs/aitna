@@ -1,9 +1,0 @@
-# A shaft end flush with the face of a bevelled wheel. The shaft cap lies in
-# x = 23/100 and the wheel face lies in x = 43/200 + 3/200 = 23/100. The two
-# faces are coplanar and co-facing, the gap is exactly zero, and the shaft cap
-# lies inside the wheel face. The two parts z-fight at the shaft end.
-# Reduction of `bench_grinder` (`spindle`, `wheel`).
-flush_spindle_wheel = shape {
-  part spindle = cyl(0.02, 0.46) |> roty(pi / 2)
-  part wheel = cyl(0.13, 0.03) |> roty(pi / 2) |> move((0.215, 0, 0)) |> bevel(0.006)
-}

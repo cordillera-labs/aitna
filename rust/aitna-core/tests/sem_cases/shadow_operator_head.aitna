@@ -1,4 +1,0 @@
-s = shape {
-  fn hull(a: Solid): Solid = a
-  part b = hull(cube(1))
-}

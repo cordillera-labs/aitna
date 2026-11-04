@@ -1,7 +1,0 @@
-plate = shape {
-  part wall = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))
-  surface top = planar(normal: (0, 0, 1)) on wall
-  anchor pad = top @ (0.2..0.4, 0.3..0.7)
-  joint swing = spin wall to:pad -> a: angle in 0..6.28 rest: 0
-  animate a loop period: 2
-}

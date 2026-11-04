@@ -1,9 +1,0 @@
-s = shape {
-  part w = cyl(0.5, 0.2)
-  part w2 = cyl(0.3, 0.1)
-  anchor seat = point((0, 0, 1))
-  anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))
-  joint j1 = hinge w to:pin -> a: angle in 0..tau
-  joint j2 = hinge w2 on j1 to:pin -> c: angle in 0..tau
-  attach w to:seat
-}

@@ -1,7 +1,0 @@
-cube = shape {
-  param k: ratio in 0..1 = 0.5
-  part s = sphere(0.1 + k)
-}
-d = shape {
-  part a = cube(k: 0.25)
-}

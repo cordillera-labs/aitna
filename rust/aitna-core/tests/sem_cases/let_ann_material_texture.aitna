@@ -1,4 +1,0 @@
-d = shape {
-  let m: Material = texture(pattern: noise, scale: 8)
-  part p = cube(1)
-}

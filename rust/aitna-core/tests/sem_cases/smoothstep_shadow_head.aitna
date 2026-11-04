@@ -1,4 +1,0 @@
-d = shape {
-  fn smoothstep(a: Distance, b: Distance) = a + b
-  part p = cube(1)
-}

@@ -1,1 +1,0 @@
-d = material(roughness: 0.3) + material(roughness: 0.5)

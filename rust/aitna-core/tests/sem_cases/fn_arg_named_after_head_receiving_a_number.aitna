@@ -1,4 +1,0 @@
-fn post(scale: Distance): Solid = cyl(0.1, 0.4) |> scale(scale)
-s = shape {
-  part b = post(2)
-}

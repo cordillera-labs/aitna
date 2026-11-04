@@ -1,6 +1,0 @@
-s = shape {
-  part hub = cyl(0.5, 0.2)
-  part flag = hub |> move((1, 0, 0))
-  anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))
-  joint spin = hinge hub to:pin -> a: angle in 0..tau
-}

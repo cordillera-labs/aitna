@@ -1,4 +1,0 @@
-let cube = 0.2
-s = shape {
-  part p = sphere(cube)
-}

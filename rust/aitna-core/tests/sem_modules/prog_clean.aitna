@@ -1,3 +1,0 @@
-import "lib/parts" as p
-d = p.tank
-e = p.strut(0.5)

@@ -1,5 +1,0 @@
-d = shape {
-  part c = cone(1, 0.5, 2)
-  let s = conical() on c
-  finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart
-}

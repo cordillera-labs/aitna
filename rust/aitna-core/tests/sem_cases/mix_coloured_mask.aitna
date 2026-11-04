@@ -1,4 +1,0 @@
-d = shape {
-  part p = cube(1)
-  finish p with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: texture(pattern: checker, colours: [(1, 0, 0), (0, 0, 1)])))
-}

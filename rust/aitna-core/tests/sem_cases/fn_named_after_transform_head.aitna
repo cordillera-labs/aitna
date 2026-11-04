@@ -1,4 +1,0 @@
-fn move(a: Solid, v: Vec3): Solid = a
-s = shape {
-  part b = cube(1) |> move((0, 0, 1))
-}

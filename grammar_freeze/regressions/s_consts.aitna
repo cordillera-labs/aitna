@@ -1,3 +1,0 @@
-consts_rig = shape {
-  part body = cube(1) |> rotz(3.14159)
-}

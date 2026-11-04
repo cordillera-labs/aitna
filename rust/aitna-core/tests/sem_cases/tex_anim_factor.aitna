@@ -1,7 +1,0 @@
-d = shape {
-  param k: ratio in 0..1 = 0.5
-  animate k period: 2
-  let n = pattern(noise, scale: 4)
-  part p = cube(1)
-  finish p with: material(roughness: k * n)
-}

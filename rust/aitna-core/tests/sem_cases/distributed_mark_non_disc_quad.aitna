@@ -1,3 +1,0 @@
-s = shape {
-  surface m = grid(rows:2, cols:2) on (planar(normal:(0,0,1)) on cube((1,1,1))) of { ngon(6, 0.1) }
-}

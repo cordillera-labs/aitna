@@ -1,6 +1,0 @@
-s = shape {
-  param k: angle in 0..1 = 0.5
-  part p = cube(0.1) |> rotz(k)
-  anchor back = planar(normal: (0, 0, -1)) on p
-  animate k loop period: 2 ease: (back.out |> clamp(0, 1))
-}

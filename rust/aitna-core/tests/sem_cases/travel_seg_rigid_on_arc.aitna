@@ -1,5 +1,0 @@
-bend_rider = shape {
-  param drive: ratio in 0..1 = 0
-  part cleat = box((-0.05, -0.05, -0.2), (0.05, 0.05, 0.2))
-  joint run = travel cleat to:arc((0, 0, 0), 0.4, 0, 2 * pi) -> t = drive
-}

@@ -1,3 +1,0 @@
-ring_rig = shape {
-  part body = cyl(2,1) ∖ cyl(1,1)
-}

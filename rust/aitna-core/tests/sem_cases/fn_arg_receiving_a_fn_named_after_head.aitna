@@ -1,5 +1,0 @@
-fn big(r: Distance): Solid = sphere(r)
-fn apply(cube: Solid): Solid = cube(1)
-s = shape {
-  part a = apply(big)
-}

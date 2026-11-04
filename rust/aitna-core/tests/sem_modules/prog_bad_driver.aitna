@@ -1,4 +1,0 @@
-import "lib/rig" as r
-mast = shape {
-  part s = r.scanner(wibble: 0.5)
-}

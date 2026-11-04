@@ -1,6 +1,0 @@
-s = shape {
-  part drum = cyl(0.5, 0.5)
-  anchor ax = axis(segment((0,0,0),(0,0,1)))
-  joint spin = hinge drum to:ax -> a: angle in 0..tau
-  animate spin loop period: -1
-}

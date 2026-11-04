@@ -1,9 +1,0 @@
-s = shape {
-  part base = cyl(0.5, 0.2)
-  part arm = box((-0.1, -0.1, 0), (0.1, 0.1, 0.6))
-  anchor origin = point((0, 0, 0))
-  anchor pin_a = axis(segment(origin, (0, 0, 1)))
-  anchor pin_b = axis(segment(origin, (0, 1, 0)))
-  joint ja = hinge base to:pin_a -> a: angle in 0..tau
-  joint jb = hinge arm to:pin_b -> b: angle in 0..tau
-}

@@ -1,8 +1,0 @@
-finish_probe = shape {
-  let steel: Material = material(name: "Steel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
-  let brass: Material = material(name: "Brass", base_colour: (0.8, 0.6, 0.2), metallic: 1, roughness: 0.4)
-  part plate = cube((0.4, 0.4, 0.02))
-  part knob = cyl(radius: 0.05, height: 0.06) |> move((0, 0, 0.04))
-  finish plate with:steel
-  finish knob with:[steel, brass]
-}
