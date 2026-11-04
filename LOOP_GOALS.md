@@ -62,11 +62,19 @@
 
 ## Iteration log
 
+### 2026-11-03 20:33 PDT — independent DOF collision regression
+
+- **Engineering:** Added a Python source-to-IR regression for two independent joints sharing DOF label `bend`. The invalid `animate bend` must fail with `E-ANIM-DOF-TARGET` naming both `elbow` and `knee`, not silently export static geometry. No automatic alias or syntax ratification.
+- **CI inspected:** [texture exporter 41755043942](https://github.com/cordillera-labs/aitna/actions/runs/41755043942) executed the two earlier Python authored-deformation tests successfully, then failed Rust E0277 (`f64::from(usize)`), repaired in preceding `2f5d44c`. [Debian 41755058585](https://github.com/cordillera-labs/aitna/actions/runs/41755058585) failed geometry-review baseline because six new fixtures lack Blender goldens. No workflow runs were returned for current head `2f5d44c`; this new regression is **not executed**.
+- **Next:** obtain current-head CI, repair first failure, generate and inspect six Blender geometry-review goldens, then implement Rust diagnostic parity and fail-closed native GLB export. PR #46 inversion failures remain.
+
+
 ### 2026-11-03 19:33 PDT — reject independent DOF mistargets in Python IR
 
 - **Engineering:** Added a fail-closed `E-ANIM-DOF-TARGET` check in Python `compile_ir` for animation names that are only independent DOF labels (not joint IDs, coupled drivers, or declared parameters), with a positive joint-ID regression and a negative mistarget regression. This is one side of the parity work; **Rust checker/export parity remains outstanding**. No alias or grammar ratification.
 - **CI inspected:** [Debian run 41755058585](https://github.com/cordillera-labs/aitna/actions/runs/41755058585) failed **both** geometry-review baseline gates after 848 seconds: six new anatomy fixtures have no Blender-baked geometry-review goldens (`no_golden` 0→6); all new IR corpus shapes were exact (421/438 vs main 415/432, both 17 known mismatches). Do not re-pin the baseline to mask missing goldens. [Texture run 41755043942](https://github.com/cordillera-labs/aitna/actions/runs/41755043942) failed; inspect its formatting log next.
-- **CI compiler repair:** [Texture exporter run 41755043942](https://github.com/cordillera-labs/aitna/actions/runs/41755043942) failed Rust E0277 in the five-joint skinning test: `f64::from(i + 1)` where `i` is `usize`. Replaced with explicit `as f64` for this bounded test index; check current-head compilation next.\n- **Checks:** New Python tests and corrected Rust test **not executed** in this connector-only iteration. Next: run the focused Python tests, inspect texture formatting failure, bake six review goldens on Blender-capable runner and review diffs, then implement Rust parity and fail-closed native export. Anatomical deep-flexion inversions from PR #46 remain unresolved.
+- **CI compiler repair:** [Texture exporter run 41755043942](https://github.com/cordillera-labs/aitna/actions/runs/41755043942) failed Rust E0277 in the five-joint skinning test: `f64::from(i + 1)` where `i` is `usize`. Replaced with explicit `as f64` for this bounded test index; check current-head compilation next.
+- **Checks:** New Python tests and corrected Rust test **not executed** in this connector-only iteration. Next: run the focused Python tests, inspect texture formatting failure, bake six review goldens on Blender-capable runner and review diffs, then implement Rust parity and fail-closed native export. Anatomical deep-flexion inversions from PR #46 remain unresolved.
 
 
 ### 2026-11-03 18:34 PDT — validate seam normal and corrective normal lowering

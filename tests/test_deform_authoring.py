@@ -57,6 +57,24 @@ class AuthoredDeformationTests(unittest.TestCase):
         shape = next(x for x in nodes if isinstance(x, A.ShapeDef))
         self.assertEqual(compile_ir(shape, program=nodes).channels[0].name, "elbow")
 
+    def test_multiple_independent_dof_candidates_are_rejected(self):
+        # Two independent joints may use the same DOF label; neither is an
+        # alias for an animation target. The diagnostic must name both.
+        src = """ambiguous = shape {
+          part tissue = cube((0.1, 0.1, 0.1))
+          part upper = cube((0.05, 0.05, 0.05))
+          part lower = cube((0.05, 0.05, 0.05))
+          anchor pivot = axis(segment((0,0,0), (0,0,1)))
+          joint elbow = hinge upper to:pivot -> bend: angle in 0..1 rest: 0
+          joint knee = hinge lower to:pivot -> bend: angle in 0..1 rest: 0
+          deform tissue with:weights(elbow: 0.5, knee: 0.5)
+          animate bend pingpong period: 2
+        }"""
+        nodes = parse(src)
+        shape = next(x for x in nodes if isinstance(x, A.ShapeDef))
+        with self.assertRaisesRegex(ValueError, "E-ANIM-DOF-TARGET.*elbow, knee"):
+            compile_ir(shape, program=nodes)
+
     def test_invalid_joint_does_not_downgrade_to_rigid_export(self):
         src = """invalid = shape {
           part tissue = cube((0.1, 0.1, 0.1))
