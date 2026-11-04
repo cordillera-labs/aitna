@@ -107,6 +107,25 @@ class AuthoredDeformationTests(unittest.TestCase):
         self.assertIn("bend", {j.id for j in compiled.joints})
         self.assertEqual(compiled.channels[0].name, "bend")
 
+    def test_shared_independent_dof_labels_keep_distinct_joint_channels(self):
+        # Independent DOF labels may coincide, but joint IDs remain separate
+        # animation identities. Neither channel may be collapsed or aliased.
+        src = """distinct = shape {
+          part upper = cube((0.05, 0.05, 0.05))
+          part lower = cube((0.05, 0.05, 0.05))
+          anchor pivot = axis(segment((0,0,0), (0,0,1)))
+          joint elbow = hinge upper to:pivot -> bend: angle in 0..1 rest: 0
+          joint knee = hinge lower to:pivot -> bend: angle in 0..1 rest: 0
+          animate elbow pingpong period: 2
+          animate knee pingpong period: 3
+        }"""
+        nodes = parse(src)
+        shape = next(x for x in nodes if isinstance(x, A.ShapeDef))
+        compiled = compile_ir(shape, program=nodes)
+        self.assertEqual({c.name: c.period for c in compiled.channels},
+                         {"elbow": 2, "knee": 3})
+        self.assertEqual({j.id for j in compiled.joints}, {"elbow", "knee"})
+
     def test_invalid_joint_does_not_downgrade_to_rigid_export(self):
         src = """invalid = shape {
           part tissue = cube((0.1, 0.1, 0.1))

@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 22:32 America/Vancouver — joint-ID/DOF-label collision regression committed; current-head CI unverified
+**Last review:** 2026-11-03 23:33 America/Vancouver — distinct joint channels with shared DOF label regression authored; current-head CI unverified
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Native source → **animated** skinned GLB gate passed for all six anatomy fixtures on 41743076023; whole-corpus grammar parity still requires 4b1d475 verification. PR draft; syntax unratified.
@@ -61,6 +61,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 23:33 PDT — shared independent DOF labels preserve channel identity
+
+- **Engineering:** Added a source-to-Python-IR regression requiring `animate elbow` and `animate knee` to remain separate channels with distinct periods even when both independent joints declare DOF label `bend`. This complements negative mistarget and positive collision tests, without creating a DOF alias or ratifying syntax. Atomic tree commit also updates this tracker; see commit history for the SHA (a commit cannot embed its own SHA).
+- **Inspection:** PR #47 still draft at parent `d17b64c4e4b7`; PR #46 remains open with sampled deep-flexion inversion failures. Main's last indexed commit `77eb865` addresses checkout trust. Revisited both November 2 architecture/syntax proposals; both remain provisional.
+- **Checks:** GitHub returned zero PR-triggered runs for parent `d17b64c4e4b7`. This regression is **not executed**. Previous Debian 41755058585 failed six missing Blender review goldens; previous texture exporter 41755043942 failed Rust compilation on an older head. No current-head pass claimed.
+- **Next:** obtain a self-hosted run, execute `python -m unittest tests.test_deform_authoring`, repair the first failure, then Rust checker/export diagnostic parity and six Blender goldens. No one-off CI workflow changed.
+
 
 ### 2026-11-03 22:32 PDT — resolved joint ID versus colliding DOF label
 
