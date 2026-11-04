@@ -62,6 +62,13 @@
 
 ## Iteration log
 
+### 2026-11-03 18:34 PDT — validate seam normal and corrective normal lowering
+
+- **Engineering:** [6d22680](https://github.com/cordillera-labs/aitna/commit/6d226804dcfa02ae217e885d5734dfecdf6cb808) extends the independent production GLB buffer-decoder seam regression to assert duplicated base NORMAL and morph-target NORMAL deltas, including finite values. Previously the test checked positions, skin weights, joint indices and morph positions but not shading attributes; identical seam positions can otherwise shade differently after animation.
+- **Checks inspected:** [Debian run 41748234600](https://github.com/cordillera-labs/aitna/actions/runs/41748234600) was cancelled during debug testing; its remaining gates were skipped. The new normal regression is **not executed**, and no green status is claimed. The latest PR head at start was `dfe5e3d`; this change follows it on the same branch. Recent main changes include release-fixture and parity worktree repairs; PR #46 still reports deep-flexion inversions.
+- **Architecture:** glTF normals and morph normals are export-time sampled attributes; the authored field denotation remains resolution-independent. This test does not ratify the proposed `deform`/`correct` syntax. No temporary repair workflow was modified.
+- **Next:** obtain a non-cancelled current-head Debian run; fix the first failing gate. If the seam-normal regression fails, repair exporter corner replication or target-normal emission rather than weakening assertions. Then add independent posed-vertex reconstruction for two separately animated rig instances and implement the fail-closed mistargeted-independent-DOF diagnostic in Python and Rust.
+
 ### 2026-11-03 17:36 PDT — close second grammar canonicalization gap
 
 - **Engineering:** `grammar_freeze/ast_canon.py` now canonicalizes experimental `DeformStmt` and PEG `deform` symmetrically, preserving both target and weight expression. The earlier [4b1d475](https://github.com/cordillera-labs/aitna/commit/4b1d47588be826a37e4151d761a588ba0da2f632) repaired `same_source_equiv`, but its separate `ast_canon` precedence/completeness oracle still raised `NotImplementedError` for the six new authored fixtures. This is parity infrastructure, **not** grammar ratification.
