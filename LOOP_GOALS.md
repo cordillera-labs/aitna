@@ -1,9 +1,18 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-04 00:33 America/Vancouver — six anatomy source fixture channel identity gate authored; current-head CI unverified
+**Last review:** 2026-11-04 01:38 America/Vancouver — anatomy palette identity regression; current-head CI unverified
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Native source → **animated** skinned GLB gate passed for all six anatomy fixtures on 41743076023; whole-corpus grammar parity still requires 4b1d475 verification. PR draft; syntax unratified.
+
+### 2026-11-04 01:38 PDT — anatomy skin palette identity regression
+
+- **Engineering:** Extended the six source-to-IR anatomy fixture checks to assert exact influence-joint ID sets and uniqueness, not just palette cardinality. This detects repeated joint identities and accidental substitution of independent DOF labels, which can otherwise leave a structurally plausible but incorrect GLB palette.
+- **Review:** PR #47 remains open/draft at `fd78835`; PR #46 research remains unmerged. Main has recent CI portability/checkout fixes (including `77eb865`); no merge or syntax ratification.
+- **CI evidence:** [Debian run 41755058585](https://github.com/cordillera-labs/aitna/actions/runs/41755058585) failed `geo_review_animation_differential_holds_its_baseline` and `geo_review_differential_holds_its_baseline`: `no_golden` increased from 0 to 6 for the six anatomy fixtures. The workflow's native build reached these tests; this is not evidence that current-head checks pass. The current PR head returned no associated PR-triggered runs. **New regression not executed.**
+- **Blockers:** six Blender goldens require actual baking and review, not an unreviewed baseline relaxation; current-head CI verification, Rust mistargeted DOF diagnostic parity, and deep-flexion anatomical inversions remain outstanding.
+- **Next:** obtain self-hosted current-head test output, bake/review all six geometry goldens, then implement Rust/native fail-closed `E-ANIM-DOF-TARGET` parity and independent posed-vertex reconstruction.
+- **Commit:** this entry and the regression are committed atomically; GitHub commit URL is the resulting branch head (SHA recorded by the commit itself).
 
 ## Operating contract for each iteration
 

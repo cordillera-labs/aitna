@@ -32,6 +32,11 @@ class AuthoredDeformationTests(unittest.TestCase):
                 self.assertEqual(len(direct_joints), count)
                 authored = lower_binding(bindings[0].weights, direct_joints)
                 self.assertEqual(len(authored["skin"]["influences"]), count)
+                # A count-only check misses duplicated joints or DOF-label
+                # substitution, either of which breaks animated skinning.
+                influence_ids = [entry["joint"] for entry in authored["skin"]["influences"]]
+                self.assertEqual(len(influence_ids), len(set(influence_ids)))
+                self.assertEqual(set(influence_ids), direct_joints)
                 self.assertTrue(all(x["field"]["kind"] in {"ramp", "complement", "product"}
                                     for x in authored["skin"]["influences"]))
                 compiled = compile_ir(shape, program=nodes)
