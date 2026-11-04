@@ -6,6 +6,7 @@ on:
     branches: [feat/skinned-deformation-phase1]
     paths:
       - 'aitna/eval/programs/anatomy_deform/**'
+      - 'tools/research/quality_fixtures/**'
       - 'rust/**'
       - '.github/workflows/texture-export.yml'
   pull_request:
@@ -17,6 +18,7 @@ on:
       - 'rust/aitna-core/src/compile.rs'
       - 'rust/aitna-core/src/sem.rs'
       - 'aitna/eval/programs/anatomy_deform/**'
+      - 'tools/research/quality_fixtures/**'
       - 'rust/aitna-wasm/**'
       - 'rust/aitna-cli/**'
       - 'rust/Cargo.lock'
@@ -72,6 +74,8 @@ jobs:
           cargo test --locked -p aitna-wasm --lib -- texture_export_tests
           cargo test --locked -p aitna-cli --test export_glb_cmd
           cargo test --locked -p aitna-cli --test anatomy_source_glb
+          cargo test --locked -p aitna-cli --test anatomy_timebase
+          cargo test --locked -p aitna-cli --test quality_source_glb
       - name: Compile browser WASM target with image decoder enabled
         working-directory: rust
         run: |
@@ -119,6 +123,28 @@ jobs:
               --output "evidence/anatomy/${case}.glb" --json > "evidence/anatomy/${case}.json"
           done
           python3 packaging/validate-glb.py evidence/anatomy/*.glb
+      - name: Export authored tapered elliptical quality GLB
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/quality
+          rust/target/debug/aitna export glb \
+            tools/research/quality_fixtures/tapered_elliptical_arm.aitna \
+            --output evidence/quality/tapered_elliptical_arm.glb --json \
+            > evidence/quality/tapered_elliptical_arm.json
+          python3 packaging/validate-glb.py evidence/quality/tapered_elliptical_arm.glb
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("evidence/quality/tapered_elliptical_arm.json").read_text())
+          assert report.get("animation_error") is None, report["animation_error"]
+          assert report.get("deformation"), "missing skinned deformation review"
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aitna-authored-quality-tapered-arm-glb
+          path: evidence/quality/
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: aitna-authored-anatomy-six-glbs
