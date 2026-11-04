@@ -1,0 +1,25 @@
+# Q0/Q1 INTEGRATION: native Aitna source -> tapered elliptical skinned GLB.
+# Unlike the six structural anatomy fixtures, the authored tissue has a
+# continuous tapered cross-section, with anisotropic radius, in ONE Solid.
+# It uses only pre-existing 'loft', disc, scale, hinge and ramp syntax.
+# The geometry is a baseline toward chart-field sculpting; it is not yet an
+# authored continuous bicep sculpt or pose-space corrective.
+# Kept outside aitna/eval/programs until matched Blender goldens are reviewed.
+tapered_elliptical_arm = shape {
+  part tissue = loft(
+    disc(0.17) |> scale((1.0, 0.77, 1.0)) |> roty(-pi/2),
+    disc(0.075) |> scale((1.0, 0.85, 1.0)) |> roty(-pi/2) |> move((-2.0, 0, 0))
+  )
+  part guide_shoulder = box((-0.08, -0.035, -0.035), (0.08, 0.035, 0.035))
+  anchor axis_shoulder = axis(segment((0, 0, -0.06), (0, 0, 0.06)))
+  part guide_elbow = box((-1.02, -0.035, -0.035), (-0.86, 0.035, 0.035))
+  anchor axis_elbow = axis(segment((-0.9, 0, -0.06), (-0.9, 0, 0.06)))
+  joint shoulder = hinge guide_shoulder to:axis_shoulder -> shoulder_a: angle in -0.5..0.5 rest: 0
+  joint elbow = hinge guide_elbow on shoulder to:axis_elbow -> elbow_a: angle in 0..2.53 rest: 0
+  deform tissue with:weights(
+    shoulder: complement(ramp(along: (-1, 0, 0), over: 0.75..1.05)),
+    elbow: ramp(along: (-1, 0, 0), over: 0.75..1.05)
+  )
+  finish tissue with:material(base_colour: (0.67, 0.37, 0.27), roughness: 0.72)
+  animate elbow pingpong period: 2.2
+}
