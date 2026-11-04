@@ -106,3 +106,28 @@ pub fn lower_binding(expr: &Expr, joints: &[String]) -> Result<Deformation, Stri
         correctives: Vec::new(),
     })
 }
+
+
+/// Shared field-to-rest-displacement lowering seam (I0/I1).
+///
+/// This is an internal expression adapter, not ratified source grammar. The
+/// vector is expressed in the part's completed-rest coordinate frame and the
+/// dimensionless mask uses exactly the same analytic algebra as `deform`.
+/// Sampling into vertices belongs only in the GLB realizer.
+pub fn lower_displacement_field(expr: &Expr) -> Result<crate::skinning::DisplacementField, String> {
+    let (pos, named) = call(expr, "displacement")?;
+    if !pos.is_empty() || named.len() != 2 ||
+        named.iter().any(|(key, _)| key != "vector" && key != "mask") {
+        return Err("displace: expected displacement(vector:(x,y,z), mask:field)".into());
+    }
+    let vector = match &arg(named, "vector")?.kind {
+        ExprKind::Vec(values) if values.len() == 3 =>
+            [num(&values[0])?, num(&values[1])?, num(&values[2])?],
+        _ => return Err("displace: vector must be a finite 3-vector in rest coordinates".into()),
+    };
+    let mask = field(arg(named, "mask")?)?;
+    // Validate even constant expressions before they reach geometry lowering.
+    // Spatial fields are subsequently checked at each evaluation address.
+    mask.evaluate([0.0, 0.0, 0.0])?;
+    Ok(crate::skinning::DisplacementField { vector, mask })
+}
