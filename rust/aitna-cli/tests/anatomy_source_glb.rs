@@ -46,6 +46,21 @@ fn six_authored_anatomy_types_export_continuous_skinned_gltf() {
             String::from_utf8_lossy(&result.stderr));
         let review: serde_json::Value = serde_json::from_slice(&result.stdout)
             .expect("CLI --json returned export review");
+        // The tail's three incommensurate periods produce a 4754.1-second
+        // rational-LCM loop. Sampling it with the bounded GLB clip budget
+        // would alias motion. The exporter must fail closed, not silently
+        // emit a structurally valid but physically misleading animation.
+        // Other five fixtures still have to export and decode successfully.
+        if name == "raptor_tail" {
+            let error = review["animation_error"].as_str()
+                .expect("long-period tail must report an animation bake error");
+            assert!(error.contains("E-ANIM-GLTF-TIMEBASE"),
+                "unexpected tail export error: {error}");
+            assert!(error.contains("4096"),
+                "tail error must explain the bounded sampling budget: {error}");
+            let _ = std::fs::remove_file(&dest);
+            continue;
+        }
         assert!(review["animation_error"].is_null(),
             "{name}: animation bake failed: {}", review["animation_error"]);
         let bytes = std::fs::read(&dest).expect("source produced a GLB");
