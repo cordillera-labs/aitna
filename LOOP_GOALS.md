@@ -71,6 +71,15 @@
 
 ## Iteration log
 
+### 2026-11-04 — first actual visual render audit (external sandbox; GLBs from exporter run 41793246196)
+
+- **Reproducible results:** six Aitna-authored anatomy sources successfully exported as real GLBs in [green texture exporter run 41793246196](https://github.com/cordillera-labs/aitna/actions/runs/41793246196), source SHA `9102700182f7aacacde893f58d61cd00488fb071`, artifact `aitna-authored-anatomy-six-glbs` (ID `13305265578`). Exports contain skinned tissue meshes and nonconstant bone rotation tracks. Independent sandbox renderer decoded actual glTF accessors, evaluated joint TRS and rest inverse binds, and CPU LBS-skinned meshes for VTK offscreen frames; VTK's own glTF importer loaded these meshes but held skinning static on animation updates.
+- **Visually observed:** elbow collapses/pinches sharply at high flexion; digitigrade leg and tail kink; forearm twist locally constricts; no anatomical-quality pass established. Cyan joint markers in the rendering are visualization overlays, not mesh data.
+- **P0 exporter defect — combined clip timebase undersampling:** the six reviews report `human_arm duration=2.2s`, four other 2-channel cases `duration=26.4s`, and `raptor_tail duration=4754.1s`, **all with only 25 keys**. The lcm of independently animated 1.95/2.3/2.65 second periods creates a ~79-minute clip, with 25 samples separated by ~198 seconds; keyframes severely alias the authored fast joint oscillations. Even 26.4s/25 keys samples ~1.1s apart for ~2-second motion. The structural CI test's nonconstant quaternion assertion does not catch timing/fidelity. Fix the animation sampling/timebase strategy: either bound and explicitly define a practical playback interval with per-channel fidelity/error criteria and seam policy, or produce adaptive track-specific keys, then measure loss at off-keyframe times. Do **not** blindly multiply shared keys to cover 4754 seconds. Add a functional regression with two or three incommensurate periods, check exported per-joint animated angle traces against Aitna's evaluator at off-keyframe points and fail when tolerance exceeded; cap/warn on pathological durations or refuse export instead of silently publishing aliased motion.
+- **P1 anatomy quality:** add posed mesh inversion, volume/area collapse, local strain, and bend transition curvature tests for these **exact six source-derived GLBs**. Keep skeletal and corrective morphology separate; pass visual deep-flexion quality before claiming natural organic deformation.
+- **Current proof:** source→GLB basic skinning works. Source→faithfully timed multi-joint animation is **not yet verified**. Continue PR #47 as draft until sampling parity and morphology are resolved.
+
+
 ### 2026-11-04 00:33 PDT — anatomy fixture animation identity regression
 
 - **Engineering:** Added `test_anatomy_fixtures_animate_joint_ids_not_independent_dof_labels` to check all six real authored anatomy fixtures: compiled animation targets are existing joint IDs, distinct, with positive periods. This extends the synthetic DOF collision checks to source fixtures without changing provisional syntax or IR.
