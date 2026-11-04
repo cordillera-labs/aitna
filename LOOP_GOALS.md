@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 21:28 America/Vancouver — rigid-scene DOF mistarget regression committed; current-head CI unverified
+**Last review:** 2026-11-03 22:32 America/Vancouver — joint-ID/DOF-label collision regression committed; current-head CI unverified
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Native source → **animated** skinned GLB gate passed for all six anatomy fixtures on 41743076023; whole-corpus grammar parity still requires 4b1d475 verification. PR draft; syntax unratified.
@@ -61,6 +61,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 22:32 PDT — resolved joint ID versus colliding DOF label
+
+- **Engineering commit:** [621745c](https://github.com/cordillera-labs/aitna/commit/621745cb8c8e19e3da69de143d218cd1f49cca5f) adds a source-to-Python-IR positive regression for a joint literally named `bend` while another independent joint uses `bend` as its DOF label. The resolved joint ID must win: no false `E-ANIM-DOF-TARGET`. This tests the documented collision/shadowing rule without introducing aliases or ratifying syntax.
+- **Inspection:** PR #47 remains draft; PR #46 documents elbow/knee and hindleg inversion failures. Main's latest inspected commit is `77eb865` (checkout trust repair). Architecture and syntax proposals re-read; still unratified.
+- **CI evidence:** [texture exporter 41755043942](https://github.com/cordillera-labs/aitna/actions/runs/41755043942) completed Python anatomy parity and formatting, but failed its Rust unit-test/build step on a previous head; [Debian 41755058585](https://github.com/cordillera-labs/aitna/actions/runs/41755058585) passed debug tests and strict IR comparison, then failed geometry-review parity (six missing Blender goldens). Commit `61e9f2a` returned no PR-triggered workflow runs. **This new regression has not been executed; no passing check claimed.**
+- **Next:** run `python -m unittest tests.test_deform_authoring` on the branch and inspect a non-cancelled current-head self-hosted run; repair first failure, then add Rust diagnostic/export parity and review six Blender goldens. Do not weaken geometry-review baselines. No temporary CI workflow changed.
+
 
 ### 2026-11-03 21:28 PDT — rigid-scene DOF mistarget regression
 
