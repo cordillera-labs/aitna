@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 17:36 America/Vancouver — repair independent AST canonicalization for Deform; current-head CI pending
+**Last review:** 2026-11-03 19:33 America/Vancouver — geometry-review CI root cause identified; Python independent-DOF target guard added (unverified)
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Native source → **animated** skinned GLB gate passed for all six anatomy fixtures on 41743076023; whole-corpus grammar parity still requires 4b1d475 verification. PR draft; syntax unratified.
@@ -61,6 +61,13 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 19:33 PDT — reject independent DOF mistargets in Python IR
+
+- **Engineering:** Added a fail-closed `E-ANIM-DOF-TARGET` check in Python `compile_ir` for animation names that are only independent DOF labels (not joint IDs, coupled drivers, or declared parameters), with a positive joint-ID regression and a negative mistarget regression. This is one side of the parity work; **Rust checker/export parity remains outstanding**. No alias or grammar ratification.
+- **CI inspected:** [Debian run 41755058585](https://github.com/cordillera-labs/aitna/actions/runs/41755058585) failed **both** geometry-review baseline gates after 848 seconds: six new anatomy fixtures have no Blender-baked geometry-review goldens (`no_golden` 0→6); all new IR corpus shapes were exact (421/438 vs main 415/432, both 17 known mismatches). Do not re-pin the baseline to mask missing goldens. [Texture run 41755043942](https://github.com/cordillera-labs/aitna/actions/runs/41755043942) failed; inspect its formatting log next.
+- **Checks:** New Python tests **not executed** in this connector-only iteration. Next: run the focused Python tests, inspect texture formatting failure, bake six review goldens on Blender-capable runner and review diffs, then implement Rust parity and fail-closed native export. Anatomical deep-flexion inversions from PR #46 remain unresolved.
+
 
 ### 2026-11-03 18:34 PDT — validate seam normal and corrective normal lowering
 

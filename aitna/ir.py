@@ -1550,6 +1550,28 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         for d in j.drivers:
             drivers.setdefault(d, []).append(j.id)
 
+    # An independent DOF label is not the identity of its joint.  Reject a
+    # provably mistargeted animation before it can be silently lowered as a
+    # geometry channel (and disappear from the animated GLB).
+    independent_dofs: Dict[str, List[str]] = {}
+    for j in joints:
+        if j.dof and not j.drivers:
+            independent_dofs.setdefault(j.dof, []).append(j.id)
+    valid_targets = _joint_names | set(drivers) | set(
+        E.shape_params(sd, program, base_dir)
+    )
+    for st in sd.body:
+        if not isinstance(st, A.AnimateStmt) or st.name in valid_targets:
+            continue
+        candidates = independent_dofs.get(st.name, [])
+        if candidates:
+            suggestions = ", ".join(sorted(candidates))
+            raise ValueError(
+                f"E-ANIM-DOF-TARGET: {st.name!r} is an independent DOF label, "
+                f"not an animatable joint or driver; animate joint "
+                f"{suggestions!r} instead"
+            )
+
     elabel = {st.name: E._ease_label(st.ease)
               for st in sd.body if isinstance(st, A.AnimateStmt)}
     channels = []

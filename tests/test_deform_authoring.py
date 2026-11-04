@@ -39,6 +39,24 @@ class AuthoredDeformationTests(unittest.TestCase):
                 self.assertEqual(tissue.deformation, authored)
                 self.assertEqual(tissue.owner, None)
 
+    def test_independent_dof_label_is_not_an_animation_target(self):
+        src = """mistarget = shape {
+          part tissue = box((0,0,0), (1,1,1))
+          part guide = box((0,0,0), (0.1,0.1,0.1))
+          anchor pivot = axis(segment((0,0,0), (0,0,1)))
+          joint elbow = hinge guide to:pivot -> bend: angle in 0..1 rest: 0
+          deform tissue with:weights(elbow: 1)
+          animate bend pingpong period: 2
+        }"""
+        nodes = parse(src)
+        shape = next(x for x in nodes if isinstance(x, A.ShapeDef))
+        with self.assertRaisesRegex(ValueError, "E-ANIM-DOF-TARGET.*elbow"):
+            compile_ir(shape, program=nodes)
+        valid = src.replace("animate bend", "animate elbow")
+        nodes = parse(valid)
+        shape = next(x for x in nodes if isinstance(x, A.ShapeDef))
+        self.assertEqual(compile_ir(shape, program=nodes).channels[0].name, "elbow")
+
     def test_invalid_joint_does_not_downgrade_to_rigid_export(self):
         src = """invalid = shape {
           part tissue = cube((0.1, 0.1, 0.1))
