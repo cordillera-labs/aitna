@@ -61,19 +61,34 @@ Changing the allowed range from `0..2.5` to `0..2.8` therefore **does not remap 
 
 An explicit `normalized(dof(elbow,bend), in:domain)` operation could provide a relative range response, but would make the dependency on allowed ranges obvious. For mirrored limbs, the anatomy author's chosen DOF sign convention or an explicit coordinate mapping must determine correspondence; do not silently negate named DOFs based on joint labels.
 
-### 1.3 Response interpolation and composition
+### 1.3 Response interpolation and composition — reuse existing `Ease`
 
-Review the response constructor as a pure **pose-field** operator, separate from the surface-field operator. An initial conservative form can have ordered knots, unitless [0,1] activation and clamped, nonovershooting C1 interpolation. Define extrapolation explicitly (e.g. hold/zero/error), and preserve neutral activation. Do not use an ordinary spline that overshoots into negative or greater-than-one activation without diagnostics.
+**User clarification 2026-11-04:** No response-specific interpolation or extrapolation family, and no new `smoothstep` primitive. Aitna already has a typed 1-D function algebra in `Ease`: named families (`linear`, `sine`, `cubic`, `back`, `spring`, etc.), `bezier`, `stops`, `steps`, and compositional operations (`reverse`, `then`, `remap`, `clamp`, `smoothstep`). Reuse those **same value-level functions and evaluators** for pose responses, skin fields and other 1-D mappings where types agree.
 
-- One DOF: `response(dof(elbow,bend), keys:[...])`.
-- Conjunction of poses: product of two response fields, `A_elbow(q) * A_twist(q)`.
-- Multiple correctives: sum their activated rest displacements.
-- Per-instance pose lookup must use the correct namespaced joint and DOF.
-- Invalid DOF references, incompatible units, nonsensical knot order, nonfinite responses, or a non-neutral rest response are checker errors.
+The only new semantic operation should be a *typed coordinate binding*: resolve physical joint+DOF value `q`, map an explicit **physical interval** to dimensionless `t = (q-q0)/(q1-q0)`, and apply a shared `Ease` value to `t`. Unlike animation, `q` comes from the actual resolved pose, **not** clock time, clip keyframes, or a fraction of the DOF's declared bounds. A suitable illustrative spelling, **not ratified**, is:
 
-Changing animation timing must leave response values unchanged for identical pose values. The core tests should explicitly compare two clips with different periods/ranges that pass through the same `q`.
+```aitna
+let rise = response(dof(elbow, bend),
+                    over: deg(75)..deg(120), ease:sine.inOut)
+let fall = 1 - response(dof(elbow, bend),
+                        over: deg(120)..deg(150), ease:sine.inOut)
+# These scalar pose fields multiply for a peaked elbow activation:
+when: (rise * fall)
+```
 
-**GLB limitation:** glTF core does not have a general live joint-DOF-to-morph driver. Aitna's compiled clip can sample `A(gamma(t))` as morph-weight keys aligned with the actual joint channels, with measured off-keyframe error. It must warn that a freely posed GLB consumer needs a driver extension or equivalent runtime logic. This is a consumer limitation, not a reason to redefine `correct` as time-keyed.
+`rise * fall` is a derived pose field; the implementation must not invent another 1-D Hermite or keyframe interpolator. A custom existing `Ease` expression should work wherever a named family works.
+
+**Extrapolation:** Existing `Ease` has a documented input domain `[0,1]`, and some families overshoot their **output** (e.g. `back`/`spring`). These are distinct issues. Define response behavior outside the physical interval using an **explicit typed extension/composition** of the same 1-D functions or their established domain-clamping mechanics; do not silently evaluate an arbitrary `Ease` outside its defined input domain. The exact spelling for extension is still an open grammar question. Do not automatically clamp outputs to `[0,1]` unless the consumer requires a bounded activation: doing so would change the meaning of a legitimate overshooting custom equation. Consumers can check/export their own limits.
+
+For discrete source data with nonuniform physical knot positions, map each interval to `[0,1]` and reuse an existing `Ease` on the interval; the knot-domain piecewise binding is an adapter, **not** a newly defined interpolation algebra. Continuous exact formulas remain preferable to clip-derived samples.
+
+- One DOF: bind an existing `Ease` value to a physical `dof(joint,label)` interval.
+- Combined DOFs: multiply (or otherwise compose) their pose-field amplitudes using the typed field algebra.
+- Per-instance pose lookup uses correctly namespaced joint and DOF identities.
+- Invalid units, nonfinite values, incompatible DOF/knot intervals, unbound domain extensions, or non-neutral rest corrections are checker errors.
+- Different animation periods, animation sweep ranges and widened allowable DOF bounds must preserve the response value at an identical resolved pose.
+
+**GLB limitation:** glTF core does not have a general live joint-DOF-to-morph driver. Aitna's compiled clip can sample `A(gamma(t))` as morph-weight keys aligned with joint channels, with measured off-keyframe error. A freely posed GLB consumer still needs an equivalent runtime driver. This is a consumer limitation, not a reason to redefine `correct` as time-keyed.
 
 ## 2. One surface domain, reusable typed fields
 
@@ -158,20 +173,39 @@ The benefits are significant but not automatic for every texture:
 
 This subsumes the design goal of the ratified `2026-10-21 composed-surface appearance` plan, while adding a path for geometric displacement as a typed consumer.
 
-## 4. Evaluation stages and dependency rules
+## 4. Evaluation stages and dependency rules: finished rest geometry precedes seating
 
-To avoid a cyclic geometry-appearance definition, the compiler needs typed stage/reference rules rather than only a bag of coordinate names.
+**User clarification 2026-11-04:** An ordinary `@ (u,v)` / `@ center` used to seat an attached or jointed part should read the **finished deformed REST surface**, just as Aitna's existing `emboss`/`engrave` seat law already evaluates the relieved host before mounting it. Source statement order must not accidentally decide whether a seat lands before or after a sculpt. The geometry at bind/rest is the input to joint and attachment seating, bind transforms and deformation lowering.
 
-1. **Authored domain / rest chart**: named part + region, chart identity, metric, orientation, seam and path coordinates.
-2. **Field expressions**: reusable masks, rest-frame vector/height fields, influence fields; expressions can sample legal rest-domain geometric views.
-3. **Rest geometry `displace`**: apply signed normal/vector displacements in a declared original-rest-chart frame; obtain `X_sculpt`. V1 should not secretly switch a later displacement onto an earlier displaced normal.
-4. **Rig / pose**: independently resolve actual joint DOF values `q`; evaluate influence fields and pose activations; accumulate corrective rest offsets (`correct`, morph-before-skin); apply skinning.
-5. **Appearance**: sample materials using explicit rest-chart/rest-object/posed-world views, with stage checking. Output renderers sample geometry and appearance at their chosen tolerances.
-6. **Export**: lower to mesh, skin weights, morph deltas and clip weight samples for GLB. Sampled arrays and tessellation remain consumer artifacts.
+The present operational semantics (§3.9) already say **“Seats ride the relief”**: after relief, a face-chart sample for `attach` or a joint lands on the relieved surface, while marks themselves are authored on the original host. `compile.rs` currently orders parts → relief → attach seating → joints. Extend this **phase law** to rest `displace` without breaking its established relief/seat guarantees.
 
-These stages are conceptual constraints, not a requirement for a monolithic evaluator. The implementation can lazily evaluate or fuse pure field expressions.
+Proposed explicit dependency order (not necessarily a global eager pipeline):
 
-For field dependencies, form an explicit DAG: `field A reads X_sculpt` cannot be used to construct `X_sculpt` without an explicit and reviewed iterative operator. A height field masked by rest curvature is permitted; one masked by the very curvature it creates is not automatically permitted.
+1. **Base geometry + stable domains:** establish analytic part values, chart identities, coordinates, seam rules, local frames, region provenance.
+2. **Rest fields and geometry effects:** evaluate author-defined rest scalar/vector fields; apply `displace` and relevant pre-existing relief/Boolean operations, with an explicitly specified relative order where they interact; produce **finished rest/bind geometry** `X_rest` and its surface sample/frame queries. A rest field may read base geometry but not the finished rest geometry that it is currently computing (no cycles).
+3. **Finished-rest seating / contact:** sample `@ (u,v)` and `@ center` on `X_rest` for attachments and joint mounts. Preserve face normals, tangent frames, contact inset and existing assembly provenance. Evaluate any `by:` mate against the finished rest geometry of its own subject as well. Solve the static seat graph, then compute joint axes and **bind transforms**. This may require specialized geometry/contact algorithms for a displaced surface; a Boolean or sculpt does not automatically guarantee an analytic seat solver. Unsupported cases must fail visibly.
+4. **Rig pose and deformation:** resolve actual joint DOF pose `q`, evaluate each corrective `A_i(q) Δ_i(u)` **independently** against the same final rest frame/domain, sum the contributions, then skin. Correctives must be neutral at declared rest pose. No corrective is accumulated on a previously corrected surface.
+5. **Appearance:** evaluate finish fields using explicit base-rest/final-rest/posed coordinates as allowed by their types; chart-addressed material remains attached to its stable surface identity.
+6. **Realization:** sample/bake complete geometry, final rest seats, joint binds, morph targets and animation clips into Blender/mesh/GLB at backend-selected resolution. This stage must not be the source of invented rest-seat meaning.
+
+**Additive correction law (author direction):**
+
+```text
+X_rest(u)      = finished_rest_geometry(u)  # displace, relief, established rests
+C_total(u, q)  = Σ_i activation_i(q) · displacement_i(u; X_rest)
+X_corrected(u,q) = X_rest(u) + C_total(u,q)
+X_posed(u,q)   = Skin_q(X_corrected(u,q), weights(u), bind_frames)
+```
+
+The order of authored `correct` statements cannot affect this *mathematical* result. Every displacement must use a compatible declared rest-coordinate frame evaluated on the **same** reference geometry; allowing later fields to read earlier corrected normals would break commutativity. The implementation can preserve deterministic canonical summation order for floating-point parity without assigning order semantics to the source statements.
+
+**Scalar masks versus skin weights:** a “sculpt mask” is not a special class of geometry; it is one dimensionless scalar spatial field `m : S -> R` (commonly bounded to `[0,1]`). The `displace` consumer interprets it as a multiplier on a height/vector; the `deform` consumer interprets one or more such fields as *unnormalized joint influences*, validates nonnegativity and computes normalized skin weights `w_j(u) = f_j(u)/Σ_k f_k(u)`. Skin weights **can be computed from the exact same authored mask** if desired; they are not automatically derived from whichever mask happened to sculpt the surface. A bicep mask might be spatial support for both a bulge and a corrective, while an elbow blend mask might drive skin weights. The field core owns masks, not a separate “sculpt mask” type, and `deform` owns joint assignment and normalization. Weights are evaluated by stable rest addresses, not by resampling a mesh after displacement.
+
+**Rest seat versus animated seat:** The finished-rest `@ ` sample establishes the **bind placement** and a stable joint connection. A jointed/attached assembly can then move coherently through its rig graph. But a rigid object attached to an **arbitrary blended skinned point** does not automatically follow that continuously deforming point under a single rigid parent matrix: that needs a well-defined posed-surface attachment frame/constraint and an export/runtime strategy. Core glTF has no general skin-blended-surface-to-node driver. Keep that as a distinct, explicit capability rather than silently promising runtime surface tracking from a rest-only seat.
+
+**Watertightness:** applying continuous displacement to a watertight shape does not by itself guarantee a watertight, non-self-intersecting, valid realized solid, especially at cap boundaries. Seat meaning is still based on the defined finished rest surface, with validity and contact errors handled by the specialized geometry and seating consumers.
+
+The stage graph rejects cycles, including a rest-sculpt field reading an attachment frame that is itself defined by seating on that rest sculpt. An implementation may evaluate lazily/cached provided it respects the same semantic dependencies.
 
 ## 5. Illustrative authoring: one mask drives sculpt, paint and correction
 
@@ -200,17 +234,17 @@ organic_arm = shape {
     elbow: blend
   )
 
-  # Reads ACTUAL elbow DOF (in angle units), never animation time.
+  # Reads ACTUAL physical elbow DOF, never animation time.
+  # Existing 1-D Ease functions shape the DOF interval.
+  let bend_rise = response(dof(elbow, bend),
+                           over:deg(80)..deg(120), ease:sine.inOut)
+  let bend_fall = 1 - response(dof(elbow, bend),
+                               over:deg(120)..deg(150), ease:sine.inOut)
   correct elbow_bulge on tissue
     with: displacement(on:skin,
                        vector:(0, 0.035, 0),
                        mask:elbow_fold)
-    when: response(dof(elbow, bend), keys:[
-      (0.0, 0.0),
-      (1.45, 0.0),
-      (2.10, 1.0),
-      (2.50, 0.25)
-    ])
+    when: (bend_rise * bend_fall)
 
   finish tissue with:material(
     base_colour: mix(skin_colour, crease_colour, elbow_fold),
@@ -222,7 +256,7 @@ organic_arm = shape {
 }
 ```
 
-Important: today's experimental `deform` syntax accepts simple numeric/ramp/complement/sum/product expressions, not arbitrary `let`-bound fields; `correct`, `displace`, `brush_field`, `arc_ramp`, `response`, `dof`, and surface field passing are still proposals. The same source should be used for cold-authoring syntax review and then incrementally implemented.
+Important: today's experimental `deform` syntax accepts simple numeric/ramp/complement/sum/product expressions (plus a separate one-arg experimental `smoothstep(mask)` form), not arbitrary `let`-bound fields. Existing Aitna Texture/Ease `smoothstep(field, lo, hi)` should be reused, not shadowed by a long-lived incompatible overload. `correct`, `displace`, `brush_field`, `arc_ramp`, `response`, `dof`, and surface field passing are still proposals. The examples' `ease:` curves and custom response-domain binding are illustrative and not yet parseable. The same source should be used for cold-authoring syntax review and then incrementally implemented.
 
 ## 6. What must be decided before grammar ratification
 
@@ -230,10 +264,10 @@ Important: today's experimental `deform` syntax accepts simple numeric/ramp/comp
 
 1. **Pose contract:** `correct` is a function of resolved joint DOF values. Its evaluation is independent of animation/clip/timing. Physical-coordinate response is default; explicit normalized-domain response is optional.
 2. **DOF reference:** choose a namespaced, statically typed DOF reference form, distinguishing joint identity from DOF label and handling coupled drivers. Suggested probe: `dof(elbow,bend)`.
-3. **Response law:** agree on smooth interpolation, extrapolation, units and neutral-pose checks. Test editing declared DOF limits without moving response features.
+3. **Response law:** reuse existing typed `Ease` families/custom expressions for interpolation and explicit domain extension, rather than defining corrective-specific smoothing. Decide the physical DOF interval binding and out-of-domain policy, including how legal overshoot is handled. Test editing declared DOF limits without moving response features.
 4. **Surface field domain:** use stable named surface identity and chart coordinate views, not output mesh vertices; define one-chart v1 and fail closed for unsupported multi-chart surgery.
 5. **Typed consumers:** `displace` consumes Distance/RestVector fields, `correct` consumes RestVector + PoseActivation, `finish` consumes appearance fields; the same dimensionless mask works across all three.
-6. **Rest frame:** scalar normal displacement refers to the original rest chart's normal in v1; explicit frame transforms required for general vector fields. Define deformation and material evaluation staging.
+6. **Rest frames and seating:** rest sculpt fields may explicitly use the original base chart normal to avoid cycles. Corrective vectors must be measured in one consistent frame of the **completed rest geometry** so corrective addition is commutative. `@`-derived attach/joint seats read completed rest geometry (including applicable sculpt and relief) before joint bind frames are resolved. Define original-rest/final-rest geometry view names and relief/displace interaction precedence; preserve existing relief seat law.
 7. **Existing language law:** retain existing `Texture` algebra, sample view-union mapping and source compatibility, including `uv:chart`/solid patterns. Improve their common substrate rather than introducing a shadow texture language.
 
 **Unsettled spelling** is not grounds to postpone implementations of the *semantic value-level* operators. Prototype source integration under an experimental feature path with Python/Rust parity, then ratify once the cold-authoring tests validate names and composition.
@@ -248,9 +282,9 @@ Important: today's experimental `deform` syntax accepts simple numeric/ramp/comp
 - Source-authored cylinder or tapered arm with one signed compact-support ridge and negative groove. Parse/check/lower in both Python/Rust, apply continuous rest displacement before skinning and materials; export at low/high resolution.
 - Inspect decoded GLB positions/normals and compare same chart/field to the reference. Validate colour/roughness mask alignment if appearance consumers are available. Reject unsupported chart/Boolean provenance rather than silently fallback.
 
-**I2 — pose-dependent `correct` end-to-end**
+**I2 — pose-dependent additive `correct` end-to-end**
 - One source-authored two-joint elbow, a charted vector corrective field and a keyed physical-angle response. Compile to continuous corrective IR and GLB morph target plus nonconstant morph-weight animation. Do not treat correction as a separate time curve.
-- Test two animations at different periods/ranges that pass through **the same DOF angles**; geometry and activation at identical q must match. Test changing the declared joint range with the same q and retaining response values; test changing rest to a nonzero-activation angle reports an error.
+- Test two animations at different periods/ranges that pass through **the same DOF angles**; geometry and activation at identical q must match. Reuse an existing named/custom `Ease` curve rather than implementing new interpolation. Test two correctives declared in reversed source order produce identical denotational positions; test changing the declared joint range with the same q and retaining response values; test changing rest to a nonzero-activation angle reports an error. Test finished-rest `@`/joint seats on a sculpted host and preservations of existing relief seats.
 - Independently decode GLB buffers and compare posed vertices at neutral, 90°, 120° and off-keyframe q; report interpolation approximation and explicit runtime-pose driver limitation.
 
 **I3 — field reuse + interactive authoring**
