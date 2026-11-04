@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 19:33 America/Vancouver — geometry-review CI root cause identified; Python independent-DOF target guard added (unverified)
+**Last review:** 2026-11-03 21:28 America/Vancouver — rigid-scene DOF mistarget regression committed; current-head CI unverified
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Native source → **animated** skinned GLB gate passed for all six anatomy fixtures on 41743076023; whole-corpus grammar parity still requires 4b1d475 verification. PR draft; syntax unratified.
@@ -61,6 +61,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 21:28 PDT — rigid-scene DOF mistarget regression
+
+- **Commit:** [99caec0](https://github.com/cordillera-labs/aitna/commit/99caec0046306f3ab7b0a0de61c14da5a5ae0422) adds a source-to-Python-IR negative test proving that an independent DOF animation label is rejected even without any `deform` binding. This prevents a wrong target from silently becoming a static/geometry channel in ordinary articulated scenes. No syntax or IR change.
+- **Review:** PR #47 remains draft at initial head `befbd59`; PR #46 remains open with deep-flexion and hindleg inversion failures. Main's recent `77eb865` fixes worktree trust. Re-read both 2026-11-02 architecture/syntax plans; the relation-based syntax remains provisional.
+- **Checks:** GitHub returned **zero pull-request-triggered workflow runs** for initial head `befbd59`; new test **not executed**. Prior [texture run 41755043942](https://github.com/cordillera-labs/aitna/actions/runs/41755043942) failed Rust E0277 (previously patched); [Debian 41755058585](https://github.com/cordillera-labs/aitna/actions/runs/41755058585) failed six missing Blender review goldens. These are not current-head pass results.
+- **Blockers/next:** obtain current-head self-hosted compile and Python test results; repair first failure. Add Rust checker and native GLB fail-closed diagnostic parity, then generate and review six Blender goldens without weakening geometry-review baselines. No temporary repair workflow was changed.
+
 
 ### 2026-11-03 20:33 PDT — independent DOF collision regression
 
