@@ -4,6 +4,8 @@
 **Status:** DESIGN REFINEMENT / UNRATIFIED. This is a review target, not a ratified grammar or implementation claim.  
 **Priority:** Connect charting, appearance, sculpted rest surfaces, skeletal influence, and pose-dependent corrective geometry with one typed field model. Integrate `displace` and `correct` into actual Aitna source-to-animated-GLB tests before new standalone modeling research.
 
+**Long-term architecture companion:** [Domain-field algebra and specialized consumers](2026-11-04-domain-field-algebra-and-specialized-consumers.md) surveys the existing `@`, chart, texture, relief, seat and rig code paths, defines shared-core versus consumer ownership, and lays out a staged migration. Its later refactor phases are **not prerequisites** for the immediate `displace`/`correct` compilations.
+
 **Initiating distinctions:**
 
 1. A `correct` relationship is intrinsically about **pose-dependent geometry**, not an authored animation clip, keyframe, time, or playback mode.
