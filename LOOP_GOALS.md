@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-04 01:38 America/Vancouver — anatomy palette identity regression; current-head CI unverified
+**Last review:** 2026-11-04 02:35 America/Vancouver — prevent shared-loop temporal aliasing; current-head CI unverified
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Native source → **animated** skinned GLB gate passed for all six anatomy fixtures on 41743076023; whole-corpus grammar parity still requires 4b1d475 verification. PR draft; syntax unratified.
@@ -13,6 +13,15 @@
 - **Blockers:** six Blender goldens require actual baking and review, not an unreviewed baseline relaxation; current-head CI verification, Rust mistargeted DOF diagnostic parity, and deep-flexion anatomical inversions remain outstanding.
 - **Next:** obtain self-hosted current-head test output, bake/review all six geometry goldens, then implement Rust/native fail-closed `E-ANIM-DOF-TARGET` parity and independent posed-vertex reconstruction.
 - **Commit:** this entry and the regression are committed atomically; GitHub commit URL is the resulting branch head (SHA recorded by the commit itself).
+
+### 2026-11-04 02:35 PDT — fail-closed GLB animation timebase
+
+- **Implementation:** `bake_from_ctx` now raises the shared-loop sample count to at least 16 intervals per shortest independently authored joint period (up to 4096), instead of always spreading 24 intervals across the rational-LCM duration. If the LCM requires more, it emits `E-ANIM-GLTF-TIMEBASE` rather than silently aliasing the joint tracks. Also rejects nonfinite durations and excessive explicit key counts. This is an exporter approximation policy, not a change to authored animation denotation.
+- **Observed defect:** [green exporter run 41793246196](https://github.com/cordillera-labs/aitna/actions/runs/41793246196) produced 25-key clips of 26.4s and 4754.1s; off-keyframe fidelity was not validated. With the new policy the 4754.1s clip is expected to **fail closed**, not produce a misleading animation. No current-head CI was returned for 100a66f; [Debian 41755058585](https://github.com/cordillera-labs/aitna/actions/runs/41755058585) passed debug compilation but failed geometry goldens (`no_golden=6`).
+- **Verification:** Connector-only code edit; compilation and tests **not executed**. Review potential test expectations of fixed key counts and source-to-GLB fixture behavior before accepting this policy. This is not yet an adaptive error-bounded sampler; 16 intervals/cycle is a conservative first floor, not a mathematical fidelity guarantee.
+- **Blockers:** current-head CI, Blender geometry goldens, numerical off-keyframe glTF comparisons, anatomical inversions and Rust diagnostic parity.
+- **Next:** run Rust animation/GLB tests on self-hosted CI, add independent glTF time-domain interpolation regression against the source evaluator, and decide a practical loop clipping/track-local export policy for the three-period tail without losing semantics.
+- **Commit:** see branch history for this atomic implementation-and-goals commit; no unverified SHA is asserted in the commit text.
 
 ## Operating contract for each iteration
 

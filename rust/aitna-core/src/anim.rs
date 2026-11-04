@@ -1768,7 +1768,33 @@ fn bake_from_ctx(
         .collect();
     let t = loop_secs(&timed);
     let duration = clip_duration(t);
-    let n = keys.max(1);
+    // A shared rational-LCM loop can be vastly longer than any individual
+    // channel period. Sampling only the caller's requested key count silently
+    // aliases fast joints (e.g. 1.95s / 2.3s / 2.65s -> ~79 minute loop).
+    // Preserve the authored period, but require at least 16 intervals per
+    // shortest declared cycle. Reject impractical exports rather than emit
+    // a visually incorrect animation or allocate an unbounded buffer.
+    let shortest = timed.iter().filter_map(|c| c.period).fold(f64::INFINITY, f64::min);
+    let required = if shortest.is_finite() && shortest > 0.0 {
+        (duration / shortest * 16.0).ceil()
+    } else {
+        0.0
+    };
+    const MAX_GLTF_INTERVALS: usize = 4096;
+    if !duration.is_finite() || !required.is_finite() || required > MAX_GLTF_INTERVALS as f64 {
+        return Err(format!(
+            "E-ANIM-GLTF-TIMEBASE: shared loop {duration:.3}s requires {required:.0} intervals \\
+             to resolve the shortest joint period ({shortest:.3}s); limit is \\
+             {MAX_GLTF_INTERVALS}. Export named shorter clips or revise periods"
+        ));
+    }
+    let n = keys.max(1).max(required as usize);
+    if n > MAX_GLTF_INTERVALS {
+        return Err(format!(
+            "E-ANIM-GLTF-TIMEBASE: requested {n} animation intervals exceeds \\
+             the {MAX_GLTF_INTERVALS} interval export limit"
+        ));
+    }
     let samples = n + 1; // the extra key closes the loop seam
 
     let mut dof_tracks: HashMap<String, Vec<f64>> = rig_names
