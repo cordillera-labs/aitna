@@ -391,6 +391,17 @@ fn duplicated_surface_corners_retain_identical_skin_and_corrective_samples() {
     let weights = read_f32(&doc, bin, index(&attrs["WEIGHTS_0"]));
     let joints = read_u16(&doc, bin, index(&attrs["JOINTS_0"]));
     let morph = read_f32(&doc, bin, index(&primitive["targets"][0]["POSITION"]));
+    // Both the base normal and the morph normal delta must be duplicated at
+    // the seam, not merely POSITION, JOINTS_0, WEIGHTS_0 and morph POSITION.
+    // Otherwise the two coincident corners can shade differently in motion.
+    let normals = read_f32(&doc, bin, index(&attrs["NORMAL"]));
+    let morph_normals = read_f32(&doc, bin, index(&primitive["targets"][0]["NORMAL"]));
+    assert_eq!(normals.len(), 6 * 3);
+    assert_eq!(morph_normals.len(), 6 * 3);
+    assert_eq!(&normals[3..6], &normals[15..18]);
+    assert_eq!(&morph_normals[3..6], &morph_normals[15..18]);
+    assert!(normals.iter().all(|v| v.is_finite()));
+    assert!(morph_normals.iter().all(|v| v.is_finite()));
     assert_eq!(
         positions.len(),
         6 * 3,
