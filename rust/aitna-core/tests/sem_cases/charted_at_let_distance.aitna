@@ -1,0 +1,6 @@
+s = shape {
+  let d: Distance = 0.3
+  part b = cube((1, 1, 1))
+  surface top = planar(normal: (0, 0, 1)) on b
+  part g = grid(rows:2, cols:2, at:(d, 0.3)) on top of { cube(0.05) }
+}

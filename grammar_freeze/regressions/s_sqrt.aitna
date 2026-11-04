@@ -1,0 +1,4 @@
+sqrt_rig = shape {
+  let diagonal = sqrt(2.0)
+  part body = cube(diagonal)
+}

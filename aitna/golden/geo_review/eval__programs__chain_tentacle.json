@@ -1,0 +1,18 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "arm__0__link",
+    "arm__1__link",
+    "arm__2__link",
+    "arm__3__link",
+    "arm__4__link",
+    "root"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/chain_tentacle.aitna",
+  "shape": "tentacle",
+  "tier": "standard"
+}

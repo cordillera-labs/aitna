@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "block"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/tex_channels_probe.aitna",
+  "shape": "tex_channels_probe",
+  "tier": "animation"
+}

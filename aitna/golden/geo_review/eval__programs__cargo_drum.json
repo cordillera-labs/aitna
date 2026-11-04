@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "drum_body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/cargo_drum.aitna",
+  "shape": "cargo_drum",
+  "tier": "standard"
+}

@@ -1,0 +1,3 @@
+s = shape {
+  part b = grid(gap:0.1) on (conical on cyl(1, 2)) of { cube(1) }
+}

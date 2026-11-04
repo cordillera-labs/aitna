@@ -1,0 +1,282 @@
+{
+  "aitna_ir": 6,
+  "aitna_ir_minor": 0,
+  "anchors": [
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "axis_end_x_source_ref": null,
+      "axis_end_y_source_ref": null,
+      "axis_end_z_source_ref": null,
+      "axis_start_x_source_ref": null,
+      "axis_start_y_source_ref": null,
+      "axis_start_z_source_ref": null,
+      "axis_x_source_ref": null,
+      "axis_y_source_ref": null,
+      "axis_z_source_ref": null,
+      "id": "pin",
+      "kind": "axis",
+      "origin": [
+        0.0,
+        0.0,
+        0.5
+      ],
+      "origin_x_source_ref": null,
+      "origin_y_source_ref": null,
+      "origin_z_source_ref": null,
+      "region_form": null,
+      "region_host": null,
+      "region_u0": null,
+      "region_u1": null,
+      "region_v0": null,
+      "region_v1": null,
+      "right": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 51,
+        "end_line": 3,
+        "kind": "anchor",
+        "line": 3,
+        "name": "pin",
+        "path": "aitna/eval/programs/joint_probe.aitna"
+      },
+      "up": null,
+      "up_x_source_ref": null,
+      "up_y_source_ref": null,
+      "up_z_source_ref": null,
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1"
+          ]
+        ],
+        "origin": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/2"
+          ]
+        ]
+      }
+    }
+  ],
+  "channels": [],
+  "drivers": {},
+  "edges": [
+    {
+      "child": "swing",
+      "host_part": null,
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "arm"
+    },
+    {
+      "child": "arm",
+      "host_part": null,
+      "kind": "part-owner",
+      "parent": "swing",
+      "part": "arm"
+    }
+  ],
+  "finishes": [],
+  "instances": [],
+  "joints": [
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "cyclic": true,
+      "dof": "a",
+      "dof_kind": "angle",
+      "domain": [
+        0.0,
+        6.283185307179586
+      ],
+      "drivers": [],
+      "id": "swing",
+      "kind": "hinge",
+      "mount": "pin",
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": "anchor",
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": {
+        "col": 3,
+        "end_col": 51,
+        "end_line": 3,
+        "kind": "anchor",
+        "line": 3,
+        "name": "pin",
+        "path": "aitna/eval/programs/joint_probe.aitna"
+      },
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "arm",
+      "path_pieces": null,
+      "pivot": [
+        0.0,
+        0.0,
+        0.5
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 63,
+        "end_line": 4,
+        "kind": "joint",
+        "line": 4,
+        "name": "swing",
+        "path": "aitna/eval/programs/joint_probe.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1/2"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    }
+  ],
+  "param_values": {},
+  "params": {},
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Prim",
+        "kind": "box",
+        "params": {
+          "max": [
+            [
+              "rat",
+              "1/5"
+            ],
+            [
+              "rat",
+              "1/20"
+            ],
+            [
+              "rat",
+              "1/20"
+            ]
+          ],
+          "min": [
+            [
+              "rat",
+              "-1/5"
+            ],
+            [
+              "rat",
+              "-1/20"
+            ],
+            [
+              "rat",
+              "-1/20"
+            ]
+          ]
+        }
+      },
+      "id": "arm",
+      "instance": null,
+      "owner": "swing",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 35,
+        "end_line": 2,
+        "kind": "part",
+        "line": 2,
+        "name": "arm",
+        "path": "aitna/eval/programs/joint_probe.aitna"
+      }
+    }
+  ],
+  "shape": "joint_probe",
+  "skips": [],
+  "source": "aitna/eval/programs/joint_probe.aitna"
+}

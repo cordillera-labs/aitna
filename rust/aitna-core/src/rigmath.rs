@@ -1,0 +1,482 @@
+//! Pure rig pose math — the runtime animation contract's evaluation core, a
+//! faithful port of `aitna/rigmath.py`. Given a joint tree ([`Joint`] records)
+//! and per-joint DOF values, it computes every joint's and part's WORLD matrix.
+//! The Blender realizer and the JS/wasm runtime all consume these poses; the
+//! golden vectors in `aitna/golden/rigmath_golden.json` are the conformance
+//! contract (see `tests/rig_golden.rs`).
+//!
+//! Frame laws:
+//! - hinge  — local = T(pivot) · R(axis, dof)
+//! - slide  — local = T(pivot + axis·dof)
+//! - travel — local = T(P(t)) · R(track_z_y(T'(t))), (P, T') = sample_polyline
+//!
+//! Composition (Blender parenting parity):
+//! - world(j) = world(parent) · T(-pivot_parent) · local(j); a TRAVEL parent
+//!   uses the identity parent-inverse instead (its children ride the curve
+//!   frame rigidly).
+//! - part on hinge/slide j: world(part) = world(j) · T(-pivot_j)
+//! - part on travel j:      world(part) = world(j)
+//! - unowned part: identity (the transform is baked into vertices).
+//!
+//! Quaternions are `(w, x, y, z)`.
+
+use std::collections::HashMap;
+
+use crate::mat4::{Mat4, Vec3};
+use crate::pathmath::sample_polyline;
+
+/// A quaternion `(w, x, y, z)`.
+pub type Quat = [f64; 4];
+
+/// The joint kind — a hinge/slide/travel/spin distinction. `spin` shares the
+/// hinge frame law (rotation about an axis); only hinge/slide/travel differ.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub enum JointKind {
+    Hinge,
+    Spin,
+    Slide,
+    Travel,
+}
+
+impl JointKind {
+    fn is_travel(&self) -> bool {
+        matches!(self, JointKind::Travel)
+    }
+}
+
+impl From<&str> for JointKind {
+    /// Parse the IR `kind` string. Unknown kinds fall back to hinge (the
+    /// reference treats anything not slide/travel as the rotation law).
+    fn from(s: &str) -> JointKind {
+        match s {
+            "slide" => JointKind::Slide,
+            "travel" => JointKind::Travel,
+            "spin" => JointKind::Spin,
+            _ => JointKind::Hinge,
+        }
+    }
+}
+
+/// A joint node — the pose-relevant subset of the IR `JointNode` (the rest of
+/// the IR record is metadata the pose math never reads).
+#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Joint {
+    pub id: String,
+    pub kind: JointKind,
+    pub pivot: Vec3,
+    pub axis: Vec3,
+    /// The travel rail's EXACT curve in world space (wire 3.0); None for
+    /// hinge/slide/spin. The pose samples it by the CANONICAL law of spec
+    /// §3.7.1 (`curve::sample_pieces`), so every port walks the same points.
+    pub path_pieces: Option<Vec<crate::geo::Piece>>,
+    pub parent: Option<String>,
+    pub rest: f64,
+}
+
+// --------------------------------------------------------------------------- //
+//  quaternions                                                                 //
+// --------------------------------------------------------------------------- //
+
+/// The rotation quaternion for `angle` about `axis` (auto-normalized).
+pub fn quat_axis_angle(axis: Vec3, angle: f64) -> Quat {
+    let [x, y, z] = axis;
+    let n = (x * x + y * y + z * z).sqrt();
+    if n < 1e-12 {
+        return [1.0, 0.0, 0.0, 0.0];
+    }
+    let s = libm::sin(angle / 2.0) / n;
+    [libm::cos(angle / 2.0), x * s, y * s, z * s]
+}
+
+/// Hamilton product `a · b`.
+pub fn quat_mul(a: Quat, b: Quat) -> Quat {
+    let [aw, ax, ay, az] = a;
+    let [bw, bx, by, bz] = b;
+    [
+        aw * bw - ax * bx - ay * by - az * bz,
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by + ay * bw + az * bx - ax * bz,
+        aw * bz + az * bw + ax * by - ay * bx,
+    ]
+}
+
+/// The rotation matrix of a quaternion (normalizes first).
+pub fn quat_to_mat4(q: Quat) -> Mat4 {
+    let [mut w, mut x, mut y, mut z] = q;
+    let n = {
+        let n = (w * w + x * x + y * y + z * z).sqrt();
+        if n == 0.0 {
+            1.0
+        } else {
+            n
+        }
+    };
+    w /= n;
+    x /= n;
+    y /= n;
+    z /= n;
+    Mat4::of([
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y - w * z),
+            2.0 * (x * z + w * y),
+            0.0,
+            2.0 * (x * y + w * z),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z - w * x),
+            0.0,
+            2.0 * (x * z - w * y),
+            2.0 * (y * z + w * x),
+            1.0 - 2.0 * (x * x + y * y),
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        ])
+}
+
+/// The travel frame law: the rotation that points local +Z along `vec`, rolling
+/// so local +Y faces world +Z-ish (Blender `to_track_quat("Z","Y")` parity,
+/// ported verbatim from `rigmath.track_z_y`).
+pub fn track_z_y(vec: Vec3) -> Quat {
+    let [vx, vy, vz] = vec;
+    let ln = (vx * vx + vy * vy + vz * vz).sqrt();
+    if ln < 1e-12 {
+        return [1.0, 0.0, 0.0, 0.0];
+    }
+    let (tx, ty, tz) = (vx, vy, vz);
+    let (mut nx, mut ny) = (-ty, tx);
+    if tx.abs() + ty.abs() < 1e-4 {
+        nx = 1.0;
+        ny = 0.0;
+    }
+    let co = (tz / ln).clamp(-1.0, 1.0);
+    let q = quat_axis_angle([nx, ny, 0.0], libm::acos(co));
+    let m = quat_to_mat4(q).m;
+    let (fp0, fp1) = (m[2], m[6]); // rotated-Z basis x,y (column 2)
+    let angle = -0.5 * libm::atan2(-fp0, -fp1);
+    let si = libm::sin(angle) / ln;
+    let q2 = [libm::cos(angle), tx * si, ty * si, tz * si];
+    quat_mul(q2, q)
+}
+
+// --------------------------------------------------------------------------- //
+//  joint locals + world composition                                            //
+// --------------------------------------------------------------------------- //
+
+fn norm_axis(axis: Vec3) -> Vec3 {
+    let n = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+    if n > 1e-9 {
+        [axis[0] / n, axis[1] / n, axis[2] / n]
+    } else {
+        [0.0, 0.0, 1.0]
+    }
+}
+
+/// The joint's LOCAL matrix at DOF value `dof` (the frame law).
+pub fn joint_local(j: &Joint, dof: f64) -> Mat4 {
+    let pivot = j.pivot;
+    let axis = norm_axis(j.axis);
+    match j.kind {
+        JointKind::Slide => Mat4::translate([
+            pivot[0] + axis[0] * dof,
+            pivot[1] + axis[1] * dof,
+            pivot[2] + axis[2] * dof,
+        ]),
+        JointKind::Travel => {
+            let path = j
+                .path_pieces
+                .as_deref()
+                .map(crate::curve::sample_pieces)
+                .unwrap_or_default();
+            match sample_polyline(&path, dof) {
+                None => Mat4::IDENT,
+                Some((pt, tang)) => Mat4::translate(pt).matmul(&quat_to_mat4(track_z_y(tang))),
+            }
+        }
+        // hinge / spin
+        _ => Mat4::translate(pivot).matmul(&quat_to_mat4(quat_axis_angle(axis, dof))),
+    }
+}
+
+/// The joint's LOCAL frame at DOF value `dof`, SPLIT into a translation and a
+/// rotation — the same law as [`joint_local`], which is exactly
+/// `translate(t) · quat_to_mat4(q)` of this pair.
+///
+/// glTF animates a node through its TRS properties, never through a matrix, so
+/// a writer needs the factors and not the product. The split is exact: every
+/// frame law here is a rigid motion with unit scale.
+///
+/// It also states which property MOVES, per kind:
+/// hinge/spin rotate about a fixed pivot (translation constant), slide
+/// translates along an axis (rotation constant), travel does both.
+pub fn joint_local_trs(j: &Joint, dof: f64) -> (Vec3, Quat) {
+    let pivot = j.pivot;
+    let axis = norm_axis(j.axis);
+    match j.kind {
+        JointKind::Slide => (
+            [
+                pivot[0] + axis[0] * dof,
+                pivot[1] + axis[1] * dof,
+                pivot[2] + axis[2] * dof,
+            ],
+            [1.0, 0.0, 0.0, 0.0],
+        ),
+        JointKind::Travel => {
+            let path = j
+                .path_pieces
+                .as_deref()
+                .map(crate::curve::sample_pieces)
+                .unwrap_or_default();
+            match sample_polyline(&path, dof) {
+                None => ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]),
+                Some((pt, tang)) => (pt, track_z_y(tang)),
+            }
+        }
+        _ => (pivot, quat_axis_angle(axis, dof)),
+    }
+}
+
+/// WORLD matrix per joint id. `dofs` overrides per joint id; a joint absent from
+/// `dofs` poses at its rest DOF.
+pub fn joint_worlds(joints: &[Joint], dofs: &HashMap<String, f64>) -> HashMap<String, Mat4> {
+    let by: HashMap<&str, &Joint> = joints.iter().map(|j| (j.id.as_str(), j)).collect();
+    let mut out: HashMap<String, Mat4> = HashMap::new();
+
+    // Recursive world resolution with an immutable ancestor stack (cycle guard),
+    // mirroring rigmath.joint_worlds' `world(name, stack)`.
+    fn world(
+        name: &str,
+        by: &HashMap<&str, &Joint>,
+        dofs: &HashMap<String, f64>,
+        out: &mut HashMap<String, Mat4>,
+        stack: &[&str],
+    ) -> Mat4 {
+        if let Some(w) = out.get(name) {
+            return w.clone();
+        }
+        let j = by[name];
+        let dof = dofs.get(name).copied().unwrap_or(j.rest);
+        let loc = joint_local(j, dof);
+        let w = match &j.parent {
+            Some(p)
+                if by.contains_key(p.as_str()) && !stack.contains(&p.as_str()) =>
+            {
+                let parent = by[p.as_str()];
+                let mut next: Vec<&str> = stack.to_vec();
+                next.push(name);
+                let pw = world(p.as_str(), by, dofs, out, &next);
+                if parent.kind.is_travel() {
+                    pw.matmul(&loc)
+                } else {
+                    let pp = parent.pivot;
+                    pw.matmul(&Mat4::translate([-pp[0], -pp[1], -pp[2]]))
+                        .matmul(&loc)
+                }
+            }
+            _ => loc,
+        };
+        out.insert(name.to_string(), w.clone());
+        w
+    }
+
+    for j in joints {
+        world(&j.id, &by, dofs, &mut out, &[]);
+    }
+    out
+}
+
+/// WORLD matrix per part id. `owner` maps part id → owning joint id; a part
+/// absent from `owner` is static at identity (baked into vertices).
+pub fn part_worlds(
+    joints: &[Joint],
+    owner: &HashMap<String, String>,
+    dofs: &HashMap<String, f64>,
+) -> HashMap<String, Mat4> {
+    let jw = joint_worlds(joints, dofs);
+    let by: HashMap<&str, &Joint> = joints.iter().map(|j| (j.id.as_str(), j)).collect();
+    let mut out: HashMap<String, Mat4> = HashMap::new();
+    for (part, jid) in owner {
+        let (Some(j), Some(w)) = (by.get(jid.as_str()), jw.get(jid)) else {
+            continue;
+        };
+        if j.kind.is_travel() {
+            out.insert(part.clone(), w.clone());
+        } else {
+            let p = j.pivot;
+            out.insert(part.clone(), w.matmul(&Mat4::translate([-p[0], -p[1], -p[2]])));
+        }
+    }
+    out
+}
+
+// --------------------------------------------------------------------------- //
+//  channel sweeps (time → driver value), pure mirrors of render.py             //
+// --------------------------------------------------------------------------- //
+
+/// Channel metadata for a driver sweep.
+#[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct ChannelMeta {
+    pub kind: Option<String>,
+    /// `(lo, hi)` domain, or `None` to default per kind.
+    pub domain: Option<(f64, f64)>,
+    pub mode: Option<String>,
+}
+
+/// The driver's value at total phase `phase` (cycles, may exceed 1) — the
+/// continuous form of `render.sweep_values`. `ease` optionally reshapes the
+/// normalized progress `[0,1] → ℝ`.
+pub fn sweep_value(meta: &ChannelMeta, phase: f64, ease: Option<&dyn Fn(f64) -> f64>) -> f64 {
+    let kind = meta.kind.as_deref();
+    let mut dom = meta.domain;
+    if dom.is_none() && kind == Some("angle") {
+        dom = Some((0.0, 2.0 * std::f64::consts::PI));
+    }
+    if let Some((lo, hi)) = dom {
+        if hi - lo < 1e-9 {
+            dom = Some((0.0, 2.0 * std::f64::consts::PI));
+        }
+    }
+    let mut mode = meta.mode.clone().unwrap_or_default();
+    if mode.is_empty() {
+        mode = if kind == Some("angle") {
+            "loop".into()
+        } else if dom.is_some() {
+            "pingpong".into()
+        } else {
+            "once".into()
+        };
+    }
+    let (lo, hi) = dom.unwrap_or((0.0, 2.0 * std::f64::consts::PI));
+    let mut t = phase - phase.floor();
+    if mode == "once" {
+        t = phase.clamp(0.0, 1.0);
+    }
+    let u = if mode == "pingpong" {
+        1.0 - (2.0 * t - 1.0).abs()
+    } else {
+        t
+    };
+    let u = match ease {
+        Some(f) => f(u),
+        None => u,
+    };
+    lo + (hi - lo) * u
+}
+
+/// Seconds per cycle for a channel that declares neither `period:` nor
+/// `rate:` — the ONE authority for a periodless clip's real-time length.
+/// [`clip_duration`] is its only reader, and every export path calls that.
+/// The Python twin is `aitna/rigmath.py::DEFAULT_PERIOD`.
+pub const DEFAULT_PERIOD: f64 = 1.6;
+
+/// A clip's real-time length: the shared loop period when some channel declares
+/// one, else [`DEFAULT_PERIOD`] per cycle.
+pub fn clip_duration(loop_secs: Option<f64>) -> f64 {
+    match loop_secs {
+        Some(t) if t != 0.0 => t,
+        _ => DEFAULT_PERIOD,
+    }
+}
+
+/// Smallest T where every period completes whole cycles (rational lcm), or
+/// `None` when no periods — a mirror of `rigmath.loop_timebase` via the small
+/// denominator search the JS port uses (`limit_denominator(1000)`).
+pub fn loop_timebase(periods: &[f64]) -> Option<f64> {
+    let ps: Vec<f64> = periods.iter().copied().filter(|p| *p != 0.0).collect();
+    if ps.is_empty() {
+        return None;
+    }
+    fn frac(x: f64) -> (i64, i64) {
+        let (mut best_n, mut best_d, mut best_e) = (1i64, 1i64, f64::INFINITY);
+        for d in 1..=1000i64 {
+            let n = (x * d as f64).round() as i64;
+            let e = (x - n as f64 / d as f64).abs();
+            if e < best_e - 1e-15 {
+                best_e = e;
+                best_n = n;
+                best_d = d;
+            }
+            if e < 1e-12 {
+                break;
+            }
+        }
+        (best_n, best_d)
+    }
+    fn gcd(a: i64, b: i64) -> i64 {
+        if b == 0 {
+            a
+        } else {
+            gcd(b, a % b)
+        }
+    }
+    let (mut num, mut den) = (1i64, 0i64);
+    for p in ps {
+        let (n, d) = frac(p);
+        num = (num * n) / gcd(num, n);
+        den = gcd(den, d);
+    }
+    Some(num as f64 / if den == 0 { 1.0 } else { den as f64 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn jt(kind: JointKind, pivot: Vec3, axis: Vec3) -> Joint {
+        Joint {
+            id: "j".into(),
+            kind,
+            pivot,
+            axis,
+            path_pieces: None,
+            parent: None,
+            rest: 0.0,
+        }
+    }
+
+    /// The TRS split is EXACT: `translate(t) · rot(q)` reproduces `joint_local`.
+    #[test]
+    fn joint_local_trs_recomposes_joint_local() {
+        let cases = [
+            (jt(JointKind::Hinge, [0.2, -0.4, 1.1], [0.0, 0.3, 1.0]), 0.7),
+            (jt(JointKind::Spin, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]), -2.3),
+            (jt(JointKind::Slide, [1.0, 2.0, 3.0], [0.0, 1.0, 1.0]), 0.45),
+        ];
+        for (j, dof) in cases {
+            let m = joint_local(&j, dof);
+            let (t, q) = joint_local_trs(&j, dof);
+            let re = Mat4::translate(t).matmul(&quat_to_mat4(q));
+            for i in 0..16 {
+                assert!(
+                    (m.m[i] - re.m[i]).abs() < 1e-15,
+                    "{:?} element {i}: {} vs {}",
+                    j.kind,
+                    m.m[i],
+                    re.m[i]
+                );
+            }
+        }
+    }
+
+    /// A hinge only ROTATES: its translation does not depend on the DOF. A
+    /// slide only TRANSLATES. That is what lets the writer emit ONE animation
+    /// channel per joint instead of two.
+    #[test]
+    fn each_kind_moves_exactly_one_property() {
+        let h = jt(JointKind::Hinge, [0.2, -0.4, 1.1], [0.0, 0.0, 1.0]);
+        let (t0, q0) = joint_local_trs(&h, 0.0);
+        let (t1, q1) = joint_local_trs(&h, 1.2);
+        assert_eq!(t0, t1);
+        assert!(q0 != q1);
+
+        let s = jt(JointKind::Slide, [1.0, 2.0, 3.0], [1.0, 0.0, 0.0]);
+        let (t0, q0) = joint_local_trs(&s, 0.0);
+        let (t1, q1) = joint_local_trs(&s, 0.5);
+        assert_eq!(q0, q1);
+        assert!(t0 != t1);
+    }
+}

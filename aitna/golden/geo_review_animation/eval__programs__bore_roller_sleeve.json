@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "rollers",
+    "sleeve"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/bore_roller_sleeve.aitna",
+  "shape": "bore_roller_sleeve",
+  "tier": "animation"
+}

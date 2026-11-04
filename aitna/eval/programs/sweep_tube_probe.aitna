@@ -1,0 +1,32 @@
+# Sweep TUBE chart — a CLOSED-profile tube / torus wall (Phase 2 Slice 5a). A
+# `disc` section (48-gon rim, a closed loop) swept along a quarter-circle ARC rail
+# develops to a doubly-curved tube: `_sweep_tube_chart` rides `_section_frames`
+# (parallel transport: 24 turning segments → atan2 + Rodrigues), arc-length
+# `rail_at`/`sec_at` (both `math.dist`/`vector_norm` — 3-D rail segs + 2-D section
+# perimeter — summed with Neumaier), centroid (Neumaier). `E_u = total`,
+# `E_v = perim`, `metric=false`, `domain_u=BOUNDED` (open arc rail), `domain_v` is
+# PERIODIC (the section loop). v=0 = the INNER equator (toward the ring axis),
+# v=0.5 = the OUTER equator — opposite section walls.
+#
+# rail = arc((0,0,0), 1, 0, tau/4) in the XY plane; disc radius 0.2. At u=0 the
+# rail sits at (1,0,0); `@ (0,0)` lands the INNER wall (~0.8,0,0), `@ (0,0.5)` the
+# OUTER wall (~1.2,0,0). Both a direct `sweep(...)` Surface AND a `tubular on`
+# selector reach the shared tube chart. Every part is Prim/Xf → in-scope.
+tile = shape {
+  part stud = cube((0.04, 0.04, 0.04))
+}
+
+sweep_tube_probe = shape {
+  let rail: Path = arc((0, 0, 0), 1, 0, tau / 4)
+
+  # direct closed-section sweep Surface → `_sweep_ribbon` → `_sweep_tube_chart`
+  let tube: Surface = sweep(disc(0.2)) along rail
+  part band = grid(rows: 2, cols: 4) on tube of { tile }
+  part v0 = cube((0.05, 0.05, 0.05)) |> move(tube @ (0, 0))
+  part vhalf = cube((0.05, 0.05, 0.05)) |> move(tube @ (0, 0.5))
+
+  # the `tubular` selector on a swept solid → `_tubular_on_sweep` → same chart
+  let tube_solid: Solid = sweep(disc(0.2)) along rail
+  surface tube_wall = tubular on tube_solid
+  part wall_dot = cube((0.03, 0.03, 0.03)) |> move(tube_wall @ (0.5, 0.25))
+}

@@ -1,0 +1,40 @@
+# Three separately-defined units, kit-composed into one stacked grain silo.
+# Each unit measures its own mounting anchor(s) off its BUILT geometry, so
+# resizing any unit — especially the middle drum's height knob — carries
+# everything stacked above it along automatically. No hand-computed
+# heights appear anywhere in the composing shape; the ports do the work.
+base_drum = shape {
+  param base_r: distance in 0.6..1.4 = 1
+  param base_h: distance in 0.4..1 = 0.55
+  part body = disc(base_r) |> extrude(base_h)  # base-at-origin: sits flush on the ground
+  anchor top = (cap(at: end) on body) @ center  # measured off the BUILT top face
+}
+
+middle_drum = shape {
+  param mid_r: distance in 0.5..1.2 = 0.85
+  param mid_h: distance in 0.3..1.5 = 0.6  # the adjustable knob
+  part body = disc(mid_r) |> extrude(mid_h)
+  anchor bottom = (cap(at: start) on body) @ center  # its own underside, outward (-Z)
+  anchor top = (cap(at: end) on body) @ center  # its own top, outward (+Z)
+}
+
+roof_cap = shape {
+  param roof_r: distance in 0.5..1.2 = 0.9
+  param roof_h: distance in 0.3..0.8 = 0.5
+  part body = cone(r_base: roof_r, height: roof_h) |> move((0, 0, roof_h / 2))  # base-at-origin
+  anchor underside = (cap(at: start) on body) @ center  # the cone's own natural resting base
+}
+
+stacked_silo_kit = shape {
+  param base_r: distance in 0.6..1.4 = 1
+  param base_h: distance in 0.4..1 = 0.55
+  param mid_r: distance in 0.5..1.2 = 0.85
+  param mid_h: distance in 0.3..1.5 = 0.6
+  param roof_r: distance in 0.5..1.2 = 0.9
+  param roof_h: distance in 0.3..0.8 = 0.5
+  part base = base_drum(base_r: base_r, base_h: base_h)
+  part middle = middle_drum(mid_r: mid_r, mid_h: mid_h)
+  part roof = roof_cap(roof_r: roof_r, roof_h: roof_h)
+  attach middle to:base.top by:bottom  # seats squarely on the base's flat top; re-mates on resize
+  attach roof to:middle.top by:underside  # rides the middle drum's top — raise mid_h, the roof follows
+}

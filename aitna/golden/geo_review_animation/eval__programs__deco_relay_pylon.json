@@ -1,0 +1,94 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "beacon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "mast"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base",
+        "flutes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base",
+        "shaft"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "collar",
+        "spire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "flutes",
+        "shaft"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "base",
+          "shaft",
+          0.18736441197313727
+        ],
+        [
+          "collar",
+          "spire",
+          0.03214980868756117
+        ],
+        [
+          "shaft",
+          "flutes",
+          0.028716073330422916
+        ]
+      ],
+      "parts": [
+        "base",
+        "collar",
+        "flutes",
+        "shaft",
+        "spire"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 17,
+  "ok": true,
+  "parts": [
+    "base",
+    "beacon",
+    "collar",
+    "flutes",
+    "mast",
+    "shaft",
+    "spire"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/deco_relay_pylon.aitna",
+  "shape": "deco_relay_pylon",
+  "tier": "animation"
+}

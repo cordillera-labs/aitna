@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 22,
+  "ok": true,
+  "parts": [
+    "base_plate",
+    "fitting_a",
+    "fitting_b",
+    "studs"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/studded_plate.aitna",
+  "shape": "studded_plate",
+  "tier": "animation"
+}

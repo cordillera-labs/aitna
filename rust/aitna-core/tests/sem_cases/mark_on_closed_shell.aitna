@@ -1,0 +1,5 @@
+s = shape {
+  part b = cube((1, 1, 1))
+  surface sh = ∂ b
+  surface m = (disc(0.2) on sh) @ (0.5, 0.5)
+}

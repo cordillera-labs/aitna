@@ -1,0 +1,82 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/signal_stalk.aitna",
+  "eval_skips": [],
+  "parts": {
+    "plate": {
+      "slots": [
+        {
+          "area": 0.912000013,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.25,
+              0.270000011,
+              0.300000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.400000006,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.912000013
+    },
+    "post": {
+      "slots": [
+        {
+          "area": 0.290373082,
+          "area_fraction": 0.973737595,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0399999991,
+              0.0399999991,
+              0.0500000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.200000003,
+            "roughness": 0.75,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.00783157147,
+          "area_fraction": 0.0262624053,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              1.0,
+              0.150000006,
+              0.0500000007,
+              1.0
+            ],
+            "emission_color": [
+              1.0,
+              0.150000006,
+              0.0500000007
+            ],
+            "emission_strength": 6.0,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.298204654
+    }
+  },
+  "shape": "signal_stalk"
+}

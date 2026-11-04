@@ -1,0 +1,44 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "sensor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "legs__0__shin",
+        "legs__0__shin_bone"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "legs__1__shin",
+        "legs__1__shin_bone"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "body",
+    "legs__0__shin",
+    "legs__0__shin_bone",
+    "legs__0__thigh",
+    "legs__1__shin",
+    "legs__1__shin_bone",
+    "legs__1__thigh",
+    "sensor"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/strider_mech.aitna",
+  "shape": "strider_mech",
+  "tier": "standard"
+}

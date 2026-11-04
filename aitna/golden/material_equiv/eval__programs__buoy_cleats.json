@@ -1,0 +1,237 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/buoy_cleats.aitna",
+  "eval_skips": [],
+  "parts": {
+    "beacon_light": {
+      "slots": [
+        {
+          "area": 0.0336754102,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              1.0,
+              0.150000006,
+              0.0500000007,
+              1.0
+            ],
+            "emission_color": [
+              1.0,
+              0.150000006,
+              0.0500000007
+            ],
+            "emission_strength": 4.0,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0336754102
+    },
+    "beacon_post": {
+      "slots": [
+        {
+          "area": 0.0809831415,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0809831415
+    },
+    "cleats__0__hardware": {
+      "slots": [
+        {
+          "area": 0.0224726475,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0224726475
+    },
+    "cleats__1__hardware": {
+      "slots": [
+        {
+          "area": 0.0224726406,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0224726406
+    },
+    "cleats__2__hardware": {
+      "slots": [
+        {
+          "area": 0.022472641,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.022472641
+    },
+    "cleats__3__hardware": {
+      "slots": [
+        {
+          "area": 0.0224726475,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0224726475
+    },
+    "cleats__4__hardware": {
+      "slots": [
+        {
+          "area": 0.0224726409,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0224726409
+    },
+    "cleats__5__hardware": {
+      "slots": [
+        {
+          "area": 0.0224726411,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0224726411
+    },
+    "float": {
+      "slots": [
+        {
+          "area": 4.13780353,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.850000024,
+              0.25,
+              0.0799999982,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0500000007,
+            "roughness": 0.550000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 4.13780353
+    }
+  },
+  "shape": "buoy_cleats"
+}

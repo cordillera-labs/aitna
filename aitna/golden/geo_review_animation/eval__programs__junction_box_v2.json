@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "body",
+    "ports",
+    "tabs"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/junction_box_v2.aitna",
+  "shape": "junction_box_v2",
+  "tier": "animation"
+}

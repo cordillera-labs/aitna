@@ -1,0 +1,53 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "corner_bolts",
+        "hatch"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "glow_rim",
+        "hatch"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "hatch",
+          "corner_bolts",
+          0.02000001066220051
+        ],
+        [
+          "hatch",
+          "glow_rim",
+          0.01738666032417044
+        ]
+      ],
+      "parts": [
+        "corner_bolts",
+        "glow_rim",
+        "hatch"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "corner_bolts",
+    "glow_rim",
+    "hatch"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/vented_hatch_frame.aitna",
+  "shape": "vented_hatch_frame",
+  "tier": "animation"
+}

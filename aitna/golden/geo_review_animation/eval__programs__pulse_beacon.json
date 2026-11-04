@@ -1,0 +1,67 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "collar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "dome"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "feet"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "housing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "feet"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "housing",
+          "feet",
+          0.12972165090388568
+        ]
+      ],
+      "parts": [
+        "feet",
+        "housing"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "collar",
+    "dome",
+    "feet",
+    "housing"
+  ],
+  "pieces": 6,
+  "rel": "aitna/eval/programs/pulse_beacon.aitna",
+  "shape": "pulse_beacon",
+  "tier": "animation"
+}

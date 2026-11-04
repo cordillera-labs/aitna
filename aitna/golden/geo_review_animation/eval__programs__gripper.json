@@ -1,0 +1,24 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "claw_l",
+        "claw_r"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "base",
+    "claw_l",
+    "claw_r"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/gripper.aitna",
+  "shape": "gripper",
+  "tier": "animation"
+}

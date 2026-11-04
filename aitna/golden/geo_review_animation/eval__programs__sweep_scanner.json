@@ -1,0 +1,48 @@
+{
+  "advisories": [
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "rotary_collar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "mast_column",
+        "scanner_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "scanner_base",
+          "mast_column",
+          0.07500000149012381
+        ]
+      ],
+      "parts": [
+        "mast_column",
+        "scanner_base"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "mast_column",
+    "rigid_head",
+    "rotary_collar",
+    "scanner_base",
+    "sensor_dish"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/sweep_scanner.aitna",
+  "shape": "sweep_scanner",
+  "tier": "animation"
+}

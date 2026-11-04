@@ -1,0 +1,6 @@
+let quad = 0.3
+s = shape {
+  param k: angle in 0..1 = 0.5
+  part p = cube(0.1) |> rotz(k)
+  animate k loop period: 2 ease: quad.out
+}

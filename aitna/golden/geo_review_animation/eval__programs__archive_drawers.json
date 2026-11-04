@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "carcass",
+        "divider_lower"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "carcass",
+        "divider_upper"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "carcass",
+    "divider_lower",
+    "divider_upper",
+    "drawer_bottom",
+    "drawer_middle",
+    "drawer_top",
+    "handle_bottom",
+    "handle_middle",
+    "handle_top"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/archive_drawers.aitna",
+  "shape": "archive_drawers",
+  "tier": "animation"
+}

@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "mast_column",
+    "rigid_head",
+    "rotary_collar",
+    "scanner_base",
+    "sensor_dish"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/sweep_scanner.aitna",
+  "shape": "sweep_scanner",
+  "tier": "standard"
+}

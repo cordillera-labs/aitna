@@ -1,0 +1,122 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "stud_neg"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "slab",
+        "stud_centred"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "slab",
+        "stud_flat"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "slab",
+        "stud_sampled"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "stud_centred",
+        "stud_flat"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "stud_chained",
+        "stud_side"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "slab",
+          "stud_centred",
+          0.05000000176956804
+        ],
+        [
+          "slab",
+          "stud_sampled",
+          0.03999999949490183
+        ],
+        [
+          "slab",
+          "stud_flat",
+          0.039999999494826466
+        ],
+        [
+          "stud_side",
+          "stud_chained",
+          0.019957197941659795
+        ],
+        [
+          "stud_flat",
+          "stud_centred",
+          0.01995717900637494
+        ]
+      ],
+      "parts": [
+        "slab",
+        "stud_centred",
+        "stud_chained",
+        "stud_flat",
+        "stud_sampled",
+        "stud_side"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "stud_centred",
+        "stud_flat"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "stud_chained",
+        "stud_side"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "slab",
+    "stud_centred",
+    "stud_chained",
+    "stud_flat",
+    "stud_neg",
+    "stud_sampled",
+    "stud_side"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/align_probe.aitna",
+  "shape": "align_probe",
+  "tier": "animation"
+}

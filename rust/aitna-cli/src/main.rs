@@ -1,0 +1,2327 @@
+//! `aitna` — the command-line front-end for the Rust language core.
+//!
+//! The same `aitna-core` crate powers this native binary and the wasm module
+//! (`aitna-wasm`); this is the CLI half of the "drops into both" target. It
+//! currently exposes the front stage (parse); `check` and `ir` land as those
+//! stages are ported.
+//!
+//! Usage:
+//!   aitna parse <file>...        parse each file, report OK / the parse error
+//!   aitna parse --json <file>    print the AST as JSON (serde form)
+//!   aitna check <file>...        parse + run the semantic checker
+//!   aitna check --json <file>    one JSON envelope per file (parse + diags)
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use aitna_core::token::Span;
+
+/// A precomputed index of line-start byte offsets for O(log n) byte→(line, col)
+/// conversion.
+///
+/// Matches the Python IDE service contract (`aitna/service.py` `/api/check`
+/// emits diagnostics with 1-based `line` and **char-based** `col`): line 1
+/// starts at byte 0, and `col` counts Unicode scalar values (chars) from the
+/// line start, NOT bytes. The lexer's byte spans are half-open `[start, end)`,
+/// so converting `end` yields an exclusive `end_col` that lines up with the
+/// reference parser's `end_col = col + char_width` (`parser.py::_tok_end`).
+struct LineIndex<'a> {
+    src: &'a str,
+    /// Byte offset of the start of each line (`starts[0] == 0`; each subsequent
+    /// entry is the byte just past a `\n`).
+    starts: Vec<usize>,
+}
+
+impl<'a> LineIndex<'a> {
+    fn new(src: &'a str) -> Self {
+        let mut starts = vec![0usize];
+        for (i, b) in src.bytes().enumerate() {
+            if b == b'\n' {
+                starts.push(i + 1);
+            }
+        }
+        LineIndex { src, starts }
+    }
+
+    /// Byte offset → (line, col), both 1-based; `col` counts chars (Unicode
+    /// scalar values) from the line start. A default/zero offset maps to
+    /// (1, 1); offsets past EOF clamp to the source length. Offsets that land
+    /// mid-char (should not happen — token spans are char-aligned) walk back to
+    /// the enclosing char boundary rather than panicking.
+    fn line_col(&self, off: u32) -> (u32, u32) {
+        let mut off = (off as usize).min(self.src.len());
+        while off > 0 && !self.src.is_char_boundary(off) {
+            off -= 1;
+        }
+        // Greatest line-start <= off. `starts[0] == 0 <= off` always, so the
+        // `Err` branch's `i` is >= 1.
+        let line_idx = match self.starts.binary_search(&off) {
+            Ok(i) => i,
+            Err(i) => i - 1,
+        };
+        let line_start = self.starts[line_idx];
+        let col = self.src[line_start..off].chars().count() + 1;
+        (line_idx as u32 + 1, col as u32)
+    }
+
+    /// A half-open byte `Span` → the IDE's diagnostic span object:
+    /// `{"line", "col", "end_line", "end_col"}` (1-based line, char-based col;
+    /// end is exclusive). Key names + basing match `service.py` exactly.
+    fn span_json(&self, sp: Span) -> serde_json::Value {
+        let (line, col) = self.line_col(sp.start);
+        let (end_line, end_col) = self.line_col(sp.end);
+        serde_json::json!({
+            "line": line,
+            "col": col,
+            "end_line": end_line,
+            "end_col": end_col,
+        })
+    }
+}
+
+fn usage() -> ExitCode {
+    eprintln!(
+        "usage:\n  \
+         aitna parse [--json] <file>...   parse Aitna source (--json: dump the AST)\n  \
+         aitna check [--json] [--styles[=rules]] <file>...   parse + semantic-check\n                                          (--json: envelope per file; --styles: opt in the S-* tier,\n                                          alone = all, or =house,bevel,… a comma-list of rules/profiles)\n  \
+         aitna module-info --json <file|dir>...  dump a module's export surface + drivable\n                                          signatures (a dir → NDJSON, one line per *.aitna)\n  \
+         aitna compile [--json] <file|dir>...  parse + compile each source file's top-level\n                                          shapes to the IR wire (a dir → NDJSON, one line per\n                                          shape; a per-shape compile error SKIPs, never aborts)\n  \
+         aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n  \
+         aitna realize --json <file|dir>   realize each file's entry-point shape to a\n                                          world-space triangle mesh per part (a dir → NDJSON)\n\
+         aitna materials --json <file|dir>   resolve each file's finish manifest onto its\n                                          realized parts: one material VECTOR per part (a dir → NDJSON)\n  \
+         aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
+         aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
+         aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
+         aitna review --json [--tier=T] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (B-* advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism)\n  \
+         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--timings[=PATH]]\n  \
+                               export glTF 2.0 with geometry, materials, and animation\n  \
+                               (--timings: the stage times as JSON, on stderr or in PATH)\n  \
+         aitna dump --json <file|dir>     realize + resolve finishes ONCE per part, emitting\n                                          the union `realize` and `materials` each need — the\n                                          shared-dump input for grammar_freeze's gates (a dir →\n                                          NDJSON)\n"
+    );
+    ExitCode::from(2)
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        return usage();
+    }
+    let cmd = args[0].as_str();
+    let rest = &args[1..];
+    match cmd {
+        "parse" => cmd_parse(rest),
+        "check" => cmd_check(rest),
+        "module-info" => cmd_module_info(rest),
+        "ir" => cmd_ir(rest),
+        "compile" => cmd_compile(rest),
+        "realize" => cmd_realize(rest),
+        "review" => cmd_review(rest),
+        "materials" => cmd_materials(rest),
+        "textures" => cmd_textures(rest),
+        "anim" => cmd_anim(rest),
+        "dump" => cmd_dump(rest),
+        "export" => cmd_export(rest),
+        "-h" | "--help" | "help" => {
+            usage();
+            ExitCode::SUCCESS
+        }
+        other => {
+            eprintln!("aitna: unknown command {other:?}");
+            usage()
+        }
+    }
+}
+
+/// `aitna ir <wire.json>...` — read an `aitna_ir` wire file and re-emit it in
+/// canonical form (validates the version + confirms a lossless round-trip).
+fn cmd_ir(args: &[String]) -> ExitCode {
+    let check = args.iter().any(|a| a == "--check");
+    let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if files.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in files {
+        let text = match std::fs::read_to_string(path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+        };
+        match aitna_core::ir::AssetIR::from_wire(&text) {
+            Ok(ir) => {
+                let wire = ir.to_wire();
+                if check {
+                    if wire == text {
+                        println!("{path}: OK — round-trips byte-for-byte");
+                    } else {
+                        eprintln!("{path}: DRIFT — re-emitted wire differs");
+                        had_error = true;
+                    }
+                } else {
+                    print!("{wire}");
+                }
+            }
+            Err(e) => {
+                eprintln!("{path}: {e}");
+                had_error = true;
+            }
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// `aitna compile [--json] <file|dir>...` — parse + compile each source file's
+/// top-level shapes to the canonical IR wire and print them. This exposes the
+/// `parse → compile_static → to_wire()` path (the same the `eval_geo` byte-exact
+/// goldens exercise) to the whole-corpus Python↔Rust differential
+/// (`grammar_freeze/ir_equiv.py`), where `aitna ir` only ROUND-TRIPS an existing
+/// wire.
+///
+/// A FILE argument prints each shape's wire (human form: `path::shape → N lines`);
+/// a DIRECTORY is walked recursively for `*.aitna` and emitted as **NDJSON** — one
+/// line per top-level shape, in (relpath, source-order) — so the whole corpus is a
+/// single subprocess (mirrors `module-info`'s batch shape). Each line carries the
+/// path RELATIVE to the walked directory (which the differential arranges to be the
+/// repo-relative path, so the wire's `source`/`source_ref.path` provenance matches
+/// the reference by construction).
+///
+/// Each shape line is one of:
+///   `{"path", "shape", "wire": "<canonical wire string>"}`            — compiled
+///   `{"path", "shape", "error": "<message>"}`                         — SKIP: a
+///       construct outside the ported static subset (joint/instance-only tail,
+///       texture, import, Weld/Smin/… — the compile returns Err or panics; either
+///       way the batch continues, never aborts).
+/// A file that will not PARSE emits a single `{"path", "parse_error": "<message>"}`.
+/// Provenance (`source` + every `*_source_ref`) is emitted (source = the relpath),
+/// so the differential can gate byte-exact and separate a provenance-only delta.
+fn cmd_compile(args: &[String]) -> ExitCode {
+    let as_json = args.iter().any(|a| a == "--json");
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                compile_file_emit(&file, &rel.to_string_lossy(), as_json);
+            }
+        } else {
+            compile_file_emit(p, path, as_json);
+        }
+    }
+    // A per-shape compile error (an unported construct) is an expected SKIP, NOT a
+    // process failure — only an I/O / dir-walk fault flips the exit code, so the
+    // batch differential reads a full stream even when the tail is unported.
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// Compile every top-level shape in one source file and emit its wire (or a
+/// structured SKIP line) under the relative key `rel`. Never aborts the batch: a
+/// compile `Err` OR a panic in an unported code path becomes an `error` line.
+fn compile_file_emit(path: &Path, rel: &str, as_json: bool) {
+    use aitna_core::ast::StmtKind;
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => {
+            emit_parse_error(rel, &format!("{e}"), as_json);
+            return;
+        }
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => {
+            emit_parse_error(rel, &e.message(), as_json);
+            return;
+        }
+    };
+    // `import "lib/x" as h` resolves relative to THIS file's directory, exactly as
+    // the checker resolves it (`sem::check_in`'s `base_dir`).
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    for st in &prog {
+        let (name, body) = match &st.kind {
+            StmtKind::Shape { name, body } => (name.as_str(), body.as_slice()),
+            _ => continue,
+        };
+        // Guard the compile: an unported construct may `return Err(..)` OR panic
+        // (an `unreachable!`/`todo!` on a not-yet-ported path). Either is a SKIP —
+        // catch the panic so one shape can't kill the whole-corpus batch.
+        let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            aitna_core::compile::compile_static_in(
+                name,
+                body,
+                &src,
+                Some(rel),
+                &std::collections::BTreeMap::new(),
+                &prog,
+                Some(base_dir),
+            )
+        }));
+        match compiled {
+            Ok(Ok(ir)) => {
+                let wire = match ir.try_to_wire() {
+                    Ok(w) => w,
+                    Err(msg) => {
+                        emit_shape_error(rel, name, &msg, as_json);
+                        continue;
+                    }
+                };
+                if as_json {
+                    let env = serde_json::json!({
+                        "path": rel,
+                        "shape": name,
+                        "wire": wire,
+                    });
+                    println!("{env}");
+                } else {
+                    println!("{rel}::{name} → {} wire lines", wire.lines().count());
+                }
+            }
+            Ok(Err(msg)) => emit_shape_error(rel, name, &msg, as_json),
+            Err(panic) => {
+                let msg = panic
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "panic".to_string());
+                emit_shape_error(rel, name, &format!("panic: {msg}"), as_json);
+            }
+        }
+    }
+}
+
+/// `aitna realize --json <file|dir>` — realize each source file's ENTRY-POINT
+/// shape and print its parts as world-space triangle meshes.
+///
+/// The emission is the contract `grammar_freeze/mesh_equiv.py` documents and
+/// grades against the Blender-baked metric goldens. A FILE prints one JSON
+/// object; a DIRECTORY is walked recursively for `*.aitna` and printed as
+/// NDJSON, one object per file, with the path RELATIVE to the walked directory.
+///
+///   `{"aitna_realize":1, "path", "shape", "parts":[{"name","positions","triangles"}]}`
+///   `{"aitna_realize":1, "path", "error": "…"}`            — the whole asset
+///   a part the realizer cannot handle: `{"name", "error": "unsupported: Geo::…"}`
+///
+/// The exit code is 0 even when every asset errored: an unported construct is a
+/// SKIP for the differential, not a CLI failure — the `compile --json` rule.
+/// Only an I/O / dir-walk fault flips it.
+fn cmd_realize(args: &[String]) -> ExitCode {
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                println!("{}", realize_file_envelope(&file, &rel.to_string_lossy()));
+            }
+        } else {
+            println!("{}", realize_file_envelope(p, path));
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn cmd_review(args: &[String]) -> ExitCode {
+    let tier_arg = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--tier="))
+        .unwrap_or("standard");
+    let Some(tier) = aitna_core::review::Tier::parse(tier_arg) else {
+        eprintln!("aitna: unknown review tier {tier_arg:?}");
+        return ExitCode::from(2);
+    };
+    let mut sink = args.iter().rev().find_map(|a| TimingsSink::parse(a));
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    // The envelope is the same bytes with and without `--timings`: the record
+    // goes to its own sink, never into the envelope.
+    let mut one = |file: &Path, rel: &str| {
+        let (env, t) = aitna_core::timings::collect(aitna_core::timings::native_clock, || {
+            review_file_envelope(file, rel, tier)
+        });
+        if let Some(sink) = sink.as_mut() {
+            sink.push("review", rel, &t.to_json());
+        }
+        println!("{env}");
+    };
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                return ExitCode::FAILURE;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                one(&file, &rel.to_string_lossy());
+            }
+        } else {
+            one(p, path);
+        }
+    }
+    if let Some(sink) = sink {
+        sink.finish();
+    }
+    ExitCode::SUCCESS
+}
+
+/// The `aitna review --json` envelope for one source file — the candidate side
+/// of `grammar_freeze/geo_review_equiv.py`.
+///
+/// It carries more than the advisories. `parts` and `part_errors` let the
+/// differential EXCUSE a part the port cannot realize rather than read its
+/// silence as a clean bill, and `islands` / `islands_capped` expose the one
+/// contact-analysis constant that can move a verdict on its own (see
+/// `review.rs`, the island cap).
+///
+/// `finish_errors` is the same excuse one rule narrower: a finish construct the
+/// resolver declines excuses the `B-FINISH-*` codes on that asset alone, because
+/// no geometry code reads a finish. `finish_components` carries the per-region
+/// disjoint-face count `B-FINISH-AMBIGUOUS` decides on, so the differential
+/// grades the NUMBER and not only the `> 1` predicate.
+fn review_file_envelope(
+    path: &Path,
+    rel: &str,
+    tier: aitna_core::review::Tier,
+) -> serde_json::Value {
+    use aitna_core::ast::StmtKind;
+
+    let fail = |msg: String| serde_json::json!({"aitna_review": 1, "path": rel, "error": msg});
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{e}")),
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => return fail(format!("parse: {}", e.message())),
+    };
+    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string());
+    let entry = shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .or_else(|| shapes.last());
+    let Some((name, body)) = entry.copied() else {
+        return fail("no top-level shape to review (a library module)".into());
+    };
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    // The compile runs inside a seat-decline collector: `B-SEAT-APPROX` is not a
+    // geometry rule, and its evidence exists only while the seat pass runs
+    // (`seat_declines`, and `E.EVAL_SEAT_DECLINES` in the reference).
+    let (compiled, declines) = aitna_core::seat_declines::collect(|| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            aitna_core::compile::compile_static_in(
+                name,
+                body,
+                &src,
+                Some(rel),
+                &std::collections::BTreeMap::new(),
+                &prog,
+                Some(base_dir),
+            )
+        }))
+    });
+    let ir = match compiled {
+        Ok(Ok(ir)) => ir,
+        Ok(Err(msg)) => return fail(msg),
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+    let reviewed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::review::review(&ir, body, tier, &declines)
+    }));
+    let out = match reviewed {
+        Ok(r) => r,
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+    serde_json::json!({
+        "aitna_review": 1,
+        "path": rel,
+        "shape": name,
+        "tier": format!("{tier:?}").to_lowercase(),
+        "parts": out.parts,
+        "part_errors": out.part_errors,
+        "finish_errors": out.finish_errors,
+        "finish_components": out.finish_components.iter()
+            .map(|(o, n)| serde_json::json!([o, n]))
+            .collect::<Vec<_>>(),
+        "islands": out.islands,
+        "islands_capped": out.islands_capped,
+        "overlap_pairs": out.overlap_pairs.iter()
+            .map(|(a, b, d)| serde_json::json!([a, b, d]))
+            .collect::<Vec<_>>(),
+        "advisories": out.advisories.iter().map(|a| serde_json::json!({
+            "code": a.code,
+            "parts": a.parts,
+            "msg": a.msg,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// The `aitna realize --json` envelope for one source file. Never panics out:
+/// an unported code path inside the compiler or the realizer becomes an
+/// `error` field, so one asset cannot kill a whole-corpus batch.
+///
+/// Carries a `"ms"` field — wall time for THIS file's parse + compile +
+/// realize, the per-asset evidence `grammar_freeze`'s `--timing-json` reads
+/// (`ir_equiv`'s STAGE4_BASELINE work established the pattern of embedding a
+/// cheap, always-on measurement in the envelope rather than a separate pass).
+fn realize_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
+    let (mut v, ms) = with_ms(|| realize_file_envelope_impl(path, rel));
+    stamp_ms(&mut v, ms);
+    v
+}
+
+fn realize_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
+    use aitna_core::ast::StmtKind;
+
+    let fail = |msg: String| serde_json::json!({"aitna_realize": 1, "path": rel, "error": msg});
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{e}")),
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => return fail(format!("parse: {}", e.message())),
+    };
+    // The ENTRY POINT is the shape named like the file, else the LAST shape
+    // defined — `render.py::main_shape`, which the golden bake used.
+    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string());
+    let entry = shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .or_else(|| shapes.last());
+    let Some((name, body)) = entry.copied() else {
+        return fail("no top-level shape to realize (a library module)".into());
+    };
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::compile::compile_static_in(
+            name,
+            body,
+            &src,
+            Some(rel),
+            &std::collections::BTreeMap::new(),
+            &prog,
+            Some(base_dir),
+        )
+    }));
+    let ir = match compiled {
+        Ok(Ok(ir)) => ir,
+        Ok(Err(msg)) => return fail(msg),
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+    serde_json::json!({
+        "aitna_realize": 1,
+        "path": rel,
+        "shape": name,
+        "parts": realize_parts(&ir),
+    })
+}
+
+/// `aitna materials --json <file|dir>` — the finish manifest resolved onto each
+/// part's realized mesh, as the material VECTOR
+/// `grammar_freeze/material_equiv.py` grades.
+///
+/// Framing is `realize --json`'s, key for key: one JSON object per file, NDJSON
+/// over a directory, an `error` field at either the asset or the part level, and
+/// exit 0 even when every asset errored. A batch must not die on one asset.
+///
+/// `area` is world-space and RAW. The gate computes `area_fraction` from these
+/// numbers itself, so there is ONE arithmetic implementation of the metric.
+fn cmd_materials(args: &[String]) -> ExitCode {
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                println!("{}", materials_file_envelope(&file, &rel.to_string_lossy()));
+            }
+        } else {
+            println!("{}", materials_file_envelope(p, path));
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// `aitna textures --json <file|dir>` — one NDJSON envelope per asset carrying
+/// every `TextureDef` the asset's finishes name, RASTERIZED.
+///
+/// The instrument this feeds is `grammar_freeze/texture_equiv.py`. It grades
+/// the raster and nothing else, so this command does no realize and no finish
+/// resolution: a pattern raster is a pure function of the `TextureDef`, and
+/// which part wears it is `material_equiv`'s question.
+///
+/// The order is the wire's — finishes in `ir.finishes` order, channels in a
+/// fixed order — and each record ECHOES the `TextureDef` it baked. The IR wire
+/// is already gated byte-exact between the two implementations, so a mismatched
+/// echo is a structural failure and not a raster failure.
+fn cmd_textures(args: &[String]) -> ExitCode {
+    if let Some(i) = args.iter().position(|a| a == "--tree") {
+        return match args.get(i + 1) {
+            Some(file) => cmd_texture_trees(Path::new(file)),
+            None => usage(),
+        };
+    }
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                println!("{}", textures_file_envelope(&file, &rel.to_string_lossy()));
+            }
+        } else {
+            println!("{}", textures_file_envelope(p, path));
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// `aitna textures --tree <cases.json>` — grade the TEXTURE TREE evaluator.
+///
+/// The input is `{"base_dir": "…", "cases": [{"name", "tree", "px", "color",
+/// "points": [[x, y], …]}]}`. A case with `"solid": {"lo": [3], "span": [3]}`
+/// takes the SOLID reading: its points are `[x, y, z]` texture-space positions
+/// (`texbake::sample_node_at`). A case with `"chart": true` draws each leaf as a
+/// `uv:chart` tile does (`texbake::TexNode::for_chart`). The output is ONE JSON line,
+/// `{"aitna_texture_trees": 1, "bump_relief_m", "cases": [{"name", "values",
+/// "w", "h", "rgb", "notes"}]}`. `values` holds `sample_node` at each point, as exact `f64`s.
+/// `rgb` is `bake_node` at `px`, base64. A tree the builder refuses carries
+/// `"error"` and no values. `grammar_freeze/texture_equiv.py` is the reader.
+fn cmd_texture_trees(file: &Path) -> ExitCode {
+    use aitna_core::texbake;
+    let doc: serde_json::Value = match std::fs::read_to_string(file)
+        .map_err(|e| e.to_string())
+        .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()))
+    {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("aitna: {}: {e}", file.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    let base_dir = doc
+        .get("base_dir")
+        .and_then(serde_json::Value::as_str)
+        .map(std::path::PathBuf::from);
+    let mut out = Vec::new();
+    for case in doc
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let name = case.get("name").cloned().unwrap_or(serde_json::Value::Null);
+        let tree = case.get("tree").unwrap_or(&serde_json::Value::Null);
+        let (node, notes) = match texbake::node_from_value_noted(tree, base_dir.as_deref()) {
+            Ok(r) => r,
+            Err(e) => {
+                out.push(serde_json::json!({"name": name, "error": e}));
+                continue;
+            }
+        };
+        // A `"chart": true` case draws each leaf as a `uv:chart` TILE does.
+        let node = if case.get("chart").and_then(serde_json::Value::as_bool) == Some(true) {
+            node.for_chart()
+        } else {
+            node
+        };
+        // A SOLID case carries the part's texture-space bounding box; its
+        // points are 3-D texture-space positions, and an image leaf reads the
+        // first two coordinates.
+        let vec3 = |v: Option<&serde_json::Value>| -> Option<[f64; 3]> {
+            let a = v?.as_array()?;
+            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+        };
+        let solid = case
+            .get("solid")
+            .and_then(|b| Some((vec3(b.get("lo"))?, vec3(b.get("span"))?)));
+        let values: Vec<[f64; 3]> = case
+            .get("points")
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .map(|p| {
+                let c = |k: usize| p.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                let (x, y) = (c(0), c(1));
+                match solid {
+                    Some((lo, span)) => texbake::sample_node_at(
+                        &node,
+                        &texbake::Sample {
+                            uv: [x, y],
+                            puv: [x, y],
+                            solid: Some(texbake::SolidAt {
+                                p: [x, y, c(2)],
+                                lo,
+                                span,
+                            }),
+                        },
+                    ),
+                    None => texbake::sample_node(&node, x, y),
+                }
+            })
+            .collect();
+        let px = case
+            .get("px")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0) as u32;
+        let color = case
+            .get("color")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true);
+        let mut rec = serde_json::json!({"name": name, "values": values, "notes": notes});
+        if px > 0 {
+            let img = texbake::bake_node(&node, px.min(1024), color);
+            rec["w"] = serde_json::json!(img.w);
+            rec["h"] = serde_json::json!(img.h);
+            rec["rgb"] = serde_json::json!(b64(&img.rgb));
+        }
+        // A `"strip": true` case reports the 1-D strip of the tree: its repeat
+        // count (null when the tree is no strip), the first row of the colour
+        // strip and of the normal strip, and the strip coordinate of each
+        // `"strip_uv": [[px, py, pz, nx, ny, nz], …]` point.
+        if case.get("strip").and_then(serde_json::Value::as_bool) == Some(true) {
+            let scale = node.strip_scale();
+            rec["strip_scale"] = serde_json::json!(scale);
+            if let Some(s) = scale {
+                let row = |img: texbake::Image| b64(&img.rgb[..img.w as usize * 3]);
+                rec["strip_rgb"] = serde_json::json!(row(texbake::bake_strip(&node, s, true)));
+                rec["strip_normal_rgb"] =
+                    serde_json::json!(row(texbake::bake_strip_normal(&node, s)));
+                let uvs: Vec<[f64; 2]> = case
+                    .get("strip_uv")
+                    .and_then(serde_json::Value::as_array)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|q| {
+                        let c = |k: usize| {
+                            q.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0)
+                        };
+                        let dir = texbake::strip_dir([c(3), c(4), c(5)]);
+                        texbake::strip_uv([c(0), c(1), c(2)], dir, s)
+                    })
+                    .collect();
+                rec["strip_uv"] = serde_json::json!(uvs);
+            }
+        }
+        out.push(rec);
+    }
+    println!(
+        "{}",
+        serde_json::json!({
+            "aitna_texture_trees": 1,
+            "bump_relief_m": texbake::BUMP_RELIEF_M,
+            "cases": out
+        })
+    );
+    ExitCode::SUCCESS
+}
+
+/// RFC 4648 base64, standard alphabet with padding. The PNG is binary and the
+/// envelope is JSON, so the bytes need a text form; `serde_json` has no binary
+/// type and a byte ARRAY would triple the file.
+fn b64(data: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let b = [c[0], *c.get(1).unwrap_or(&0), *c.get(2).unwrap_or(&0)];
+        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
+        out.push(A[(n >> 18) as usize & 63] as char);
+        out.push(A[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 {
+            A[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            A[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn textures_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
+    let (mut v, ms) = with_ms(|| textures_file_envelope_impl(path, rel));
+    stamp_ms(&mut v, ms);
+    v
+}
+
+fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
+    use aitna_core::ast::StmtKind;
+    use aitna_core::texbake;
+
+    let fail = |msg: String| serde_json::json!({"aitna_textures": 1, "path": rel, "error": msg});
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{e}")),
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => return fail(format!("parse: {}", e.message())),
+    };
+    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string());
+    let entry = shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .or_else(|| shapes.last());
+    let Some((name, body)) = entry.copied() else {
+        return fail("no top-level shape to realize (a library module)".into());
+    };
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::compile::compile_static_in(
+            name,
+            body,
+            &src,
+            Some(rel),
+            &std::collections::BTreeMap::new(),
+            &prog,
+            Some(base_dir),
+        )
+    }));
+    let ir = match compiled {
+        Ok(Ok(ir)) => ir,
+        Ok(Err(msg)) => return fail(msg),
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+
+    // The channel order is fixed, and `normal:` is absent on purpose: the
+    // reference wires a normal texture through a procedural Bump node, never a
+    // tangent-space normal map, so there is no raster to grade.
+    const CHANNELS: [&str; 4] = ["base_colour", "metallic", "roughness", "emission"];
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    for (fi, f) in ir.finishes.iter().enumerate() {
+        // An unstated channel holds `null` (`∅`); read through `complete` (plan §6).
+        let mut mats: Vec<serde_json::Value> = Vec::new();
+        if let Some(m) = f.get("material") {
+            mats.push(aitna_core::geo::complete_json(m));
+        }
+        if let Some(c) = f.get("cycle").and_then(serde_json::Value::as_array) {
+            mats.extend(c.iter().map(aitna_core::geo::complete_json));
+        }
+        for (mi, m) in mats.iter().enumerate() {
+            for ch in CHANNELS {
+                let Some(d) = m.get(ch) else { continue };
+                if d.get("$").and_then(serde_json::Value::as_str) != Some("TextureDef") {
+                    continue;
+                }
+                let color = ch == "base_colour" || ch == "emission";
+                let img_spec = d
+                    .get("image")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|s| !s.is_empty());
+                let loads =
+                    img_spec.is_some_and(|s| aitna_core::finish::image_loads(s, Some(base_dir)));
+                let mut rec = serde_json::json!({
+                    "finish": fi, "material": mi, "channel": ch, "def": d, "color": color,
+                });
+                match texbake::spec_from_def(d, loads) {
+                    // An author's own image: the raster is the file's, not this
+                    // rasterizer's, so there is nothing here to grade.
+                    None => {
+                        rec["kind"] = serde_json::json!("image");
+                    }
+                    Some(spec) => {
+                        let img = texbake::bake(&spec, texbake::PX, color);
+                        rec["kind"] = serde_json::json!(spec.kind.name());
+                        rec["w"] = serde_json::json!(img.w);
+                        rec["h"] = serde_json::json!(img.h);
+                        rec["rgb"] = serde_json::json!(b64(&img.rgb));
+                        rec["png"] = serde_json::json!(b64(&img.png()));
+                    }
+                }
+                out.push(rec);
+            }
+            // A travelling emissive trace has no `TextureDef` — the reference
+            // drives Emission Strength from a node graph. The GLB carries the
+            // trace's SNAPSHOT as a raster, so the gate grades it here too.
+            if let Some(fl) = m.get("flow").and_then(serde_json::Value::as_f64) {
+                let w = m
+                    .get("flow_width")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.1);
+                let img = texbake::bake_flow(fl, w, texbake::PX);
+                out.push(serde_json::json!({
+                    "finish": fi, "material": mi, "channel": "flow", "color": true,
+                    "def": {"flow": fl, "flow_width": w},
+                    "kind": "flow", "w": img.w, "h": img.h,
+                    "rgb": b64(&img.rgb), "png": b64(&img.png()),
+                }));
+            }
+        }
+    }
+
+    serde_json::json!({
+        "aitna_textures": 1,
+        "path": rel,
+        "shape": name,
+        "textures": out,
+    })
+}
+
+fn materials_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
+    let (mut v, ms) = with_ms(|| materials_file_envelope_impl(path, rel));
+    stamp_ms(&mut v, ms);
+    v
+}
+
+fn materials_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
+    use aitna_core::ast::StmtKind;
+    use aitna_core::finish::{apply_finishes, slot_areas, PartIn};
+    use aitna_core::realize::{rest_part_worlds, Mesh};
+    use aitna_core::rigmath::{Joint, JointKind};
+    use std::collections::HashMap;
+
+    let fail = |msg: String| serde_json::json!({"aitna_materials": 1, "path": rel, "error": msg});
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{e}")),
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => return fail(format!("parse: {}", e.message())),
+    };
+    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string());
+    let entry = shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .or_else(|| shapes.last());
+    let Some((name, body)) = entry.copied() else {
+        return fail("no top-level shape to realize (a library module)".into());
+    };
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::compile::compile_static_in(
+            name,
+            body,
+            &src,
+            Some(rel),
+            &std::collections::BTreeMap::new(),
+            &prog,
+            Some(base_dir),
+        )
+    }));
+    let ir = match compiled {
+        Ok(Ok(ir)) => ir,
+        Ok(Err(msg)) => return fail(msg),
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+
+    // Realize every part in its OWN frame first: the reference resolves every
+    // finish selector on the LOCAL mesh, because `apply_finishes` runs before
+    // the rig poses anything. The rest pose only lands afterwards, for the area.
+    let mut names: Vec<String> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    let mut geos: Vec<serde_json::Value> = Vec::new();
+    let mut meshes: Vec<Mesh> = Vec::new();
+    let mut errors: Vec<serde_json::Value> = Vec::new();
+    for p in &ir.parts {
+        let pname = p.id.replace("::", "__");
+        let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            aitna_core::realize::realize_value(&p.geo)
+        }));
+        match realized {
+            Ok(Ok(Some(m))) => {
+                names.push(pname);
+                ids.push(p.id.clone());
+                geos.push(p.geo.clone());
+                meshes.push(m);
+            }
+            // no mesh of its own (a bare Path/Edges value) — the reference drops
+            // the part too, so no golden carries the name.
+            Ok(Ok(None)) => {}
+            Ok(Err(msg)) => errors.push(serde_json::json!({"name": pname, "error": msg})),
+            Err(panic) => errors.push(serde_json::json!({
+                "name": pname, "error": format!("panic: {}", panic_message(&panic)),
+            })),
+        }
+    }
+
+    let parts_in: Vec<PartIn<'_>> = (0..names.len())
+        .map(|i| PartIn {
+            name: &names[i],
+            geo: &geos[i],
+            mesh: &meshes[i],
+        })
+        .collect();
+    let resolved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        apply_finishes(&parts_in, &ir.finishes, Some(base_dir))
+    }));
+    let resolved = match resolved {
+        Ok(r) => r,
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+    drop(parts_in);
+
+    // The rest pose is the second matrix: `render.build` parents each owned part
+    // under its joint's empty, and the golden reads `matrix_world` after it
+    // lands. Area is a world-space number, so it applies here.
+    let joints: Vec<Joint> = ir
+        .joints
+        .iter()
+        .map(|j| Joint {
+            id: j.id.clone(),
+            kind: JointKind::from(j.kind.as_str()),
+            pivot: vec3_or_zero(&j.pivot),
+            axis: vec3_or_zero(&j.axis),
+            path_pieces: j.path_pieces.clone(),
+            parent: j.parent.clone(),
+            rest: j.rest,
+        })
+        .collect();
+    let owner: HashMap<String, String> = ir
+        .parts
+        .iter()
+        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
+        .collect();
+    let worlds = rest_part_worlds(&joints, &owner);
+
+    let mut out: Vec<serde_json::Value> = Vec::with_capacity(names.len());
+    for (i, pm) in resolved.iter().enumerate() {
+        if let Some(why) = &pm.error {
+            out.push(serde_json::json!({"name": names[i], "error": why}));
+            continue;
+        }
+        let mut mesh = meshes[i].clone();
+        if let Some(w) = worlds.get(&ids[i]) {
+            mesh.transform(w);
+        }
+        let areas = slot_areas(&mesh, pm);
+        let slots: Vec<serde_json::Value> = pm
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(k, s)| {
+                serde_json::json!({
+                    "name": s.name,
+                    "area": areas.get(k).copied().unwrap_or(0.0),
+                    "pbr": s.pbr,
+                })
+            })
+            .collect();
+        out.push(serde_json::json!({"name": names[i], "slots": slots}));
+    }
+    out.extend(errors);
+
+    serde_json::json!({
+        "aitna_materials": 1,
+        "path": rel,
+        "shape": name,
+        "parts": out,
+    })
+}
+
+/// `aitna dump --json <file|dir>` — ONE realize pass per part, feeding both the
+/// mesh contract (`realize --json`'s `parts`) and the material contract
+/// (`materials --json`'s `parts`) from the SAME `realize_value` call.
+///
+/// `mesh_equiv.py` and `material_equiv.py` each drive their own
+/// `aitna realize` / `aitna materials` subprocess over the whole corpus today,
+/// so the SDF-heavy, boolean-heavy tessellation in `realize_value` runs TWICE
+/// per part across a four-gate sweep. This command is the shared-dump input
+/// `grammar_freeze/shared_dump.py` builds once and splits for both gates to
+/// consume (`AITNA_MESH_EQUIV_RUST_JSON` / `AITNA_MATERIAL_EQUIV_RUST_JSON`),
+/// so the sweep pays for that tessellation once. `textures` and `anim` do NOT
+/// call `realize_value` (see their own doc comments), so they gain nothing
+/// from this command and stay on their own subcommands.
+///
+/// Field names deliberately do NOT collide with either downstream contract:
+/// `mesh_parts` mirrors `realize`'s `parts` (name/positions/triangles),
+/// `material_parts` mirrors `materials`'s `parts` (name/slots). A translator
+/// renames each back to `parts` when it splits the dump.
+fn cmd_dump(args: &[String]) -> ExitCode {
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                println!("{}", dump_file_envelope(&file, &rel.to_string_lossy()));
+            }
+        } else {
+            println!("{}", dump_file_envelope(p, path));
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// The `aitna dump --json` envelope for one source file. Structurally
+/// `realize_file_envelope` fused with `materials_file_envelope`: the same
+/// parse → compile → per-part `realize_value` → rest-pose transform sequence,
+/// walked ONCE, feeding both output arrays instead of running that sequence
+/// twice (once per subcommand) as an independent `realize` + `materials` pair
+/// does. Any divergence between this and the two commands it replaces is a
+/// bug in ONE of them — `grammar_freeze/shared_dump.py --prove` diffs a
+/// dump-driven sweep against two independent ones on the whole corpus to
+/// catch that.
+fn dump_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
+    let (mut v, ms) = with_ms(|| dump_file_envelope_impl(path, rel));
+    stamp_ms(&mut v, ms);
+    v
+}
+
+fn dump_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
+    use aitna_core::ast::StmtKind;
+    use aitna_core::finish::{apply_finishes, slot_areas, PartIn};
+    use aitna_core::realize::{rest_part_worlds, Mesh};
+    use aitna_core::rigmath::{Joint, JointKind};
+    use std::collections::HashMap;
+
+    let fail = |msg: String| serde_json::json!({"aitna_dump": 1, "path": rel, "error": msg});
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{e}")),
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => return fail(format!("parse: {}", e.message())),
+    };
+    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string());
+    let entry = shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .or_else(|| shapes.last());
+    let Some((name, body)) = entry.copied() else {
+        return fail("no top-level shape to realize (a library module)".into());
+    };
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::compile::compile_static_in(
+            name,
+            body,
+            &src,
+            Some(rel),
+            &std::collections::BTreeMap::new(),
+            &prog,
+            Some(base_dir),
+        )
+    }));
+    let ir = match compiled {
+        Ok(Ok(ir)) => ir,
+        Ok(Err(msg)) => return fail(msg),
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+
+    // ONE realize_value per part, in its own local frame — same order and the
+    // same drop rule (`Ok(None)` = a bare Path/Edges value, no mesh of its
+    // own) as `realize_parts` and `materials_file_envelope`.
+    let mut names: Vec<String> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    let mut geos: Vec<serde_json::Value> = Vec::new();
+    let mut meshes: Vec<Mesh> = Vec::new();
+    let mut errors: Vec<serde_json::Value> = Vec::new();
+    for p in &ir.parts {
+        let pname = p.id.replace("::", "__");
+        let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            aitna_core::realize::realize_value(&p.geo)
+        }));
+        match realized {
+            Ok(Ok(Some(m))) => {
+                names.push(pname);
+                ids.push(p.id.clone());
+                geos.push(p.geo.clone());
+                meshes.push(m);
+            }
+            Ok(Ok(None)) => {}
+            Ok(Err(msg)) => errors.push(serde_json::json!({"name": pname, "error": msg})),
+            Err(panic) => errors.push(serde_json::json!({
+                "name": pname, "error": format!("panic: {}", panic_message(&panic)),
+            })),
+        }
+    }
+
+    // Finishes resolve on the LOCAL mesh (`apply_finishes` runs before the rig
+    // poses anything) — same rule `materials_file_envelope` states.
+    let parts_in: Vec<PartIn<'_>> = (0..names.len())
+        .map(|i| PartIn {
+            name: &names[i],
+            geo: &geos[i],
+            mesh: &meshes[i],
+        })
+        .collect();
+    let resolved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        apply_finishes(&parts_in, &ir.finishes, Some(base_dir))
+    }));
+    let resolved = match resolved {
+        Ok(r) => r,
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+    drop(parts_in);
+
+    // The rest-pose transform is the second matrix, applied once, shared by
+    // both the mesh contract's world-space positions and the material
+    // contract's world-space slot areas.
+    let joints: Vec<Joint> = ir
+        .joints
+        .iter()
+        .map(|j| Joint {
+            id: j.id.clone(),
+            kind: JointKind::from(j.kind.as_str()),
+            pivot: vec3_or_zero(&j.pivot),
+            axis: vec3_or_zero(&j.axis),
+            path_pieces: j.path_pieces.clone(),
+            parent: j.parent.clone(),
+            rest: j.rest,
+        })
+        .collect();
+    let owner: HashMap<String, String> = ir
+        .parts
+        .iter()
+        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
+        .collect();
+    let worlds = rest_part_worlds(&joints, &owner);
+
+    let mut mesh_parts: Vec<serde_json::Value> = Vec::with_capacity(names.len());
+    let mut material_parts: Vec<serde_json::Value> = Vec::with_capacity(names.len());
+    for (i, pm) in resolved.iter().enumerate() {
+        if let Some(why) = &pm.error {
+            material_parts.push(serde_json::json!({"name": names[i], "error": why}));
+            // The mesh side still has a real mesh even when finish resolution
+            // errored — `realize --json` alone would still emit it — so the
+            // mesh contract is not starved by a materials-only failure.
+        }
+        let mut world_mesh = meshes[i].clone();
+        if let Some(w) = worlds.get(&ids[i]) {
+            world_mesh.transform(w);
+        }
+        let positions: Vec<f64> = world_mesh
+            .pos
+            .iter()
+            .flat_map(|v| v.iter().copied())
+            .collect();
+        let triangles: Vec<u32> = world_mesh
+            .tris
+            .iter()
+            .flat_map(|t| t.iter().copied())
+            .collect();
+        mesh_parts.push(serde_json::json!({
+            "name": names[i], "positions": positions, "triangles": triangles,
+        }));
+        if pm.error.is_some() {
+            continue;
+        }
+        let areas = slot_areas(&world_mesh, pm);
+        let slots: Vec<serde_json::Value> = pm
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(k, s)| {
+                serde_json::json!({
+                    "name": s.name,
+                    "area": areas.get(k).copied().unwrap_or(0.0),
+                    "pbr": s.pbr,
+                })
+            })
+            .collect();
+        material_parts.push(serde_json::json!({"name": names[i], "slots": slots}));
+    }
+    material_parts.extend(errors.iter().cloned());
+    // `errors` (realize_value failures — no mesh at all) never made it into
+    // `mesh_parts` either, matching `realize_parts`'s own error entries.
+    mesh_parts.extend(errors);
+
+    serde_json::json!({
+        "aitna_dump": 1,
+        "path": rel,
+        "shape": name,
+        "mesh_parts": mesh_parts,
+        "material_parts": material_parts,
+    })
+}
+
+/// Run one envelope builder under the stage recorder and return its wall time
+/// in milliseconds: the `"ms"` field of the `realize`, `materials`,
+/// `textures`, `dump` and `anim` envelopes, which `grammar_freeze/gate_timing.py`
+/// reads. The clock is `aitna_core::timings`'s, so the CLI reads time in one
+/// place.
+fn with_ms<R>(f: impl FnOnce() -> R) -> (R, f64) {
+    let (v, t) = aitna_core::timings::collect(aitna_core::timings::native_clock, f);
+    (v, t.total_ms)
+}
+
+/// Add the `"ms"` field to an envelope object.
+fn stamp_ms(v: &mut serde_json::Value, ms: f64) {
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("ms".into(), serde_json::json!(ms));
+    }
+}
+
+/// The `PATH.reached` file of `export glb --timings=PATH` (see `cmd_export`).
+static REACHED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Append one stage name to the `PATH.reached` file. A write failure is
+/// ignored: the file is a hint for a run that a time limit kills.
+fn note_reached(stage: aitna_core::timings::Stage) {
+    use std::io::Write;
+    if let Some(path) = REACHED.get() {
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path) {
+            let _ = writeln!(f, "{}", stage.name());
+        }
+    }
+}
+
+/// Where `--timings` writes the stage records: `--timings` alone is stderr,
+/// `--timings=PATH` is a file. One JSON object per line (NDJSON), one line per
+/// source file, so a directory run gives one line per program.
+enum TimingsSink {
+    Stderr,
+    File(String, Vec<String>),
+}
+
+impl TimingsSink {
+    /// The sink a `--timings` argument names, if `a` is one.
+    fn parse(a: &str) -> Option<TimingsSink> {
+        if a == "--timings" {
+            Some(TimingsSink::Stderr)
+        } else {
+            a.strip_prefix("--timings=")
+                .map(|p| TimingsSink::File(p.to_string(), Vec::new()))
+        }
+    }
+
+    /// One record: the `aitna_core::timings` record of one source file, with
+    /// the command and the path added.
+    fn push(&mut self, command: &str, path: &str, t: &serde_json::Value) {
+        let mut rec = t.clone();
+        if let Some(obj) = rec.as_object_mut() {
+            obj.insert("command".into(), serde_json::json!(command));
+            obj.insert("path".into(), serde_json::json!(path));
+        }
+        match self {
+            TimingsSink::Stderr => eprintln!("{rec}"),
+            TimingsSink::File(_, lines) => lines.push(rec.to_string()),
+        }
+    }
+
+    /// Write the file, if this sink is one. A write failure is reported, and it
+    /// does not change the exit code of the command: the record is a
+    /// measurement, not an output.
+    fn finish(self) {
+        if let TimingsSink::File(path, lines) = self {
+            let mut text = lines.join("\n");
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            if let Err(e) = std::fs::write(&path, text) {
+                eprintln!("aitna: --timings: writing {path}: {e}");
+            }
+        }
+    }
+}
+
+fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {
+    panic
+        .downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "panic".to_string())
+}
+
+/// Realize every part of one compiled asset, in the REST POSE.
+///
+/// Two things put a part in world space. The part's own transform is already
+/// baked into its Geo tree (`Xf` wrappers), which `realize` applies. The rig's
+/// REST POSE is not: `render.build` parents each owned part under its joint's
+/// empty, and the golden bake reads `matrix_world` after that pose lands. So
+/// `rigmath::part_worlds` — the pure port of that same parenting law — supplies
+/// the second matrix, and an UNOWNED part poses at the identity.
+///
+/// The emitted part name is the EXPORT name (`::` → `__`), which is what the
+/// reference's `_project_assembly_graph` hands the object namer, and therefore
+/// the key the goldens carry.
+fn realize_parts(ir: &aitna_core::ir::AssetIR) -> Vec<serde_json::Value> {
+    use aitna_core::realize::rest_part_worlds;
+    use aitna_core::rigmath::{Joint, JointKind};
+    use std::collections::HashMap;
+
+    let joints: Vec<Joint> = ir
+        .joints
+        .iter()
+        .map(|j| Joint {
+            id: j.id.clone(),
+            kind: JointKind::from(j.kind.as_str()),
+            pivot: vec3_or_zero(&j.pivot),
+            axis: vec3_or_zero(&j.axis),
+            path_pieces: j.path_pieces.clone(),
+            parent: j.parent.clone(),
+            rest: j.rest,
+        })
+        .collect();
+    let owner: HashMap<String, String> = ir
+        .parts
+        .iter()
+        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
+        .collect();
+    let worlds = rest_part_worlds(&joints, &owner);
+
+    let mut out = Vec::with_capacity(ir.parts.len());
+    for p in &ir.parts {
+        let name = p.id.replace("::", "__");
+        let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            aitna_core::realize::realize_value(&p.geo)
+        }));
+        let mesh = match realized {
+            Ok(Ok(Some(m))) => m,
+            // no mesh of its own (a bare Path/Edges value) — the reference drops
+            // the part too, so the golden has no such name.
+            Ok(Ok(None)) => continue,
+            Ok(Err(msg)) => {
+                out.push(serde_json::json!({"name": name, "error": msg}));
+                continue;
+            }
+            Err(panic) => {
+                out.push(serde_json::json!({
+                    "name": name,
+                    "error": format!("panic: {}", panic_message(&panic)),
+                }));
+                continue;
+            }
+        };
+        let mut mesh = mesh;
+        if let Some(w) = worlds.get(&p.id) {
+            mesh.transform(w);
+        }
+        let positions: Vec<f64> = mesh.pos.iter().flat_map(|v| v.iter().copied()).collect();
+        let triangles: Vec<u32> = mesh.tris.iter().flat_map(|t| t.iter().copied()).collect();
+        out.push(serde_json::json!({
+            "name": name,
+            "positions": positions,
+            "triangles": triangles,
+        }));
+    }
+    out
+}
+
+fn vec3_or_zero(v: &[f64]) -> [f64; 3] {
+    [
+        v.first().copied().unwrap_or(0.0),
+        v.get(1).copied().unwrap_or(0.0),
+        v.get(2).copied().unwrap_or(0.0),
+    ]
+}
+
+fn emit_parse_error(rel: &str, msg: &str, as_json: bool) {
+    if as_json {
+        let env = serde_json::json!({ "path": rel, "parse_error": msg });
+        println!("{env}");
+    } else {
+        println!("{rel}: PARSE REJECT — {msg}");
+    }
+}
+
+fn emit_shape_error(rel: &str, name: &str, msg: &str, as_json: bool) {
+    if as_json {
+        let env = serde_json::json!({ "path": rel, "shape": name, "error": msg });
+        println!("{env}");
+    } else {
+        println!("{rel}::{name} → SKIP: {msg}");
+    }
+}
+
+/// `aitna check [--json] <file>...` — parse each file and run the full semantic
+/// checker, reporting diagnostics.
+///
+/// Faithful to the Python `check_file` / `check_text`: it runs BOTH checker
+/// layers the reference runs in one pass — the AST-shape rules
+/// (`checker::check`: E-BIND / E-RANGE-CHAIN / E-FINISH-NOWITH / E-RELIEF-NODEPTH)
+/// and the semantic layer (`sem::check_in`), concatenated into one diagnostic
+/// list. `sem::check_in` is given `base_dir` = the file's parent directory, so
+/// `import`s resolve exactly as the reference resolves them relative to the
+/// source file's directory.
+///
+/// `--json` prints one envelope per file so a caller can tell a *parse reject*
+/// (`{"parsed": false, "parse_error": …, "diags": [{code, msg, span}]}`) apart
+/// from a *parsed-with-diagnostics* result (`{"parsed": true, "diags": […]}`).
+/// The `parsed` flag is the Python↔Rust differential fuzzer's key; a reject's
+/// `diags` carry the located `E-PARSE` (code + msg + line/col span) so editors /
+/// IDE highlights get the same shape a parsed-with-diagnostics result gives.
+/// `aitna module-info --json <file|dir>...` — resolve each file as an import
+/// ENTRY (base_dir = its parent, so `import "lib/x"` resolves exactly as the
+/// reference's `modules.load`) and emit its importer-facing SURFACE: the typed
+/// export map + the drivable authoring signatures. This is the emission the
+/// cross-language `grammar_freeze/import_equiv.py` gate consumes, so — like the
+/// `check --json` envelope — the shape below is LOAD-BEARING (pinned by
+/// `tests/module_info_cmd.rs`).
+///
+/// One envelope per file:
+///   `{"parsed": true, "exports": {member: "<Type>"}, "sigs": {shape: [key,…]},
+///     "diags": [{code, msg, span}]}`
+/// or a parse reject `{"parsed": false, "parse_error": …, "diags": [E-PARSE]}`.
+/// `exports`/`sigs` keys are SORTED and each `sigs` list is SORTED (the surface is
+/// a `BTreeMap`/`BTreeSet`), so the output is deterministic across runs.
+///
+/// A DIRECTORY argument is walked recursively for `*.aitna` and emitted as
+/// **NDJSON** — one envelope per line, each carrying a `"path"` key with the
+/// file's path RELATIVE to the walked directory — so the whole-corpus gate is a
+/// single subprocess. `base_dir` is still each file's own parent, so imports
+/// resolve identically to the single-file form.
+fn cmd_module_info(args: &[String]) -> ExitCode {
+    // `--json` is required (there is no human-readable form) but accepted as a
+    // flag for symmetry with the other subcommands.
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            // Batch: walk the tree, emit NDJSON keyed by relative path (sorted
+            // for a stable, diffable stream).
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                let env = module_info_envelope(&file, Some(&rel.to_string_lossy()));
+                println!("{env}");
+            }
+        } else {
+            let env = module_info_envelope(p, None);
+            println!("{env}");
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// Recursively collect `*.aitna` files under `dir` into `out`.
+/// `aitna anim --json <file|dir>` — the resolved `animate` channels of each
+/// file's entry-point shape, with their sampled curves: the record
+/// `grammar_freeze/anim_equiv.py` grades against the Python reference.
+///
+/// Framing is `realize --json`'s, key for key: one JSON object per file, NDJSON
+/// over a directory, an `error` field for an asset this port cannot answer for,
+/// and exit 0 even when every asset errored. An asset that declares no
+/// `animate` channel at all prints nothing — it is not part of the differential.
+fn cmd_anim(args: &[String]) -> ExitCode {
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                if let Some(v) = anim_file_envelope(&file, &rel.to_string_lossy()) {
+                    println!("{v}");
+                }
+            }
+        } else if let Some(v) = anim_file_envelope(p, path) {
+            println!("{v}");
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// The `aitna anim --json` envelope for one source file, or `None` when the
+/// file declares no `animate` channel (a static asset is not graded).
+fn anim_file_envelope(path: &Path, rel: &str) -> Option<serde_json::Value> {
+    let (v, ms) = with_ms(|| anim_file_envelope_impl(path, rel));
+    let mut v = v?;
+    stamp_ms(&mut v, ms);
+    Some(v)
+}
+
+fn anim_file_envelope_impl(path: &Path, rel: &str) -> Option<serde_json::Value> {
+    use aitna_core::ast::StmtKind;
+
+    let fail = |msg: String| Some(serde_json::json!({"path": rel, "error": msg}));
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{e}")),
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => return fail(format!("parse: {}", e.message())),
+    };
+    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string());
+    let entry = shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .or_else(|| shapes.last());
+    // No top-level shape at all is a library module: silent, like an asset with
+    // no `animate` — neither is part of this differential.
+    let (name, body) = entry.copied()?;
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let resolver = aitna_core::modules::Resolver::default();
+    let baked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::anim::bake(
+            name,
+            body,
+            &src,
+            Some(rel),
+            &prog,
+            Some(base_dir),
+            &resolver,
+        )
+    }));
+    let bake = match baked {
+        Ok(Ok(b)) => b,
+        Ok(Err(msg)) => return fail(msg),
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+    // An asset that resolves NO channel at all — neither declared nor
+    // instance-stamped — is static. The gate's corpus filter drops it, so a row
+    // for it would only be noise.
+    let ch = &bake.channels;
+    if ch.joint_keyed.is_empty()
+        && ch.coupled.is_empty()
+        && ch.material.is_empty()
+        && ch.geom.is_empty()
+    {
+        return None;
+    }
+    let mut v = serde_json::to_value(&bake).ok()?;
+    let obj = v.as_object_mut()?;
+    obj.insert("aitna_anim".into(), serde_json::json!(1));
+    obj.insert("path".into(), serde_json::json!(rel));
+    Some(v)
+}
+
+fn collect_aitna(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_aitna(&path, out)?;
+        } else if path.extension().and_then(|e| e.to_str()) == Some("aitna") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// Build the one-file module-info JSON envelope. `rel` (when set) adds the
+/// `"path"` key for the batch NDJSON stream.
+fn module_info_envelope(path: &Path, rel: Option<&str>) -> serde_json::Value {
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => {
+            let mut env = serde_json::json!({
+                "parsed": false,
+                "parse_error": format!("{e}"),
+                "diags": [],
+            });
+            if let Some(r) = rel {
+                env["path"] = serde_json::json!(r);
+            }
+            return env;
+        }
+    };
+    let li = LineIndex::new(&src);
+    let mut env = match aitna_core::parse(&src) {
+        Ok(prog) => {
+            let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+            let surface = aitna_core::sem::module_surface(&prog, base_dir);
+            let exports: serde_json::Map<String, serde_json::Value> = surface
+                .exports
+                .iter()
+                .map(|(k, ty)| (k.clone(), serde_json::json!(ty.to_string())))
+                .collect();
+            let sigs: serde_json::Map<String, serde_json::Value> = surface
+                .sigs
+                .iter()
+                .map(|(k, keys)| {
+                    let arr: Vec<&str> = keys.iter().map(String::as_str).collect();
+                    (k.clone(), serde_json::json!(arr))
+                })
+                .collect();
+            let diags: Vec<serde_json::Value> = surface
+                .diags
+                .iter()
+                .map(|d| {
+                    serde_json::json!({
+                        "code": d.code,
+                        "msg": d.msg,
+                        "span": li.span_json(d.span),
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "parsed": true,
+                "exports": exports,
+                "sigs": sigs,
+                "diags": diags,
+            })
+        }
+        Err(e) => serde_json::json!({
+            "parsed": false,
+            "parse_error": format!("{e}"),
+            "diags": [{
+                "code": e.code(),
+                "msg": e.message(),
+                "span": li.span_json(e.span()),
+            }],
+        }),
+    };
+    if let Some(r) = rel {
+        env["path"] = serde_json::json!(r);
+    }
+    env
+}
+
+fn cmd_check(args: &[String]) -> ExitCode {
+    let as_json = args.iter().any(|a| a == "--json");
+    // Opt-in STYLE tier (default OFF — the check contract is unchanged). `--styles`
+    // alone enables ALL rules; `--styles=house,bevel` enables a comma-list of rule
+    // slugs / profiles (`checker.py` `styles`). `None` = the styles-off default.
+    let styles: Option<Vec<String>> = args.iter().find_map(|a| {
+        if a == "--styles" {
+            Some(vec!["all".to_string()])
+        } else {
+            a.strip_prefix("--styles=")
+                .map(|spec| spec.split(',').map(|s| s.trim().to_string()).collect())
+        }
+    });
+    let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if files.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in files {
+        let src = match std::fs::read_to_string(path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+        };
+        match aitna_core::parse(&src) {
+            Ok(prog) => {
+                // base_dir = the file's parent directory (faithful to Python
+                // `check_file`). Bare file with no imports → identical to
+                // `sem::check`.
+                let base_dir = Path::new(path).parent().unwrap_or_else(|| Path::new("."));
+                // The reference emits both layers in a single list. checker::check
+                // owns the four AST-shape codes; sem::check_in never emits those,
+                // so a plain concatenation matches without double-counting.
+                let shape = aitna_core::checker::check(&prog);
+                let slugs: Vec<&str> = styles
+                    .iter()
+                    .flat_map(|rules| rules.iter().map(String::as_str))
+                    .collect();
+                let sem = aitna_core::sem::check_in_with_styles_src(
+                    &prog,
+                    base_dir,
+                    aitna_core::modules::Resolver::default(),
+                    &slugs,
+                    Some(&src),
+                );
+                if as_json {
+                    // Byte offset → (line, col) index over this file's source,
+                    // built once and shared by every diagnostic's span.
+                    let li = LineIndex::new(&src);
+                    let mut objs: Vec<serde_json::Value> = Vec::new();
+                    for d in &shape {
+                        // The four AST-shape codes carry the offending node's
+                        // span (stage 4b), anchored on the same node the Python
+                        // reference passes to `Checker.err` — rendered through
+                        // the same shared `LineIndex` as the sem diagnostics.
+                        objs.push(serde_json::json!({
+                            "code": d.code.label(),
+                            "msg": d.msg,
+                            "span": li.span_json(d.span),
+                        }));
+                    }
+                    for d in &sem {
+                        objs.push(serde_json::json!({
+                            "code": d.code,
+                            "msg": d.msg,
+                            "span": li.span_json(d.span),
+                        }));
+                    }
+                    let env = serde_json::json!({"parsed": true, "diags": objs});
+                    println!("{env}");
+                } else {
+                    let n = shape.len() + sem.len();
+                    let mut codes: Vec<&str> = shape.iter().map(|d| d.code.label()).collect();
+                    codes.extend(sem.iter().map(|d| d.code));
+                    if n == 0 {
+                        println!("{path}: OK — no diagnostics");
+                    } else {
+                        println!("{path}: {n} diagnostic(s) — {}", codes.join(", "));
+                    }
+                }
+            }
+            Err(e) => {
+                if as_json {
+                    // A reject now carries a full diagnostic (code + msg + located
+                    // span) in `diags`, mirroring the Python reference's
+                    // `CheckResult(parsed=False, diagnostics=[Diagnostic(E-PARSE,…)])`.
+                    // `parse_error` is retained (differential fuzzers key on it).
+                    let li = LineIndex::new(&src);
+                    let env = serde_json::json!({
+                        "parsed": false,
+                        "parse_error": format!("{e}"),
+                        "diags": [{
+                            "code": e.code(),
+                            "msg": e.message(),
+                            "span": li.span_json(e.span()),
+                        }],
+                    });
+                    println!("{env}");
+                } else {
+                    let li = LineIndex::new(&src);
+                    let (line, col) = li.line_col(e.span().start);
+                    println!("{path}: REJECT ({line}:{col}) — {e}");
+                }
+                // A parse reject is a legitimate verdict for `check` (the harness
+                // reads the envelope), not a process error — mirror `cmd_parse`'s
+                // exit convention only for the non-JSON path.
+                if !as_json {
+                    had_error = true;
+                }
+            }
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn cmd_parse(args: &[String]) -> ExitCode {
+    let as_json = args.iter().any(|a| a == "--json");
+    let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if files.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in files {
+        let src = match std::fs::read_to_string(path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+        };
+        match aitna_core::parse(&src) {
+            Ok(prog) => {
+                if as_json {
+                    match serde_json::to_string_pretty(&prog) {
+                        Ok(j) => println!("{j}"),
+                        Err(e) => {
+                            eprintln!("aitna: {path}: serialize: {e}");
+                            had_error = true;
+                        }
+                    }
+                } else {
+                    println!("{path}: OK — {} toplevel(s)", prog.len());
+                }
+            }
+            Err(e) => {
+                if as_json {
+                    let li = LineIndex::new(&src);
+                    let env = serde_json::json!({
+                        "parsed": false,
+                        "error": {
+                            "code": e.code(),
+                            "msg": e.message(),
+                            "span": li.span_json(e.span()),
+                        },
+                    });
+                    println!("{env}");
+                } else {
+                    let li = LineIndex::new(&src);
+                    let (line, col) = li.line_col(e.span().start);
+                    eprintln!("{path}: REJECT ({line}:{col}) — {e}");
+                }
+                had_error = true;
+            }
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// Export a native GLB through the SAME Rust realizer used by the browser.
+///
+/// The host-target aitna-wasm rlib contains the exporter. The CLI does not
+/// launch Blender, Node, a web browser, or a wasm runtime.
+fn cmd_export(args: &[String]) -> ExitCode {
+    if args.first().map(String::as_str) != Some("glb") {
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json] [--timings[=PATH]]");
+        return ExitCode::from(2);
+    }
+    let mut source: Option<&str> = None;
+    let mut output: Option<String> = None;
+    let mut target: Option<String> = None;
+    let mut texture_size: Option<u32> = None;
+    let mut clips = Vec::<serde_json::Value>::new();
+    let mut params = String::new();
+    let mut json = false;
+    let mut timings: Option<TimingsSink> = None;
+    let mut i = 1;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if matches!(a, "-h" | "--help") {
+            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json] [--timings[=PATH]]");
+            return ExitCode::SUCCESS;
+        }
+        if matches!(
+            a,
+            "-o" | "--output" | "--target" | "--clip" | "--params" | "--texture-size"
+        ) {
+            let Some(value) = args.get(i + 1) else {
+                eprintln!("aitna export glb: missing value for {a}");
+                return ExitCode::from(2);
+            };
+            match a {
+                "-o" | "--output" => output = Some(value.clone()),
+                "--target" => target = Some(value.clone()),
+                "--params" => params = value.clone(),
+                "--texture-size" => {
+                    texture_size = if value == "auto" {
+                        None
+                    } else {
+                        match value.parse::<u32>() {
+                            Ok(n @ (256 | 512 | 1024 | 2048)) => Some(n),
+                            _ => {
+                                eprintln!("aitna export glb: --texture-size must be auto, 256, 512, 1024, or 2048");
+                                return ExitCode::from(2);
+                            }
+                        }
+                    };
+                }
+                "--clip" => {
+                    let Some((name, channels)) = value.split_once('=') else {
+                        eprintln!("aitna export glb: --clip must be NAME=channel1,channel2");
+                        return ExitCode::from(2);
+                    };
+                    if name.is_empty() || channels.is_empty() {
+                        eprintln!("aitna export glb: --clip needs a name and at least one channel");
+                        return ExitCode::from(2);
+                    }
+                    clips.push(serde_json::json!({
+                        "name": name,
+                        "channels": channels.split(',').filter(|c| !c.is_empty()).collect::<Vec<_>>()
+                    }));
+                }
+                _ => unreachable!(),
+            }
+            i += 2;
+            continue;
+        }
+        if a == "--json" {
+            json = true;
+        } else if let Some(sink) = TimingsSink::parse(a) {
+            timings = Some(sink);
+        } else if a.starts_with('-') {
+            eprintln!("aitna export glb: unknown option {a}");
+            return ExitCode::from(2);
+        } else if source.is_none() {
+            source = Some(a);
+        } else if output.is_none() {
+            output = Some(a.to_string());
+        } else {
+            eprintln!("aitna export glb: unexpected argument {a}");
+            return ExitCode::from(2);
+        }
+        i += 1;
+    }
+    let Some(source) = source else {
+        eprintln!("aitna export glb: source .aitna file required");
+        return ExitCode::from(2);
+    };
+    let output = output.unwrap_or_else(|| {
+        Path::new(source)
+            .with_extension("glb")
+            .to_string_lossy()
+            .into_owned()
+    });
+    let text = match std::fs::read_to_string(source) {
+        Ok(text) => text,
+        Err(e) => {
+            eprintln!("aitna export glb: {source}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let clips_json = (!clips.is_empty()).then(|| serde_json::Value::Array(clips).to_string());
+    // With `--timings=PATH`, `PATH.reached` lists each stage when it first
+    // starts, so a build that is killed at a time limit still says how far it
+    // got. The file goes when the record is written.
+    let reached = match &timings {
+        Some(TimingsSink::File(p, _)) => Some(format!("{p}.reached")),
+        _ => None,
+    };
+    let built = match &reached {
+        Some(r) => {
+            let _ = std::fs::write(r, "");
+            let _ = REACHED.set(r.clone());
+            aitna_core::timings::collect_observed(
+                aitna_core::timings::native_clock,
+                note_reached,
+                || {
+                    aitna_wasm::realize_glb_native(
+                        &text,
+                        source,
+                        &params,
+                        clips_json,
+                        target,
+                        texture_size,
+                    )
+                },
+            )
+            .0
+        }
+        None => aitna_wasm::realize_glb_native(
+            &text,
+            source,
+            &params,
+            clips_json,
+            target,
+            texture_size,
+        ),
+    };
+    // The stage record goes out first, so a refused build is measured too. It
+    // never reaches the GLB or the `--json` review.
+    if let Some(mut sink) = timings {
+        let t: serde_json::Value =
+            serde_json::from_str(&built.timings()).unwrap_or(serde_json::Value::Null);
+        sink.push("export glb", source, &t);
+        sink.finish();
+        if let Some(r) = &reached {
+            let _ = std::fs::remove_file(r);
+        }
+    }
+    let report_text = built.review();
+    let report: serde_json::Value = match serde_json::from_str(&report_text) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("aitna export glb: malformed exporter review: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Some(error) = report.get("error") {
+        eprintln!("aitna export glb: {error}");
+        return ExitCode::FAILURE;
+    }
+    let Some(parts) = report.get("parts").and_then(serde_json::Value::as_array) else {
+        eprintln!("aitna export glb: exporter returned no parts review");
+        return ExitCode::FAILURE;
+    };
+    let errors: Vec<_> = parts
+        .iter()
+        .filter_map(|part| {
+            part.get("error").map(|e| {
+                format!(
+                    "{}: {e}",
+                    part.get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("?")
+                )
+            })
+        })
+        .collect();
+    if !errors.is_empty() || parts.is_empty() {
+        for error in errors {
+            eprintln!("aitna export glb: part failed: {error}");
+        }
+        if parts.is_empty() {
+            eprintln!("aitna export glb: no parts to export");
+        }
+        // Fail CLOSED: do not write a successful-looking but incomplete GLB.
+        return ExitCode::FAILURE;
+    }
+    let glb = built.glb();
+    let valid = glb.len() >= 28
+        && &glb[0..4] == b"glTF"
+        && u32::from_le_bytes(glb[4..8].try_into().unwrap()) == 2
+        && u32::from_le_bytes(glb[8..12].try_into().unwrap()) as usize == glb.len();
+    if !valid {
+        eprintln!("aitna export glb: exporter returned an empty or malformed GLB");
+        return ExitCode::FAILURE;
+    }
+    if let Err(e) = std::fs::write(&output, &glb) {
+        eprintln!("aitna export glb: writing {output}: {e}");
+        return ExitCode::FAILURE;
+    }
+    // Every advisory the exporter raised goes to stderr, so a lossy export is
+    // never silent. A warning does not change the exit code: the GLB is valid.
+    for a in report
+        .get("advisories")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let text = |k: &str| a.get(k).and_then(serde_json::Value::as_str).unwrap_or("");
+        let at: Vec<String> = a
+            .get("spans")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|sp| {
+                Some(format!(
+                    "{source}:{}:{}",
+                    sp.get("line")?.as_u64()?,
+                    sp.get("col")?.as_u64()?
+                ))
+            })
+            .collect();
+        let at = if at.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", at.join(", "))
+        };
+        eprintln!("aitna export glb: warning {}: {}{at}", text("code"), text("message"));
+    }
+    if json {
+        println!("{report_text}");
+    } else {
+        let tris: u64 = parts
+            .iter()
+            .filter_map(|p| p.get("tris").and_then(serde_json::Value::as_u64))
+            .sum();
+        println!(
+            "exported {} ({} parts, {} triangles, {} bytes)",
+            output,
+            parts.len(),
+            tris,
+            glb.len()
+        );
+    }
+    ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Byte offset helpers for the fixtures below (all-ASCII lines are 1 byte/char).
+    #[test]
+    fn zero_span_is_line1_col1() {
+        let li = LineIndex::new("part a = cube 1\n");
+        assert_eq!(li.line_col(0), (1, 1));
+        // A default Span maps its whole range to (1,1)..(1,1).
+        let s = li.span_json(Span::default());
+        assert_eq!(s["line"], 1);
+        assert_eq!(s["col"], 1);
+        assert_eq!(s["end_line"], 1);
+        assert_eq!(s["end_col"], 1);
+    }
+
+    #[test]
+    fn mid_line_token() {
+        // "part a = cube 1" — the `cube` head starts at byte 9 (0-based) → col 10.
+        let src = "part a = cube 1\n";
+        let li = LineIndex::new(src);
+        assert_eq!(&src[9..13], "cube");
+        assert_eq!(li.line_col(9), (1, 10)); // start
+        assert_eq!(li.line_col(13), (1, 14)); // exclusive end
+    }
+
+    #[test]
+    fn token_after_multibyte_char_uses_char_col_not_byte_col() {
+        // `√2` — U+221A is 3 UTF-8 bytes. `let r = √2` then a token on the SAME
+        // line after it must count as chars, not bytes.
+        // Bytes: l e t _ r _ = _ √(3 bytes) 2
+        //        0 1 2 3 4 5 6 7 8..10      11
+        let src = "let r = √2 + x\n";
+        let li = LineIndex::new(src);
+        // The `√` starts at byte 8; char col should be 9 (l,e,t,sp,r,sp,=,sp,√).
+        assert_eq!(src.as_bytes()[8], 0xE2); // first byte of √ (U+221A)
+        assert_eq!(li.line_col(8), (1, 9));
+        // The `2` is at byte 11 but char col 10 (√ is ONE char).
+        assert_eq!(&src[11..12], "2");
+        assert_eq!(li.line_col(11), (1, 10));
+        // The `x` is at byte 15 but char col 14 (byte-based would wrongly say 16).
+        assert_eq!(&src[15..16], "x");
+        assert_eq!(li.line_col(15), (1, 14));
+    }
+
+    #[test]
+    fn token_on_line_greater_than_one() {
+        // Line 3 starts after two newlines.
+        let src = "part a = cube 1\npart b = cube 2\npart c = cube 3\n";
+        let li = LineIndex::new(src);
+        // Byte offset of `c` on line 3: find it.
+        let off = src.find("part c").unwrap() as u32;
+        assert_eq!(li.line_col(off), (3, 1));
+        // The `cube` on line 3 is 9 chars in → col 10, line 3.
+        let cube3 = src[off as usize..].find("cube").unwrap() as u32 + off;
+        assert_eq!(li.line_col(cube3), (3, 10));
+    }
+
+    #[test]
+    fn offset_at_exact_line_start_is_col1() {
+        let src = "a\nbb\nccc\n";
+        let li = LineIndex::new(src);
+        // Byte 2 is the start of line 2 ("bb").
+        assert_eq!(&src[2..4], "bb");
+        assert_eq!(li.line_col(2), (2, 1));
+        // Byte 5 is the start of line 3 ("ccc").
+        assert_eq!(&src[5..8], "ccc");
+        assert_eq!(li.line_col(5), (3, 1));
+    }
+
+    #[test]
+    fn offset_past_eof_clamps() {
+        let src = "abc";
+        let li = LineIndex::new(src);
+        assert_eq!(li.line_col(999), (1, 4)); // clamped to len, col = 3 chars + 1
+    }
+}

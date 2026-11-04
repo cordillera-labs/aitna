@@ -1,0 +1,43 @@
+-- A reusable sensor pod (rectangular housing, one face is its mounting pad)
+-- carried by a vertical mast at two heights, one pod turned a quarter turn
+-- relative to the other.
+
+let housing_finish: Material = material(base_color:(0.15,0.16,0.18), metallic:0.2, roughness:0.55)
+let lens_finish: Material = material(base_color:(0.05,0.35,0.4), metallic:0.6, roughness:0.15,
+  emission:(0.05,0.4,0.45), emission_strength:0.3)
+let mast_finish: Material = material(base_color:(0.5,0.52,0.55), metallic:0.85, roughness:0.35)
+
+sensor_pod = shape {
+  param pod_reach:  distance in 0.04..0.12 = 0.08   -- mount face to front face
+  param pod_height: distance in 0.03..0.08 = 0.05   -- vertical extent
+  param pod_width:  distance in 0.03..0.08 = 0.06   -- lateral extent
+
+  part body = box((0, -pod_width/2, -pod_height/2), (pod_reach, pod_width/2, pod_height/2))
+              |> round(0.004)
+
+  surface front = planar(normal:(1,0,0)) on body
+  surface lens  = disc(pod_height * 0.32) on front @ center
+  emboss lens depth:0.004
+
+  anchor pad = planar(normal:(-1,0,0)) on body @ center   -- the designated mounting pad, outward
+
+  finish body with:housing_finish
+  finish lens with:lens_finish
+}
+
+sensor_mast = shape {
+  param mast_height: distance in 0.6..1.6 = 1.0
+  param mast_radius: distance in 0.02..0.05 = 0.03
+  param pod_low_v:  ratio in 0.15..0.5 = 30%
+  param pod_high_v: ratio in 0.5..0.9  = 70%
+
+  part spar = disc(mast_radius) |> extrude(mast_height)
+
+  part pod_lower = sensor_pod()
+  part pod_upper = sensor_pod()
+
+  attach pod_lower to:(cylindrical on spar) at:(0%, pod_low_v)  by:pad
+  attach pod_upper to:(cylindrical on spar) at:(0%, pod_high_v) by:pad roll:(pi/2)
+
+  finish spar with:mast_finish
+}

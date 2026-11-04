@@ -1,0 +1,148 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/gauge_pod.aitna",
+  "eval_skips": [],
+  "parts": {
+    "boiler": {
+      "slots": [
+        {
+          "area": 4.00595095,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.219999999,
+              0.230000004,
+              0.25,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.850000024,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 4.00595095
+    },
+    "gauge__housing_body": {
+      "slots": [
+        {
+          "area": 0.0383889477,
+          "area_fraction": 0.936699049,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.720000029,
+              0.730000019,
+              0.75,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.00105599563,
+          "area_fraction": 0.0257665334,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.779999971,
+              0.0500000007,
+              0.0500000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.200000003,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.00153828146,
+          "area_fraction": 0.0375344172,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.939999998,
+              0.930000007,
+              0.889999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0409832248
+    },
+    "gauge__needle": {
+      "slots": [
+        {
+          "area": 0.000935999025,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.779999971,
+              0.0500000007,
+              0.0500000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.200000003,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000935999025
+    },
+    "gauge__pivot_hub": {
+      "slots": [
+        {
+          "area": 0.00100373145,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00100373145
+    }
+  },
+  "shape": "gauge_pod"
+}

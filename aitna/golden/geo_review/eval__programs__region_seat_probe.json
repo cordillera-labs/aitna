@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "barrel",
+    "pads__0__body",
+    "pads__1__body",
+    "plate",
+    "unit__drum"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/region_seat_probe.aitna",
+  "shape": "region_seat_probe",
+  "tier": "standard"
+}

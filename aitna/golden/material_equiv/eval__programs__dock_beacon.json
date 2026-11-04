@@ -1,0 +1,102 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/dock_beacon.aitna",
+  "eval_skips": [],
+  "parts": {
+    "base": {
+      "slots": [
+        {
+          "area": 0.499804727,
+          "area_fraction": 0.805897871,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.349999994,
+              0.360000014,
+              0.379999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0500000007,
+            "roughness": 0.800000012,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.120378978,
+          "area_fraction": 0.194102129,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.850000024,
+              0.5,
+              0.0500000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.100000001,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.620183705
+    },
+    "lamp_post": {
+      "slots": [
+        {
+          "area": 0.0630948866,
+          "area_fraction": 0.957226767,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.0500000007,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.300000012,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.00281936566,
+          "area_fraction": 0.0427732328,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.949999988,
+              1.0,
+              1.0
+            ],
+            "emission_color": [
+              0.600000024,
+              0.949999988,
+              1.0
+            ],
+            "emission_strength": 6.0,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0659142523
+    }
+  },
+  "shape": "dock_beacon"
+}

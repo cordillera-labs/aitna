@@ -1,0 +1,27 @@
+stamp_seal = shape {
+  param puck_radius: distance in 0.45..0.65 = 0.55
+  param puck_height: distance in 0.16..0.28 = 0.22
+  let dark_matte: Material = material(base_colour: (0.08, 0.08, 0.09), metallic: 0.1, roughness: 0.85)
+  let brass_plate: Material = material(base_colour: (0.72, 0.58, 0.24), metallic: 1, roughness: 0.3)
+  let bright_boss: Material = material(base_colour: (0.85, 0.87, 0.9), metallic: 1, roughness: 0.08)
+  # the heavy squat puck body
+  part puck = cyl(puck_radius, puck_height) |> bevel(0.015)
+  surface puck_top = planar(normal: (0, 0, 1)) on puck
+  # tiered relief proportions, all derived from the puck's own radius
+  let platform_radius: distance = puck_radius * 0.58
+  let platform_rise: distance = 0.045
+  let boss_radius: distance = puck_radius * 0.29
+  let boss_rise: distance = 0.05
+  let dimple_radius: distance = puck_radius * 0.09
+  let dimple_depth: distance = 0.012
+  surface platform_mark = (disc(platform_radius) on puck_top) @ center
+  surface boss_mark = (disc(boss_radius) on puck_top) @ center
+  surface dimple_mark = (disc(dimple_radius) on puck_top) @ center
+  # one fused piece: platform raises off the puck top, the boss rides the
+  # platform (heights compose additively), the dimple presses into the boss
+  emboss platform_mark depth:platform_rise with:brass_plate
+  emboss boss_mark depth:boss_rise with:bright_boss
+  engrave dimple_mark depth:dimple_depth
+  finish dimple_mark with:bright_boss
+  finish puck with:dark_matte
+}

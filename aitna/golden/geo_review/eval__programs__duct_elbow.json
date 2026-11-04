@@ -1,0 +1,37 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "bottom_flange"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "pipe_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "side_flange"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "bottom_flange",
+    "pipe_body",
+    "side_flange"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/duct_elbow.aitna",
+  "shape": "duct_elbow",
+  "tier": "standard"
+}

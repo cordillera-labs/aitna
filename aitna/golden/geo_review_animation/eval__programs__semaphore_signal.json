@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "pin"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "post",
+          "pin",
+          0.01995717964438724
+        ]
+      ],
+      "parts": [
+        "pin",
+        "post"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "arm",
+    "pin",
+    "post"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/semaphore_signal.aitna",
+  "shape": "semaphore_signal",
+  "tier": "animation"
+}

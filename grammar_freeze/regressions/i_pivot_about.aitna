@@ -1,0 +1,6 @@
+pivot_stated = shape {
+  part kept = cube(0.2) |> move((0.4, 0, 0)) |> rotz(0.3, about: origin)
+  part inplace = cube(0.3) |> move((0, 0.5, 0)) |> rotz(0.4, about: center)
+  part atpoint = cube(0.4) |> move((0, 0, 0.6)) |> rotx(0.5, about: (0, 0, 0.6))
+  part onframe = cube(0.5) |> move((0.7, 0, 0)) |> rotate(0.6, frame(origin: (0.7, 0, 0), normal: (0, 0, 1)))
+}

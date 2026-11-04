@@ -1,0 +1,63 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base_plinth",
+        "lamp_globe"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base_plinth",
+        "pole"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "lamp_globe",
+        "pole"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "lamp_globe",
+          "pole",
+          0.14856573586141164
+        ],
+        [
+          "base_plinth",
+          "pole",
+          0.08000000481031168
+        ]
+      ],
+      "parts": [
+        "base_plinth",
+        "lamp_globe",
+        "pole"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 14,
+  "ok": true,
+  "parts": [
+    "base_plinth",
+    "lamp_globe",
+    "pole",
+    "rotor",
+    "topper"
+  ],
+  "pieces": 9,
+  "rel": "aitna/eval/programs/carnival_marquee.aitna",
+  "shape": "carnival_marquee",
+  "tier": "animation"
+}

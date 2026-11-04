@@ -1,0 +1,6 @@
+hull = shape {
+  part s = sphere(0.2)
+}
+d = shape {
+  part a = hull()
+}

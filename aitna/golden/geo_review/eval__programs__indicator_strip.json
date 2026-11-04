@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "plate"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/indicator_strip.aitna",
+  "shape": "indicator_strip",
+  "tier": "standard"
+}

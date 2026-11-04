@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "plate"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/rivet_field_panel.aitna",
+  "shape": "rivet_field_panel",
+  "tier": "animation"
+}

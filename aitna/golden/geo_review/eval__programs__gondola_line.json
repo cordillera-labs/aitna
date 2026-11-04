@@ -1,0 +1,45 @@
+{
+  "advisories": [
+    {
+      "code": "B-CARRY",
+      "joint": "ride",
+      "parts": [
+        "cable"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "footing_left",
+        "pylon_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "footing_right",
+        "pylon_right"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "cable",
+    "footing_left",
+    "footing_right",
+    "gondola",
+    "pylon_left",
+    "pylon_right",
+    "sheave_left",
+    "sheave_right"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/gondola_line.aitna",
+  "shape": "gondola_line",
+  "tier": "standard"
+}

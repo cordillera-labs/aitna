@@ -1,0 +1,395 @@
+//! `Geo::Edges` — a solid's edges as PATH geometry.
+//!
+//! The reference assembles these in `realize.py` (`_raw_segments`,
+//! `_assemble_polylines`, `_edges_paths`) by walking `bm.edges` — the edge list
+//! of Blender's OWN faces. A cylinder cap is one n-gon there, so its rim is 48
+//! edges and its interior carries none. This module reads the same list off
+//! `region::merge`, which recovers exactly those faces from the triangle soup
+//! (RESEARCH, "Sweep-along-`edges` and `bridge` cannot be closed by a triangle
+//! soup port").
+//!
+//! Three consumers read it: a sweep rail, a `map` target, and a selective
+//! bevel's edge selector.
+//!
+//! # The traversal order is NOT reproducible, and does not need to be
+//!
+//! `_assemble_polylines` picks `cands[0]` out of a Python `set` and iterates
+//! `for ek in edges` over another one, so which maximal polyline a segment
+//! lands in depends on CPython's set order. This module walks the same
+//! adjacency in SORTED order instead. The assembled SET of segments is
+//! identical either way; only the split into polylines and each polyline's
+//! direction can differ, and every corpus consumer sweeps a `disc` profile,
+//! whose tube is invariant under both.
+
+use crate::mat4::{Mat4, Vec3};
+use crate::geo::Geo;
+use crate::realize::Mesh;
+use crate::region::{self, Regions};
+use std::collections::HashMap;
+
+fn sub(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn dot(a: Vec3, b: Vec3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn norm(v: Vec3) -> f64 {
+    crate::vecnorm::vector_norm(&mut [v[0], v[1], v[2]])
+}
+
+fn unit(v: Vec3) -> Vec3 {
+    let n = norm(v);
+    if n > 0.0 {
+        [v[0] / n, v[1] / n, v[2] / n]
+    } else {
+        v
+    }
+}
+
+/// The reference's assembly key: a coordinate rounded to 5 decimals
+/// (`realize.py::_seg_key`).
+fn seg_key(p: Vec3) -> [i64; 3] {
+    let r = |x: f64| libm::round(x * 1.0e5) as i64;
+    [r(p[0]), r(p[1]), r(p[2])]
+}
+
+/// `realize.py::_face_host` — the solid under a face selector.
+fn face_host(g: &Geo) -> Option<&Geo> {
+    match g {
+        Geo::SurfaceSel { host, .. } => host.as_deref(),
+        Geo::Faces { child, .. } => child.as_deref(),
+        other => Some(other),
+    }
+}
+
+/// The `normal:` filter vector of a face selector, if it carries one.
+fn sel_normal(g: &Geo) -> (Option<Vec3>, Option<i64>) {
+    fn v3(v: &serde_json::Value) -> Option<Vec3> {
+        let a = v.as_array()?;
+        if a.len() != 3 {
+            return None;
+        }
+        Some([a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?])
+    }
+    match g {
+        Geo::SurfaceSel { params, .. } => (params.get("normal").and_then(v3), None),
+        Geo::Faces { normal, index, .. } => (v3(normal), index.as_i64()),
+        _ => (None, None),
+    }
+}
+
+/// The mean of a region's boundary vertices — Blender's
+/// `BMFace.calc_center_median` on the n-gon the region recovers.
+fn region_centre(r: &Regions, rid: usize) -> Vec3 {
+    let mut c = [0.0, 0.0, 0.0];
+    let mut n = 0.0;
+    for lp in &r.regions[rid].loops {
+        for &v in lp {
+            let p = r.pos[v as usize];
+            c = [c[0] + p[0], c[1] + p[1], c[2] + p[2]];
+            n += 1.0;
+        }
+    }
+    if n > 0.0 {
+        [c[0] / n, c[1] / n, c[2] / n]
+    } else {
+        c
+    }
+}
+
+/// `realize.py::_selected_faces` — the regions a `SurfaceSel(planar)` or a
+/// `Faces` selector names, in the reference's canonical order (normal dot
+/// filter at 0.966, then a 3-decimal sort on the normal and the centre).
+fn selected_regions(sel: &Geo, r: &Regions) -> Vec<usize> {
+    let (nrm, index) = sel_normal(sel);
+    let mut ids: Vec<usize> = (0..r.regions.len()).collect();
+    if let Some(nv) = nrm {
+        if norm(nv) > 1e-9 {
+            let nv = unit(nv);
+            ids.retain(|&i| dot(r.regions[i].normal, nv) > 0.966);
+        }
+    }
+    let key = |i: &usize| {
+        let n = r.regions[*i].normal;
+        let c = region_centre(r, *i);
+        let q = |x: f64| libm::round(x * 1.0e3) as i64;
+        [q(n[0]), q(n[1]), q(n[2]), q(c[0]), q(c[1]), q(c[2])]
+    };
+    ids.sort_by_key(key);
+    if let Some(k) = index {
+        if !ids.is_empty() {
+            let n = ids.len() as i64;
+            let k = ((k % n) + n) % n;
+            return vec![ids[k as usize]];
+        }
+    }
+    ids
+}
+
+/// `realize.py::_edge_passes`.
+fn edge_passes(r: &Regions, a: u32, b: u32, regs: &[u32], by: &str, vec: Option<Vec3>) -> bool {
+    let v = match vec {
+        Some(v) if norm(v) > 1e-9 => unit(v),
+        _ => return true,
+    };
+    match by {
+        "direction" => {
+            let d = sub(r.pos[b as usize], r.pos[a as usize]);
+            norm(d) > 1e-9 && dot(unit(d), v).abs() > 0.966
+        }
+        "normal" => regs
+            .iter()
+            .any(|&g| dot(r.regions[g as usize].normal, v) > 0.966),
+        _ => true,
+    }
+}
+
+/// Every edge of the reference's face list: a manifold edge between two
+/// DIFFERENT regions, plus an open surface's boundary edges. An edge inside one
+/// region is a triangulation seam the reference does not have.
+fn all_face_edges(r: &Regions) -> Vec<((u32, u32), Vec<u32>)> {
+    let mut by_edge: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
+    for (i, t) in r.tris.iter().enumerate() {
+        let g = r.of_tri[i];
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let k = if a < b { (a, b) } else { (b, a) };
+            by_edge.entry(k).or_default().push(g);
+        }
+    }
+    let mut out: Vec<((u32, u32), Vec<u32>)> = by_edge
+        .into_iter()
+        .filter(|(_, g)| g.len() == 1 || g.iter().any(|x| *x != g[0]))
+        .collect();
+    for (_, g) in out.iter_mut() {
+        g.sort_unstable();
+        g.dedup();
+    }
+    out.sort_by_key(|(k, _)| *k);
+    out
+}
+
+/// World-space edge segments an `Edges` node selects, before assembly — the
+/// port of `realize.py::_raw_segments`.
+fn raw_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
+    let Geo::Edges { child, by, vec, .. } = g else {
+        return Err(format!("unsupported: Geo::Edges on {g:?}"));
+    };
+    let child = child.as_deref();
+    let vecv = vec.map(|v| [v[0], v[1], v[2]]);
+    if by == "boundary" {
+        let Some(sel) = child else { return Ok(Vec::new()) };
+        let Some(host) = face_host(sel) else {
+            return Ok(Vec::new());
+        };
+        let Some(m) = crate::realize::realize_in(host, mat)? else {
+            return Ok(Vec::new());
+        };
+        let r = region::merge(&m);
+        let chosen = selected_regions(sel, &r);
+        let inset: std::collections::HashSet<u32> =
+            chosen.iter().map(|&i| i as u32).collect();
+        // The topological boundary of the SELECTED region set: an edge with
+        // exactly ONE selected region on it.
+        let mut out = Vec::new();
+        for (k, regs) in all_face_edges(&r) {
+            let hits = regs.iter().filter(|g| inset.contains(g)).count();
+            if hits == 1 {
+                out.push((r.pos[k.0 as usize], r.pos[k.1 as usize]));
+            }
+        }
+        return Ok(out);
+    }
+    let Some(child) = child else {
+        return Ok(Vec::new());
+    };
+    let Some(m) = crate::realize::realize_in(child, mat)? else {
+        return Ok(Vec::new());
+    };
+    let r = region::merge(&m);
+    let mut out = Vec::new();
+    for (k, regs) in all_face_edges(&r) {
+        if edge_passes(&r, k.0, k.1, &regs, by, vecv) {
+            out.push((r.pos[k.0 as usize], r.pos[k.1 as usize]));
+        }
+    }
+    Ok(out)
+}
+
+/// Join segments that share an endpoint into maximal polylines and loops — the
+/// port of `realize.py::_assemble_polylines`, walking in SORTED order (see the
+/// module docs on traversal order).
+fn assemble(segs: &[(Vec3, Vec3)]) -> Vec<Vec<Vec3>> {
+    let mut coords: HashMap<[i64; 3], Vec3> = HashMap::new();
+    let mut adj: HashMap<[i64; 3], Vec<[i64; 3]>> = HashMap::new();
+    let mut edges: Vec<([i64; 3], [i64; 3])> = Vec::new();
+    for (a, b) in segs {
+        let (ka, kb) = (seg_key(*a), seg_key(*b));
+        if ka == kb {
+            continue;
+        }
+        coords.insert(ka, *a);
+        coords.insert(kb, *b);
+        let e = if ka <= kb { (ka, kb) } else { (kb, ka) };
+        if !edges.contains(&e) {
+            edges.push(e);
+            adj.entry(ka).or_default().push(kb);
+            adj.entry(kb).or_default().push(ka);
+        }
+    }
+    for v in adj.values_mut() {
+        v.sort_unstable();
+    }
+    edges.sort_unstable();
+    let mut used: std::collections::HashSet<([i64; 3], [i64; 3])> = Default::default();
+    let ord = |a: [i64; 3], b: [i64; 3]| if a <= b { (a, b) } else { (b, a) };
+    let mut paths: Vec<Vec<Vec3>> = Vec::new();
+    let trace = |start: [i64; 3],
+                     next: [i64; 3],
+                     used: &mut std::collections::HashSet<([i64; 3], [i64; 3])>|
+     -> Vec<[i64; 3]> {
+        let mut chain = vec![start, next];
+        used.insert(ord(start, next));
+        let mut cur = next;
+        loop {
+            let cand = adj
+                .get(&cur)
+                .and_then(|v| v.iter().find(|&&k| !used.contains(&ord(cur, k))).copied());
+            let Some(nk) = cand else { break };
+            used.insert(ord(cur, nk));
+            chain.push(nk);
+            cur = nk;
+            if cur == start {
+                break;
+            }
+        }
+        chain
+    };
+    // open chains from the degree-1 ends first, then the loops and leftovers
+    let mut ends: Vec<[i64; 3]> = adj
+        .iter()
+        .filter(|(_, v)| v.len() == 1)
+        .map(|(k, _)| *k)
+        .collect();
+    ends.sort_unstable();
+    for k in ends {
+        let nbs: Vec<[i64; 3]> = adj[&k].clone();
+        for nb in nbs {
+            if used.contains(&ord(k, nb)) {
+                continue;
+            }
+            let ch = trace(k, nb, &mut used);
+            paths.push(ch.iter().map(|c| coords[c]).collect());
+        }
+    }
+    for (a, b) in edges.iter().copied() {
+        if used.contains(&(a, b)) {
+            continue;
+        }
+        let ch = trace(a, b, &mut used);
+        paths.push(ch.iter().map(|c| coords[c]).collect());
+    }
+    paths
+}
+
+/// The public assembler: an `Edges` node to world-space polylines. Handles
+/// `by:"shared"` (the segments in BOTH sets) and `index` (the k-th path).
+pub fn edges_paths(g: &Geo, mat: &Mat4) -> Result<Vec<Vec<Vec3>>, String> {
+    let Geo::Edges {
+        by,
+        child,
+        other,
+        index,
+        ..
+    } = g
+    else {
+        return Err("unsupported: Geo::Edges".to_string());
+    };
+    let segs: Vec<(Vec3, Vec3)> = if by == "shared" {
+        // `(∂A) ∩ (∂B)` — the reference reads `child` and `other` as edge SETS
+        // in their own right, never `g` itself (`realize.py::_edges_paths`).
+        let a = match child.as_deref() {
+            Some(c) => raw_segments(c, mat)?,
+            None => Vec::new(),
+        };
+        let b = match other.as_deref() {
+            Some(o) => raw_segments(o, mat)?,
+            None => Vec::new(),
+        };
+        let bset: std::collections::HashSet<([i64; 3], [i64; 3])> = b
+            .iter()
+            .map(|(p, q)| {
+                let (kp, kq) = (seg_key(*p), seg_key(*q));
+                if kp <= kq {
+                    (kp, kq)
+                } else {
+                    (kq, kp)
+                }
+            })
+            .collect();
+        a.into_iter()
+            .filter(|(p, q)| {
+                let (kp, kq) = (seg_key(*p), seg_key(*q));
+                bset.contains(&if kp <= kq { (kp, kq) } else { (kq, kp) })
+            })
+            .collect()
+    } else {
+        raw_segments(g, mat)?
+    };
+    let mut paths = assemble(&segs);
+    if let Some(k) = index {
+        if !paths.is_empty() {
+            let n = paths.len() as i64;
+            let k = ((k % n) + n) % n;
+            paths = vec![paths.remove(k as usize)];
+        }
+    }
+    Ok(paths)
+}
+
+/// The world-space segments a selective bevel's selector names — every
+/// consecutive pair of an assembled path, exactly as
+/// `realize.py::_bevel_selective` builds them.
+pub fn selector_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
+    let mut out = Vec::new();
+    for p in edges_paths(g, mat)? {
+        for k in 0..p.len().saturating_sub(1) {
+            out.push((p[k], p[k + 1]));
+        }
+    }
+    Ok(out)
+}
+
+/// The edge count of a mesh's recovered face list — used by the tests and by
+/// `Bridge`.
+pub fn face_edge_count(m: &Mesh) -> usize {
+    all_face_edges(&region::merge(m)).len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::realize::{bm_box, bm_cone};
+
+    #[test]
+    fn a_box_reports_twelve_edges_in_one_or_more_loops() {
+        let m = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        assert_eq!(face_edge_count(&m), 12);
+        let r = region::merge(&m);
+        let segs: Vec<(Vec3, Vec3)> = all_face_edges(&r)
+            .into_iter()
+            .map(|(k, _)| (r.pos[k.0 as usize], r.pos[k.1 as usize]))
+            .collect();
+        let paths = assemble(&segs);
+        let total: usize = paths.iter().map(|p| p.len() - 1).sum();
+        assert_eq!(total, 12, "every edge lands in exactly one polyline");
+    }
+
+    #[test]
+    fn a_cylinder_reports_its_rim_and_its_verticals() {
+        let seg = 16;
+        let m = bm_cone(1.0, 1.0, 2.0, seg);
+        assert_eq!(face_edge_count(&m), 3 * seg);
+    }
+}

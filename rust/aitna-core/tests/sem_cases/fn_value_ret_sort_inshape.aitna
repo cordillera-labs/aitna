@@ -1,0 +1,5 @@
+s = shape {
+  fn mk(): Solid = box((0,0,0),(1,1,1))
+  let edge: Path = mk
+  part b = cube(1)
+}

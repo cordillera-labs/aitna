@@ -1,0 +1,27 @@
+service_bot = shape {
+  # Boxy chassis on a base plate; swivel head; one articulated arm (shoulder + elbow_joint).
+  # All three pivots are declared joints so the rig can drive them.
+  # ── geometry ──────────────────────────────────────────────────────────────
+  part base_plate = cube((0.7, 0.7, 0.1)) |> bevel(0.03)
+  part chassis = cube((0.5, 0.4, 0.45)) |> bevel(0.04) |> move((0, 0, 0.275))  # sits on top of base_plate
+  # Head: a flattened boxy unit that swivels about vertical (Z) axis.
+  part head = cube((0.3, 0.25, 0.2)) |> bevel(0.03) |> move((0, 0, 0.65))  # centered above chassis top
+  # Upper arm segment: shoulder to elbow_joint.
+  part upper_arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.35)) |> move((0.35, 0, 0.45))  # offset to right side of chassis
+  # Forearm segment: elbow_joint to tip.
+  part forearm = box((-0.04, -0.04, 0), (0.04, 0.04, 0.28)) |> move((0.35, 0, 0.1))  # hangs below elbow_joint pivot
+  # ── anchors (1-D axis handles for joints) ────────────────────────────────
+  # Head swivel: vertical axis (Y-up world → Z in local coords) at the neck.
+  anchor neck_axis = axis(segment((0, 0, 0.55), (0, 0, 0.75)))
+  # Shoulder pivot: horizontal axis running left-right (X) at the shoulder.
+  anchor shoulder_axis = axis(segment((0.25, 0, 0.5), (0.45, 0, 0.5)))
+  # Elbow pivot: parallel horizontal axis at the lower end of the upper arm.
+  anchor elbow_axis = axis(segment((0.25, 0, 0.15), (0.45, 0, 0.15)))
+  # ── joints (each frees exactly one DOF param) ────────────────────────────
+  # Head swivel: full rotation about vertical neck axis.
+  joint head_swivel = hinge head to:neck_axis -> angle: angle in -3.14..3.14 rest: 0
+  # Shoulder: raises / lowers the upper arm.
+  joint shoulder = hinge upper_arm to:shoulder_axis -> angle: angle in -1..1.2 rest: 0
+  # Elbow: bends the forearm relative to the upper arm.
+  joint elbow_joint = hinge forearm to:elbow_axis -> angle: angle in 0..2.2 rest: 0.5
+}

@@ -1,0 +1,437 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/probe.aitna",
+  "eval_skips": [],
+  "parts": {
+    "antenna_mast": {
+      "slots": [
+        {
+          "area": 0.0823995396,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.5,
+              0.550000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0823995396
+    },
+    "bell_instruments": {
+      "slots": [
+        {
+          "area": 0.0178559808,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0178559808
+    },
+    "bus": {
+      "slots": [
+        {
+          "area": 1.99444168,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.99444168
+    },
+    "cone_vents": {
+      "slots": [
+        {
+          "area": 0.0294000124,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.300000012,
+              0.349999994,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.449999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0294000124
+    },
+    "dish": {
+      "slots": [
+        {
+          "area": 0.101497166,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.819999993,
+              0.670000017,
+              0.119999997,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.101497166
+    },
+    "mast_rings": {
+      "slots": [
+        {
+          "area": 0.0198805983,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0198805983
+    },
+    "nose_cone": {
+      "slots": [
+        {
+          "area": 0.375292231,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.375292231
+    },
+    "panel_neg": {
+      "slots": [
+        {
+          "area": 0.562724123,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.562724123
+    },
+    "panel_pos": {
+      "slots": [
+        {
+          "area": 0.562724123,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.562724123
+    },
+    "pod_eye": {
+      "slots": [
+        {
+          "area": 0.0250932953,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.100000001,
+              0.899999976,
+              0.5,
+              1.0
+            ],
+            "emission_color": [
+              0.100000001,
+              0.899999976,
+              0.5
+            ],
+            "emission_strength": 4.0,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0250932953
+    },
+    "sensor_pod": {
+      "slots": [
+        {
+          "area": 0.603339225,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.603339225
+    },
+    "sensor_studs": {
+      "slots": [
+        {
+          "area": 0.0718263027,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0718263027
+    },
+    "solar_cells_neg": {
+      "slots": [
+        {
+          "area": 0.302080024,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.0799999982,
+              0.180000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.200000003,
+            "roughness": 0.699999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.302080024
+    },
+    "solar_cells_pos": {
+      "slots": [
+        {
+          "area": 0.302080024,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.0799999982,
+              0.180000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.200000003,
+            "roughness": 0.699999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.302080024
+    },
+    "strut_neg": {
+      "slots": [
+        {
+          "area": 0.023505517,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.5,
+              0.550000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.023505517
+    },
+    "strut_pos": {
+      "slots": [
+        {
+          "area": 0.023505517,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.5,
+              0.550000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.023505517
+    },
+    "thruster_bell": {
+      "slots": [
+        {
+          "area": 0.69270122,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.300000012,
+              0.349999994,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.449999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.69270122
+    }
+  },
+  "shape": "probe"
+}

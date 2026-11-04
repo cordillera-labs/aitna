@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "back_plate",
+    "cover_panel"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/junction_box.aitna",
+  "shape": "junction_box",
+  "tier": "standard"
+}

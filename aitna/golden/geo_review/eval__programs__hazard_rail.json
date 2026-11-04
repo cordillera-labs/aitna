@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "rail"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/hazard_rail.aitna",
+  "shape": "hazard_rail",
+  "tier": "standard"
+}

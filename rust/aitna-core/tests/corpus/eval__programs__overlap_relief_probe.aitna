@@ -1,0 +1,15 @@
+# Two OVERLAPPING emboss marks on one shared surface handle: routes through the
+# §3.9 region ARRANGEMENT (arrange.region_meshes) instead of the disjoint conform
+# path. A minimal one-overlap golden — two equal quads whose footprints cross —
+# so the arrangement has three cells (A-only H, B-only H, A∩B 2H) joined by step
+# walls, assembled into one RAISED union solid (no cut).
+overlap_relief_probe = shape {
+  let steel: Material = material(base_colour: (0.52, 0.55, 0.58), metallic: 0.9, roughness: 0.3)
+  part plate = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1)) |> bevel(0.02)
+  surface top = planar(normal: (0, 0, 1)) on plate
+  surface a = (quad(0.3, 0.3) on top) @ (40%, 40%)
+  surface b = (quad(0.3, 0.3) on top) @ (55%, 55%)
+  emboss a depth:0.02
+  emboss b depth:0.02
+  finish plate with:steel
+}

@@ -1,0 +1,37 @@
+book_stand = shape {
+  param foot_radius:      distance in 0.25..0.4  = 0.32
+  param foot_height:      distance in 0.03..0.08 = 0.05
+  param post_height:      distance in 0.8..1.3   = 1.05
+  param post_radius_base: distance in 0.12..0.22 = 0.17
+  param post_radius_top:  distance in 0.07..0.14 = 0.1
+  param plate_width:      distance in 0.4..0.8   = 0.6
+  param plate_depth:      distance in 0.28..0.5  = 0.4
+
+  let reading_tilt:   angle    = deg(30)
+  let plate_thickness: distance = 0.02
+  let lip_height:      distance = 0.045
+  let lip_thickness:   distance = 0.016
+
+  part foot = cyl(radius: foot_radius, height: foot_height)
+    |> move((0, 0, foot_height / 2))
+
+  part post = cone(r_base: post_radius_base, height: post_height, r_top: post_radius_top)
+    |> move((0, 0, post_height / 2 + foot_height))
+
+  # The reading plate and its lip are built in one local frame, with the
+  # ORIGIN at the plate's BACK edge (the pivot the tilt rotates about) —
+  # the plate extends forward (−Y) from there and the lip stands on its
+  # front (reader-side) edge.
+  let plate: Solid = box((-plate_width / 2, -plate_depth, 0),
+                          (plate_width / 2, 0, plate_thickness))
+  let lip: Solid = box((-plate_width / 2, -plate_depth, 0),
+                        (plate_width / 2, -plate_depth + lip_thickness, plate_thickness + lip_height))
+  let reading_desk: Solid = plate ∪ lip
+
+  # Tilt about the back edge (still at the local origin), then lift the
+  # pivot onto the post's top so the desk's back edge sits centred on the
+  # post and the front (reader) edge dips down and forward by the tilt.
+  part reading_surface = reading_desk
+    |> rotx(reading_tilt)
+    |> move((0, 0, post_height + foot_height))
+}

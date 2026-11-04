@@ -1,0 +1,31 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "band__0__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "band__2__stud"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "band__0__stud",
+    "band__1__stud",
+    "band__2__stud",
+    "mid"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/sweep_ribbon_probe.aitna",
+  "shape": "sweep_ribbon_probe",
+  "tier": "standard"
+}

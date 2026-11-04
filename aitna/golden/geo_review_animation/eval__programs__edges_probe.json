@@ -1,0 +1,29 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "conduit"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "conduit_dir"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "conduit",
+    "conduit_dir"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/edges_probe.aitna",
+  "shape": "edges_probe",
+  "tier": "animation"
+}

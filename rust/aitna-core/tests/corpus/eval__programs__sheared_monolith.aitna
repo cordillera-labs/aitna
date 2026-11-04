@@ -1,0 +1,18 @@
+sheared_monolith = shape {
+  param body_width: distance in 0.6..1.4 = 0.9
+  param body_depth: distance in 0.5..1.1 = 0.7
+  param body_height: distance in 3..6 = 4.2
+  param shear_tilt: angle in 0.12..0.5 = 0.26
+  # height difference between the low edge and the tall edge of the slanted cut
+  let shear_rise: distance = body_width * tan(shear_tilt)
+  # the cut plane's height at x=0 (centred so the tall edge lands at body_height)
+  let cut_center_height: distance = body_height - shear_rise / 2
+  # the raw block must clear the cut plane everywhere under its footprint,
+  # so the intersection removes a full wedge instead of clipping against the box top
+  let raw_block_height: distance = body_height + shear_rise / 2 + 0.3
+  let raw_block: Solid = box((-body_width / 2, -body_depth / 2, 0), (body_width / 2, body_depth / 2, raw_block_height))
+  let shear_plane: Solid = halfspace(normal: (sin(shear_tilt), 0, -cos(shear_tilt)), at: (0, 0, cut_center_height))
+  part slab = raw_block ∩ shear_plane
+  let stone: Material = material(base_colour: (0.42, 0.4, 0.38), roughness: 0.85)
+  finish slab with:stone
+}

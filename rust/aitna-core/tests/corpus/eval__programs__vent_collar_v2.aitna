@@ -1,0 +1,54 @@
+# Engine vent collar / flange.
+# A short, wide hollow cylinder band with:
+#   • one ring of hex bolt-heads on the outer curved wall (mid-height)
+#   • one ring of short cooling fins above the bolt ring
+# All fittings are placed via radial arrays so they wrap evenly and stand out
+# perpendicular to the curved wall.
+vent_collar_v2 = shape {
+  # ── proportions ────────────────────────────────────────────────────────
+  let collar_outer_r: distance = 0.7  # wide, low aspect ratio
+  let collar_inner_r: distance = 0.62  # wall thickness ~0.08
+  let collar_height: distance = 0.22  # short band, much wider than tall
+  # bolt ring sizing
+  let bolt_count: count = 12
+  let bolt_head_r: distance = 0.03  # hex head circumradius
+  let bolt_head_h: distance = 0.022  # how far the head protrudes from wall
+  let bolt_ring_r: distance = 0.735  # radius of bolt centres (outer wall + protrusion offset)
+  let bolt_z: distance = 0.08  # height above collar base (mid-ish)
+  # fin ring sizing
+  let fin_count: count = 24  # twice as many fins as bolts
+  let fin_tangential_w: distance = 0.012  # thin blade width (tangential)
+  let fin_axial_h: distance = 0.055  # fin height (along collar axis)
+  let fin_radial_d: distance = 0.03  # fin depth (how far it projects outward)
+  let fin_ring_r: distance = 0.73  # radius of fin base (at outer wall surface)
+  let fin_z: distance = 0.14  # sits above the bolt ring
+  # ── main collar band ───────────────────────────────────────────────────
+  # Profile: annulus in XY, extruded along +Z
+  part collar_band = annulus(collar_inner_r, collar_outer_r) |> extrude(collar_height)
+  # ── bolt heads ─────────────────────────────────────────────────────────
+  # Each bolt-head is a short hexagonal prism.
+  # Modelled with its axis along local +Z (the protruding direction).
+  # The ring frame turns each copy so local +Z points radially outward from
+  # the collar axis. Local +Y maps to global +Z (up the collar axis), so we
+  # offset in local +Y to place the bolt at the correct axial height.
+  # Base of the bolt head sits at the outer wall; its centre is at bolt_ring_r.
+  let bolt_head: Solid = prism(6, bolt_head_r, bolt_head_h) |> move((0, bolt_z, bolt_head_h * 0.5))
+  # shift up by bolt_z in local Y (= global +Z on the ring frame)
+  # and half the head height outward so the base sits on the wall
+  part bolt_ring = radial(count: bolt_count, radius: bolt_ring_r) of { bolt_head }
+  # ── cooling fins ───────────────────────────────────────────────────────
+  # Each fin is a thin rectangular slab.
+  # In the ring frame: local +X = tangential, local +Y = axial (global +Z), local +Z = radial out.
+  # We want: thin in +X (tangential), tall in +Y (axial), depth in +Z (radial).
+  # So: cube (fin_tangential_w, fin_axial_h, fin_radial_d).
+  # Move up by fin_z in local Y and half the depth outward in local Z so the fin
+  # base starts at the wall surface.
+  let cooling_fin: Solid = cube((fin_tangential_w, fin_axial_h, fin_radial_d)) |> move((0, fin_z + fin_axial_h * 0.5, fin_radial_d * 0.5))
+  part fin_ring = radial(count: fin_count, radius: fin_ring_r) of { cooling_fin }
+  # ── materials ──────────────────────────────────────────────────────────
+  let cast_metal: Material = material(base_colour: (0.45, 0.46, 0.48), metallic: 0.85, roughness: 0.45)
+  let hardware: Material = material(base_colour: (0.3, 0.31, 0.33), metallic: 1, roughness: 0.25)
+  finish collar_band with:cast_metal
+  finish bolt_ring with:hardware
+  finish fin_ring with:cast_metal
+}

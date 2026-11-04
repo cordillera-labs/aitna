@@ -1,0 +1,33 @@
+{
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "post_left",
+        "top_beam"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "post_right",
+        "top_beam"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "post_left",
+    "post_right",
+    "sign_panel",
+    "top_beam"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/sponsor_gantry.aitna",
+  "shape": "sponsor_gantry",
+  "tier": "standard"
+}

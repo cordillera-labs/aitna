@@ -1,0 +1,23 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 11,
+  "ok": true,
+  "parts": [
+    "cleat_0",
+    "cleat_1",
+    "cleat_2",
+    "cleat_3",
+    "cleat_4",
+    "cleat_5",
+    "cleat_6",
+    "cleat_7",
+    "entry_lip",
+    "exit_lip",
+    "tile_base"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/conveyor_curved.aitna",
+  "shape": "conveyor_curved",
+  "tier": "standard"
+}

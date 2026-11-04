@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "halo_ring"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/landing_halo.aitna",
+  "shape": "landing_halo",
+  "tier": "standard"
+}

@@ -1,0 +1,53 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "band",
+        "bolts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "band",
+        "fins"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "band",
+          "bolts",
+          0.024196814662110176
+        ],
+        [
+          "band",
+          "fins",
+          0.022451846959330134
+        ]
+      ],
+      "parts": [
+        "band",
+        "bolts",
+        "fins"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 23,
+  "ok": true,
+  "parts": [
+    "band",
+    "bolts",
+    "fins"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/vent_collar.aitna",
+  "shape": "vent_collar",
+  "tier": "animation"
+}

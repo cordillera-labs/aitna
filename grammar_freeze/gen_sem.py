@@ -1,0 +1,1479 @@
+#!/usr/bin/env python3
+"""
+gen_sem — freeze the reference checker's SEMANTIC verdict as committed fixtures
+for the Rust semantic checker's parity suite (`aitna-core/src/sem.rs`).
+
+Where `gen_check.py` pins the four AST-shape CHECKER-layer codes, this pins the
+SEMANTIC rows of `grammar_freeze/classify.py` — the ones that need the symbol
+table and sort inference: **E-NAME** (name resolution), **E-SORT** (dimension-
+by-sort + arg-sort), and **E-DOF** (dof-unit consistency). Three artifacts, all
+authoritative from the Python reference (`check_text`):
+
+  1. E-NAME corpus GUARD — every committed `.aitna` asset is E-NAME CLEAN.
+
+  2. A per-corpus-file SEMANTIC EXPECT manifest — the E-SORT/E-DOF verdict the
+     reference gives each corpus asset, keyed by the same slug
+     `gen_conformance.py` writes the post-freeze twin under. Valid assets are
+     almost entirely clean; the few that legitimately carry a semantic
+     diagnostic (a `cap` reaching into a sub-shape instance, …) are listed with
+     their codes. The Rust twin re-emits the SAME program in post-freeze syntax,
+     so `sem::check` over the frozen `tests/corpus` must reproduce this verdict
+     file exactly — a genuine cross-parser oracle despite the pre/post-freeze
+     split (the reference cannot parse the post-freeze corpus directly).
+
+  2b. The companion W_EXPECT (the FULL per-asset warning verdict — every W- row,
+     unfiltered) and I_EXPECT (the FULL per-asset INFO verdict as `CODE:count`
+     pairs). `sem_parity.rs` compares BOTH sides unfiltered, so an over-emission
+     is as visible as an under-emission. I_EXPECT supersedes the older ad-hoc
+     IMOUNT_EXPECT / IUNUSED_EXPECT pair, which gated 2 of the 20 I-codes.
+
+  3. BOUNDARY positives — small programs that parse under BOTH front ends and for
+     which the reference emits a specific E-NAME / E-SORT / E-DOF. Written to
+     `rust/aitna-core/tests/sem_cases/<slug>` with a `MANIFEST` of `<slug> <code>`
+     lines, each verified to actually emit that code via `check_text`.
+
+The Rust test (`tests/sem_parity.rs`) asserts its `sem::check` agrees: E-NAME
+clean over the corpus, the E-SORT/E-DOF EXPECT reproduced per file, the full
+W-/I-verdicts reproduced per file, and the target code on each boundary case.
+
+VERIFY BY DEFAULT, WRITE ONLY UNDER `--update` — the family-wide contract
+(DECISIONS.md, "Every golden generator verifies by default; only an explicit
+flag writes"). Every artifact — the E-NAME guard, SEM_EXPECT/W_EXPECT/
+I_EXPECT, every BOUNDARY fixture + its MANIFEST, the module-system MANIFEST —
+is built and verified AGAINST THE REFERENCE fully in memory first, with no
+filesystem write. Only after everything verifies does a DEFAULT run diff each
+would-be artifact against what is committed; it reports every mismatch (path +
+reason) and exits non-zero, leaving the tree byte-identical. `--update` writes
+— and only the artifacts that verified. This replaces the old wipe-then-write
+loop over `sem_cases/` that a mid-edit checker could leave part-written
+(RESEARCH.md, "`gen_sem.py` WRITES by default").
+
+Run from the repo root:  PYTHONPATH=. python3 grammar_freeze/gen_sem.py
+Write:                    PYTHONPATH=. python3 grammar_freeze/gen_sem.py --update
+"""
+from __future__ import annotations
+import glob
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+
+from aitna.checker import check_text
+
+OUT_DIR = os.path.join("rust", "aitna-core", "tests", "sem_cases")
+CORPUS_DIR = os.path.join("rust", "aitna-core", "tests", "corpus")
+# A committed multi-file tree (`prog_*.aitna` entries + a `lib/` of imported
+# modules) exercising the MODULE SYSTEM: clean import + member typing, unknown
+# member (E-NAME), missing file / cycle / broken module (E-IMPORT). Its fixtures
+# use only common-subset syntax (no `#`/`--` comments) so BOTH front ends parse
+# them identically — a genuine cross-parser oracle. gen_sem records the
+# reference's per-entry verdict; `sem_parity.rs` reproduces it via `check_in`.
+MODULES_DIR = os.path.join("rust", "aitna-core", "tests", "sem_modules")
+# The rows `sem::check` implements, so the module manifest compares like for like
+# (the reference emits nothing else for these entries, but filter to be safe).
+MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE")
+
+# The sort/facet-inference codes this parity suite pins per corpus asset:
+# E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), E-CAP (the
+# capability-facet companion to dimension-by-sort — a wrong FACET on the right
+# sort), E-ARG (arity / unknown named channel / positional-where-named /
+# enum-word slot), and E-POLYGON-FLAT (a `polygon` point with a non-zero/
+# non-literal z — promoted from W-POLYGON-FLAT 2026-07-31; registered here so
+# an unported/over-emitted row is not invisible to this multiset gate). Planar-
+# weld coplanarity stays deferred (symbolic coordinate eval). E-NAME is guarded
+# corpus-clean separately.
+SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE")
+
+# The WARNING rows. Unlike the error rows the corpus is NOT clean of these — real
+# idiomatic assets carry nudges (e.g. a `fn hull` captures the `hull` head) —
+# so `W_EXPECT` records each asset's FULL reference W-verdict (every W-code), and
+# `sem_parity.rs` filters both sides to the W-codes it has actually ported. New
+# W-slices grow that Rust-side set without regenerating W_EXPECT.
+
+# Boundary positives: (slug, source, code). Each must parse under the reference
+# and emit exactly the named SEMANTIC code. The code `CLEAN` is a NEGATIVE: the
+# reference must emit no E-/W- row at all (`sem_parity.rs` asserts the same), so
+# a rule that must NOT fire is pinned as firmly as one that must. Kept minimal + syntactically
+# frozen-clean so both front ends accept them.
+BOUNDARY = [
+    # E-NAME (name resolution)
+    ("unresolved_name", "d = wibble\n", "E-NAME"),
+    ("bare_builtin_head_as_value", "d = cyl\n", "E-NAME"),
+    ("unknown_head", "d = frobnicate(1)\n", "E-NAME"),
+    ("stmt_keyword_as_expr", "d = attach(x)\n", "E-NAME"),
+    # E-SORT (dimension-by-sort + arg-sort)
+    ("extrude_solid", "d = extrude(cube(1))\n", "E-SORT"),
+    ("prim_arg_vec_radius", "d = cyl((1,2,3), 2)\n", "E-SORT"),
+    ("arith_solid_plus", "d = cube(1) + cube(2)\n", "E-SORT"),
+    # step 0 refused every operator on a Texture; step 2 (ruling R5) defines
+    # `*`, `+`, `-`, and `/` and a unary `-` stay E-SORT
+    ("arith_texture_divide", "d = texture(pattern: noise, scale: 8) / 2\n", "E-SORT"),
+    ("arith_texture_neg", "d = -texture(pattern: noise, scale: 8)\n", "E-SORT"),
+    ("arith_material_plus",
+     "d = material(roughness: 0.3) + material(roughness: 0.5)\n", "E-SORT"),
+    ("let_ann_texture_solid",
+     "d = shape {\n  let w: Texture = cube(1)\n  part p = cube(1)\n}\n", "E-SORT"),
+    ("let_ann_material_texture",
+     "d = shape {\n  let m: Material = texture(pattern: noise, scale: 8)\n"
+     "  part p = cube(1)\n}\n", "E-SORT"),
+    # the image leaf's `decode:` / `filter:` keys and the R15 decode elaboration
+    # (the texture-sort plan, §2.6)
+    ("tex_decode_bad_word",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: texture(image: \"a.png\", decode: bogus)\n}\n", "E-ARG"),
+    ("tex_filter_bad_word",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: texture(image: \"a.png\", filter: cubic)\n}\n", "E-ARG"),
+    ("tex_decode_on_pattern_leaf",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: texture(pattern: noise, decode: srgb)\n}\n", "E-ARG"),
+    ("tex_filter_on_pattern_head",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: pattern(noise, scale: 4, filter: nearest))\n}\n",
+     "E-ARG"),
+    ("tex_decode_mixed_uses",
+     "d = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: t, roughness: t)\n}\n", "E-DECODE"),
+    ("tex_decode_mixed_uses_by_alias",
+     "d = shape {\n  let t = texture(image: \"a.png\")\n  let u = t\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: t, normal: u)\n}\n", "E-DECODE"),
+    ("tex_decode_mask_and_base_colour",
+     "d = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: t), roughness: 0.4)\n"
+     "  part q = cube(1)\n  finish q with: material(base_colour: t)\n}\n",
+     "E-DECODE"),
+    ("mix_payload_differs",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: mix(texture(pattern: checker, colours: [(1, 0, 0), (0, 0, 1)]), 0.5, mask: pattern(wave, scale: 8)))\n}\n",
+     "E-SORT"),
+    ("mix_coloured_mask",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: texture(pattern: checker, colours: [(1, 0, 0), (0, 0, 1)])))\n}\n",
+     "E-SORT"),
+    ("mix_takes_a_solid",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: mix(cube(1), 0.5, mask: 0.5))\n}\n",
+     "E-SORT"),
+    ("mix_divided",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: mix(0.2, 0.9, mask: pattern(noise, scale: 4)) / 2)\n}\n",
+     "E-SORT"),
+    # step 2 of the texture-sort plan: the payload rules of the lifted ring
+    # operations and of smoothstep / clamp / remap, and the remaining E-SORT
+    ("tex_mul_colour_by_colour",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]) * texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))\n}\n",
+     "E-SORT"),
+    ("tex_mul_tuple_by_colour",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: (0.9, 0.5, 0.5) * texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))\n}\n",
+     "E-SORT"),
+    ("tex_mul_image_by_colour",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: texture(image: \"m.png\") * texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))\n}\n",
+     "E-SORT"),
+    ("tex_add_scalar_and_colour",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: 0.1 + texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))\n}\n",
+     "E-SORT"),
+    ("tex_mul_solid",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: pattern(noise, scale: 4) * cube(1))\n}\n",
+     "E-SORT"),
+    ("tex_smoothstep_colour",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: smoothstep(texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]), 0.4, 0.6))\n}\n",
+     "E-SORT"),
+    ("tex_clamp_colour",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: clamp(texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]), 0, 1))\n}\n",
+     "E-SORT"),
+    # FIELD FIRST (DECISIONS 2026-10-21): a number or a colour is one value
+    ("tex_remap_number_field",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: remap(0.5, 0.2, 0.8))\n}\n",
+     "E-SORT"),
+    ("tex_clamp_colour_field",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: clamp((0.2, 0.4, 0.6), 0, 0.5))\n}\n",
+     "E-SORT"),
+    ("tex_smoothstep_number_field",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: smoothstep(0.5, 0.4, 0.6))\n}\n",
+     "E-SORT"),
+    ("tex_smoothstep_glsl_order",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: smoothstep(0.4, 0.6, pattern(noise, scale: 4)))\n}\n",
+     "E-SORT"),
+    ("tex_remap_bound_solid",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: remap(pattern(noise, scale: 4), 0, cube(1)))\n}\n",
+     "E-SORT"),
+    ("tex_smoothstep_zero_width",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: smoothstep(pattern(noise, scale: 4), 0.5, 0.5))\n}\n",
+     "E-ARG"),
+    ("tex_clamp_arity",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: clamp(pattern(noise, scale: 4), 0.5))\n}\n",
+     "E-ARG"),
+    # the same maps on an Ease (the lift over time, DECISIONS 2026-10-21)
+    ("ease_smoothstep_zero_width",
+     "d = shape {\n  param k: ratio in 0..1 = 0\n  animate k period: 2 ease: smoothstep(sine, 0.5, 0.5)\n"
+     "  part p = cube(1) |> move((k, 0, 0))\n}\n",
+     "E-ARG"),
+    ("ease_clamp_arity",
+     "d = shape {\n  param k: ratio in 0..1 = 0\n  animate k period: 2 ease: clamp(back.out, 0)\n"
+     "  part p = cube(1) |> move((k, 0, 0))\n}\n",
+     "E-ARG"),
+    ("ease_clamp_bound_ease",
+     "d = shape {\n  param k: ratio in 0..1 = 0\n  animate k period: 2 ease: clamp(back.out, 0, sine)\n"
+     "  part p = cube(1) |> move((k, 0, 0))\n}\n",
+     "E-SORT"),
+    ("tex_remap_named",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: remap(pattern(noise, scale: 4), 0, 1, lo: 0))\n}\n",
+     "E-ARG"),
+    ("tex_add_on_normal",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(normal: pattern(noise, scale: 4) + pattern(wave, scale: 3))\n}\n",
+     "E-TEX-CHANNEL"),
+    ("tex_smoothstep_on_emission",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(emission: smoothstep(pattern(noise, scale: 4), 0.4, 0.6))\n}\n",
+     "E-TEX-CHANNEL"),
+    ("tex_anim_factor",
+     "d = shape {\n  param k: ratio in 0..1 = 0.5\n  animate k period: 2\n  let n = pattern(noise, scale: 4)\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: k * n)\n}\n",
+     "W-ANIM-MATERIAL"),
+    ("tex_anim_smoothstep_edge",
+     "d = shape {\n  param k: ratio in 0..1 = 0.5\n  animate k period: 2\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: smoothstep(pattern(noise, scale: 4), k, 0.9))\n}\n",
+     "W-ANIM-MATERIAL"),
+    ("tex_decode_through_a_product",
+     "d = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: 0.8 * t, roughness: t + 0.1)\n}\n",
+     "E-DECODE"),
+    ("tex_decode_smoothstep_and_base_colour",
+     "d = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: mix((1, 0, 0), t, mask: smoothstep(t, 0.4, 0.6)))\n}\n",
+     "E-DECODE"),
+    ("mix_missing_mask",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: mix(0.2, 0.9))\n}\n",
+     "E-ARG"),
+    ("mix_third_positional",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: mix(0.2, 0.9, 0.5, mask: 0.5))\n}\n",
+     "E-ARG"),
+    ("mix_on_normal",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(normal: mix(pattern(noise, scale: 4), pattern(wave, scale: 4), mask: 0.5))\n}\n",
+     "E-TEX-CHANNEL"),
+    ("mix_on_emission_by_let",
+     "d = shape {\n  let m = mix((1, 0, 0), (0, 0, 1), mask: 0.5)\n  part p = cube(1)\n"
+     "  finish p with: material(emission: m)\n}\n",
+     "E-TEX-CHANNEL"),
+    ("mix_anim_mask",
+     "d = shape {\n  param k: ratio in 0..1 = 0.5\n  animate k period: 2\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: mix(0.2, 0.9, mask: k))\n}\n",
+     "W-ANIM-MATERIAL"),
+    ("pitch_on_spherical_chart",
+     "let m = material(roughness: texture(pattern: noise, pitch: 0.01))\n"
+     "d = shape {\n  part b = sphere(1)\n  finish (spherical() on b) with: m uv:chart\n}\n",
+     "E-TEX-METRIC"),
+    ("pitch_in_mix_on_conical_chart",
+     "d = shape {\n  part c = cone(1, 0.5, 2)\n  let s = conical() on c\n"
+     "  finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart\n}\n",
+     "E-TEX-METRIC"),
+    ("mix_shadow_head",
+     "d = shape {\n  fn mix(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
+     "E-SHADOW-HEAD"),
+    ("smoothstep_shadow_head",
+     "d = shape {\n  fn smoothstep(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
+     "E-SHADOW-HEAD"),
+    ("clamp_shadow_head",
+     "d = shape {\n  fn clamp(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
+     "E-SHADOW-HEAD"),
+    # A `part cap` does not capture the `cap` selector: with its host, `cap … on
+    # X` IS the selector (the evaluator's `_finish_target` rule). The program is
+    # CLEAN: the old binding guard added an E-SORT ("got Solid"), and the old
+    # name-match lint added a W-SHADOW-HEAD that described no capture.
+    ("cap_selector_beside_part_named_cap",
+     "d = shape {\n  part cap = cyl(0.1, 0.05)\n  part post = cyl(0.05, 0.3)\n"
+     "  surface top = cap(at: end) on post\n"
+     "  finish top with: material(base_colour: (0.8, 0.1, 0.1))\n}\n",
+     "CLEAN"),
+    ("cap_selector_on_part_named_cap",
+     "d = shape {\n  part cap = cyl(0.1, 0.05)\n  surface top = cap(at: end) on cap\n"
+     "  finish top with: material(base_colour: (0.8, 0.1, 0.1))\n}\n",
+     "CLEAN"),
+    # the operand of `faces from cap(normal: …)` is the NAME `cap` with a face
+    # filter, so a bound `cap` is that binding there
+    ("cap_binding_without_host",
+     "d = shape {\n  let cap: Solid = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))\n"
+     "  part a = cube((1, 1, 1)) ∪ cap\n"
+     "  finish (faces from cap(normal: (0, 0, 1))) with: material(base_colour: (0, 1, 0))\n}\n",
+     "CLEAN"),
+    # ... for EVERY head word, not `cap` alone: both evaluators peel the operand
+    # call to the name. The checker used to type the builtin (`cube` → E-ARG on
+    # `normal:`, `scale` → E-SORT) and refuse a program the evaluators build.
+    ("faces_from_let_named_cube",
+     "d = shape {\n  let cube: Solid = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))\n"
+     "  part a = sphere(1) ∪ cube\n"
+     "  finish (faces from cube(normal: (0, 0, 1))) with: material(base_colour: (0, 1, 0))\n}\n",
+     "CLEAN"),
+    ("faces_from_part_named_scale",
+     "d = shape {\n  part scale = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))\n"
+     "  part a = sphere(1) ∪ scale\n"
+     "  finish (faces from scale(normal: (0, 0, 1))) with: material(base_colour: (0, 1, 0))\n}\n",
+     "CLEAN"),
+    # Outside that operand a `cap(…)` call is the selector even beside a `let
+    # cap`; with no host it is refused, as both evaluators refuse it.
+    ("cap_call_without_host_beside_let_cap",
+     "d = shape {\n  let cap = sphere(1)\n  part a = cap(normal: (0, 0, 1))\n}\n",
+     "E-SORT"),
+    # A local `shape` named after a head is E-SHADOW-HEAD (RATIFIED by Alex,
+    # 2026-10-21). The refusal is the ONLY code: the checker still types the call
+    # as the instance, so `k:` adds no E-ARG.
+    ("shape_named_cube_is_refused_alone",
+     "cube = shape {\n  param k: ratio in 0..1 = 0.5\n  part s = sphere(0.1 + k)\n}\n"
+     "d = shape {\n  part a = cube(k: 0.25)\n}\n",
+     "E-SHADOW-HEAD"),
+    ("tex_pitch_in_product_on_spherical_chart",
+     "d = shape {\n  part b = sphere(1)\n"
+     "  finish (spherical() on b) with: material(roughness: 0.5 * pattern(noise, pitch: 0.01)) uv:chart\n}\n",
+     "E-TEX-METRIC"),
+    ("boolean_surface_solid", "d = disc(1) ∪ cube(1)\n", "E-SORT"),
+    ("thicken_solid", "d = thicken(cube(1))\n", "E-SORT"),
+    ("shell_surface", "d = shell(disc(1))\n", "E-SORT"),
+    ("range_bound_nonnum", "d = cube(1)..2\n", "E-SORT"),
+    # `<layout> on S` mounts on a chartable Surface (`_check_mount`, checker.py
+    # 442); a Solid host is not a face → E-SORT. Guards the mount-HOST sort gate,
+    # a distinct E-SORT emission SITE from the arg/annotation cases above (it was
+    # unported to sem.rs until 2026-07-24 — no boundary fixture exercised it).
+    ("mount_grid_on_solid",
+     "s = shape {\n  part b = grid(rows:2, cols:2) on cube((1,1,1)) of { cube(1) }\n}\n",
+     "E-SORT"),
+    # A fn REFERENCED AS A VALUE (not called) types as its annotated return sort
+    # (`ann_type(ret)`), so a mismatched annotation on the receiving `let` is
+    # E-SORT — at top level (`run` pre-bind) and inside a shape (`prebind_member`
+    # / `check_member`) alike. Guards the fn-as-value sort-binding gap.
+    ("fn_value_ret_sort_toplevel",
+     "fn mk(): Solid = box((0,0,0),(1,1,1))\nlet s: Path = mk\n", "E-SORT"),
+    ("fn_value_ret_sort_inshape",
+     "s = shape {\n  fn mk(): Solid = box((0,0,0),(1,1,1))\n"
+     "  let edge: Path = mk\n  part b = cube(1)\n}\n", "E-SORT"),
+    # TODO "`let` annotations are sort-transparent" (BINDING half, closed
+    # 2026-07-29): a `let x: <numeric-kind>` annotation now MINTS the declared
+    # sort onto the bound name, exactly as `param x: <kind>` does
+    # (`_mint_let_sort` / `mint_let_sort`) — so a `let`-declared Distance
+    # reaches the SAME charted `at:`/`spread:` coordinate-space SORT gate
+    # (DECISIONS.md 2026-07-29 decision 3) a `param d: distance` fires
+    # (`charted_at_3tuple` above tests the sibling arg-SHAPE gate, not this
+    # arg-SORT one). `fuzz_sem`'s k==10 combinator lever rotates BOTH
+    # declaration forms per draw; this pins the let-form as a committed
+    # boundary case (the param-form has no dedicated boundary fixture either —
+    # both were previously covered only by the fuzz differential and corpus).
+    ("charted_at_let_distance",
+     "s = shape {\n  let d: Distance = 0.3\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  part g = grid(rows:2, cols:2, at:(d, 0.3)) on top of { cube(0.05) }\n}\n",
+     "E-SORT"),
+    # agent-plans/2026-07-29-numeric-sorts.md Phase C1 (numeric-sort enforcement slice, ratified
+    # DECISIONS.md 2026-07-29): `gap:` is grid's METRIC pitch (length) — the
+    # DUAL of `charted_at_let_distance` above (that gate refuses a Distance in
+    # ratio-space `at:`/`spread:`; this one refuses a Ratio in metric-space
+    # `gap:`). Fires on bare grid (no `on` host) — the metric reading is the
+    # same whether charted or not.
+    ("bare_grid_gap_ratio",
+     "s = shape {\n  part p = grid(rows:2, cols:2, gap:(50%, 0.3)) of { cube(0.05) }\n}\n",
+     "E-SORT"),
+    # agent-plans/2026-07-29-numeric-sorts.md Phase C2: rotx/roty/rotz/rotate's first positional
+    # arg is the rotation ANGLE — the spec fixes its kind (opsem §3.8). A
+    # Distance-sorted leaf has no rotational meaning; steer to an explicit
+    # `* tau` turn.
+    ("rotz_distance_angle_arg",
+     "s = shape {\n  param d: distance in 0..1 = 0.3\n"
+     "  part p = cube(1) |> rotz(d)\n}\n",
+     "E-SORT"),
+    # E-DOF (dof-unit consistency + relational)
+    ("hinge_distance_dof",
+     "s = shape {\n  param len: distance in 0..1 = 0.2\n  part b = cyl(1, 2)\n"
+     "  anchor pin = axis(segment((0,0,0), (0,0,1)))\n"
+     "  joint sw = hinge b to:pin -> t = len\n}\n", "E-DOF"),
+    ("attach_1d_anchor",
+     "s = shape {\n  part b = cyl(1, 2)\n"
+     "  anchor rail = segment((0,0,0), (0,0,1))\n  attach b to:rail\n}\n", "E-DOF"),
+    # E-CAP (capability-facet: right sort, wrong facet)
+    ("extrude_nonplanar_surface", "d = extrude(cylindrical on cyl(1,2))\n", "E-CAP"),
+    ("fill_open_path", "d = fill(arc(1, 0, 1))\n", "E-CAP"),
+    ("bevel_smoothed_solid", "d = bevel(sphere(1), 0.1)\n", "E-CAP"),
+    ("faces_smoothed_solid", "d = faces(sphere(1))\n", "E-CAP"),
+    ("round_curved_surface", "d = round(cylindrical on cyl(1,2))\n", "E-CAP"),
+    # `loft` profiles must agree TOPOLOGICALLY — both open Paths or both closed
+    # loops (a Surface or a closed Path); mixing an open curve with a closed loop
+    # is ill-posed → E-CAP (`_inf_Call` loft, checker.py 5279). A distinct
+    # capability site from the surface-op E-CAPs above; surfaced by the fuzz_sem
+    # CSG lever (was unported to sem.rs — loft had no topological gate).
+    ("loft_topology_mismatch", "d = loft(arc(1, 0, 1), disc(1))\n", "E-CAP"),
+    # E-BIND (`faces from X` provenance must NAME the operand)
+    # `faces from <INLINE constructor>` — an inline `cube(1)` is a distinct object
+    # from the one a boolean consumed, so it can't be tracked to its cut → E-BIND
+    # (`faces from` provenance, checker.py 5371). Surfaced by the fuzz_sem CSG
+    # lever; the Rust port omitted the named-ref check entirely.
+    ("faces_from_inline_operand", "d = faces from cube(1)\n", "E-BIND"),
+    # `<layout> on (∂ solid)` mounts on a CLOSED shell — a Surface, but with no
+    # single chart → E-CAP (`_check_mount`, checker.py 447). A distinct capability
+    # site from the surface-op E-CAPs above; surfaced by the fuzz_sem mount lever.
+    ("mount_grid_on_closed_shell",
+     "s = shape {\n  part b = grid(rows:2, cols:2) on (∂ cube((1,1,1))) of { cube(1) }\n}\n",
+     "E-CAP"),
+    # `<layout> on <annulus|sector>` — a flat but HOLED / non-convex Surface, chart
+    # centre in the void → E-CAP (`_check_mount`, checker.py 460).
+    ("mount_grid_on_holed_flat",
+     "s = shape {\n  part b = grid(rows:2, cols:2) on annulus(0.5, 1) of { cube(1) }\n}\n",
+     "E-CAP"),
+    # a metric `gap:` on a normalized-only curved selector (conical/spherical/
+    # tubular) → E-CAP (`_check_mount`, checker.py 465).
+    ("mount_grid_metric_on_conical",
+     "s = shape {\n  part b = grid(gap:0.1) on (conical on cyl(1, 2)) of { cube(1) }\n}\n",
+     "E-CAP"),
+    # `_distributed_mark_type`'s two E-CAPs (checker.py 521), ported to sem.rs
+    # with the seating plan's build step 2 (Rust-parity debt). A
+    # `<layout> on S of { <profile> }` distribution classifies by its FIRST
+    # `of`-entry: a legible flat profile is a distributed charted mark, and
+    # every entry is then checked. `ngon` is legible but not `disc`/`quad` →
+    # E-CAP (v1 marks take a `disc`/`quad` profile for now).
+    ("distributed_mark_non_disc_quad",
+     "s = shape {\n  surface m = grid(rows:2, cols:2) on "
+     "(planar(normal:(0,0,1)) on cube((1,1,1))) of { ngon(6, 0.1) }\n}\n",
+     "E-CAP"),
+    # A mark inside a `<layout> on S of {…}` distribution must not carry its own
+    # `on <face>` — the layout already hosts it in S's chart → E-CAP.
+    ("distributed_mark_nested_on",
+     "s = shape {\n  part b = cube((1,1,1))\n"
+     "  surface top  = planar(normal:(0,0,1)) on b\n"
+     "  surface side = planar(normal:(0,1,0)) on b\n"
+     "  surface m = grid(rows:2, cols:2) on top of { disc(0.1) on side }\n}\n",
+     "E-CAP"),
+    # The stamping family's `by:` seat selector (§C, seating plan step 3+4)
+    # takes a BARE port name — the port resolves per copy in the STAMPED shape,
+    # so an inline selector (evaluated once, in the outer scope) cannot name it.
+    ("stamp_by_takes_bare_port_name",
+     "stud = shape {\n  part body = cyl(0.02, 0.05)\n"
+     "  anchor foot = (planar(normal: (0, 0, -1)) on body) @ center\n}\n"
+     "plate = shape {\n  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on slab\n"
+     "  let seats = ring(count:4, radius:0.1) on top\n"
+     "  part studs = place(seats, by: (0,0,1)) of { stud() }\n}\n",
+     "E-ARG"),
+    # step 6 (§F.5): `map(<FrameSet>)` and `attach … to:<FrameSet>` both checked
+    # clean and died at eval — the eval steers, moved to check time.
+    ("map_over_frameset",
+     "plate = shape {\n  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on slab\n"
+     "  let seats = ring(count:4, radius:0.1) on top\n"
+     "  part g = map(seats) of { i -> cyl(0.01, 0.02) |> move((0, 0, i * 0.01)) }\n}\n",
+     "E-SORT"),
+    ("attach_to_frameset",
+     "plate = shape {\n  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on slab\n"
+     "  let seats = ring(count:4, radius:0.1) on top\n"
+     "  part stud = cyl(0.01, 0.02)\n  attach stud to:seats\n}\n",
+     "E-SORT"),
+    # A region port offered as a joint `to:` target (ratified 2026-08-01,
+    # DECISIONS.md): a region determines a centre FRAME but no motion axis — no
+    # default pivot/axis is sound. Project it explicitly: `to:(<port> @ center)`.
+    # `spin` auto-loops its DOF with no period (`_desugar_spins`) — state one
+    # explicitly so this fixture stays a clean single-code E-SORT boundary and
+    # does not also trip W-ANIM-PERIOD.
+    ("joint_to_region_port",
+     "plate = shape {\n  part wall = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on wall\n"
+     "  anchor pad = top @ (0.2..0.4, 0.3..0.7)\n"
+     "  joint swing = spin wall to:pad -> a: angle in 0..6.28 rest: 0\n"
+     "  animate a loop period: 2\n}\n",
+     "E-SORT"),
+    # W1 (seating §D.1): a port names a BOUNDED patch — a closed shell has
+    # ∂F = ∅, so a seat has no rim to press. Refused at the anchor declaration.
+    ("anchor_port_closed_shell",
+     "w = shape {\n  part ball = sphere(0.5)\n  anchor whole = ∂ ball\n}\n",
+     "E-CAP"),
+    # ---- finish / relief STATEMENT-validation family + charted-mark host gates ----
+    # (`check_finish` / `check_relief` / `_inf_charted_embed`; surfaced by the
+    # fuzz_sem finish/relief lever. Each was unported to sem.rs until 2026-07-24.)
+    # `finish … uv:<mode>` outside box/triplanar/generated/chart → E-DELIM
+    # (`check_finish`, checker.py 4738). A distinct delimiter site from `animate`'s.
+    ("finish_uv_bad_mode",
+     's = shape {\n  part b = cube((1, 1, 1))\n'
+     '  finish b with:material(name: "m") uv:wobble\n}\n',
+     "E-DELIM"),
+    # a non-positive relief depth LITERAL → E-CONSTR (`check_relief`, checker.py
+    # 4680); relief raises/recesses BY depth, so 0 / negative is ill-posed.
+    ("relief_depth_nonpositive",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  surface m = (disc(0.2) on top) @ (0.5, 0.5)\n"
+     "  emboss m depth:-0.1\n}\n",
+     "E-CONSTR"),
+    # a relief depth that reads an ANIMATED param → E-ANIM (`check_relief`,
+    # checker.py 4689); relief is a topology change, not an animation channel. The
+    # param drives a rigid `move` too, so the animate reaches an output (no
+    # W-ANIM-DEAD) — the E-ANIM is the relief-depth site specifically.
+    ("relief_depth_animated",
+     "s = shape {\n  param r: distance in 0.01..1 = 0.2\n"
+     "  part b = cube((1, 1, 1)) |> move((r, 0, 0))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  surface m = (disc(0.2) on top) @ (0.5, 0.5)\n"
+     "  emboss m depth:r\n  animate r loop period: 1\n}\n",
+     "E-ANIM"),
+    # a relief whose ultimate host is a Surface-shell PART → E-CAP (`check_relief`
+    # `_relief_host_part`, checker.py 4665); a boolean against an open shell is
+    # degenerate. (`I-DOUBLE-SIDED` on the flat part is advisory, not an E-/W-.)
+    ("relief_host_surface_shell",
+     "s = shape {\n  part sh = quad(2, 2)\n"
+     "  surface top = planar(normal: (0, 0, 1)) on sh\n"
+     "  surface m = (disc(0.2) on top) @ (0.5, 0.5)\n"
+     "  emboss m depth:0.1\n}\n",
+     "E-CAP"),
+    # a charted mark whose `on` host is a WHOLE Solid (not a face) → E-SORT
+    # (`_inf_charted_embed`, checker.py 496). A distinct E-SORT site from the
+    # mount-host / arg-sort cases.
+    ("mark_on_whole_solid",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface m = (disc(0.2) on b) @ (0.5, 0.5)\n}\n",
+     "E-SORT"),
+    # a charted mark whose `on` host is a non-Surface (a Path) → E-SORT
+    # (`_inf_charted_embed`, checker.py 500).
+    ("mark_on_nonsurface_host",
+     "s = shape {\n  surface m = (disc(0.2) on arc(1, 0, 1)) @ (0.5, 0.5)\n}\n",
+     "E-SORT"),
+    # a charted-mark profile that is not disc/quad (v1) → E-CAP
+    # (`_inf_charted_embed`, checker.py 487); an annulus mark is a planned extension.
+    ("mark_profile_not_disc_quad",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  surface m = (annulus(0.2, 0.4) on top) @ (0.5, 0.5)\n}\n",
+     "E-CAP"),
+    # a charted mark whose `on` host is a CLOSED shell (`∂ solid`) → E-CAP
+    # (`_inf_charted_embed`, checker.py 503); no single chart. Distinct site from
+    # the mount closed-shell E-CAP.
+    ("mark_on_closed_shell",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface sh = ∂ b\n"
+     "  surface m = (disc(0.2) on sh) @ (0.5, 0.5)\n}\n",
+     "E-CAP"),
+    # E-ARG (arity / unknown channel / positional-where-named / enum-word slot)
+    # material/texture channels use the GLUED-call form here so the fixture parses
+    # under BOTH front ends (the post-freeze parser attaches named args only via a
+    # glued paren; the bare `material key:val` form is pre-freeze-only).
+    ("material_bare", "d = material\n", "E-ARG"),
+    ("texture_bare", "d = texture\n", "E-ARG"),
+    ("material_positional", "d = material((1,1,1))\n", "E-ARG"),
+    ("material_unknown_chan", "d = material(shininess:0.5)\n", "E-ARG"),
+    ("texture_unknown_chan", "d = texture(image:\"x.png\", bogus:1)\n", "E-ARG"),
+    ("texture_no_source", "d = texture(scale:2)\n", "E-ARG"),
+    ("texture_both_source", "d = texture(image:\"x.png\", pattern:checker)\n", "E-ARG"),
+    ("texture_unknown_pattern", "d = texture(pattern:zigzag)\n", "E-ARG"),
+    ("texture_pitch_nonpositive", "d = texture(pattern:checker, pitch:0)\n", "E-ARG"),
+    ("texture_scale_and_pitch", "d = texture(pattern:checker, scale:2, pitch:0.5)\n", "E-ARG"),
+    ("texture_range_not_pair", "d = texture(pattern:noise, range:(0.1,0.2,0.3))\n", "E-ARG"),
+    # R10: the old `colour` keys are refused, naming the new spelling
+    ("material_old_key_base_color", "d = material(base_color:(1,0,0))\n", "E-ARG"),
+    ("texture_old_key_colors", "d = texture(pattern:checker, colors:[(1,0,0),(0,0,1)])\n", "E-ARG"),
+    # `pattern(kind, scale:|pitch:)` — the raw [0,1] field constructor
+    ("pattern_colours", "d = pattern(wave, scale:8, colours:[(1,0,0),(0,0,1)])\n", "E-ARG"),
+    ("pattern_range", "d = pattern(wave, scale:8, range:(0.2,0.4))\n", "E-ARG"),
+    ("pattern_no_kind", "d = pattern(scale:8)\n", "E-ARG"),
+    ("pattern_two_kinds", "d = pattern(wave, noise, scale:8)\n", "E-ARG"),
+    ("pattern_unknown_kind", "d = pattern(swirl, scale:8)\n", "E-ARG"),
+    ("pattern_kind_not_a_name", "d = pattern(8, scale:8)\n", "E-SORT"),
+    ("pattern_scale_and_pitch", "d = pattern(noise, scale:2, pitch:0.5)\n", "E-ARG"),
+    ("pattern_pitch_nonpositive", "d = pattern(noise, pitch:0)\n", "E-ARG"),
+    ("prim_arity_short", "d = cyl(1)\n", "E-ARG"),
+    ("prim_unknown_named", "d = cyl(radius:1, height:2, bogus:3)\n", "E-ARG"),
+    ("combinator_bad_key", "d = ring(count:6, wibble:2)\n", "E-ARG"),
+    ("radial_gap_hint", "d = radial(count:6, gap:2)\n", "E-ARG"),
+    # A bare `grid` (no `on` host) is a 2-D rows×cols lattice — a literal
+    # 3+-tuple `gap:` has no third axis to price (TODO "bare grid SILENTLY
+    # DROPS the z of gap:"). ARITY, not value: refused even though z is 0.9
+    # here. Guards the distinct arg-SHAPE gate from `combinator_bad_key`
+    # (arg NAME) above.
+    ("bare_grid_3tuple_gap",
+     "s = shape {\n  part b = grid(rows:2, cols:2, gap:(0.3, 0.3, 0.9)) of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    # TODO decision 2 — the CHARTED sibling of the bare-grid gap arity fix
+    # (RESEARCH.md "an arg-arity silent-truncation bug hides in TWO places,
+    # not one"). A charted `grid`'s chart is a 2-D domain (χ:[0,1]²→Frame,
+    # §3.8) — a 3+-tuple `gap:` has no third axis to price, UNCONDITIONALLY
+    # (unlike the bare-grid z slot, a chart never gains a third axis).
+    ("charted_grid_3tuple_gap",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  part g = grid(rows:2, cols:2, gap:(0.3, 0.3, 0.9)) on top of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    # `at:` anchors a charted combinator's (u,v) — same 2-D-domain reasoning,
+    # for EVERY charted head (grid/linear/ring/radial).
+    ("charted_at_3tuple",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  part g = grid(rows:2, cols:2, gap:(0.1, 0.1), at:(0.5, 0.5, 0.9)) on top of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    # A charted `linear` walks ONE axis (u) — a 3+-tuple `offset:`/`gap:`/
+    # `spread:` has no axis for the extra component(s).
+    ("charted_linear_3tuple_offset",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  part g = linear(count:3, offset:(0.3, 0.9, 0.9)) on top of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    # `inset` frames a 2-D rect (w, h) on the mounted face — same family,
+    # `size:` has no third axis either.
+    ("inset_size_3tuple",
+     "s = shape {\n  part b = cube((0.6, 0.6, 0.1))\n"
+     "  part h = b |> inset(size:(0.4, 0.3, 0.9)) on (planar(normal: (0, 0, 1)))\n}\n",
+     "E-ARG"),
+    # STRICT-VECTOR-ARITY decision 3 (DECISIONS.md 2026-07-29): a 2-tuple bare
+    # `at:` (grid/linear/ring/radial, no `on` host) is now REFUSED — AMENDS
+    # the prior bare-at:/spread: slice's choice to honour it as (x,y,0), which
+    # was justified ONLY by the general `_v3`/`.v3()` fill law this slice
+    # removes. Distinct site from `charted_at_3tuple` above (that's the
+    # CHARTED at:'s 3+-tuple gate; this is bare at:'s 2-tuple gate).
+    ("bare_at_2tuple",
+     "s = shape {\n  part b = grid(rows:2, cols:2, gap:(1, 1), at:(3, 4)) of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    # STRICT-VECTOR-ARITY decision 4 (DECISIONS.md 2026-07-29): a literal
+    # tuple at a slot `_PRIM_ARG_SORT`/`prim_arg_spec` types as a 3-vector
+    # (box min:/max:, cube size:) must be EXACTLY 3 components — `_v3`/
+    # `.v3()` no longer pads/truncates a short/long tuple.
+    ("vec_slot_arity_box_min", "d = box(min:(0,0), max:(1,1,1))\n", "E-ARG"),
+    # STRICT-VECTOR-ARITY decision 5 (DECISIONS.md 2026-07-29): `scatter`'s
+    # `scale:` is documented as a (lo, hi) PAIR — a 3rd+ component used to be
+    # silently dropped (the same truncation family as the bare-grid gap bug).
+    ("scatter_scale_3tuple",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  part g = scatter(count:4, scale:(0.5, 1.5, 2.0)) on top of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    ("pipe_op_positional", "d = panel(cube(1), 0.2)\n", "E-ARG"),
+    ("transform_arity", "d = cube(1) |> rotate(0.5)\n", "E-ARG"),
+    ("math1_arity", "d = cos(1, 2)\n", "E-ARG"),
+    ("math2_arity", "d = min(1)\n", "E-ARG"),
+    ("bezier_arity", "e = bezier(0, 0, 1)\n", "E-ARG"),
+    # NB: the `facing:` / `at:` enum-word E-ARG is verified by a sem.rs unit test,
+    # not a boundary fixture — the only spelling that parses under BOTH front ends
+    # (`SEL(facing:…) on X`) detaches the `on` host in the PRE-freeze parser, adding
+    # a spurious E-SORT that breaks the single-code boundary contract. The `cap`
+    # glued form (`cap(host, at:…)`) stays clean, so it remains a boundary.
+    ("cap_at_enum", "d = cap(cyl(1,2), at:middle)\n", "E-ARG"),
+    ("polyline_one_point", "d = polyline[(0,0,0)]\n", "E-ARG"),
+    ("polyline_not_list", "d = polyline((0,0,0), (1,1,1))\n", "E-ARG"),
+    # Seating plan (agent-plans/2026-07-31-seating-and-frame-consumers.md) §G
+    # step 1: `place` poses its FrameSet argument (`pos[0]`) — the chart that
+    # made those frames is already gone, so an `on` clause is accepted by the
+    # grammar and read by nothing → E-ARG (checker.py ~6040).
+    ("place_on_s",
+     "s = shape {\n  let frames: FrameSet = ring(count:4, radius:0.05)\n"
+     "  part studs = place(frames) on (planar(normal:(0,0,1)) on cube((1,1,1))) "
+     "of { cube(0.1) }\n}\n",
+     "E-ARG"),
+    # Seating plan §G step 2 (RATIFIED 2026-08-01): `map` binds a value per
+    # index, not a chart coordinate — it has no chart layout to define, so an
+    # `on` clause is refused BEFORE the mark/mount checks run → E-ARG
+    # (checker.py ~5991).
+    ("map_on_s",
+     "s = shape {\n  part cyls = map(4) on "
+     "(planar(normal:(0,0,1)) on cube((1,1,1))) of { cube(0.1) }\n}\n",
+     "E-ARG"),
+    # E-CALL (a non-callable binding applied to positional arguments). The GLUED
+    # `a(2)` form parses under BOTH front ends; the corpus's own E-CALL
+    # (`parts_drawer`'s `height-wall`) is a PRE-freeze unspaced-minus reparse the
+    # frozen grammar eliminates, so it can't be a corpus-reproduced verdict — the
+    # rule is pinned here (common-subset) and by sem.rs unit tests instead.
+    ("noncallable_applied", "a = cube(1)\nd = a(2)\n", "E-CALL"),
+    # E-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME (binding-name rules). A
+    # CALLABLE binding may not take a head's name (E-SHADOW-HEAD, RATIFIED by
+    # Alex 2026-10-21): a `fn`, a `shape`, a `let` that holds a fn, a parameter
+    # that receives one. Another form named after a head is not callable and
+    # stays CLEAN. A member named a constant / the block-result keyword wins in
+    # scope, so the built-in stops meaning what a reader expects (W-).
+    ("let_holding_a_fn_named_after_head",
+     "fn big(r: Distance): Solid = sphere(r)\nlet cube = big\n"
+     "s = shape {\n  part p = cube(1)\n}\n",
+     "E-SHADOW-HEAD"),
+    ("body_let_holding_a_fn_named_after_head",
+     "s = shape {\n  fn big(r: Distance): Solid = sphere(r)\n  let hull = big\n"
+     "  part p = hull(1)\n}\n",
+     "E-SHADOW-HEAD"),
+    ("fn_arg_receiving_a_fn_named_after_head",
+     "fn big(r: Distance): Solid = sphere(r)\nfn apply(cube: Solid): Solid = cube(1)\n"
+     "s = shape {\n  part a = apply(big)\n}\n",
+     "E-SHADOW-HEAD"),
+    ("closure_arg_receiving_a_fn_named_after_head",
+     "fn big(r: Distance): Solid = sphere(r)\nfn small(r: Distance): Solid = cyl(r, r)\n"
+     "s = shape {\n  part a = map([big, small]) of { cube -> cube(1) }\n}\n",
+     "E-SHADOW-HEAD"),
+    ("fn_named_after_transform_head",
+     "fn move(a: Solid, v: Vec3): Solid = a\ns = shape {\n  part b = cube(1) |> move((0, 0, 1))\n}\n",
+     "E-SHADOW-HEAD"),
+    ("fn_arg_named_after_head_receiving_a_number",
+     "fn post(scale: Distance): Solid = cyl(0.1, 0.4) |> scale(scale)\n"
+     "s = shape {\n  part b = post(2)\n}\n",
+     "CLEAN"),
+    # An easing word at an Ease position is its curve, whatever binding has that
+    # name (RATIFIED by Alex 2026-10-21); W-EASE-WORD names the binding the word
+    # does not read. A non-easing name in `ease:` reads its binding, CLEAN.
+    ("ease_word_beside_let_of_its_name",
+     "let quad = 0.3\ns = shape {\n  param k: angle in 0..1 = 0.5\n"
+     "  part p = cube(0.1) |> rotz(k)\n  animate k loop period: 2 ease: quad.out\n}\n",
+     "W-EASE-WORD"),
+    ("ease_word_piped_beside_anchor_of_its_name",
+     "s = shape {\n  param k: angle in 0..1 = 0.5\n  part p = cube(0.1) |> rotz(k)\n"
+     "  anchor back = planar(normal: (0, 0, -1)) on p\n"
+     "  animate k loop period: 2 ease: (back.out |> clamp(0, 1))\n}\n",
+     "W-EASE-WORD"),
+    ("ease_word_in_then_beside_ease_let",
+     "let sine: Ease = bezier(0.1, 0, 0.2, 1)\ns = shape {\n  param k: angle in 0..1 = 0.5\n"
+     "  part p = cube(0.1) |> rotz(k)\n  animate k loop period: 2 ease: then(sine, linear)\n}\n",
+     "W-EASE-WORD"),
+    ("ease_binding_with_a_non_easing_name",
+     "let tame: Ease = back.out |> clamp(0, 1)\ns = shape {\n  param k: angle in 0..1 = 0.5\n"
+     "  part p = cube(0.1) |> rotz(k)\n  animate k loop period: 2 ease: tame\n}\n",
+     "CLEAN"),
+    ("shadow_operator_head",
+     "s = shape {\n  fn hull(a: Solid): Solid = a\n  part b = hull(cube(1))\n}\n",
+     "E-SHADOW-HEAD"),
+    ("shadow_head_by_shape",
+     "hull = shape {\n  part s = sphere(0.2)\n}\nd = shape {\n  part a = hull()\n}\n",
+     "E-SHADOW-HEAD"),
+    ("shadow_head_by_block_fn",
+     "fn mk(): Solid = {\n  fn cube(s: Distance): Solid = sphere(s)\n  result cube(1)\n}\n"
+     "d = shape {\n  part a = mk()\n}\n",
+     "E-SHADOW-HEAD"),
+    ("part_named_head_captures_nothing",
+     "s = shape {\n  part hull = cube(1)\n  part b = hull([cube(0.5)])\n}\n", "CLEAN"),
+    ("anchor_named_head_captures_nothing",
+     "s = shape {\n  part b = cube(1)\n"
+     "  anchor clamp = frame(origin: (0, 0, 0.5), normal: (0, 0, 1), up: (0, 1, 0))\n}\n",
+     "CLEAN"),
+    ("let_named_head_captures_nothing",
+     "let cube = 0.2\ns = shape {\n  part p = sphere(cube)\n}\n", "CLEAN"),
+    ("arg_named_head_captures_nothing",
+     "fn f(hull: Distance): Solid = cyl(hull, 0.2)\ns = shape {\n  part b = f(0.3)\n}\n",
+     "CLEAN"),
+    ("block_let_named_head_captures_nothing",
+     "fn f(h: Distance): Solid = {\n  let ring = cyl(0.1, h)\n  result ring\n}\n"
+     "s = shape {\n  part b = f(0.5)\n}\n",
+     "CLEAN"),
+    ("shadow_const_name",
+     "s = shape {\n  param phi: angle = 0\n  part b = cube(1)\n}\n", "W-NAME-CONST"),
+    ("shadow_result_keyword", "s = shape {\n  part result = cube(1)\n}\n", "W-RESULT-NAME"),
+    # W-RANGE (a param/DOF domain endpoint outside its kind's natural band, or a
+    # material unit-ratio channel outside [0,1]). Param fixtures also emit the
+    # advisory I-UNUSED-PARAM, which the isolation filter allows (info row).
+    ("range_ratio_out_of_band",
+     "s = shape {\n  param r: ratio in -1..0 = 0\n  part b = cube(1)\n}\n", "W-RANGE"),
+    ("range_length_degenerate",
+     "s = shape {\n  param w: length in 0..0.5 = 0.1\n  part b = cube(1)\n}\n", "W-RANGE"),
+    ("range_material_unit_chan", "d = material(roughness:2.0)\n", "W-RANGE"),
+    ("range_material_color", "d = material(base_colour:(2, 0, 0))\n", "W-RANGE"),
+    # W-DOF-UNITS (a slide/travel DOF whose units can't be read off the driver).
+    # Two variants: an UNDECIDABLE driver (an opaque coupled expression → build
+    # with the historic default) and a TYPED-BUT-RAILLESS kind (a kind that isn't
+    # `ratio`/`distance`/`length`, so it carries no rail units). The rail is a bare
+    # `segment` (a translation Path) so no spurious E-SORT clouds the single code.
+    ("dof_units_undecidable",
+     "s = shape {\n  param phase: angle in 0..1 = 0.5\n  part b = cyl(1, 2)\n"
+     "  anchor pin = segment((0,0,0), (1,0,0))\n"
+     "  joint sw = slide b to:pin -> t = sin(phase)\n}\n", "W-DOF-UNITS"),
+    ("dof_units_railless_kind",
+     "s = shape {\n  part b = cyl(1, 2)\n"
+     "  anchor pin = segment((0,0,0), (1,0,0))\n"
+     "  joint sw = slide b to:pin -> t: velocity in 0..1\n}\n", "W-DOF-UNITS"),
+    # E-DOF-DRIVER (a follower joint whose coupled driver reads another joint's
+    # DOF NAME). A joint keeps its DOF in a namespace of its own, so the value
+    # environment never binds that name: the follower used to freeze at rest and
+    # only the evaluator said so (DECISIONS.md, "The checker refuses an unbound
+    # DOF-name driver"). This case replaces the retired `dof_frozen_probe` corpus
+    # asset, which pinned the freeze the checker now refuses.
+    ("dof_driver_names_sibling_dof",
+     "s = shape {\n  part hub = cyl(1, 2)\n  part vane = box((0,0,0), (1, 0.1, 0.1))\n"
+     "  anchor ax = axis(segment((0,0,0), (0,0,1)))\n"
+     "  joint turn = hinge hub to:ax -> drive: angle in 0..tau\n"
+     "  joint follow = hinge vane on turn to:ax -> a = drive\n}\n", "E-DOF-DRIVER"),
+    # W-REVOLVE-FLAT (a `revolve` whose profile is FLAT in the spin plane —
+    # revolving it directly lathes a flat washer). The centred case (a bare
+    # `disc`/`sector` on the axis) earns the warning; the off-axis KNOWN-offset
+    # band is the improvement advisory I-REVOLVE-BAND, and a z-bearing `polygon`
+    # is instead left to the HARD E-POLYGON-FLAT — the program is already
+    # refused for that profile, so no advisory piles on (both pinned by sem.rs
+    # unit tests instead).
+    ("revolve_flat_disc", "d = disc(1) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
+    ("revolve_flat_sector", "d = sector(1, 0, pi / 2) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
+    # W-CONST (a param pinned to a single value isn't a search variable — steer
+    # to `let`). Both domain shapes: a one-element choice set, and a continuous
+    # range whose bounds resolve equal. Param-statement only (a joint DOF domain
+    # does not get this one — `check_joint` calls `check_param_domain` directly,
+    # bypassing `check_param`'s W-CONST branch). Also emits the advisory
+    # I-UNUSED-PARAM, allowed by the isolation filter (info row).
+    ("const_single_value_range",
+     "s = shape {\n  param a: angle in 1..1 = 1\n  part b = cube(1)\n}\n", "W-CONST"),
+    ("const_one_element_choice",
+     "s = shape {\n  param a: angle in <0.5> = 0.5\n  part b = cube(1)\n}\n", "W-CONST"),
+    # W-EASE (a literal bezier control-point TIME, x1/x2, outside [0,1] — should
+    # stay monotonic).
+    ("ease_control_point_out_of_band", "e = bezier(1.5, 0, 1, 1)\n", "W-EASE"),
+    # E-POLYGON-FLAT (a `polygon` point with a non-zero/non-literal z — REFUSED,
+    # since `polygon` lays points in the XY plane and forces z to 0, so such a
+    # point cannot have meant what it says. Promoted from W-POLYGON-FLAT
+    # 2026-07-31 — a literal `(x,y,0)` or a bare 2-tuple stays legal). The
+    # parenthesized list form parses under both front ends (the bare
+    # `polygon [...]` glued-space form is PRE-freeze-only for the frozen
+    # grammar's call syntax).
+    ("polygon_dropped_z", "d = polygon([(0,0,1),(1,0,0),(0,1,0)])\n", "E-POLYGON-FLAT"),
+    # W-FRAMESET-PART (a part whose sort is a FrameSet — a bare `ring`/`grid`/
+    # `radial`/`linear` makes POSES, no geometry, so it renders nothing).
+    ("frameset_part_ring",
+     "s = shape {\n  part b = ring(count:6)\n}\n", "W-FRAMESET-PART"),
+    # W-PATH-PART (a part whose sort is a Path — an outline renders to zero
+    # geometry). Two message variants pinned as separate boundary fixtures: the
+    # outline→Surface sibling steer (`circle`→`disc`, `rect`→`quad`) and the
+    # generic no-sibling nudge (`polyline`).
+    ("path_part_circle_sibling",
+     "s = shape {\n  part b = circle(1)\n}\n", "W-PATH-PART"),
+    ("path_part_rect_sibling",
+     "s = shape {\n  part b = rect(1, 2)\n}\n", "W-PATH-PART"),
+    ("path_part_polyline_generic",
+     "s = shape {\n  part b = polyline([(0,0,0),(1,0,0)])\n}\n", "W-PATH-PART"),
+    # I-ANIM-LCM (declared animate periods whose common seamless loop blows up:
+    # T = lcm(periods) exceeds 4× the longest channel). Two animated JOINT-DOF
+    # channels with incommensurate literal periods {1.6, 3} → lcm 24 s > 4×3 =
+    # 12 s. Joint-DOF channels are exempt from W-ANIM-MULTI / W-ANIM-DEAD, so no
+    # unrelated E-/W- code co-fires (the I-MOUNT advisory is info-only, allowed).
+    # INFO-tier, not WARN: a deliberate slow precession is a legitimate idle with
+    # no declaration to name it (retiered per DECISIONS.md "Zero-lint is an
+    # achievable goal" — its only prior escape was a blanket `# aitna-ignore`).
+    ("anim_lcm_incommensurate_periods",
+     "s = shape {\n  part drum = cyl(0.5, 0.5)\n"
+     "  part lid = cyl(0.5, 0.1) |> move((0, 0, 0.3))\n"
+     "  anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))\n"
+     "  joint spin = hinge drum to:ax -> a: angle in 0..tau\n"
+     "  joint tilt = hinge lid to:ax -> b: angle in 0..tau\n"
+     "  animate spin loop period: 1.6\n"
+     "  animate tilt loop period: 3\n}\n", "I-ANIM-LCM"),
+    # W-ANIM-MULTI (two+ animated params that each hand-drive a rigid TRANSFORM,
+    # not a joint — the renderer composes only ONE transform channel per pass).
+    # Both params drive a rotation on one part; the two periods are COMMENSURATE
+    # (both 1 → loop 1) so no I-ANIM-LCM co-fires — only W-ANIM-MULTI among the
+    # implemented codes. (Joint-DOF channels are exempt, which is why the LCM
+    # fixture above stays clean of this one.)
+    ("anim_multi_two_transforms",
+     "s = shape {\n  param a: angle in 0..tau = 0\n  param b: angle in 0..tau = 0\n"
+     "  part body = cube(1) |> rotz(a) |> rotx(b)\n"
+     "  animate a loop period: 1\n  animate b loop period: 1\n}\n", "W-ANIM-MULTI"),
+    # W-ANIM-DEAD (a param channel that reaches NO output — never referenced by any
+    # part/anchor/joint/transform, so the animation is a silent no-op). The param
+    # `spin` is declared and animated but the sole part ignores it. (The sibling
+    # DEAD-JOINT W-ANIM-DEAD — animating an attach-overridden joint — inherently
+    # co-fires W-REL-OVERRIDE, so it can't be a single-code boundary; it's pinned by
+    # a sem.rs unit test instead.)
+    ("anim_dead_param_unref",
+     "s = shape {\n  param spin: angle in 0..tau = 0\n  part b = cube(1)\n"
+     "  animate spin loop period: 1\n}\n", "W-ANIM-DEAD"),
+    # E-NAME via `animate` (a channel naming neither a param nor a joint DOF). Kept
+    # distinct from the name-resolution E-NAME fixtures — this one exercises the
+    # `check_animate` name gate specifically.
+    ("anim_name_undeclared",
+     "s = shape {\n  part b = cube(1)\n  animate nope loop period: 1\n}\n", "E-NAME"),
+    # E-ANIM (a param fed into a GEOMETRY argument — baked at build time, so it can't
+    # be a runtime channel). `r` drives `sphere(r)`'s radius directly.
+    ("anim_feeds_geometry",
+     "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = sphere(r)\n"
+     "  animate r loop period: 1\n}\n", "E-ANIM"),
+    # W-DETACH (a param `move`-driving a REPLICATED assembly — the whole limb, mount
+    # and all, slides off the body). `mirror(<solid>)` yields geometry (not a bare
+    # frameset, so no W-FRAMESET-PART co-fires) and is a replication head.
+    ("anim_detach_move_replicated",
+     "s = shape {\n  param slip: length in 0..1 = 0.2\n"
+     "  part legs = mirror(axis:x) of { sphere(1) |> move((slip, 0, 0)) }\n"
+     "  animate slip loop period: 1\n}\n", "W-DETACH"),
+    # I-RIG (the same replicated-assembly hand-drive, but a ROTATION instead of a
+    # translation — it renders, but the rig can't carry it; only the info notice,
+    # no E-/W- co-fire).
+    ("anim_rig_rot_replicated",
+     "s = shape {\n  param swing: angle in 0..tau = 0\n"
+     "  part legs = mirror(axis:x) of { sphere(1) |> rotz(swing) }\n"
+     "  animate swing loop period: 1\n}\n", "I-RIG"),
+    # E-CONSTR (`_check_timebase`: a period:/rate: literal ≤ 0). A negative literal
+    # is `Unary(neg, Num)`, NOT a bare `Num`, so `check_anim_timebase`'s literal-Num
+    # gate skips it — no W-ANIM-LCM co-fires. The channel is a JOINT DOF (exempt
+    # from W-ANIM-MULTI/DEAD), so only E-CONSTR among the E-/W- rows.
+    ("anim_period_negative",
+     "s = shape {\n  part drum = cyl(0.5, 0.5)\n"
+     "  anchor ax = axis(segment((0,0,0),(0,0,1)))\n"
+     "  joint spin = hinge drum to:ax -> a: angle in 0..tau\n"
+     "  animate spin loop period: -1\n}\n", "E-CONSTR"),
+    # E-SORT via `_check_over_domain` (`animate … over <dom>` needs a RANGE — a
+    # vector operand is a loud E-SORT). `a` drives a rotz (reaches output, rigid,
+    # not replicated) so no other animate row co-fires; `over (1,2,3)` is the sole
+    # defect.
+    ("anim_over_nonrange_vec",
+     "s = shape {\n  param a: angle in 0..tau = 0\n"
+     "  part b = cube(1) |> rotz(a)\n"
+     "  animate a loop over (1,2,3) period: 1\n}\n", "E-SORT"),
+    # E-ANIM via `_check_timebase` (period: and rate: are mutually exclusive —
+    # rate = 1/period). Both given on one channel; `check_anim_timebase` prefers
+    # period so no LCM co-fires.
+    ("anim_period_and_rate",
+     "s = shape {\n  param a: angle in 0..tau = 0\n"
+     "  part b = cube(1) |> rotz(a)\n"
+     "  animate a loop period: 1 rate: 1\n}\n", "E-ANIM"),
+    # W-REL-OVERRIDE (same-part attach then joint — the joint replaces the attach
+    # seat, so the attach is dead code). The attach seats on a `point` frame
+    # (clean, no E-DOF) and the hinge on an `axis` anchor (its rotational port);
+    # both relations target part `w`, so the resolution loop marks the earlier
+    # attach dead. reactor_lid pins the corpus reproduction of this same code.
+    ("rel_override_joint_replaces_attach",
+     "s = shape {\n  part w = cyl(0.5, 0.2)\n"
+     "  anchor seat = point((0, 0, 1))\n"
+     "  anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n"
+     "  attach w to:seat\n"
+     "  joint sw = hinge w to:pin -> a: angle in 0..tau\n}\n", "W-REL-OVERRIDE"),
+    # E-RESEAT (attach-replaces-attach is a HARD error — placement is single-
+    # valued, a silently-dead second seat is the ordering trap). Two `attach w`
+    # on the same clean `point` frame.
+    ("rel_reseat_two_attaches",
+     "s = shape {\n  part w = cyl(0.5, 0.2)\n"
+     "  anchor seat = point((0, 0, 1))\n"
+     "  attach w to:seat\n  attach w to:seat\n}\n", "E-RESEAT"),
+    # E-REL-OVERRIDE (an attach would replace a live joint `j1` that another joint
+    # `j2` rides via `on j1` — replacing it would orphan the dependent chain, so
+    # it is blocked). j1 seats part `w`; j2 (part `w2`) rides it; the later
+    # `attach w` is the blocked override.
+    ("rel_blocked_attach_over_ridden_joint",
+     "s = shape {\n  part w = cyl(0.5, 0.2)\n  part w2 = cyl(0.3, 0.1)\n"
+     "  anchor seat = point((0, 0, 1))\n"
+     "  anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n"
+     "  joint j1 = hinge w to:pin -> a: angle in 0..tau\n"
+     "  joint j2 = hinge w2 on j1 to:pin -> c: angle in 0..tau\n"
+     "  attach w to:seat\n}\n", "E-REL-OVERRIDE"),
+    # E-REL-AMBIG (a surviving attach whose target frame is derived from TWO host
+    # parts — `frame(a, normal: b)` unions hosts {a, b}, so there is no single
+    # clear parent). The `I-ARRAY` info row co-fires but is advisory.
+    #
+    # NOT boundary-able (pinned by sem.rs unit tests instead): E-REL-CSG co-fires
+    # E-SORT (the CSG host is a Solid where a surface is wanted); the multi-seat
+    # E-RESEAT needs surviving by:-joints; W-REL-STAMP needs an `of {…}` body
+    # combinator, whose surface syntax has NO common subset (the reference parses
+    # `place seat of {…}` (space-form) but the Rust front end wants the glued
+    # `place(seat) of {…}` — and each REJECTS the other's spelling).
+    ("rel_ambig_frame_two_hosts",
+     "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n  part w = cube(1)\n"
+     "  attach w to: frame(a, normal: b)\n}\n", "E-REL-AMBIG"),
+    # E-REL-CYCLE (two surviving attaches whose single-host parents form a loop:
+    # a parents to b, b parents to a). Each `frame(part)` resolves to exactly one
+    # host, so `attach_parent` is {a: b, b: a} — an acyclic-membership violation.
+    ("rel_cycle_two_attaches",
+     "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n"
+     "  attach a to: frame(b)\n  attach b to: frame(a)\n}\n", "E-REL-CYCLE"),
+    # W-REL-OPAQUE (a surviving attach whose target has NO direct host but exactly
+    # one host reachable through an opaque user function — membership won't carry
+    # through the wrapper). `wrap(a)` hides host `a` behind a user fn.
+    ("rel_opaque_userfn_wrapper",
+     "s = shape {\n  fn wrap(x: Solid) = frame(x)\n  part a = cube(1)\n"
+     "  part w = cube(1)\n  attach w to: wrap(a)\n}\n", "W-REL-OPAQUE"),
+    # W-WHERE-REST (`check_where_rest` 2643 + `_scalar_folder` 2352): a `where`
+    # constraint that folds to FALSE at the param defaults — the shape built by
+    # default sits outside its own declared design space. `w` defaults to 0.8 so
+    # `w < 0.5` folds to False. A `ratio in 0..1` domain is the natural band (no
+    # W-RANGE co-fire), and `w` drives geometry (no other row).
+    ("where_false_at_default",
+     "s = shape {\n  param w: ratio in 0..1 = 0.8\n  where w < 0.5\n"
+     "  part b = cube(w)\n}\n", "W-WHERE-REST"),
+    # I-TRAVEL-SEG (`check_travel_seg` 2544 + `_static_aabb` 2426 + pathmath): a
+    # rigid `part` (a box spanning 0.4 ALONG its local-Z travel direction) rides a
+    # `travel` joint on a full-circle arc (r=0.4). The path's tangent turns well
+    # past 10° within the part's footprint over the whole loop, so the one-frame
+    # travel joint would cut the curve as a rigid chord. Only I-TRAVEL-SEG fires
+    # (an INFO row, no E-/W-). Sharp-corner and non-static-part cases don't fire —
+    # those NEGATIVES are guarded by the Rust cleanliness test, not a fixture.
+    ("travel_seg_rigid_on_arc",
+     "bend_rider = shape {\n  param drive: ratio in 0..1 = 0\n"
+     "  part cleat = box((-0.05, -0.05, -0.2), (0.05, 0.05, 0.2))\n"
+     "  joint run = travel cleat to:arc((0, 0, 0), 0.4, 0, 2 * pi) -> t = drive\n}\n",
+     "I-TRAVEL-SEG"),
+    # I-MOUNT (`suggest_joint_mounts`, checker.py 2854): two hinge joints on
+    # SEPARATE parts (`base`, `arm`) whose `to:` axes both derive from the shared
+    # `origin` anchor — authored as a connected assembly, yet the joints sit in
+    # disjoint `of` subtrees with no `on` threading, so they won't move together.
+    # Only the info row (I-LABEL-NAME advisory co-fires; no E-/W-).
+    ("mount_shared_dependency_split_subtrees",
+     "s = shape {\n  part base = cyl(0.5, 0.2)\n"
+     "  part arm = box((-0.1, -0.1, 0), (0.1, 0.1, 0.6))\n"
+     "  anchor origin = point((0, 0, 0))\n"
+     "  anchor pin_a = axis(segment(origin, (0, 0, 1)))\n"
+     "  anchor pin_b = axis(segment(origin, (0, 1, 0)))\n"
+     "  joint ja = hinge base to:pin_a -> a: angle in 0..tau\n"
+     "  joint jb = hinge arm to:pin_b -> b: angle in 0..tau\n}\n",
+     "I-MOUNT"),
+    # I-CARRY (`suggest_carry`, checker.py 2908): a part (`flag`) is a moved copy
+    # of the joint-moving target (`hub`) but sits OUTSIDE the resolved membership
+    # chain (no `attach`/`joint` seat), so the rig won't ride it — it depends on
+    # `hub` only through coordinates. Sole diagnostic.
+    ("carry_part_depends_on_moving_target",
+     "s = shape {\n  part hub = cyl(0.5, 0.2)\n"
+     "  part flag = hub |> move((1, 0, 0))\n"
+     "  anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n"
+     "  joint spin = hinge hub to:pin -> a: angle in 0..tau\n}\n",
+     "I-CARRY"),
+    # ---- D9 port-spelling law (checker.py 3540-3846) ----
+    # Four of the six D9 codes have a COMMON-SUBSET spelling (parses under BOTH the
+    # pre-freeze reference and the post-freeze Rust front end) that emits the target
+    # code ALONE. The other two — E-PORT-PLACED (needs a `Frame`-sorted closure
+    # binder, a sort the frozen grammar discards) and E-PORT-VARIANT (needs an
+    # `of [list]` variant cycle, whose surface syntax is parser-disjoint) — are
+    # pinned by sem.rs unit tests instead. E-REL-SUBJECT's joint sites (`by:` mount
+    # subject, instance-call subject) are also parser/verdict-disjoint (a malformed
+    # joint subject reparses a trailing `-> dof` as a phantom `animate`, so the
+    # verdict co-fires W-ANIM-DEAD — both front ends agree, but it isn't single-code);
+    # its attach site below is the clean common-subset spelling for the CODE.
+    #
+    # E-REL-SUBJECT: an attach subject that is neither a Name nor a Call (a `.`
+    # field read mints nothing wired to the relation graph).
+    ("rel_subject_attach_field",
+     "s = shape {\n  part a = cube(1)\n  anchor seat = point((0,0,1))\n"
+     "  attach a.b to:seat\n}\n", "E-REL-SUBJECT"),
+    # E-PORT-DEFAULT: a `to:` shape-dotted read off a FRESH default instance
+    # (`pylon` is a shape, `pylon.foot` mints a throwaway `pylon` — stale).
+    ("port_default_to_shape_dotted",
+     "pylon = shape {\n  part p = cyl(1,2)\n  anchor foot = point((0,0,0))\n}\n"
+     "s = shape {\n  part b = cube(1)\n  attach b to:pylon.foot\n}\n", "E-PORT-DEFAULT"),
+    # E-PORT-MISSING (plain): a bare `by:` naming a port the subject lacks (a prim
+    # part declares none).
+    ("port_missing_bare_by",
+     "s = shape {\n  part b = cube(1)\n  anchor seat = point((0,0,1))\n"
+     "  attach b to:seat by:nope\n}\n", "E-PORT-MISSING"),
+    # E-PORT-SUBJECT: a part-dotted `by:` head naming a DIFFERENT part than the
+    # subject (`by:` is the subject's own mount; relative positioning is `to:`'s job).
+    ("port_subject_other_part",
+     "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n  anchor seat = point((0,0,1))\n"
+     "  attach b to:seat by:a.foot\n}\n", "E-PORT-SUBJECT"),
+    # I-SEAT-TANGENT (r44, `_lint_by_face_projection`, checker.py): `by:` is
+    # `<face> @ center` — the subject's own mount face collapsed to a Frame
+    # before the seat inset can read its extent, so the part seats TANGENT
+    # (inset 0) though `to:` names a host face too. The FIX drops the outer
+    # `@ center` from `by:` (passes the face itself); that spelling is a
+    # separate NEGATIVE guarded by the Rust cleanliness test, not a fixture.
+    # The host is CYLINDRICAL (not planar, r44b Refinement 2): on a flat host
+    # the face-vs-frame `by:` is inset-0 either way, so the lint would be
+    # noise there and stays silent (the excluded case is corpus-covered by
+    # radar_turret.aitna, whose `to:` traces to a statically-planar surface).
+    ("attach_by_face_projected_tangent_seat",
+     "s = shape {\n  part mast = cyl(0.15, 0.6)\n"
+     "  part lid = cyl(0.1, 0.02)\n"
+     "  surface wall = cylindrical(axis:(0, 0, 1)) on mast\n"
+     "  attach lid to:(wall @ (0, 0.3)) by:(planar(normal:(0, 0, -1)) on lid @ center)\n}\n",
+     "I-SEAT-TANGENT"),
+]
+
+
+def slug(path: str) -> str:
+    # aitna/eval/programs/foo.aitna -> eval__programs__foo.aitna (mirrors
+    # gen_conformance.slug so the EXPECT keys match the corpus fixture names).
+    rel = path[len("aitna/"):] if path.startswith("aitna/") else path
+    return rel.replace("/", "__")
+
+
+class VerifyError(RuntimeError):
+    """The reference itself failed to verify an artifact (a corpus asset went
+    E-NAME-dirty, a BOUNDARY case stopped emitting its target code, a module
+    fixture stopped parsing, …). Raised from `build_artifacts()`, always
+    BEFORE any artifact is compared against disk or written — a broken case
+    can never reach the filesystem, let alone partially wipe a directory."""
+
+
+def codes(src: str, name: str) -> list[str]:
+    res = check_text(src, name=name)
+    if not res.parsed:
+        raise VerifyError(f"BOUNDARY [{name}] does not parse under the reference")
+    # ALL diagnostics (not just `res.errors`) — a W-* boundary carries the
+    # "lint" severity, which `res.errors` filters out.
+    return [d.code for d in res.diagnostics]
+
+
+def build_artifacts() -> dict:
+    """Build and verify every artifact this generator owns, entirely in
+    memory — no filesystem write happens here, and no artifact this function
+    returns has skipped verification. Raises `VerifyError` on the first
+    artifact the reference itself refuses (corpus E-NAME guard, a BOUNDARY
+    case, a module fixture); the caller diffs/writes only what this returns.
+    """
+    files = sorted(glob.glob("aitna/**/*.aitna", recursive=True))
+
+    # 1. GUARD: the corpus must be E-NAME-clean, and 2. record each file's
+    #    E-SORT/E-DOF verdict for the per-file EXPECT manifest.
+    ename_dirty: list[str] = []
+    sem_expect: list[tuple[str, str]] = []
+    w_expect: list[tuple[str, str]] = []
+    # The FULL I-tier verdict, per slug, as CODE:count pairs. The info rows are
+    # richly corpus-present (I-MOUNT alone fires 260× across 10 assets, 175 of
+    # them on harbor_crane) and none of them is in `SEM_CODES`/`IMPLEMENTED_W`,
+    # so the E-/W- multiset guards never see them: without this manifest an
+    # over- OR under-emission anywhere in the 20-code I tier is invisible. A
+    # COUNT (not a set) is the right granularity — these are per-site nudges, so
+    # dropping 174 of harbor_crane's 175 I-MOUNTs must still be a failure. Any
+    # slug absent from the file must emit ZERO info rows.
+    # (Supersedes the old ad-hoc IMOUNT_EXPECT / IUNUSED_EXPECT pair.)
+    i_expect: list[tuple[str, str]] = []
+    for path in files:
+        res = check_text(open(path).read(), name=path)
+        if not res.parsed:
+            continue
+        if any(e.code == "E-NAME" for e in res.errors):
+            ename_dirty.append(path)
+        sem = sorted(e.code for e in res.errors if e.code in SEM_CODES)
+        if sem:
+            sem_expect.append((slug(path), ",".join(sem)))
+        # the FULL W-verdict (every warning row) — all diagnostics, not just
+        # `res.errors`, since warnings carry the "lint" severity.
+        ws = sorted(d.code for d in res.diagnostics if d.code.startswith("W-"))
+        if ws:
+            w_expect.append((slug(path), ",".join(ws)))
+        infos = Counter(d.code for d in res.diagnostics if d.code.startswith("I-"))
+        if infos:
+            i_expect.append((slug(path),
+                             ",".join(f"{c}:{infos[c]}" for c in sorted(infos))))
+    if ename_dirty:
+        lines = "\n".join(f"   {d}" for d in ename_dirty)
+        raise VerifyError(
+            f"CORPUS NOT E-NAME-CLEAN — {len(ename_dirty)} file(s):\n{lines}")
+
+    sem_expect.sort()
+    sem_expect_text = "".join(f"{name} {cs}\n" for name, cs in sem_expect)
+
+    w_expect.sort()
+    w_expect_text = "".join(f"{name} {cs}\n" for name, cs in w_expect)
+
+    i_expect.sort()
+    i_expect_text = "".join(f"{name} {cs}\n" for name, cs in i_expect)
+    i_tally: Counter[str] = Counter()
+    for _, cs in i_expect:
+        for pair in cs.split(","):
+            code, n = pair.rsplit(":", 1)
+            i_tally[code] += int(n)
+
+    # 3. BOUNDARY positives — verified against the reference, held in memory.
+    boundary_files: dict[str, str] = {}
+    manifest: list[tuple[str, str]] = []
+    for slug_name, src, code in BOUNDARY:
+        name = f"{slug_name}.aitna"
+        got = codes(src, slug_name)
+        if code == "CLEAN":
+            dirty = [c for c in got if c.startswith(("E-", "W-"))]
+            if dirty:
+                raise VerifyError(
+                    f"BOUNDARY [{slug_name}]: a CLEAN case emits {dirty}")
+            boundary_files[name] = src
+            manifest.append((name, code))
+            continue
+        if code not in got:
+            raise VerifyError(
+                f"BOUNDARY [{slug_name}]: reference did not emit {code} (got {got})")
+        # the boundary must emit ONLY the target code (no other error/warning),
+        # so the Rust parity assertion is unambiguous. Info/notice rows (I-/N-)
+        # are advisory and don't affect the E-/W- parity, so they're allowed.
+        others = [c for c in got
+                  if c != code and (c.startswith("E-") or c.startswith("W-"))]
+        if others:
+            raise VerifyError(
+                f"BOUNDARY [{slug_name}]: emits extra codes {others} besides {code}")
+        boundary_files[name] = src
+        manifest.append((name, code))
+    manifest.sort()
+    boundary_manifest_text = "".join(f"{name} {code}\n" for name, code in manifest)
+
+    # 4. MODULE SYSTEM verdict — the reference's diagnostics for each committed
+    #    entry program, checked with the entry's own directory as the import
+    #    root (the entry's `name` supplies `base_dir`). The fixtures are
+    #    hand-authored (a real directory tree can't be inlined); this only
+    #    records + verifies the verdict the Rust `check_in` must reproduce.
+    mod_manifest: list[tuple[str, str]] = []
+    for path in sorted(glob.glob(os.path.join(MODULES_DIR, "prog_*.aitna"))):
+        res = check_text(open(path).read(), name=os.path.abspath(path))
+        if not res.parsed:
+            raise VerifyError(
+                f"MODULE [{os.path.basename(path)}] does not parse under the reference")
+        cs = sorted(e.code for e in res.diagnostics if e.code in MODULE_CODES)
+        mod_manifest.append((os.path.basename(path), ",".join(cs) or "-"))
+    mod_manifest.sort()
+    mod_manifest_text = "".join(f"{name} {cs}\n" for name, cs in mod_manifest)
+
+    return {
+        "n_files": len(files),
+        "sem_expect": sem_expect, "sem_expect_text": sem_expect_text,
+        "w_expect": w_expect, "w_expect_text": w_expect_text,
+        "i_expect": i_expect, "i_expect_text": i_expect_text, "i_tally": i_tally,
+        "boundary_files": boundary_files, "manifest": manifest,
+        "boundary_manifest_text": boundary_manifest_text,
+        "mod_manifest": mod_manifest, "mod_manifest_text": mod_manifest_text,
+    }
+
+
+def _diff_files(targets: list[tuple[str, str | None]]) -> list[str]:
+    """Compare each `(path, content)` target against disk. `content=None`
+    means the path must NOT exist (a stale artifact). Returns one mismatch
+    string per path that differs; empty when the tree already matches."""
+    mismatches = []
+    for path, content in targets:
+        exists = os.path.exists(path)
+        if content is None:
+            if exists:
+                mismatches.append(f"{path}: stale, no longer produced")
+            continue
+        if not exists:
+            mismatches.append(f"{path}: missing")
+        elif open(path).read() != content:
+            mismatches.append(f"{path}: differs from committed")
+    return mismatches
+
+
+def _diff_directory(out_dir: str, target_files: dict[str, str]) -> list[str]:
+    """`out_dir` is FULLY owned by this generator (every `.aitna` fixture
+    plus MANIFEST) — so besides drift/missing on each target, any file on
+    disk that is not in `target_files` is an orphan (e.g. a BOUNDARY entry
+    that was removed from the script)."""
+    mismatches = list(_diff_files(
+        [(os.path.join(out_dir, name), content)
+         for name, content in target_files.items()]))
+    existing = set(os.listdir(out_dir)) if os.path.isdir(out_dir) else set()
+    for name in sorted(existing - target_files.keys()):
+        mismatches.append(f"{os.path.join(out_dir, name)}: orphaned, no longer produced")
+    return mismatches
+
+
+def _write_files(targets: list[tuple[str, str | None]]) -> None:
+    for path, content in targets:
+        if content is None:
+            if os.path.exists(path):
+                os.remove(path)
+            continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "w").write(content)
+
+
+def _write_directory(out_dir: str, target_files: dict[str, str]) -> None:
+    os.makedirs(out_dir, exist_ok=True)
+    existing = set(os.listdir(out_dir))
+    for name in existing - target_files.keys():
+        os.remove(os.path.join(out_dir, name))
+    for name, content in target_files.items():
+        open(os.path.join(out_dir, name), "w").write(content)
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    update = "--update" in argv
+
+    try:
+        art = build_artifacts()
+    except VerifyError as e:
+        print(str(e))
+        return 1
+
+    print(f"corpus E-NAME-clean: {art['n_files']} assets")
+    print(f"SEM_EXPECT: {len(art['sem_expect'])} corpus asset(s) carry E-SORT/E-DOF")
+    for name, cs in art["sem_expect"]:
+        print(f"  {name} -> {cs}")
+    print(f"W_EXPECT: {len(art['w_expect'])} corpus asset(s) carry a warning")
+    for name, cs in art["w_expect"]:
+        print(f"  {name} -> {cs}")
+    i_tally = art["i_tally"]
+    print(f"I_EXPECT: {len(art['i_expect'])} corpus asset(s) carry an info row, "
+          f"{sum(i_tally.values())} fires total across {len(i_tally)} code(s)")
+    for code in sorted(i_tally):
+        print(f"  {code} -> {i_tally[code]} fire(s)")
+    print(f"BOUNDARY: {len(art['manifest'])} fixture(s)")
+    for name, code in art["manifest"]:
+        print(f"  {name} -> {code}")
+    print(f"MODULE: verdict for {len(art['mod_manifest'])} entry program(s)")
+    for name, cs in art["mod_manifest"]:
+        print(f"  {name} -> {cs}")
+
+    corpus_targets: list[tuple[str, str | None]] = [
+        (os.path.join(CORPUS_DIR, "SEM_EXPECT"), art["sem_expect_text"]),
+        (os.path.join(CORPUS_DIR, "W_EXPECT"), art["w_expect_text"]),
+        (os.path.join(CORPUS_DIR, "I_EXPECT"), art["i_expect_text"]),
+        # the two ad-hoc predecessors are subsumed by I_EXPECT — a stale copy
+        # must not keep a deleted gate alive, so their target is "absent".
+        (os.path.join(CORPUS_DIR, "IMOUNT_EXPECT"), None),
+        (os.path.join(CORPUS_DIR, "IUNUSED_EXPECT"), None),
+        (os.path.join(MODULES_DIR, "MANIFEST"), art["mod_manifest_text"]),
+    ]
+    boundary_targets = dict(art["boundary_files"])
+    boundary_targets["MANIFEST"] = art["boundary_manifest_text"]
+
+    mismatches = _diff_files(corpus_targets) + _diff_directory(OUT_DIR, boundary_targets)
+
+    if not mismatches:
+        print("all artifacts verified — tree matches the committed generator output")
+        return 0
+
+    if update:
+        _write_files(corpus_targets)
+        _write_directory(OUT_DIR, boundary_targets)
+        print(f"--update: wrote {len(mismatches)} changed artifact(s)")
+        return 0
+
+    print(f"{len(mismatches)} artifact(s) differ from committed "
+          f"— re-run with --update to accept:")
+    for m in sorted(mismatches):
+        print(f"  {m}")
+    return 1
+
+
+# --------------------------------------------------------------- selftest --
+# `--selftest` pins the family-wide contract itself (DECISIONS.md, "Every
+# golden generator verifies by default…"), following the sibling
+# `grammar_freeze/*_equiv.py` scripts' own `--selftest` convention — there is
+# no `gen_conformance.py`/`gen_ast.py` precedent to follow instead (neither
+# `aitna/run_tests.py` nor the grammar_freeze suite exercises either script;
+# both are graded by hand, "read the report, believe it, `--update`"). A
+# generator's OWN regression coverage lives beside it for the same reason the
+# `*_equiv` comparators keep theirs there: it needs the reference checker and
+# the live BOUNDARY table, which only this module has in scope.
+
+def _owned_untracked_aitna_files() -> list[str]:
+    """`.aitna` files under `aitna/` that `git` does not track. The corpus
+    scan (`build_artifacts`) globs the whole tree, so an untracked asset from
+    unrelated concurrent work silently joins SEM_EXPECT/W_EXPECT/I_EXPECT —
+    the exact failure this generator's OWN verify/update contract exists to
+    catch, but here it would just be noise in the SELFTEST's "pristine tree"
+    check. Quarantining them (moved aside for the duration of the check, then
+    restored — never deleted) tests against the TRACKED, committed tree,
+    which is the only "pristine" a golden-file generator can promise."""
+    try:
+        out = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard", "--", "aitna"],
+            capture_output=True, text=True, check=True, cwd=os.getcwd())
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    return [p for p in out.stdout.splitlines() if p.endswith(".aitna")]
+
+
+def _fingerprint_owned_files() -> dict[str, tuple[int, int]]:
+    """(mtime_ns, size) per file this generator can write. Used to prove
+    `build_artifacts()` alone never touches the filesystem — it only reads."""
+    paths = [os.path.join(CORPUS_DIR, "SEM_EXPECT"),
+             os.path.join(CORPUS_DIR, "W_EXPECT"),
+             os.path.join(CORPUS_DIR, "I_EXPECT"),
+             os.path.join(CORPUS_DIR, "IMOUNT_EXPECT"),
+             os.path.join(CORPUS_DIR, "IUNUSED_EXPECT"),
+             os.path.join(MODULES_DIR, "MANIFEST")]
+    if os.path.isdir(OUT_DIR):
+        paths += [os.path.join(OUT_DIR, n) for n in os.listdir(OUT_DIR)]
+    fp = {}
+    for p in paths:
+        if os.path.exists(p):
+            st = os.stat(p)
+            fp[p] = (st.st_mtime_ns, st.st_size)
+    return fp
+
+
+def selftest() -> list[str]:
+    """Two regressions, both pinning the contract this file's `main()` rework
+    exists to hold:
+
+    1. The default (verify) invocation, over the TRACKED tree, exits 0 when
+       the tree already matches what `build_artifacts()` computes, and — the
+       "leaves git status clean" half — it introduces NO working-tree change
+       of its own: `git status` on the generated paths reads identically
+       before and after. (Compared before/after rather than against a bare
+       "no changes at all", so this holds equally on a tree that starts
+       clean and on one mid-review with an already-staged fixture edit — a
+       verify run must never be the thing that adds to either.)
+    2. A BOUNDARY case that stops emitting its target code raises
+       `VerifyError` out of `build_artifacts()` BEFORE any artifact this
+       generator owns changes on disk — the old wipe-then-write bug
+       (RESEARCH.md, "`gen_sem.py` WRITES by default") can't recur even in a
+       future edit, because `build_artifacts()` structurally cannot write.
+
+    Returns a list of failure descriptions; empty means both hold.
+    """
+    fails: list[str] = []
+    quarantined = _owned_untracked_aitna_files()
+    tmpdir = tempfile.mkdtemp(prefix="gen_sem_selftest_")
+    moved: list[tuple[str, str]] = []
+    try:
+        for rel in quarantined:
+            dst = os.path.join(tmpdir, rel.replace(os.sep, "__").replace("/", "__"))
+            shutil.move(rel, dst)
+            moved.append((rel, dst))
+
+        def owned_status() -> str:
+            return subprocess.run(
+                ["git", "status", "--porcelain", "--",
+                 CORPUS_DIR, MODULES_DIR, OUT_DIR],
+                capture_output=True, text=True, check=True, cwd=os.getcwd()).stdout
+
+        # 1. default invocation over the tracked tree.
+        try:
+            status_before = owned_status()
+        except (OSError, subprocess.CalledProcessError) as e:
+            status_before = None
+            fails.append(f"could not check git status: {e}")
+        rc = main([])
+        if rc != 0:
+            fails.append(
+                f"default invocation over the tracked tree returned {rc}, expected 0 "
+                "(the tree does not yet match what this generator would produce)")
+        if status_before is not None:
+            try:
+                status_after = owned_status()
+                if status_after != status_before:
+                    fails.append(
+                        "a verify-only (no --update) run changed `git status` for "
+                        f"generated paths:\nbefore:\n{status_before}\nafter:\n{status_after}")
+            except (OSError, subprocess.CalledProcessError) as e:
+                fails.append(f"could not check git status: {e}")
+
+        # 2. a deliberately-broken in-memory BOUNDARY case aborts before any
+        #    write. `unresolved_name`'s own source emits E-NAME, not E-SORT —
+        #    a wrong TARGET code is the sabotage, not a parse failure.
+        before = _fingerprint_owned_files()
+        global BOUNDARY
+        saved = BOUNDARY
+        BOUNDARY = saved + [("__selftest_sabotage__", "d = wibble\n", "E-SORT")]
+        try:
+            try:
+                build_artifacts()
+                fails.append(
+                    "a BOUNDARY case with a wrong target code did not raise VerifyError")
+            except VerifyError:
+                pass
+        finally:
+            BOUNDARY = saved
+        after = _fingerprint_owned_files()
+        if before != after:
+            fails.append(
+                "build_artifacts() touched the filesystem despite raising VerifyError "
+                f"(before={before}, after={after})")
+    finally:
+        for rel, dst in moved:
+            os.makedirs(os.path.dirname(rel) or ".", exist_ok=True)
+            shutil.move(dst, rel)
+        shutil.rmtree(tmpdir, ignore_errors=True)
+    return fails
+
+
+if __name__ == "__main__":
+    if "--selftest" in sys.argv[1:]:
+        _fails = selftest()
+        for _f in _fails:
+            print(f"SELFTEST FAIL: {_f}")
+        print("selftest: "
+              + ("FAILED" if _fails else
+                 "verify-by-default holds, and a broken case never reaches disk"))
+        raise SystemExit(1 if _fails else 0)
+    raise SystemExit(main())

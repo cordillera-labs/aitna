@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "backing_plate",
+    "hatch_cover"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/access_panel.aitna",
+  "shape": "access_panel",
+  "tier": "animation"
+}

@@ -1,0 +1,184 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "back_frame",
+        "feet"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "back_frame",
+        "ridge"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "back_frame",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "feet",
+        "front_frame"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "feet",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "front_frame",
+        "ridge"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "front_frame",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "ridge",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "front_frame",
+          "ridge",
+          0.019957153030142668
+        ],
+        [
+          "front_frame",
+          "stand",
+          0.019957153030142668
+        ],
+        [
+          "back_frame",
+          "ridge",
+          0.019957153030142668
+        ],
+        [
+          "back_frame",
+          "stand",
+          0.019957153030142668
+        ],
+        [
+          "ridge",
+          "stand",
+          0.015183121683110794
+        ],
+        [
+          "front_frame",
+          "feet",
+          0.006000000106260595
+        ],
+        [
+          "back_frame",
+          "feet",
+          0.00600000010618658
+        ],
+        [
+          "feet",
+          "stand",
+          0.0019841221083054606
+        ]
+      ],
+      "parts": [
+        "back_frame",
+        "feet",
+        "front_frame",
+        "ridge",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "back_frame",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "feet",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "front_frame",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "panel",
+        "ridge"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "panel",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "ridge",
+        "stand"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "back_frame",
+    "feet",
+    "front_frame",
+    "panel",
+    "ridge",
+    "stand"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/solar_tracker.aitna",
+  "shape": "solar_tracker",
+  "tier": "animation"
+}

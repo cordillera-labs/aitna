@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "support__deck",
+    "support__support_trunk",
+    "water_tank__body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/water_tower_kit.aitna",
+  "shape": "water_tower_kit",
+  "tier": "standard"
+}

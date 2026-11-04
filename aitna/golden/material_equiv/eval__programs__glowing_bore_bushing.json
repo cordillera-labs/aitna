@@ -1,0 +1,57 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/glowing_bore_bushing.aitna",
+  "eval_skips": [],
+  "parts": {
+    "bushing": {
+      "slots": [
+        {
+          "area": 0.960783818,
+          "area_fraction": 0.832447264,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.519999981,
+              0.540000021,
+              0.560000002,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.720000029,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.19338397,
+          "area_fraction": 0.167552736,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.180000007,
+              0.720000029,
+              0.980000019,
+              1.0
+            ],
+            "emission_color": [
+              0.180000007,
+              0.720000029,
+              0.980000019
+            ],
+            "emission_strength": 7.0,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.15416779
+    }
+  },
+  "shape": "glowing_bore_bushing"
+}

@@ -1,0 +1,2409 @@
+//! Surface charts for placement (opsem §3.8) — the FLAT tier of `aitna/bpy/chart.py`.
+//!
+//! A `Surface` value is a 2-parameter placement domain. [`surface_chart`] returns a
+//! [`Chart`] for it: a map χ_S : [0,1]² → (origin, outward normal, in-surface tangent
+//! basis) plus the extent `(E_u, E_v)`. `χ_S` is reused by `surf @ (u,v)` (a single
+//! seated Frame, via [`eval`](crate::eval)) and — later — by `C … on S`.
+//!
+//! SCOPE (through Phase 2 Slice 5a): the FLAT arms — `_flat_chart` (a bare planar
+//! prim), `_planar_on_solid` (a cardinal bbox face) — plus the CURVED-HOST arms
+//! `_cylindrical/_conical/_spherical_on_solid` (cyl/cone/sphere walls: cos/sin +
+//! `_norm`(sqrt) only, `Shell` bore peel, periodic-u / POLES-v domains), the SWEEP
+//! charts `_sweep_ribbon` (open profile → ruled ribbon) + `_sweep_tube_chart`
+//! (closed section → tube/torus wall) via `_section_frames` (parallel transport,
+//! atan2 + Rodrigues) and arc-length `at_u`/`rail_at`/`sec_at` (`math.dist` =
+//! `vecnorm::vector_norm`, `sum()` = `neumaier_sum`), and the `tubular` selector.
+//! Their `_subrange` / `_side` / `_peel_xf` wrappers with `_axis_basis`. The cone
+//! stores `E_v = hypot(h, dr)` faithfully but `metric=false` keeps it off the frame
+//! bytes. Slice 5b adds the `Revolve` shell (`_revolve_shell` + `_meridian_pts`:
+//! `math.hypot`/`math.dist` = `vecnorm`, meridian arc-length `mer_at` + Neumaier;
+//! θ=ang·u cos/sin, naive `_norm`/`_cross` frame) and the `Loft` ribbon
+//! (`_loft_ribbon` + `_path_sample_at`/`sample_polyline`: `math.dist` = `vecnorm`
+//! seglens + Neumaier total, lerp + finite-diff frame). Slice 5c completes the
+//! analytic tier: the CAP family (`cap on X at:start|end` → `_cap_on_solid` →
+//! `_cap_chart` dispatch over loft/sweep/revolve-sector/extrude/prim end caps +
+//! `_cap_chart_from`/`_profile_extent`) and the `Faces` planar-cut face
+//! (`_planar_cut_chart`: plane clipped to the host AABB's 12 edges, `neumaier_sum`
+//! centroid). No analytic surface kind remains a "not-ported" stub — reaching an
+//! `uncharted` now always means a genuine geometric E-CAP reason (loud, never a
+//! silently-wrong mount).
+
+use serde_json::{json, Value};
+
+use crate::curve;
+use crate::geo::{line_pieces, Geo, Piece};
+use crate::geom;
+use crate::mat4::{DirLaw, Mat4};
+use crate::pathmath::{neumaier_sum, sample_polyline};
+use crate::vecnorm::{dist2, dist3, hypot2};
+use crate::vocab;
+
+/// How far off its plane a revolve profile may sit and still be read as a
+/// MERIDIAN (see [`meridian_exact`]). Relative to the profile's own radial
+/// extent — spec §3.7.1.
+const MERIDIAN_PLANARITY_REL: f64 = 1e-9;
+
+// ---- per-axis parameter-domain topology (opsem §3.8) ------------------------
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Domain {
+    Bounded,
+    Periodic,
+    Poles,
+}
+
+// ---- tiny vec3 helpers (chart math is world-space float tuples) -------------
+type V3 = [f64; 3];
+fn add(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn mul(a: V3, s: f64) -> V3 {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+fn dot(a: V3, b: V3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: V3, b: V3) -> V3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn length(a: V3) -> f64 {
+    dot(a, a).sqrt()
+}
+fn norm(a: V3) -> V3 {
+    let l = {
+        let l = length(a);
+        if l == 0.0 {
+            1.0
+        } else {
+            l
+        }
+    };
+    [a[0] / l, a[1] / l, a[2] / l]
+}
+
+/// A direction through a Mat4 (drop translation): `xf(d) − xf(0)` (`_xform_dir`).
+fn xform_dir_delta(mat: &Mat4, d: V3) -> V3 {
+    let o = mat.xform_point([0.0, 0.0, 0.0]);
+    sub(mat.xform_point(d), o)
+}
+
+/// A frame the chart samples: `(origin, n̂, t̂_u, t̂_v)`.
+pub type Frame4 = (V3, V3, V3, V3);
+
+type SampleFn = Box<dyn Fn(f64, f64) -> Frame4>;
+type ContainsFn = Box<dyn Fn(f64, f64) -> bool>;
+
+/// χ_S plus its placement metadata. `sample(u,v)` → (origin, n̂, t̂_u, t̂_v).
+pub struct Chart {
+    sample_fn: SampleFn,
+    pub e_u: f64,
+    pub e_v: f64,
+    pub charted: bool,
+    pub reason: String,
+    pub metric: bool,
+    pub metric_reason: String,
+    pub simply: bool,
+    contains_fn: Option<ContainsFn>,
+    pub domain_u: Domain,
+    pub domain_v: Domain,
+    /// The chart's image is a PLANE. A seating face must be flat for the seat
+    /// inset to read its extent as a rectangle in one tangent plane (opsem §5,
+    /// "Seat inset"). An affine map preserves it, so `transformed` carries it.
+    pub flat: bool,
+    /// The tier-1 analytic host the chart lies on, or `None`. NOT `metric`: a
+    /// cone is `metric = false` and still tier 1, because `g` casts a ray and
+    /// never divides a length by `e_u`.
+    pub seat: Option<crate::seat::SeatHost>,
+}
+
+impl Chart {
+    fn new(sample_fn: SampleFn, e_u: f64, e_v: f64) -> Chart {
+        Chart {
+            sample_fn,
+            e_u,
+            e_v,
+            charted: true,
+            reason: String::new(),
+            metric: true,
+            metric_reason: String::new(),
+            simply: true,
+            contains_fn: None,
+            domain_u: Domain::Bounded,
+            domain_v: Domain::Bounded,
+            flat: false,
+            seat: None,
+        }
+    }
+
+    /// Sample the chart; a PERIODIC axis folds its coordinate into [0,1) first
+    /// (matches the reference `Chart.sample`) — so a curved-host layout that runs
+    /// symmetrically about its anchor, or past the seam, re-enters the ring instead
+    /// of piling up at u=0. Inert on the flat (BOUNDED) tier.
+    pub fn sample(&self, u: f64, v: f64) -> Frame4 {
+        let u = if self.domain_u == Domain::Periodic {
+            u - u.floor()
+        } else {
+            u
+        };
+        let v = if self.domain_v == Domain::Periodic {
+            v - v.floor()
+        } else {
+            v
+        };
+        (self.sample_fn)(u, v)
+    }
+
+    /// `Chart.contains` — inside the [0,1]² patch (or a per-kind footprint for a
+    /// round rim).
+    pub fn contains(&self, u: f64, v: f64) -> bool {
+        if let Some(c) = &self.contains_fn {
+            return c(u, v);
+        }
+        (-1e-9..=1.0 + 1e-9).contains(&u) && (-1e-9..=1.0 + 1e-9).contains(&v)
+    }
+
+    /// Push the whole chart through a Mat4 (`Chart.transformed`, `chart.py:107`) —
+    /// each frame component by its transformation law (normal = covector, u-tangent
+    /// = vector, t_v re-derived as n × t_u to stay right-handed under reflection).
+    pub fn transformed(self, mat: Mat4) -> Chart {
+        let s = {
+            let l = length(xform_dir_delta(&mat, [1.0, 0.0, 0.0]));
+            if l == 0.0 {
+                1.0
+            } else {
+                l
+            }
+        };
+        let inner = self.sample_fn;
+        let sample_fn: SampleFn = Box::new(move |u, v| {
+            let (o, n, tu, _tv) = inner(u, v);
+            let n2 = norm(mat.xform_dir(n, DirLaw::Covector));
+            let tu2 = norm(mat.xform_dir(tu, DirLaw::Vector));
+            (mat.xform_point(o), n2, tu2, norm(cross(n2, tu2)))
+        });
+        Chart {
+            sample_fn,
+            e_u: self.e_u * s,
+            e_v: self.e_v * s,
+            charted: self.charted,
+            reason: self.reason,
+            metric: self.metric,
+            metric_reason: self.metric_reason,
+            simply: self.simply,
+            contains_fn: self.contains_fn,
+            domain_u: self.domain_u,
+            domain_v: self.domain_v,
+            flat: self.flat,
+            // `g` is homogeneous of degree 1 in the host lengths and the face
+            // offsets, so the descriptor scales by the SAME `s` as `e_u`/`e_v`.
+            seat: self.seat.map(|h| h.scaled(s)),
+        }
+    }
+}
+
+/// An un-chartable surface (`_uncharted`): a degenerate identity chart carrying the
+/// E-CAP reason. Reaching `sample`/`@` on one raises the reference's E-CAP.
+fn uncharted(reason: impl Into<String>) -> Chart {
+    let sample_fn: SampleFn = Box::new(|_u, _v| {
+        (
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+        )
+    });
+    Chart {
+        sample_fn,
+        e_u: 0.0,
+        e_v: 0.0,
+        charted: false,
+        reason: reason.into(),
+        metric: true,
+        metric_reason: String::new(),
+        simply: true,
+        contains_fn: None,
+        domain_u: Domain::Bounded,
+        domain_v: Domain::Bounded,
+        flat: false,
+        seat: None,
+    }
+}
+
+/// `mat_is_identity` (`chart.py:627`).
+fn mat_is_identity(mat: &Mat4) -> bool {
+    mat.m
+        .iter()
+        .zip(Mat4::IDENT.m.iter())
+        .all(|(a, b)| (a - b).abs() < 1e-12)
+}
+
+/// Strip Xf transforms AND cosmetic Bevel wrappers, accumulating the transform
+/// outer→inner (`_peel_xf`, `chart.py:139`).
+fn peel_xf(geo: &Geo) -> (&Geo, Mat4) {
+    let mut mat = Mat4::IDENT;
+    let mut cur = geo;
+    loop {
+        match cur {
+            Geo::Xf { mat: m, child: Some(c), .. } => {
+                mat = mat.matmul(&as_mat4(m));
+                cur = c;
+            }
+            Geo::Bevel { child: Some(c), .. } => {
+                cur = c;
+            }
+            _ => break,
+        }
+    }
+    (cur, mat)
+}
+
+fn as_mat4(node: &Geo) -> Mat4 {
+    if let Geo::Mat4 { m, .. } = node {
+        if m.len() == 16 {
+            let mut arr = [0.0f64; 16];
+            arr.copy_from_slice(&m[..16]);
+            return Mat4::of(arr);
+        }
+    }
+    Mat4::IDENT
+}
+
+// --------------------------------------------------------------------------- //
+//  Per-kind charts (FLAT tier)                                                //
+// --------------------------------------------------------------------------- //
+
+/// A flat primitive: bbox-tangent chart in its local XY plane (`_flat_chart`,
+/// `chart.py:171`). u = the first winding edge (polygon) else local +X; v = n̂ × t̂_u;
+/// n̂ = +Z.
+fn flat_chart(prim_kind: &str, params: &Value) -> Chart {
+    if !vocab::is_chartable_flat_kind(prim_kind) {
+        return uncharted(format!(
+            "a {prim_kind} is multiply-connected / non-convex — its bbox-center is in \
+             the void; use a standalone `radial count:N radius:r of {{…}}` (no `on`), \
+             `@ (u,v)` on the un-holed parent, or a hole-free sub-range"
+        ));
+    }
+    let Some((bmin, bmax)) = geom::prim_aabb(prim_kind, params) else {
+        return uncharted(format!("{prim_kind} has no measurable chart"));
+    };
+    let (x0, y0) = (bmin[0], bmin[1]);
+    let (x1, y1) = (bmax[0], bmax[1]);
+    let mut cx = (x0 + x1) / 2.0;
+    let mut cy = (y0 + y1) / 2.0;
+    let mut e_u = x1 - x0;
+    let mut e_v = y1 - y0;
+    let n: V3 = [0.0, 0.0, 1.0];
+    let mut t_u: V3 = [1.0, 0.0, 0.0];
+    if prim_kind == "polygon" {
+        if let Some(pts) = params.get("pts").and_then(Value::as_array) {
+            let get = |p: &Value, i: usize| -> f64 {
+                p.as_array()
+                    .and_then(|a| a.get(i))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0)
+            };
+            let pt = |i: usize| -> V3 {
+                let p = &pts[i];
+                [get(p, 0), get(p, 1), get(p, 2)]
+            };
+            if !pts.is_empty() {
+                let e0 = if pts.len() > 1 {
+                    sub(pt(1), pt(0))
+                } else {
+                    [1.0, 0.0, 0.0]
+                };
+                if length(e0) > 1e-9 {
+                    t_u = norm([e0[0], e0[1], 0.0]);
+                }
+                let t_v0 = cross(n, t_u);
+                let us: Vec<f64> = (0..pts.len())
+                    .map(|i| dot(sub(pt(i), [cx, cy, 0.0]), t_u))
+                    .collect();
+                let vs: Vec<f64> = (0..pts.len())
+                    .map(|i| dot(sub(pt(i), [cx, cy, 0.0]), t_v0))
+                    .collect();
+                let umin = us.iter().cloned().fold(f64::INFINITY, f64::min);
+                let umax = us.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                let vmin = vs.iter().cloned().fold(f64::INFINITY, f64::min);
+                let vmax = vs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                e_u = umax - umin;
+                e_v = vmax - vmin;
+                let shifted = add(
+                    [cx, cy, 0.0],
+                    add(mul(t_u, (umax + umin) / 2.0), mul(t_v0, (vmax + vmin) / 2.0)),
+                );
+                cx = shifted[0];
+                cy = shifted[1];
+            }
+        }
+    }
+    let t_v = cross(n, t_u);
+    let c: V3 = [cx, cy, 0.0];
+    let (eu, ev) = (e_u, e_v);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let o = add(
+            c,
+            add(mul(t_u, (u - 0.5) * eu), mul(t_v, (v - 0.5) * ev)),
+        );
+        (o, n, t_u, t_v)
+    });
+    let mut ch = Chart::new(sample_fn, e_u, e_v);
+    ch.flat = true;
+    ch.seat = Some(crate::seat::SeatHost::Plane);
+    // disc/ngon: round face → the [0,1]² corners fall outside the rim.
+    if prim_kind == "disc" || prim_kind == "ngon" {
+        let r = geom_param(params, "r", 0.5);
+        ch.contains_fn = Some(Box::new(move |u, v| {
+            ((u - 0.5) * eu).powi(2) + ((v - 0.5) * ev).powi(2) <= r * r + 1e-9
+        }));
+    }
+    ch
+}
+
+fn geom_param(params: &Value, key: &str, default: f64) -> f64 {
+    params.get(key).and_then(Value::as_f64).unwrap_or(default)
+}
+
+/// `ev._geo_centroid` (`evaluator.py:1403`): the AABB midpoint of a geo value —
+/// pure arithmetic (`(lo+hi)/2` per axis; NO `dist`/summation), so it stays
+/// byte-exact. `(0,0,0)` for an unmeasurable geo, matching the reference.
+fn geo_centroid(geo: &Geo) -> V3 {
+    match geom::geo_aabb(geo) {
+        Some((lo, hi)) => [
+            (lo[0] + hi[0]) / 2.0,
+            (lo[1] + hi[1]) / 2.0,
+            (lo[2] + hi[2]) / 2.0,
+        ],
+        None => [0.0, 0.0, 0.0],
+    }
+}
+
+/// `geo.params.get("facing", facing)` (`chart.py:963`) — the selector's own `facing:`
+/// word (built into `SurfaceSel.params` at eval) WINS; falling back to the word the
+/// mount combinator carried, which is `"outward"` when there was no combinator.
+fn facing_of<'a>(params: &'a Value, facing: &'a str) -> &'a str {
+    params.get("facing").and_then(Value::as_str).unwrap_or(facing)
+}
+
+/// 2π as the reference spells it (`TAU = 2 * math.pi`). The `std` constant is the
+/// correctly-rounded 2π, which equals CPython's `2*math.pi` (an exact exponent
+/// bump of the correctly-rounded π) bit-for-bit.
+const TAU: f64 = std::f64::consts::TAU;
+
+/// Two in-plane unit axes (t_u, t_v) for a face whose outward normal is N,
+/// right-handed so N = t_u × t_v (`_axis_basis`, `chart.py:218`).
+fn axis_basis(n: V3) -> (V3, V3) {
+    let n = norm(n);
+    for a in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
+        if dot(a, n).abs() < 1.0 - 1e-9 {
+            let t_u = norm(sub(a, mul(n, dot(a, n))));
+            let t_v = norm(cross(n, t_u));
+            return (t_u, t_v);
+        }
+    }
+    // Unreachable for a real (unit) face normal.
+    ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0])
+}
+
+/// `planar on <solid>` — chart a cardinal bbox face in the host's own (peeled)
+/// frame, then push the chart through the host transform (`_planar_on_solid`,
+/// `chart.py:436`).
+fn planar_on_solid(host: &Geo, n: V3) -> Chart {
+    let (base, mat) = peel_xf(host);
+    let Some((bmin, bmax)) = geom::geo_aabb(base) else {
+        return uncharted("planar host has no measurable extent");
+    };
+    let (x0, y0, z0) = (bmin[0], bmin[1], bmin[2]);
+    let (x1, y1, z1) = (bmax[0], bmax[1], bmax[2]);
+    let c: V3 = [(x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0];
+    let half: V3 = [(x1 - x0) / 2.0, (y1 - y0) / 2.0, (z1 - z0) / 2.0];
+    let n = norm(n);
+    // The normal must name a CARDINAL ±X/±Y/±Z face — else the face slide lands off
+    // the geometry (a silent float). Reject an oblique normal loudly.
+    if n.iter().filter(|k| k.abs() > 1e-6).count() != 1 {
+        return uncharted(
+            "planar on a solid charts an axis-aligned face — normal: must be a cardinal \
+             ±X/±Y/±Z of the host's own frame. An OBLIQUE face (a boolean-cut wedge, a \
+             lofted/tapered end) has no bounding-box face to chart, so the mount would \
+             float; model the slanted surface as its own flat prim and mount on that, or \
+             select an end cap with `cap on <profile-solid> at:start|end`",
+        );
+    }
+    let face_c: V3 = [
+        c[0] + n[0] * half[0],
+        c[1] + n[1] * half[1],
+        c[2] + n[2] * half[2],
+    ];
+    let (t_u, t_v) = axis_basis(n);
+    let e_u = 2.0 * dot(t_u, half).abs();
+    let e_v = 2.0 * dot(t_v, half).abs();
+    let (eu, ev) = (e_u, e_v);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let o = add(
+            face_c,
+            add(mul(t_u, (u - 0.5) * eu), mul(t_v, (v - 0.5) * ev)),
+        );
+        (o, n, t_u, t_v)
+    });
+    let mut ch = Chart::new(sample_fn, e_u, e_v);
+    ch.flat = true;
+    ch.seat = Some(crate::seat::SeatHost::Plane);
+    if mat_is_identity(&mat) {
+        ch
+    } else {
+        ch.transformed(mat)
+    }
+}
+
+// --------------------------------------------------------------------------- //
+//  Curved-host charts (cyl / cone / sphere) — Phase 2 Slice 4                 //
+// --------------------------------------------------------------------------- //
+
+/// `cylindrical on <cyl|prism | disc/annulus |> extrude | any of those |> shell>`
+/// (`_cylindrical_on_solid`, `chart.py:518`). The wall develops to a metric
+/// rectangle (E_u = τr, E_v = h, periodic u). `smp` is cos/sin only — the arc-
+/// length τr is analytic (a multiply), never a summation. `facing:inward` charts
+/// a real bore (`annulus` inner / a `shell`ed wall's `r − t`); a solid cylinder
+/// has only an outer wall → E-CAP.
+fn cylindrical_on_solid(host: &Geo, facing: &str) -> Chart {
+    const REASON: &str = "cylindrical needs a cylinder/prism host (a `cyl`/`prism`, a \
+        `disc`/`annulus` extruded into a band, or any of those `|> shell`ed); a \
+        boolean-hollowed or otherwise-derived solid has no recognized wall";
+    let (mut base, mut mat) = peel_xf(host);
+    // `cyl |> shell t` hollows the solid to a wall: the OUTER wall stays at r, a
+    // real INNER wall appears at r − t. Peel the Shell to its solid, remember t.
+    let mut shell_t: Option<f64> = None;
+    if let Geo::Shell { child: Some(c), thickness } = base {
+        shell_t = Some(*thickness);
+        let (b2, m2) = peel_xf(c);
+        base = b2;
+        mat = mat.matmul(&m2);
+    }
+    // (outer radius, height, inner-bore radius) from a cyl/prism prim, or a
+    // disc/annulus extruded into a band (whose outer radius IS the wall).
+    let (r_out, h, mut inner) = match base {
+        Geo::Prim { kind, params, .. } if kind == "cyl" || kind == "prism" => {
+            (geom_param(params, "r", 0.5), geom_param(params, "h", 1.0), None)
+        }
+        Geo::Extrude { profile: Some(p), height, .. } => match p.as_ref() {
+            Geo::Prim { kind, params, .. } if kind == "disc" || kind == "annulus" => {
+                let r = params
+                    .get("outer")
+                    .and_then(Value::as_f64)
+                    .unwrap_or_else(|| geom_param(params, "r", 0.5));
+                (r, *height, params.get("inner").and_then(Value::as_f64))
+            }
+            _ => return uncharted(REASON),
+        },
+        _ => return uncharted(REASON),
+    };
+    if let Some(t) = shell_t {
+        inner = Some(r_out - t); // the `shell`ed wall's inner face is a real bore
+    }
+    let mut r = r_out;
+    if facing == "inward" {
+        match inner {
+            Some(ri) => r = ri,
+            None => {
+                return uncharted(
+                    "`facing:inward` needs a HOLLOW host with a bore — this is a solid \
+                     cylinder (only an outer wall); hollow it with `|> shell t` or build \
+                     it as `annulus … |> extrude` so the inner wall is real",
+                )
+            }
+        }
+    }
+    let flip = if facing == "inward" { -1.0 } else { 1.0 };
+    let c = geo_centroid(base); // LOCAL centroid; `mat` applies the move once
+    let z0 = c[2] - h / 2.0;
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let th = TAU * (u - 0.5);
+        let (cs, sn) = (libm::cos(th), libm::sin(th));
+        let o = [c[0] + r * cs, c[1] + r * sn, z0 + v * h];
+        let n = [flip * cs, flip * sn, 0.0]; // inner wall faces the axis
+        let t_u = [flip * -sn, flip * cs, 0.0]; // flip a tangent too → RH frame
+        let t_v = [0.0, 0.0, 1.0];
+        (o, n, t_u, t_v)
+    });
+    let mut ch = Chart::new(sample_fn, TAU * r, h);
+    ch.seat = Some(crate::seat::SeatHost::Cylinder { r, sigma: flip });
+    ch.domain_u = Domain::Periodic;
+    if mat_is_identity(&mat) {
+        ch
+    } else {
+        ch.transformed(mat)
+    }
+}
+
+/// `conical on <cone>` (`_conical_on_solid`, `chart.py:571`). `metric=false` (a
+/// cone develops to a wedge). `smp` is cos/sin + `_norm` (sqrt) only. `E_v =
+/// hypot(h, dr)` is stored FAITHFULLY but, because `metric=false`, is never read
+/// for a position (only the metric `gap` path divides by `E_v`, and it is blocked
+/// here) — so its bits never reach a baked frame. `facing:inward` → E-CAP.
+fn conical_on_solid(host: &Geo, facing: &str) -> Chart {
+    let (base, mat) = peel_xf(host);
+    let (r0, r1, h) = match base {
+        Geo::Prim { kind, params, .. } if kind == "cone" => (
+            geom_param(params, "r0", 0.5),
+            geom_param(params, "r1", 0.0),
+            geom_param(params, "h", 1.0),
+        ),
+        _ => return uncharted("conical needs a cone host"),
+    };
+    if facing == "inward" {
+        return uncharted(
+            "`facing:inward` has no chartable inner wall on a cone — a hollow cone is a \
+             boolean (not charted). Mount on the outer wall (default)",
+        );
+    }
+    let c = geo_centroid(base); // LOCAL centroid; `mat` applies the move once
+    let z0 = c[2] - h / 2.0;
+    let dr = r1 - r0;
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let th = TAU * (u - 0.5);
+        let (cs, sn) = (libm::cos(th), libm::sin(th));
+        let r = r0 + dr * v;
+        let o = [c[0] + r * cs, c[1] + r * sn, z0 + v * h];
+        let n = norm([h * cs, h * sn, -dr]);
+        let t_u = [-sn, cs, 0.0];
+        let t_v = norm([dr * cs, dr * sn, h]);
+        (o, n, t_u, t_v)
+    });
+    // E_v = hypot(h, dr): ported faithfully, but metric=false keeps it off the frame.
+    let mut ch = Chart::new(sample_fn, TAU * (r0 + r1) / 2.0, hypot2(h, dr));
+    ch.seat = Some(crate::seat::SeatHost::Cone { r0, dr, h, sigma: 1.0 });
+    ch.metric = false;
+    ch.metric_reason =
+        "a cone develops to a wedge — circumference varies with height; use `spread`".into();
+    ch.domain_u = Domain::Periodic;
+    if mat_is_identity(&mat) {
+        ch
+    } else {
+        ch.transformed(mat)
+    }
+}
+
+/// `spherical on <sphere>` (`_spherical_on_solid`, `chart.py:601`). `metric=false`
+/// (doubly curved), periodic u, POLES v (degenerate at ψ=0 and ψ=π). `smp` is
+/// sin/cos only; `E_u = τr`, `E_v = πr` are analytic multiplies (no summation).
+/// `facing:inward` → E-CAP.
+fn spherical_on_solid(host: &Geo, facing: &str) -> Chart {
+    let (base, mat) = peel_xf(host);
+    let r = match base {
+        Geo::Prim { kind, params, .. } if kind == "sphere" => geom_param(params, "r", 0.5),
+        _ => return uncharted("spherical needs a sphere host"),
+    };
+    if facing == "inward" {
+        return uncharted(
+            "`facing:inward` has no chartable inner wall on a sphere — a hollow sphere is \
+             a boolean (not charted). Mount on the outer face (default)",
+        );
+    }
+    let c = geo_centroid(base); // LOCAL centroid; `mat` applies the move once
+    let pi = std::f64::consts::PI;
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let phi = TAU * (u - 0.5);
+        let psi = pi * v;
+        let (sp, cp) = (libm::sin(psi), libm::cos(psi));
+        let (cs, sn) = (libm::cos(phi), libm::sin(phi));
+        let dir = [sp * cs, sp * sn, cp];
+        let o = add(c, mul(dir, r));
+        let t_u = [-sn, cs, 0.0];
+        let t_v = [cp * cs, cp * sn, -sp];
+        (o, dir, t_u, t_v)
+    });
+    let mut ch = Chart::new(sample_fn, TAU * r, pi * r);
+    ch.seat = Some(crate::seat::SeatHost::Sphere { r, sigma: 1.0 });
+    ch.metric = false;
+    ch.metric_reason = "a sphere is doubly-curved — no metric chart; use `spread`".into();
+    ch.domain_u = Domain::Periodic;
+    ch.domain_v = Domain::Poles;
+    if mat_is_identity(&mat) {
+        ch
+    } else {
+        ch.transformed(mat)
+    }
+}
+
+// --------------------------------------------------------------------------- //
+//  Sub-range and side wrappers                                                //
+// --------------------------------------------------------------------------- //
+
+/// `_subrange` (`chart.py:1005`): restrict + rescale the parent chart.
+fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
+    if !parent.charted {
+        return parent;
+    }
+    let e_u = parent.e_u * (u1 - u0);
+    let e_v = parent.e_v * (v1 - v0);
+    let metric = parent.metric;
+    let metric_reason = parent.metric_reason.clone();
+    // a PROPER sub-window of a periodic axis no longer wraps; a full [0,1] keeps it.
+    let restrict = |dom: Domain, lo: f64, hi: f64| -> Domain {
+        let full = lo.abs() < 1e-9 && (hi - 1.0).abs() < 1e-9;
+        if full {
+            dom
+        } else {
+            Domain::Bounded
+        }
+    };
+    let domain_u = restrict(parent.domain_u, u0, u1);
+    let domain_v = restrict(parent.domain_v, v0, v1);
+    let flat = parent.flat;
+    let seat = parent.seat.clone().map(|h| h.restricted_v(v0, v1));
+    let inner = parent;
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        inner.sample(u0 + (u1 - u0) * u, v0 + (v1 - v0) * v)
+    });
+    Chart {
+        sample_fn,
+        e_u,
+        e_v,
+        charted: true,
+        reason: String::new(),
+        metric,
+        metric_reason,
+        simply: true,
+        contains_fn: None,
+        domain_u,
+        domain_v,
+        // `flat` and `seat` survive a restriction: the window cuts the DOMAIN,
+        // and the host primitive under it does not change. A CONE reads the
+        // contact's `v`, so its descriptor re-parameterises onto the window;
+        // `g` is invariant under that map.
+        flat,
+        seat,
+    }
+}
+
+/// `_side` (`chart.py:1031`): `.front` = the parent; `.back` flips one tangent so
+/// n̂ stays outward (the layout mirrors in u).
+fn side(parent: Chart, which: &str) -> Chart {
+    if !parent.charted || which == "front" {
+        return parent;
+    }
+    let (e_u, e_v) = (parent.e_u, parent.e_v);
+    let metric = parent.metric;
+    let metric_reason = parent.metric_reason.clone();
+    let (domain_u, domain_v) = (parent.domain_u, parent.domain_v);
+    let simply = parent.simply;
+    let flat = parent.flat;
+    // `.back` is the far side of a sheet. A PLANE seats the same from either
+    // side (`g ≡ 0`); on a curved host the far side is inside the material and
+    // is not a mountable analytic surface, so the descriptor drops (§E).
+    let seat = match &parent.seat {
+        Some(crate::seat::SeatHost::Plane) => Some(crate::seat::SeatHost::Plane),
+        _ => None,
+    };
+    let inner = parent;
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let (o, n, tu, tv) = inner.sample(1.0 - u, v);
+        (o, mul(n, -1.0), mul(tu, -1.0), tv)
+    });
+    Chart {
+        sample_fn,
+        e_u,
+        e_v,
+        charted: true,
+        reason: String::new(),
+        metric,
+        metric_reason,
+        simply,
+        contains_fn: None,
+        domain_u,
+        domain_v,
+        flat,
+        seat,
+    }
+}
+
+// --------------------------------------------------------------------------- //
+//  Sweep charts (ruled ribbon + tube) — Phase 2 Slice 5a                      //
+// --------------------------------------------------------------------------- //
+//
+// The ARC-LENGTH tier. Two distance functions live here, and using the wrong one
+// for a site breaks byte-exact (see the chart.py header): `math.dist` — CPython's
+// correctly-rounded `vector_norm` ([`dist3`]/[`dist2`]) — backs the `seglen`/`per`
+// segment lengths and `_closed_loop`; the NAIVE `_len` (sqrt of a manual dot,
+// [`length`]) backs `_section_frames`' `_len(axis)` and `_profile_width`. Every
+// builtin `sum()` (arc-length totals, section centroid) is CPython-Neumaier
+// ([`neumaier_sum`]); `atan2` / `cos` / `sin` are already 0-ULP so use them direct.
+
+/// `_closed_loop` (`chart.py:35`): a chain whose first ≈ last point closes (that
+/// axis is periodic). Uses `math.dist` (`vector_norm`).
+fn closed_loop3(pts: &[V3]) -> bool {
+    pts.len() >= 3 && dist3(pts[0], pts[pts.len() - 1]) < 1e-6
+}
+
+/// Path pts `Value` (a JSON array of `[x,y,z]`) → world-space vec3 list.
+fn path_pts_to_v3(pts: &Value) -> Vec<V3> {
+    pts.as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|p| {
+                    let a = p.as_array();
+                    let g = |i: usize| a.and_then(|a| a.get(i)).and_then(Value::as_f64).unwrap_or(0.0);
+                    [g(0), g(1), g(2)]
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `_prim_rim` (`evaluator.py:1594`): the closed boundary loop of a planar Prim
+/// (the curve a `disc`/`quad`/`ngon`/`sector` denotes), in local coords. `None`
+/// for a Prim with no planar rim. `2 * math.pi * i / seg` in the reference's
+/// exact order.
+fn prim_rim(kind: &str, params: &Value) -> Option<Vec<V3>> {
+    use std::f64::consts::PI;
+    match kind {
+        "disc" => {
+            let r = geom_param(params, "r", 0.5);
+            let seg = 48usize;
+            Some(
+                (0..=seg)
+                    .map(|i| {
+                        let a = 2.0 * PI * (i as f64) / (seg as f64);
+                        [r * libm::cos(a), r * libm::sin(a), 0.0]
+                    })
+                    .collect(),
+            )
+        }
+        "quad" => {
+            let w = geom_param(params, "w", 1.0) / 2.0;
+            let h = geom_param(params, "h", 1.0) / 2.0;
+            Some(vec![
+                [-w, -h, 0.0],
+                [w, -h, 0.0],
+                [w, h, 0.0],
+                [-w, h, 0.0],
+                [-w, -h, 0.0],
+            ])
+        }
+        "ngon" => {
+            let r = geom_param(params, "r", 0.5);
+            let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
+            let seg = (sides as i64).max(3) as usize;
+            Some(
+                (0..=seg)
+                    .map(|i| {
+                        let a = 2.0 * PI * (i as f64) / (seg as f64);
+                        [r * libm::cos(a), r * libm::sin(a), 0.0]
+                    })
+                    .collect(),
+            )
+        }
+        "sector" => {
+            // the closed boundary of a `sector(r, a0, a1)`: the arc from a0 to
+            // a1, then the two radial edges closing through the centre — a
+            // sector is not full-circle in general, so the boundary is NOT the
+            // arc alone. u=0 lands at the arc's own start (rim at a0), the
+            // sector's counterpart of disc's u=0 at angle 0 (disc has no a0 of
+            // its own to start from). The arc portion samples at
+            // `pathmath::ARC_STEPS` — the VALUE-layer `arc` convention, not the
+            // mesher's adaptive `_bm_sector` segment count.
+            let r = geom_param(params, "r", 0.5);
+            let a0 = geom_param(params, "a0", 0.0);
+            let a1 = geom_param(params, "a1", 2.0 * PI);
+            let steps = crate::pathmath::ARC_STEPS;
+            let mut pts: Vec<V3> = (0..=steps)
+                .map(|i| {
+                    let a = a0 + (a1 - a0) * (i as f64) / (steps as f64);
+                    [r * libm::cos(a), r * libm::sin(a), 0.0]
+                })
+                .collect();
+            let start = pts[0];
+            pts.push([0.0, 0.0, 0.0]);
+            pts.push(start);
+            Some(pts)
+        }
+        _ => None,
+    }
+}
+
+/// `_prim_rim_pieces` (`evaluator.py`): the EXACT rim of a planar Prim — the
+/// pieces [`prim_rim`] samples, in the prim's LOCAL frame. `None` where
+/// `prim_rim` is `None`. Same rim convention: a disc/ngon starts at angle 0, a
+/// sector at `a0` and closes through the centre.
+fn prim_rim_pieces(kind: &str, params: &Value) -> Option<Vec<Piece>> {
+    use std::f64::consts::PI;
+    let (ux, vy) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    match kind {
+        "disc" => Some(vec![Piece::Arc {
+            center: [0.0, 0.0, 0.0],
+            radius: geom_param(params, "r", 0.5),
+            a0: 0.0,
+            a1: 2.0 * PI,
+            u: ux,
+            v: vy,
+        }]),
+        "quad" => {
+            let w = geom_param(params, "w", 1.0) / 2.0;
+            let h = geom_param(params, "h", 1.0) / 2.0;
+            Some(line_pieces(&[
+                [-w, -h, 0.0],
+                [w, -h, 0.0],
+                [w, h, 0.0],
+                [-w, h, 0.0],
+                [-w, -h, 0.0],
+            ]))
+        }
+        "ngon" => {
+            // a regular polygon is EXACTLY its own edges — the vertices sit on
+            // the circumcircle, so the rim is a line piece per side, not an arc.
+            let r = geom_param(params, "r", 0.5);
+            let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
+            let seg = (sides as i64).max(3) as usize;
+            let ring: Vec<V3> = (0..=seg)
+                .map(|i| {
+                    let a = 2.0 * PI * (i as f64) / (seg as f64);
+                    [r * libm::cos(a), r * libm::sin(a), 0.0]
+                })
+                .collect();
+            Some(line_pieces(&ring))
+        }
+        "sector" => {
+            let r = geom_param(params, "r", 0.5);
+            let a0 = geom_param(params, "a0", 0.0);
+            let a1 = geom_param(params, "a1", 2.0 * PI);
+            let o = [0.0, 0.0, 0.0];
+            let rim = |a: f64| [r * libm::cos(a), r * libm::sin(a), 0.0];
+            Some(vec![
+                Piece::Arc {
+                    center: o,
+                    radius: r,
+                    a0,
+                    a1,
+                    u: ux,
+                    v: vy,
+                },
+                Piece::Line { a: rim(a1), b: o },
+                Piece::Line { a: o, b: rim(a0) },
+            ])
+        }
+        _ => None,
+    }
+}
+
+/// `_geo_path_pieces` (`evaluator.py`): the EXACT curve of a path-like value —
+/// `(pieces, mat)`, where `pieces` are LOCAL to the value that owns them and
+/// `mat` is the transform stack accumulated above them. `None` if the value has
+/// no spine.
+///
+/// The carry is deliberate. Pieces stay local exactly like geometry does — an
+/// `Xf` wrapper is the pose, and a consumer composes `mat` when it reads. Baking
+/// a transform into a piece is not free: a non-uniform scale takes an ARC to an
+/// ellipse, which no `Piece` kind can hold, and that question belongs to the
+/// first consumer (the plan's §E), not to the minting phase. Phase D2 mints;
+/// nothing reads yet.
+#[allow(dead_code)]
+pub(crate) fn geo_path_pieces(geo: &Geo) -> Option<(Vec<Piece>, Mat4)> {
+    match geo {
+        Geo::Path { pieces, .. } => {
+            if pieces.is_empty() {
+                None
+            } else {
+                Some((pieces.clone(), Mat4::IDENT))
+            }
+        }
+        Geo::Prim { kind, params, .. } => prim_rim_pieces(kind, params).map(|p| (p, Mat4::IDENT)),
+        Geo::Sweep { rail, .. } => geo_path_pieces(rail.as_deref()?),
+        Geo::Xf { mat, child: Some(c), .. } => {
+            let (pieces, inner) = geo_path_pieces(c)?;
+            Some((pieces, as_mat4(mat).matmul(&inner)))
+        }
+        Geo::Bevel { child: Some(c), .. } => geo_path_pieces(c),
+        _ => None,
+    }
+}
+
+/// `_geo_path_pts` (`evaluator.py:1417`): the 1-D spine of a path-like value (a
+/// `Path`, a `Prim`'s rim, a `Sweep`'s rail, through `Xf`/`Bevel`). `None` if the
+/// value has no spine. The `segment`-tuple arm has no Rust twin (no tuple value).
+pub(crate) fn geo_path_pts(geo: &Geo) -> Option<Vec<V3>> {
+    match geo {
+        Geo::Path { pts, .. } => Some(path_pts_to_v3(pts)),
+        Geo::Prim { kind, params, .. } => prim_rim(kind, params),
+        Geo::Sweep { rail, .. } => match rail.as_deref() {
+            Some(Geo::Path { pts, .. }) => Some(path_pts_to_v3(pts)),
+            _ => None,
+        },
+        Geo::Xf { mat, child: Some(c), .. } => {
+            let pts = geo_path_pts(c)?;
+            let m = as_mat4(mat);
+            Some(pts.iter().map(|p| m.xform_point(*p)).collect())
+        }
+        Geo::Bevel { child: Some(c), .. } => geo_path_pts(c),
+        _ => None,
+    }
+}
+
+/// `exact_or_sampled_length` (`chart.py`): the EXTENT of a path-like value —
+/// its exact arc length from the pieces (spec §3.7.1), or the sampled
+/// polyline's length when the exact read is refused.
+///
+/// The extent is the DENOTATION — what a metric coordinate divides by, what
+/// the chart's arc-length walk spaces seats along. The chart's INTERIOR
+/// samplers keep walking the polyline: they have to land on the realized
+/// mesh, which the realizer still tessellates at the D2 constants.
+fn exact_or_sampled_length(geo: &Geo, pts: &[V3]) -> f64 {
+    if let Some(l) = curve::path_length(geo_path_pieces(geo)) {
+        return l;
+    }
+    neumaier_sum(pts.windows(2).map(|w| dist3(w[0], w[1])))
+}
+
+/// `_meridian_exact` (`chart.py`): the exact meridian read of a revolve
+/// profile: `(length, (rmin, rmax), (zmin, zmax))`, or `None` when the
+/// profile is not a meridian this phase can read exactly.
+///
+/// A revolve profile is a MERIDIAN when it lies in a half-plane bounded by
+/// the Z axis. There the map `Φ(x, y, z) = (hypot(x, y), z)` is an ISOMETRY
+/// on the curve, so the meridian's arc length IS the profile's own 3-D arc
+/// length, and the radius `r` is the LINEAR functional `n̂·p` for the
+/// half-plane's radial direction `n̂` — which [`curve::path_linear_range`]
+/// ranges exactly over every piece kind.
+///
+/// `n̂` comes from the piece ENDPOINTS (exact curve points, not samples): the
+/// one furthest from the axis. The half-plane claim is then VERIFIED, not
+/// assumed — the perpendicular functional's range must vanish and the
+/// radial range must stay non-negative.
+#[allow(clippy::type_complexity)]
+fn meridian_exact(prof: &Geo) -> Option<(f64, (f64, f64), (f64, f64))> {
+    let got = geo_path_pieces(prof);
+    let (pieces, mat, _s) = curve::exact_read(got.clone())?;
+    // n̂ is the endpoint furthest from the Z axis, searched over every piece's
+    // START in piece order FOLLOWED BY every piece's END in piece order, with
+    // the FIRST maximum winning a tie (`max(ends, key=...)`, Python's `max`
+    // keeps the first). `Iterator::max_by` keeps the LAST maximum on a tie, so
+    // a strict `>` fold (not `>=`) is used instead to match.
+    let mut ends: Vec<V3> = pieces.iter().map(|p| mat.xform_point(curve::piece_start(p))).collect();
+    ends.extend(pieces.iter().map(|p| mat.xform_point(curve::piece_end(p))));
+    let mut ends_iter = ends.into_iter();
+    let mut far = ends_iter.next()?;
+    let mut far_r = hypot2(far[0], far[1]);
+    for p in ends_iter {
+        let r = hypot2(p[0], p[1]);
+        if r > far_r {
+            far = p;
+            far_r = r;
+        }
+    }
+    let rad = hypot2(far[0], far[1]);
+    if rad == 0.0 {
+        return None; // the whole profile sits ON the axis
+    }
+    let n: V3 = [far[0] / rad, far[1] / rad, 0.0];
+    let perp: V3 = [-n[1], n[0], 0.0];
+    let off = curve::path_linear_range(got.clone(), perp)?;
+    let rng = curve::path_linear_range(got.clone(), n)?;
+    let zr = curve::path_linear_range(got, [0.0, 0.0, 1.0])?;
+    if off.0.abs().max(off.1.abs()) > MERIDIAN_PLANARITY_REL * rad {
+        return None; // not planar with the axis
+    }
+    if rng.0 < 0.0 {
+        return None; // the profile crosses the axis — Φ folds
+    }
+    Some((curve::path_length(Some((pieces, mat))).unwrap_or(0.0), rng, zr))
+}
+
+/// The stored coefficients of one piece — what the axial-plane gate tests.
+fn seat_piece_coeffs(pc: &crate::geo::Piece) -> Vec<V3> {
+    use crate::geo::Piece;
+    match *pc {
+        Piece::Line { a, b } => vec![a, b],
+        Piece::Arc { center, u, v, .. } => vec![center, u, v],
+        Piece::QuadBez { p0, p1, p2 } => vec![p0, p1, p2],
+        Piece::Cubic { c0, c1, c2, c3, end } => vec![c0, c1, c2, c3, end],
+    }
+}
+
+/// `_revolve_seat` (`chart.py`): the TIER-2 host descriptor of a `revolve`
+/// profile (opsem §5.4), or `None`.
+///
+/// THE AXIAL-PLANE GATE. `Φ(x, y, z) = (hypot(x, y), z)` maps any profile to a
+/// meridian, but it is not kind-preserving: a Line off the axial plane maps to
+/// a HYPERBOLA in (r, z) and a Cubic maps worse. Inside the +x half of the xz
+/// plane `Φ` is the identity on x — `r = x`, `z = z`, no arithmetic — so the
+/// baked pieces ARE the meridian pieces and every kind survives.
+///
+/// The test is EXACT: every stored coefficient carries a `y` of exactly 0.0,
+/// and every piece's exact x range stays ≥ 0. A profile in another axial
+/// half-plane meets the same geometry through a rotation, but no float test of
+/// that rotation is exact, so tier 2 declines it — silently, to §E.
+fn revolve_seat(prof: Option<&Geo>, sigma: f64) -> Option<crate::seat::SeatHost> {
+    let (pieces, mat, _s) = curve::exact_read(geo_path_pieces(prof?))?;
+    let pieces = curve::transform_pieces(&pieces, &mat)?;
+    if pieces.is_empty() {
+        return None;
+    }
+    for pc in pieces.iter() {
+        for c in seat_piece_coeffs(pc) {
+            if c[1] != 0.0 {
+                return None;
+            }
+        }
+        if curve::piece_linear_range(pc, [1.0, 0.0, 0.0], 0.0).0 < 0.0 {
+            return None;
+        }
+    }
+    Some(crate::seat::SeatHost::Revolve {
+        pieces,
+        sigma,
+        v0: 0.0,
+        v1: 1.0,
+    })
+}
+
+/// `_profile_width` (`chart.py:633`): the chord width of a sweep profile — the
+/// naive `_len` (sqrt) of the end-to-end span for a `Path`, a `quad`'s `w`, else 1.
+fn profile_width(prof: &Geo) -> f64 {
+    match prof {
+        Geo::Path { pts, .. } => {
+            let p = path_pts_to_v3(pts);
+            if p.len() >= 2 {
+                length(sub(p[p.len() - 1], p[0]))
+            } else {
+                1.0
+            }
+        }
+        Geo::Prim { kind, params, .. } if kind == "quad" => geom_param(params, "w", 1.0),
+        _ => 1.0,
+    }
+}
+
+/// `_lerp_dir` (`chart.py:687`).
+fn lerp_dir(a: V3, b: V3, f: f64) -> V3 {
+    [
+        a[0] + (b[0] - a[0]) * f,
+        a[1] + (b[1] - a[1]) * f,
+        a[2] + (b[2] - a[2]) * f,
+    ]
+}
+
+/// `_rotate` (`chart.py:835`): Rodrigues rotation of `vec` about unit `axis` by
+/// `ang`. `cos`/`sin` are already 0-ULP. The add/mul order mirrors the reference.
+fn rotate(vec: V3, axis: V3, ang: f64) -> V3 {
+    let (c, s) = (libm::cos(ang), libm::sin(ang));
+    add(
+        add(mul(vec, c), mul(cross(axis, vec), s)),
+        mul(axis, dot(axis, vec) * (1.0 - c)),
+    )
+}
+
+/// `_section_frames` (`chart.py:803`): parallel-transport frames `(origin, chord
+/// +X, up +Y)` along a rail — a twin of the realizer's, so a ribbon/tube chart
+/// sits on the realized mesh. `_len(axis)` + `atan2` + Rodrigues (naive sqrt for
+/// the axis length; `atan2` is 0-ULP).
+fn section_frames(pts: &[V3]) -> Vec<(V3, V3, V3)> {
+    let n = pts.len();
+    let tg: Vec<V3> = (0..n)
+        .map(|i| {
+            let d = if i == 0 {
+                sub(pts[1], pts[0])
+            } else if i == n - 1 {
+                sub(pts[n - 1], pts[n - 2])
+            } else {
+                sub(pts[i + 1], pts[i - 1])
+            };
+            norm(d)
+        })
+        .collect();
+    let t0 = tg[0];
+    let ref_ = if t0[2].abs() < 0.9 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let mut u = norm(cross(ref_, t0));
+    let mut v = norm(cross(t0, u));
+    let mut out = vec![(pts[0], u, v)];
+    for i in 1..n {
+        let (tp, tc) = (tg[i - 1], tg[i]);
+        let axis = cross(tp, tc);
+        if length(axis) > 1e-9 {
+            let ang = libm::atan2(length(axis), dot(tp, tc));
+            let na = norm(axis);
+            u = rotate(u, na, ang);
+            v = rotate(v, na, ang);
+        }
+        out.push((pts[i], u, v));
+    }
+    out
+}
+
+/// Arc-length walk of a ribbon rail: `at_u` (`chart.py:661`) → (point, chord, tangent).
+fn at_u_ribbon(pts: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, u: f64) -> (V3, V3, V3) {
+    // Bounds-clamp only: a non-finite u is refused upstream, at the evaluator's
+    // chart-coordinate mint points (`eval.rs`/`compile.rs`, `ERR_CHART_COORD_
+    // NONFINITE`) — `Chart::sample` never dispatches to this closure with a NaN/
+    // inf u, so a plain `clamp` is honest here (see chart.py's matching note).
+    let target = u.clamp(0.0, 1.0) * total;
+    let mut acc = 0.0;
+    let m = seglen.len();
+    for (i, &d) in seglen.iter().enumerate() {
+        if acc + d >= target || i == m - 1 {
+            let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
+            let p = [
+                pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f,
+                pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f,
+                pts[i][2] + (pts[i + 1][2] - pts[i][2]) * f,
+            ];
+            let chord = norm(lerp_dir(frames[i].1, frames[i + 1].1, f));
+            let t = norm(sub(pts[i + 1], pts[i]));
+            return (p, chord, t);
+        }
+        acc += d;
+    }
+    let last = pts.len() - 1;
+    (pts[last], frames[last].1, norm(sub(pts[last], pts[last - 1])))
+}
+
+/// `_sweep_ribbon` (`chart.py:643`): an OPEN-profile ruled ribbon. Tries the tube
+/// chart first (a CLOSED section sweeps to a tube); an open profile falls through
+/// to the flat ruled ribbon. `E_u = total` (arc-length), `E_v = W`, `metric=true`,
+/// periodic-u if the rail closes.
+fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> Chart {
+    let pts: Vec<V3> = match rail {
+        Some(Geo::Path { pts, .. }) => path_pts_to_v3(pts),
+        _ => Vec::new(),
+    };
+    if pts.len() < 2 {
+        return uncharted("sweep ribbon has a degenerate rail");
+    }
+    // A closed section (circle/rect) sweeps to a TUBE — chart that instead.
+    if let Some(tube) = sweep_tube_chart(profile, rail, facing) {
+        return tube;
+    }
+    let frames = section_frames(&pts);
+    let seglen: Vec<f64> = pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
+    // `total` is the WALK total — `at_u` steps this, sampled, deliberately.
+    let total = {
+        let s = neumaier_sum(seglen.iter().copied());
+        if s == 0.0 {
+            1.0
+        } else {
+            s
+        }
+    };
+    // `E_u` is the DENOTATION — the rail's exact arc length (spec §3.7.1).
+    let e_u = {
+        let l = exact_or_sampled_length(rail.unwrap(), &pts);
+        if l == 0.0 {
+            total
+        } else {
+            l
+        }
+    };
+    let w = profile.map(profile_width).unwrap_or(1.0);
+    let du = if closed_loop3(&pts) {
+        Domain::Periodic
+    } else {
+        Domain::Bounded
+    };
+    let (pts_c, frames_c, seglen_c) = (pts.clone(), frames, seglen);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let (p, chord, t) = at_u_ribbon(&pts_c, &frames_c, &seglen_c, total, u);
+        let o = add(p, mul(chord, (v - 0.5) * w)); // ribbon normal = tangent × chord
+        let n = norm(cross(t, chord));
+        (o, n, t, chord)
+    });
+    let mut ch = Chart::new(sample_fn, e_u, w);
+    ch.domain_u = du;
+    ch
+}
+
+/// Arc-length walk of a tube rail: `rail_at` (`chart.py:742`) → (point, e_u, e_v, tangent).
+fn rail_at_tube(rail: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, u: f64) -> (V3, V3, V3, V3) {
+    // Bounds-clamp only — non-finite u is refused upstream, see `at_u_ribbon`.
+    let target = u.clamp(0.0, 1.0) * total;
+    let mut acc = 0.0;
+    let m = seglen.len();
+    for (i, &d) in seglen.iter().enumerate() {
+        if acc + d >= target || i == m - 1 {
+            let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
+            let p = lerp_dir(rail[i], rail[i + 1], f);
+            let eu = norm(lerp_dir(frames[i].1, frames[i + 1].1, f));
+            let evv = norm(lerp_dir(frames[i].2, frames[i + 1].2, f));
+            let t = norm(sub(rail[i + 1], rail[i]));
+            return (p, eu, evv, t);
+        }
+        acc += d;
+    }
+    let last = rail.len() - 1;
+    (
+        rail[last],
+        frames[last].1,
+        frames[last].2,
+        norm(sub(rail[last], rail[last - 1])),
+    )
+}
+
+/// Arc-length walk around the section loop: `sec_at` (`chart.py:756`) → ((x,y), loop tangent).
+fn sec_at(sec2d: &[[f64; 2]], per: &[f64], perim: f64, n: usize, v: f64) -> ([f64; 2], V3) {
+    // Bounds-clamp only — non-finite v is refused upstream, see `at_u_ribbon`.
+    let target = v.clamp(0.0, 1.0) * perim;
+    let mut acc = 0.0;
+    for i in 0..n {
+        let d = per[i];
+        if acc + d >= target || i == n - 1 {
+            let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
+            let (a, b) = (sec2d[i], sec2d[(i + 1) % n]);
+            let p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+            let tang = norm([b[0] - a[0], b[1] - a[1], 0.0]);
+            return (p, tang);
+        }
+        acc += d;
+    }
+    (sec2d[0], [1.0, 0.0, 0.0])
+}
+
+/// `_sweep_tube_chart` (`chart.py:691`): the WALL of a CLOSED-section sweep (tube /
+/// torus). u along the rail (periodic if it closes), v AROUND the section loop
+/// (periodic), radial-outward normal. `metric=false`. `None` when the section is
+/// NOT a closed loop (an open profile → the caller uses the ribbon chart) or when
+/// `facing:inward` is asked of a solid (disc) section. Every `sum()` is Neumaier;
+/// `seglen`/`per` are `math.dist` (`vector_norm`).
+fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> Option<Chart> {
+    let rail_pts: Vec<V3> = match rail {
+        Some(Geo::Path { pts, .. }) => path_pts_to_v3(pts),
+        _ => Vec::new(),
+    };
+    if rail_pts.len() < 2 {
+        return None;
+    }
+    let profile = profile?;
+    let (prof_base, prof_mat) = peel_xf(profile);
+    let is_annulus = matches!(prof_base, Geo::Prim { kind, .. } if kind == "annulus");
+    let mut facing_flip = 1.0f64;
+    if facing == "inward" && !is_annulus {
+        return None; // no inner wall on a solid (disc) tube
+    }
+    let mut sec_geo: Geo;
+    let sec: Vec<V3> = if is_annulus {
+        // A hollow (annulus) section: chart the outer or inner disc wall (facing).
+        let (ro, ri) = if let Geo::Prim { params, .. } = prof_base {
+            let ro = params.get("outer").and_then(Value::as_f64).unwrap_or(0.5);
+            let ri = params
+                .get("inner")
+                .and_then(Value::as_f64)
+                .unwrap_or(ro * 0.5);
+            (ro, ri)
+        } else {
+            (0.5, 0.25)
+        };
+        let radius = if facing == "inward" { ri } else { ro };
+        facing_flip = if facing == "inward" { -1.0 } else { 1.0 };
+        let disc_params = json!({ "r": radius });
+        sec_geo = Geo::Prim { kind: "disc".to_string(), params: disc_params.clone(), x: None };
+        let local = prim_rim("disc", &disc_params).unwrap_or_default();
+        if mat_is_identity(&prof_mat) {
+            local
+        } else {
+            // the profile matrix isn't identity: wrap the synthetic disc in the
+            // same `Xf` so `geo_path_pieces` reads ITS pieces (spec §3.7.1).
+            sec_geo = Geo::Xf {
+                mat: Box::new(Geo::Mat4 { m: prof_mat.m.to_vec(), x: None }),
+                child: Some(Box::new(sec_geo)),
+                place: false,
+            };
+            local.iter().map(|p| prof_mat.xform_point(*p)).collect()
+        }
+    } else {
+        sec_geo = profile.clone();
+        geo_path_pts(profile).unwrap_or_default()
+    };
+    if !closed_loop3(&sec) {
+        return None;
+    }
+    let n = sec.len() - 1; // sec2d = sec[:-1] (drop the repeated closing point)
+    let sec2d: Vec<[f64; 2]> = sec[..n].iter().map(|p| [p[0], p[1]]).collect();
+    let cx = neumaier_sum(sec2d.iter().map(|p| p[0])) / (n as f64);
+    let cy = neumaier_sum(sec2d.iter().map(|p| p[1])) / (n as f64);
+
+    let frames = section_frames(&rail_pts);
+    // `seglen`/`total` are the WALK totals — `rail_at` steps this, sampled.
+    let seglen: Vec<f64> = rail_pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
+    let total = {
+        let s = neumaier_sum(seglen.iter().copied());
+        if s == 0.0 {
+            1.0
+        } else {
+            s
+        }
+    };
+    // `per`/`perim` are the WALK totals for `sec_at`, sampled likewise.
+    let per: Vec<f64> = (0..n).map(|i| dist2(sec2d[i], sec2d[(i + 1) % n])).collect();
+    let perim = {
+        let s = neumaier_sum(per.iter().copied());
+        if s == 0.0 {
+            1.0
+        } else {
+            s
+        }
+    };
+    // …while the EXTENTS are the exact curve's (spec §3.7.1).
+    let e_u = {
+        let l = exact_or_sampled_length(rail.unwrap(), &rail_pts);
+        if l == 0.0 {
+            total
+        } else {
+            l
+        }
+    };
+    let e_v = {
+        let l = exact_or_sampled_length(&sec_geo, &sec);
+        if l == 0.0 {
+            perim
+        } else {
+            l
+        }
+    };
+    let du = if closed_loop3(&rail_pts) {
+        Domain::Periodic
+    } else {
+        Domain::Bounded
+    };
+
+    let (rail_c, frames_c, seglen_c) = (rail_pts, frames, seglen);
+    let (sec2d_c, per_c) = (sec2d, per);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let (pp, eu, evv, t) = rail_at_tube(&rail_c, &frames_c, &seglen_c, total, u);
+        let (xy, tang) = sec_at(&sec2d_c, &per_c, perim, n, v);
+        let (x, y) = (xy[0], xy[1]);
+        let (dx, dy) = (tang[0], tang[1]);
+        let o = add(pp, add(mul(eu, x), mul(evv, y)));
+        let rx = (x - cx) * facing_flip; // inner wall faces the hole
+        let ry = (y - cy) * facing_flip;
+        let nrm = norm(add(mul(eu, rx), mul(evv, ry)));
+        let t_v = norm(add(mul(eu, dx), mul(evv, dy))); // around the tube
+        (o, nrm, t, t_v)
+    });
+    let mut ch = Chart::new(sample_fn, e_u, e_v);
+    ch.metric = false;
+    ch.metric_reason = "a swept tube is doubly-curved — use `spread`".into();
+    ch.domain_u = du;
+    ch.domain_v = Domain::Periodic;
+    Some(ch)
+}
+
+/// `_tubular_on_sweep` (`chart.py:785`): the WALL of a swept tube via the `tubular`
+/// selector — a thin wrapper over the shared tube chart. An OPEN section has no
+/// tube wall → E-CAP.
+fn tubular_on_sweep(host: &Geo, facing: &str) -> Chart {
+    let (base, mat) = peel_xf(host);
+    let (profile, rail) = match base {
+        Geo::Sweep { profile, rail } if rail.is_some() => (profile.as_deref(), rail.as_deref()),
+        _ => {
+            return uncharted(
+                "`tubular` needs a swept tube (a closed section swept along a rail)",
+            )
+        }
+    };
+    match sweep_tube_chart(profile, rail, facing) {
+        Some(ch) => {
+            if mat_is_identity(&mat) {
+                ch
+            } else {
+                ch.transformed(mat)
+            }
+        }
+        None => {
+            let extra = if facing == "inward" {
+                " `facing:inward` additionally needs a HOLLOW (annulus) section — a solid \
+                 (disc) tube has no inner wall."
+            } else {
+                ""
+            };
+            uncharted(format!(
+                "`tubular` needs a CLOSED section (a tube); an OPEN section sweeps to a \
+                 ribbon — mount on that ribbon directly.{extra}"
+            ))
+        }
+    }
+}
+
+// --------------------------------------------------------------------------- //
+//  Revolve + loft charts — Phase 2 Slice 5b                                    //
+// --------------------------------------------------------------------------- //
+//
+// Same ARC-LENGTH discipline as the sweep tier: `math.dist`/`math.hypot` =
+// [`dist2`]/[`dist3`]/[`hypot2`] (`vector_norm`), every builtin `sum()` =
+// [`neumaier_sum`], naive `_len` (sqrt·dot, [`length`]) only for the `_norm`/
+// `_cross` frame math.
+
+/// `_closed_loop` for a 2-D meridian `(r, z)` chain — `math.dist` on 2-tuples
+/// (`vector_norm`). Drives the revolve's `dv` (a closed meridian → a torus).
+fn closed_loop2(pts: &[[f64; 2]]) -> bool {
+    pts.len() >= 3 && dist2(pts[0], pts[pts.len() - 1]) < 1e-6
+}
+
+/// `_meridian_pts` (`chart.py:894`): `(r, z)` samples of a revolve profile —
+/// `r = math.hypot(x, y)` (distance from the Z axis, `vector_norm`), `z`. Falls
+/// back to the `_geo_aabb` (already in `geom`) when the profile has no path spine:
+/// a vertical segment at the max |x| of the bbox.
+fn meridian_pts(prof: &Geo) -> Vec<[f64; 2]> {
+    if let Some(pts) = geo_path_pts(prof) {
+        if !pts.is_empty() {
+            return pts.iter().map(|p| [hypot2(p[0], p[1]), p[2]]).collect();
+        }
+    }
+    if let Some((lo, hi)) = geom::geo_aabb(prof) {
+        let r = lo[0].abs().max(hi[0].abs());
+        return vec![[r, lo[2]], [r, hi[2]]];
+    }
+    Vec::new()
+}
+
+/// The revolve meridian arc-length walk (`mer_at`, `chart.py:854`) →
+/// `(r, z, dr, dz)` at v. Its own inline table (NOT `sample_polyline`), with the
+/// `or i == last` clamp — same shape as `at_u_ribbon`.
+fn mer_at(mer: &[[f64; 2]], seg: &[f64], total: f64, v: f64) -> (f64, f64, f64, f64) {
+    // Bounds-clamp only — non-finite v is refused upstream, see `at_u_ribbon`.
+    let target = v.clamp(0.0, 1.0) * total;
+    let mut acc = 0.0;
+    let m = seg.len();
+    for (i, &d) in seg.iter().enumerate() {
+        if acc + d >= target || i == m - 1 {
+            let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
+            let r = mer[i][0] + (mer[i + 1][0] - mer[i][0]) * f;
+            let z = mer[i][1] + (mer[i + 1][1] - mer[i][1]) * f;
+            let dr = mer[i + 1][0] - mer[i][0];
+            let dz = mer[i + 1][1] - mer[i][1];
+            return (r, z, dr, dz);
+        }
+        acc += d;
+    }
+    let last = mer.len() - 1;
+    (mer[last][0], mer[last][1], 0.0, 1.0)
+}
+
+/// `_revolve_shell` (`chart.py:842`): a surface of revolution about Z from an OPEN
+/// meridian. `smp` places `o = (r·cosθ, r·sinθ, z)` at `θ = ang·u`; the meridian
+/// tangent `(dr·cs, dr·sn, dz)` and `n = flip·norm((−sn,cs,0) × t_v)` are naive
+/// `_norm`/`_cross`. `E_u = ang·(rmin+rmax)/2`, `E_v = total` (meridian arc-length).
+/// metric iff the meridian is vertical (a cylinder); PERIODIC-u iff a full (τ)
+/// revolution; PERIODIC-v iff the meridian closes (a torus). `facing:inward` flips
+/// the frame to the concave side.
+fn revolve_shell(profile: Option<&Geo>, angle: f64, facing: &str) -> Chart {
+    let mer: Vec<[f64; 2]> = profile.map(meridian_pts).unwrap_or_default();
+    if mer.len() < 2 {
+        return uncharted("revolve shell has a degenerate profile");
+    }
+    // `getattr(rev, "angle", TAU) or TAU`: a falsy (zero) angle folds to τ.
+    let ang = if angle == 0.0 { TAU } else { angle };
+    let (mut rmin, mut rmax) = mer.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), m| {
+        (lo.min(m[0]), hi.max(m[0]))
+    });
+    // `seg`/`total` are the WALK — `mer_at` steps this, sampled, deliberately.
+    let seg: Vec<f64> = mer.windows(2).map(|w| dist2(w[0], w[1])).collect();
+    let total = {
+        let s = neumaier_sum(seg.iter().copied());
+        if s == 0.0 {
+            1.0
+        } else {
+            s
+        }
+    };
+    // the EXTENTS are the exact meridian's: E_v its arc length, E_u the mean
+    // radius swept through `ang` (spec §3.7.1, `meridian_exact`).
+    let mut e_v = total;
+    if let Some(profile) = profile {
+        if let Some((len, (r0, r1), _zr)) = meridian_exact(profile) {
+            e_v = if len == 0.0 { total } else { len };
+            rmin = r0;
+            rmax = r1;
+        }
+    }
+    let flip = if facing == "inward" { -1.0 } else { 1.0 };
+    // vertical meridian (POSSIBLY the exact rmin/rmax) ⇒ cylinder ⇒ metric.
+    let straight = (rmax - rmin) < 1e-6;
+    let du = if (ang - TAU).abs() < 1e-6 {
+        Domain::Periodic
+    } else {
+        Domain::Bounded
+    };
+    let dv = if closed_loop2(&mer) {
+        Domain::Periodic
+    } else {
+        Domain::Bounded
+    };
+    let (mer_c, seg_c) = (mer.clone(), seg);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let th = ang * u;
+        let (cs, sn) = (libm::cos(th), libm::sin(th));
+        let (r, z, dr, dz) = mer_at(&mer_c, &seg_c, total, v);
+        let o = [r * cs, r * sn, z];
+        let t_u = [flip * -sn, flip * cs, 0.0]; // flip a tangent too → RH frame
+        let t_v = norm([dr * cs, dr * sn, dz]);
+        let n = mul(norm(cross([-sn, cs, 0.0], t_v)), flip);
+        (o, n, t_u, t_v)
+    });
+    let mut ch = Chart::new(sample_fn, ang * (rmin + rmax) / 2.0, e_v);
+    ch.metric = straight;
+    ch.metric_reason =
+        "a curved/slanted meridian develops non-rectangularly — use `spread`".into();
+    ch.domain_u = du;
+    ch.domain_v = dv;
+    ch.seat = revolve_seat(profile, flip);
+    ch
+}
+
+// `sample_polyline` (`pathmath.py:32`, reached via `_path_sample_at`,
+// `evaluator.py:1410`) lives in ONE place — `crate::pathmath` — because the rig
+// pose core (`travel` joints) and the chart layer (`@ t`, loft profiles) MUST
+// ride bit-identical curves. It used to be duplicated here; the two copies
+// silently diverged (the `compile`-side twin was naive `sqrt(Σ)` where the
+// reference is `math.dist`), which is exactly the failure mode a second copy
+// invites. Do not re-inline it.
+
+/// The loft's `samp` (`chart.py:912`): the arc-length POINT of a profile at u
+/// (`_path_sample_at(pts, u)[0]`, else `pts[0]`).
+fn loft_samp(pts: &[V3], u: f64) -> V3 {
+    match sample_polyline(pts, u) {
+        Some((p, _)) => p,
+        None => pts[0],
+    }
+}
+
+/// `_loft_ribbon` (`chart.py:906`): a skinned band between two OPEN profiles.
+/// `smp` lerps `samp(a,u) → samp(b,u)` by v; `t_u` a central finite-difference
+/// along a, `t_v = norm(pb − pa)`, `n = norm(t_u × t_v)` (naive `_norm`/`_cross`).
+/// `E_u = Σ math.dist(a)` (`vector_norm` + `neumaier_sum`), `E_v = 1`,
+/// `metric = false`, PERIODIC-u iff BOTH profiles close.
+fn loft_ribbon(a: Option<&Geo>, b: Option<&Geo>) -> Chart {
+    let a_pts: Vec<V3> = a.and_then(geo_path_pts).unwrap_or_default();
+    let b_pts: Vec<V3> = b.and_then(geo_path_pts).unwrap_or_default();
+    if a_pts.is_empty() || b_pts.is_empty() {
+        return uncharted("loft ribbon needs two open profiles");
+    }
+    // `E_u` is the first profile's EXACT arc length (spec §3.7.1); the
+    // interior `samp` walk below STAYS sampled — it has to land on the
+    // realized mesh, which the realizer still builds from those samples.
+    let la = exact_or_sampled_length(a.unwrap(), &a_pts);
+    let du = if closed_loop3(&a_pts) && closed_loop3(&b_pts) {
+        Domain::Periodic
+    } else {
+        Domain::Bounded
+    };
+    let (ac, bc) = (a_pts, b_pts);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let pa = loft_samp(&ac, u);
+        let pb = loft_samp(&bc, u);
+        let o = lerp_dir(pa, pb, v);
+        let t_u = norm(sub(
+            loft_samp(&ac, (u + 1e-3).min(1.0)),
+            loft_samp(&ac, (u - 1e-3).max(0.0)),
+        ));
+        let t_v = norm(sub(pb, pa));
+        let n = norm(cross(t_u, t_v));
+        (o, n, t_u, t_v)
+    });
+    let mut ch = Chart::new(sample_fn, la, 1.0);
+    ch.metric = false;
+    ch.metric_reason = "a loft is generally warped — use `spread`".into();
+    ch.domain_u = du;
+    ch
+}
+
+// --------------------------------------------------------------------------- //
+//  Cap family + planar-cut (faces) charts — Phase 2 Slice 5c                   //
+// --------------------------------------------------------------------------- //
+//
+// A "profile-along-an-axis" solid (loft / sweep / sector-revolve / extrude / cyl·
+// cone·prism) has END caps that ARE its profile posed at the two ends of the axis.
+// `cap on X at:start|end` charts one exactly from that profile — centre, plane,
+// extent — beating the bbox face (which mis-centres a drooped/tapered/rail-posed
+// cap). All builders share `cap_chart_from`. `_geo_centroid`/`_geo_aabb`/
+// `_path_sample_at`/`_meridian_pts` reuse the already-ported measurers.
+
+/// A V3 from a JSON array (`[x,y,z]`) — `None` if not a 3-number array.
+fn v3_of(v: &Value) -> Option<V3> {
+    let a = v.as_array()?;
+    Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+}
+
+/// `_cap_chart_from` (`chart.py:252`): a planar Chart for one end cap — origin `o`,
+/// outward unit normal `n_out`, in-plane tangents `t_u`/`t_v`, profile extents.
+/// `metric=true`, `simply=true` (the `Chart::new` defaults).
+fn cap_chart_from(o: V3, n_out: V3, e_u: f64, e_v: f64, t_u: V3, t_v: V3) -> Chart {
+    let (c, n, tu, tv, eu, ev) = (o, n_out, t_u, t_v, e_u, e_v);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let oo = add(c, add(mul(tu, (u - 0.5) * eu), mul(tv, (v - 0.5) * ev)));
+        (oo, n, tu, tv)
+    });
+    let mut ch = Chart::new(sample_fn, e_u, e_v);
+    ch.flat = true;
+    ch.seat = Some(crate::seat::SeatHost::Plane);
+    ch
+}
+
+/// `_profile_extent` (`chart.py:261`): (E_u, E_v) of a cap profile — its flat chart
+/// when it has one, else its `_geo_aabb`'s two broad spans (a hollow annulus/sector
+/// has no flat chart but a real ring cap face). `None` only if it has no extent.
+fn profile_extent(prof: &Geo) -> Option<(f64, f64)> {
+    let pch = surface_chart(prof);
+    if pch.charted && (pch.e_u != 0.0 || pch.e_v != 0.0) {
+        return Some((pch.e_u, pch.e_v));
+    }
+    let (lo, hi) = geom::geo_aabb(prof)?;
+    let mut spans = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    // sorted(..., reverse=True): the two broad axes (the profile is ~flat in the 3rd)
+    spans.sort_by(|a, b| b.partial_cmp(a).unwrap());
+    Some((spans[0], spans[1]))
+}
+
+/// `_prim_end_cap` (`chart.py:317`): a cyl/cone/prism's ±Z caps (start = bottom
+/// face −Z, end = top +Z). A pointed cone (r≤0 at the queried end) has no cap.
+/// The bottom swaps tangents to stay right-handed.
+fn prim_end_cap(kind: &str, params: &Value, which: &str) -> Option<Chart> {
+    let r = if kind == "cone" {
+        if which == "start" {
+            geom_param(params, "r0", 0.5)
+        } else {
+            geom_param(params, "r1", 0.0)
+        }
+    } else {
+        geom_param(params, "r", 0.5)
+    };
+    if r <= 1e-9 {
+        return None;
+    }
+    let h = geom_param(params, "h", 1.0);
+    let e = 2.0 * r;
+    if which == "start" {
+        Some(cap_chart_from(
+            [0.0, 0.0, -h / 2.0],
+            [0.0, 0.0, -1.0],
+            e,
+            e,
+            [0.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0],
+        ))
+    } else {
+        Some(cap_chart_from(
+            [0.0, 0.0, h / 2.0],
+            [0.0, 0.0, 1.0],
+            e,
+            e,
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ))
+    }
+}
+
+/// `_loft_end_cap` (`chart.py:335`): a loft's caps ARE its two profiles (start = a,
+/// end = b), oriented OUTWARD (away from the other). A charted profile gives the
+/// exact plane; a hollow (annulus) profile falls back to its centroid + the
+/// profile-to-profile axis.
+fn loft_end_cap(a: Option<&Geo>, b: Option<&Geo>, which: &str) -> Option<Chart> {
+    let (prof, other) = if which == "start" { (a, b) } else { (b, a) };
+    let prof = prof?;
+    let other_c = other.map(geo_centroid).unwrap_or([0.0, 0.0, 0.0]);
+    let pch = surface_chart(prof);
+    if pch.charted {
+        let (o, pn, mut t_u, mut t_v) = pch.sample(0.5, 0.5);
+        if dot(pn, pn) >= 1e-12 {
+            let mut pn = norm(pn);
+            if dot(pn, sub(o, other_c)) < 0.0 {
+                pn = mul(pn, -1.0);
+                std::mem::swap(&mut t_u, &mut t_v);
+            }
+            return Some(cap_chart_from(o, pn, pch.e_u, pch.e_v, t_u, t_v));
+        }
+    }
+    let ext = profile_extent(prof)?;
+    let o_c = geo_centroid(prof);
+    let n_out = sub(o_c, other_c);
+    if dot(n_out, n_out) < 1e-12 {
+        return None;
+    }
+    let n_out = norm(n_out);
+    let (t_u, t_v) = axis_basis(n_out);
+    Some(cap_chart_from(o_c, n_out, ext.0, ext.1, t_u, t_v))
+}
+
+/// `_sweep_end_cap` (`chart.py:362`): the profile posed at the rail ends (start =
+/// t=0 faces −tangent, end = t=1 faces +tangent). A CLOSED rail (a torus) has no
+/// caps. Origin+normal come from the RAIL, so a hollow (annulus) pipe caps fine.
+fn sweep_end_cap(rail: Option<&Geo>, profile: Option<&Geo>, which: &str) -> Option<Chart> {
+    let pts = rail.and_then(geo_path_pts)?;
+    if pts.len() < 2 {
+        return None;
+    }
+    let dlast = sub(pts[0], pts[pts.len() - 1]);
+    if dot(dlast, dlast) < 1e-9 {
+        return None; // closed loop → no caps
+    }
+    let ext = profile.and_then(profile_extent)?;
+    let (t, sgn) = if which == "start" { (0.0, -1.0) } else { (1.0, 1.0) };
+    // the exact end frame (spec §3.7.1), with the sampled polyline as fallback.
+    let (o, tan) = match curve::path_sample_at(rail.and_then(geo_path_pieces), t) {
+        Some(s) => s,
+        None => sample_polyline(&pts, t)?,
+    };
+    if dot(tan, tan) < 1e-12 {
+        return None;
+    }
+    let n_out = norm(mul(tan, sgn));
+    let (t_u, t_v) = axis_basis(n_out);
+    Some(cap_chart_from(o, n_out, ext.0, ext.1, t_u, t_v))
+}
+
+/// `_revolve_end_cap` (`chart.py:386`): a PARTIAL revolve (a sector, angle < τ) has
+/// two flat caps — the meridian profile in its radial/Z plane at θ=0 (start) and
+/// θ=angle (end); the normal is the ∓θ̂. A full revolution is closed → None.
+fn revolve_end_cap(profile: Option<&Geo>, angle: f64, which: &str) -> Option<Chart> {
+    let ang = if angle == 0.0 { TAU } else { angle };
+    if ang >= TAU - 1e-6 {
+        return None;
+    }
+    let mer: Vec<[f64; 2]> = profile.map(meridian_pts).unwrap_or_default();
+    if mer.len() < 2 {
+        return None;
+    }
+    let (mut rmin, mut rmax) = mer
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), m| {
+            (lo.min(m[0]), hi.max(m[0]))
+        });
+    let (mut zmin, mut zmax) = mer
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), m| {
+            (lo.min(m[1]), hi.max(m[1]))
+        });
+    // the cap IS the meridian in its radial/Z plane, so its extents are the
+    // EXACT extremes of the two linear functionals (spec §3.7.1) — a sampled
+    // curve's extremes sit inside the true ones by the sagitta.
+    if let Some(profile) = profile {
+        if let Some((_len, (r0, r1), (z0, z1))) = meridian_exact(profile) {
+            rmin = r0;
+            rmax = r1;
+            zmin = z0;
+            zmax = z1;
+        }
+    }
+    let r_c = (rmin + rmax) / 2.0;
+    let z_c = (zmin + zmax) / 2.0;
+    let e_u = rmax - rmin;
+    let e_v = zmax - zmin;
+    let th = if which == "start" { 0.0 } else { ang }; // SCREW lathes θ: 0 → angle
+    let (cs, sn) = (libm::cos(th), libm::sin(th));
+    let radial: V3 = [cs, sn, 0.0];
+    let zc: V3 = [0.0, 0.0, 1.0];
+    let o: V3 = [r_c * cs, r_c * sn, z_c];
+    let (n_out, t_u, t_v) = if which == "start" {
+        ([sn, -cs, 0.0], radial, zc) // −θ̂(0) = radial × Z
+    } else {
+        ([-sn, cs, 0.0], zc, radial) // +θ̂(angle) = Z × radial
+    };
+    Some(cap_chart_from(o, n_out, e_u, e_v, t_u, t_v))
+}
+
+/// `_extrude_end_cap` (`chart.py:412`): the profile at the base (start, −axis) and
+/// top (end, +axis·height). A hollow (annulus) profile falls back to centroid +
+/// local ±Z + bbox extent.
+fn extrude_end_cap(profile: Option<&Geo>, h: f64, which: &str) -> Option<Chart> {
+    let profile = profile?;
+    let pch = surface_chart(profile);
+    if pch.charted {
+        let (o, pn, t_u, t_v) = pch.sample(0.5, 0.5);
+        if dot(pn, pn) >= 1e-12 {
+            let pn = norm(pn); // profile plane normal = extrude axis
+            if which == "start" {
+                return Some(cap_chart_from(o, mul(pn, -1.0), pch.e_u, pch.e_v, t_v, t_u)); // swap → RH
+            }
+            return Some(cap_chart_from(add(o, mul(pn, h)), pn, pch.e_u, pch.e_v, t_u, t_v));
+        }
+    }
+    let e = profile_extent(profile)?;
+    let c = geo_centroid(profile);
+    if which == "start" {
+        Some(cap_chart_from(
+            c,
+            [0.0, 0.0, -1.0],
+            e.0,
+            e.1,
+            [0.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0],
+        ))
+    } else {
+        Some(cap_chart_from(
+            add(c, [0.0, 0.0, h]),
+            [0.0, 0.0, 1.0],
+            e.0,
+            e.1,
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ))
+    }
+}
+
+/// `_cap_chart` (`chart.py:301`): the local (un-transformed) Chart of `base`'s
+/// start|end cap, or `None` if `base` has no such cap. Dispatch over the
+/// profile-along-an-axis family. (No `G.Group` arm — an instance host is not a
+/// modeled `Geo` node in the Rust subset, so it can never reach here.)
+fn cap_chart(base: &Geo, which: &str) -> Option<Chart> {
+    match base {
+        Geo::Loft { a, b } => loft_end_cap(a.as_deref(), b.as_deref(), which),
+        Geo::Sweep { profile, rail } => sweep_end_cap(rail.as_deref(), profile.as_deref(), which),
+        Geo::Revolve { profile, angle, .. } => revolve_end_cap(profile.as_deref(), *angle, which),
+        Geo::Extrude { profile, height, .. } => extrude_end_cap(profile.as_deref(), *height, which),
+        Geo::Prim { kind, params, .. } if matches!(kind.as_str(), "cyl" | "cone" | "prism") => {
+            prim_end_cap(kind, params, which)
+        }
+        _ => None,
+    }
+}
+
+/// `_cap_on_solid` (`chart.py:277`): `cap on <profile-along-axis solid> at:start|end`
+/// — chart the START/END cap in the host's own (peeled) frame, then push through
+/// the host transform. A cap-less host is `_uncharted` → the evaluator's E-CAP.
+fn cap_on_solid(host: &Geo, which: &str) -> Chart {
+    let (base, mat) = peel_xf(host);
+    // An INSTANCE value is a `Group` (`chart.py:993`). A selector charts raw solids,
+    // so it cannot reach a sub-shape's members: the steer names the port instead.
+    if let Geo::Group { .. } = base {
+        return uncharted(
+            "`cap` cannot reach inside a sub-shape INSTANCE — an instance is \
+             mounted/measured by its PORTS: declare `anchor top = …` in the \
+             shape and use `to:<part>.top` (selectors chart raw solids only)",
+        );
+    }
+    match cap_chart(base, which) {
+        Some(ch) => {
+            if mat_is_identity(&mat) {
+                ch
+            } else {
+                ch.transformed(mat)
+            }
+        }
+        None => uncharted(
+            "`cap` needs a profile-along-an-axis solid with an end cap — a loft, an \
+             open-rail sweep, a partial `revolve` (a sector), an extrude, or a \
+             cyl/cone/prism. A full revolution / closed-rail sweep is end-less; a \
+             pointed cone's apex is a point (only `at:start` has a cap); a cube / \
+             sphere / boolean has no construction cap (select its face with \
+             `planar` / `cylindrical`).",
+        ),
+    }
+}
+
+/// `_planar_cut_chart` (`chart.py:479`): the PLANAR face a plane cut into an
+/// axis-aligned box — the analytic mount face of `A ∩|∖ halfspace` (§10). Clip the
+/// plane to the box's 12 edges, take the crossing polygon's centroid (`sum()` =
+/// [`neumaier_sum`]) + extent in the `axis_basis` tangent frame. `_uncharted` if
+/// the plane misses the box (< 3 crossings). The single `t = da/(da−db)` per edge
+/// and the tangent-frame dots are exact; only the centroid is Neumaier.
+fn planar_cut_chart(bmin: V3, bmax: V3, n_out: V3, p: V3) -> Chart {
+    let n_out = norm(n_out);
+    let d = dot(n_out, p); // plane: N·x = d
+    let xs = [bmin[0], bmax[0]];
+    let ys = [bmin[1], bmax[1]];
+    let zs = [bmin[2], bmax[2]];
+    let mut corners: Vec<V3> = Vec::with_capacity(8);
+    for &x in &xs {
+        for &y in &ys {
+            for &z in &zs {
+                corners.push([x, y, z]);
+            }
+        }
+    }
+    let mut pts: Vec<V3> = Vec::new();
+    for i in 0..corners.len() {
+        let a = corners[i];
+        for b in &corners[i + 1..] {
+            let b = *b;
+            // a box edge differs in exactly ONE axis
+            if (0..3).filter(|&k| (a[k] - b[k]).abs() > 1e-12).count() != 1 {
+                continue;
+            }
+            let da = dot(n_out, a) - d;
+            let db = dot(n_out, b) - d;
+            if (da > 0.0) != (db > 0.0) && (da - db).abs() > 1e-12 {
+                let t = da / (da - db);
+                pts.push([
+                    a[0] + t * (b[0] - a[0]),
+                    a[1] + t * (b[1] - a[1]),
+                    a[2] + t * (b[2] - a[2]),
+                ]);
+            }
+        }
+    }
+    if pts.len() < 3 {
+        return uncharted(
+            "the cut plane does not cross the host solid — no cut face to mount on",
+        );
+    }
+    let n = pts.len() as f64;
+    let o0: V3 = [
+        neumaier_sum(pts.iter().map(|q| q[0])) / n,
+        neumaier_sum(pts.iter().map(|q| q[1])) / n,
+        neumaier_sum(pts.iter().map(|q| q[2])) / n,
+    ];
+    let (t_u, t_v) = axis_basis(n_out);
+    let us: Vec<f64> = pts.iter().map(|q| dot(sub(*q, o0), t_u)).collect();
+    let vs: Vec<f64> = pts.iter().map(|q| dot(sub(*q, o0), t_v)).collect();
+    let umin = us.iter().cloned().fold(f64::INFINITY, f64::min);
+    let umax = us.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let vmin = vs.iter().cloned().fold(f64::INFINITY, f64::min);
+    let vmax = vs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let e_u = umax - umin;
+    let e_v = vmax - vmin;
+    // recentre the origin on the extent box (the chart's (0.5,0.5) = face centre)
+    let face_c = add(
+        o0,
+        add(mul(t_u, (umax + umin) / 2.0), mul(t_v, (vmax + vmin) / 2.0)),
+    );
+    let (c, nn, tu, tv, eu, ev) = (face_c, n_out, t_u, t_v, e_u, e_v);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let o = add(c, add(mul(tu, (u - 0.5) * eu), mul(tv, (v - 0.5) * ev)));
+        (o, nn, tu, tv)
+    });
+    let mut ch = Chart::new(sample_fn, e_u, e_v);
+    ch.flat = true;
+    ch.seat = Some(crate::seat::SeatHost::Plane);
+    ch
+}
+
+// --------------------------------------------------------------------------- //
+//  Dispatch                                                                   //
+// --------------------------------------------------------------------------- //
+
+/// The `cap`/`caps` selector's `end:` word (built at eval), defaulting to `"end"`.
+fn cap_end_of(params: &Value) -> &str {
+    params.get("end").and_then(Value::as_str).unwrap_or("end")
+}
+
+/// Resolve a surface value to its Chart (opsem §3.8). The analytic tier is
+/// complete: flat, curved-host (cyl/cone/sphere), sweep/revolve/loft, cap, and the
+/// planar-cut (`Faces`) face all chart. No analytic surface kind remains a
+/// "not-ported" stub — only genuine geometric `_uncharted` reasons remain.
+///
+/// The `facing="outward"` default of `surface_chart(ev, geo, facing="outward")`
+/// (`chart.py:934`) — every reference call site EXCEPT the two mount tiers, which
+/// carry the combinator's own word (see [`surface_chart_facing`]).
+pub fn surface_chart(geo: &Geo) -> Chart {
+    surface_chart_facing(geo, "outward")
+}
+
+/// `surface_chart(ev, geo, facing)` (`chart.py:934`) — `facing` is the inner/outer
+/// side asked for when the surface is mounted DIRECTLY (a `revolve` shell / `sweep`
+/// tube), carried from the mount combinator's `facing:` arg. A SELECTOR host carries
+/// its own `facing:` in `params`, and that one WINS.
+///
+/// The word must be threaded from the combinator, not defaulted: `_chart_frames`
+/// passes `self._enum_word(n, "facing", "outward")` (`evaluator.py:2695`), so
+/// `radial … on (revolve …) facing:inward` charts the CONCAVE side. Defaulting to
+/// `"outward"` there flips the u/normal basis columns of every stamp — a sign
+/// divergence with no other visible symptom.
+pub fn surface_chart_facing(geo: &Geo, facing: &str) -> Chart {
+    match geo {
+        Geo::SubSurf { base, u0, u1, v0, v1 } => {
+            let Some(b) = base else {
+                return uncharted("sub-range of an empty surface");
+            };
+            let parent = surface_chart_facing(b, facing);
+            subrange(parent, *u0, *u1, *v0, *v1)
+        }
+        Geo::SideRef { base, side: s } => {
+            let Some(b) = base else {
+                return uncharted("side of an empty surface");
+            };
+            let parent = surface_chart_facing(b, facing);
+            side(parent, s)
+        }
+        Geo::Xf { .. } | Geo::Bevel { .. } => {
+            // peel transforms AND a cosmetic bevel off a surface VALUE, then push
+            // the chart through the accumulated transform.
+            let (base, mat) = peel_xf(geo);
+            let ch = surface_chart_facing(base, facing);
+            if ch.charted {
+                ch.transformed(mat)
+            } else {
+                ch
+            }
+        }
+        Geo::SurfaceSel { kind, host, params } => {
+            let Some(host) = host else {
+                return uncharted(format!("{kind} has no host to chart"));
+            };
+            match kind.as_str() {
+                "planar" => {
+                    let n = params
+                        .get("normal")
+                        .and_then(|v| v.as_array())
+                        .and_then(|a| {
+                            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+                        })
+                        .unwrap_or([0.0, 0.0, 1.0]);
+                    planar_on_solid(host, n)
+                }
+                // Curved-host arms (Phase 2 Slice 4). The SurfaceSel carries its own
+                // `facing:` (built at eval); the reference `surface_chart` lets that
+                // selector `facing:` WIN over the combinator's, so read it here.
+                "cylindrical" => cylindrical_on_solid(host, facing_of(params, facing)),
+                "conical" => conical_on_solid(host, facing_of(params, facing)),
+                "spherical" => spherical_on_solid(host, facing_of(params, facing)),
+                // `cap on X at:start|end` charts one END cap from its profile;
+                // `caps` names BOTH ends (finish-only — mounting on it E-CAPs).
+                "cap" => cap_on_solid(host, cap_end_of(params)),
+                "caps" => uncharted(
+                    "`caps` names BOTH end caps — mount a single seat with \
+                     `cap on X at:start|end`; `caps` is for finishing both ends at once",
+                ),
+                "tubular" => tubular_on_sweep(host, facing_of(params, facing)),
+                other => uncharted(format!("unknown surface selector {other}")),
+            }
+        }
+        Geo::Prim { kind, params, .. } => {
+            if vocab::is_flat_surface_kind(kind) {
+                flat_chart(kind, params)
+            } else {
+                uncharted(format!("a {kind} is a solid, not a mountable surface"))
+            }
+        }
+        // A `Sweep` surface VALUE (an open profile → ruled ribbon; a closed section
+        // → tube). A DIRECT mount has no selector to carry `facing:`, so the word
+        // comes straight from the combinator.
+        Geo::Sweep { profile, rail } => sweep_ribbon(profile.as_deref(), rail.as_deref(), facing),
+        // A `Revolve` surface VALUE (an open meridian → a surface of revolution);
+        // same direct-mount rule as `Sweep`. Loft charts a ruled band between two
+        // open profiles and has no inner/outer side.
+        Geo::Revolve { profile, angle, .. } => revolve_shell(profile.as_deref(), *angle, facing),
+        Geo::Loft { a, b } => loft_ribbon(a.as_deref(), b.as_deref()),
+        // `faces from <halfspace>` — the single PLANAR cut face charts analytically
+        // (plane clipped to the host bbox). `cut` carries `(N_out, P, aabb)` (a
+        // tuple → JSON array), or a string E-CAP reason, or null (a general cutter).
+        Geo::Faces { cut, .. } => match cut {
+            Value::String(s) => uncharted(s.clone()),
+            Value::Array(a) => {
+                let parsed = (|| {
+                    let n_out = v3_of(a.first()?)?;
+                    let p = v3_of(a.get(1)?)?;
+                    let aabb = a.get(2)?.as_array()?;
+                    let bmin = v3_of(aabb.first()?)?;
+                    let bmax = v3_of(aabb.get(1)?)?;
+                    Some((n_out, p, bmin, bmax))
+                })();
+                match parsed {
+                    Some((n_out, p, bmin, bmax)) => planar_cut_chart(bmin, bmax, n_out, p),
+                    None => uncharted("malformed `faces from` cut data"),
+                }
+            }
+            _ => uncharted(
+                "mounting on `faces from X` needs X to be a HALFSPACE (a plane) — its one \
+                 planar cut face charts analytically. A general cutter (a cyl/box/…) makes \
+                 non-planar or several faces with no single chart: cut with a `halfspace` \
+                 to mount on the cut face, or mount on the cutter's own primitive face",
+            ),
+        },
+        Geo::Op { op, .. } if op == "diff" => uncharted(
+            "a holed / boolean face has no single chart — mount a world-space `ring`, or \
+             a hole-free sub-range",
+        ),
+        // A `Group` of surfaces (`chart.py:999`): many charts, no single one — the
+        // steer is to MAP the mount over the faces instead. Without this arm a group
+        // fell through to the generic "not a charted surface", losing the steer.
+        Geo::Group { .. } => uncharted(
+            "a group of surfaces has many charts — map the mount over the faces instead",
+        ),
+        _ => uncharted("not a charted surface"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+//  Curve identity — the coherence invariant between `pieces` and `pts`
+// ---------------------------------------------------------------------------
+#[cfg(test)]
+mod piece_coherence {
+    //! THE COHERENCE INVARIANT (phase D2). For every minting constructor, `pts`
+    //! is EXACTLY the sampling of `pieces` at today's normative constants —
+    //! bit-equal (`to_bits`), not approximately. This is what makes phase D3
+    //! safe: when a consumer moves from `pts` to `pieces`, the equivalence is
+    //! already machine-checked here. The twin of
+    //! `aitna/bpy/test_eval.py::test_path_pieces`.
+    //!
+    //! THE SAMPLER LIVES HERE ON PURPOSE. A Path value MEANS its pieces; `pts`
+    //! samples them. `sample_pieces` becomes the realizer's sampler in phase
+    //! D5; until then it must not sit on any denotation path, so it is
+    //! `#[cfg(test)]`.
+    //!
+    //! The convention: each piece samples INCLUSIVELY at t = i/n, and a
+    //! following piece drops its first sample (the junction belongs to the
+    //! piece that ends there). Line / QuadBez / Cubic PIN their endpoints — a
+    //! piece ends ON the point it interpolates, not on the rounding of its own
+    //! polynomial at t = 1.
+    use super::{geo_path_pieces, geo_path_pts, prim_rim, prim_rim_pieces, V3};
+    use crate::ast::StmtKind;
+    use crate::eval::Env;
+    use crate::geo::{Geo, Piece};
+    use crate::mat4::Mat4;
+    use serde_json::json;
+
+    /// The polyline a piece list denotes at `steps` samples per piece —
+    /// resolution is the SAMPLER's, never the piece's. It drives the SHIPPING
+    /// per-piece sampler (`curve::sample_piece`, D4's canonical law), so the
+    /// coherence invariant checks the normative code and not a test copy of it.
+    /// Every `steps` a test passes must be the piece's CANONICAL count.
+    fn sample_pieces(pieces: &[Piece], steps: &[usize]) -> Vec<V3> {
+        let mut out: Vec<V3> = Vec::new();
+        for (j, (pc, n)) in pieces.iter().zip(steps.iter()).enumerate() {
+            assert_eq!(
+                crate::curve::canonical_steps(pc),
+                *n,
+                "the canonical count of {pc:?} is not the constructor's own"
+            );
+            let s = crate::curve::sample_piece(pc, *n);
+            out.extend(if j == 0 { &s[..] } else { &s[1..] }.iter().copied());
+        }
+        out
+    }
+
+    fn bits(pts: &[V3]) -> Vec<[u64; 3]> {
+        pts.iter()
+            .map(|p| [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()])
+            .collect()
+    }
+
+    /// Evaluate `let p: Path = <expr>` in an empty shape.
+    fn path(expr: &str) -> Geo {
+        let src = format!("t = shape {{\n  let p: Path = {expr}\n}}");
+        let prog = crate::parse(&src).expect("parse");
+        let body = prog
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { body, .. } => Some(body),
+                _ => None,
+            })
+            .expect("shape body");
+        let value = body
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Let { value, .. } => Some(value),
+                _ => None,
+            })
+            .expect("let");
+        Env::from_body(body).eval(value).expect("eval").geo().unwrap()
+    }
+
+    fn parts(g: &Geo) -> (Vec<V3>, Vec<Piece>) {
+        match g {
+            Geo::Path { pts, pieces } => (super::path_pts_to_v3(pts), pieces.clone()),
+            other => panic!("not a Path: {other:?}"),
+        }
+    }
+
+    fn coherent(name: &str, g: &Geo, steps: &[usize]) {
+        let (pts, pieces) = parts(g);
+        assert_eq!(pieces.len(), steps.len(), "{name}: piece count");
+        let got = sample_pieces(&pieces, steps);
+        assert_eq!(
+            bits(&got),
+            bits(&pts),
+            "{name}: pts is NOT exactly the sampling of pieces"
+        );
+    }
+
+    fn kinds(pieces: &[Piece]) -> Vec<&'static str> {
+        pieces
+            .iter()
+            .map(|p| match p {
+                Piece::Line { .. } => "Line",
+                Piece::Arc { .. } => "Arc",
+                Piece::QuadBez { .. } => "QuadBez",
+                Piece::Cubic { .. } => "Cubic",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn circle_is_one_full_arc() {
+        let g = path("circle(0.6)");
+        assert_eq!(kinds(&parts(&g).1), ["Arc"]);
+        coherent("circle (seg=48)", &g, &[48]);
+    }
+
+    #[test]
+    fn rect_is_four_lines() {
+        let g = path("rect(1.2, 0.8)");
+        assert_eq!(kinds(&parts(&g).1), ["Line"; 4]);
+        coherent("rect (exact)", &g, &[1; 4]);
+    }
+
+    #[test]
+    fn polyline_is_one_line_per_span() {
+        let g = path("polyline([(0,0,0), (1,0,0), (1,2,0.5), (-1,2,0)])");
+        assert_eq!(kinds(&parts(&g).1), ["Line"; 3]);
+        coherent("polyline (exact)", &g, &[1; 3]);
+    }
+
+    #[test]
+    fn catmull_is_one_cubic_per_span() {
+        let g = path("catmull([(0,0,0), (1,0.5,0), (2,-0.5,0.25), (3,0,0)])");
+        assert_eq!(kinds(&parts(&g).1), ["Cubic"; 3]);
+        coherent("catmull (spp=10)", &g, &[10; 3]);
+    }
+
+    #[test]
+    fn arc_is_one_arc() {
+        let g = path("arc((0.1,-0.2,0.3), 0.5, 0.4, 2.7)");
+        assert_eq!(kinds(&parts(&g).1), ["Arc"]);
+        coherent("arc (ARC_STEPS)", &g, &[crate::pathmath::ARC_STEPS]);
+    }
+
+    #[test]
+    fn elbow_bare_is_two_lines() {
+        let g = path("elbow(from:(-2,0,0), via:(0,0,0), to:(2,1,0))");
+        assert_eq!(kinds(&parts(&g).1), ["Line"; 2]);
+        coherent("elbow bare (exact)", &g, &[1; 2]);
+    }
+
+    #[test]
+    fn elbow_fillet_is_line_quadbez_line() {
+        let g = path("elbow(from:(-2,0,0), via:(0,0,0), to:(0,2,0), fillet:0.5)");
+        assert_eq!(kinds(&parts(&g).1), ["Line", "QuadBez", "Line"]);
+        coherent("elbow fillet (steps=8)", &g, &[1, 8, 1]);
+    }
+
+    #[test]
+    fn segment_is_one_line() {
+        let g = path("segment((0,0,0), (1,2,3))");
+        assert_eq!(kinds(&parts(&g).1), ["Line"]);
+        coherent("segment (exact)", &g, &[1]);
+    }
+
+    #[test]
+    fn prim_rims_are_exactly_their_pieces() {
+        let cases: [(&str, &str, serde_json::Value, Vec<usize>); 4] = [
+            ("disc rim (seg=48)", "disc", json!({ "r": 0.4 }), vec![48]),
+            (
+                "quad rim (exact)",
+                "quad",
+                json!({ "w": 1.2, "h": 0.8 }),
+                vec![1; 4],
+            ),
+            (
+                "ngon rim (exact)",
+                "ngon",
+                json!({ "r": 0.5, "sides": 7 }),
+                vec![1; 7],
+            ),
+            (
+                "sector rim (ARC_STEPS)",
+                "sector",
+                json!({ "r": 1.0, "a0": 0.0, "a1": std::f64::consts::FRAC_PI_2 }),
+                vec![crate::pathmath::ARC_STEPS, 1, 1],
+            ),
+        ];
+        for (name, kind, params, steps) in cases {
+            let pieces = prim_rim_pieces(kind, &params).expect("pieces");
+            let rim = prim_rim(kind, &params).expect("rim");
+            assert_eq!(pieces.len(), steps.len(), "{name}: piece count");
+            assert_eq!(
+                bits(&sample_pieces(&pieces, &steps)),
+                bits(&rim),
+                "{name}: the rim is NOT exactly the sampling of pieces"
+            );
+        }
+        assert_eq!(
+            kinds(&prim_rim_pieces("sector", &json!({"r": 1.0, "a0": 0.0, "a1": 1.0})).unwrap()),
+            ["Arc", "Line", "Line"]
+        );
+    }
+
+    #[test]
+    fn an_xf_carries_its_matrix_and_leaves_the_pieces_local() {
+        let moved = Geo::Xf {
+            mat: Box::new(Geo::Mat4 {
+                m: Mat4::translate([5.0, 0.0, 0.0]).m.to_vec(), x: None,
+            }),
+            child: Some(Box::new(path("circle(0.6)"))),
+            place: false,
+        };
+        let (pieces, mat) = geo_path_pieces(&moved).expect("pieces");
+        match &pieces[0] {
+            Piece::Arc { center, .. } => assert_eq!(*center, [0.0, 0.0, 0.0]),
+            other => panic!("expected an Arc, got {other:?}"),
+        }
+        assert_eq!(mat.xform_point([0.0, 0.0, 0.0]), [5.0, 0.0, 0.0]);
+        // …and the carried matrix reproduces the world spine the sampler is not
+        // allowed to bake (the D3 consumer's job, once the composition rule lands).
+        let world: Vec<V3> = sample_pieces(&pieces, &[48])
+            .into_iter()
+            .map(|p| mat.xform_point(p))
+            .collect();
+        assert_eq!(bits(&world), bits(&geo_path_pts(&moved).unwrap()));
+    }
+
+    #[test]
+    fn pieces_never_reach_the_wire() {
+        let v = serde_json::to_value(path("circle(0.6)")).unwrap();
+        assert!(v.get("pieces").is_none(), "pieces leaked onto the wire: {v}");
+    }
+}
+
+#[cfg(test)]
+mod planar_on_lathe_and_loft_tests {
+    //! `planar on <solid>` charts a bounding-box face, so it needs a measurable
+    //! host. A revolve and a loft are measurable in the reference
+    //! (`evaluator.py:1676`, `:1687`). Before the fix, `geom::geo_aabb` returned
+    //! `None` for both, and an `attach … to:(planar(…) on <revolve>) @ (u,v)`
+    //! dropped its seat with an `E-CAP` skip row (r49 `rusted_oil_drum`).
+    use super::planar_on_solid;
+    use crate::geo::Geo;
+    use serde_json::json;
+
+    fn polyline(pts: serde_json::Value) -> Geo {
+        Geo::Path { pts, pieces: Vec::new() }
+    }
+
+    fn disc(r: f64) -> Geo {
+        Geo::Prim { kind: "disc".into(), params: json!({ "r": r }), x: None }
+    }
+
+    #[test]
+    fn planar_top_of_a_closed_lathe_profile_is_charted() {
+        // A closed meridian in the XZ plane (x = radius, z = height).
+        let profile = polyline(json!([
+            [0.0, 0.0, 0.0], [0.3, 0.0, 0.0], [0.3, 0.0, 0.9],
+            [0.0, 0.0, 0.9], [0.0, 0.0, 0.0]
+        ]));
+        let body = Geo::Revolve {
+            profile: Some(Box::new(profile)),
+            angle: std::f64::consts::TAU,
+            axis: "z".into(), x: None,
+        };
+        let ch = planar_on_solid(&body, [0.0, 0.0, 1.0]);
+        assert!(ch.charted, "revolve host is uncharted: {}", ch.reason);
+        assert_eq!((ch.e_u, ch.e_v), (0.6, 0.6));
+        let (o, n, _, _) = ch.sample(0.5, 0.5);
+        assert_eq!(o, [0.0, 0.0, 0.9]);
+        assert_eq!(n, [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn planar_top_of_a_loft_is_charted() {
+        let top = Geo::Xf {
+            mat: serde_json::from_value(json!({
+                "$": "Mat4",
+                "m": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+                      0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+            }))
+            .expect("mat"),
+            child: Some(Box::new(disc(0.2))),
+            place: false,
+        };
+        let loft = Geo::Loft { a: Some(Box::new(disc(0.5))), b: Some(Box::new(top)) };
+        let ch = planar_on_solid(&loft, [0.0, 0.0, 1.0]);
+        assert!(ch.charted, "loft host is uncharted: {}", ch.reason);
+        assert_eq!((ch.e_u, ch.e_v), (1.0, 1.0));
+        assert_eq!(ch.sample(0.5, 0.5).0, [0.0, 0.0, 1.0]);
+    }
+}

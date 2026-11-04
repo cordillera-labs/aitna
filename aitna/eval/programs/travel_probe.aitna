@@ -1,0 +1,6 @@
+travel_probe = shape {
+  param drive: distance in 0..1 = 0.3
+  part car = cube((0.2, 0.1, 0.1))
+  anchor track = arc((0, 0, 0), 0.8, pi, pi/2)
+  joint ride = travel car to:track -> t = drive
+}

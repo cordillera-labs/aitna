@@ -1,0 +1,46 @@
+# Articulated work lamp: weighted base, lower arm, upper arm, lamp head.
+# Shoulder has 2 DOF (pan left/right + tilt up/down) from one shared pivot frame.
+# Elbow bends in one axis. Head tilts. All four joints are drivable.
+# A single `pose` param drives the whole linkage in a natural sweep.
+work_lamp = shape {
+  # Master pose driver: 0 = lamp folded low, 1 = fully extended upright
+  param pose: ratio in 0..1 = 0.5
+  # Derived angles from pose so the whole lamp moves together naturally
+  let shoulder_pan_angle: angle = (pose - 0.5) * 0.8  # ±0.4 rad side sweep
+  let shoulder_tilt_angle: angle = pose * 1.2  # 0 to ~69° forward lift
+  let elbow_bend_angle: angle = (1 - pose) * 1.8 + 0.2  # folds back when pose=0
+  let head_tilt_angle: angle = pose * 0.9 - 0.3  # tips forward at full reach
+  # ── Geometry ──────────────────────────────────────────────────────────────
+  # Heavy weighted base: a short wide cylinder with a shallow dome cap
+  let base_disc: Solid = cyl(radius: 0.32, height: 0.08) |> bevel(0.02)
+  let base_dome: Solid = sphere(0.32) |> move((0, 0, 0.08))
+  part base = base_disc ∪ base_dome
+  # Lower arm: a slim rectangular bar, modelled from local origin upward
+  part lower_arm = box((-0.025, -0.025, 0), (0.025, 0.025, 0.52)) |> bevel(0.012)
+  # Upper arm: slightly shorter and thinner
+  part upper_arm = box((-0.02, -0.02, 0), (0.02, 0.02, 0.44)) |> bevel(0.01)
+  # Lamp head: a squat truncated cone (a reflector hood) with a flat front face
+  let hood: Solid = cone(r_base: 0.12, height: 0.14, r_top: 0.06) |> rotz(deg(180))
+  let socket: Solid = cyl(radius: 0.04, height: 0.06) |> move((0, 0, -0.06))
+  part head = hood ∪ socket
+  # ── Anchors ───────────────────────────────────────────────────────────────
+  # Shoulder pivot: sits at the top of the base dome (z=0.08+~0.32 blends;
+  # place the pivot at z=0.10 where the dome meets the arm socket).
+  # Pan axis is vertical (Z); tilt axis is lateral (X).
+  let shoulder_frame: Frame = pivot((0, 0, 0.12), about: (0, 0, 1))
+  # Elbow: top of the lower arm at z=0.52
+  anchor elbow_axis = axis(segment((-0.06, 0, 0.52), (0.06, 0, 0.52)))
+  # Head pivot: top of the upper arm at z=0.44, lateral axis
+  anchor head_axis = axis(segment((-0.05, 0, 0.44), (0.05, 0, 0.44)))
+  # ── Joints ────────────────────────────────────────────────────────────────
+  # 2-DOF shoulder: pan and tilt share the same pivot origin.
+  # The tilt joint is nested `on` the pan joint so pan carries the whole arm.
+  joint shoulder_pan = hinge lower_arm to:shoulder_frame.normal -> pan_angle = shoulder_pan_angle
+  joint shoulder_tilt = hinge lower_arm on shoulder_pan to:pivot((0, 0, 0.12), about: (1, 0, 0)) -> tilt_angle = shoulder_tilt_angle
+  # Elbow: upper_arm rides shoulder_tilt so it follows the lower arm
+  joint elbow_joint = hinge upper_arm on shoulder_tilt to:elbow_axis -> bend_angle = elbow_bend_angle
+  # Head tilt: head rides elbow_joint so it follows the whole chain
+  joint head_tilt = hinge head on elbow_joint to:head_axis -> tilt = head_tilt_angle
+  # Animate pose to show the full sweep
+  animate pose over 0..1 pingpong period: 4 ease: sine.inOut
+}

@@ -1,0 +1,33 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "antenna_puck",
+        "dome_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base_plate",
+        "dome_body"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "access_panel",
+    "antenna_puck",
+    "base_plate",
+    "dome_body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/sensor_dome.aitna",
+  "shape": "sensor_dome",
+  "tier": "animation"
+}

@@ -1,0 +1,7 @@
+couple_rig = shape {
+  part blade_a = box((-1,-1,-1), (1,1,1)) |> move((2,0,0))
+  part blade_b = box((-1,-1,-1), (1,1,1)) |> move((-2,0,0))
+  anchor ax = axis(segment((0,0,0), (0,0,1)))
+  joint fa = hinge blade_a to: ax -> a: angle in 0..1
+  joint fb = hinge blade_b to: ax -> b: angle in 0..1
+}

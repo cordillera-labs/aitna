@@ -1,0 +1,50 @@
+# A horizontal supply pipe carrying three identical tee-handle valves in a
+# row along its top. Each valve's tee handle is a real `spin` joint about the
+# valve's own stem axis, coupled to a per-instance `handle_angle` param — so
+# the three settings (straight across, a third of a turn, two thirds of a
+# turn) are one shape authored once and instanced three times, not three
+# hand-baked rotations.
+
+tee_handle_valve = shape {
+  param handle_angle: angle in 0..tau = 0
+
+  let boss_radius:  Distance = 0.05
+  let boss_height:  Distance = 0.03
+  let body_radius:  Distance = 0.06
+  let body_height:  Distance = 0.07
+  let stem_radius:  Distance = 0.012
+  let stem_height:  Distance = 0.05
+  let bar_length:   Distance = 0.14
+  let bar_width:    Distance = 0.02
+  let bar_height:   Distance = 0.018
+
+  part boss = disc(boss_radius) |> extrude(boss_height)   # base-at-origin mounting foot
+  part body = cyl(radius: body_radius, height: body_height)
+                |> move((0, 0, boss_height + body_height / 2))
+  part stem = cyl(radius: stem_radius, height: stem_height)
+                |> move((0, 0, boss_height + body_height + stem_height / 2))
+  part bar  = box((-bar_length / 2, -bar_width / 2, 0),
+                   (bar_length / 2, bar_width / 2, bar_height))
+                |> move((0, 0, boss_height + body_height + stem_height))
+
+  anchor foot      = planar(normal:(0, 0, -1)) on boss     # its own underside, outward
+  anchor stem_axis = axis(segment((0, 0, boss_height + body_height),
+                                   (0, 0, boss_height + body_height + stem_height)))
+
+  joint turn = spin bar to:stem_axis -> handle_setting = handle_angle
+}
+
+valve_bank = shape {
+  param pipe_radius: distance in 0.08..0.18 = 0.12
+  param pipe_length: distance in 0.8..2.0   = 1.2
+
+  part pipe = cyl(radius: pipe_radius, height: pipe_length) |> roty(pi / 2)
+
+  part valve_first  = tee_handle_valve(handle_angle: 0)
+  part valve_second = tee_handle_valve(handle_angle: tau / 3)
+  part valve_third  = tee_handle_valve(handle_angle: 2 * tau / 3)
+
+  attach valve_first  to:(cylindrical(axis:(0, 0, 1)) on pipe) at:(0%, 25%) by:foot
+  attach valve_second to:(cylindrical(axis:(0, 0, 1)) on pipe) at:(0%, 50%)  by:foot
+  attach valve_third  to:(cylindrical(axis:(0, 0, 1)) on pipe) at:(0%, 75%) by:foot
+}

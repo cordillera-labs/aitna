@@ -1,0 +1,9 @@
+landing_halo = shape {
+  param outer_radius: distance in 0.5..1.5 = 0.9
+  param inner_radius: distance in 0.2..1.2 = 0.65
+  param pulse: ratio in 0..1 = 0
+  part halo_ring = annulus(inner_radius, outer_radius)
+  let beacon: Material = material(base_colour: (0.2, 0.9, 1), emission: (0.2, 0.9, 1), emission_strength: 0.6 + 5 * pulse)
+  finish halo_ring with:beacon
+  animate pulse loop period: 3.2 ease: sine.inOut
+}

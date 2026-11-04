@@ -1,0 +1,21 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "beacon_2__dome",
+    "beacon__dome",
+    "fuselage",
+    "manipulator_arm__base",
+    "manipulator_arm__fore",
+    "manipulator_arm__hand",
+    "manipulator_arm__upper",
+    "turret__barrel",
+    "turret__cradle"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/frigate.aitna",
+  "shape": "frigate",
+  "tier": "standard"
+}

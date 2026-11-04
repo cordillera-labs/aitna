@@ -1,0 +1,7 @@
+fn mk(): Solid = {
+  fn cube(s: Distance): Solid = sphere(s)
+  result cube(1)
+}
+d = shape {
+  part a = mk()
+}

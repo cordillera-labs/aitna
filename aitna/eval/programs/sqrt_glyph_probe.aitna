@@ -1,0 +1,11 @@
+# Unary `√` gate — the prefix-glyph spelling of `sqrt` (`_ev_Unary`,
+# evaluator.py:304). IEEE-exact, so it is byte-identical to CPython on every
+# input; the point of the gate is that the glyph REACHES the same arithmetic
+# as the `sqrt(x)` call form, through `let`s and directly inside a transform.
+sqrt_glyph_probe = shape {
+  let dx: distance = 1.4
+  let dz: distance = 2.6
+  let diag: distance = √(dx * dx + dz * dz)
+  part strut = cube((0.08, 0.08, diag)) |> move((√2, √0.5, -√dx))
+  part hyp = cube((0.06, 0.06, 0.06)) |> scale((1, 1, √(dx * dx + dz * dz)))
+}

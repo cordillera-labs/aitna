@@ -1,0 +1,14 @@
+lathe_carriage = shape {
+  part bed = box((-0.3, -0.06, 0), (0.3, 0.06, 0.04))
+
+  part headstock_block = box((-0.3, -0.06, 0.04), (-0.24, 0.06, 0.14))
+  part tailstock_block = box((0.24, -0.06, 0.04), (0.3, 0.06, 0.14))
+
+  part carriage = box((-0.04, -0.05, 0), (0.04, 0.05, 0.06)) |> move((0, 0, 0.04))
+
+  anchor bed_rail = axis(segment((-0.24, 0, 0.04), (0.24, 0, 0.04)))
+
+  joint carriage_travel = slide carriage to:bed_rail
+    by:(axis(segment((-0.04, 0, 0.04), (0.04, 0, 0.04))))
+    -> s: ratio in -0.5..0.5 rest: 0
+}

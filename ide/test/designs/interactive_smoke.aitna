@@ -1,0 +1,62 @@
+import "./interactive_smoke_imported.aitna" as imported
+
+smoke_inner = shape {
+  let inner_s = 1.5
+  let inner_px = 1
+  let inner_py = 2
+  let inner_pz = 3
+  let inner_point = (inner_px, inner_py, inner_pz)
+  anchor tip_point = point(inner_point)
+  part tip = cube(0.5) |> scale(inner_s)
+}
+
+interactive_smoke = shape {
+  let px = 1
+  let py = 2
+  let pz = 3
+  let point_pos = (px, py, pz)
+  anchor pointy = point(point_pos)
+
+  let ax0 = 0
+  let ay0 = 0
+  let az0 = 0
+  let ax1 = 0
+  let ay1 = 0
+  let az1 = 1
+  let a0 = (ax0, ay0, az0)
+  let a1 = (ax1, ay1, az1)
+  anchor mast = axis(segment(a0, a1))
+
+  let ox = 4
+  let oy = 5
+  let oz = 6
+  let nx = 0
+  let ny = 0
+  let nz = 1
+  let ux = 0
+  let uy = 1
+  let uz = 0
+  let off = (ox, oy, oz)
+  let normal = (nx, ny, nz)
+  let upv = (ux, uy, uz)
+  let seat: Frame = frame(origin:off, normal:normal, up:upv)
+
+  let sx = 1
+  let sy = 2
+  let sz = 3
+  let dims = (sx, sy, sz)
+  part cap = cube(1) |> move(seat) |> scale(dims)
+  part arm = smoke_inner
+  part remote = imported.smoke_imported
+
+  let mx = 7
+  let my = 8
+  let mz = 9
+  let pax = 0
+  let pay = 1
+  let paz = 0
+  let pivot_pos = (mx, my, mz)
+  let pivot_axis = (pax, pay, paz)
+  let pin: Frame = pivot(pivot_pos, about:pivot_axis)
+  joint pan = hinge cap to:pin -> a: angle in 0..1 rest: 0
+}

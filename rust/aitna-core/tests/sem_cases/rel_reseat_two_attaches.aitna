@@ -1,0 +1,6 @@
+s = shape {
+  part w = cyl(0.5, 0.2)
+  anchor seat = point((0, 0, 1))
+  attach w to:seat
+  attach w to:seat
+}

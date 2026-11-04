@@ -1,0 +1,5 @@
+magic_rig = shape {
+  part alpha = cube(1) |> move((7.3, 0, 0))
+  part beta = cube(1) |> move((0, 7.3, 0))
+  part gamma = cube(1) |> move((0, 0, 7.3))
+}

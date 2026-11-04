@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "cabinet",
+        "console"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "cabinet",
+    "console"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/softened_console.aitna",
+  "shape": "softened_console",
+  "tier": "standard"
+}

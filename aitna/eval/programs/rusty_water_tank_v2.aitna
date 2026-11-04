@@ -1,0 +1,19 @@
+let rust_patches: Texture = smoothstep(pattern(noise, scale:5), 0.52, 0.53)
+
+let painted_rusty: Material = material(
+  base_colour: mix((0.38, 0.69, 0.45), (0.30, 0.10, 0.03), mask: rust_patches),
+  roughness: 0.2 + 0.7 * rust_patches,
+  metallic: 0.0)
+
+rusty_water_tank_v2 = shape {
+  param tank_radius: distance in 0.4..0.7 = 0.5
+  param tank_height: distance in 0.5..1.0 = 0.7
+  param leg_height: distance in 0.1..0.3 = 0.2
+
+  let leg_positions: FrameSet = ring(count:4, radius:0.36, at:(0, 0, 0.1))
+
+  part body = cyl(tank_radius, tank_height) |> bevel(0.02) |> move((0, 0, leg_height - 0.05 + tank_height / 2))
+  part legs = place(leg_positions) of { cyl(0.05, 0.2) }
+
+  finish all with:painted_rusty
+}

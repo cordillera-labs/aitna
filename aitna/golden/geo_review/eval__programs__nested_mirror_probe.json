@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "fins__0__0__blade",
+    "fins__0__1__blade",
+    "fins__1__0__blade",
+    "fins__1__1__blade"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/nested_mirror_probe.aitna",
+  "shape": "nested_mirror_probe",
+  "tier": "standard"
+}

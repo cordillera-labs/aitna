@@ -1,0 +1,33 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "arms__0__arm_assembly",
+        "arms__1__arm_assembly"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base",
+        "post"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "arms__0__arm_assembly",
+    "arms__1__arm_assembly",
+    "base",
+    "post"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/hangar_lamp.aitna",
+  "shape": "hangar_lamp",
+  "tier": "animation"
+}

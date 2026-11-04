@@ -1,0 +1,41 @@
+barn_door = shape {
+  let wall_width: distance = 3.6
+  let wall_height: distance = 2.4
+  let wall_thickness: distance = 0.08
+
+  let opening_width: distance = 1.0
+  let opening_height: distance = 2.0
+  let opening_center_x: distance = -0.8
+
+  let door_width: distance = 1.1
+  let door_height: distance = 2.05
+  let door_thickness: distance = 0.04
+  let door_gap: distance = 0.01
+
+  let track_radius: distance = 0.04
+  let track_clearance: distance = 0.02
+  let track_gap_above_opening: distance = 0.15
+
+  let slide_distance: distance = 1.3
+
+  let plaster: Material = material(base_color:(0.82,0.79,0.72), roughness:0.85)
+  let wood: Material = material(base_color:(0.42,0.28,0.16), roughness:0.6)
+  let track_steel: Material = material(base_color:(0.35,0.36,0.38), metallic:0.9, roughness:0.35)
+
+  part wall = (box((-wall_width/2, -wall_thickness/2, 0), (wall_width/2, wall_thickness/2, wall_height))
+    ∖ box((opening_center_x - opening_width/2, -wall_thickness, 0), (opening_center_x + opening_width/2, wall_thickness, opening_height)))
+
+  part door = box((opening_center_x - door_width/2, wall_thickness/2 + door_gap, 0),
+                   (opening_center_x + door_width/2, wall_thickness/2 + door_gap + door_thickness, door_height))
+
+  part track = cyl(radius: track_radius, height: wall_width - 0.2)
+    |> roty(pi/2)
+    |> move((0, wall_thickness/2 + door_gap + door_thickness + track_clearance + track_radius, opening_height + track_gap_above_opening))
+
+  anchor slide_rail = segment((0, 0, 0), (slide_distance, 0, 0))
+  joint door_slide = slide door to:slide_rail -> open_ratio: ratio in 0..1 rest: 0
+
+  finish wall  with:plaster
+  finish door  with:wood
+  finish track with:track_steel
+}

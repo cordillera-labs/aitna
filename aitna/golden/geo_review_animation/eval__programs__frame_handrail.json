@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "tube"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/frame_handrail.aitna",
+  "shape": "frame_handrail",
+  "tier": "animation"
+}

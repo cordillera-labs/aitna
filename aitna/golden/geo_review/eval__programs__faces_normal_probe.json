@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "block",
+    "post"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/faces_normal_probe.aitna",
+  "shape": "faces_normal_probe",
+  "tier": "standard"
+}

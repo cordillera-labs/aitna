@@ -1,0 +1,3 @@
+smooth_rig = shape {
+  part body = smoothmin(cube(1), sphere(1))
+}

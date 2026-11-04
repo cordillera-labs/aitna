@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "car"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/travel_probe.aitna",
+  "shape": "travel_probe",
+  "tier": "animation"
+}

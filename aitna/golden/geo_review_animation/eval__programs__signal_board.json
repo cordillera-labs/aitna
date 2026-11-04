@@ -1,0 +1,75 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm",
+        "board"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm",
+        "mast"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "board",
+        "mast"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "foot",
+        "mast"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "mast",
+          "arm",
+          0.019957177365771798
+        ],
+        [
+          "mast",
+          "board",
+          0.015293481738057281
+        ],
+        [
+          "arm",
+          "board",
+          0.009999983730149521
+        ]
+      ],
+      "parts": [
+        "arm",
+        "board",
+        "mast"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "arm",
+    "board",
+    "foot",
+    "mast"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/signal_board.aitna",
+  "shape": "signal_board",
+  "tier": "animation"
+}

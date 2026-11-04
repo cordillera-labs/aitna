@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "cabinet_body__cabinet_body",
+    "inspection_lamp__base_plate",
+    "inspection_lamp__lamp_head",
+    "inspection_lamp__stalk"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/cabinet_lamp_unit.aitna",
+  "shape": "cabinet_lamp_unit",
+  "tier": "standard"
+}

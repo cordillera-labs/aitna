@@ -1,0 +1,63 @@
+# water_tower_kit — a modular water tower built from two self-contained units:
+# `trestle` (a tapering support tower with a measured flat top) and
+# `water_tank` (a tank with its own measured underside "foot"). The kit
+# composes them with one `attach ... by:` mate; raising trestle_height
+# carries the tank along automatically (no hand-tuned heights).
+trestle = shape {
+  param trestle_height: distance in 1.5..4.2 = 2.4  # the adjustable knob: overall support height
+  let base_radius: distance = 0.85
+  let leg_taper_radius: distance = 0.22
+  let deck_radius: distance = 0.55
+  let deck_thickness: distance = 0.1
+  let brace_thickness: distance = 0.05
+  let brace_depth: distance = 0.06
+  # the tapering trunk: wide at the base, narrow at the top
+  let core: Solid = cone(r_base: base_radius, height: trestle_height, r_top: leg_taper_radius) |> move((0, 0, trestle_height / 2))
+  # two reinforcing collar bands, positioned as fractions of trestle_height
+  # and sized to hug the trunk's ACTUAL taper radius at that height
+  let brace_low_z: distance = trestle_height * 0.35
+  let brace_high_z: distance = trestle_height * 0.68
+  let brace_low_radius: distance = base_radius + (leg_taper_radius - base_radius) * (brace_low_z / trestle_height)
+  let brace_high_radius: distance = base_radius + (leg_taper_radius - base_radius) * (brace_high_z / trestle_height)
+  let brace_low: Solid = annulus(brace_low_radius - brace_thickness, brace_low_radius + brace_thickness) |> extrude(brace_depth) |> move((0, 0, brace_low_z - brace_depth / 2))
+  let brace_high: Solid = annulus(brace_high_radius - brace_thickness, brace_high_radius + brace_thickness) |> extrude(brace_depth) |> move((0, 0, brace_high_z - brace_depth / 2))
+  part support_trunk = core ∪ brace_low ∪ brace_high
+  # the flat mounting deck, measured off the trunk's OWN built top cap and
+  # moved there (its base is already at its own local origin, so it seats flush)
+  anchor core_top = (cap(at: end) on core) @ center
+  part deck = disc(deck_radius) |> extrude(deck_thickness) |> move(core_top)
+  # the trestle's own mount, measured off the BUILT deck — this is what the
+  # kit reads to seat the tank, and it tracks trestle_height for free
+  anchor top = (planar(normal: (0, 0, 1)) on deck) @ center
+  let trestle_steel: Material = material(base_colour: (0.5, 0.53, 0.57), metallic: 0.85, roughness: 0.4)
+  finish all with:trestle_steel
+}
+
+water_tank = shape {
+  param tank_radius: distance in 0.4..1.2 = 0.65  # adjustable knob: tank girth
+  let barrel_height: distance = 0.9
+  let bottom_taper_height: distance = 0.35
+  let bottom_pad_radius: distance = 0.24
+  let dome_height: distance = 0.3
+  # the tank's own natural resting underside: a shallow cone tapering DOWN
+  # from the full barrel radius to a small flat foot pad
+  let bottom_cone: Solid = cone(r_base: bottom_pad_radius, height: bottom_taper_height, r_top: tank_radius) |> move((0, 0, bottom_taper_height / 2))
+  let barrel: Solid = cyl(tank_radius, barrel_height) |> move((0, 0, bottom_taper_height + barrel_height / 2))
+  let dome: Solid = sphere(tank_radius) |> scale((1, 1, dome_height / tank_radius)) |> move((0, 0, bottom_taper_height + barrel_height))
+  part body = bottom_cone ∪ barrel ∪ dome
+  # the tank's own mount port, measured off its RAW bottom cone (the piece
+  # that actually forms the underside), outward-facing by construction
+  anchor foot = (cap(at: start) on bottom_cone) @ center
+  let tank_shell: Material = material(base_colour: (0.62, 0.66, 0.7), metallic: 0.6, roughness: 0.35)
+  finish all with:tank_shell
+}
+
+water_tower_kit = shape {
+  param trestle_height: distance in 1.5..4.2 = 2.4
+  param tank_radius: distance in 0.4..1.2 = 0.65
+  part support = trestle(trestle_height: trestle_height)
+  # the mate: the tank's own foot seats on the trestle's own measured top —
+  # both ports re-sample their unit's built geometry every build, so raising
+  # trestle_height carries the tank up automatically
+  attach water_tank(tank_radius: tank_radius) to:support.top by:foot
+}

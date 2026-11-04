@@ -1,0 +1,1477 @@
+{
+  "aitna_ir": 6,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [],
+  "drivers": {},
+  "edges": [],
+  "finishes": [],
+  "instances": [],
+  "joints": [],
+  "param_values": {},
+  "params": {},
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Weld",
+        "fillet": 0.0,
+        "items": [
+          {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "1/5"
+                ],
+                [
+                  "rat",
+                  "1/5"
+                ],
+                [
+                  "rat",
+                  "1/5"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-1/5"
+                ],
+                [
+                  "rat",
+                  "-1/5"
+                ],
+                [
+                  "rat",
+                  "-1/5"
+                ]
+              ]
+            }
+          },
+          {
+            "$": "Prim",
+            "kind": "cyl",
+            "params": {
+              "h": [
+                "rat",
+                "9/10"
+              ],
+              "r": [
+                "rat",
+                "3/20"
+              ]
+            }
+          }
+        ]
+      },
+      "id": "loose",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 26,
+        "end_line": 37,
+        "kind": "part",
+        "line": 37,
+        "name": "loose",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Weld",
+          "fillet": 0.0,
+          "items": [
+            {
+              "$": "Prim",
+              "kind": "box",
+              "params": {
+                "max": [
+                  [
+                    "rat",
+                    "1/5"
+                  ],
+                  [
+                    "rat",
+                    "1/5"
+                  ],
+                  [
+                    "rat",
+                    "1/5"
+                  ]
+                ],
+                "min": [
+                  [
+                    "rat",
+                    "-1/5"
+                  ],
+                  [
+                    "rat",
+                    "-1/5"
+                  ],
+                  [
+                    "rat",
+                    "-1/5"
+                  ]
+                ]
+              }
+            },
+            {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": [
+                  "rat",
+                  "9/10"
+                ],
+                "r": [
+                  "rat",
+                  "3/20"
+                ]
+              }
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "sphere",
+                "params": {
+                  "r": [
+                    "rat",
+                    "11/50"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "1/2"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "6/5"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "grouped",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 61,
+        "end_line": 39,
+        "kind": "part",
+        "line": 39,
+        "name": "grouped",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        1.2,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 61,
+        "end_line": 39,
+        "kind": "part",
+        "line": 39,
+        "name": "grouped",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Weld",
+          "fillet": 0.0,
+          "items": [
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "cyl",
+                "params": {
+                  "h": [
+                    "rat",
+                    "9/10"
+                  ],
+                  "r": [
+                    "rat",
+                    "3/20"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "3/5"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    "rot",
+                    "z",
+                    [
+                      "turns",
+                      [
+                        "rat",
+                        "0"
+                      ]
+                    ]
+                  ]
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "cyl",
+                "params": {
+                  "h": [
+                    "rat",
+                    "9/10"
+                  ],
+                  "r": [
+                    "rat",
+                    "3/20"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "3/5"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    "rot",
+                    "z",
+                    [
+                      "turns",
+                      [
+                        "rat",
+                        "1/4"
+                      ]
+                    ]
+                  ]
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "cyl",
+                "params": {
+                  "h": [
+                    "rat",
+                    "9/10"
+                  ],
+                  "r": [
+                    "rat",
+                    "3/20"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "-3/5"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    "rot",
+                    "z",
+                    [
+                      "turns",
+                      [
+                        "rat",
+                        "1/2"
+                      ]
+                    ]
+                  ]
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "cyl",
+                "params": {
+                  "h": [
+                    "rat",
+                    "9/10"
+                  ],
+                  "r": [
+                    "rat",
+                    "3/20"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "-3/5"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    "rot",
+                    "z",
+                    [
+                      "turns",
+                      [
+                        "rat",
+                        "3/4"
+                      ]
+                    ]
+                  ]
+                ]
+              },
+              "place": true
+            }
+          ]
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "18/5"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "ring_fold",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 85,
+        "end_line": 42,
+        "kind": "part",
+        "line": 42,
+        "name": "ring_fold",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        3.6,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 85,
+        "end_line": 42,
+        "kind": "part",
+        "line": 42,
+        "name": "ring_fold",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Weld",
+          "fillet": 0.05,
+          "items": [
+            {
+              "$": "Prim",
+              "kind": "box",
+              "params": {
+                "max": [
+                  [
+                    "rat",
+                    "1/5"
+                  ],
+                  [
+                    "rat",
+                    "1/5"
+                  ],
+                  [
+                    "rat",
+                    "1/5"
+                  ]
+                ],
+                "min": [
+                  [
+                    "rat",
+                    "-1/5"
+                  ],
+                  [
+                    "rat",
+                    "-1/5"
+                  ],
+                  [
+                    "rat",
+                    "-1/5"
+                  ]
+                ]
+              }
+            },
+            {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": [
+                  "rat",
+                  "9/10"
+                ],
+                "r": [
+                  "rat",
+                  "3/20"
+                ]
+              }
+            }
+          ]
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "6"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "filleted",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 62,
+        "end_line": 45,
+        "kind": "part",
+        "line": 45,
+        "name": "filleted",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        6.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 62,
+        "end_line": 45,
+        "kind": "part",
+        "line": 45,
+        "name": "filleted",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Weld",
+          "fillet": 0.0,
+          "items": [
+            {
+              "$": "Prim",
+              "kind": "box",
+              "params": {
+                "max": [
+                  [
+                    "rat",
+                    "1/5"
+                  ],
+                  [
+                    "rat",
+                    "1/5"
+                  ],
+                  [
+                    "rat",
+                    "1/5"
+                  ]
+                ],
+                "min": [
+                  [
+                    "rat",
+                    "-1/5"
+                  ],
+                  [
+                    "rat",
+                    "-1/5"
+                  ],
+                  [
+                    "rat",
+                    "-1/5"
+                  ]
+                ]
+              }
+            },
+            {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": [
+                  "rat",
+                  "9/10"
+                ],
+                "r": [
+                  "rat",
+                  "3/20"
+                ]
+              }
+            }
+          ]
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "36/5"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "fillet_zero",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 64,
+        "end_line": 46,
+        "kind": "part",
+        "line": 46,
+        "name": "fillet_zero",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        7.2,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 64,
+        "end_line": 46,
+        "kind": "part",
+        "line": 46,
+        "name": "fillet_zero",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Weld",
+          "fillet": 0.0,
+          "items": [
+            {
+              "$": "Prim",
+              "kind": "box",
+              "params": {
+                "max": [
+                  [
+                    "rat",
+                    "1/5"
+                  ],
+                  [
+                    "rat",
+                    "1/5"
+                  ],
+                  [
+                    "rat",
+                    "1/5"
+                  ]
+                ],
+                "min": [
+                  [
+                    "rat",
+                    "-1/5"
+                  ],
+                  [
+                    "rat",
+                    "-1/5"
+                  ],
+                  [
+                    "rat",
+                    "-1/5"
+                  ]
+                ]
+              }
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "sphere",
+                "params": {
+                  "r": [
+                    "rat",
+                    "11/50"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "1/2"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "42/5"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "fused",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 47,
+        "end_line": 51,
+        "kind": "part",
+        "line": 51,
+        "name": "fused",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        8.4,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 47,
+        "end_line": 51,
+        "kind": "part",
+        "line": 51,
+        "name": "fused",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Weld",
+          "fillet": 0.02,
+          "items": [
+            {
+              "$": "Prim",
+              "kind": "box",
+              "params": {
+                "max": [
+                  [
+                    "rat",
+                    "1/5"
+                  ],
+                  [
+                    "rat",
+                    "1/5"
+                  ],
+                  [
+                    "rat",
+                    "1/5"
+                  ]
+                ],
+                "min": [
+                  [
+                    "rat",
+                    "-1/5"
+                  ],
+                  [
+                    "rat",
+                    "-1/5"
+                  ],
+                  [
+                    "rat",
+                    "-1/5"
+                  ]
+                ]
+              }
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "sphere",
+                "params": {
+                  "r": [
+                    "rat",
+                    "11/50"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "1/2"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "48/5"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "piped",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 72,
+        "end_line": 53,
+        "kind": "part",
+        "line": 53,
+        "name": "piped",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        9.6,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 72,
+        "end_line": 53,
+        "kind": "part",
+        "line": 53,
+        "name": "piped",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Weld",
+          "fillet": 0.0,
+          "items": [
+            {
+              "$": "Weld",
+              "fillet": 0.0,
+              "items": [
+                {
+                  "$": "Prim",
+                  "kind": "box",
+                  "params": {
+                    "max": [
+                      [
+                        "rat",
+                        "1/5"
+                      ],
+                      [
+                        "rat",
+                        "1/5"
+                      ],
+                      [
+                        "rat",
+                        "1/5"
+                      ]
+                    ],
+                    "min": [
+                      [
+                        "rat",
+                        "-1/5"
+                      ],
+                      [
+                        "rat",
+                        "-1/5"
+                      ],
+                      [
+                        "rat",
+                        "-1/5"
+                      ]
+                    ]
+                  }
+                },
+                {
+                  "$": "Prim",
+                  "kind": "cyl",
+                  "params": {
+                    "h": [
+                      "rat",
+                      "9/10"
+                    ],
+                    "r": [
+                      "rat",
+                      "3/20"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "$": "Weld",
+              "fillet": 0.0,
+              "items": [
+                {
+                  "$": "Prim",
+                  "kind": "cyl",
+                  "params": {
+                    "h": [
+                      "rat",
+                      "9/10"
+                    ],
+                    "r": [
+                      "rat",
+                      "3/20"
+                    ]
+                  }
+                },
+                {
+                  "$": "Xf",
+                  "child": {
+                    "$": "Prim",
+                    "kind": "sphere",
+                    "params": {
+                      "r": [
+                        "rat",
+                        "11/50"
+                      ]
+                    }
+                  },
+                  "mat": {
+                    "$": "Mat4",
+                    "x": [
+                      [
+                        "translate",
+                        [
+                          "rat",
+                          "1/2"
+                        ],
+                        [
+                          "rat",
+                          "0"
+                        ],
+                        [
+                          "rat",
+                          "0"
+                        ]
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "54/5"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "mixed",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 66,
+        "end_line": 55,
+        "kind": "part",
+        "line": 55,
+        "name": "mixed",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        10.8,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 66,
+        "end_line": 55,
+        "kind": "part",
+        "line": 55,
+        "name": "mixed",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Op",
+          "a": {
+            "$": "Weld",
+            "fillet": 0.0,
+            "items": [
+              {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "1/5"
+                    ],
+                    [
+                      "rat",
+                      "1/5"
+                    ],
+                    [
+                      "rat",
+                      "1/5"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-1/5"
+                    ],
+                    [
+                      "rat",
+                      "-1/5"
+                    ],
+                    [
+                      "rat",
+                      "-1/5"
+                    ]
+                  ]
+                }
+              },
+              {
+                "$": "Prim",
+                "kind": "cyl",
+                "params": {
+                  "h": [
+                    "rat",
+                    "9/10"
+                  ],
+                  "r": [
+                    "rat",
+                    "3/20"
+                  ]
+                }
+              }
+            ]
+          },
+          "b": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "sphere",
+              "params": {
+                "r": [
+                  "rat",
+                  "11/50"
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "1/2"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ]
+                ]
+              ]
+            }
+          },
+          "op": "diff"
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "12"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "cut",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 48,
+        "end_line": 57,
+        "kind": "part",
+        "line": 57,
+        "name": "cut",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        12.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 48,
+        "end_line": 57,
+        "kind": "part",
+        "line": 57,
+        "name": "cut",
+        "path": "aitna/eval/programs/weld_probe.aitna"
+      }
+    }
+  ],
+  "shape": "weld_probe",
+  "skips": [],
+  "source": "aitna/eval/programs/weld_probe.aitna"
+}

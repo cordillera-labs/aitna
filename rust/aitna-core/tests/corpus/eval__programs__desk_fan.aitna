@@ -1,0 +1,28 @@
+fan_head = shape {
+  part housing = cyl(radius:0.045, height:0.05)
+  anchor axle = (cap(at:end) on housing) @ center
+  anchor foot = cap(at:start) on housing
+
+  fn blade(): Solid = disc(0.02) |> scale((3.5, 1.0, 1.0)) |> move((0.055, 0, 0)) |> extrude(0.003)
+
+  part hub = cyl(radius:0.02, height:0.015)
+  part blades = weld(place(ring(count:3, radius:0)) of { blade() })
+  part rotor = hub union blades
+
+  joint whirl = spin rotor to:axle
+}
+
+desk_fan = shape {
+  part base = cone(r_base:0.13, height:0.025, r_top:0.1) |> move((0, 0, 0.0125))
+  anchor base_top = (cap(at:end) on base) @ center
+
+  part column = cyl(radius:0.01, height:0.28)
+  attach column to:base_top by:(cap(at:start) on column)
+  anchor column_top = (cap(at:end) on column) @ center
+
+  let tilt = deg(15)
+  anchor head_mount = frame(origin: column_top.origin, normal: (cos(tilt), 0, sin(tilt)), up: (0, 0, 1))
+
+  part head = fan_head()
+  attach head to:head_mount by:foot
+}

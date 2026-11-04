@@ -1,0 +1,69 @@
+# double_clevis — the ACTUATED two-axis mount: a vertical-pin clevis stage
+# (yaw) whose swing arm carries a horizontal-pin clevis stage (pitch) at its
+# end. This is real servo-yoke hardware — the mechanically honest hip for a
+# hexapod/octopod leg (a ball joint articulates but cannot be driven; two
+# pinned stages can). Both stages follow the clevis law: pins FIXED in their
+# forks (one rigid body), knuckles bored with running clearance (0.003
+# radial, 0.002 per side), DOF domains bounded to the clear range. The pitch
+# axis rides the yaw — the same stacked-hinge composition an arthropod hip
+# uses. Mount by `foot`, build the limb off `pad`, drive `swing`/`lift`:
+#
+#     import "double_clevis" as dc
+#     attach dc.yoke(swing: sin(gait) * 0.6, lift: cos(gait) * 0.4)
+#         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
+let steel: Material = material(name: "YokeSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+let amber: Material = material(name: "YokeAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
+
+let slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
+
+yoke = shape {
+  param swing: angle in -0.7..0.7 = 0.25  # yaw about the vertical kingpin
+  param lift: angle in -0.5..0.5 = 0.15  # pitch about the cross-pin
+  let king_c: Vec3 = (0, 0.02, 0.066)  # kingpin axis centre (stage 1)
+  let cross_c: Vec3 = (0, 0.13, 0.108)  # cross-pin axis centre (stage 2)
+  # stage 1 frame: base plate + back post + two lugs + the vertical KINGPIN
+  # fixed through them — one rigid body
+  let base: Solid = box((-0.07, -0.05, 0), (0.07, 0.05, 0.016))
+  let post: Solid = box((-0.02, -0.05, 0.016), (0.02, -0.02, 0.116))
+  let lug_lo: Solid = box((-0.02, -0.02, 0.016), (0.02, 0.045, 0.036))
+  let lug_hi: Solid = box((-0.02, -0.02, 0.096), (0.02, 0.045, 0.116))
+  let kingpin: Solid = cyl(0.011, 0.116) |> move(king_c)
+  part frame = base ∪ post ∪ lug_lo ∪ lug_hi ∪ kingpin
+  # stage 1 swing arm: a knuckle sleeve (extruded annulus) riding the kingpin
+  # between the lugs (0.006 end float, 0.003 radial clearance) carrying the
+  # arm — whose far end IS stage 2's fork: two ears with the horizontal
+  # CROSS-PIN fixed through them
+  let knuckle_y: Solid = annulus(0.014, 0.024) |> extrude(0.048) |> move((0, 0.02, 0.042))
+  let arm: Solid = box((-0.018, 0.04, 0.046), (0.018, 0.15, 0.086))
+  let ear_l: Solid = box((-0.026, 0.115, 0.086), (-0.014, 0.145, 0.13))
+  let ear_r: Solid = box((0.014, 0.115, 0.086), (0.026, 0.145, 0.13))
+  let cross_pin: Solid = cyl(0.009, 0.064) |> roty(pi / 2) |> move(cross_c)
+  part swing_arm = knuckle_y ∪ arm ∪ ear_l ∪ ear_r ∪ cross_pin
+  # stage 2 tongue: a knuckle sleeve on the cross-pin between the ears,
+  # carrying the limb stub — narrower than the ear gap so it pitches clear,
+  # and its underside raised so the rear corner swings OVER the arm's tail
+  # at full pitch-down (the mechanism-tier sweep found the 2mm bind)
+  let knuckle_p: Solid = annulus(0.012, 0.018) |> extrude(0.024) |> move((0, 0, -0.012)) |> roty(pi / 2) |> move(cross_c)
+  let stub: Solid = box((-0.012, 0.145, 0.096), (0.012, 0.24, 0.126))
+  part tongue = knuckle_p ∪ stub
+  anchor king_ax = axis(segment((0, 0.02, 0.02), (0, 0.02, 0.112)))
+  anchor cross_ax = axis(segment((-0.03, 0.13, 0.108), (0.03, 0.13, 0.108)))
+  anchor foot = (planar(normal: (0, 0, -1)) on frame) @ center
+  anchor pad = (planar(normal: (0, 1, 0)) on tongue) @ center
+  joint yaw = hinge swing_arm to:king_ax -> y = swing
+  joint pitch = hinge tongue on yaw to:cross_ax -> p = lift
+  finish frame with:steel
+  finish swing_arm with:steel
+  finish tongue with:amber
+}
+
+# showcase demo: the yoke sweeping a figure on a bench — one driver phases
+# both stages (yaw and pitch at 90°, the classic gait ellipse)
+double_clevis = shape {
+  param gait: angle in 0..tau = 0
+  part bench = box((-0.12, -0.1, -0.02), (0.12, 0.2, 0))
+  attach yoke(swing: sin(gait) * 0.6, lift: cos(gait) * 0.4) to:((planar(normal: (0, 0, 1)) on bench) @ center) by:foot
+  finish bench with:slate
+  animate gait loop period: 3.5
+}

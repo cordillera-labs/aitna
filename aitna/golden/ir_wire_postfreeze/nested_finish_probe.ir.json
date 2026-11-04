@@ -1,0 +1,2314 @@
+{
+  "aitna_ir": 6,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [],
+  "drivers": {},
+  "edges": [
+    {
+      "child": "arm::plate",
+      "host_part": "arm",
+      "kind": "instance-part",
+      "parent": "arm",
+      "part": "arm::plate"
+    },
+    {
+      "child": "arm::rib",
+      "host_part": "arm",
+      "kind": "instance-part",
+      "parent": "arm",
+      "part": "arm::rib"
+    },
+    {
+      "child": "arm::stud__dome",
+      "host_part": "arm",
+      "kind": "instance-part",
+      "parent": "arm",
+      "part": "arm::stud__dome"
+    },
+    {
+      "child": "arm::stud__shaft",
+      "host_part": "arm",
+      "kind": "instance-part",
+      "parent": "arm",
+      "part": "arm::stud__shaft"
+    },
+    {
+      "child": "wings::0__plate",
+      "host_part": "wings",
+      "kind": "instance-part",
+      "parent": "wings",
+      "part": "wings::0__plate"
+    },
+    {
+      "child": "wings::0__rib",
+      "host_part": "wings",
+      "kind": "instance-part",
+      "parent": "wings",
+      "part": "wings::0__rib"
+    },
+    {
+      "child": "wings::0__stud__dome",
+      "host_part": "wings",
+      "kind": "instance-part",
+      "parent": "wings",
+      "part": "wings::0__stud__dome"
+    },
+    {
+      "child": "wings::0__stud__shaft",
+      "host_part": "wings",
+      "kind": "instance-part",
+      "parent": "wings",
+      "part": "wings::0__stud__shaft"
+    },
+    {
+      "child": "wings::1__plate",
+      "host_part": "wings",
+      "kind": "instance-part",
+      "parent": "wings",
+      "part": "wings::1__plate"
+    },
+    {
+      "child": "wings::1__rib",
+      "host_part": "wings",
+      "kind": "instance-part",
+      "parent": "wings",
+      "part": "wings::1__rib"
+    },
+    {
+      "child": "wings::1__stud__dome",
+      "host_part": "wings",
+      "kind": "instance-part",
+      "parent": "wings",
+      "part": "wings::1__stud__dome"
+    },
+    {
+      "child": "wings::1__stud__shaft",
+      "host_part": "wings",
+      "kind": "instance-part",
+      "parent": "wings",
+      "part": "wings::1__stud__shaft"
+    }
+  ],
+  "finishes": [
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.15,
+          0.55,
+          0.85
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.2,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.55,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "arm::plate"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.15,
+          0.55,
+          0.85
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.2,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.55,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "arm::rib"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.15,
+          0.55,
+          0.85
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.2,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.55,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "arm::stud"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.3,
+          0.3,
+          0.32
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.7,
+        "mid": "m1",
+        "name": null,
+        "normal": null,
+        "roughness": 0.45,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "arm::rib"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.95,
+          0.85,
+          0.2
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.0,
+        "mid": "m2",
+        "name": null,
+        "normal": null,
+        "roughness": 0.3,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "arm::stud::dome"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.9,
+          0.2,
+          0.1
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.0,
+        "mid": "m3",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "arm::stud::shaft"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.15,
+          0.55,
+          0.85
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.2,
+        "mid": "m4",
+        "name": null,
+        "normal": null,
+        "roughness": 0.55,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "wings::0__plate"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.15,
+          0.55,
+          0.85
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.2,
+        "mid": "m4",
+        "name": null,
+        "normal": null,
+        "roughness": 0.55,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "wings::0__rib"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.15,
+          0.55,
+          0.85
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.2,
+        "mid": "m4",
+        "name": null,
+        "normal": null,
+        "roughness": 0.55,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "wings::0__stud"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.3,
+          0.3,
+          0.32
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.7,
+        "mid": "m5",
+        "name": null,
+        "normal": null,
+        "roughness": 0.45,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "wings::0__rib"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.95,
+          0.85,
+          0.2
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.0,
+        "mid": "m6",
+        "name": null,
+        "normal": null,
+        "roughness": 0.3,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "wings::0__stud::dome"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.9,
+          0.2,
+          0.1
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.0,
+        "mid": "m7",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "wings::0__stud::shaft"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.15,
+          0.55,
+          0.85
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.2,
+        "mid": "m4",
+        "name": null,
+        "normal": null,
+        "roughness": 0.55,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "wings::1__plate"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.15,
+          0.55,
+          0.85
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.2,
+        "mid": "m4",
+        "name": null,
+        "normal": null,
+        "roughness": 0.55,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "wings::1__rib"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.15,
+          0.55,
+          0.85
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.2,
+        "mid": "m4",
+        "name": null,
+        "normal": null,
+        "roughness": 0.55,
+        "transmission": null
+      },
+      "specificity": -101,
+      "target": [
+        "part",
+        "wings::1__stud"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.3,
+          0.3,
+          0.32
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.7,
+        "mid": "m5",
+        "name": null,
+        "normal": null,
+        "roughness": 0.45,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "wings::1__rib"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.95,
+          0.85,
+          0.2
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.0,
+        "mid": "m6",
+        "name": null,
+        "normal": null,
+        "roughness": 0.3,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "wings::1__stud::dome"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.9,
+          0.2,
+          0.1
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.0,
+        "mid": "m7",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "wings::1__stud::shaft"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.1,
+          0.12
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.0,
+        "mid": "m8",
+        "name": null,
+        "normal": null,
+        "roughness": 0.8,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "deck"
+      ],
+      "uv": ""
+    }
+  ],
+  "instances": [
+    {
+      "id": "arm",
+      "parent_joint": null,
+      "parent_part": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 60,
+        "end_line": 73,
+        "kind": "part",
+        "line": 73,
+        "name": "arm",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    },
+    {
+      "id": "wings",
+      "parent_joint": null,
+      "parent_part": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 86,
+        "end_line": 74,
+        "kind": "part",
+        "line": 74,
+        "name": "wings",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    }
+  ],
+  "joints": [],
+  "param_values": {},
+  "params": {
+    "deck_len": {
+      "default": 0.7,
+      "domain": [
+        0.4,
+        1.2
+      ],
+      "kind": "distance"
+    }
+  },
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Prim",
+        "kind": "box",
+        "params": {
+          "max": [
+            [
+              "rat",
+              "7/20"
+            ],
+            [
+              "rat",
+              "3/20"
+            ],
+            [
+              "rat",
+              "1/50"
+            ]
+          ],
+          "min": [
+            [
+              "rat",
+              "-7/20"
+            ],
+            [
+              "rat",
+              "-3/20"
+            ],
+            [
+              "rat",
+              "-1/50"
+            ]
+          ]
+        }
+      },
+      "id": "deck",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 42,
+        "end_line": 72,
+        "kind": "part",
+        "line": 72,
+        "name": "deck",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "11/50"
+              ],
+              [
+                "rat",
+                "3/50"
+              ],
+              [
+                "rat",
+                "3/200"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-11/50"
+              ],
+              [
+                "rat",
+                "-3/50"
+              ],
+              [
+                "rat",
+                "-3/200"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "1/10"
+              ],
+              [
+                "rat",
+                "1/25"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "arm::plate",
+      "instance": "arm",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 43,
+        "end_line": 57,
+        "kind": "part",
+        "line": 57,
+        "name": "plate",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "1/50"
+                ],
+                [
+                  "rat",
+                  "1/20"
+                ],
+                [
+                  "rat",
+                  "9/200"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-1/50"
+                ],
+                [
+                  "rat",
+                  "-1/20"
+                ],
+                [
+                  "rat",
+                  "-9/200"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "3/50"
+                ]
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "1/10"
+              ],
+              [
+                "rat",
+                "1/25"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "arm::rib",
+      "instance": "arm",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 58,
+        "kind": "part",
+        "line": 58,
+        "name": "rib",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.0,
+        0.06
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 58,
+        "kind": "part",
+        "line": 58,
+        "name": "rib",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": [
+                  "rat",
+                  "3/100"
+                ],
+                "r": [
+                  "rat",
+                  "1/20"
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "4/25"
+                  ]
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "4/25"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "3/200"
+                ]
+              ]
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "1/10"
+              ],
+              [
+                "rat",
+                "1/25"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "arm::stud__dome",
+      "instance": "arm",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 60,
+        "end_line": 73,
+        "kind": "part",
+        "line": 73,
+        "name": "arm",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.1,
+        0.04
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 60,
+        "end_line": 73,
+        "kind": "part",
+        "line": 73,
+        "name": "arm",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "cyl",
+            "params": {
+              "h": [
+                "rat",
+                "4/25"
+              ],
+              "r": [
+                "rat",
+                "1/50"
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "4/25"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "3/200"
+                ]
+              ]
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "1/10"
+              ],
+              [
+                "rat",
+                "1/25"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "arm::stud__shaft",
+      "instance": "arm",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 60,
+        "end_line": 73,
+        "kind": "part",
+        "line": 73,
+        "name": "arm",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.1,
+        0.04
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 60,
+        "end_line": 73,
+        "kind": "part",
+        "line": 73,
+        "name": "arm",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "3/20"
+                ],
+                [
+                  "rat",
+                  "3/50"
+                ],
+                [
+                  "rat",
+                  "3/200"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-3/20"
+                ],
+                [
+                  "rat",
+                  "-3/50"
+                ],
+                [
+                  "rat",
+                  "-3/200"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": []
+        },
+        "place": true
+      },
+      "id": "wings::0__plate",
+      "instance": "wings",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 86,
+        "end_line": 74,
+        "kind": "part",
+        "line": 74,
+        "name": "wings",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "box",
+              "params": {
+                "max": [
+                  [
+                    "rat",
+                    "1/50"
+                  ],
+                  [
+                    "rat",
+                    "1/20"
+                  ],
+                  [
+                    "rat",
+                    "9/200"
+                  ]
+                ],
+                "min": [
+                  [
+                    "rat",
+                    "-1/50"
+                  ],
+                  [
+                    "rat",
+                    "-1/20"
+                  ],
+                  [
+                    "rat",
+                    "-9/200"
+                  ]
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "3/50"
+                  ]
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": []
+        },
+        "place": true
+      },
+      "id": "wings::0__rib",
+      "instance": "wings",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 86,
+        "end_line": 74,
+        "kind": "part",
+        "line": 74,
+        "name": "wings",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "cyl",
+                "params": {
+                  "h": [
+                    "rat",
+                    "3/100"
+                  ],
+                  "r": [
+                    "rat",
+                    "1/20"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "4/25"
+                    ]
+                  ]
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "9/100"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "3/200"
+                  ]
+                ]
+              ]
+            },
+            "place": true
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": []
+        },
+        "place": true
+      },
+      "id": "wings::0__stud__dome",
+      "instance": "wings",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 86,
+        "end_line": 74,
+        "kind": "part",
+        "line": 74,
+        "name": "wings",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": [
+                  "rat",
+                  "4/25"
+                ],
+                "r": [
+                  "rat",
+                  "1/50"
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "9/100"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "3/200"
+                  ]
+                ]
+              ]
+            },
+            "place": true
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": []
+        },
+        "place": true
+      },
+      "id": "wings::0__stud__shaft",
+      "instance": "wings",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 86,
+        "end_line": 74,
+        "kind": "part",
+        "line": 74,
+        "name": "wings",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "3/20"
+                ],
+                [
+                  "rat",
+                  "3/50"
+                ],
+                [
+                  "rat",
+                  "3/200"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-3/20"
+                ],
+                [
+                  "rat",
+                  "-3/50"
+                ],
+                [
+                  "rat",
+                  "-3/200"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "scale",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "-1"
+              ],
+              [
+                "rat",
+                "1"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "wings::1__plate",
+      "instance": "wings",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 86,
+        "end_line": 74,
+        "kind": "part",
+        "line": 74,
+        "name": "wings",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "box",
+              "params": {
+                "max": [
+                  [
+                    "rat",
+                    "1/50"
+                  ],
+                  [
+                    "rat",
+                    "1/20"
+                  ],
+                  [
+                    "rat",
+                    "9/200"
+                  ]
+                ],
+                "min": [
+                  [
+                    "rat",
+                    "-1/50"
+                  ],
+                  [
+                    "rat",
+                    "-1/20"
+                  ],
+                  [
+                    "rat",
+                    "-9/200"
+                  ]
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "3/50"
+                  ]
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "scale",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "-1"
+              ],
+              [
+                "rat",
+                "1"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "wings::1__rib",
+      "instance": "wings",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 86,
+        "end_line": 74,
+        "kind": "part",
+        "line": 74,
+        "name": "wings",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "cyl",
+                "params": {
+                  "h": [
+                    "rat",
+                    "3/100"
+                  ],
+                  "r": [
+                    "rat",
+                    "1/20"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "4/25"
+                    ]
+                  ]
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "9/100"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "3/200"
+                  ]
+                ]
+              ]
+            },
+            "place": true
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "scale",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "-1"
+              ],
+              [
+                "rat",
+                "1"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "wings::1__stud__dome",
+      "instance": "wings",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 86,
+        "end_line": 74,
+        "kind": "part",
+        "line": 74,
+        "name": "wings",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": [
+                  "rat",
+                  "4/25"
+                ],
+                "r": [
+                  "rat",
+                  "1/50"
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "9/100"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "3/200"
+                  ]
+                ]
+              ]
+            },
+            "place": true
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "-3/25"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
+              ]
+            ]
+          },
+          "place": true
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "scale",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "-1"
+              ],
+              [
+                "rat",
+                "1"
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "wings::1__stud__shaft",
+      "instance": "wings",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 86,
+        "end_line": 74,
+        "kind": "part",
+        "line": 74,
+        "name": "wings",
+        "path": "aitna/eval/programs/nested_finish_probe.aitna"
+      }
+    }
+  ],
+  "shape": "nested_finish_probe",
+  "skips": [],
+  "source": "aitna/eval/programs/nested_finish_probe.aitna"
+}

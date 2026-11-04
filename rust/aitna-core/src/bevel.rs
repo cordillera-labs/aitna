@@ -1,0 +1,1718 @@
+//! `Geo::Bevel` — a chamfer or a round on a solid's face edges.
+//!
+//! Ruling Q-b (`DECISIONS.md`) requires this from FIRST PRINCIPLES, against the
+//! reference's OBSERVABLE behavior, never from Blender's GPL source. Every rule
+//! below is a black-box measurement of Blender 5.2 (the same discipline
+//! `solidify.rs` documents); the measurement that fixes each rule is named
+//! beside it.
+//!
+//! # What Aitna owes
+//!
+//! `realize.py::_bevel` sets width (floored at 1e-4), segments, and
+//! `limit_method = "ANGLE"` at 40°. `_bevel_selective` sets `offset_type =
+//! "OFFSET"`, `profile = 0.5`, `clamp_overlap`, and resolves its edges by a
+//! 5-decimal position key. `corner:`/`taper:` are evaluator-dropped. So the
+//! whole surface is: pick edges, offset by `width`, cut `segments` steps across.
+//!
+//! # The construction
+//!
+//! MEASURED (a size-2 cube, width 0.2, segments 1): 24 verts, 26 faces — 6
+//! shrunk squares, 12 chamfer quads, 8 corner triangles, the corner triangle at
+//! `(1,1,1)` being `(0.8,0.8,1) (0.8,1,0.8) (1,0.8,0.8)`. That measurement
+//! REFUTES the cutter-CSG premise the plan carried (`agent-plans/
+//! 2026-08-03-realizer-port.md` Part 5a, "corner miters … fall out of the exact
+//! boolean"): subtracting one half-space wedge per edge leaves the three
+//! chamfer planes meeting at a POINT, `((2−w)/2, ·, ·)`, not at that triangle.
+//! The two differ by `0.87·w` at every corner — three orders over the ε gate's
+//! probe tolerance. See RESEARCH, "Blender's bevel corner is a mitre, not a
+//! half-space intersection".
+//!
+//! So the port builds the bevel the way the measurement describes it, with no
+//! kernel in the loop:
+//!
+//! 1. **Regions.** `region::merge` recovers the planar faces the reference
+//!    holds as n-gons.
+//! 2. **Edge pick.** Global: every face edge whose region-normal angle exceeds
+//!    40°. Selective: the named edges only, by 5-decimal position key.
+//! 3. **Corner points.** At each (region, boundary vertex) with next-edge
+//!    direction `â`, prev-edge direction `b̂` and region normal `n`, the point
+//!    at perpendicular distance `w` inside BOTH beveled boundary lines is
+//!
+//! ```text
+//! X = V + (w / S) · (â·[prev beveled] + b̂·[next beveled]),   S = n · (â × b̂)
+//! ```
+//!
+//!    — `S` is the sine of the corner's interior angle, signed by the loop's
+//!    own winding, so a reflex corner solves with no special case. Verified
+//!    against the measured cube corner, the measured 8-gon cylinder rim
+//!    (`(0.923463, 0.184776, 0.8)` for `w = 0.2`, reproduced exactly) and the
+//!    measured concave L-notch.
+//! 4. **Face.** Each region re-emits its OWN triangles with the corner points
+//!    substituted, because substitution moves exactly the boundary and keeps
+//!    every other incidence. A region with a HOLE can break that: its outer
+//!    boundary moves in while its hole boundary moves out, so a triangle that
+//!    spanned the gap between them can end up over the enlarged hole. The port
+//!    therefore CHECKS each multi-loop region for an interior edge that crosses
+//!    its own offset boundary, and re-triangulates that region from the offset
+//!    loops where one does. The repair keeps the polygon, so it keeps the
+//!    volume: a planar face contributes `d/3` times its SIGNED area to the
+//!    divergence volume, and a signed area depends on the boundary alone.
+//! 5. **Chamfer.** One strip per beveled edge, between the two regions' corner
+//!    points at each end.
+//! 6. **Corner.** One polygon per beveled vertex, through the corner points of
+//!    the regions around it, in the rotational order the edge-region cycle
+//!    gives.
+//!
+//! # Rounds (`segments > 1`)
+//!
+//! MEASURED (the same cube, width 0.2, segments 4): the edge profile is a
+//! CIRCULAR ARC of radius `w` about the corner incentre, sampled at EQUAL
+//! angles — `(0.876537, 0.984776)` is exactly 0.2 from `(0.8, 0.8)` at 67.5°.
+//! The corner patch lies on the SPHERE of radius `w` about the vertex incentre:
+//! `(0.91547, 0.91547, 0.91547)` and `(0.931251, 0.931251, 0.874474)` are both
+//! exactly 0.2 from `(0.8, 0.8, 0.8)`. The port reproduces both surfaces; it
+//! does NOT reproduce Blender's grid-fill triangulation of the corner patch,
+//! which the ratified metric set does not read.
+
+use crate::mat4::Vec3;
+use crate::realize::Mesh;
+use crate::region::{self, Regions};
+use std::collections::HashMap;
+
+/// The reference's `limit_method = "ANGLE"` at 40°, in radians
+/// (`realize.py::_bevel`).
+const ANGLE_LIMIT: f64 = 40.0 * core::f64::consts::PI / 180.0;
+
+/// The reference floors the modifier width here (`max(1e-4, width)`).
+const WIDTH_FLOOR: f64 = 1.0e-4;
+
+/// Below this |sin(interior angle)| the two boundary lines at a corner are
+/// parallel and their offsets do not meet; the corner falls back to a straight
+/// inset. 1e-9 is far under any corner a lathe or a boolean produces.
+const SIN_FLOOR: f64 = 1.0e-9;
+
+/// A region normal counts as AXIS-ALIGNED when one component reaches this.
+///
+/// `1 − 1e-12` is 1.4e-6 rad off the axis — four orders under the 40° edge
+/// limit and under any facet angle a lathe at 48 segments produces (0.13 rad),
+/// so no genuinely oblique face can reach it. The tolerance decides only
+/// whether the port applies the EXACT flat-interior rule below; it never moves
+/// a point that the rule does not apply to.
+const AXIS_COS: f64 = 1.0 - 1.0e-12;
+
+fn sub(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn add(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn muls(a: Vec3, s: f64) -> Vec3 {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+
+fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot(a: Vec3, b: Vec3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn norm(v: Vec3) -> f64 {
+    crate::vecnorm::vector_norm(&mut [v[0], v[1], v[2]])
+}
+
+fn unit(v: Vec3) -> Vec3 {
+    let n = norm(v);
+    if n > 0.0 {
+        [v[0] / n, v[1] / n, v[2] / n]
+    } else {
+        v
+    }
+}
+
+/// The reference's selector key: a coordinate rounded to 5 decimals
+/// (`realize.py::_bevel_selective`).
+fn key5(p: Vec3) -> [i64; 3] {
+    let r = |x: f64| libm::round(x * 1.0e5) as i64;
+    [r(p[0]), r(p[1]), r(p[2])]
+}
+
+/// One boundary corner of one region.
+struct Corner {
+    region: u32,
+    v: u32,
+    prev: u32,
+    next: u32,
+    /// The corner point after the offset.
+    pt: Vec3,
+    /// The prev edge `(prev, v)` is beveled.
+    bev_prev: bool,
+    /// The next edge `(v, next)` is beveled.
+    bev_next: bool,
+}
+
+/// Bevel a closed solid.
+///
+/// `sel` is `None` for a global bevel (every face edge over the 40° limit) and
+/// `Some(segments)` for the selective form, where each entry is one world-space
+/// edge of an `Edges` value.
+pub fn bevel(
+    m: &Mesh,
+    width: f64,
+    segments: i64,
+    sel: Option<&[(Vec3, Vec3)]>,
+) -> Result<Mesh, String> {
+    let segs = segments.max(1) as usize;
+    let w = if sel.is_some() {
+        width
+    } else {
+        width.max(WIDTH_FLOOR)
+    };
+    if w <= 0.0 {
+        return Ok(m.clone());
+    }
+    let r = region::merge(m);
+    if r.tris.is_empty() {
+        return Ok(m.clone());
+    }
+
+    // ---------------------------------------------------------------- pick
+    let face_edges = r.face_edges();
+    let mut beveled: HashMap<(u32, u32), ()> = HashMap::new();
+    match sel {
+        None => {
+            for e in &face_edges {
+                if e.angle > ANGLE_LIMIT {
+                    beveled.insert((e.a, e.b), ());
+                }
+            }
+        }
+        Some(named) => {
+            let mut want: HashMap<[[i64; 3]; 2], ()> = HashMap::new();
+            for (p, q) in named {
+                let (kp, kq) = (key5(*p), key5(*q));
+                want.insert(if kp <= kq { [kp, kq] } else { [kq, kp] }, ());
+            }
+            for e in &face_edges {
+                let kp = key5(r.pos[e.a as usize]);
+                let kq = key5(r.pos[e.b as usize]);
+                let k = if kp <= kq { [kp, kq] } else { [kq, kp] };
+                if want.contains_key(&k) {
+                    beveled.insert((e.a, e.b), ());
+                }
+            }
+        }
+    }
+    if beveled.is_empty() {
+        return Ok(m.clone());
+    }
+    let ekey = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
+    let is_bev = |a: u32, b: u32| beveled.contains_key(&ekey(a, b));
+
+    // -------------------------------------------------------- corner points
+    let mut w = w;
+    let mut corners = corner_points(&r, &beveled, w);
+
+    // ------------------------------------------------------------- the clamp
+    // `use_clamp_overlap` is ON in both reference paths, and it is GLOBAL:
+    // MEASURED (Blender 5.2) on a 2-cube unioned with a 0.2-thick slab at
+    // width 0.3, EVERY offset comes back 0.1 — the thin slab's limit, applied
+    // to the fat cube's edges too. A 2-cube alone at 0.3 keeps 0.3.
+    //
+    // The limit is the offset at which some face's boundary edge collapses.
+    // The corner point is LINEAR in the width, so each boundary edge shrinks at
+    // a fixed rate `k` — the two end corner points' displacement along the edge
+    // — and the edge dies at `L / k`. MEASURED: a 2-cube clamps to 1.0 (`2/2`),
+    // a 0.18 x 0.06 x 0.008 bar to 0.004 (`0.008/2`), a 48-gon cap to its
+    // apothem, and a lathe's side quad imposes nothing because its unbeveled
+    // vertical edges move the corner PERPENDICULAR to the rim edge.
+    {
+        let mut lim = f64::INFINITY;
+        let mut pt: HashMap<(u32, u32), Vec3> = HashMap::new();
+        for c in &corners {
+            pt.insert((c.region, c.v), c.pt);
+        }
+        for (rid, reg) in r.regions.iter().enumerate() {
+            for lp in &reg.loops {
+                let l = lp.len();
+                for k in 0..l {
+                    let (v0, v1) = (lp[k], lp[(k + 1) % l]);
+                    let (a, b) = (r.pos[v0 as usize], r.pos[v1 as usize]);
+                    let len = norm(sub(b, a));
+                    if len < 1.0e-15 {
+                        continue;
+                    }
+                    let dir = muls(sub(b, a), 1.0 / len);
+                    let p0 = pt.get(&(rid as u32, v0)).copied().unwrap_or(a);
+                    let p1 = pt.get(&(rid as u32, v1)).copied().unwrap_or(b);
+                    let rate = (dot(sub(p0, a), dir) - dot(sub(p1, b), dir)) / w;
+                    if rate > 1.0e-12 {
+                        lim = lim.min(len / rate);
+                    }
+                }
+            }
+        }
+        if lim < w {
+            w = lim;
+            corners = corner_points(&r, &beveled, w);
+        }
+    }
+
+    // ------------------------------------------------- the rotational cycles
+    // Around a vertex the regions form a cycle: leave a corner by its NEXT
+    // edge, and the region on the other side meets the vertex with that same
+    // vertex as its PREV.
+    let mut by_prev: HashMap<(u32, u32), usize> = HashMap::new();
+    let mut by_v: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (i, c) in corners.iter().enumerate() {
+        by_prev.entry((c.v, c.prev)).or_insert(i);
+        by_v.entry(c.v).or_default().push(i);
+    }
+    let mut vs: Vec<u32> = by_v.keys().copied().collect();
+    vs.sort_unstable();
+    let mut cycles: Vec<Vec<usize>> = Vec::new();
+    for v in &vs {
+        let idxs = &by_v[v];
+        if !idxs.iter().any(|&i| corners[i].bev_prev || corners[i].bev_next) {
+            continue;
+        }
+        let start = *idxs.iter().min().unwrap();
+        let mut cyc = vec![start];
+        let mut cur = start;
+        let mut closed = false;
+        while cyc.len() <= idxs.len() {
+            let nxt = match by_prev.get(&(*v, corners[cur].next)) {
+                Some(&i) => i,
+                None => break,
+            };
+            if nxt == start {
+                closed = true;
+                break;
+            }
+            cyc.push(nxt);
+            cur = nxt;
+        }
+        if closed && cyc.len() >= 2 {
+            cycles.push(cyc);
+        }
+    }
+
+    // ---------------------------------------------------- the stop points
+    // On an UNBEVELED edge of a beveled vertex the two adjacent regions each
+    // stop somewhere along that edge; the hole runs to the FARTHER of the two,
+    // and the nearer region extends to it. That single point is what keeps the
+    // terminating bevel watertight — MEASURED on the selective cube, where the
+    // top face comes back as an OCTAGON through exactly these points and
+    // Blender emits no corner face at all.
+    let mut stop: HashMap<((u32, u32), u32), Vec3> = HashMap::new();
+    for c in &corners {
+        for (other, on_edge) in [(c.prev, !c.bev_prev), (c.next, !c.bev_next)] {
+            if !on_edge {
+                continue;
+            }
+            let k = (ekey(c.v, other), c.v);
+            let d = norm(sub(c.pt, r.pos[c.v as usize]));
+            let keep = match stop.get(&k) {
+                Some(q) => d > norm(sub(*q, r.pos[c.v as usize])),
+                None => true,
+            };
+            if keep {
+                stop.insert(k, c.pt);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ the chains
+    // What each region's boundary does at a beveled vertex:
+    //   both edges beveled  -> its own corner point
+    //   one edge beveled    -> the stop point on the OTHER, unbeveled edge
+    //   neither beveled     -> both stop points, a chord across the corner
+    let mut chain: HashMap<(u32, u32), Vec<Vec3>> = HashMap::new();
+    for c in &corners {
+        let sp = |o: u32| stop.get(&(ekey(c.v, o), c.v)).copied().unwrap_or(c.pt);
+        let ch = match (c.bev_prev, c.bev_next) {
+            (true, true) => vec![c.pt],
+            (true, false) => vec![sp(c.next)],
+            (false, true) => vec![sp(c.prev)],
+            (false, false) => {
+                let (a, b) = (sp(c.prev), sp(c.next));
+                if a == b {
+                    vec![a]
+                } else {
+                    vec![a, b]
+                }
+            }
+        };
+        chain.insert((c.region, c.v), ch);
+    }
+
+    // ------------------------------------------------------------ emit
+    let mut out = Mesh::new();
+    let mut base: HashMap<u32, u32> = HashMap::new();
+    let mut moved: HashMap<(u32, u32), u32> = HashMap::new();
+    let mut tail: HashMap<(u32, u32), u32> = HashMap::new();
+    // Two regions at one vertex can land on the SAME corner point — a lathe's
+    // two side facets both stop `w` down the shared vertical edge. They must
+    // share ONE output vertex, or the strips that meet there are stitched to
+    // coincident-but-distinct indices and the mesh is not edge-manifold.
+    let mut byp: HashMap<(u32, [u64; 3]), u32> = HashMap::new();
+    for c in &corners {
+        let ch = &chain[&(c.region, c.v)];
+        if ch[0] == r.pos[c.v as usize] || moved.contains_key(&(c.region, c.v)) {
+            continue;
+        }
+        let k = (c.v, bits(ch[0]));
+        let idx = *byp.entry(k).or_insert_with(|| {
+            out.pos.push(ch[0]);
+            (out.pos.len() - 1) as u32
+        });
+        moved.insert((c.region, c.v), idx);
+    }
+    macro_rules! at {
+        ($rid:expr, $v:expr) => {{
+            let (rid, v) = ($rid, $v);
+            match moved.get(&(rid, v)) {
+                Some(&i) => i,
+                None => *base.entry(v).or_insert_with(|| {
+                    out.pos.push(r.pos[v as usize]);
+                    (out.pos.len() - 1) as u32
+                }),
+            }
+        }};
+    }
+    // the second point of a two-point chain gets its own index
+    for c in &corners {
+        let ch = chain[&(c.region, c.v)].clone();
+        if ch.len() == 2 {
+            let k = (c.v, bits(ch[1]));
+            let idx = *byp.entry(k).or_insert_with(|| {
+                out.pos.push(ch[1]);
+                (out.pos.len() - 1) as u32
+            });
+            tail.insert((c.region, c.v), idx);
+        }
+    }
+
+    // The region's own triangles, with the chain's FIRST point substituted for
+    // the vertex. A two-point chain also needs the ear between the two points
+    // and the next loop vertex, which restores exactly the area the chord cut.
+    //
+    // The substitution keeps the input's triangulation, and that triangulation
+    // is only still VALID when it tiles the offset face exactly. A region with
+    // a HOLE can break it: the outer boundary moves in, the hole boundary moves
+    // out, and a triangle that spanned the gap between them now covers part of
+    // the enlarged hole. `mounted_bracket::column` is the corpus case — the
+    // bolt's underside is a hexagon with the shank's rim as a hole, and the
+    // kernel's annulus triangulation carries an ear across three hexagon
+    // corners whose chord clears the rim by 0.005 before the bevel and by
+    // nothing after it. The doubled sheet then crosses the hole's own chamfer
+    // strip and the operand gate refuses the part.
+    //
+    // So the port CHECKS the substitution and repairs it where it fails. The
+    // check is a CROSSING test, not an area test: a signed area is a functional
+    // of the boundary alone (the interior edges cancel in pairs), so moving the
+    // vertices of a fixed triangulation NEVER changes the sum, and the overlap
+    // above balances an equal gap exactly. What does change is incidence — an
+    // interior edge that crosses a boundary edge. Where one does, the region is
+    // re-triangulated from its offset boundary loops, which emits the same
+    // planar polygon and therefore the same volume, the same surface and the
+    // same boundary edges.
+    //
+    // Only a region with a HOLE is checked. The failure needs two boundaries
+    // that move TOWARDS each other, which one loop does not have, and the check
+    // is quadratic in the region's size — running it over every flat face in
+    // the corpus would cost the whole realize sweep for no known case.
+    for (rid, reg) in r.regions.iter().enumerate() {
+        let dom = r.dominant_prov(m, rid);
+        // the source triangle a rebuilt face copies its id and its texture map
+        // from; `None` only for an empty region, which emits nothing
+        let dom_src = r.dominant_src(m, rid);
+        let push_dom = |out: &mut Mesh, t: [u32; 3]| match dom_src {
+            Some(s) => out.push_tri_from(t, m, s),
+            None => out.push_tri(t, dom),
+        };
+        let rid = rid as u32;
+        let n = reg.normal;
+        let sub_pt = |v: u32| match chain.get(&(rid, v)) {
+            Some(c) => c[0],
+            None => r.pos[v as usize],
+        };
+        let mut crossed = false;
+        if reg.loops.len() > 1 {
+            let mut faces: Vec<[Vec3; 3]> = Vec::with_capacity(reg.tris.len());
+            for &ti in &reg.tris {
+                let t = r.tris[ti as usize];
+                faces.push([sub_pt(t[0]), sub_pt(t[1]), sub_pt(t[2])]);
+            }
+            let mut bounds: Vec<Vec<Vec3>> = Vec::with_capacity(reg.loops.len());
+            for lp in &reg.loops {
+                let l = lp.len();
+                let mut pts: Vec<Vec3> = Vec::with_capacity(l);
+                for k in 0..l {
+                    let ch = &chain[&(rid, lp[k])];
+                    pts.extend_from_slice(ch);
+                    if ch.len() == 2 {
+                        // the ear the chord cut, which the tail pass emits
+                        faces.push([ch[0], ch[1], sub_pt(lp[(k + 1) % l])]);
+                    }
+                }
+                bounds.push(pts);
+            }
+            // Repair only where there IS a face to rebuild. When the offset
+            // loops cross EACH OTHER the annulus has turned itself inside out
+            // and no polygon exists — `maintenance_gantry::upper__arm__boom`
+            // has a 0.03-wide wall between its outer boundary and its hole and
+            // a 0.02 offset, so the two boundaries pass through one another by
+            // 0.01. The reference's own output there is within the ε gate of
+            // the substituted mesh, and that part PASSES; rebuilding it from a
+            // boundary that does not bound would replace a passing face with a
+            // hole.
+            crossed = boundary_is_simple(&bounds, n) && substitution_crosses(&faces, &bounds, n);
+        }
+        if crossed {
+            let mut loops: Vec<Vec<u32>> = Vec::with_capacity(reg.loops.len());
+            for lp in &reg.loops {
+                let mut idx: Vec<u32> = Vec::with_capacity(lp.len());
+                for &v in lp {
+                    idx.push(at!(rid, v));
+                    if let Some(&t1) = tail.get(&(rid, v)) {
+                        idx.push(t1);
+                    }
+                }
+                loops.push(idx);
+            }
+            if let Some(ts) = triangulate_face(&out.pos, &loops, n) {
+                // A REBUILT face has no per-triangle source to carry, so it
+                // takes the region's dominant provenance id — the id the face
+                // itself carries.
+                for t in ts {
+                    push_dom(&mut out, t);
+                }
+                continue;
+            }
+        }
+        for &ti in &reg.tris {
+            let t = r.tris[ti as usize];
+            let a = at!(rid, t[0]);
+            let b = at!(rid, t[1]);
+            let c = at!(rid, t[2]);
+            if a != b && b != c && c != a {
+                // the inset copy of an input triangle keeps that triangle's
+                // provenance: the bevel MOVES a face, it does not mint one.
+                out.push_tri_from([a, b, c], m, r.src[ti as usize] as usize);
+            }
+        }
+        for lp in &reg.loops {
+            let l = lp.len();
+            for k in 0..l {
+                let v = lp[k];
+                let nx = lp[(k + 1) % l];
+                if let Some(&t1) = tail.get(&(rid, v)) {
+                    let t0 = at!(rid, v);
+                    let t2 = at!(rid, nx);
+                    if t0 != t1 && t1 != t2 && t0 != t2 {
+                        // the ear the chord cut belongs to the same face.
+                        push_dom(&mut out, [t0, t1, t2]);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- the rings
+    // The profile ring lives at a VERTEX, not at an edge end.
+    //
+    // MEASURED (Blender 5.2, 48-gon cylinder r 0.055 h 0.04, width 0.018,
+    // segments 4): 480 verts, 434 faces, volume 0.000330601. 434 = 48 side
+    // quads + 2 caps + 96 rim edges x 4 chamfer quads, and NO corner face at
+    // all; 480 = 48 cap-ring + 48 side-ring + 48 x 3 arc samples, per rim. So
+    // the rounded rim is a torus band of FIVE 48-gon rings, and the two rim
+    // edges meeting at a rim vertex SHARE one arc column there.
+    //
+    // The port reproduces that: at a vertex whose hole boundary is a two-gon —
+    // two beveled edges whose arcs run between the SAME pair of stop points —
+    // the two edges share one ring, built from the MEAN normal of the regions
+    // on each side of it, which is the meridian plane the torus needs. Giving
+    // each edge its own arc instead lands a 7x triangle budget and a corner
+    // sliver at every rim vertex.
+    let mut rings: HashMap<((u32, u32), u32), Vec<u32>> = HashMap::new();
+    let mut merged: HashMap<u32, ()> = HashMap::new();
+    for cyc in &cycles {
+        let v = corners[cyc[0]].v;
+        let n = cyc.len();
+        let gaps: Vec<usize> = (0..n)
+            .filter(|&k| is_bev(v, corners[cyc[k]].next))
+            .collect();
+        if gaps.len() != 2 {
+            continue;
+        }
+        // the two runs of regions between the gaps, and their end points
+        let (g0, g1) = (gaps[0], gaps[1]);
+        let ends = |g: usize| -> (Vec3, Vec3) {
+            let a = *chain[&(corners[cyc[g]].region, v)].last().unwrap();
+            let b = chain[&(corners[cyc[(g + 1) % n]].region, v)][0];
+            (a, b)
+        };
+        let (a0, b0) = ends(g0);
+        let (a1, b1) = ends(g1);
+        // a two-gon: gap 0 runs a0 -> b0 and gap 1 runs a1 -> b1 backwards
+        if !(a0 == b1 && b0 == a1) {
+            continue;
+        }
+        let run = |from: usize, to: usize| -> Vec3 {
+            let mut acc = [0.0, 0.0, 0.0];
+            let mut k = from;
+            loop {
+                acc = add(acc, r.regions[corners[cyc[k]].region as usize].normal);
+                if k == to {
+                    break;
+                }
+                k = (k + 1) % n;
+            }
+            unit(acc)
+        };
+        let ns = run((g1 + 1) % n, g0);
+        let ne = run((g0 + 1) % n, g1);
+        let i_s = at!(corners[cyc[g0]].region, v);
+        let i_e = at!(corners[cyc[(g0 + 1) % n]].region, v);
+        let mut ring = vec![i_s];
+        for k in 1..segs {
+            let p = arc_point(a0, b0, ns, ne, k as f64 / segs as f64);
+            out.pos.push(p);
+            ring.push((out.pos.len() - 1) as u32);
+        }
+        ring.push(i_e);
+        let e0 = ekey(v, corners[cyc[g0]].next);
+        let e1 = ekey(v, corners[cyc[g1]].next);
+        let rev: Vec<u32> = ring.iter().rev().copied().collect();
+        rings.insert((e0, v), ring);
+        rings.insert((e1, v), rev);
+        merged.insert(v, ());
+    }
+
+    for e in &face_edges {
+        if !beveled.contains_key(&(e.a, e.b)) {
+            continue;
+        }
+        let (n0, n1) = (
+            r.regions[e.r0 as usize].normal,
+            r.regions[e.r1 as usize].normal,
+        );
+        for &v in &[e.a, e.b] {
+            let i0 = at!(e.r0, v);
+            let i1 = at!(e.r1, v);
+            if let Some(ring) = rings.get(&((e.a, e.b), v)) {
+                // a shared ring: orient it r0 -> r1 for this edge
+                if ring.first() == Some(&i0) {
+                    continue;
+                }
+                let rev: Vec<u32> = ring.iter().rev().copied().collect();
+                rings.insert(((e.a, e.b), v), rev);
+                continue;
+            }
+            let p0 = chain[&(e.r0, v)][0];
+            let p1 = chain[&(e.r1, v)][0];
+            let mut ring = vec![i0];
+            for k in 1..segs {
+                let p = arc_point(p0, p1, n0, n1, k as f64 / segs as f64);
+                out.pos.push(p);
+                ring.push((out.pos.len() - 1) as u32);
+            }
+            ring.push(i1);
+            rings.insert(((e.a, e.b), v), ring);
+        }
+        let ra = rings[&((e.a, e.b), e.a)].clone();
+        let rb = rings[&((e.a, e.b), e.b)].clone();
+        for k in 0..ra.len() - 1 {
+            // WINDING, verified on the measured cube: `r0` traverses a -> b with
+            // its interior on the left, so the strip runs r1-side first.
+            emit_poly(&mut out, &[ra[k + 1], rb[k + 1], rb[k], ra[k]]);
+        }
+    }
+
+    // The corner fill: the closed walk of every region's chain and, across a
+    // beveled edge, that edge's ring. A terminating bevel and a rim vertex both
+    // collapse this walk to two points and emit nothing, which is what Blender
+    // does.
+    for cyc in &cycles {
+        let v = corners[cyc[0]].v;
+        if merged.contains_key(&v) {
+            continue;
+        }
+        let mut lp: Vec<u32> = Vec::new();
+        let mut planes: Vec<(Vec3, f64)> = Vec::new();
+        for &ci in cyc.iter() {
+            let c = &corners[ci];
+            let reg = &r.regions[c.region as usize];
+            planes.push((reg.normal, reg.d));
+            push_unique(&mut lp, at!(c.region, v));
+            if let Some(&t1) = tail.get(&(c.region, v)) {
+                push_unique(&mut lp, t1);
+            }
+            if let Some(ring) = rings.get(&(ekey(v, c.next), v)) {
+                let ring = ring.clone();
+                let head = at!(c.region, v);
+                let mid: Vec<u32> = if ring.first() == Some(&head) {
+                    ring[1..ring.len() - 1].to_vec()
+                } else {
+                    ring[1..ring.len() - 1].iter().rev().copied().collect()
+                };
+                for x in mid {
+                    push_unique(&mut lp, x);
+                }
+            }
+        }
+        if lp.len() > 2 && lp.first() == lp.last() {
+            lp.pop();
+        }
+        if lp.len() < 3 {
+            continue;
+        }
+        let mut nsum = [0.0, 0.0, 0.0];
+        for (n, _) in &planes {
+            nsum = add(nsum, *n);
+        }
+        let mut newell = [0.0, 0.0, 0.0];
+        for k in 0..lp.len() {
+            newell = add(
+                newell,
+                cross(out.pos[lp[k] as usize], out.pos[lp[(k + 1) % lp.len()] as usize]),
+            );
+        }
+        if dot(newell, nsum) < 0.0 {
+            lp.reverse();
+        }
+        if segs > 1 {
+            emit_round_corner(&mut out, &lp, &planes, w, segs.div_ceil(2));
+        } else {
+            out.face(&lp);
+        }
+    }
+
+    // NO `recalc_normals` here. It orients every CONNECTED COMPONENT outward by
+    // its own divergence volume, which would invert a CAVITY — a shelled
+    // solid's inner skin has to stay wound INWARD so that it subtracts. Every
+    // face this module emits is already wound explicitly: a region's triangles
+    // inherit the input's winding through the substitution, and the strips and
+    // the corner fills take their side from the region normals. The whole
+    // corpus grades identically either way, so this is an invariant held on
+    // purpose rather than a measured fix; `scan_pylon_cluster::dish` is a
+    // shelled solid whose cavity survives the bevel unchanged.
+    Ok(out)
+}
+
+/// True when the offset boundary loops still BOUND a face — no two of their
+/// edges cross.
+///
+/// The offset can drive one loop through another: a narrow wall between an
+/// outer boundary and a hole closes at half its width, and beyond that the
+/// annulus is inside out. There is no polygon to re-triangulate then, so the
+/// caller leaves the region alone.
+fn boundary_is_simple(bounds: &[Vec<Vec3>], n: Vec3) -> bool {
+    let (bu, bv) = plane_basis(n);
+    let to2 = |p: Vec3| [dot(p, bu), dot(p, bv)];
+    let mut segs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    for lp in bounds {
+        for k in 0..lp.len() {
+            segs.push((to2(lp[k]), to2(lp[(k + 1) % lp.len()])));
+        }
+    }
+    for i in 0..segs.len() {
+        for j in i + 1..segs.len() {
+            if segs_cross(segs[i].0, segs[i].1, segs[j].0, segs[j].1) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// True when an edge of the substituted triangulation `faces` properly crosses
+/// an edge of the face's own offset boundary `bounds`.
+///
+/// A valid triangulation of a polygon has every interior edge inside it, so one
+/// proper crossing is enough to condemn the whole region. The test is strict:
+/// a shared end point and a touch are not crossings, so the boundary edges the
+/// triangles carry themselves never report.
+fn substitution_crosses(faces: &[[Vec3; 3]], bounds: &[Vec<Vec3>], n: Vec3) -> bool {
+    let (bu, bv) = plane_basis(n);
+    let to2 = |p: Vec3| [dot(p, bu), dot(p, bv)];
+    let mut segs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    for lp in bounds {
+        for k in 0..lp.len() {
+            segs.push((to2(lp[k]), to2(lp[(k + 1) % lp.len()])));
+        }
+    }
+    for t in faces {
+        let p = [to2(t[0]), to2(t[1]), to2(t[2])];
+        for k in 0..3 {
+            let (a, b) = (p[k], p[(k + 1) % 3]);
+            let (lo, hi) = (
+                [a[0].min(b[0]), a[1].min(b[1])],
+                [a[0].max(b[0]), a[1].max(b[1])],
+            );
+            for (c, d) in &segs {
+                if c[0].min(d[0]) > hi[0]
+                    || c[0].max(d[0]) < lo[0]
+                    || c[1].min(d[1]) > hi[1]
+                    || c[1].max(d[1]) < lo[1]
+                {
+                    continue;
+                }
+                if segs_cross(a, b, *c, *d) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// An orthonormal pair spanning the plane of `n`, with `u × v = n`.
+fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
+    let ax = if n[0].abs() <= n[1].abs() && n[0].abs() <= n[2].abs() {
+        [1.0, 0.0, 0.0]
+    } else if n[1].abs() <= n[2].abs() {
+        [0.0, 1.0, 0.0]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let u = unit(cross(n, ax));
+    (u, cross(n, u))
+}
+
+fn seg2(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+/// Do the two segments cross PROPERLY — each strictly separating the other's
+/// two ends? A shared end point and a touch are not crossings.
+fn segs_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    let (s1, s2) = (seg2(a, b, c), seg2(a, b, d));
+    let (s3, s4) = (seg2(c, d, a), seg2(c, d, b));
+    ((s1 > 0.0) != (s2 > 0.0))
+        && (s1 != 0.0 && s2 != 0.0)
+        && ((s3 > 0.0) != (s4 > 0.0))
+        && (s3 != 0.0 && s4 != 0.0)
+}
+
+/// The even-odd winding test — true when `p` is inside the polygon `poly`.
+fn inside2(poly: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let mut inside = false;
+    for k in 0..poly.len() {
+        let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
+        if (a[1] > p[1]) != (b[1] > p[1]) {
+            let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+            if x > p[0] {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+/// Re-triangulate one planar face from its BOUNDARY LOOPS, given as output
+/// vertex indices wound with the face's interior on the left seen from `n`.
+///
+/// The bevel needs this only where the input's own triangulation stops tiling
+/// the offset face (see the caller). Holes are bridged into their containing
+/// outer loop, then the merged simple polygon is ear-clipped. The result uses
+/// every boundary edge exactly once and adds no vertex, so the face keeps its
+/// area, its plane and its incidences with the chamfer strips around it.
+///
+/// `None` when the polygon does not come apart into ears — a bridge that no
+/// vertex pair can carry, or a ring the clip cannot finish. The caller then
+/// keeps the substituted triangulation, because a PARTIAL face is a hole in
+/// the solid and a stale triangulation is not.
+fn triangulate_face(pos: &[Vec3], loops: &[Vec<u32>], n: Vec3) -> Option<Vec<[u32; 3]>> {
+    let (bu, bv) = plane_basis(n);
+    let to2 = |i: u32| -> [f64; 2] {
+        let p = pos[i as usize];
+        [dot(p, bu), dot(p, bv)]
+    };
+    let mut outers: Vec<Vec<u32>> = Vec::new();
+    let mut holes: Vec<Vec<u32>> = Vec::new();
+    for lp in loops {
+        if lp.len() < 3 {
+            continue;
+        }
+        let pts: Vec<[f64; 2]> = lp.iter().map(|&i| to2(i)).collect();
+        let mut a = 0.0;
+        for k in 0..pts.len() {
+            let (p, q) = (pts[k], pts[(k + 1) % pts.len()]);
+            a += p[0] * q[1] - q[0] * p[1];
+        }
+        if a > 0.0 {
+            outers.push(lp.clone());
+        } else if a < 0.0 {
+            holes.push(lp.clone());
+        }
+    }
+    let mut out: Vec<[u32; 3]> = Vec::new();
+    // Assign each hole to the SMALLEST outer loop that contains it. A region is
+    // edge-connected, so one outer loop is the rule; a pinched region can carry
+    // more than one, and then the assignment decides which polygon the hole
+    // belongs to.
+    for (oi, outer) in outers.iter().enumerate() {
+        let opts: Vec<[f64; 2]> = outer.iter().map(|&i| to2(i)).collect();
+        let mine: Vec<Vec<u32>> = holes
+            .iter()
+            .filter(|h| {
+                let p = to2(h[0]);
+                if !inside2(&opts, p) {
+                    return false;
+                }
+                // the smallest container wins
+                !outers.iter().enumerate().any(|(oj, other)| {
+                    oj != oi && {
+                        let q: Vec<[f64; 2]> = other.iter().map(|&i| to2(i)).collect();
+                        inside2(&q, p) && inside2(&opts, to2(other[0]))
+                    }
+                })
+            })
+            .cloned()
+            .collect();
+        out.extend(triangulate_simple(outer, &mine, &to2)?);
+    }
+    Some(out)
+}
+
+/// Bridge `holes` into `outer` and ear-clip the result.
+fn triangulate_simple(
+    outer: &[u32],
+    holes: &[Vec<u32>],
+    to2: &dyn Fn(u32) -> [f64; 2],
+) -> Option<Vec<[u32; 3]>> {
+    let mut poly: Vec<u32> = outer.to_vec();
+    let mut left: Vec<Vec<u32>> = holes.to_vec();
+    while !left.is_empty() {
+        // the hole whose bridge is shortest goes in first
+        let mut best: Option<(f64, usize, usize, usize)> = None;
+        for (hi, h) in left.iter().enumerate() {
+            for (j, &hv) in h.iter().enumerate() {
+                let q = to2(hv);
+                for (i, &pv) in poly.iter().enumerate() {
+                    let p = to2(pv);
+                    let d = (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2);
+                    if best.map(|(bd, ..)| d < bd).unwrap_or(true)
+                        && bridge_ok(&poly, &left, hi, i, j, to2)
+                    {
+                        best = Some((d, hi, i, j));
+                    }
+                }
+            }
+        }
+        // No bridge is visible. Splicing a crossing one would emit a face
+        // that covers its own hole, so the repair refuses instead.
+        let (_, hi, i, j) = best?;
+        let h = left.remove(hi);
+        let mut spliced: Vec<u32> = poly[..=i].to_vec();
+        for k in 0..h.len() {
+            spliced.push(h[(j + k) % h.len()]);
+        }
+        spliced.push(h[j]);
+        spliced.extend_from_slice(&poly[i..]);
+        poly = spliced;
+    }
+    if poly.len() < 3 {
+        return None;
+    }
+    ear_clip(&poly, to2)
+}
+
+/// True when the segment from `poly[i]` to `holes[hi][j]` crosses no boundary
+/// edge and runs through the material.
+fn bridge_ok(
+    poly: &[u32],
+    holes: &[Vec<u32>],
+    hi: usize,
+    i: usize,
+    j: usize,
+    to2: &dyn Fn(u32) -> [f64; 2],
+) -> bool {
+    let a = to2(poly[i]);
+    let b = to2(holes[hi][j]);
+    if a == b {
+        return false;
+    }
+    for k in 0..poly.len() {
+        if segs_cross(a, b, to2(poly[k]), to2(poly[(k + 1) % poly.len()])) {
+            return false;
+        }
+    }
+    for h in holes {
+        for k in 0..h.len() {
+            if segs_cross(a, b, to2(h[k]), to2(h[(k + 1) % h.len()])) {
+                return false;
+            }
+        }
+    }
+    let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let op: Vec<[f64; 2]> = poly.iter().map(|&v| to2(v)).collect();
+    if !inside2(&op, mid) {
+        return false;
+    }
+    for h in holes {
+        let hp: Vec<[f64; 2]> = h.iter().map(|&v| to2(v)).collect();
+        if inside2(&hp, mid) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Ear-clip a simple polygon, wound counter-clockwise in the 2D basis.
+fn ear_clip(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2]) -> Option<Vec<[u32; 3]>> {
+    let mut idx: Vec<usize> = (0..poly.len()).collect();
+    let pts: Vec<[f64; 2]> = poly.iter().map(|&v| to2(v)).collect();
+    let mut out: Vec<[u32; 3]> = Vec::new();
+    while idx.len() > 3 {
+        let n = idx.len();
+        let mut cut: Option<usize> = None;
+        for k in 0..n {
+            let (ia, ib, ic) = (idx[(k + n - 1) % n], idx[k], idx[(k + 1) % n]);
+            let (a, b, c) = (pts[ia], pts[ib], pts[ic]);
+            if seg2(a, b, c) <= 0.0 {
+                continue; // reflex or straight, never an ear
+            }
+            let clear = idx.iter().all(|&m| {
+                if m == ia || m == ib || m == ic {
+                    return true;
+                }
+                let p = pts[m];
+                if p == a || p == b || p == c {
+                    return true;
+                }
+                !(seg2(a, b, p) > 0.0 && seg2(b, c, p) > 0.0 && seg2(c, a, p) > 0.0)
+            });
+            if clear {
+                cut = Some(k);
+                break;
+            }
+        }
+        // No ear at all — the ring is not a simple polygon in this plane, and
+        // any fill from here would be a guess.
+        let k = cut?;
+        let (ia, ib, ic) = (idx[(k + n - 1) % n], idx[k], idx[(k + 1) % n]);
+        out.push([poly[ia], poly[ib], poly[ic]]);
+        idx.remove(k);
+    }
+    out.push([poly[idx[0]], poly[idx[1]], poly[idx[2]]]);
+    // Only a REPEATED index is dropped — a bridge puts one vertex into the
+    // merged polygon twice, and a triangle that uses both copies is not a
+    // triangle. A zero-area triangle over three distinct vertices STAYS: it
+    // carries no area and no volume, and the directed edges it holds are what
+    // keep the face closed.
+    out.retain(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0]);
+    Some(out)
+}
+
+/// The corner point of every (region, boundary vertex), at width `w`.
+///
+/// # The flat interior
+///
+/// A bevel moves a boundary vertex INSIDE its own region's plane. It must not
+/// move it ALONG that plane's normal: the reference's modifier rounds the edge
+/// band and leaves the rest of the face on the face's original plane, and the
+/// exact plane key (`exact2d::face_plane`) that `B-ZFIGHT` reads is destroyed
+/// by a single ULP of drift along the normal.
+///
+/// The offset `w/s · (â + b̂)` is in the plane in EXACT arithmetic, because `â`
+/// and `b̂` are directions of the region's own boundary edges. In f64 it is
+/// not: `â` and `b̂` each carry a rounding residue along the normal, and the
+/// scale `w/s` multiplies it up. The residue is ~1e-18 on a corpus-sized part —
+/// invisible as geometry, and fatal to an exact predicate, because
+/// `pv[m] + 1e-18` rounds back to `pv[m]` for some vertices of a face and up one
+/// ULP for others. One flat face then carries as many plane keys as it has
+/// triangles.
+///
+/// So, where the region's normal is an AXIS (`AXIS_COS`), the port writes the
+/// vertex's OWN coordinate back into the corner point along that axis. That is
+/// exact, not approximate: the corner point's normal coordinate is the bits the
+/// input mesh held, so every corner point of a face whose vertices agreed on
+/// that coordinate still agrees, and the face keys to ONE plane — the same
+/// plane the UNBEVELED face keyed to. Measured on `bench_grinder`: the wheel's
+/// beveled cap goes from 46 distinct keys over 46 facets to the split the
+/// unbeveled cylinder already had, and the `B-ZFIGHT` against the spindle
+/// returns.
+///
+/// An OBLIQUE region gets no such guarantee, and cannot: no rounding of
+/// `pv + delta` lands on an oblique plane exactly for every vertex, whatever
+/// the arithmetic. That residue is the `f64-exactness` class
+/// (`grammar_freeze/geo_review_equiv.py`), not a bevel defect, and its exit is
+/// the symbolic plane.
+fn corner_points(r: &Regions, beveled: &HashMap<(u32, u32), ()>, w: f64) -> Vec<Corner> {
+    let is_bev = |a: u32, b: u32| beveled.contains_key(&if a < b { (a, b) } else { (b, a) });
+    let mut corners: Vec<Corner> = Vec::new();
+    for (rid, reg) in r.regions.iter().enumerate() {
+        // The axis the region's plane is normal to, when it has one.
+        let axis = (0..3).find(|&i| reg.normal[i].abs() >= AXIS_COS);
+        for lp in &reg.loops {
+            let l = lp.len();
+            for k in 0..l {
+                let v = lp[k];
+                let prev = lp[(k + l - 1) % l];
+                let next = lp[(k + 1) % l];
+                let bp = is_bev(prev, v);
+                let bn = is_bev(v, next);
+                let pv = r.pos[v as usize];
+                let mut pt = if !bp && !bn {
+                    pv
+                } else {
+                    let ahat = unit(sub(r.pos[next as usize], pv));
+                    let bhat = unit(sub(r.pos[prev as usize], pv));
+                    let s = dot(reg.normal, cross(ahat, bhat));
+                    if s.abs() < SIN_FLOOR {
+                        // The two boundary lines are parallel, so their offsets
+                        // never meet. With BOTH sides beveled the offset is a
+                        // straight inset; with one side beveled the bevel
+                        // terminates and the vertex stays put.
+                        if bp && bn {
+                            add(pv, muls(cross(reg.normal, ahat), w))
+                        } else {
+                            pv
+                        }
+                    } else {
+                        let mut off = [0.0, 0.0, 0.0];
+                        if bp {
+                            off = add(off, ahat);
+                        }
+                        if bn {
+                            off = add(off, bhat);
+                        }
+                        add(pv, muls(off, w / s))
+                    }
+                };
+                // The flat interior: no motion along an axial region's normal.
+                if let Some(m) = axis {
+                    pt[m] = pv[m];
+                }
+                corners.push(Corner {
+                    region: rid as u32,
+                    v,
+                    prev,
+                    next,
+                    pt,
+                    bev_prev: bp,
+                    bev_next: bn,
+                });
+            }
+        }
+    }
+    corners
+}
+
+/// The exact bit key of a point, with `-0.0` folded onto `0.0`.
+fn bits(p: Vec3) -> [u64; 3] {
+    let z = |x: f64| if x == 0.0 { 0.0 } else { x };
+    [z(p[0]).to_bits(), z(p[1]).to_bits(), z(p[2]).to_bits()]
+}
+
+/// Append `i` unless it repeats the last entry.
+fn push_unique(lp: &mut Vec<u32>, i: u32) {
+    if lp.last() != Some(&i) {
+        lp.push(i);
+    }
+}
+
+/// Emit one polygon, dropping repeated and wrapped-around indices first.
+fn emit_poly(out: &mut Mesh, loop_: &[u32]) {
+    let mut lp: Vec<u32> = Vec::with_capacity(loop_.len());
+    for &i in loop_ {
+        push_unique(&mut lp, i);
+    }
+    if lp.len() > 2 && lp.first() == lp.last() {
+        lp.pop();
+    }
+    if lp.len() >= 3 {
+        out.face(&lp);
+    }
+}
+
+/// A point on the profile, at parameter `t` from `p0` to `p1`.
+///
+/// The profile is the CIRCULAR ARC through `p0` and `p1` that meets the two
+/// surfaces tangentially: its centre `c` sits `rho` inside both, so
+/// `c = p0 − rho·n0 = p1 − rho·n1` and `rho` solves that pair in the
+/// least-squares sense. The arc is sampled at EQUAL angles.
+///
+/// MEASURED (Blender 5.2, size-2 cube, width 0.2, segments 4): the samples
+/// `(0.876537, 0.984776)` and `(0.941421, 0.941421)` are both exactly 0.2 from
+/// `(0.8, 0.8)`, at 67.5° and 45° of the 90° span. The construction reproduces
+/// that centre and radius exactly — `rho = w` and `c = (1−w, y, 1−w)`.
+///
+/// `n0`/`n1` are the surface normals AT the two ends. For a plain edge they are
+/// the two region normals; for a shared rim ring they are the mean normals of
+/// the region runs on each side, which is what puts a lathe's rounded rim on
+/// its torus rather than on a facet.
+fn arc_point(p0: Vec3, p1: Vec3, n0: Vec3, n1: Vec3, t: f64) -> Vec3 {
+    let axis = cross(n0, n1);
+    let la = norm(axis);
+    let dn = sub(n1, n0);
+    let den = dot(dn, dn);
+    if la < 1.0e-14 || den < 1.0e-12 {
+        return add(muls(p0, 1.0 - t), muls(p1, t));
+    }
+    let ax = muls(axis, 1.0 / la);
+    // A MITRED corner puts the two ends at different places ALONG the edge, so
+    // the profile is a plane arc plus a linear slide. Split the two apart, or a
+    // concave fillet — whose two corner points are a full mitre width apart
+    // along the edge — comes back as a spiral through the original vertex.
+    let slide = dot(sub(p1, p0), ax);
+    let q1 = sub(p1, muls(ax, slide));
+    let rho = dot(sub(q1, p0), dn) / den;
+    // The two tangency constraints `c = p0 − rho·n0` and `c = q1 − rho·n1` are
+    // consistent only when both ends sit on a common circle. On a lathed rim
+    // they do not: the cap's corner point rides the n-gon's CIRCUMradius while
+    // the side's rides its apothem. MEASURED — the reference's own arc there is
+    // the circle through BOTH ends, so the port takes the mean of the two
+    // tangency centres and projects it onto the perpendicular bisector of the
+    // chord. That reproduces Blender's centre to 3e-7 on the 48-gon rim, where
+    // taking `p0`'s centre alone leaves 1.9e-5 and a 1.4e-4 relative volume.
+    let cm = muls(add(sub(p0, muls(n0, rho)), sub(q1, muls(n1, rho))), 0.5);
+    let chord = sub(q1, p0);
+    let lc = norm(chord);
+    let c = if lc > 1.0e-15 {
+        let u = muls(chord, 1.0 / lc);
+        let mid = muls(add(p0, q1), 0.5);
+        sub(cm, muls(u, dot(sub(cm, mid), u)))
+    } else {
+        cm
+    };
+    let (a0, a1) = (sub(p0, c), sub(q1, c));
+    let (r0, r1) = (norm(a0), norm(a1));
+    if r0 < 1.0e-15 || r1 < 1.0e-15 || norm(cross(a0, a1)) < 1.0e-16 {
+        return add(muls(p0, 1.0 - t), muls(p1, t));
+    }
+    let ang = libm::acos((dot(a0, a1) / (r0 * r1)).clamp(-1.0, 1.0));
+    let turn = cross(a0, a1);
+    let dir = rotate_about(muls(a0, 1.0 / r0), turn, ang * t);
+    add(add(c, muls(dir, r0 + (r1 - r0) * t)), muls(ax, slide * t))
+}
+
+fn rotate_about(v: Vec3, axis: Vec3, angle: f64) -> Vec3 {
+    let (s, c) = (libm::sin(angle), libm::cos(angle));
+    let k = unit(axis);
+    add(
+        add(muls(v, c), muls(cross(k, v), s)),
+        muls(k, dot(k, v) * (1.0 - c)),
+    )
+}
+
+/// The point at distance `w` inside every plane in `planes`, in the
+/// least-squares sense — the vertex incentre a round bevel rolls its ball into.
+/// Three planes solve it exactly; more than three are over-determined and the
+/// normal equations pick the best point.
+fn incentre(planes: &[(Vec3, f64)], w: f64, fallback: Vec3) -> Vec3 {
+    let mut ata = [[0.0f64; 3]; 3];
+    let mut atb = [0.0f64; 3];
+    for (n, d) in planes {
+        let rhs = d - w;
+        for i in 0..3 {
+            for j in 0..3 {
+                ata[i][j] += n[i] * n[j];
+            }
+            atb[i] += n[i] * rhs;
+        }
+    }
+    let det = ata[0][0] * (ata[1][1] * ata[2][2] - ata[1][2] * ata[2][1])
+        - ata[0][1] * (ata[1][0] * ata[2][2] - ata[1][2] * ata[2][0])
+        + ata[0][2] * (ata[1][0] * ata[2][1] - ata[1][1] * ata[2][0]);
+    if det.abs() < 1.0e-18 {
+        return fallback;
+    }
+    let mut x = [0.0f64; 3];
+    for k in 0..3 {
+        let mut mtx = ata;
+        for i in 0..3 {
+            mtx[i][k] = atb[i];
+        }
+        let dk = mtx[0][0] * (mtx[1][1] * mtx[2][2] - mtx[1][2] * mtx[2][1])
+            - mtx[0][1] * (mtx[1][0] * mtx[2][2] - mtx[1][2] * mtx[2][0])
+            + mtx[0][2] * (mtx[1][0] * mtx[2][1] - mtx[1][1] * mtx[2][0]);
+        x[k] = dk / det;
+    }
+    x
+}
+
+/// Fill a rounded corner with a patch ON THE SPHERE of radius `w` about the
+/// vertex incentre.
+///
+/// MEASURED: every corner-patch vertex of the segments-4 cube at width 0.2 —
+/// `(0.91547, 0.91547, 0.91547)`, `(0.931251, 0.931251, 0.874474)` — is exactly
+/// 0.2 from `(0.8, 0.8, 0.8)`, the point 0.2 inside all three faces. The port
+/// reproduces that SURFACE; it does not reproduce Blender's grid-fill
+/// triangulation of it, which the ratified metric set does not read.
+fn emit_round_corner(out: &mut Mesh, lp: &[u32], planes: &[(Vec3, f64)], w: f64, levels: usize) {
+    let n = lp.len();
+    let pts: Vec<Vec3> = lp.iter().map(|&i| out.pos[i as usize]).collect();
+    let mut cen = [0.0, 0.0, 0.0];
+    for p in &pts {
+        cen = add(cen, *p);
+    }
+    cen = muls(cen, 1.0 / n as f64);
+    // The centre is the point the whole ring is `w` from. `incentre` states that
+    // directly for a convex corner; a corner that mixes convex and concave edges
+    // has no such point, so the ring itself is FITTED instead. Either way the
+    // fit is then CHECKED, and a corner that is not a spherical cap at all falls
+    // back to a flat fill — a wrong patch there would be worse than a flat one,
+    // and an unchecked blend collapses to a hole when the ring spans a full
+    // hemisphere.
+    let mut c = incentre(planes, w, cen);
+    let fits = |c: Vec3| -> bool {
+        pts.iter()
+            .all(|p| (norm(sub(*p, c)) - w).abs() <= 0.02 * w)
+    };
+    if !fits(c) {
+        if let Some(f) = sphere_fit(&pts) {
+            c = f;
+        }
+    }
+    let dirs: Vec<Vec3> = pts.iter().map(|p| unit(sub(*p, c))).collect();
+    let mut apex = [0.0, 0.0, 0.0];
+    for d in &dirs {
+        apex = add(apex, *d);
+    }
+    let apex = unit(apex);
+    let ok = fits(c)
+        && norm(apex) > 0.5
+        && dirs.iter().all(|d| dot(*d, apex) > 0.1);
+    if !ok {
+        // Not a spherical cap — fan from the ring's centroid. A fan uses every
+        // boundary edge exactly once whatever the ring's shape, which an
+        // ear-clip of a badly non-planar ring does not guarantee.
+        out.pos.push(cen);
+        let mid = (out.pos.len() - 1) as u32;
+        for k in 0..n {
+            let k1 = (k + 1) % n;
+            if lp[k] != lp[k1] {
+                out.tris.push([mid, lp[k], lp[k1]]);
+            }
+        }
+        return;
+    }
+    let mut prev: Vec<u32> = lp.to_vec();
+    let l = levels.max(1);
+    for j in 1..l {
+        let t = j as f64 / l as f64;
+        let mut cur = Vec::with_capacity(n);
+        for d in &dirs {
+            let blend = unit(add(muls(*d, 1.0 - t), muls(apex, t)));
+            out.pos.push(add(c, muls(blend, w)));
+            cur.push((out.pos.len() - 1) as u32);
+        }
+        for k in 0..n {
+            let k1 = (k + 1) % n;
+            emit_poly(out, &[prev[k], prev[k1], cur[k1], cur[k]]);
+        }
+        prev = cur;
+    }
+    out.pos.push(add(c, muls(apex, w)));
+    let tip = (out.pos.len() - 1) as u32;
+    for k in 0..n {
+        let k1 = (k + 1) % n;
+        if prev[k] != prev[k1] {
+            out.tris.push([tip, prev[k], prev[k1]]);
+        }
+    }
+}
+
+/// The algebraic least-squares sphere centre through `pts` — the fallback when
+/// no single offset distance satisfies every incident plane.
+fn sphere_fit(pts: &[Vec3]) -> Option<Vec3> {
+    if pts.len() < 4 {
+        return None;
+    }
+    let mut ata = [[0.0f64; 4]; 4];
+    let mut atb = [0.0f64; 4];
+    for p in pts {
+        let row = [2.0 * p[0], 2.0 * p[1], 2.0 * p[2], 1.0];
+        let rhs = dot(*p, *p);
+        for i in 0..4 {
+            for j in 0..4 {
+                ata[i][j] += row[i] * row[j];
+            }
+            atb[i] += row[i] * rhs;
+        }
+    }
+    solve4(&mut ata, &mut atb).map(|x| [x[0], x[1], x[2]])
+}
+
+/// Gaussian elimination with partial pivoting on a 4x4 system.
+fn solve4(a: &mut [[f64; 4]; 4], b: &mut [f64; 4]) -> Option<[f64; 4]> {
+    for k in 0..4 {
+        let mut piv = k;
+        for i in k + 1..4 {
+            if a[i][k].abs() > a[piv][k].abs() {
+                piv = i;
+            }
+        }
+        if a[piv][k].abs() < 1.0e-12 {
+            return None;
+        }
+        a.swap(k, piv);
+        b.swap(k, piv);
+        for i in k + 1..4 {
+            let f = a[i][k] / a[k][k];
+            let row = a[k];
+            for (j, cell) in a[i].iter_mut().enumerate().skip(k) {
+                *cell -= f * row[j];
+            }
+            b[i] -= f * b[k];
+        }
+    }
+    let mut x = [0.0f64; 4];
+    for i in (0..4).rev() {
+        let mut s = b[i];
+        for j in i + 1..4 {
+            s -= a[i][j] * x[j];
+        }
+        x[i] = s / a[i][i];
+    }
+    Some(x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::realize::{bm_box, bm_cone};
+
+    fn approx_has(m: &Mesh, p: Vec3) -> bool {
+        m.pos.iter().any(|q| norm(sub(*q, p)) < 1.0e-6)
+    }
+
+    /// The bevel MOVES a face, it does not mint one: every inset face keeps its
+    /// source triangle's provenance, and only the chamfer strip is unclaimed.
+    #[test]
+    fn the_inset_faces_carry_provenance_and_the_chamfer_does_not() {
+        let mut cube = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let id = 0x4000_0009;
+        cube.stamp(id);
+        let m = bevel(&cube, 0.1, 1, None).unwrap();
+        let claimed = (0..m.tris.len()).filter(|&i| m.prov_of(i) == id).count();
+        assert_eq!(claimed, 12, "the six inset faces, two triangles each");
+        assert!(m.tris.len() > 12, "the chamfer adds triangles");
+        assert_eq!(
+            (0..m.tris.len())
+                .filter(|&i| m.prov_of(i) == crate::realize::PROV_UNSET)
+                .count(),
+            m.tris.len() - 12
+        );
+    }
+
+    /// Every edge used exactly twice, over the welded mesh.
+    fn is_watertight(m: &Mesh) -> bool {
+        let r = region::merge(m);
+        let mut count: HashMap<(u32, u32), i32> = HashMap::new();
+        for t in &r.tris {
+            for (a, c) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                let k = if a < c { (a, c) } else { (c, a) };
+                *count.entry(k).or_default() += 1;
+            }
+        }
+        count.values().all(|&n| n == 2)
+    }
+
+    #[test]
+    fn beveled_cube_reproduces_the_measured_blender_mesh() {
+        // MEASURED (Blender 5.2, size-2 cube, width 0.2, segments 1, angle 40):
+        // 24 verts, 26 faces, volume 7.562666716258 (f32 storage), and the
+        // corner triangle at (1,1,1) is (0.8,0.8,1) (0.8,1,0.8) (1,0.8,0.8).
+        let m = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let b = bevel(&m, 0.2, 1, None).unwrap();
+        let r = region::merge(&b);
+        assert_eq!(r.pos.len(), 24, "one vertex per (face, corner)");
+        assert_eq!(r.regions.len(), 26, "6 squares + 12 chamfers + 8 corners");
+        assert_eq!(
+            r.regions.iter().filter(|g| g.loops[0].len() == 3).count(),
+            8,
+            "eight corner MITRES, not eight three-plane points"
+        );
+        for p in [
+            [0.8, 0.8, 1.0],
+            [0.8, 1.0, 0.8],
+            [1.0, 0.8, 0.8],
+            [-0.8, -0.8, -1.0],
+        ] {
+            assert!(approx_has(&b, p), "missing measured vertex {p:?}");
+        }
+        assert!((b.signed_volume() - 7.562666716258).abs() < 1e-6);
+        assert!(is_watertight(&b));
+    }
+
+    #[test]
+    fn beveled_cylinder_rim_reproduces_the_measured_vertex() {
+        // MEASURED (Blender 5.2, 8-gon cylinder r=1 depth=2, width 0.2): 48
+        // verts, 50 faces, volume 5.233505794199, and the side face's corner at
+        // the rim vertex (1,0,1) is (0.923463, 0.184776, 0.8).
+        let m = bm_cone(1.0, 1.0, 2.0, 8);
+        let b = bevel(&m, 0.2, 1, None).unwrap();
+        let r = region::merge(&b);
+        assert_eq!(r.pos.len(), 48);
+        assert_eq!(r.regions.len(), 50);
+        assert!((b.signed_volume() - 5.233505794199).abs() < 1e-6);
+        assert!(approx_has(&b, [0.9234633, 0.1847760, 0.8]));
+        assert!(is_watertight(&b));
+    }
+
+    #[test]
+    fn a_facet_under_the_forty_degree_limit_is_not_beveled() {
+        // MEASURED (Blender 5.2, 48-gon cylinder r=1 depth=2, width 0.05): 192
+        // verts, 146 faces, volume 6.249822554950. A 48-gon turns 7.5 degrees
+        // per facet, so only the two rims reach the limit — 146 = 48 side quads
+        // + 2 caps + 96 chamfers, and NO corner face.
+        let m = bm_cone(1.0, 1.0, 2.0, 48);
+        let b = bevel(&m, 0.05, 1, None).unwrap();
+        let r = region::merge(&b);
+        assert_eq!(r.pos.len(), 192);
+        assert_eq!(r.regions.len(), 146);
+        assert!((b.signed_volume() - 6.249822554950).abs() < 1e-5);
+        assert!(is_watertight(&b));
+    }
+
+    #[test]
+    fn a_round_rides_the_measured_arc_and_sphere() {
+        // MEASURED (Blender 5.2, size-2 cube, width 0.2, segments 4): volume
+        // 7.787069096552. The port's corner TRIANGULATION differs from
+        // Blender's grid fill, so the volume lands within the patch's own
+        // discretisation, not on it.
+        let m = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let b = bevel(&m, 0.2, 4, None).unwrap();
+        assert!(is_watertight(&b));
+        let v = b.signed_volume();
+        assert!(
+            (v - 7.787069096552).abs() < 2.0e-3,
+            "round volume {v} against the measured 7.787069"
+        );
+        // the arc: the profile ring is exactly `w` from the corner incentre.
+        for p in [[0.876537, 0.984776, 0.8], [0.941421, 0.941421, 0.8]] {
+            assert!(approx_has(&b, p), "missing measured arc sample {p:?}");
+        }
+    }
+
+    #[test]
+    fn a_rounded_lathe_rim_is_a_torus_band_with_one_shared_arc() {
+        // MEASURED (Blender 5.2, 48-gon cylinder r 0.055 h 0.04, width 0.018,
+        // segments 4): 480 verts, 434 faces, volume 0.000330601. 434 is
+        // 48 side quads + 2 caps + 96 rim edges x 4 chamfer quads, with NO
+        // corner face; 480 is five 48-gon rings per rim. The two rim edges at a
+        // rim vertex SHARE their arc column.
+        let m = bm_cone(0.055, 0.055, 0.04, 48);
+        let b = bevel(&m, 0.018, 4, None).unwrap();
+        let r = region::merge(&b);
+        assert_eq!(r.pos.len(), 480);
+        assert_eq!(r.regions.len(), 434);
+        assert!(is_watertight(&b));
+        let v = b.signed_volume();
+        assert!(
+            (v - 0.000330601).abs() < 1e-8,
+            "rounded rim volume {v} against the measured 0.000330601"
+        );
+    }
+
+    /// The flat interior: outside the band an AXIAL face keeps the exact plane
+    /// the unbeveled face had, over ONE exact key.
+    ///
+    /// The witness is a 48-gon cylinder turned onto the `x` axis by
+    /// `roty(π/2)`, which is `bench_grinder`'s `wheel`. `cos(π/2)` is 6.12e-17,
+    /// not zero, so the composed transform leaves the cap ring's `x` on two
+    /// ADJACENT f64 values — the flat face is already split before any bevel.
+    /// The bevel must not move the cap ALONG its normal: every beveled cap
+    /// vertex keeps an `x` the unbeveled cap already held, so the exact plane a
+    /// flush neighbour keys to survives the bevel.
+    #[test]
+    fn a_beveled_axial_face_keeps_the_unbeveled_face_s_exact_plane() {
+        use crate::exact2d::face_plane;
+        use crate::mat4::Mat4;
+        use std::collections::HashSet;
+
+        let xf = Mat4::translate([0.215, 0.0, 0.32])
+            .matmul(&Mat4::rot('y', core::f64::consts::FRAC_PI_2));
+        let mut cyl = bm_cone(0.13, 0.13, 0.03, 48);
+        cyl.transform(&xf);
+
+        // The `x` bits of every vertex within the cap band, and the plane keys
+        // of every +x-facing facet there.
+        let cap_x = |m: &Mesh| -> HashSet<u64> {
+            m.pos
+                .iter()
+                .filter(|p| (p[0] - 0.23).abs() < 1.0e-3)
+                .map(|p| p[0].to_bits())
+                .collect()
+        };
+        let cap_keys = |m: &Mesh| -> Vec<crate::exact2d::PlaneKey> {
+            m.tris
+                .iter()
+                .filter_map(|t| {
+                    let tri = [
+                        m.pos[t[0] as usize],
+                        m.pos[t[1] as usize],
+                        m.pos[t[2] as usize],
+                    ];
+                    let cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3.0;
+                    if (cx - 0.23).abs() > 1.0e-3 {
+                        return None;
+                    }
+                    let k = face_plane(&tri)?;
+                    (crate::exact2d::plane_normal(&k)[0] > 0.999).then_some(k)
+                })
+                .collect()
+        };
+
+        let plain_x = cap_x(&cyl);
+        assert!(!plain_x.is_empty(), "the unbeveled cap has a +x face");
+        let plain: HashSet<_> = cap_keys(&cyl).into_iter().collect();
+
+        let b = bevel(&cyl, 0.006, 1, None).unwrap();
+        // THE GUARANTEE: the bevel introduces no NEW `x` on the flat interior.
+        assert!(
+            cap_x(&b).is_subset(&plain_x),
+            "the bevel moved the cap along its own normal"
+        );
+        // So the flush plane survives. `plain_top` below pins the EXACT case;
+        // here the cap's own dominant plane — the one a neighbour whose face
+        // lands on the same `x` keys to — must still carry a share of the cap.
+        // Before the flat-interior rule it carried NONE of it (46 facets, 46
+        // distinct keys, `bench_grinder`'s measured defect).
+        let keys = cap_keys(&b);
+        let kept = keys.iter().filter(|k| plain.contains(*k)).count();
+        assert!(
+            kept * 3 >= keys.len(),
+            "the beveled cap must stay on the planes the unbeveled cap carried, \
+             got {kept} of {}",
+            keys.len()
+        );
+        // A face that is EXACTLY axial to begin with keeps its single key.
+        let cube = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let bc = bevel(&cube, 0.2, 1, None).unwrap();
+        let top: HashSet<_> = bc
+            .tris
+            .iter()
+            .filter_map(|t| {
+                let tri = [bc.pos[t[0] as usize], bc.pos[t[1] as usize], bc.pos[t[2] as usize]];
+                if tri.iter().any(|p| (p[2] - 1.0).abs() > 1.0e-9) {
+                    return None;
+                }
+                face_plane(&tri)
+            })
+            .collect();
+        assert_eq!(top.len(), 1, "the beveled cube's top face is ONE plane");
+        let plain_top: HashSet<_> = cube
+            .tris
+            .iter()
+            .filter_map(|t| {
+                let tri = [cube.pos[t[0] as usize], cube.pos[t[1] as usize], cube.pos[t[2] as usize]];
+                if tri.iter().any(|p| (p[2] - 1.0).abs() > 1.0e-9) {
+                    return None;
+                }
+                face_plane(&tri)
+            })
+            .collect();
+        assert_eq!(top, plain_top, "and it is the UNBEVELED top's own plane");
+    }
+
+    #[test]
+    fn the_clamp_is_global_and_measured() {
+        // MEASURED (Blender 5.2): a size-2 cube at width 1.5 or 1.0 both come
+        // back at offset 1.0 — verts at 0 and +/-1, volume unchanged from the
+        // 1.0 case. And a 0.18 x 0.06 x 0.008 bar at width 0.005 clamps to
+        // 0.004, half its thickness.
+        let cube = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let a = bevel(&cube, 1.5, 1, None).unwrap();
+        let b = bevel(&cube, 1.0, 1, None).unwrap();
+        assert!((a.signed_volume() - b.signed_volume()).abs() < 1e-12);
+        assert!(a.pos.iter().all(|p| p.iter().all(|&x| x.abs() < 1.0 + 1e-12)));
+        assert!(approx_has(&a, [0.0, 0.0, 1.0]));
+
+        let bar = bm_box([-0.09, -0.03, -0.004], [0.09, 0.03, 0.004]);
+        let c = bevel(&bar, 0.005, 1, None).unwrap();
+        let d = bevel(&bar, 0.004, 1, None).unwrap();
+        assert!((c.signed_volume() - d.signed_volume()).abs() < 1e-15);
+        // the clamp is GLOBAL: a fat body beside a thin one takes the thin
+        // one's limit. Measured on a 2-cube unioned with a 0.2-thick slab at
+        // width 0.3 — every offset comes back 0.1.
+        assert!(approx_has(&c, [0.086, 0.026, 0.004]));
+    }
+
+    #[test]
+    fn a_bevel_across_a_hole_does_not_cross_its_own_face() {
+        // `mounted_bracket::column` — the library bolt `hw.bolt(0.1, 0.05)`.
+        // The union's bottom face is an ANNULUS: the hex head's underside with
+        // the shank's rim as a hole. The bevel moves the outer boundary IN and
+        // the hole boundary OUT, so the kernel's own annulus triangulation —
+        // which carries an ear across three outer corners — no longer tiles the
+        // offset face, and the ear crosses the hole's chamfer strip. The
+        // operand gate then refuses the whole part.
+        let head = bm_cone(0.1, 0.1, 0.06, 6);
+        let mut shank = bm_cone(0.045, 0.045, 0.05, 48);
+        for p in &mut shank.pos {
+            p[2] -= 0.055;
+        }
+        let u = crate::csg::boolean(&head, &shank, "union")
+            .unwrap()
+            .expect("the bolt union");
+        assert!(crate::csg::operand_passes_gate(&u), "the union itself is sound");
+        let b = bevel(&u, 0.004, 1, None).unwrap();
+        assert!(
+            crate::csg::operand_passes_gate(&b),
+            "the beveled bolt must still pass the kernel's own input gate"
+        );
+        assert!(is_watertight(&b));
+        // The repair re-triangulates ONE planar region. A planar polygon's
+        // divergence volume is `d/3` times its signed area, and a signed area
+        // is a functional of the boundary alone, so the repaired part denotes
+        // the same solid to the last bit. This is the number the ε mesh gate
+        // reads, and it does not move.
+        assert_eq!(b.signed_volume(), 0.0018644339138769415);
+    }
+
+    #[test]
+    fn an_offset_that_inverts_an_annulus_keeps_its_own_triangulation() {
+        // `maintenance_gantry::upper__arm__boom` — three boxes unioned, then
+        // `round(0.03)`. The end box's face carries the boom's cross-section as
+        // a HOLE, and the wall between the two boundaries is 0.03 wide against
+        // a 0.02 offset, so the offset drives the hole THROUGH the outer
+        // boundary. No polygon bounds that face, so the repair above must not
+        // fire: the reference's own output is within the ε gate of the
+        // substituted mesh, and rebuilding from a boundary that does not bound
+        // leaves a hole in the solid.
+        let a = bm_box([0.0, -0.09, -0.07], [2.55, 0.09, 0.07]);
+        let b = bm_box([0.1, -0.13, -0.02], [1.55, 0.13, 0.12]);
+        let c = bm_box([2.35, -0.12, -0.1], [2.72, 0.12, 0.16]);
+        let u = crate::csg::fold_union(&[a, b, c]).unwrap().expect("the boom");
+        let r = bevel(&u, 0.03, 4, None).unwrap();
+        assert!(is_watertight(&r), "the boom stays closed through the round");
+    }
+
+    #[test]
+    fn a_selective_bevel_takes_only_the_named_edges() {
+        let m = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        // the four edges parallel to Z
+        let sel: Vec<(Vec3, Vec3)> = [
+            ([1.0, 1.0, -1.0], [1.0, 1.0, 1.0]),
+            ([-1.0, 1.0, -1.0], [-1.0, 1.0, 1.0]),
+            ([1.0, -1.0, -1.0], [1.0, -1.0, 1.0]),
+            ([-1.0, -1.0, -1.0], [-1.0, -1.0, 1.0]),
+        ]
+        .into_iter()
+        .collect();
+        let b = bevel(&m, 0.2, 1, Some(&sel)).unwrap();
+        assert!(is_watertight(&b));
+        let r = region::merge(&b);
+        // 6 originals + 4 chamfers, and no corner face: at each corner exactly
+        // one edge is beveled, so the three corner points collapse to two.
+        assert_eq!(r.regions.len(), 10);
+        // the volume is the prism's: 8 minus four w^2/2 wedges of full height.
+        let w = 0.2f64;
+        assert!((b.signed_volume() - (8.0 - 4.0 * (w * w / 2.0) * 2.0)).abs() < 1e-12);
+    }
+}
+
+

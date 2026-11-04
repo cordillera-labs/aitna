@@ -1,0 +1,527 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "column",
+        "footing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "column",
+        "upper__arm__boom"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "column",
+        "upper__arm__root_collar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "column",
+        "upper__slewing_head"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__boom",
+        "upper__arm__root_collar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__boom",
+        "upper__arm__service__floor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__boom",
+        "upper__slewing_head"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__root_collar",
+        "upper__slewing_head"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__back_post_l",
+        "upper__arm__service__back_rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__back_post_l",
+        "upper__arm__service__floor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__back_post_l",
+        "upper__arm__service__mid_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__back_post_l",
+        "upper__arm__service__side_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__back_post_r",
+        "upper__arm__service__back_rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__back_post_r",
+        "upper__arm__service__floor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__back_post_r",
+        "upper__arm__service__mid_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__back_post_r",
+        "upper__arm__service__side_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__back_rail",
+        "upper__arm__service__side_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__back_rail",
+        "upper__arm__service__side_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__bracket_pad",
+        "upper__arm__service__bracket_stem"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__floor",
+        "upper__arm__service__front_post_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__floor",
+        "upper__arm__service__front_post_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__front_post_l",
+        "upper__arm__service__front_rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__front_post_l",
+        "upper__arm__service__mid_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__front_post_l",
+        "upper__arm__service__side_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__front_post_r",
+        "upper__arm__service__front_rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__front_post_r",
+        "upper__arm__service__mid_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__front_post_r",
+        "upper__arm__service__side_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__front_rail",
+        "upper__arm__service__side_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "upper__arm__service__front_rail",
+        "upper__arm__service__side_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "upper__arm__boom",
+          "upper__arm__service__floor",
+          0.09519408990182898
+        ],
+        [
+          "upper__slewing_head",
+          "upper__arm__root_collar",
+          0.08861422429162481
+        ],
+        [
+          "upper__arm__boom",
+          "upper__arm__root_collar",
+          0.06985021476977518
+        ],
+        [
+          "upper__slewing_head",
+          "upper__arm__boom",
+          0.06047534947891372
+        ],
+        [
+          "column",
+          "upper__arm__root_collar",
+          0.03528267097705342
+        ],
+        [
+          "upper__arm__service__bracket_stem",
+          "upper__arm__service__bracket_pad",
+          0.02000002484941743
+        ],
+        [
+          "upper__arm__service__back_post_l",
+          "upper__arm__service__mid_rail_l",
+          0.01764704270764687
+        ],
+        [
+          "upper__arm__service__back_post_r",
+          "upper__arm__service__mid_rail_r",
+          0.01764704270764687
+        ],
+        [
+          "upper__arm__service__back_post_r",
+          "upper__arm__service__back_rail",
+          0.014706022849299583
+        ],
+        [
+          "upper__arm__service__back_post_l",
+          "upper__arm__service__back_rail",
+          0.01195105347476246
+        ],
+        [
+          "upper__arm__service__front_post_l",
+          "upper__arm__service__mid_rail_l",
+          0.010000106739024728
+        ],
+        [
+          "upper__arm__service__front_post_r",
+          "upper__arm__service__mid_rail_r",
+          0.010000106739024728
+        ],
+        [
+          "upper__arm__service__back_post_l",
+          "upper__arm__service__side_rail_l",
+          0.010000106738758278
+        ],
+        [
+          "upper__arm__service__back_post_r",
+          "upper__arm__service__side_rail_r",
+          0.010000106738758278
+        ],
+        [
+          "upper__arm__service__front_post_l",
+          "upper__arm__service__side_rail_l",
+          0.010000106738747176
+        ],
+        [
+          "upper__arm__service__front_post_r",
+          "upper__arm__service__side_rail_r",
+          0.010000106738747176
+        ],
+        [
+          "upper__arm__service__side_rail_r",
+          "upper__arm__service__front_rail",
+          0.010000106738747176
+        ],
+        [
+          "upper__arm__service__side_rail_l",
+          "upper__arm__service__front_rail",
+          0.009999892097985073
+        ],
+        [
+          "upper__arm__service__front_post_r",
+          "upper__arm__service__front_rail",
+          0.0047061307988464285
+        ],
+        [
+          "upper__arm__service__front_post_l",
+          "upper__arm__service__front_rail",
+          0.004705675462334411
+        ],
+        [
+          "upper__arm__service__side_rail_l",
+          "upper__arm__service__back_rail",
+          0.001951190806014138
+        ],
+        [
+          "upper__arm__service__side_rail_r",
+          "upper__arm__service__back_rail",
+          0.001951187120726541
+        ]
+      ],
+      "parts": [
+        "column",
+        "upper__arm__boom",
+        "upper__arm__root_collar",
+        "upper__arm__service__back_post_l",
+        "upper__arm__service__back_post_r",
+        "upper__arm__service__back_rail",
+        "upper__arm__service__bracket_pad",
+        "upper__arm__service__bracket_stem",
+        "upper__arm__service__floor",
+        "upper__arm__service__front_post_l",
+        "upper__arm__service__front_post_r",
+        "upper__arm__service__front_rail",
+        "upper__arm__service__mid_rail_l",
+        "upper__arm__service__mid_rail_r",
+        "upper__arm__service__side_rail_l",
+        "upper__arm__service__side_rail_r",
+        "upper__slewing_head"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_post_l",
+        "upper__arm__service__back_rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_post_l",
+        "upper__arm__service__mid_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_post_l",
+        "upper__arm__service__side_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_post_r",
+        "upper__arm__service__back_rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_post_r",
+        "upper__arm__service__mid_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_post_r",
+        "upper__arm__service__side_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_rail",
+        "upper__arm__service__side_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_rail",
+        "upper__arm__service__side_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_post_l",
+        "upper__arm__service__front_rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_post_l",
+        "upper__arm__service__mid_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_post_l",
+        "upper__arm__service__side_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_post_r",
+        "upper__arm__service__front_rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_post_r",
+        "upper__arm__service__mid_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_post_r",
+        "upper__arm__service__side_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_rail",
+        "upper__arm__service__side_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_rail",
+        "upper__arm__service__side_rail_r"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 19,
+  "ok": true,
+  "parts": [
+    "column",
+    "footing",
+    "upper__arm__boom",
+    "upper__arm__root_collar",
+    "upper__arm__service__back_post_l",
+    "upper__arm__service__back_post_r",
+    "upper__arm__service__back_rail",
+    "upper__arm__service__bracket_pad",
+    "upper__arm__service__bracket_stem",
+    "upper__arm__service__floor",
+    "upper__arm__service__front_post_l",
+    "upper__arm__service__front_post_r",
+    "upper__arm__service__front_rail",
+    "upper__arm__service__inspection_flap",
+    "upper__arm__service__mid_rail_l",
+    "upper__arm__service__mid_rail_r",
+    "upper__arm__service__side_rail_l",
+    "upper__arm__service__side_rail_r",
+    "upper__slewing_head"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/maintenance_gantry.aitna",
+  "shape": "maintenance_gantry",
+  "tier": "animation"
+}

@@ -1,0 +1,24 @@
+{
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "bolt",
+        "platter"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "base",
+    "bolt",
+    "platter"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/turntable.aitna",
+  "shape": "turntable",
+  "tier": "standard"
+}

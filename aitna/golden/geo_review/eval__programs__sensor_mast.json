@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "foot",
+    "pods",
+    "pole",
+    "tip"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/sensor_mast.aitna",
+  "shape": "sensor_mast",
+  "tier": "standard"
+}

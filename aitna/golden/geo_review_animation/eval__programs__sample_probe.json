@@ -1,0 +1,59 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "chip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body",
+        "end_cap"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "body",
+          "chip",
+          0.39999993965029373
+        ],
+        [
+          "body",
+          "end_cap",
+          0.19999998845159975
+        ]
+      ],
+      "parts": [
+        "body",
+        "chip",
+        "end_cap"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "body",
+    "chip",
+    "end_cap"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/sample_probe.aitna",
+  "shape": "sample_probe",
+  "tier": "animation"
+}

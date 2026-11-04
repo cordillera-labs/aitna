@@ -1,0 +1,61 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bezel",
+        "face_panel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bezel",
+        "light_bank"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "face_panel",
+        "light_bank"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "bezel",
+          "light_bank",
+          0.020096392698645757
+        ],
+        [
+          "face_panel",
+          "light_bank",
+          0.020000009660890872
+        ]
+      ],
+      "parts": [
+        "bezel",
+        "face_panel",
+        "light_bank"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "bezel",
+    "face_panel",
+    "light_bank"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/indicator_console.aitna",
+  "shape": "indicator_console",
+  "tier": "animation"
+}

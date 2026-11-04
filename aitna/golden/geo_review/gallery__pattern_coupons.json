@@ -1,0 +1,24 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 12,
+  "ok": true,
+  "parts": [
+    "board",
+    "c_brushed",
+    "c_cast",
+    "c_checker",
+    "c_dots",
+    "c_grad",
+    "c_grid",
+    "c_machined",
+    "c_noise",
+    "c_peened",
+    "c_voro",
+    "c_wave"
+  ],
+  "pieces": 1,
+  "rel": "aitna/gallery/pattern_coupons.aitna",
+  "shape": "pattern_coupons",
+  "tier": "standard"
+}

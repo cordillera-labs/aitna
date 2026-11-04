@@ -1,0 +1,3 @@
+namedargs_rig = shape {
+  part body = greeble(cube(1), 3.5, 4.5)
+}

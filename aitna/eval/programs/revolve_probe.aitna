@@ -1,0 +1,31 @@
+# Revolve SHELL chart — a surface of revolution about Z (Phase 2 Slice 5b). An
+# OPEN meridian `polyline` (r,z samples via `math.hypot` = `vector_norm`) is
+# lathed about the Z axis: `_revolve_shell` builds a meridian arc-length table
+# (2-D `math.dist` = `vector_norm`, `sum()` = `neumaier_sum`), `mer_at(v)`
+# arc-length interp, and `smp` places `o = (r·cosθ, r·sinθ, z)` at `θ = angle·u`
+# with a `_norm`/`_cross` (naive `_len`) meridian frame. `E_u = angle·(rmin+rmax)/2`,
+# `E_v = total`. A FULL revolution (`angle ≈ τ`) is PERIODIC-u; a partial sweep is
+# BOUNDED-u. The meridian is open → BOUNDED-v; it tapers (rmin ≠ rmax) so
+# `metric = false`.
+#
+# meridian: r 0.5 -> 0.3 across z -0.5 -> 0.5 (a truncated cone shell, 3 segments
+# so the arc-length walk + Neumaier sum are exercised). FULL: `full @ (0,0)` -> θ=0,
+# meridian base -> (0.5, 0, -0.5) = (rmax, 0, z0). SECTOR (angle τ/2): `sector_pose @
+# (1,0)` -> θ=π, that base point rotated -> (-0.5, 0, -0.5). Every part is Prim/Xf.
+tile = shape {
+  part stud = cube((0.06, 0.06, 0.05)) |> move((0, 0, 0.025))
+}
+
+revolve_probe = shape {
+  let meridian: Path = polyline([(0.5, 0, -0.5), (0.45, 0, -0.15), (0.35, 0, 0.2), (0.3, 0, 0.5)])
+
+  # a FULL revolution -> PERIODIC-u, BOUNDED-v (the meridian is open)
+  let full: Surface = revolve(meridian, tau)
+  part band = grid(rows: 2, cols: 6) on full of { tile }
+  part v0 = cube((0.05, 0.05, 0.05)) |> move(full @ (0, 0))
+
+  # a SECTOR (half revolution) -> BOUNDED-u
+  let sector_pose: Surface = revolve(meridian, tau / 2)
+  part sect = grid(rows: 1, cols: 3) on sector_pose of { tile }
+  part s_end = cube((0.05, 0.05, 0.05)) |> move(sector_pose @ (1, 0))
+}

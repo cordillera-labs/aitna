@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "hidden"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "base",
+    "hidden",
+    "mast"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/emit_probe.aitna",
+  "shape": "emit_probe",
+  "tier": "standard"
+}

@@ -1,0 +1,64 @@
+# A flat-file map cabinet: a wide shallow body on a plinth, one wide thin
+# drawer near the top that pulls straight out toward the viewer (+Y) to
+# three quarters of its own depth, and pushes back flush.
+
+map_drawer = shape {
+  # --- cabinet proportions ---
+  let cab_w: Distance = 1.3          # wide
+  let cab_d: Distance = 0.55         # shallow
+  let plinth_h: Distance = 0.12
+  let plinth_inset: Distance = 0.04
+  let body_h: Distance = 0.85
+
+  # --- drawer proportions (wide, thin) ---
+  let drawer_h: Distance = 0.1
+  let drawer_top_gap: Distance = 0.05   # reveal below the cabinet top
+  let drawer_margin: Distance = 0.08    # side wall thickness either side
+  let drawer_depth: Distance = 0.46
+  let back_wall: Distance = 0.03
+  let slot_clear: Distance = 0.006      # running clearance in the slot
+
+  # --- the plinth: a slightly recessed base riser ---
+  part plinth = box((-cab_w/2 + plinth_inset, -cab_d/2 + plinth_inset, 0),
+                     (cab_w/2 - plinth_inset, cab_d/2 - plinth_inset, plinth_h))
+
+  # --- drawer footprint, near the top of the body ---
+  let drawer_z0: Distance = plinth_h + body_h - drawer_top_gap - drawer_h
+  let drawer_z1: Distance = plinth_h + body_h - drawer_top_gap
+  let drawer_x: Distance = cab_w/2 - drawer_margin
+  let drawer_front_y: Distance = cab_d/2
+  let drawer_back_y: Distance = cab_d/2 - drawer_depth
+
+  # the interior slot: cut all the way from the back wall through the
+  # front face, so the drawer has somewhere to live and slide through
+  let drawer_slot: Solid = box((-drawer_x - slot_clear, -cab_d/2 + back_wall, drawer_z0 - slot_clear),
+                                (drawer_x + slot_clear, cab_d/2 + 0.01, drawer_z1 + slot_clear))
+
+  part cabinet_body = box((-cab_w/2, -cab_d/2, plinth_h), (cab_w/2, cab_d/2, plinth_h + body_h))
+                       ∖ drawer_slot
+
+  # --- the drawer itself, built already at its rest (flush) position ---
+  let drawer_case: Solid = box((-drawer_x, drawer_back_y, drawer_z0), (drawer_x, drawer_front_y, drawer_z1))
+  let handle: Solid = box((-0.15, drawer_front_y, (drawer_z0 + drawer_z1)/2 - 0.01),
+                           (0.15, drawer_front_y + 0.015, (drawer_z0 + drawer_z1)/2 + 0.01))
+  part drawer = drawer_case ∪ handle
+
+  # --- the pull: a genuine slide joint, not a baked transform ---
+  # travel = 3/4 of the drawer's own depth, straight out along +Y (toward
+  # the viewer); rest = 0 is flush, s = 1 is fully pulled.
+  let stroke: Distance = drawer_depth * 0.75
+  let mid_y: Distance = (drawer_back_y + drawer_front_y)/2
+  let mid_z: Distance = (drawer_z0 + drawer_z1)/2
+
+  anchor track  = axis(segment((0, mid_y - stroke/2, mid_z), (0, mid_y + stroke/2, mid_z)))
+  anchor runner = axis(segment((0, mid_y - stroke/2, mid_z), (0, mid_y + stroke/2, mid_z)))
+
+  joint pull = slide drawer to:track by:runner -> s: ratio in 0..1 rest: 0
+
+  # --- appearance ---
+  let carcase: Material = material(base_color:(0.55, 0.4, 0.25), roughness:0.6)
+  let pull_metal: Material = material(base_color:(0.72, 0.72, 0.74), metallic:0.85, roughness:0.3)
+
+  finish all with:carcase
+  finish (faces from handle) with:pull_metal
+}

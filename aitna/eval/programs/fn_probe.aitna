@@ -1,0 +1,53 @@
+# `fn` gate — user-defined functions (`A.FnStmt` → `FnVal`, evaluator.py:92).
+# A fn is a CLOSURE: the AST plus its DEFINING env, and `call_fn`
+# (evaluator.py:598-615) splits the two halves on purpose — the ARGUMENTS
+# evaluate in the CALLER's scope, the BODY in the fn's own.
+#
+# The `bay_gap` pair below is the load-bearing case. The file-level
+# `stack_lift` reads `bay_gap`; the shape ALSO binds a `bay_gap`; the reference
+# resolves the FILE one (0.25), so `stacked` lifts by 0.5 and NOT by 8.0.
+# Reading the CALLER's scope — the obvious wrong port — is silent: the only
+# symptom is a wrong double in one Mat4 column.
+#
+# Also pinned here: a block body's `let` locals + `result` union, a fn calling
+# a fn, a fn in a pipe (the subject is spliced in as positional arg 0 via a
+# `_Lit` wrapper, evaluator.py:1645), named arguments beating their positional
+# slots (arguments bind in PARAMETER-declaration order, not source order), a
+# zero-arg fn, and an expression-body fn driving a coupled joint DOF.
+let bay_gap: distance = 0.25
+
+fn stack_lift(level: count): distance = level * bay_gap * 2
+
+fn_probe = shape {
+  param drive: angle in 0..tau = 0
+  # shadows the FILE-level `bay_gap` — `stack_lift` must NOT see this one
+  let bay_gap: distance = 4
+  # block body: two `let` locals, then a `result` union
+  fn stud(stud_radius: distance, stud_height: distance): Solid = { 
+  let collar: Solid = cyl(stud_radius, stud_height * 0.35)
+  let crown: Solid = prism(6, stud_radius * 0.85, stud_height * 0.65) |> move((0, 0, stud_height * 0.35))
+  result collar ∪ crown
+}
+  # a fn calling a fn (both block-bodied)
+  fn stud_pair(pair_radius: distance): Solid = { 
+  let lower: Solid = stud(pair_radius, 0.12)
+  let upper: Solid = stud(pair_radius * 0.5, 0.08) |> move((0, 0, 0.12))
+  result lower ∪ upper
+}
+  # used in a pipe: the piped subject arrives as positional arg 0
+  fn nudge(subject: Solid, dz: distance): Solid = subject |> move((0, 0, dz))
+  # zero-arg
+  fn boss(): Solid = cyl(0.05, 0.06)
+  # expression body, used below as a coupled DOF target
+  fn tilt_gait(phase: angle): angle = 0.35 + sin(phase + pi / 2) * 0.2
+  part plate = cube((1, 0.7, 0.08))
+  part single = stud(0.06, 0.14) |> move((0.3, 0.2, 0.04))
+  part twin = stud_pair(0.05) |> move((-0.3, 0.2, 0.04))
+  part piped = boss() |> nudge(0.22)
+  # both args NAMED and in reverse declaration order: radius 0.04, height 0.3
+  part named_args = stud(stud_height: 0.3, stud_radius: 0.04) |> move((0, -0.25, 0.04))
+  # the closure-scoping law: 1 * 0.25 * 2 = 0.5, never 1 * 4.0 * 2 = 8.0
+  part stacked = boss() |> move((0, 0, stack_lift(1)))
+  anchor pin = axis(segment((-0.2, 0, 0.08), (0.2, 0, 0.08)))
+  joint tilt = hinge single to:pin -> lean = tilt_gait(drive)
+}

@@ -1,0 +1,8 @@
+tapered_stud_strip = shape {
+  let brushed_steel: Material = material(base_colour: (0.62, 0.64, 0.67), metallic: 1, roughness: texture(pattern: noise, scale: 40, range: (0.25, 0.45)))
+  part bar = cube((1.2, 0.28, 0.04))
+  surface top = planar(normal: (0, 0, 1)) on bar
+  surface studs = linear(count: 6, offset: 0.18) on top of { i: index -> disc(0.022 + 0.012 * i) }
+  emboss studs depth:0.012
+  finish bar with:brushed_steel
+}

@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "plate"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/bullseye_target.aitna",
+  "shape": "bullseye_target",
+  "tier": "standard"
+}

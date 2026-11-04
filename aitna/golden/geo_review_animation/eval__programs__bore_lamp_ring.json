@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "collar",
+    "lamps"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/bore_lamp_ring.aitna",
+  "shape": "bore_lamp_ring",
+  "tier": "animation"
+}

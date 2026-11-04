@@ -1,0 +1,38 @@
+radar_sentry = shape {
+  param pedestal_radius: distance in 0.15..0.35 = 0.24
+  param pedestal_height: distance in 0.3..0.7 = 0.48
+  param dish_radius: distance in 0.25..0.55 = 0.4
+  # fixed base column
+  let column: Solid = cyl(pedestal_radius, pedestal_height) |> bevel(0.025)
+  let foot: Solid = cyl(pedestal_radius * 1.4, 0.06) |> bevel(0.015)
+  part pedestal = column ∪ foot |> move((0, 0, 0))
+  # turntable ring sitting on top of the column
+  let turntable_body: Solid = cyl(pedestal_radius * 1.2, 0.08) |> bevel(0.015) |> move((0, 0, pedestal_height))
+  part turntable = turntable_body
+  # arm extending upward from the turntable, carries the dish tilt axis
+  let arm_height: distance = 0.28  # vertical reach of the mast above the turntable top
+  let arm_top_z: distance = pedestal_height + 0.08 + arm_height
+  let mast: Solid = cyl(0.035, arm_height) |> bevel(0.01) |> move((0, 0, pedestal_height + 0.08))
+  part arm = mast
+  # radar dish: a shallow cone (face forward = +Y in Blender = −Z in three.js;
+  # modeled tilting about X so tilt joint rotates in XZ plane)
+  let dish_cone: Solid = cone(dish_radius, 0.12) |> bevel(0.02)
+  let dish_back: Solid = cyl(0.06, 0.14) |> bevel(0.01)
+  let dish_full: Solid = dish_cone ∪ dish_back
+  # default rest pose: dish face points horizontally (+Y), centred at arm_top_z
+  part dish = dish_full |> move((0, 0, arm_top_z))
+  # ── anchors ────────────────────────────────────────────────────────────────
+  # yaw anchor: vertical segment through the pedestal top; turntable spins about Z
+  anchor yaw_axis = axis(segment((0, 0, pedestal_height), (0, 0, pedestal_height + 0.08)))
+  # tilt anchor: horizontal segment (along X) at the arm top; dish pitches about X
+  anchor tilt_axis = axis(segment((-0.12, 0, arm_top_z), (0.12, 0, arm_top_z)))
+  # ── joints ─────────────────────────────────────────────────────────────────
+  # yaw: full 360° spin of the turntable (and everything above it) about the vertical axis
+  joint yaw = hinge turntable to:yaw_axis -> angle: angle in 0..6.283 rest: 0
+  # tilt: dish elevation from -0.52 rad (depressed) to +1.05 rad (elevated)
+  joint tilt = hinge dish to:tilt_axis -> angle: angle in -0.52..1.05 rest: 0
+  animate yaw loop period: 3.2  # idle: turntable sweeps a full circle
+  animate tilt over -0.52..1.05 pingpong period: 1.6  # dish rocks through its elevation range
+  # placement anchor so the scene can sit this on a skirt truss node
+  anchor base_mount = point((0, 0, 0))
+}

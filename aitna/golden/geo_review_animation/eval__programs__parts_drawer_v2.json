@@ -1,0 +1,24 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chest__carcass"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "chest__carcass",
+    "drawer__body",
+    "drawer__face",
+    "drawer__handle"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/parts_drawer_v2.aitna",
+  "shape": "parts_drawer",
+  "tier": "animation"
+}

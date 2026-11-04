@@ -1,0 +1,27 @@
+sensor_pod = shape {
+  param housing_w: distance in 0.06..0.3 = 0.12
+  param housing_d: distance in 0.05..0.2 = 0.08
+  param housing_h: distance in 0.04..0.15 = 0.06
+
+  part housing = box((-housing_w/2, -housing_d/2, 0), (housing_w/2, housing_d/2, housing_h))
+
+  # The designated mounting pad: the housing's own underside, facing outward.
+  anchor mount = planar(normal:(0,0,-1)) on housing @ center
+}
+
+sensor_boom = shape {
+  param mast_h: distance in 0.6..2.4 = 1.2
+  param mast_r: distance in 0.015..0.06 = 0.03
+
+  part spar = cyl(mast_r, mast_h) |> move((0, 0, mast_h / 2))
+  surface wall = cylindrical(axis:(0,0,1)) on spar
+
+  # Lower pod: seated flat against the mast, no extra roll.
+  part pod_lower = sensor_pod()
+  attach pod_lower to:(wall @ (0, 0.3)) by:mount
+
+  # Upper pod: a different height, a different compass position, and turned
+  # a quarter turn relative to the lower pod about the mount normal.
+  part pod_upper = sensor_pod()
+  attach pod_upper to:(wall @ (0.25, 0.75)) by:mount roll:(pi / 2)
+}

@@ -1,0 +1,119 @@
+//! Tokens for the Aitna frozen grammar.
+//!
+//! Faithful port of `grammar_freeze/grammar_peg.py` layer 1: the lexer emits a
+//! flat token stream where each token borrows its text from the source (`&'a
+//! str`), so a `Tok` is `Copy` — which is exactly what the `peg` slice parser
+//! wants for `[Tok]` input. Operators are a closed enum (not a stringly-typed
+//! `val`) so a `match` over them is exhaustive.
+//!
+//! The `glued` bit lives only on operators because the grammar reads it only
+//! for `(` / `[` (IMMEDIATE_LPAREN / IMMEDIATE_LBRACK — a glued paren/bracket
+//! is a call/subscript, a spaced one is a group/list).
+
+/// A half-open source range in BYTE offsets: `[start, end)` into the source
+/// string. Carried alongside the resolved token stream so later stages can
+/// attach source ranges to diagnostics. Stage 0 only plumbs these up to the
+/// parser entry (which discards them); the AST is unchanged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Span {
+    pub start: u32,
+    pub end: u32,
+}
+
+/// A source operator or punctuation mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    LParen,
+    RParen,
+    LBrack,
+    RBrack,
+    LBrace,
+    RBrace,
+    Comma,
+    Colon,
+    Dot,
+    Star,
+    Slash,
+    Plus,
+    Minus,
+    Percent,
+    Lt,
+    Gt,
+    Eq,
+    Le,
+    Ge,
+    EqEq,
+    Ne,
+    At,
+    Range,   // ..
+    Arrow,   // ->
+    Pipe,    // |>  (also the ▷ / ⧐ twins)
+    Cup,     // ∪  union
+    Cap,     // ∩  intersect
+    Setminus, // ∖  difference
+    Empty,   // ∅
+    PartialD, // ∂
+    Sqrt,    // √
+    Bullet,  // •
+}
+
+impl Op {
+    /// The canonical spelling — used when a node needs the operator as text
+    /// (matches the string tags the Python reference tree carries).
+    pub fn as_str(self) -> &'static str {
+        use Op::*;
+        match self {
+            LParen => "(",
+            RParen => ")",
+            LBrack => "[",
+            RBrack => "]",
+            LBrace => "{",
+            RBrace => "}",
+            Comma => ",",
+            Colon => ":",
+            Dot => ".",
+            Star => "*",
+            Slash => "/",
+            Plus => "+",
+            Minus => "-",
+            Percent => "%",
+            Lt => "<",
+            Gt => ">",
+            Eq => "=",
+            Le => "<=",
+            Ge => ">=",
+            EqEq => "==",
+            Ne => "!=",
+            At => "@",
+            Range => "..",
+            Arrow => "->",
+            Pipe => "|>",
+            Cup => "∪",
+            Cap => "∩",
+            Setminus => "∖",
+            Empty => "∅",
+            PartialD => "∂",
+            Sqrt => "√",
+            Bullet => "•",
+        }
+    }
+}
+
+/// A lexical token. Text-bearing variants borrow from the source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tok<'a> {
+    /// Numeric literal, e.g. `0.36`, `25%` (the `%` is kept in the slice).
+    Num(&'a str),
+    /// String literal contents (quotes stripped).
+    Str(&'a str),
+    /// Lowercase-initial identifier (a value/name).
+    Name(&'a str),
+    /// Uppercase-initial identifier (a sort).
+    Sort(&'a str),
+    /// A `word:` label — an identifier immediately followed by a single colon.
+    Label(&'a str),
+    /// An operator or punctuation mark, with its adjacency (glued) bit.
+    Op { op: Op, glued: bool },
+    /// A significant statement terminator inserted by the logical-line rule.
+    Newline,
+}

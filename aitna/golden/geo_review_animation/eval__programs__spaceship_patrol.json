@@ -1,0 +1,88 @@
+{
+  "advisories": [
+    {
+      "code": "B-CARRY",
+      "joint": "gun::traverse",
+      "parts": [
+        "gun__base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "dish__pedestal",
+        "hull_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "gun__base",
+        "hull_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "hull_body",
+        "pods"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "hull_body",
+          "dish__pedestal",
+          0.03579433199413894
+        ],
+        [
+          "hull_body",
+          "gun__base",
+          0.023512572269777616
+        ],
+        [
+          "hull_body",
+          "pods",
+          0.019744382243854306
+        ]
+      ],
+      "parts": [
+        "dish__pedestal",
+        "gun__base",
+        "hull_body",
+        "pods"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "dish__head",
+        "dish__pedestal"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 11,
+  "ok": true,
+  "parts": [
+    "dish__dish",
+    "dish__head",
+    "dish__pedestal",
+    "gun__base",
+    "gun__body",
+    "gun__guns",
+    "hull_body",
+    "pods"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/spaceship_patrol.aitna",
+  "shape": "spaceship_patrol",
+  "tier": "animation"
+}

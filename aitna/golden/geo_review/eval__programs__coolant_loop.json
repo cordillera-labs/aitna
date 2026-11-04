@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "pipe_run",
+    "valve_housing",
+    "valve_wheel"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/coolant_loop.aitna",
+  "shape": "coolant_loop",
+  "tier": "standard"
+}

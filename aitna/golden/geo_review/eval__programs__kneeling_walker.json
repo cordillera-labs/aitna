@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "legs__0__hip",
+    "legs__0__shin",
+    "legs__1__hip",
+    "legs__1__shin",
+    "torso"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/kneeling_walker.aitna",
+  "shape": "kneeling_walker",
+  "tier": "standard"
+}

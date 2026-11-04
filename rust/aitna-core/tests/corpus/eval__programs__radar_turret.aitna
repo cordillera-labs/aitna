@@ -1,0 +1,32 @@
+dish_assembly = shape {
+  param dish_r: distance in 0.15..0.6 = 0.32
+  param dish_thick: distance in 0.01..0.05 = 0.02
+  param post_r: distance in 0.02..0.06 = 0.035
+  param post_h: distance in 0.1..0.3 = 0.18
+  param tilt: angle in 0..pi/2 = deg(28)
+
+  part post = cyl(post_r, post_h) |> move((0, 0, post_h / 2))
+  part hub  = cyl(post_r * 1.6, 0.03) |> move((0, 0, post_h + 0.015))
+
+  part dish = disc(dish_r)
+    |> thicken(dish_thick)
+    |> rotx(pi/2 - tilt)
+    |> move((0, 0, post_h + 0.03 + dish_r * sin(tilt)))
+
+  anchor foot = planar(normal:(0,0,-1)) on post @ center
+}
+
+radar_turret = shape {
+  param cab_w: distance in 0.4..1.4 = 0.8
+  param cab_d: distance in 0.4..1.4 = 0.6
+  param cab_h: distance in 0.4..1.6 = 1.0
+  param dish_r: distance in 0.15..0.6 = 0.32
+  param tilt: angle in 0..pi/2 = deg(28)
+
+  part cabinet = cube((cab_w, cab_d, cab_h)) |> move((0, 0, cab_h / 2))
+  surface cab_top = planar(normal:(0,0,1)) on cabinet
+
+  part dish_unit = dish_assembly(dish_r: dish_r, tilt: tilt)
+  joint turn = spin dish_unit to:(cab_top @ center) by:foot
+  animate turn loop period: 2.8
+}

@@ -1,0 +1,151 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/camo_supply_crate.aitna",
+  "eval_skips": [],
+  "parts": {
+    "body": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 2.6523076,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.27,
+                    0.31,
+                    0.15
+                  ],
+                  [
+                    0.66,
+                    0.56,
+                    0.38
+                  ]
+                ],
+                "image": null,
+                "kind": "noise",
+                "range": null,
+                "scale": 7.14285707
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.850000024,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 2.6523076
+    },
+    "handles": {
+      "slots": [
+        {
+          "area": 0.0569049424,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.119999997,
+              0.119999997,
+              0.129999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.449999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0569049424
+    },
+    "lid": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.948288689,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.27,
+                    0.31,
+                    0.15
+                  ],
+                  [
+                    0.66,
+                    0.56,
+                    0.38
+                  ]
+                ],
+                "image": null,
+                "kind": "noise",
+                "range": null,
+                "scale": 7.14285707
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.850000024,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.948288689
+    }
+  },
+  "shape": "camo_supply_crate"
+}

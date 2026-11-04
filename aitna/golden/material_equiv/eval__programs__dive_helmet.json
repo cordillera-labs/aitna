@@ -1,0 +1,83 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/dive_helmet.aitna",
+  "eval_skips": [],
+  "parts": {
+    "dome_shell": {
+      "slots": [
+        {
+          "area": 1.72945942,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.72945942
+    },
+    "faceplate": {
+      "slots": [
+        {
+          "area": 0.0788967404,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 0.349999994,
+            "base_color": [
+              0.349999994,
+              0.550000012,
+              0.649999976,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.46000004,
+            "metallic": 0.0,
+            "roughness": 0.0500000007,
+            "transmission": 0.850000024
+          }
+        }
+      ],
+      "total_area": 0.0788967404
+    },
+    "rivets": {
+      "slots": [
+        {
+          "area": 0.00909235601,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.550000012,
+              0.25,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.850000024,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00909235601
+    }
+  },
+  "shape": "dive_helmet"
+}

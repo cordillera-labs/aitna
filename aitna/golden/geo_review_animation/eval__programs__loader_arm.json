@@ -1,0 +1,59 @@
+{
+  "advisories": [
+    {
+      "code": "B-CARRY",
+      "joint": "elbow_joint",
+      "parts": [
+        "gripper_palm"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base",
+        "collar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "finger_right",
+        "gripper_palm"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "base",
+          "collar",
+          0.02500000554148417
+        ]
+      ],
+      "parts": [
+        "base",
+        "collar"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "base",
+    "collar",
+    "finger_left",
+    "finger_right",
+    "forearm",
+    "gripper_palm",
+    "shoulder_boom"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/loader_arm.aitna",
+  "shape": "loader_arm",
+  "tier": "animation"
+}

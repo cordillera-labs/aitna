@@ -1,0 +1,25 @@
+# sensor_freckles: dark flat backdrop panel with scattered raised sensor bumps
+# Panel is 2.0 wide × 1.4 tall × 0.06 deep; bumps are small domed cylinders
+# spread across the whole face with poisson (blue-noise) distribution.
+sensor_freckles = shape {
+  let panel_width: distance = 2
+  let panel_height: distance = 1.4
+  let panel_depth: distance = 0.06
+  let bump_radius: distance = 0.045
+  let bump_height: distance = 0.03
+  # The backdrop slab
+  part backdrop = cube((panel_width, panel_height, panel_depth))
+  # Surface selector for the front face (outward normal +Z)
+  surface front_face = planar(normal: (0, 0, 1)) on backdrop
+  # Raised sensor bumps: poisson gives the most even organic spacing
+  # (dart-throwing min-distance), no grid, no crowding, no bare patches.
+  # count:42 over a 2.0×1.4 face gives a natural sparse freckle density.
+  # seed:7 is a build knob (vary it for a different arrangement).
+  # yaw:free lets each bump rotate randomly so they read as individual sensors.
+  part bumps = scatter(count: 42, dist: poisson, seed: 7, yaw: free) on front_face of { cyl(bump_radius, bump_height) |> round(0.012) }
+  # Materials
+  let dark_panel: Material = material(base_colour: (0.08, 0.09, 0.1), metallic: 0.3, roughness: 0.75)
+  let sensor_bump: Material = material(base_colour: (0.18, 0.22, 0.2), metallic: 0.5, roughness: 0.55)
+  finish backdrop with:dark_panel
+  finish bumps with:sensor_bump
+}

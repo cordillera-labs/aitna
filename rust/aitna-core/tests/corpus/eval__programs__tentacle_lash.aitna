@@ -1,0 +1,33 @@
+# tentacle_lash: a four-segment tentacle that whips with FOLLOW-THROUGH — the
+# same gait motion runs down the chain, each segment lagging the one above, so
+# a wave travels from base to tip. ONE driver param (`phase`), ONE `fn gait`;
+# the wave is emergent from the per-depth phase lag, not n separate animations.
+tentacle_lash = shape {
+  param phase: angle in 0..tau = 0
+  # the motion, written once: a smooth side-to-side sweep of the joint.
+  fn gait(p: angle): angle = sin(p) * 0.6
+  # a stubby mount the chain rises from.
+  let base: Solid = cyl(0.12, 0.08)
+  part root = base |> bevel(0.02)
+  # four tapering segments stacked up +Z, each its own part so each can hinge.
+  let s0: Solid = box((-0.05, -0.05, 0), (0.05, 0.05, 0.34)) |> move((0, 0, 0.08))
+  let s1: Solid = box((-0.045, -0.045, 0), (0.045, 0.045, 0.3)) |> move((0, 0, 0.42))
+  let s2: Solid = box((-0.038, -0.038, 0), (0.038, 0.038, 0.26)) |> move((0, 0, 0.72))
+  let s3: Solid = box((-0.03, -0.03, 0), (0.03, 0.03, 0.22)) |> move((0, 0, 0.98))
+  part seg0 = s0 |> bevel(0.012)
+  part seg1 = s1 |> bevel(0.012)
+  part seg2 = s2 |> bevel(0.012)
+  part seg3 = s3 |> bevel(0.01)
+  # hinge axes at each segment's base, all about local X (the bend plane).
+  anchor a0 = axis(segment((-0.06, 0, 0.08), (0.06, 0, 0.08)))
+  anchor a1 = axis(segment((-0.06, 0, 0.42), (0.06, 0, 0.42)))
+  anchor a2 = axis(segment((-0.05, 0, 0.72), (0.05, 0, 0.72)))
+  anchor a3 = axis(segment((-0.05, 0, 0.98), (0.05, 0, 0.98)))
+  # the chain: each joint rides the one below (`on`) and lags it by 0.5 rad, so
+  # the gait crests at the base first and arrives at the tip last — a whip.
+  joint j0 = hinge seg0 to:a0 -> bend = gait(phase)
+  joint j1 = hinge seg1 on j0 to:a1 -> bend = gait(phase - 0.5)
+  joint j2 = hinge seg2 on j1 to:a2 -> bend = gait(phase - 1)
+  joint j3 = hinge seg3 on j2 to:a3 -> bend = gait(phase - 1.5)
+  animate phase loop period: 1.6  # one clock; the travelling wave emerges
+}

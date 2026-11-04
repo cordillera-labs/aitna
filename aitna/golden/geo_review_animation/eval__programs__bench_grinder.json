@@ -1,0 +1,56 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base",
+        "housing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "housing",
+        "spindle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "housing",
+          "spindle",
+          0.09978591710709922
+        ]
+      ],
+      "parts": [
+        "housing",
+        "spindle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "spindle",
+        "wheel"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "base",
+    "housing",
+    "spindle",
+    "wheel"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/bench_grinder.aitna",
+  "shape": "bench_grinder",
+  "tier": "animation"
+}

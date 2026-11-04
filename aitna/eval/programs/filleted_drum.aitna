@@ -1,0 +1,21 @@
+# Squat cylindrical storage drum / canister background prop.
+# The top rim (where the flat cap meets the side wall) is softly filleted;
+# the bottom edge stays sharp.  No articulation needed — purely static.
+filleted_drum = shape {
+  let drum_radius: distance = 0.38
+  let drum_height: distance = 0.52
+  let rim_fillet: distance = 0.045  # soft lip radius on the top circular edge
+  # Base cylinder: Solid{Field,Faces,Edges} — exposes faces and edges for selection.
+  let body: Solid = cyl(drum_radius, drum_height)
+  # Select just the top-face rim: boundary of the flat +Z cap → a closed circular Path
+  # lying on the solid (Incident edge), which satisfies the bevel selector requirement.
+  let top_face_rim: Path = ∂ (planar(normal: (0, 0, 1)) on body)
+  # Fillet only the top rim.  Bottom edge is untouched (stays sharp).
+  part drum = body |> bevel(top_face_rim, radius: rim_fillet)
+  # Materials: industrial painted-steel body with a slightly brighter cap face.
+  let body_paint: Material = material(base_colour: (0.28, 0.32, 0.3), metallic: 0.05, roughness: 0.75)
+  let cap_metal: Material = material(base_colour: (0.38, 0.42, 0.4), metallic: 0.1, roughness: 0.65)
+  finish drum with:body_paint
+  finish (planar(normal: (0, 0, 1)) on drum) with:cap_metal  # top cap face
+  finish (planar(normal: (0, 0, -1)) on drum) with:cap_metal  # bottom cap face
+}

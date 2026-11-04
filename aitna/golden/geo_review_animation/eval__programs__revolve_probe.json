@@ -1,0 +1,159 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "band__10__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "band__11__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "band__1__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "band__2__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "band__4__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "band__5__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "band__6__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "band__7__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "band__8__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "band__9__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "sect__0__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "sect__1__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "sect__2__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "band__0__stud",
+        "v0"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "band__3__stud",
+        "s_end"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "band__0__stud",
+          "v0",
+          0.024999976437528867
+        ],
+        [
+          "band__3__stud",
+          "s_end",
+          0.024999976437528867
+        ]
+      ],
+      "parts": [
+        "band__0__stud",
+        "band__3__stud",
+        "s_end",
+        "v0"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 17,
+  "ok": true,
+  "parts": [
+    "band__0__stud",
+    "band__10__stud",
+    "band__11__stud",
+    "band__1__stud",
+    "band__2__stud",
+    "band__3__stud",
+    "band__4__stud",
+    "band__5__stud",
+    "band__6__stud",
+    "band__7__stud",
+    "band__8__stud",
+    "band__9__stud",
+    "s_end",
+    "sect__0__stud",
+    "sect__1__stud",
+    "sect__2__stud",
+    "v0"
+  ],
+  "pieces": 15,
+  "rel": "aitna/eval/programs/revolve_probe.aitna",
+  "shape": "revolve_probe",
+  "tier": "animation"
+}

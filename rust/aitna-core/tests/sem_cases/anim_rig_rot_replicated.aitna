@@ -1,0 +1,5 @@
+s = shape {
+  param swing: angle in 0..tau = 0
+  part legs = mirror(axis:x) of { sphere(1) |> rotz(swing) }
+  animate swing loop period: 1
+}

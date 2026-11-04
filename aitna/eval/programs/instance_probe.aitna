@@ -1,0 +1,12 @@
+widget = shape {
+  param spin: angle in 0..tau = 0
+  part hub = cyl(0.1, 0.05)
+  part vane = box((-0.02, -0.15, 0), (0.02, 0.15, 0.04)) |> move((0, 0, 0.05))
+  anchor hub_ax = axis(segment((0, 0, 0), (0, 0, 0.1)))
+  joint turn = hinge vane to:hub_ax -> a = spin
+}
+instance_probe = shape {
+  param drive: angle in 0..tau = 0
+  part deck = cube((0.6, 0.6, 0.05))
+  part rotor = widget(spin: drive) |> move((0, 0, 0.05))
+}

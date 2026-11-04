@@ -1,0 +1,6465 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/solar_concentrator.aitna",
+  "eval_skips": [],
+  "parts": {
+    "ground": {
+      "slots": [
+        {
+          "area": 182.014614,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.144",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.16,
+                    0.12,
+                    0.075
+                  ],
+                  [
+                    0.43,
+                    0.31,
+                    0.13
+                  ]
+                ],
+                "image": null,
+                "kind": "voronoi",
+                "range": null,
+                "scale": 70.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.959999979,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 182.014614
+    },
+    "heliostat_field__0__0__fork": {
+      "slots": [
+        {
+          "area": 0.268799944,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268799944
+    },
+    "heliostat_field__0__0__foundation": {
+      "slots": [
+        {
+          "area": 0.240757978,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757978
+    },
+    "heliostat_field__0__0__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336345,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336345
+    },
+    "heliostat_field__0__0__reflector": {
+      "slots": [
+        {
+          "area": 0.724408977,
+          "area_fraction": 0.559287988,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825307,
+          "area_fraction": 0.440712012,
+          "name": "aitna_finish.073",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523428
+    },
+    "heliostat_field__0__10__fork": {
+      "slots": [
+        {
+          "area": 0.268800118,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.021",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800118
+    },
+    "heliostat_field__0__10__foundation": {
+      "slots": [
+        {
+          "area": 0.240757925,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.020",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757925
+    },
+    "heliostat_field__0__10__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336353,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.021",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336353
+    },
+    "heliostat_field__0__10__reflector": {
+      "slots": [
+        {
+          "area": 0.724408718,
+          "area_fraction": 0.559287954,
+          "name": "aitna_finish.021",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825182,
+          "area_fraction": 0.440712046,
+          "name": "aitna_finish.093",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.2952339
+    },
+    "heliostat_field__0__11__fork": {
+      "slots": [
+        {
+          "area": 0.268800118,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.023",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800118
+    },
+    "heliostat_field__0__11__foundation": {
+      "slots": [
+        {
+          "area": 0.240757919,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.022",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757919
+    },
+    "heliostat_field__0__11__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336353,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.023",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336353
+    },
+    "heliostat_field__0__11__reflector": {
+      "slots": [
+        {
+          "area": 0.724409029,
+          "area_fraction": 0.559288106,
+          "name": "aitna_finish.023",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825075,
+          "area_fraction": 0.440711894,
+          "name": "aitna_finish.095",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.2952341
+    },
+    "heliostat_field__0__1__fork": {
+      "slots": [
+        {
+          "area": 0.268800118,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800118
+    },
+    "heliostat_field__0__1__foundation": {
+      "slots": [
+        {
+          "area": 0.240757925,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757925
+    },
+    "heliostat_field__0__1__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336353,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336353
+    },
+    "heliostat_field__0__1__reflector": {
+      "slots": [
+        {
+          "area": 0.724409233,
+          "area_fraction": 0.559288164,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825102,
+          "area_fraction": 0.440711836,
+          "name": "aitna_finish.075",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523434
+    },
+    "heliostat_field__0__2__fork": {
+      "slots": [
+        {
+          "area": 0.268800118,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800118
+    },
+    "heliostat_field__0__2__foundation": {
+      "slots": [
+        {
+          "area": 0.240757919,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757919
+    },
+    "heliostat_field__0__2__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336353,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336353
+    },
+    "heliostat_field__0__2__reflector": {
+      "slots": [
+        {
+          "area": 0.72440879,
+          "area_fraction": 0.559287999,
+          "name": "aitna_finish.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825135,
+          "area_fraction": 0.440712001,
+          "name": "aitna_finish.077",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523392
+    },
+    "heliostat_field__0__3__fork": {
+      "slots": [
+        {
+          "area": 0.268799944,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.007",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268799944
+    },
+    "heliostat_field__0__3__foundation": {
+      "slots": [
+        {
+          "area": 0.240757978,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.006",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757978
+    },
+    "heliostat_field__0__3__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336345,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.007",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336345
+    },
+    "heliostat_field__0__3__reflector": {
+      "slots": [
+        {
+          "area": 0.724408846,
+          "area_fraction": 0.559287948,
+          "name": "aitna_finish.007",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825296,
+          "area_fraction": 0.440712052,
+          "name": "aitna_finish.079",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523414
+    },
+    "heliostat_field__0__4__fork": {
+      "slots": [
+        {
+          "area": 0.268800118,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.009",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800118
+    },
+    "heliostat_field__0__4__foundation": {
+      "slots": [
+        {
+          "area": 0.240757925,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.008",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757925
+    },
+    "heliostat_field__0__4__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336353,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.009",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336353
+    },
+    "heliostat_field__0__4__reflector": {
+      "slots": [
+        {
+          "area": 0.724408821,
+          "area_fraction": 0.559288009,
+          "name": "aitna_finish.009",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825136,
+          "area_fraction": 0.440711991,
+          "name": "aitna_finish.081",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523396
+    },
+    "heliostat_field__0__5__fork": {
+      "slots": [
+        {
+          "area": 0.268800118,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.011",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800118
+    },
+    "heliostat_field__0__5__foundation": {
+      "slots": [
+        {
+          "area": 0.240757919,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.010",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757919
+    },
+    "heliostat_field__0__5__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336353,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.011",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336353
+    },
+    "heliostat_field__0__5__reflector": {
+      "slots": [
+        {
+          "area": 0.724408818,
+          "area_fraction": 0.559287942,
+          "name": "aitna_finish.011",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825289,
+          "area_fraction": 0.440712058,
+          "name": "aitna_finish.083",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523411
+    },
+    "heliostat_field__0__6__fork": {
+      "slots": [
+        {
+          "area": 0.268799944,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.013",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268799944
+    },
+    "heliostat_field__0__6__foundation": {
+      "slots": [
+        {
+          "area": 0.240757978,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.012",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757978
+    },
+    "heliostat_field__0__6__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336345,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.013",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336345
+    },
+    "heliostat_field__0__6__reflector": {
+      "slots": [
+        {
+          "area": 0.724409224,
+          "area_fraction": 0.559288135,
+          "name": "aitna_finish.013",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825161,
+          "area_fraction": 0.440711865,
+          "name": "aitna_finish.085",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523439
+    },
+    "heliostat_field__0__7__fork": {
+      "slots": [
+        {
+          "area": 0.268800118,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.015",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800118
+    },
+    "heliostat_field__0__7__foundation": {
+      "slots": [
+        {
+          "area": 0.240757925,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.014",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757925
+    },
+    "heliostat_field__0__7__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336353,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.015",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336353
+    },
+    "heliostat_field__0__7__reflector": {
+      "slots": [
+        {
+          "area": 0.724409139,
+          "area_fraction": 0.55928806,
+          "name": "aitna_finish.015",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825268,
+          "area_fraction": 0.44071194,
+          "name": "aitna_finish.087",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523441
+    },
+    "heliostat_field__0__8__fork": {
+      "slots": [
+        {
+          "area": 0.268800118,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.017",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800118
+    },
+    "heliostat_field__0__8__foundation": {
+      "slots": [
+        {
+          "area": 0.240757919,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.016",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757919
+    },
+    "heliostat_field__0__8__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336353,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.017",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336353
+    },
+    "heliostat_field__0__8__reflector": {
+      "slots": [
+        {
+          "area": 0.724408932,
+          "area_fraction": 0.559288015,
+          "name": "aitna_finish.017",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825208,
+          "area_fraction": 0.440711985,
+          "name": "aitna_finish.089",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523414
+    },
+    "heliostat_field__0__9__fork": {
+      "slots": [
+        {
+          "area": 0.268799944,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.019",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268799944
+    },
+    "heliostat_field__0__9__foundation": {
+      "slots": [
+        {
+          "area": 0.240757978,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.018",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757978
+    },
+    "heliostat_field__0__9__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336345,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.019",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336345
+    },
+    "heliostat_field__0__9__reflector": {
+      "slots": [
+        {
+          "area": 0.724408953,
+          "area_fraction": 0.559288013,
+          "name": "aitna_finish.019",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825231,
+          "area_fraction": 0.440711987,
+          "name": "aitna_finish.091",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523418
+    },
+    "heliostat_field__1__0__fork": {
+      "slots": [
+        {
+          "area": 0.268799944,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.025",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268799944
+    },
+    "heliostat_field__1__0__foundation": {
+      "slots": [
+        {
+          "area": 0.240757935,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.024",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757935
+    },
+    "heliostat_field__1__0__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336367,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.025",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336367
+    },
+    "heliostat_field__1__0__reflector": {
+      "slots": [
+        {
+          "area": 0.724408774,
+          "area_fraction": 0.559288022,
+          "name": "aitna_finish.025",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825069,
+          "area_fraction": 0.440711978,
+          "name": "aitna_finish.097",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523384
+    },
+    "heliostat_field__1__10__fork": {
+      "slots": [
+        {
+          "area": 0.268800145,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.045",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800145
+    },
+    "heliostat_field__1__10__foundation": {
+      "slots": [
+        {
+          "area": 0.240757963,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.044",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757963
+    },
+    "heliostat_field__1__10__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336351,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.045",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336351
+    },
+    "heliostat_field__1__10__reflector": {
+      "slots": [
+        {
+          "area": 0.724408956,
+          "area_fraction": 0.559288035,
+          "name": "aitna_finish.045",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825183,
+          "area_fraction": 0.440711965,
+          "name": "aitna_finish.117",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523414
+    },
+    "heliostat_field__1__11__fork": {
+      "slots": [
+        {
+          "area": 0.268800145,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.047",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800145
+    },
+    "heliostat_field__1__11__foundation": {
+      "slots": [
+        {
+          "area": 0.240757965,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.046",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757965
+    },
+    "heliostat_field__1__11__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336351,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.047",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336351
+    },
+    "heliostat_field__1__11__reflector": {
+      "slots": [
+        {
+          "area": 0.724408802,
+          "area_fraction": 0.559287849,
+          "name": "aitna_finish.047",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825492,
+          "area_fraction": 0.440712151,
+          "name": "aitna_finish.119",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523429
+    },
+    "heliostat_field__1__1__fork": {
+      "slots": [
+        {
+          "area": 0.268800145,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.027",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800145
+    },
+    "heliostat_field__1__1__foundation": {
+      "slots": [
+        {
+          "area": 0.240757963,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.026",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757963
+    },
+    "heliostat_field__1__1__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336351,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.027",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336351
+    },
+    "heliostat_field__1__1__reflector": {
+      "slots": [
+        {
+          "area": 0.724408831,
+          "area_fraction": 0.559287933,
+          "name": "aitna_finish.027",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.57082532,
+          "area_fraction": 0.440712067,
+          "name": "aitna_finish.099",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523415
+    },
+    "heliostat_field__1__2__fork": {
+      "slots": [
+        {
+          "area": 0.268800145,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.029",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800145
+    },
+    "heliostat_field__1__2__foundation": {
+      "slots": [
+        {
+          "area": 0.240757965,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.028",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757965
+    },
+    "heliostat_field__1__2__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336351,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.029",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336351
+    },
+    "heliostat_field__1__2__reflector": {
+      "slots": [
+        {
+          "area": 0.724408991,
+          "area_fraction": 0.559287961,
+          "name": "aitna_finish.029",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.57082538,
+          "area_fraction": 0.440712039,
+          "name": "aitna_finish.101",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523437
+    },
+    "heliostat_field__1__3__fork": {
+      "slots": [
+        {
+          "area": 0.268799944,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.031",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268799944
+    },
+    "heliostat_field__1__3__foundation": {
+      "slots": [
+        {
+          "area": 0.240757935,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.030",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757935
+    },
+    "heliostat_field__1__3__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336367,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.031",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336367
+    },
+    "heliostat_field__1__3__reflector": {
+      "slots": [
+        {
+          "area": 0.724408964,
+          "area_fraction": 0.559288031,
+          "name": "aitna_finish.031",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825198,
+          "area_fraction": 0.440711969,
+          "name": "aitna_finish.103",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523416
+    },
+    "heliostat_field__1__4__fork": {
+      "slots": [
+        {
+          "area": 0.268800145,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.033",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800145
+    },
+    "heliostat_field__1__4__foundation": {
+      "slots": [
+        {
+          "area": 0.240757963,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.032",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757963
+    },
+    "heliostat_field__1__4__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336351,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.033",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336351
+    },
+    "heliostat_field__1__4__reflector": {
+      "slots": [
+        {
+          "area": 0.724409021,
+          "area_fraction": 0.559288003,
+          "name": "aitna_finish.033",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825307,
+          "area_fraction": 0.440711997,
+          "name": "aitna_finish.105",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523433
+    },
+    "heliostat_field__1__5__fork": {
+      "slots": [
+        {
+          "area": 0.268800145,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.035",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800145
+    },
+    "heliostat_field__1__5__foundation": {
+      "slots": [
+        {
+          "area": 0.240757965,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.034",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757965
+    },
+    "heliostat_field__1__5__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336351,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.035",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336351
+    },
+    "heliostat_field__1__5__reflector": {
+      "slots": [
+        {
+          "area": 0.724408847,
+          "area_fraction": 0.559287988,
+          "name": "aitna_finish.035",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825204,
+          "area_fraction": 0.440712012,
+          "name": "aitna_finish.107",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523405
+    },
+    "heliostat_field__1__6__fork": {
+      "slots": [
+        {
+          "area": 0.268799944,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.037",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268799944
+    },
+    "heliostat_field__1__6__foundation": {
+      "slots": [
+        {
+          "area": 0.240757935,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.036",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757935
+    },
+    "heliostat_field__1__6__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336367,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.037",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336367
+    },
+    "heliostat_field__1__6__reflector": {
+      "slots": [
+        {
+          "area": 0.724409507,
+          "area_fraction": 0.559288068,
+          "name": "aitna_finish.037",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.57082554,
+          "area_fraction": 0.440711932,
+          "name": "aitna_finish.109",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523505
+    },
+    "heliostat_field__1__7__fork": {
+      "slots": [
+        {
+          "area": 0.268800145,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.039",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800145
+    },
+    "heliostat_field__1__7__foundation": {
+      "slots": [
+        {
+          "area": 0.240757963,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.038",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757963
+    },
+    "heliostat_field__1__7__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336351,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.039",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336351
+    },
+    "heliostat_field__1__7__reflector": {
+      "slots": [
+        {
+          "area": 0.72440868,
+          "area_fraction": 0.559287819,
+          "name": "aitna_finish.039",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825465,
+          "area_fraction": 0.440712181,
+          "name": "aitna_finish.111",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523414
+    },
+    "heliostat_field__1__8__fork": {
+      "slots": [
+        {
+          "area": 0.268800145,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.041",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800145
+    },
+    "heliostat_field__1__8__foundation": {
+      "slots": [
+        {
+          "area": 0.240757965,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.040",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757965
+    },
+    "heliostat_field__1__8__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336351,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.041",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336351
+    },
+    "heliostat_field__1__8__reflector": {
+      "slots": [
+        {
+          "area": 0.724408993,
+          "area_fraction": 0.559288011,
+          "name": "aitna_finish.041",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825266,
+          "area_fraction": 0.440711989,
+          "name": "aitna_finish.113",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523426
+    },
+    "heliostat_field__1__9__fork": {
+      "slots": [
+        {
+          "area": 0.268799944,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.043",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268799944
+    },
+    "heliostat_field__1__9__foundation": {
+      "slots": [
+        {
+          "area": 0.240757935,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.042",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757935
+    },
+    "heliostat_field__1__9__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336367,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.043",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336367
+    },
+    "heliostat_field__1__9__reflector": {
+      "slots": [
+        {
+          "area": 0.72440908,
+          "area_fraction": 0.55928805,
+          "name": "aitna_finish.043",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825245,
+          "area_fraction": 0.44071195,
+          "name": "aitna_finish.115",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523432
+    },
+    "heliostat_field__2__0__fork": {
+      "slots": [
+        {
+          "area": 0.268799944,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.049",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268799944
+    },
+    "heliostat_field__2__0__foundation": {
+      "slots": [
+        {
+          "area": 0.240758004,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.048",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240758004
+    },
+    "heliostat_field__2__0__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336447,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.049",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336447
+    },
+    "heliostat_field__2__0__reflector": {
+      "slots": [
+        {
+          "area": 0.724408731,
+          "area_fraction": 0.559287803,
+          "name": "aitna_finish.049",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825542,
+          "area_fraction": 0.440712197,
+          "name": "aitna_finish.121",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523427
+    },
+    "heliostat_field__2__10__fork": {
+      "slots": [
+        {
+          "area": 0.268800069,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.069",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800069
+    },
+    "heliostat_field__2__10__foundation": {
+      "slots": [
+        {
+          "area": 0.240757932,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.068",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757932
+    },
+    "heliostat_field__2__10__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336413,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.069",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336413
+    },
+    "heliostat_field__2__10__reflector": {
+      "slots": [
+        {
+          "area": 0.724408849,
+          "area_fraction": 0.559287978,
+          "name": "aitna_finish.069",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.57082523,
+          "area_fraction": 0.440712022,
+          "name": "aitna_finish.141",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523408
+    },
+    "heliostat_field__2__11__fork": {
+      "slots": [
+        {
+          "area": 0.268800069,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.071",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800069
+    },
+    "heliostat_field__2__11__foundation": {
+      "slots": [
+        {
+          "area": 0.24075793,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.070",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.24075793
+    },
+    "heliostat_field__2__11__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336414,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.071",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336414
+    },
+    "heliostat_field__2__11__reflector": {
+      "slots": [
+        {
+          "area": 0.724408994,
+          "area_fraction": 0.559287963,
+          "name": "aitna_finish.071",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825378,
+          "area_fraction": 0.440712037,
+          "name": "aitna_finish.143",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523437
+    },
+    "heliostat_field__2__1__fork": {
+      "slots": [
+        {
+          "area": 0.268800069,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.051",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800069
+    },
+    "heliostat_field__2__1__foundation": {
+      "slots": [
+        {
+          "area": 0.240757932,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.050",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757932
+    },
+    "heliostat_field__2__1__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336413,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.051",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336413
+    },
+    "heliostat_field__2__1__reflector": {
+      "slots": [
+        {
+          "area": 0.724409161,
+          "area_fraction": 0.559287995,
+          "name": "aitna_finish.051",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825437,
+          "area_fraction": 0.440712005,
+          "name": "aitna_finish.123",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.2952346
+    },
+    "heliostat_field__2__2__fork": {
+      "slots": [
+        {
+          "area": 0.268800069,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.053",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800069
+    },
+    "heliostat_field__2__2__foundation": {
+      "slots": [
+        {
+          "area": 0.24075793,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.052",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.24075793
+    },
+    "heliostat_field__2__2__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336414,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.053",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336414
+    },
+    "heliostat_field__2__2__reflector": {
+      "slots": [
+        {
+          "area": 0.724409186,
+          "area_fraction": 0.559288053,
+          "name": "aitna_finish.053",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825322,
+          "area_fraction": 0.440711947,
+          "name": "aitna_finish.125",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523451
+    },
+    "heliostat_field__2__3__fork": {
+      "slots": [
+        {
+          "area": 0.268799944,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.055",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268799944
+    },
+    "heliostat_field__2__3__foundation": {
+      "slots": [
+        {
+          "area": 0.240758004,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.054",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240758004
+    },
+    "heliostat_field__2__3__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336447,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.055",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336447
+    },
+    "heliostat_field__2__3__reflector": {
+      "slots": [
+        {
+          "area": 0.724409246,
+          "area_fraction": 0.559288224,
+          "name": "aitna_finish.055",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570824973,
+          "area_fraction": 0.440711776,
+          "name": "aitna_finish.127",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523422
+    },
+    "heliostat_field__2__4__fork": {
+      "slots": [
+        {
+          "area": 0.268800069,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.057",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800069
+    },
+    "heliostat_field__2__4__foundation": {
+      "slots": [
+        {
+          "area": 0.240757932,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.056",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757932
+    },
+    "heliostat_field__2__4__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336413,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.057",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336413
+    },
+    "heliostat_field__2__4__reflector": {
+      "slots": [
+        {
+          "area": 0.724408904,
+          "area_fraction": 0.559287828,
+          "name": "aitna_finish.057",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.57082562,
+          "area_fraction": 0.440712172,
+          "name": "aitna_finish.129",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523452
+    },
+    "heliostat_field__2__5__fork": {
+      "slots": [
+        {
+          "area": 0.268800069,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.059",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800069
+    },
+    "heliostat_field__2__5__foundation": {
+      "slots": [
+        {
+          "area": 0.24075793,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.058",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.24075793
+    },
+    "heliostat_field__2__5__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336414,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.059",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336414
+    },
+    "heliostat_field__2__5__reflector": {
+      "slots": [
+        {
+          "area": 0.7244093,
+          "area_fraction": 0.559287867,
+          "name": "aitna_finish.059",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825842,
+          "area_fraction": 0.440712133,
+          "name": "aitna_finish.131",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523514
+    },
+    "heliostat_field__2__6__fork": {
+      "slots": [
+        {
+          "area": 0.268799944,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.061",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268799944
+    },
+    "heliostat_field__2__6__foundation": {
+      "slots": [
+        {
+          "area": 0.240758004,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.060",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240758004
+    },
+    "heliostat_field__2__6__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336447,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.061",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336447
+    },
+    "heliostat_field__2__6__reflector": {
+      "slots": [
+        {
+          "area": 0.724408941,
+          "area_fraction": 0.559288045,
+          "name": "aitna_finish.061",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825147,
+          "area_fraction": 0.440711955,
+          "name": "aitna_finish.133",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523409
+    },
+    "heliostat_field__2__7__fork": {
+      "slots": [
+        {
+          "area": 0.268800069,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.063",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800069
+    },
+    "heliostat_field__2__7__foundation": {
+      "slots": [
+        {
+          "area": 0.240757932,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.062",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240757932
+    },
+    "heliostat_field__2__7__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336413,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.063",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336413
+    },
+    "heliostat_field__2__7__reflector": {
+      "slots": [
+        {
+          "area": 0.724409067,
+          "area_fraction": 0.559287984,
+          "name": "aitna_finish.063",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825388,
+          "area_fraction": 0.440712016,
+          "name": "aitna_finish.135",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523445
+    },
+    "heliostat_field__2__8__fork": {
+      "slots": [
+        {
+          "area": 0.268800069,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.065",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268800069
+    },
+    "heliostat_field__2__8__foundation": {
+      "slots": [
+        {
+          "area": 0.24075793,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.064",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.24075793
+    },
+    "heliostat_field__2__8__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336414,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.065",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336414
+    },
+    "heliostat_field__2__8__reflector": {
+      "slots": [
+        {
+          "area": 0.724408992,
+          "area_fraction": 0.559287883,
+          "name": "aitna_finish.065",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825563,
+          "area_fraction": 0.440712117,
+          "name": "aitna_finish.137",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523456
+    },
+    "heliostat_field__2__9__fork": {
+      "slots": [
+        {
+          "area": 0.268799944,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.067",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.268799944
+    },
+    "heliostat_field__2__9__foundation": {
+      "slots": [
+        {
+          "area": 0.240758004,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.066",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.460000008,
+              0.439999998,
+              0.389999986,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.879999995,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240758004
+    },
+    "heliostat_field__2__9__pedestal": {
+      "slots": [
+        {
+          "area": 0.212336447,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.067",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.212336447
+    },
+    "heliostat_field__2__9__reflector": {
+      "slots": [
+        {
+          "area": 0.724409083,
+          "area_fraction": 0.559288043,
+          "name": "aitna_finish.067",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.570825263,
+          "area_fraction": 0.440711957,
+          "name": "aitna_finish.139",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.82,
+                    0.9,
+                    0.96
+                  ],
+                  [
+                    0.42,
+                    0.58,
+                    0.68
+                  ]
+                ],
+                "image": null,
+                "kind": "grid",
+                "range": null,
+                "scale": 18.0
+              }
+            },
+            "emission_color": [
+              0.0799999982,
+              0.280000001,
+              0.460000008
+            ],
+            "emission_strength": 0.419999987,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.0549999997,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.29523435
+    },
+    "molten_salt_core": {
+      "slots": [
+        {
+          "area": 2.93499144,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.148",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              1.0,
+              0.180000007,
+              0.0149999997,
+              1.0
+            ],
+            "emission_color": [
+              1.0,
+              0.109999999,
+              0.00800000038
+            ],
+            "emission_strength": 14.0,
+            "ior": 1.45000005,
+            "metallic": 0.0500000007,
+            "roughness": 0.200000003,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 2.93499144
+    },
+    "receiver_crown": {
+      "slots": [
+        {
+          "area": 1.82791189,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.148",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              1.0,
+              0.180000007,
+              0.0149999997,
+              1.0
+            ],
+            "emission_color": [
+              1.0,
+              0.109999999,
+              0.00800000038
+            ],
+            "emission_strength": 14.0,
+            "ior": 1.45000005,
+            "metallic": 0.0500000007,
+            "roughness": 0.200000003,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.82791189
+    },
+    "receiver_housing": {
+      "slots": [
+        {
+          "area": 8.68209772,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.146",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.72,
+                    0.68,
+                    0.56
+                  ],
+                  [
+                    0.16,
+                    0.17,
+                    0.18
+                  ]
+                ],
+                "image": null,
+                "kind": "checker",
+                "range": null,
+                "scale": 20.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.5,
+            "roughness": 0.479999989,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 8.68209772
+    },
+    "salt_pipes": {
+      "slots": [
+        {
+          "area": 1.09798264,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.147",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.479999989,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.879999995,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.26,
+                  0.52
+                ],
+                "scale": 42.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.09798264
+    },
+    "service_apron": {
+      "slots": [
+        {
+          "area": 10.6696485,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.145",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.36,
+                    0.35,
+                    0.32
+                  ],
+                  [
+                    0.58,
+                    0.55,
+                    0.48
+                  ]
+                ],
+                "image": null,
+                "kind": "noise",
+                "range": null,
+                "scale": 22.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.68,
+                  0.94
+                ],
+                "scale": 55.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 10.6696485
+    },
+    "thermal_bands": {
+      "slots": [
+        {
+          "area": 2.50773154,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.148",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              1.0,
+              0.180000007,
+              0.0149999997,
+              1.0
+            ],
+            "emission_color": [
+              1.0,
+              0.109999999,
+              0.00800000038
+            ],
+            "emission_strength": 14.0,
+            "ior": 1.45000005,
+            "metallic": 0.0500000007,
+            "roughness": 0.200000003,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 2.50773154
+    },
+    "tower": {
+      "slots": [
+        {
+          "area": 21.3602626,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.145",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.36,
+                    0.35,
+                    0.32
+                  ],
+                  [
+                    0.58,
+                    0.55,
+                    0.48
+                  ]
+                ],
+                "image": null,
+                "kind": "noise",
+                "range": null,
+                "scale": 22.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.68,
+                  0.94
+                ],
+                "scale": 55.0
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 21.3602626
+    }
+  },
+  "shape": "solar_concentrator"
+}

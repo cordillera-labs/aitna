@@ -1,0 +1,8 @@
+{
+  "_": "texture_equiv ratchet \u2014 the counts this gate refuses to regress. Regenerate DELIBERATELY: PYTHONPATH=. python3 grammar_freeze/texture_equiv.py --update-baseline",
+  "asset_errors": 4,
+  "coverage_fail": 0,
+  "fail": 0,
+  "pass": 341,
+  "skip": 5
+}

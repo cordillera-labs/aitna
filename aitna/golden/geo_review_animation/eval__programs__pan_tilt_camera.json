@@ -1,0 +1,24 @@
+{
+  "advisories": [
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "tilt_knuckle"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "camera_body",
+    "tilt_knuckle",
+    "wall_bracket",
+    "yaw_base"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/pan_tilt_camera.aitna",
+  "shape": "pan_tilt_camera",
+  "tier": "animation"
+}

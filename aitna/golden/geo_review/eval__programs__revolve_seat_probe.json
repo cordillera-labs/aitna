@@ -1,0 +1,19 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "bore_pads__0__body",
+    "bore_pads__1__body",
+    "bore_pads__2__body",
+    "cone_pad",
+    "frustum_wall",
+    "vase_pad",
+    "wall"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/revolve_seat_probe.aitna",
+  "shape": "revolve_seat_probe",
+  "tier": "standard"
+}

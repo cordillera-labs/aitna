@@ -1,0 +1,799 @@
+//! Face SELECTION on a realized mesh — which triangles a `finish` target names.
+//!
+//! This is the resolver half of the per-face provenance substrate. The stamping
+//! half lives in [`crate::realize`] ([`Mesh::stamp`](crate::realize::Mesh::stamp))
+//! and in each op that carries the layer through. The reference is
+//! `aitna/bpy/render.py`: `_polys_from_geo` (provenance), `_select_polys` (the
+//! geometric family), `_polys_side` (a slab's front/back) and `_face_components`
+//! (the cardinality a `planar` target must have). Every function here answers in
+//! TRIANGLE INDICES into the mesh, sorted, so a consumer never depends on a hash
+//! iteration order.
+//!
+//! # The provenance id is STRUCTURAL here, and POSITIONAL in the reference
+//!
+//! The reference hashes the SOURCE SPAN of the node that produced a face
+//! (`geo.py::prov_id`, a pure function of `(line, col, end_line, end_col)`). The
+//! span is not a dataclass field, so `geo_to_json` does not write it and the IR
+//! wire this port reads does not carry it. This port therefore hashes the NODE
+//! ITSELF — [`prov_id`], a pure function of the node's own structure and of its
+//! children's. Both ids answer the one question a resolver asks: does this face
+//! come from THAT operand?
+//!
+//! The two schemes differ where the reference's does not: two structurally
+//! IDENTICAL subtrees at two source positions carry two ids in the reference and
+//! ONE id here. That is the honest answer for a wire that has dropped the
+//! positions, and it is sound for the consumer, because a `finish … region`
+//! target reaches this port as the target's own geo subtree
+//! (`compile.rs::seat_finish_region`, `{"kind": "provenance", "geo": …}`), which
+//! is matched by structure and by nothing else.
+
+use crate::geo::Geo;
+use crate::mat4::Vec3;
+use crate::realize::{Mesh, PROV_UNSET};
+use crate::region;
+use serde_json::Value;
+use std::collections::HashSet;
+
+// --------------------------------------------------------------------------- //
+//  the provenance id                                                           //
+// --------------------------------------------------------------------------- //
+
+/// FNV-1a, 64-bit. Hand-rolled because the id must be STABLE: a resolver in
+/// another process, or another build, must compute the same number for the same
+/// node. `std::collections::hash_map::DefaultHasher` promises no such thing.
+struct Fnv(u64);
+
+impl Fnv {
+    fn new() -> Fnv {
+        Fnv(0xcbf2_9ce4_8422_2325)
+    }
+    fn byte(&mut self, b: u8) {
+        self.0 ^= b as u64;
+        self.0 = self.0.wrapping_mul(0x100_0000_01b3);
+    }
+    fn u64(&mut self, v: u64) {
+        for k in 0..8 {
+            self.byte((v >> (8 * k)) as u8);
+        }
+    }
+    fn f64(&mut self, v: f64) {
+        // `-0.0` and `0.0` are the same number and differ in their bits.
+        self.u64(if v == 0.0 { 0.0f64 } else { v }.to_bits());
+    }
+    fn str(&mut self, s: &str) {
+        self.u64(s.len() as u64);
+        for b in s.as_bytes() {
+            self.byte(*b);
+        }
+    }
+    fn value(&mut self, v: &Value) {
+        match v {
+            Value::Null => self.byte(0),
+            Value::Bool(b) => {
+                self.byte(1);
+                self.byte(*b as u8);
+            }
+            Value::Number(n) => {
+                self.byte(2);
+                self.f64(n.as_f64().unwrap_or(f64::NAN));
+            }
+            Value::String(s) => {
+                self.byte(3);
+                self.str(s);
+            }
+            Value::Array(a) => {
+                self.byte(4);
+                self.u64(a.len() as u64);
+                for x in a {
+                    self.value(x);
+                }
+            }
+            Value::Object(o) => {
+                self.byte(5);
+                self.u64(o.len() as u64);
+                for (k, x) in o {
+                    self.str(k);
+                    self.value(x);
+                }
+            }
+        }
+    }
+}
+
+/// The children of a geo node, in field order.
+fn children(g: &Geo) -> Vec<&Geo> {
+    fn one(o: &Option<Box<Geo>>) -> Vec<&Geo> {
+        o.as_deref().into_iter().collect()
+    }
+    match g {
+        Geo::Mat4 { .. }
+        | Geo::Prim { .. }
+        | Geo::Path { .. }
+        | Geo::MeshData { .. }
+        | Geo::MaterialDef { .. }
+        | Geo::TextureDef { .. }
+        | Geo::TexOp { .. } => Vec::new(),
+        Geo::Xf { mat, child, .. } => {
+            let mut v = vec![mat.as_ref()];
+            v.extend(one(child));
+            v
+        }
+        Geo::Group { items, stamps, .. } => items.iter().chain(stamps.iter()).collect(),
+        Geo::Weld { items, .. } => items.iter().collect(),
+        Geo::Smin { a, b, .. } | Geo::Op { a, b, .. } | Geo::Loft { a, b } | Geo::Bridge { a, b } => {
+            let mut v = one(a);
+            v.extend(one(b));
+            v
+        }
+        Geo::Offset { child, .. }
+        | Geo::Fracture { child, .. }
+        | Geo::Shell { child, .. }
+        | Geo::Faces { child, .. } => one(child),
+        Geo::Bevel { child, sel, .. } => {
+            let mut v = one(child);
+            v.extend(one(sel));
+            v
+        }
+        Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => one(profile),
+        Geo::Sweep { profile, rail } => {
+            let mut v = one(profile);
+            v.extend(one(rail));
+            v
+        }
+        Geo::Edges { child, other, .. } => {
+            let mut v = one(child);
+            v.extend(one(other));
+            v
+        }
+        Geo::Finish { material, .. } => one(material),
+        Geo::SurfaceSel { host, .. } => one(host),
+        Geo::SubSurf { base, .. } | Geo::SideRef { base, .. } => one(base),
+    }
+}
+
+/// Mix one node's OWN fields — everything except its children.
+fn hash_own(g: &Geo, h: &mut Fnv) {
+    h.str(crate::realize::geo_kind(g));
+    match g {
+        Geo::Mat4 { m, .. } => {
+            for x in m {
+                h.f64(*x);
+            }
+        }
+        Geo::Prim { kind, params, .. } => {
+            h.str(kind);
+            h.value(params);
+        }
+        Geo::Group { rig, .. } => h.value(rig.as_ref().unwrap_or(&Value::Null)),
+        Geo::Weld { fillet, .. } => h.f64(*fillet),
+        Geo::Smin { k, .. } => h.f64(*k),
+        Geo::Offset { distance, .. } => h.f64(*distance),
+        Geo::Bevel { width, segments, .. } => {
+            h.f64(*width);
+            h.u64(*segments as u64);
+        }
+        Geo::Op { op, .. } => h.str(op),
+        Geo::Extrude { height, .. } => h.f64(*height),
+        // `pieces` is the exact curve `pts` samples, and rides no wire; the
+        // sample decides the node's identity, exactly as `geo_to_json` decides.
+        Geo::Path { pts, .. } => h.value(pts),
+        Geo::Revolve { angle, axis, .. } => {
+            h.f64(*angle);
+            h.str(axis);
+        }
+        Geo::Edges { by, vec, index, .. } => {
+            h.str(by);
+            for x in vec.iter().flatten() {
+                h.f64(*x);
+            }
+            h.u64(index.unwrap_or(-1) as u64);
+        }
+        Geo::Fracture {
+            dist,
+            count,
+            nx,
+            ny,
+            nz,
+            gap,
+            seed,
+            ..
+        } => {
+            h.str(dist);
+            for x in [count, nx, ny, nz] {
+                h.u64(*x as u64);
+            }
+            h.f64(*gap);
+            h.f64(*seed);
+        }
+        Geo::Shell { thickness, .. } => h.f64(*thickness),
+        Geo::MeshData { verts, faces, spans } => {
+            h.value(verts);
+            h.value(faces);
+            h.value(spans);
+        }
+        Geo::MaterialDef { .. } => {
+            // `mid` is the material IDENTITY token, not part of the material's
+            // VALUE. The provenance hash stands for what a node contributes to
+            // the mesh, and a MaterialDef contributes no face, so the token stays
+            // out: two materials with the same channels keep the same prov id.
+            // The hash reads the COMPLETED material, so an unstated channel
+            // hashes as its default, as it did before `null` channels existed.
+            if let Geo::MaterialDef {
+                base_colour: base_color,
+                metallic,
+                roughness,
+                emission,
+                emission_strength,
+                transmission,
+                ior,
+                alpha,
+                normal,
+                flow,
+                flow_width,
+                name,
+                mid: _,
+            } = crate::geo::complete(g)
+            {
+                for v in [&base_color, &metallic, &roughness, &emission, &normal, &flow, &name] {
+                    h.value(v);
+                }
+                for x in [&emission_strength, &transmission, &ior, &alpha, &flow_width] {
+                    h.f64(x.as_f64().unwrap_or(0.0));
+                }
+            }
+        }
+        Geo::TextureDef {
+            image,
+            pattern,
+            scale,
+            colours: colors,
+            range,
+            pitch,
+            // the decode and the filter do not change the mesh
+            ..
+        } => {
+            h.value(image);
+            h.value(pattern);
+            h.f64(*scale);
+            for c in colors {
+                h.value(c);
+            }
+            h.value(range);
+            h.value(pitch);
+        }
+        Geo::TexOp { op, args } => {
+            h.str(op);
+            for a in args {
+                h.value(a);
+            }
+        }
+        Geo::Finish {
+            target,
+            uv,
+            specificity,
+            cycle,
+            ..
+        } => {
+            h.value(target);
+            h.str(uv);
+            h.u64(*specificity as u64);
+            for c in cycle {
+                h.value(c);
+            }
+        }
+        Geo::SurfaceSel { kind, params, .. } => {
+            h.str(kind);
+            h.value(params);
+        }
+        Geo::SubSurf { u0, u1, v0, v1, .. } => {
+            for x in [u0, u1, v0, v1] {
+                h.f64(*x);
+            }
+        }
+        Geo::SideRef { side, .. } => h.str(side),
+        Geo::Faces {
+            index, normal, cut, ..
+        } => {
+            h.value(index);
+            h.value(normal);
+            h.value(cut);
+        }
+        Geo::Xf { .. } | Geo::Loft { .. } | Geo::Bridge { .. } | Geo::Sweep { .. } => {}
+    }
+}
+
+fn hash_node(g: &Geo) -> u64 {
+    let mut h = Fnv::new();
+    hash_own(g, &mut h);
+    for c in children(g) {
+        h.u64(hash_node(c));
+    }
+    h.0
+}
+
+/// The BAND every provenance id lives in: bit 30 set, so an id is `2³⁰ …
+/// 2³¹−1`.
+///
+/// The band is what makes the id safe to hand to the CSG kernel. The kernel's
+/// `MeshGL.face_id` is one field with two meanings: the id the caller supplied,
+/// or — when the caller supplied none — the kernel's own `coplanar_id`, a
+/// TRIANGLE INDEX (`manifold_meshgl.rs:296`). A triangle index cannot reach
+/// 2³⁰, so a returned id in this band is the port's own, and one below it is the
+/// kernel's. `csg::boolean` reads exactly that.
+pub const PROV_BAND: u32 = 0x4000_0000;
+
+/// Fold a raw hash into the provenance band. 30 bits of entropy remain, so a
+/// collision between two nodes of one asset is ~n²/2³¹ — under 1e-3 at a
+/// thousand nodes.
+fn banded(h: u64) -> u32 {
+    ((h as u32) & (PROV_BAND - 1)) | PROV_BAND
+}
+
+/// A deterministic NONZERO id for one geo node, in the [`PROV_BAND`] — the
+/// structural sibling of the reference's `geo.py::prov_id`, which hashes a
+/// source span. See the module docs for why the two differ and why both answer
+/// the same question.
+pub fn prov_id(g: &Geo) -> u32 {
+    banded(hash_node(g))
+}
+
+/// True when `id` is one of the port's provenance ids rather than a kernel
+/// triangle index. See [`PROV_BAND`].
+pub fn is_prov_id(id: u32) -> bool {
+    id >= PROV_BAND
+}
+
+/// The reference's OWN provenance id for one source span — a port of
+/// `geo.py::prov_id`, digit for digit.
+///
+/// One node kind needs it. A `MeshData` relief carries `spans`, a per-face
+/// source span, on the IR wire (`geo.py`'s `MeshData.spans`), and the reference
+/// pre-stamps each relief face with the span of the MARK that raised it, so one
+/// face of a multi-mark relief is finishable on its own. The span rides the
+/// wire, so this port reproduces the reference's id exactly rather than
+/// inventing a structural one and losing the per-mark distinction.
+///
+/// `span` is the wire's `[line, col, end_line, end_col]`; anything else is not a
+/// span and returns [`PROV_UNSET`].
+pub fn prov_id_of_span(span: &Value) -> u32 {
+    let Some(a) = span.as_array() else {
+        return PROV_UNSET;
+    };
+    if a.len() < 4 {
+        return PROV_UNSET;
+    }
+    let n = |i: usize| a[i].as_i64().unwrap_or(0) as i128;
+    let h = (n(0) * 1_000_003 + n(1) * 1009 + n(2) * 101 + n(3)) & 0x7FFF_FFFF;
+    // The reference's own 31-bit number, folded into the port's band — the band
+    // is a kernel requirement (see [`PROV_BAND`]), and the fold keeps the
+    // reference's low 30 bits, so two spans that differ still differ here.
+    banded(h as u64)
+}
+
+/// Every provenance id under `g`, the node itself included — the forward match
+/// set for `faces from <that subtree>` (the reference's `geo.py::prov_ids`).
+pub fn prov_ids(g: &Geo) -> HashSet<u32> {
+    let mut out = HashSet::new();
+    fn walk(g: &Geo, out: &mut HashSet<u32>) {
+        out.insert(prov_id(g));
+        for c in children(g) {
+            walk(c, out);
+        }
+    }
+    walk(g, &mut out);
+    out
+}
+
+// --------------------------------------------------------------------------- //
+//  the resolvers                                                               //
+// --------------------------------------------------------------------------- //
+
+fn sub(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot(a: Vec3, b: Vec3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn norm(v: Vec3) -> f64 {
+    crate::vecnorm::vector_norm(&mut [v[0], v[1], v[2]])
+}
+
+fn unit(v: Vec3) -> Vec3 {
+    let n = norm(v);
+    if n > 0.0 {
+        [v[0] / n, v[1] / n, v[2] / n]
+    } else {
+        v
+    }
+}
+
+/// The AREA-scaled normal of triangle `i` — zero-length for a degenerate one.
+fn tri_normal(m: &Mesh, i: usize) -> Vec3 {
+    let t = m.tris[i];
+    let (a, b, c) = (
+        m.pos[t[0] as usize],
+        m.pos[t[1] as usize],
+        m.pos[t[2] as usize],
+    );
+    cross(sub(b, a), sub(c, a))
+}
+
+/// The centre of triangle `i`.
+fn tri_center(m: &Mesh, i: usize) -> Vec3 {
+    let t = m.tris[i];
+    let mut c = [0.0; 3];
+    for &v in &t {
+        let p = m.pos[v as usize];
+        for k in 0..3 {
+            c[k] += p[k] / 3.0;
+        }
+    }
+    c
+}
+
+/// The mesh's AABB size — the reference's `obj.dimensions`.
+fn dimensions(m: &Mesh) -> Vec3 {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for p in &m.pos {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    if m.pos.is_empty() {
+        return [0.0; 3];
+    }
+    [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]
+}
+
+/// The default half-angle of the reference's normal tests, in degrees
+/// (`render.py::_polys_by_normal`, `_polys_on_plane`).
+pub const NORMAL_TOL_DEG: f64 = 33.0;
+
+/// Does this mesh hold a triangle no node has claimed?
+///
+/// The reference reads the same question to decide whether an EMPTY provenance
+/// answer is trustworthy: an id set that matches nothing on a fully-claimed mesh
+/// IS an empty region, and one on a mesh with unclaimed faces is a dropped layer
+/// (`render.py::_polys_from_geo`).
+pub fn has_unclaimed(m: &Mesh) -> bool {
+    m.prov.len() < m.tris.len() || m.prov.contains(&PROV_UNSET)
+}
+
+/// `faces from X` — the triangles the operand `g` contributed, by PROVENANCE.
+///
+/// The port of `render.py::_polys_from_geo`'s fast path, and it is the whole
+/// path: the port has no proximity backstop, because it has no way to realize
+/// one operand in the frame the finished part already sits in. Where the layer
+/// cannot answer, the answer is EMPTY, and [`has_unclaimed`] reports whether the
+/// emptiness is a real one.
+pub fn faces_from(m: &Mesh, g: &Geo) -> Vec<usize> {
+    let ids = prov_ids(g);
+    (0..m.tris.len())
+        .filter(|&i| ids.contains(&m.prov_of(i)))
+        .collect()
+}
+
+/// Triangles whose outward normal points along `n`, within `tol_deg`
+/// (`render.py::_polys_by_normal`).
+pub fn by_normal(m: &Mesh, n: Vec3, tol_deg: f64) -> Vec<usize> {
+    if norm(n) < 1e-9 {
+        return Vec::new();
+    }
+    let n = unit(n);
+    let c = libm::cos(tol_deg.to_radians());
+    (0..m.tris.len())
+        .filter(|&i| {
+            let f = tri_normal(m, i);
+            norm(f) > 1e-9 && dot(unit(f), n) >= c
+        })
+        .collect()
+}
+
+/// Triangles lying IN one plane and facing its normal
+/// (`render.py::_polys_on_plane`) — the `planar on X` and `cap on X` targets.
+/// The plane test, rather than a bare normal match, is what keeps the selector
+/// off a parallel face elsewhere on the solid.
+///
+/// `norm(f) > 1e-9` is the ZERO-AREA guard, and it is one predicate shared with
+/// the reference: `f` is the unnormalized cross product, so `norm(f) = 2·A`, and
+/// `render.py::_has_normal` spells the same test as `p.area * 2.0 > 1e-9`.
+/// Blender hands a degenerate polygon the default unit `(0, 0, 1)`, which would
+/// otherwise pass a `+Z` plane test that no real face at its position passes.
+/// See DECISIONS, "A zero-area polygon is invisible to plane selection".
+pub fn on_plane(m: &Mesh, point: Vec3, normal: Vec3, tol_deg: f64) -> Vec<usize> {
+    if norm(normal) < 1e-9 {
+        return Vec::new();
+    }
+    let n = unit(normal);
+    let d = dimensions(m);
+    let dtol = (0.02 * d[0].max(d[1]).max(d[2])).max(1e-3);
+    let c = libm::cos(tol_deg.to_radians());
+    (0..m.tris.len())
+        .filter(|&i| {
+            let f = tri_normal(m, i);
+            norm(f) > 1e-9
+                && dot(unit(f), n) >= c
+                && dot(sub(tri_center(m, i), point), n).abs() < dtol
+        })
+        .collect()
+}
+
+/// `caps X` / `cap on X at:…` — the union of several cap planes
+/// (`render.py::_select_polys`, the `capplanes` arm).
+pub fn on_planes(m: &Mesh, planes: &[(Vec3, Vec3)], tol_deg: f64) -> Vec<usize> {
+    let mut hit: HashSet<usize> = HashSet::new();
+    for &(p, n) in planes {
+        hit.extend(on_plane(m, p, n, tol_deg));
+    }
+    let mut out: Vec<usize> = hit.into_iter().collect();
+    out.sort_unstable();
+    out
+}
+
+/// A slab's FRONT (`+`) or BACK (`−`) broad faces (`render.py::_polys_side`).
+///
+/// The slab is thin along one axis; the split is by the sign of the face normal
+/// on that axis. It is an approximation in the reference too — a solidify has no
+/// provenance to separate its two shells — and this port keeps the reference's
+/// rule rather than improving on it, so the two agree face for face.
+pub fn side(m: &Mesh, front: bool) -> Vec<usize> {
+    let mut sums = [0.0f64; 3];
+    for i in 0..m.tris.len() {
+        let f = tri_normal(m, i);
+        let area = norm(f) / 2.0;
+        if area <= 0.0 {
+            continue;
+        }
+        let u = unit(f);
+        for k in 0..3 {
+            sums[k] += area * u[k].abs();
+        }
+    }
+    let ax = (0..3)
+        .max_by(|&i, &j| sums[i].partial_cmp(&sums[j]).unwrap_or(std::cmp::Ordering::Equal))
+        .filter(|_| sums.iter().any(|&s| s != 0.0))
+        .unwrap_or(2);
+    let broad: Vec<usize> = (0..m.tris.len())
+        .filter(|&i| {
+            let f = tri_normal(m, i);
+            norm(f) > 1e-9 && unit(f)[ax].abs() > 0.5
+        })
+        .collect();
+    let sel: Vec<usize> = broad
+        .iter()
+        .copied()
+        .filter(|&i| (unit(tri_normal(m, i))[ax] >= 0.0) == front)
+        .collect();
+    // A bare (un-thickened) double-sided sheet is ONE face shown both ways: when
+    // the requested side has no geometry of its own, the broad faces still paint.
+    if sel.is_empty() {
+        broad
+    } else {
+        sel
+    }
+}
+
+/// The maximal COPLANAR faces of the mesh, each as its own triangle indices,
+/// in `region::merge`'s deterministic seed order.
+///
+/// This is the geometric family's own ground: a `planar` target names ONE such
+/// face, and [`components`] states how many a selection actually covers.
+pub fn planar_faces(m: &Mesh) -> Vec<Vec<usize>> {
+    let r = region::merge(m);
+    r.regions
+        .iter()
+        .map(|g| {
+            let mut v: Vec<usize> = g.tris.iter().map(|&t| r.src[t as usize] as usize).collect();
+            v.sort_unstable();
+            v
+        })
+        .collect()
+}
+
+/// How many CONNECTED components the triangles `idxs` form — adjacency is a
+/// shared VERTEX POSITION (`render.py::_face_components`).
+///
+/// This is the CARDINALITY of a selector's answer. `planar` names exactly one
+/// face, so a count other than 1 is the ambiguity a consumer must refuse rather
+/// than paint over.
+pub fn components(m: &Mesh, idxs: &[usize]) -> usize {
+    use std::collections::HashMap;
+    if idxs.is_empty() {
+        return 0;
+    }
+    let mut parent: Vec<usize> = (0..idxs.len()).collect();
+    fn find(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    let key = |p: Vec3| {
+        let z = |x: f64| if x == 0.0 { 0.0 } else { x };
+        [z(p[0]).to_bits(), z(p[1]).to_bits(), z(p[2]).to_bits()]
+    };
+    let mut first: HashMap<[u64; 3], usize> = HashMap::new();
+    for (k, &i) in idxs.iter().enumerate() {
+        for &v in &m.tris[i] {
+            let vk = key(m.pos[v as usize]);
+            match first.get(&vk) {
+                Some(&o) => {
+                    let (ra, rb) = (find(&mut parent, k), find(&mut parent, o));
+                    if ra != rb {
+                        parent[ra.max(rb)] = ra.min(rb);
+                    }
+                }
+                None => {
+                    first.insert(vk, k);
+                }
+            }
+        }
+    }
+    (0..idxs.len())
+        .map(|k| find(&mut parent, k))
+        .collect::<HashSet<usize>>()
+        .len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::realize::{bm_box, bm_cone};
+    use serde_json::json;
+
+    fn prim(kind: &str, params: Value) -> Geo {
+        Geo::Prim {
+            kind: kind.into(),
+            params, x: None,
+        }
+    }
+
+    fn a_box(x: f64) -> Geo {
+        prim(
+            "box",
+            json!({"min": [x, 0.0, 0.0], "max": [x + 1.0, 1.0, 1.0]}),
+        )
+    }
+
+    #[test]
+    fn the_id_is_structural_stable_and_nonzero() {
+        let a = a_box(0.0);
+        let b = a_box(0.0);
+        let c = a_box(2.0);
+        assert_eq!(prov_id(&a), prov_id(&b), "one structure, one id");
+        assert_ne!(prov_id(&a), prov_id(&c), "a moved box is another operand");
+        assert_ne!(prov_id(&a), PROV_UNSET);
+        // the id of a node depends on its CHILDREN, not only on its own fields.
+        let u = Geo::Op {
+            op: "union".into(),
+            a: Some(Box::new(a.clone())),
+            b: Some(Box::new(c.clone())),
+        };
+        let v = Geo::Op {
+            op: "union".into(),
+            a: Some(Box::new(a.clone())),
+            b: Some(Box::new(a.clone())),
+        };
+        assert_ne!(prov_id(&u), prov_id(&v));
+        // and a subtree's set holds every node under it.
+        let ids = prov_ids(&u);
+        assert!(ids.contains(&prov_id(&u)));
+        assert!(ids.contains(&prov_id(&a)));
+        assert!(ids.contains(&prov_id(&c)));
+        assert_eq!(ids.len(), 3);
+    }
+
+    #[test]
+    fn faces_from_reads_the_stamped_layer() {
+        let g = a_box(0.0);
+        let h = a_box(2.0);
+        let mut m = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        m.stamp(prov_id(&g));
+        let mut n = bm_box([2.0, 0.0, 0.0], [3.0, 1.0, 1.0]);
+        n.stamp(prov_id(&h));
+        m.extend(&n);
+        assert_eq!(m.prov.len(), m.tris.len());
+        assert_eq!(faces_from(&m, &g).len(), 12);
+        assert_eq!(faces_from(&m, &h).len(), 12);
+        assert!(faces_from(&m, &g).iter().all(|&i| i < 12));
+        assert!(!has_unclaimed(&m));
+    }
+
+    /// The exit test of the substrate: a REALIZED boolean, resolved by
+    /// provenance alone.
+    ///
+    /// `box ∖ cyl` opens a bore. Every triangle of the bore wall belongs to the
+    /// CUTTER and every triangle of the outside belongs to the box, and
+    /// `faces_from` separates the two with no geometry test of any kind — the
+    /// property the whole layer exists to give a `finish` selector.
+    #[test]
+    fn a_realized_boolean_resolves_by_provenance() {
+        let boxy = prim("box", json!({"min": [-1.0, -1.0, -1.0], "max": [1.0, 1.0, 1.0]}));
+        let bore = prim("cyl", json!({"r": 0.5, "h": 4.0}));
+        let g = Geo::Op {
+            op: "diff".into(),
+            a: Some(Box::new(boxy.clone())),
+            b: Some(Box::new(bore.clone())),
+        };
+        let m = crate::realize::realize(&g).unwrap().unwrap();
+        let wall = faces_from(&m, &bore);
+        let shell = faces_from(&m, &boxy);
+        assert!(!wall.is_empty() && !shell.is_empty());
+        assert_eq!(wall.len() + shell.len(), m.tris.len(), "every triangle is claimed");
+        assert!(!has_unclaimed(&m));
+        // the bore wall is the set of triangles within the bore radius.
+        for &i in &wall {
+            let c = tri_center(&m, i);
+            let r = (c[0] * c[0] + c[1] * c[1]).sqrt();
+            assert!(r < 0.5 + 1e-6, "a cutter face at radius {r}");
+        }
+        for &i in &shell {
+            let c = tri_center(&m, i);
+            let far = c[0].abs().max(c[1].abs()).max(c[2].abs());
+            assert!(far > 1.0 - 1e-6, "a box face off the box surface: {c:?}");
+        }
+        // the whole tree's id set covers both operands, so `faces from <the
+        // boolean>` is the whole part.
+        assert_eq!(faces_from(&m, &g).len(), m.tris.len());
+    }
+
+    #[test]
+    fn a_box_has_six_planar_faces_and_each_is_one_component() {
+        let m = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let faces = planar_faces(&m);
+        assert_eq!(faces.len(), 6);
+        for f in &faces {
+            assert_eq!(f.len(), 2);
+            assert_eq!(components(&m, f), 1);
+        }
+        // the whole box is ONE connected body, six faces or not.
+        assert_eq!(components(&m, &(0..m.tris.len()).collect::<Vec<_>>()), 1);
+    }
+
+    #[test]
+    fn the_normal_and_plane_tests_pick_one_face_each() {
+        let m = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let top = by_normal(&m, [0.0, 0.0, 1.0], NORMAL_TOL_DEG);
+        assert_eq!(top.len(), 2, "the +Z face is two triangles");
+        // a bare normal match takes the parallel face too when the plane moves,
+        // the plane test does not.
+        let on_top = on_plane(&m, [0.0, 0.0, 1.0], [0.0, 0.0, 1.0], NORMAL_TOL_DEG);
+        assert_eq!(on_top, top);
+        let off = on_plane(&m, [0.0, 0.0, -1.0], [0.0, 0.0, 1.0], NORMAL_TOL_DEG);
+        assert!(off.is_empty(), "the −Z plane holds no +Z-facing face");
+        assert_eq!(components(&m, &top), 1);
+    }
+
+    #[test]
+    fn a_cylinder_cap_selects_as_one_face() {
+        let seg = 16;
+        let m = bm_cone(1.0, 1.0, 2.0, seg);
+        let d = dimensions(&m);
+        let top = on_plane(&m, [0.0, 0.0, d[2] / 2.0], [0.0, 0.0, 1.0], NORMAL_TOL_DEG);
+        assert_eq!(top.len(), seg - 2, "the cap fan");
+        assert_eq!(components(&m, &top), 1);
+    }
+
+    #[test]
+    fn the_slab_split_reads_the_thin_axis() {
+        let m = bm_box([-1.0, -1.0, 0.0], [1.0, 1.0, 0.05]);
+        let front = side(&m, true);
+        let back = side(&m, false);
+        assert_eq!(front.len(), 2);
+        assert_eq!(back.len(), 2);
+        assert!(front.iter().all(|i| !back.contains(i)));
+    }
+}

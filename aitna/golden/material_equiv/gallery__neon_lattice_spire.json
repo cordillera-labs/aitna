@@ -1,0 +1,66 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/gallery/neon_lattice_spire.aitna",
+  "eval_skips": [],
+  "parts": {
+    "rails": {
+      "slots": [
+        {
+          "area": 4.05846654,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.349999994,
+              0.5,
+              1.0
+            ],
+            "emission_color": [
+              0.200000003,
+              0.949999988,
+              1.0
+            ],
+            "emission_strength": "flow",
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 4.05846654
+    },
+    "rings": {
+      "slots": [
+        {
+          "area": 9.23180905,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.349999994,
+              0.5,
+              1.0
+            ],
+            "emission_color": [
+              0.200000003,
+              0.949999988,
+              1.0
+            ],
+            "emission_strength": "flow",
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 9.23180905
+    }
+  },
+  "shape": "neon_lattice_spire"
+}

@@ -1,0 +1,31 @@
+# Flat armored bulkhead bulkhead_panel densely studded with round rivets.
+# Rivets use Poisson-disc scatter for even, organic spacing with no
+# visible rows or grid pattern.
+riveted_bulkhead = shape {
+  # Panel proportions: wide rectangular slab, shallow depth
+  let panel_width: distance = 2
+  let panel_height: distance = 1.4
+  let panel_depth: distance = 0.08
+  # Rivet geometry: a short cylinder capped with a rounded dome
+  let rivet_shaft_radius: distance = 0.028
+  let rivet_shaft_height: distance = 0.018
+  let rivet_dome_radius: distance = 0.034
+  # Build the base bulkhead_panel slab
+  part bulkhead_panel = quad(panel_width, panel_height) |> thicken(panel_depth)
+  # A single rivet: shaft cylinder + dome sphere merged flush on top
+  fn rivet_head(): Solid = { 
+  let shaft: Solid = cyl(rivet_shaft_radius, rivet_shaft_height)
+  let dome: Solid = sphere(rivet_dome_radius) |> move((0, 0, rivet_shaft_height))
+  result shaft ∪ dome
+}
+  # Scatter rivets across the front face using Poisson-disc distribution:
+  # "dart-throwing min-spacing — the most even organic blue-noise"
+  # count and density tuned for dense but non-overlapping coverage.
+  # seed:7 is a build knob; vary it for a different rivet packing.
+  part rivets = scatter(count: 210, dist: poisson, density: 0.78, seed: 7, yaw: free) on (planar(normal: (0, 0, 1)) on bulkhead_panel) of { rivet_head() }
+  # Materials
+  let armour_steel: Material = material(base_colour: (0.38, 0.4, 0.43), metallic: 0.9, roughness: 0.45)
+  let rivet_metal: Material = material(base_colour: (0.52, 0.54, 0.58), metallic: 1, roughness: 0.25)
+  finish bulkhead_panel with:armour_steel
+  finish rivets with:rivet_metal
+}

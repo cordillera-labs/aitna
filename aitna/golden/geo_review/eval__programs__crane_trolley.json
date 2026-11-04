@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "girder",
+    "hoist_unit",
+    "post_a",
+    "post_b"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/crane_trolley.aitna",
+  "shape": "crane_trolley",
+  "tier": "standard"
+}

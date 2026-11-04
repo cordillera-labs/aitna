@@ -1,0 +1,97 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "radial_studs__1__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "radial_studs__3__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "ring_studs__1__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "ring_studs__2__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "ring_studs__4__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "ring_studs__5__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "radial_studs__0__stud",
+        "ring_studs__0__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "radial_studs__2__stud",
+        "ring_studs__3__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "radial_studs__0__stud",
+        "ring_studs__0__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "radial_studs__2__stud",
+        "ring_studs__3__stud"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "radial_studs__0__stud",
+    "radial_studs__1__stud",
+    "radial_studs__2__stud",
+    "radial_studs__3__stud",
+    "ring_studs__0__stud",
+    "ring_studs__1__stud",
+    "ring_studs__2__stud",
+    "ring_studs__3__stud",
+    "ring_studs__4__stud",
+    "ring_studs__5__stud"
+  ],
+  "pieces": 8,
+  "rel": "aitna/eval/programs/ring_on_face_probe.aitna",
+  "shape": "ring_on_face_probe",
+  "tier": "animation"
+}

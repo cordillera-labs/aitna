@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "crown",
+    "deck",
+    "pip",
+    "riser"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/attach_chain_probe.aitna",
+  "shape": "attach_chain_probe",
+  "tier": "animation"
+}

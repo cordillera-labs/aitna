@@ -1,0 +1,16 @@
+# Neutral rig fixture (aitna's own test asset — no product coupling).
+# A curved conveyor: cleats map-instanced along the belt, driven by a single
+# travel DOF on the curved path. In-shape instancing, so every member carries
+# source provenance. Fixture for test_ir (source refs), test_rigmath (pose
+# vectors), test_rig_parity (travel on a curved path).
+let steel: Material = material(name: "Steel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+belt_curve = shape {
+  param drive: ratio in 0..1 = 0
+  let rail: Path = arc((0, 0, 0.05), 0.4, pi, pi / 2)
+  part bed = sweep(disc(0.03)) along rail
+  part cleats = map(count: 6) of { i: index -> cube((0.06, 0.02, 0.04)) |> move((i * 0.11, 0, 0.09)) }
+  joint run = travel cleats to:arc((0, 0, 0.09), 0.4, pi, pi / 2) -> t = drive
+  finish bed with:steel
+  animate drive loop period: 1.6
+}

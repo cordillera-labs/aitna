@@ -1,0 +1,25 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "body",
+    "legs__0__shin",
+    "legs__0__thigh",
+    "legs__1__shin",
+    "legs__1__thigh",
+    "legs__2__shin",
+    "legs__2__thigh",
+    "legs__3__shin",
+    "legs__3__thigh",
+    "legs__4__shin",
+    "legs__4__thigh",
+    "legs__5__shin",
+    "legs__5__thigh"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/hexapod.aitna",
+  "shape": "hexapod",
+  "tier": "standard"
+}

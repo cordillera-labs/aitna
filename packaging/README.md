@@ -1,0 +1,98 @@
+# Aitna Linux CLI packaging
+
+The Rust workspace has three crates: aitna-core (shared language and geometry),
+aitna-cli (native executable), and aitna-wasm (browser/WASM surface plus the
+host-buildable GLB exporter). The CLI links the latter's host rlib to reuse
+the same GLB writer. It does **not** execute WASM, Blender or Node.
+
+## Native CLI
+
+    aitna check model.aitna
+    aitna compile --json model.aitna
+    aitna realize --json model.aitna
+    aitna export glb model.aitna -o model.glb
+    aitna export glb model.aitna --target generic --json -o model.glb
+    aitna export glb moving.aitna --clip loop=drive,turn -o moving.glb
+    aitna export glb model.aitna --params '{"width":1.2}' -o model.glb
+    aitna export glb model.aitna --texture-size auto -o model.glb
+    aitna export glb model.aitna --texture-size 2048 -o model-detail.glb
+
+Output defaults to the source name with a .glb extension. Exports fail
+closed when geometry has failed parts, rather than publishing partial GLBs.
+The browser WASM entry keeps its existing signature and virtual-workspace
+confinement. The native CLI resolves relative image files from the source
+file's directory instead of the shell's current working directory.
+Full native filesystem `import` resolution remains a separate improvement.
+
+### Texture resolution and material export
+
+`--texture-size` accepts `auto` (default), `256`, `512`, `1024`, or
+`2048`. This controls **procedural raster baking**, not the geometry or PNG
+render output resolution. `auto` chooses a bounded power-of-two size from each
+pattern's effective repeat frequency (`scale:` or `pitch:`), 256–1024 pixels.
+Use 2048 for close-up material studies; it increases CPU work and GLB size.
+High-resolution baked rasters use one sample per output pixel; lower-resolution
+ones retain 2×2 supersampling for thin pattern edges.
+
+Image-backed `base_colour` textures keep their original PNG/JPEG image bytes.
+Image-backed and procedural `roughness`/`metallic` textures are combined into
+glTF's linear metallic-roughness packing: roughness in G, metallic in B, R
+unused. Image-derived scalar values are the mean of their RGB channels. The
+other untextured scalar factor stays intact; image maps preserve their native
+resolution in the packed output (up to a 4096px safety cap for mixed maps).
+No gamma transform is applied to roughness/metallic data.
+
+Aitna's `normal:` texture is defined as **bump height**, not as a pre-encoded
+tangent normal map. The exporter generates a glTF tangent-space
+`normalTexture` from that height source. This is a finite-difference
+approximation of the Blender bump-node reference, so close material
+equivalence still needs visual verification. The GLB uses linear trilinear
+texture sampling with mipmaps, while repeating patterns retain repeat wrap
+and one-shot gradients retain clamp wrap.
+
+The `--json` export review includes `texture_bake.mode`,
+`requested_size`, and `auto_max`.
+
+## Promoted release branch
+
+The release workflow is .github/workflows/release-cli-deb.yml. Normal
+development lands on main, then a PR promotes the tested state to the
+releases/latest branch.
+
+A push to releases/latest builds and tests the native CLI on Ubuntu 22.04
+(glibc 2.35), packages an amd64 .deb, installs it inside a clean Debian 12
+container and exports a GLB. Only after those checks pass is a GitHub Release
+created from the exact commit. A separate GitHub-hosted runner downloads the
+actual published release asset through the GitHub Releases API, verifies its
+SHA256, installs it with APT, and exercises export + GLB structure validation.
+
+The release tag is cli-v0.1.0+git<commit>, so each published commit is
+identifiable. A pull request into main runs the tests, the parity gates and
+the GLB export only: it does not package, because nothing consumes that
+package. A pull request into releases/latest (a promotion) and a manual
+workflow run also package and install the .deb, without publishing. A pull
+request that changes only Markdown or agent-plans/ does not run the workflow.
+Only pushes to releases/latest publish a release.
+
+The downstream render-glb probe uses xvfb-run and is deliberately separate:
+a third-party WebGL renderer failure does not mean Aitna exported a bad GLB.
+The workflow uploads the GLB, reviews, renderer logs, and any generated PNG.
+
+## Local recipe
+
+    cd rust
+    cargo test --locked -p aitna-cli -p aitna-wasm
+    cargo build --release --locked -p aitna-cli
+    cd ..
+    bash packaging/debian/build-deb.sh
+    sudo apt-get install ./dist/aitna_*_amd64.deb
+    aitna export glb aitna/eval/programs/beacon_plinth.aitna -o /tmp/beacon.glb
+    python3 packaging/validate-glb.py /tmp/beacon.glb
+
+Optional visualization uses an independently installed renderer:
+
+    npm install --global render-glb
+    xvfb-run -a render-glb /tmp/beacon.glb /tmp/beacon.png --width 640 --height 640
+
+The Debian package itself requires no graphics stack, browser, Python or
+Blender. The first CI release target is Linux amd64 only.

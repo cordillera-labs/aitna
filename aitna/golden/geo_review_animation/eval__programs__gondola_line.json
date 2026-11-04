@@ -1,0 +1,196 @@
+{
+  "advisories": [
+    {
+      "code": "B-CARRY",
+      "joint": "ride",
+      "parts": [
+        "cable"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "gondola",
+        "pylon_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "gondola",
+        "pylon_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "gondola",
+        "sheave_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "gondola",
+        "sheave_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable",
+        "pylon_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable",
+        "pylon_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable",
+        "sheave_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable",
+        "sheave_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "footing_left",
+        "pylon_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "footing_right",
+        "pylon_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "pylon_left",
+        "sheave_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "pylon_right",
+        "sheave_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "pylon_left",
+          "sheave_left",
+          0.09000015121354557
+        ],
+        [
+          "pylon_right",
+          "sheave_right",
+          0.09000015121354557
+        ],
+        [
+          "pylon_left",
+          "footing_left",
+          0.07500000149049839
+        ],
+        [
+          "pylon_right",
+          "footing_right",
+          0.07500000149049839
+        ],
+        [
+          "pylon_left",
+          "cable",
+          0.0414345113191289
+        ],
+        [
+          "pylon_right",
+          "cable",
+          0.041432838040098466
+        ],
+        [
+          "sheave_left",
+          "cable",
+          0.02500000088475643
+        ],
+        [
+          "sheave_right",
+          "cable",
+          0.02500000088475643
+        ]
+      ],
+      "parts": [
+        "cable",
+        "footing_left",
+        "footing_right",
+        "pylon_left",
+        "pylon_right",
+        "sheave_left",
+        "sheave_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "footing_left",
+        "pylon_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "footing_right",
+        "pylon_right"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "cable",
+    "footing_left",
+    "footing_right",
+    "gondola",
+    "pylon_left",
+    "pylon_right",
+    "sheave_left",
+    "sheave_right"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/gondola_line.aitna",
+  "shape": "gondola_line",
+  "tier": "animation"
+}

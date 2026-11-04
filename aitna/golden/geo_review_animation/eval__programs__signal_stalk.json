@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "plate",
+    "post"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/signal_stalk.aitna",
+  "shape": "signal_stalk",
+  "tier": "animation"
+}

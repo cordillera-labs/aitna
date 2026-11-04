@@ -1,0 +1,70 @@
+# The ANCHOR_COMPOSITION_PLAN appendix, as a real asset: a hull exposing typed
+# Frame mount PORTS, filled by bolting library parts on — static (attach),
+# rotating (spin … by:), and multi-DOF (an articulated arm mounted by its foot).
+# Authored demo (not a blind-eval artifact).
+# library part: BLINKING BEACON (static mount — a dome with a pulsing lamp)
+beacon = shape {
+  param dome_r: distance in 0.05..0.5 = 0.2
+  param glow: ratio in 0..1 = 0
+  let lamp: Material = material(base_colour: (0.95, 0.2, 0.15), emission_strength: 0.3 + 9 * glow)
+  part dome = sphere(dome_r) ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0))
+  anchor foot = (planar(normal: (0, 0, -1)) on dome) @ center  # base, OUTWARD
+  finish dome with:lamp
+  animate glow loop period: 1.1
+}
+
+# library part: SPINNING TURRET (1 DOF — whole part spins on its mount)
+turret = shape {
+  param base_r: distance in 0.05..0.5 = 0.18
+  param barrel_l: distance in 0.2..1.2 = 0.5
+  part cradle = cyl(base_r, 0.12)
+  part barrel = cyl(0.05, barrel_l) |> rotx(pi / 2) |> move((0, barrel_l / 2 + 0.05, 0.12))
+  anchor foot = (planar(normal: (0, 0, -1)) on cradle) @ center  # base, OUTWARD
+  finish all with:material(base_colour: (0.4, 0.42, 0.46), metallic: 0.9)
+}
+
+# library part: MANIPULATOR ARM (multi-DOF; internal hinges = Axis ports)
+manipulator_arm = shape {
+  param boom_l: distance in 0.3..1.2 = 0.8
+  param shoulder: angle in -1.2..1.2 = 0
+  param bend: angle in -2.4..0 = -0.7
+  param wrist: angle in -1.5..1.5 = 0
+  part base = cyl(0.12, 0.1)
+  # joints ANNOTATE placement: every segment authored AT its pivot
+  part upper = cyl(0.06, boom_l) |> move((0, 0, boom_l / 2 + 0.1))
+  part fore = cyl(0.05, boom_l) |> move((0, 0, 3 * boom_l / 2 + 0.1))
+  part hand = box((-0.04, -0.08, 0), (0.04, 0.08, 0.12)) |> move((0, 0, 2 * boom_l + 0.1))
+  anchor shoulder_ax = axis(segment((-0.14, 0, 0.1), (0.14, 0, 0.1)))
+  anchor elbow_ax = axis(segment((-0.1, 0, boom_l + 0.1), (0.1, 0, boom_l + 0.1)))
+  anchor wrist_ax = axis(segment((-0.08, 0, 2 * boom_l + 0.1), (0.08, 0, 2 * boom_l + 0.1)))
+  joint sh = hinge upper to:shoulder_ax -> a = shoulder
+  joint el = hinge fore on sh to:elbow_ax -> b = bend
+  joint wr = hinge hand on el to:wrist_ax -> c = wrist
+  anchor foot = (planar(normal: (0, 0, -1)) on base) @ center  # base, OUTWARD
+  finish all with:material(base_colour: (0.88, 0.82, 0.4))
+}
+
+# THE FRIGATE: a hull exposing typed mount ports, filled by bolting parts on
+frigate = shape {
+  param hull_l: distance in 2..8 = 4
+  part fuselage = cyl(0.7, hull_l)  # long axis = local +Z
+  let plating = cylindrical(axis: (0, 0, 1), facing: outward) on fuselage  # WALL chart
+  # Frame ports, authored OUTWARD. Chart u wraps the circumference
+  # (th = TAU*(u-0.5): u=0.50 → +X, u=0.75 → +Y, u=0.00 → -X); v runs the length.
+  anchor dorsal = plating @ (0.75, 0.5)  # +Y = up
+  anchor port_hp = plating @ (0.5, 0.35)  # +X
+  anchor stbd_hp = plating @ (0, 0.35)  # -X
+  anchor nose = (planar(normal: (0, 0, 1)) on fuselage) @ center  # the +Z end cap
+  finish fuselage with:material(base_colour: (0.3, 0.33, 0.38), metallic: 0.6)
+  param slew: angle in 0..tau = 0
+  param reach: angle in -1.2..1.2 = 0
+  param fold: angle in -2.4..0 = -0.7
+  animate slew loop period: 3
+  # STATIC (attach · Frame×Frame mate · 0 DOF)
+  attach beacon(dome_r: 0.2) to:dorsal by:foot
+  # ROTATING (spin · the SAME mate as attach, PLUS a DOF about the port normal)
+  joint scan = hinge turret(barrel_l: 0.6) to:port_hp by:foot -> az = slew
+  attach beacon(dome_r: 0.14) to:stbd_hp by:foot  # same port kind, static
+  # MULTI-DOF (the arm mounts by its foot; shoulder/elbow/wrist ride along)
+  attach manipulator_arm(boom_l: 0.7, shoulder: reach, bend: fold) to:nose by:foot
+}

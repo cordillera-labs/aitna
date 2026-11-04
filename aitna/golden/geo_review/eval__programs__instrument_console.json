@@ -1,0 +1,26 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "cabinet"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 20,
+  "ok": true,
+  "parts": [
+    "cabinet",
+    "gauge",
+    "hero_key",
+    "key_grid_bottom",
+    "key_grid_top_right",
+    "panel_body"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/instrument_console.aitna",
+  "shape": "instrument_console",
+  "tier": "standard"
+}

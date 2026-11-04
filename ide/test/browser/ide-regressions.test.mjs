@@ -1,0 +1,447 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { openExample, startBrowserHarness } from "./harness.mjs";
+
+let harness;
+
+before(async () => { harness = await startBrowserHarness(); });
+after(async () => { await harness?.close(); });
+
+test("selecting a part in an example preserves source and focuses its declaration",
+  { timeout: 180_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "hexapod.aitna", "hexapod");
+
+    const result = await page.evaluate(async () => {
+      const before = window.__ideTest.getState();
+      const part = before.asset.parts.find((candidate) => candidate.source_ref?.line);
+      if (!part) return { error: "example has no source-addressable part" };
+      await window.__ideTest.selectPart(part.id);
+      const after = window.__ideTest.getState();
+      const head = window.__ideEditor.state.selection.main.head;
+      return {
+        beforeSource: before.source,
+        afterSource: after.source,
+        editorPath: after.editorPath,
+        selectedId: after.selectedTarget?.id,
+        expectedId: part.id,
+        selectedLine: window.__ideEditor.state.doc.lineAt(head).number,
+        expectedLine: part.source_ref.line,
+      };
+    });
+
+    assert.equal(result.error, undefined);
+    assert.equal(result.afterSource, result.beforeSource, "part selection erased or changed source");
+    assert.equal(result.editorPath, "example:hexapod.aitna");
+    assert.equal(result.selectedId, result.expectedId);
+    assert.equal(result.selectedLine, result.expectedLine);
+  });
+
+test("Ctrl+/ toggles the current # line-comment syntax", { timeout: 120_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openExample(page, "hexapod.aitna", "hexapod");
+
+  const original = await page.evaluate(() => {
+    const doc = window.__ideEditor.state.doc;
+    let line = 1;
+    for (let i = 1; i <= doc.lines; i++) {
+      if (/=\s*shape\s*\{/.test(doc.line(i).text)) { line = i; break; }
+    }
+    window.__ideTest.selectSourceLine(line, 1);
+    return { line, text: doc.line(line).text };
+  });
+  await page.keyboard.press("Control+/");
+  const commented = await page.evaluate((line) => window.__ideEditor.state.doc.line(line).text,
+    original.line);
+  assert.match(commented, /^\s*#\s/);
+  assert.ok(!commented.includes("--"), "comment command inserted the retired -- marker");
+
+  await page.keyboard.press("Control+/");
+  const restored = await page.evaluate((line) => window.__ideEditor.state.doc.line(line).text,
+    original.line);
+  assert.equal(restored, original.text);
+});
+
+test("desktop editor activity rail selects and collapses Source or Structure",
+  { timeout: 120_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "hexapod.aitna", "hexapod");
+
+    const result = await page.evaluate(async () => {
+      const state = () => ({
+        ...window.__ideTest.getState(),
+        sourceHidden: document.getElementById("source-view").hidden,
+        treeHidden: document.getElementById("tree-view").hidden,
+        editorWidth: document.getElementById("editor-pane").getBoundingClientRect().width,
+      });
+      window.__ideTest.setPaneView("tree", true);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const tree = state();
+      document.getElementById("mode-tree").click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const collapsed = state();
+      document.getElementById("mode-source").click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const source = state();
+      return {
+        tree,
+        collapsed,
+        source,
+        hasSeparateCodeButton: !!document.getElementById("code-toggle"),
+      };
+    });
+
+    assert.equal(result.tree.editorTab, "tree");
+    assert.equal(result.tree.treeHidden, false);
+    assert.equal(result.tree.sourceHidden, true);
+    assert.equal(result.collapsed.editorHidden, true);
+    assert.ok(result.collapsed.editorWidth <= 34,
+      `collapsed activity rail is ${result.collapsed.editorWidth}px wide`);
+    assert.equal(result.source.editorHidden, false);
+    assert.equal(result.source.editorTab, "source");
+    assert.equal(result.source.sourceHidden, false);
+    assert.equal(result.source.treeHidden, true);
+    assert.equal(result.hasSeparateCodeButton, false);
+  });
+
+test("source and structure panes use the IDE dark scrollbar palette",
+  { timeout: 120_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "hexapod.aitna", "hexapod");
+    const styles = await page.evaluate(() => {
+      const read = (element) => {
+        const style = getComputedStyle(element);
+        return {
+          colorScheme: style.colorScheme,
+          scrollbarColor: style.scrollbarColor,
+          scrollbarWidth: style.scrollbarWidth,
+        };
+      };
+      return {
+        source: read(document.querySelector("#source-view .cm-scroller")),
+        tree: read(document.getElementById("tree-view")),
+      };
+    });
+    for (const [pane, style] of Object.entries(styles)) {
+      assert.equal(style.colorScheme, "dark", `${pane} pane did not request dark controls`);
+      assert.equal(style.scrollbarWidth, "thin", `${pane} pane scrollbar is not theme-sized`);
+      assert.match(style.scrollbarColor, /rgb\(38, 50, 66\).*rgb\(11, 14, 19\)/,
+        `${pane} pane uses ${style.scrollbarColor}`);
+    }
+  });
+
+test("physical review selector persists strict opt-in without pretending static analysis ran",
+  { timeout: 180_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "hexapod.aitna", "hexapod");
+    await page.selectOption("#lint-tier-select", "animation");
+    await page.waitForFunction(() => window.__ideTest.getState().lintTier === "animation");
+    await page.waitForFunction(() => window.__ideTest.getState().pillBuild.includes("analysis service"),
+      null, { timeout: 120_000 });
+    const state = await page.evaluate(() => ({
+      ...window.__ideTest.getState(),
+      saved: localStorage.getItem("aitna-ide-lint-tier"),
+      desktop: document.getElementById("lint-tier-select").value,
+      mobile: document.getElementById("mobile-lint-tier-select").value,
+    }));
+    assert.equal(state.serviceUp, false);
+    assert.equal(state.saved, "animation");
+    assert.equal(state.desktop, "animation");
+    assert.equal(state.mobile, "animation");
+    assert.match(state.pillBuild, /animation review needs the analysis service/);
+  });
+
+test("multi-material reflector primitives retain correct culling bounds while posed",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "solar_concentrator.aitna", "solar_concentrator", 152);
+    await delay(400);
+
+    const before = await page.evaluate(() => {
+      const asset = window.__ideTest.getState().asset;
+      const firstDrivenJoint = asset.drivers.drive?.[0];
+      let reflectorParts = 0;
+      let primitiveCount = 0;
+      let sharedPositionPairs = 0;
+      let maxBoxError = 0;
+      let maxSphereCenterError = 0;
+      let maxSphereOverflow = 0;
+
+      for (const [name, meshes] of window.__ide.partMeshes) {
+        if (!name.endsWith("reflector")) continue;
+        reflectorParts++;
+        primitiveCount += meshes.length;
+        if (meshes.length > 1
+            && meshes[0].geometry.attributes.position.array
+              === meshes[1].geometry.attributes.position.array) {
+          sharedPositionPairs++;
+        }
+        for (const mesh of meshes) {
+          const position = mesh.geometry.attributes.position;
+          const box = mesh.geometry.boundingBox;
+          const sphere = mesh.geometry.boundingSphere;
+          if (!position || !box || !sphere) {
+            maxBoxError = Infinity;
+            maxSphereCenterError = Infinity;
+            maxSphereOverflow = Infinity;
+            continue;
+          }
+          const lo = [Infinity, Infinity, Infinity];
+          const hi = [-Infinity, -Infinity, -Infinity];
+          for (let i = 0; i < position.count; i++) {
+            const xyz = [position.getX(i), position.getY(i), position.getZ(i)];
+            for (let axis = 0; axis < 3; axis++) {
+              lo[axis] = Math.min(lo[axis], xyz[axis]);
+              hi[axis] = Math.max(hi[axis], xyz[axis]);
+            }
+            const distance = Math.hypot(
+              xyz[0] - sphere.center.x,
+              xyz[1] - sphere.center.y,
+              xyz[2] - sphere.center.z,
+            );
+            maxSphereOverflow = Math.max(maxSphereOverflow, distance - sphere.radius);
+          }
+          const cached = [box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z];
+          const actual = [...lo, ...hi];
+          for (let i = 0; i < actual.length; i++) {
+            maxBoxError = Math.max(maxBoxError, Math.abs(cached[i] - actual[i]));
+          }
+          maxSphereCenterError = Math.max(maxSphereCenterError, Math.hypot(
+            sphere.center.x - (lo[0] + hi[0]) * 0.5,
+            sphere.center.y - (lo[1] + hi[1]) * 0.5,
+            sphere.center.z - (lo[2] + hi[2]) * 0.5,
+          ));
+        }
+      }
+      return {
+        joints: asset.joints.length,
+        fanout: asset.drivers.drive?.length || 0,
+        dof: firstDrivenJoint ? window.__ide.dofs[firstDrivenJoint] : null,
+        reflectorParts,
+        primitiveCount,
+        sharedPositionPairs,
+        maxBoxError,
+        maxSphereCenterError,
+        maxSphereOverflow,
+      };
+    });
+
+    await delay(500);
+    const after = await page.evaluate(() => {
+      const asset = window.__ideTest.getState().asset;
+      const firstDrivenJoint = asset.drivers.drive?.[0];
+      let maxRadius = 0;
+      let maxHeightError = 0;
+      for (const [name, meshes] of window.__ide.partMeshes) {
+        if (!name.endsWith("reflector")) continue;
+        for (const mesh of meshes) {
+          const center = mesh.geometry.boundingBox.getCenter(mesh.position.clone())
+            .applyMatrix4(mesh.matrix);
+          maxRadius = Math.max(maxRadius, Math.hypot(center.x, center.y));
+          maxHeightError = Math.max(maxHeightError, Math.abs(center.z - 0.62));
+        }
+      }
+      return {
+        dof: firstDrivenJoint ? window.__ide.dofs[firstDrivenJoint] : null,
+        maxRadius,
+        maxHeightError,
+      };
+    });
+
+    assert.equal(before.joints, 72);
+    assert.equal(before.fanout, 72);
+    assert.equal(before.reflectorParts, 36);
+    assert.equal(before.primitiveCount, 72);
+    assert.equal(before.sharedPositionPairs, 36,
+      "fixture no longer exercises shared multi-material position buffers");
+    assert.ok(before.maxBoxError <= 1e-5, `stale bounding box error ${before.maxBoxError}`);
+    assert.ok(before.maxSphereCenterError <= 1e-5,
+      `stale bounding sphere center error ${before.maxSphereCenterError}`);
+    assert.ok(before.maxSphereOverflow <= 1e-5,
+      `bounding sphere excludes vertices by ${before.maxSphereOverflow}`);
+    assert.notEqual(before.dof, null);
+    assert.notEqual(after.dof, null);
+    assert.ok(Math.abs(after.dof - before.dof) > 1e-4, "drive did not animate the rig");
+    assert.ok(after.maxRadius <= 4.7, `reflector left field radius (${after.maxRadius})`);
+    assert.ok(after.maxHeightError <= 0.02,
+      `reflector left its pitch pivot (${after.maxHeightError})`);
+
+    // Sweep the same phase slider a visitor sees and compare the reflector's
+    // world-space +Z axis between adjacent frames. Before shortest-arc angle
+    // interpolation, atan2's +π/-π representation boundary produced roughly
+    // one-radian jumps here even though the two endpoint aims are equivalent.
+    const maxOrientationStep = await page.evaluate(async () => {
+      const previous = new Map();
+      let worst = 0;
+      const frame = () => new Promise((resolve) => requestAnimationFrame(
+        () => requestAnimationFrame(resolve)));
+      for (let sample = 0; sample <= 120; sample++) {
+        window.__ideTest.setChannelPhase("drive", sample / 120);
+        await frame();
+        for (const [name, meshes] of window.__ide.partMeshes) {
+          if (!name.endsWith("reflector") || !meshes.length) continue;
+          const e = meshes[0].matrix.elements;
+          const length = Math.hypot(e[8], e[9], e[10]) || 1;
+          const normal = [e[8] / length, e[9] / length, e[10] / length];
+          const prior = previous.get(name);
+          if (prior) {
+            const dot = Math.max(-1, Math.min(1,
+              prior[0] * normal[0] + prior[1] * normal[1] + prior[2] * normal[2]));
+            worst = Math.max(worst, Math.acos(dot));
+          }
+          previous.set(name, normal);
+        }
+      }
+      return worst;
+    });
+    assert.ok(maxOrientationStep < 0.35,
+      `heliostat animation jumped ${maxOrientationStep} radians between adjacent frames`);
+    t.diagnostic(`maximum adjacent heliostat orientation step: ${maxOrientationStep.toFixed(4)} rad`);
+  });
+
+// ------------------------------------------------- staged preview (Part F) --
+// The staged preview loads the REAL export bytes back and lights them. Three
+// claims it must never overstate, and this suite pins each one:
+//   - the profile is `three`, whatever `#target-select` holds;
+//   - the motion is the exported clip's, replayed by an `AnimationMixer`;
+//   - a channel the exporter could not carry is NAMED, not silently still.
+test("the staged preview replays the exported clip and names the omitted channels",
+  { timeout: 300_000 }, async (t) => {
+    const page = await harness.newPage(t);
+
+    // A joint clip: the exported file drives its own nodes, so the staged scene
+    // MOVES. Its material channel is not in the file, so the mode says so.
+    await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+    // Pick a profile the preview must OVERRIDE. Staged fidelity is three.js.
+    await page.evaluate(() => {
+      const sel = document.getElementById("target-select");
+      sel.value = "unreal";
+      sel.dispatchEvent(new Event("change"));
+    });
+    const spinner = await page.evaluate(async () => {
+      const cap = await window.__ideTest.captureStagedScreenshotBytesTest({ keepOpen: true });
+      const rest = window.__ideTest.stagedStateTest();
+      window.__ideTest.stepStagedTest(0.4);
+      const moved = window.__ideTest.stagedStateTest();
+      const barVisible = !document.getElementById("staged-bar").hidden;
+      const barText = document.getElementById("staged-bar").textContent;
+      window.__ideTest.toggleStagedTest();
+      return {
+        cap,
+        barVisible,
+        barText,
+        clips: rest.clips,
+        moved: JSON.stringify(rest.nodeSignature) !== JSON.stringify(moved.nodeSignature),
+        offAfterToggle: window.__ideTest.stagedStateTest().on,
+      };
+    });
+    assert.equal(spinner.cap.ok, true, spinner.cap.reason);
+    assert.equal(spinner.cap.profile, "three",
+      "the staged preview must pin the three.js profile, not the export dropdown");
+    assert.ok(spinner.cap.byteLength > 0, "the staged capture produced no image");
+    assert.ok(spinner.clips.length >= 1, "the exported file carried no clip to replay");
+    assert.equal(spinner.moved, true,
+      "the AnimationMixer did not move the exported scene");
+    assert.equal(spinner.barVisible, true, "the staged status strip stayed hidden");
+    assert.ok(spinner.barText.includes("profile three"),
+      `the staged strip did not name its profile: ${spinner.barText}`);
+    assert.equal(spinner.cap.silentChannels.join(","), "beam",
+      `unexpected omitted-channel set: ${JSON.stringify(spinner.cap.silentChannels)}`);
+    assert.match(spinner.cap.coverage, /^1 channel is not in the exported clip: beam$/);
+    assert.equal(spinner.offAfterToggle, false, "the staged mode did not exit");
+    t.diagnostic(`gear_spinner_beacon staged: ${spinner.cap.byteLength} B, `
+      + `${spinner.cap.clipTracks} tracks, coverage "${spinner.cap.coverage}"`);
+
+    // A geometry channel and a material channel: both are absent from the
+    // exported clip, so the staged scene is STILL and must say why.
+    for (const [file, shape, channel] of [
+      ["gyro_gimbal.aitna", "gyro_gimbal", "spin"],
+      ["iris_hatch.aitna", "iris_hatch", "aperture"],
+      ["spectrum_ring.aitna", "spectrum_ring", "drive"],
+    ]) {
+      await openExample(page, file, shape);
+      const r = await page.evaluate(async () => {
+        const cap = await window.__ideTest.captureStagedScreenshotBytesTest();
+        return cap;
+      });
+      assert.equal(r.ok, true, `${file}: ${r.reason}`);
+      assert.equal(r.clips, 0, `${file} unexpectedly exported a node clip`);
+      assert.deepEqual(r.silentChannels, [channel],
+        `${file} named the wrong omitted channels: ${JSON.stringify(r.silentChannels)}`);
+      assert.equal(r.coverage, `1 channel is not in the exported clip: ${channel}`);
+      t.diagnostic(`${file} staged: ${r.byteLength} B, coverage "${r.coverage}"`);
+    }
+
+    // A design with no channel at all: the mode stages it and claims nothing.
+    await openExample(page, "faceted_gem.aitna", "faceted_gem");
+    const gem = await page.evaluate(() => window.__ideTest.captureStagedScreenshotBytesTest());
+    assert.equal(gem.ok, true, gem.reason);
+    assert.ok(gem.byteLength > 0, "the static staged capture produced no image");
+    assert.deepEqual(gem.silentChannels, []);
+    assert.equal(gem.coverage, "");
+    t.diagnostic(`faceted_gem staged: ${gem.byteLength} B, no coverage note`);
+  });
+
+// The phone layout shares the one renderer and the one canvas, so the mode
+// costs nothing extra there — but the viewport toolbar it is reached from is
+// laid out differently, and the status strip has to fit.
+test("the staged preview works in the phone layout", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t, { viewport: { width: 390, height: 780 } });
+  await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+  const r = await page.evaluate(async () => {
+    const cap = await window.__ideTest.captureStagedScreenshotBytesTest({ keepOpen: true });
+    const bar = document.getElementById("staged-bar");
+    const pane = document.getElementById("view-pane");
+    const btn = [...document.querySelectorAll("#vtoolbar button")]
+      .find((b) => b.textContent.includes("staged"));
+    const box = bar.getBoundingClientRect();
+    const out = {
+      cap,
+      barVisible: !bar.hidden,
+      barFits: box.width <= pane.getBoundingClientRect().width,
+      toolbarButton: !!btn && btn.getAttribute("aria-pressed") === "true",
+      contextHidden: getComputedStyle(document.getElementById("viewport-context"))
+        .display === "none",
+    };
+    window.__ideTest.toggleStagedTest();
+    out.exited = !window.__ideTest.stagedStateTest().on;
+    return out;
+  });
+  assert.equal(r.cap.ok, true, r.cap.reason);
+  assert.equal(r.cap.profile, "three");
+  assert.equal(r.barVisible, true, "the staged strip is hidden on a phone viewport");
+  assert.equal(r.barFits, true, "the staged strip overflows the phone viewport");
+  assert.equal(r.toolbarButton, true, "the staged toolbar button is missing or unpressed");
+  assert.equal(r.contextHidden, true,
+    "the selection context stayed on top of the staged strip");
+  assert.equal(r.exited, true, "the staged mode did not exit on a phone viewport");
+  t.diagnostic(`phone staged capture: ${r.cap.byteLength} B`);
+});
+
+// A geometry channel changes the MESH, not a pose matrix, so a GIF of one needs
+// the realizer per frame. The capture used to skip that and wrote one image 24
+// times over. `distinctFrames` is the decisive count.
+test("a geometry-channel gif records real motion, not one repeated frame",
+  { timeout: 300_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "spectrum_ring.aitna", "spectrum_ring");
+    const gif = await page.evaluate(() => window.__ideTest.captureGifBytesTest());
+    assert.equal(gif.ok, true, gif.reason);
+    assert.equal(gif.signature, "GIF89a");
+    assert.ok(gif.distinctFrames > 1,
+      `the geometry-channel gif recorded ${gif.distinctFrames} distinct frame(s)`);
+    t.diagnostic(`spectrum_ring gif: ${gif.byteLength} B, `
+      + `${gif.distinctFrames} distinct frames`);
+
+    // The capture is sized by a named constant, not by the device pixel ratio,
+    // and it restores the viewport it borrowed.
+    const shot = await page.evaluate(async () => {
+      const before = window.__ideTest.rendererSizeTest();
+      const cap = await window.__ideTest.captureScreenshotBytesTest();
+      const after = window.__ideTest.rendererSizeTest();
+      return { cap, before, after, restored: JSON.stringify(before) === JSON.stringify(after) };
+    });
+    assert.equal(shot.cap.ok, true, shot.cap.reason);
+    assert.equal(shot.restored, true, "the capture left the viewport resized");
+  });

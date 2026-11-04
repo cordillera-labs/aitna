@@ -1,0 +1,4300 @@
+{
+  "aitna_ir": 6,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [
+    {
+      "domain": null,
+      "ease": null,
+      "mode": "loop",
+      "name": "drive",
+      "period": 3.2
+    }
+  ],
+  "drivers": {},
+  "edges": [
+    {
+      "child": "bars::0__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::0__stem"
+    },
+    {
+      "child": "bars::1__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::1__stem"
+    },
+    {
+      "child": "bars::2__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::2__stem"
+    },
+    {
+      "child": "bars::3__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::3__stem"
+    },
+    {
+      "child": "bars::4__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::4__stem"
+    },
+    {
+      "child": "bars::5__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::5__stem"
+    },
+    {
+      "child": "bars::6__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::6__stem"
+    },
+    {
+      "child": "bars::7__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::7__stem"
+    },
+    {
+      "child": "bars::8__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::8__stem"
+    },
+    {
+      "child": "bars::9__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::9__stem"
+    },
+    {
+      "child": "bars::10__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::10__stem"
+    },
+    {
+      "child": "bars::11__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::11__stem"
+    },
+    {
+      "child": "bars::12__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::12__stem"
+    },
+    {
+      "child": "bars::13__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::13__stem"
+    },
+    {
+      "child": "bars::14__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::14__stem"
+    },
+    {
+      "child": "bars::15__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::15__stem"
+    },
+    {
+      "child": "bars::16__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::16__stem"
+    },
+    {
+      "child": "bars::17__stem",
+      "host_part": "bars",
+      "kind": "instance-part",
+      "parent": "bars",
+      "part": "bars::17__stem"
+    }
+  ],
+  "finishes": [
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 4.1,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::0__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 5.1773658676541086,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m1",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::1__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 6.124784909883601,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m2",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::2__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 6.827983878778161,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m3",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::3__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 7.202146207938962,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m4",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::4__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 7.202142189503816,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m5",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::5__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 6.827972308157547,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m6",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::6__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 6.124767182671592,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m7",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::7__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 5.177344122023995,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m8",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::8__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 4.099976858807849,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m9",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::9__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 3.0226123867739236,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m10",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::10__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 2.075197363013666,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m11",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::11__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 1.3720045507484548,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m12",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::12__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 0.9978497737933122,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m13",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::13__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 0.9978618290987536,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m14",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::14__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 1.372039262610294,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m15",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::15__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 2.075250544649694,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m16",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::16__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.35,
+          0.85
+        ],
+        "emission": [
+          0.2,
+          0.7,
+          1.0
+        ],
+        "emission_strength": 3.022677623664261,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.3,
+        "mid": "m17",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "bars::17__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.06,
+          0.07,
+          0.09
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 0.8,
+        "mid": "m18",
+        "name": null,
+        "normal": null,
+        "roughness": 0.5,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "dais"
+      ],
+      "uv": ""
+    }
+  ],
+  "instances": [
+    {
+      "id": "bars",
+      "parent_joint": null,
+      "parent_part": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    }
+  ],
+  "joints": [],
+  "param_values": {},
+  "params": {
+    "drive": {
+      "default": 0.0,
+      "domain": [
+        0.0,
+        1.0
+      ],
+      "kind": "ratio"
+    }
+  },
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "cyl",
+          "params": {
+            "h": [
+              "rat",
+              "4/25"
+            ],
+            "r": [
+              "rat",
+              "7/10"
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "2/25"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "dais",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 51,
+        "end_line": 15,
+        "kind": "part",
+        "line": 15,
+        "name": "dais",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.0,
+        0.08
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 51,
+        "end_line": 15,
+        "kind": "part",
+        "line": 15,
+        "name": "dais",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "scale",
+                [
+                  "rat",
+                  "1"
+                ],
+                [
+                  "rat",
+                  "1"
+                ],
+                [
+                  "rat",
+                  "11/10"
+                ]
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::0__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.377036937396771,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "1/18"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::1__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.620658976827212,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "1/9"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::2__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.80148156882867,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "mul",
+                [
+                  "rat",
+                  "1"
+                ],
+                [
+                  "sqrt",
+                  [
+                    "rat",
+                    "3"
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "1/6"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::3__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.8976947391843046,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "2/9"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::4__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.8976937058724097,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "5/18"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::5__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.8014785935262265,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "-1"
+              ],
+              [
+                "mul",
+                [
+                  "rat",
+                  "1"
+                ],
+                [
+                  "sqrt",
+                  [
+                    "rat",
+                    "3"
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "1/3"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::6__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.6206544184012666,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "7/18"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::7__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.3770313456633132,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "4/9"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::8__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0999940494077327,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "-2"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "1/2"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::9__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.8229574708847232,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "5/9"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::10__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.5793364647749428,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "11/18"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::11__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.39851545590674553,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "-1"
+              ],
+              [
+                "mul",
+                [
+                  "rat",
+                  "-1"
+                ],
+                [
+                  "sqrt",
+                  [
+                    "rat",
+                    "3"
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "2/3"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::12__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.3023042275468517,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "13/18"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::13__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.3023073274825367,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "7/9"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::14__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.39852438181407557,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "mul",
+                [
+                  "rat",
+                  "-1"
+                ],
+                [
+                  "sqrt",
+                  [
+                    "rat",
+                    "3"
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "5/6"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::15__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.5793501400527784,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "2/9"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "-1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "4/9"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "add",
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "13/18"
+                      ]
+                    ]
+                  ],
+                  [
+                    "mul",
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "cospi",
+                      [
+                        "rat",
+                        "17/18"
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "8/9"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::16__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "7/50"
+                ],
+                [
+                  "rat",
+                  "1"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "-7/50"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.8229742460850957,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "8/9"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "10/9"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "add",
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "25/18"
+                    ]
+                  ]
+                ],
+                [
+                  "mul",
+                  [
+                    "rat",
+                    "-1"
+                  ],
+                  [
+                    "cospi",
+                    [
+                      "rat",
+                      "29/18"
+                    ]
+                  ]
+                ]
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ],
+            [
+              "rot",
+              "z",
+              [
+                "turns",
+                [
+                  "rat",
+                  "17/18"
+                ]
+              ]
+            ]
+          ]
+        },
+        "place": true
+      },
+      "id": "bars::17__stem",
+      "instance": "bars",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 124,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "bars",
+        "path": "aitna/gallery/spectrum_ring.aitna"
+      }
+    }
+  ],
+  "shape": "spectrum_ring",
+  "skips": [],
+  "source": "aitna/gallery/spectrum_ring.aitna"
+}

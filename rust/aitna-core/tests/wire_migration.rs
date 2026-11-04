@@ -1,0 +1,223 @@
+//! The wire MIGRATION to the current wire (texture-sort plan §13), the twin of
+//! `_test_migration` in `aitna/test_ir_wire.py`: 3.x, 4.x and 5.x → 6.0.
+//!
+//! IR 6.0 writes exact values, so each comparison reads the current golden
+//! LOWERED to f64 ([`lower_6`]) and allows the one rounding of each exact value
+//! ([`same_lowered`]); an older wire held the f64 arithmetic.
+//!
+//! Each fixture in `aitna/golden/ir_wire_3x_fixtures/` is a 3.x wire golden
+//! copied byte for byte from the commit before the 4.0 release. The test
+//! migrates it with [`AssetIR::migrate`] and compares the result with
+//! the current golden of the same asset, after it removes the two things a 3.x wire
+//! cannot hold: every `Xf.place` mark, and the `null` of each unstated
+//! material channel (each MaterialDef is completed). Every other value must be
+//! equal.
+
+use std::path::{Path, PathBuf};
+
+use aitna_core::ir::AssetIR;
+use serde_json::Value;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
+}
+
+fn load(rel: &str) -> Value {
+    let text = std::fs::read_to_string(root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+    serde_json::from_str(&text).unwrap()
+}
+
+/// The node names of an exact expression on the 6.0 wire (opsem §7.1).
+const NODES: &[&str] = &["rat", "turns", "pi", "sqrt", "cospi", "sinpi", "add", "mul", "neg", "inv"];
+
+/// `test_ir_wire.py::_lower_6`: a 6.0 wire in the f64 form an older wire holds.
+fn lower_6(v: &Value) -> Value {
+    match v {
+        Value::Array(a) => {
+            if let Some(Value::String(h)) = a.first() {
+                if NODES.contains(&h.as_str()) {
+                    let e = aitna_core::exactnum::Exact::from_wire(v).expect("an exact expression");
+                    return serde_json::json!(e.lower());
+                }
+            }
+            Value::Array(a.iter().map(lower_6).collect())
+        }
+        Value::Object(m) => {
+            if m.get("$").and_then(Value::as_str) == Some("Mat4") {
+                if let Some(chain) = m.get("x") {
+                    let mat = aitna_core::wire6::mat_from_chain(chain).expect("a chain");
+                    return serde_json::json!({"$": "Mat4", "m": mat.m.to_vec()});
+                }
+            }
+            let mut out = serde_json::Map::new();
+            for (k, x) in m {
+                if k == "x" && !m.contains_key("$") {
+                    continue; // a joint's or an anchor's exact record
+                }
+                if k == "param_values" {
+                    let pv = x
+                        .as_object()
+                        .unwrap()
+                        .iter()
+                        .map(|(n, p)| {
+                            let low = match p {
+                                Value::String(_) => {
+                                    serde_json::json!(aitna_core::exactnum::param_value(p).unwrap().f())
+                                }
+                                other => lower_6(other),
+                            };
+                            (n.clone(), low)
+                        })
+                        .collect();
+                    out.insert(k.clone(), Value::Object(pv));
+                    continue;
+                }
+                out.insert(k.clone(), lower_6(x));
+            }
+            Value::Object(out)
+        }
+        _ => v.clone(),
+    }
+}
+
+/// `a == b`, except that two numbers may differ by the rounding of an exact
+/// value (4 ulps). `None` when they differ otherwise.
+fn same_lowered(a: &Value, b: &Value) -> Option<usize> {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => {
+            let (x, y) = (x.as_f64()?, y.as_f64()?);
+            if x == y {
+                return Some(0);
+            }
+            let ulp = |v: f64| {
+                let v = v.abs();
+                f64::from_bits(v.to_bits() + 1) - v
+            };
+            (((x - y).abs()) <= 4.0 * ulp(x.abs().max(y.abs()))).then_some(1)
+        }
+        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
+            x.iter().zip(y).try_fold(0, |n, (p, q)| Some(n + same_lowered(p, q)?))
+        }
+        (Value::Object(x), Value::Object(y)) if x.len() == y.len() => {
+            x.iter().try_fold(0, |n, (k, p)| Some(n + same_lowered(p, y.get(k)?)?))
+        }
+        _ => (a == b).then_some(0),
+    }
+}
+
+/// The 4.0 wire `v` less its `Xf.place` marks, with each MaterialDef completed.
+fn strip_4_only(v: &Value) -> Value {
+    match v {
+        Value::Array(a) => Value::Array(a.iter().map(strip_4_only).collect()),
+        Value::Object(m) => {
+            let tag = m.get("$").and_then(Value::as_str);
+            let mut out = serde_json::Map::new();
+            for (k, x) in m {
+                if tag == Some("Xf") && k == "place" {
+                    continue;
+                }
+                out.insert(k.clone(), strip_4_only(x));
+            }
+            if tag == Some("MaterialDef") {
+                aitna_core::geo::complete_object(&mut out);
+            }
+            Value::Object(out)
+        }
+        _ => v.clone(),
+    }
+}
+
+/// (3.x fixture, the 4.0 golden of the same asset)
+const FIXTURES: &[(&str, &str)] = &[
+    (
+        "aitna/golden/ir_wire_3x_fixtures/hazard_bollard.ir.json",
+        "aitna/golden/ir_wire/hazard_bollard.ir.json",
+    ),
+    (
+        "aitna/golden/ir_wire_3x_fixtures/hinge_walker.ir.json",
+        "aitna/golden/ir_wire/hinge_walker.ir.json",
+    ),
+    (
+        "aitna/golden/ir_wire_3x_fixtures/tex_image_probe.ir.json",
+        "aitna/golden/ir_wire_postfreeze/tex_image_probe.ir.json",
+    ),
+];
+
+#[test]
+fn a_3x_wire_migrates_to_the_current_wire_less_place_marks_and_nulls() {
+    for (old, new) in FIXTURES {
+        let v3 = load(old);
+        assert_eq!(v3["aitna_ir"], 3, "{old} is a 3.x fixture");
+        let got = AssetIR::migrate(&v3).expect("migrates");
+        assert!(same_lowered(&got, &strip_4_only(&lower_6(&load(new)))).is_some(), "{old}");
+        AssetIR::from_wire(&got.to_string()).expect("a 6.0 reader reads the result");
+    }
+}
+
+/// (4.x fixture, the current golden of the same asset). 5.0 only added `TexOp`
+/// operations, so a migrated 4.x wire equals the golden lowered, with nothing
+/// removed. The fixtures are the 4.0 goldens of the commit before 5.0.
+const FIXTURES_4: &[(&str, &str)] = &[
+    (
+        "aitna/golden/ir_wire_4x_fixtures/hinge_walker.ir.json",
+        "aitna/golden/ir_wire/hinge_walker.ir.json",
+    ),
+    (
+        "aitna/golden/ir_wire_4x_fixtures/tex_image_probe.ir.json",
+        "aitna/golden/ir_wire_postfreeze/tex_image_probe.ir.json",
+    ),
+];
+
+#[test]
+fn a_4x_wire_migrates_to_the_current_wire_by_its_header() {
+    for (old, new) in FIXTURES_4 {
+        let v4 = load(old);
+        assert_eq!(v4["aitna_ir"], 4, "{old} is a 4.x fixture");
+        let got = AssetIR::migrate(&v4).expect("migrates");
+        assert!(same_lowered(&got, &lower_6(&load(new))).is_some(), "{old}");
+        AssetIR::from_wire(&got.to_string()).expect("a 6.0 reader reads the result");
+    }
+}
+
+/// (5.x fixture, the 6.0 golden of the same asset). A 5.x wire is valid 6.0
+/// content, so the migration changes only the header, and the result equals
+/// the 6.0 golden lowered. The fixtures are the 5.0 goldens of the commit
+/// before 6.0.
+const FIXTURES_5: &[(&str, &str)] = &[
+    (
+        "aitna/golden/ir_wire_5x_fixtures/hinge_walker.ir.json",
+        "aitna/golden/ir_wire/hinge_walker.ir.json",
+    ),
+    (
+        "aitna/golden/ir_wire_5x_fixtures/tex_image_probe.ir.json",
+        "aitna/golden/ir_wire_postfreeze/tex_image_probe.ir.json",
+    ),
+];
+
+#[test]
+fn a_5x_wire_migrates_to_the_current_wire_by_its_header() {
+    for (old, new) in FIXTURES_5 {
+        let v5 = load(old);
+        assert_eq!(v5["aitna_ir"], 5, "{old} is a 5.x fixture");
+        let got = AssetIR::migrate(&v5).expect("migrates");
+        assert_eq!(got["aitna_ir"], 6);
+        let mut header_only = v5.clone();
+        header_only["aitna_ir"] = serde_json::json!(6);
+        assert_eq!(got, header_only, "{old}: only the header changes");
+        assert!(same_lowered(&got, &lower_6(&load(new))).is_some(), "{old}");
+        AssetIR::from_wire(&got.to_string()).expect("a 6.0 reader reads the result");
+    }
+}
+
+#[test]
+fn a_6_0_reader_refuses_an_older_wire_and_names_the_migration() {
+    for old in [FIXTURES[1].0, FIXTURES_4[0].0, FIXTURES_5[0].0] {
+        let v = load(old);
+        let err = AssetIR::from_wire(&v.to_string()).expect_err("an old wire");
+        assert!(err.contains("AssetIR::migrate"), "{err}");
+    }
+    assert!(AssetIR::migrate(&load(FIXTURES[1].1)).is_err(), "a 6.0 wire does not migrate");
+}

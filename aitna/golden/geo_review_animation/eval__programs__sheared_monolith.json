@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "slab"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/sheared_monolith.aitna",
+  "shape": "sheared_monolith",
+  "tier": "animation"
+}

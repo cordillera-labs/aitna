@@ -1,0 +1,46 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "pipe",
+        "slab"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "slab",
+          "pipe",
+          0.11782533715817894
+        ]
+      ],
+      "parts": [
+        "pipe",
+        "slab"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "pipe",
+        "slab"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "pipe",
+    "slab"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/region_finish_probe.aitna",
+  "shape": "region_finish_probe",
+  "tier": "animation"
+}

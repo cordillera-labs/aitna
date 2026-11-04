@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "bowl",
+    "sensors"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/dish_sensor_bowl.aitna",
+  "shape": "dish_sensor_bowl",
+  "tier": "standard"
+}

@@ -1,0 +1,154 @@
+/**
+ * The in-page tool-use loop (plan Part B).
+ *
+ * user message → model → tool calls → execute in the wasm worker → tool results
+ * → model → … until the model stops, a guardrail fires, or the visitor
+ * interrupts. Provider-agnostic: `providers.js` owns both wire shapes, `tools.js`
+ * owns the schema and the dispatch, and this file owns the control flow, the
+ * budget and the abort.
+ *
+ * PURE of the DOM: the caller passes `fetchImpl` and an `events` sink, so the
+ * unit test drives the whole loop against a scripted fake provider.
+ */
+
+import { TOOL_SPECS, dispatchTool } from "./tools.js";
+
+/**
+ * The guardrail defaults, all overridable per session from the panel.
+ *
+ * `maxToolCalls` is the plan's per-turn tool-call ceiling. 25 is roughly what an
+ * authoring task needs — read the source, edit, check, realize, look, edit
+ * again — while still stopping a loop that has started to thrash.
+ */
+export const DEFAULT_LIMITS = {
+  maxToolCalls: 25,        // tool calls in one visitor turn
+  maxSteps: 30,            // model round trips in one visitor turn
+  maxTokens: 8192,         // per model response
+  hardStopUsd: 1.0,        // cumulative session spend estimate the visitor sets
+};
+
+export const STOP_REASONS = {
+  DONE: "done",
+  TOOL_CEILING: "tool-ceiling",
+  STEP_CEILING: "step-ceiling",
+  HARD_STOP: "hard-stop",
+  INTERRUPTED: "interrupted",
+  REFUSAL: "refusal",
+  ERROR: "error",
+};
+
+/** Spend estimate in USD from the provider's own usage fields and price row. */
+export function estimateCost(usage, price) {
+  if (!price) return 0;
+  return ((usage.input || 0) * (price.input || 0)
+    + (usage.output || 0) * (price.output || 0)) / 1e6;
+}
+
+const emit = (events, type, payload) => { try { events?.[type]?.(payload); } catch { /* a UI sink must never break the loop */ } };
+
+/**
+ * Run ONE visitor turn to completion.
+ *
+ * @param {object} o
+ * @param {object} o.provider  from `providers.js`
+ * @param {function} o.fetchImpl  `fetch`, or a fake
+ * @param {string} o.system  the system prompt
+ * @param {Array} o.messages  the LIVE conversation array — mutated in place, so
+ *   an interrupted turn leaves a resumable history behind
+ * @param {object} o.host  the tool host (see `tools.js`)
+ * @param {object} [o.limits]
+ * @param {AbortSignal} [o.signal]  aborts the fetch AND the next tool boundary
+ * @param {object} [o.events]  { assistant, tool, usage, error }
+ * @param {object} [o.budget]  { usd, input, output } carried across turns
+ * @returns {Promise<{stop, budget, steps, toolCalls}>}
+ */
+export async function runAgentTurn({
+  provider, fetchImpl, system, messages, host,
+  limits = {}, signal, events = {}, budget = { usd: 0, input: 0, output: 0 },
+}) {
+  const cfg = { ...DEFAULT_LIMITS, ...limits };
+  const tools = TOOL_SPECS;
+  let steps = 0;
+  let toolCalls = 0;
+
+  const finish = (stop, detail) => {
+    emit(events, "stop", { stop, detail });
+    return { stop, detail: detail || null, budget, steps, toolCalls };
+  };
+
+  for (;;) {
+    if (signal?.aborted) return finish(STOP_REASONS.INTERRUPTED);
+    if (steps >= cfg.maxSteps) return finish(STOP_REASONS.STEP_CEILING);
+    if (budget.usd >= cfg.hardStopUsd) return finish(STOP_REASONS.HARD_STOP);
+    steps += 1;
+
+    const { url, headers, body } = provider.buildRequest({
+      system, messages, tools, maxTokens: cfg.maxTokens,
+    });
+
+    let response;
+    try {
+      response = await fetchImpl(url, {
+        method: "POST", headers, body: JSON.stringify(body), signal,
+      });
+    } catch (error) {
+      if (signal?.aborted) return finish(STOP_REASONS.INTERRUPTED);
+      emit(events, "error", { message: String(error?.message || error) });
+      return finish(STOP_REASONS.ERROR, String(error?.message || error));
+    }
+
+    if (!response.ok) {
+      // The provider's own error text is the only useful diagnosis a visitor
+      // has here — a bad key, a rate limit, a CORS refusal all land in it.
+      const text = await response.text().catch(() => "");
+      const detail = `${response.status} ${response.statusText}: ${text.slice(0, 400)}`;
+      emit(events, "error", { message: detail });
+      return finish(STOP_REASONS.ERROR, detail);
+    }
+
+    const json = await response.json();
+    const parsed = provider.parseResponse(json);
+
+    budget.input += parsed.usage.input;
+    budget.output += parsed.usage.output;
+    budget.usd += estimateCost(parsed.usage, provider.price);
+    emit(events, "usage", { ...budget });
+
+    provider.pushAssistant(messages, parsed);
+    if (parsed.text) emit(events, "assistant", { text: parsed.text });
+
+    // A safety decline is a normal HTTP 200 with an empty or partial answer.
+    if (parsed.stopReason === "refusal") return finish(STOP_REASONS.REFUSAL);
+    if (!parsed.toolCalls.length) return finish(STOP_REASONS.DONE);
+
+    const results = [];
+    for (const call of parsed.toolCalls) {
+      // The interrupt lands at a TOOL BOUNDARY: work already started finishes,
+      // and nothing new begins.
+      if (signal?.aborted) {
+        results.push({
+          id: call.id, name: call.name,
+          result: { ok: false, error: "the visitor interrupted this turn" },
+        });
+        continue;
+      }
+      if (toolCalls >= cfg.maxToolCalls) {
+        results.push({
+          id: call.id, name: call.name,
+          result: { ok: false, error: `tool-call ceiling of ${cfg.maxToolCalls} reached` },
+        });
+        continue;
+      }
+      toolCalls += 1;
+      emit(events, "tool", { phase: "start", id: call.id, name: call.name, input: call.input });
+      const result = await dispatchTool(host, call.name, call.input);
+      emit(events, "tool", { phase: "end", id: call.id, name: call.name, input: call.input, result });
+      results.push({ id: call.id, name: call.name, result });
+    }
+
+    provider.pushToolResults(messages, results);
+
+    if (signal?.aborted) return finish(STOP_REASONS.INTERRUPTED);
+    if (toolCalls >= cfg.maxToolCalls) return finish(STOP_REASONS.TOOL_CEILING);
+  }
+}

@@ -1,0 +1,4 @@
+foo = shape {
+  part g = cyl(1)
+  finish g
+}

@@ -1,0 +1,52 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "bottom_flange"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "pipe_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "side_flange"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "pipe_body",
+          "side_flange",
+          0.01999999647321972
+        ]
+      ],
+      "parts": [
+        "pipe_body",
+        "side_flange"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "bottom_flange",
+    "pipe_body",
+    "side_flange"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/duct_elbow.aitna",
+  "shape": "duct_elbow",
+  "tier": "animation"
+}

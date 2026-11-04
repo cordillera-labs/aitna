@@ -1,0 +1,6 @@
+d = shape {
+  param k: ratio in 0..1 = 0.5
+  animate k period: 2
+  part p = cube(1)
+  finish p with: material(roughness: smoothstep(pattern(noise, scale: 4), k, 0.9))
+}

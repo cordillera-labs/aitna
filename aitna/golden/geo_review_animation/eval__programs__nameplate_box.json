@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "enclosure",
+    "nameplate"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/nameplate_box.aitna",
+  "shape": "nameplate_box",
+  "tier": "animation"
+}

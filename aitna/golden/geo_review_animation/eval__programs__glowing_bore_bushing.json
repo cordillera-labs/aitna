@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "bushing"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/glowing_bore_bushing.aitna",
+  "shape": "glowing_bore_bushing",
+  "tier": "animation"
+}

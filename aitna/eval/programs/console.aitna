@@ -1,0 +1,111 @@
+# 1980s spaceship control console (Alien / Star Wars cockpit vibe)
+# Exercises: grid…on planar face, linear…on cylindrical wall, linear…on sweep ribbon,
+#            single @ (u,v) placement, materials + emission, cycled material list, animation.
+# ── File-level material lets (visible to all shapes in this file) ──────────────
+let housing_metal: Material = material(base_colour: (0.22, 0.24, 0.26), metallic: 1, roughness: 0.45)
+
+let dark_panel: Material = material(base_colour: (0.1, 0.11, 0.12), metallic: 0.6, roughness: 0.55)
+
+let lit_green: Material = material(base_colour: (0, 0.9, 0.3), emission: (0, 0.9, 0.3), emission_strength: 4)
+
+let lit_amber: Material = material(base_colour: (1, 0.6, 0), emission: (1, 0.6, 0), emission_strength: 4)
+
+let lit_red: Material = material(base_colour: (0.9, 0.1, 0.05), emission: (0.9, 0.1, 0.05), emission_strength: 4)
+
+let lit_blue: Material = material(base_colour: (0.1, 0.4, 1), emission: (0.1, 0.4, 1), emission_strength: 5)
+
+let knob_metal: Material = material(base_colour: (0.4, 0.42, 0.45), metallic: 1, roughness: 0.25)
+
+let display_glow: Material = material(base_colour: (0.05, 0.25, 0.15), emission: (0, 0.8, 0.4), emission_strength: 3)
+
+let screen_frame_mat: Material = material(base_colour: (0.08, 0.09, 0.1), metallic: 0.5, roughness: 0.6)
+
+console = shape {
+  # ── Console body ────────────────────────────────────────────────────────────
+  # Main desk slab (flat-top box — halfspace not yet backend-supported)
+  let body_box: Solid = box((-1.2, -0.5, 0), (1.2, 0.5, 0.55))
+  let body_slanted: Solid = body_box |> bevel(0.03)
+  # Rear riser (instrument cluster)
+  let riser_block: Solid = box((-1, 0.15, 0.55), (1, 0.5, 0.95)) |> bevel(0.02)
+  # Side cheeks
+  let left_cheek: Solid = box((-1.4, -0.45, 0), (-1.2, 0.45, 0.65)) |> bevel(0.02)
+  let right_cheek: Solid = box((1.2, -0.45, 0), (1.4, 0.45, 0.65)) |> bevel(0.02)
+  # Base plinth
+  let plinth_block: Solid = box((-1.3, -0.55, -0.12), (1.3, 0.55, 0)) |> bevel(0.03)
+  # ── Central display screen ──────────────────────────────────────────────────
+  let screen_bezel_geo: Solid = box((-0.42, 0.14, 0.6), (0.42, 0.18, 0.92)) |> bevel(0.01)
+  let screen_glass_geo: Solid = box((-0.38, 0.165, 0.62), (0.38, 0.175, 0.9))
+  # ── Cylindrical instrument drum ──────────────────────────────────────────────
+  # A drum mounted on the riser, dials will go around its wall
+  let dial_drum_geo: Solid = cyl(radius: 0.14, height: 0.28) |> move((0, 0.38, 0.68))
+  # ── Emit structural parts ───────────────────────────────────────────────────
+  part console_body = body_slanted
+  part console_riser = riser_block
+  part left_panel = left_cheek
+  part right_panel = right_cheek
+  part base_plinth = plinth_block
+  part instrument_drum = dial_drum_geo
+  part display_bezel = screen_bezel_geo
+  part display_screen = screen_glass_geo
+  # ── SURFACE MOUNT 1: grid…on planar face (button bank on top of body) ────────
+  # Select the top flat face of body_box (the un-slanted box, so normal=(0,0,1) is clean)
+  surface body_top = planar(normal: (0, 0, 1)) on body_box
+  # Button element: small cylindrical cap
+  let button_cap: Solid = cyl(radius: 0.028, height: 0.025) |> bevel(0.004)
+  # 4 rows × 6 cols, metric pitch 0.09m, anchored at front-centre (u=0.5, v=0.25)
+  part button_bank = grid(rows: 4, cols: 6, gap: (0.09, 0.09), at: (50%, 25%)) on body_top of { button_cap }
+  # ── SURFACE MOUNT 2: linear…on cylindrical wall (dials around drum) ──────────
+  # Select the curved wall of the instrument drum
+  surface drum_wall = cylindrical(axis: (0, 0, 1)) on dial_drum_geo
+  # Knob element: flat disc with a positional pip on its rim
+  let knob_disc: Solid = cyl(radius: 0.04, height: 0.03) |> bevel(0.004)
+  let knob_pip: Solid = cyl(radius: 0.008, height: 0.025) |> move((0.032, 0, 0.03))
+  let knob_unit: Solid = knob_disc ∪ knob_pip
+  # 6 dials spaced 0.09 m apart around the drum wall (u = angle direction)
+  part dial_ring = linear(count: 6, gap: (0.09, 0)) on drum_wall of { knob_unit }
+  # ── SURFACE MOUNT 3: linear…on sweep ribbon (indicator lights on curved lip) ──
+  # Build a curved front-lip ribbon: sweep an open segment profile along an arc rail.
+  # Arc rail along the front bottom edge of the console, gently curved forward
+  let lip_rail: Path = arc((0, -0.52, 0.03), radius: 1.15, a0: -0.5, a1: 0.5)
+  # Open profile: a segment (a Path, not a filled Surface) → sweep gives open ribbon Surface
+  # segment endpoints in local XY of the profile plane: width ±0.03 in X
+  let lip_profile: Path = segment((-0.03, 0, 0), (0.03, 0, 0))
+  # sweep open Path profile along rail → open ruled Surface (ribbon); u = rail arc-len
+  let lip_ribbon: Surface = sweep(lip_profile) along lip_rail
+  # Indicator light element: a small cylindrical lens
+  let indicator_lens: Solid = cyl(radius: 0.018, height: 0.012) |> bevel(0.003)
+  # 8 lights along the ribbon, 0.11 m pitch
+  part indicator_row = linear(count: 8, gap: (0.11, 0)) on lip_ribbon of { indicator_lens }
+  # ── SURFACE MOUNT 4: single @ (u,v) — warning beacon on body top ─────────────
+  # Place one large warning lamp at a fixed chart position on body_top
+  # The cheatsheet: `e |> move (surf @ (u,v))` seats a part at a chart point
+  let warning_mount_frame: Frame = body_top @ (0.5, 0.78)
+  let warning_dome_geo: Solid = sphere(0.045)
+  let warning_base_geo: Solid = cyl(radius: 0.04, height: 0.03)
+  part warning_dome = warning_dome_geo |> move(warning_mount_frame)
+  part warning_base = warning_base_geo |> move(warning_mount_frame)
+  # ── Animation: param + rotz channel on a representative spinning dial ─────────
+  let anim_knob_shape: Solid = cyl(radius: 0.042, height: 0.032) |> bevel(0.005)
+  param dial_spin: angle in 0..tau = 0
+  part anim_indicator = anim_knob_shape |> move((-0.35, 0.38, 0.83)) |> rotz(dial_spin, about: center)
+  animate dial_spin loop period: 3.2 ease: sine.inOut
+  # ── Materials / finish ────────────────────────────────────────────────────────
+  finish console_body with:housing_metal
+  finish console_riser with:housing_metal
+  finish left_panel with:housing_metal
+  finish right_panel with:housing_metal
+  finish base_plinth with:dark_panel
+  finish instrument_drum with:dark_panel
+  finish display_bezel with:screen_frame_mat
+  finish display_screen with:display_glow
+  # Button bank: cycle red/amber/green pattern (shorter list repeats)
+  finish button_bank with:[lit_red, lit_amber, lit_green]
+  # Dial ring: all knob_metal
+  finish dial_ring with:knob_metal
+  # Indicator lights: alternate blue and amber
+  finish indicator_row with:[lit_blue, lit_amber]
+  # Warning lamp
+  finish warning_dome with:lit_red
+  finish warning_base with:dark_panel
+  finish anim_indicator with:knob_metal
+}

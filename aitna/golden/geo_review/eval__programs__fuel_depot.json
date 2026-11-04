@@ -1,0 +1,29 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "valve"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "cradles",
+    "nozzle",
+    "pipe_elbow",
+    "riser",
+    "skid",
+    "straps",
+    "tank_left",
+    "tank_right",
+    "valve"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/fuel_depot.aitna",
+  "shape": "fuel_depot",
+  "tier": "standard"
+}

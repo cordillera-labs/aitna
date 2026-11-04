@@ -1,0 +1,14 @@
+# neon_lattice_spire — a twisting tower of square frame-rings (edges swept into
+# tubes) stacked and rotated, with a charge travelling up the whole lattice.
+# Pushes: ∂ face-rim as a sweep rail, map-count replication, travelling trace.
+neon_lattice_spire = shape {
+  param charge: ratio in 0..1 = 0
+  # vertical corner rails: the 4 vertical edges of a tall slim box, as tubes
+  part rails = sweep(disc(0.04)) along edges(cube((0.9, 0.9, 4)), direction: (0, 0, 1))
+  # stacked square rings, each rotated a little more → a twist up the tower
+  part rings = map(count: 9) of { i: index -> sweep(disc(0.05)) along (∂ (planar(normal: (0, 0, 1)) on (cube((0.95, 0.95, 0.08)) |> rotz(i * 0.32) |> move((0, 0, i * 0.46 - 1.85))))) }
+  let neon: Material = material(base_colour: (0.05, 0.35, 0.5), emission: (0.2, 0.95, 1), emission_strength: 12, flow: charge, flow_width: 0.12)
+  finish rails with:neon
+  finish rings with:neon
+  animate charge loop period: 3
+}

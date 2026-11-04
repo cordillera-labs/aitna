@@ -1,0 +1,46 @@
+stepped_pylon = shape {
+  param base_width: distance in 0.4..1.2 = 0.9
+  param base_depth: distance in 0.4..1.2 = 0.9
+  param base_height: distance in 0.2..0.6 = 0.42
+  param width_step: distance in 0.02..0.1 = 0.07
+  param depth_step: distance in 0.02..0.1 = 0.07
+  param height_step: distance in 0.01..0.05 = 0.025
+  where base_width - 5 * width_step >= 0.15
+  where base_depth - 5 * depth_step >= 0.15
+  where base_height - 5 * height_step >= 0.08
+  let tier1_width = base_width
+  let tier2_width = base_width - width_step
+  let tier3_width = base_width - 2 * width_step
+  let tier4_width = base_width - 3 * width_step
+  let tier5_width = base_width - 4 * width_step
+  let tier6_width = base_width - 5 * width_step
+  let tier1_depth = base_depth
+  let tier2_depth = base_depth - depth_step
+  let tier3_depth = base_depth - 2 * depth_step
+  let tier4_depth = base_depth - 3 * depth_step
+  let tier5_depth = base_depth - 4 * depth_step
+  let tier6_depth = base_depth - 5 * depth_step
+  let tier1_height = base_height
+  let tier2_height = base_height - height_step
+  let tier3_height = base_height - 2 * height_step
+  let tier4_height = base_height - 3 * height_step
+  let tier5_height = base_height - 4 * height_step
+  let tier6_height = base_height - 5 * height_step
+  # each tier's centre z = the stack height below it, plus half its own height
+  # (blocks butt directly on top of one another, no gaps)
+  let tier1_z = tier1_height / 2
+  let tier2_z = tier1_height + tier2_height / 2
+  let tier3_z = tier1_height + tier2_height + tier3_height / 2
+  let tier4_z = tier1_height + tier2_height + tier3_height + tier4_height / 2
+  let tier5_z = tier1_height + tier2_height + tier3_height + tier4_height + tier5_height / 2
+  let tier6_z = tier1_height + tier2_height + tier3_height + tier4_height + tier5_height + tier6_height / 2
+  part tier1 = cube((tier1_width, tier1_depth, tier1_height)) |> move((0, 0, tier1_z))
+  part tier2 = cube((tier2_width, tier2_depth, tier2_height)) |> move((0, 0, tier2_z))
+  part tier3 = cube((tier3_width, tier3_depth, tier3_height)) |> move((0, 0, tier3_z))
+  part tier4 = cube((tier4_width, tier4_depth, tier4_height)) |> move((0, 0, tier4_z))
+  part tier5 = cube((tier5_width, tier5_depth, tier5_height)) |> move((0, 0, tier5_z))
+  part tier6 = cube((tier6_width, tier6_depth, tier6_height)) |> move((0, 0, tier6_z))
+  anchor apex = point((0, 0, tier6_z + tier6_height / 2))
+  let concrete_finish: Material = material(base_colour: (0.55, 0.55, 0.53), roughness: 0.85)
+  finish all with:concrete_finish
+}

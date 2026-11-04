@@ -1,0 +1,184 @@
+"""Units-by-sort for slide/travel DOFs, and the general numeric KIND-ARITHMETIC
+algebra (opsem §3.8 "DOF units by sort") — the SINGLE decision point shared by
+the checker (W-DOF-UNITS lint, and — as of the numeric-sort enforcement slice,
+DECISIONS.md 2026-07-29 — general binary-arithmetic kind propagation) and the
+evaluator (behavior), so the static nudge and the runtime semantics can never
+disagree.
+
+The law (opsem § joints): a slide/travel DOF whose numeric kind is `ratio` is a
+FRACTION of its anchor rail/path (0→1 = the whole extent); `distance`/`length`
+is ABSOLUTE units along it. Undecidable keeps the historic default (slide:
+absolute, travel: fraction) and the checker warns W-DOF-UNITS."""
+from . import ast as A
+from .types import SCALAR, RATIO, INDEX, COUNT, NUMERIC
+
+RATIO_KINDS = ("ratio",)
+ABS_KINDS = ("distance", "length")
+
+
+def kind_join(op: str, a: str, b: str) -> str:
+    """Pure numeric-KIND arithmetic (opsem §3.8 "DOF units by sort", GENERALIZED
+    from the DOF-expression decider below to every numeric-kind binary op —
+    ratified DECISIONS.md 2026-07-29): `a`/`b` are `Type.sort` strings, each a
+    member of `NUMERIC` (`Scalar`/`Angle`/`Distance`/`Length`/`Count`/`Index`/
+    `Scale`/`Ratio` — the caller is responsible for only calling this when BOTH
+    operands are numeric; a geometry/Any/Empty/Bool/String operand never
+    reaches here). Returns the joined kind, or `Scalar` when the algebra
+    doesn't decide one (mixed distinct non-scalar kinds, or an op this algebra
+    doesn't define for the pair) — rule 3 (DECISIONS.md): undecidable/opaque
+    kind arithmetic ERASES SILENTLY, it never guesses and never raises a
+    diagnostic on its own (a caller may still gate on the RESULT, as the
+    existing charted at:/spread: and Range-kind-compat gates do).
+
+    The algebra, exactly as opsem's DOF-units paragraph states it:
+    - an `Index` operand ERASES the result to `Scalar`, for every op — an
+      ordinal under arithmetic is a MEASURE, not an ordinal (`i * 0.18` is a
+      distance, `i * pi` an angle). `Count` does NOT erase. ONE exception:
+      `Index / Count = Ratio`, a position over a cardinality being a fraction
+      of the run (the `ramp` quotient).
+    - unitless `Scalar` COERCES to the other operand's kind (`drive + 0.02`
+      stays `ratio`) — for every op.
+    - `+`/`-`: same-kind preserves (`distance + distance` → `distance`).
+    - `*`: `ratio × K = K` for ANY kind `K` (including `ratio × ratio =
+      ratio`) — a fraction scales a metric quantity, or another fraction,
+      without changing what it's a fraction OF.
+    - `/`: `K / K = Ratio` (same metric kind — a quotient of two same-kind
+      quantities is a pure fraction, `distance / distance = ratio`); a
+      `Scalar` DIVISOR coerces (`K / 1 = K`) — a `Scalar` NUMERATOR over a
+      non-scalar kind has no representable kind (`1 / distance` isn't a
+      modeled inverse-distance kind) and erases.
+    - Everything else (two DIFFERENT non-scalar, non-ratio kinds under any
+      op; `K * K` for non-ratio `K`; a `Scalar` numerator over a non-scalar
+      divisor) is UNDECIDABLE and erases to `Scalar`.
+
+    Deliberately NOT shared with `dof_expr_kind` below, despite the obvious
+    overlap: `dof_expr_kind`'s `+`/`-` arm treats an UNRESOLVABLE sub-expression
+    (a fn call, `None`) the SAME as an untagged literal for that op alone (a
+    DOF-decider-specific bias — an offset by an opaque expression still reads
+    as "probably the known side's kind" for a WARN-tier units nudge). This
+    function has no such `None`/opaque input at all: by the time general
+    inference calls it, both operands already have a CONCRETE `Type.sort` (a
+    fn call that couldn't be typed more specifically already resolved to
+    `Scalar`, which correctly coerces here) — there is no state to conflate.
+    Merging the two would either lose `dof_expr_kind`'s deliberate bias or
+    invent a `None` case this function's actual callers never produce;
+    agent-plans/2026-07-29-numeric-sorts.md's Phase B note covers this call."""
+    if a not in NUMERIC or b not in NUMERIC:
+        return SCALAR
+    # An ORDINAL under arithmetic is a MEASURE, not an ordinal (RATIFIED by Alex,
+    # 2026-08-17). `i` names a position in a run; `i * 0.18` is a distance and
+    # `i * pi` is an angle. Nothing downstream wants the Index kind, and carrying
+    # it would let a later integrality gate (DEFERRED, "Integrality on an authored
+    # `let x: index`") refuse `i * 0.1` for a whole-number property the author
+    # never claimed. `Count` is deliberately NOT included: a cardinal stays a
+    # cardinal under arithmetic (`n - 1` counts things), so only `Index` erases.
+    if a == INDEX or b == INDEX:
+        # ONE quotient survives the erasure: a POSITION over a CARDINALITY is a
+        # fraction of the run (RATIFIED by Alex, 2026-08-17). This is the `ramp`
+        # quotient — `i / n` is what a distribution's `fraction` means, and the
+        # corpus writes it as a travel phase (`belt_speed + i / cleat_count`).
+        if op == "/" and a == INDEX and b == COUNT:
+            return RATIO
+        return SCALAR
+    if op in ("+", "-"):
+        if a == b:
+            return a
+        if a == SCALAR:
+            return b
+        if b == SCALAR:
+            return a
+        return SCALAR
+    if op == "*":
+        if a == SCALAR:
+            return b
+        if b == SCALAR:
+            return a
+        if a == RATIO:
+            return b
+        if b == RATIO:
+            return a
+        return SCALAR
+    if op == "/":
+        if b == SCALAR:
+            return a
+        if a == b:
+            return RATIO
+        return SCALAR
+    return SCALAR
+
+# numeric KINDS of the built-in constants: the circle constants are angles
+# (`phase / tau` is angle/angle → a ratio — the block_and_tackle idiom), the
+# proportion/growth constants are unitless multipliers.
+CONST_KINDS = {"pi": "angle", "π": "angle", "tau": "angle", "τ": "angle",
+               "euler": "unitless", "ℯ": "unitless", "phi": "unitless",
+               "φ": "unitless", "plastic": "unitless",
+               "supergolden": "unitless", "varpi": "unitless", "ϖ": "unitless"}
+
+
+def dof_expr_kind(sd: A.ShapeDef, node, depth: int = 0):
+    """Best-effort NUMERIC KIND of a coupled-DOF expression — the units-by-sort
+    decider (opsem § joints): 'ratio' → fraction of the rail/path, 'distance'/
+    'length' → absolute units, None → undecidable (historic default applies and
+    W-DOF-UNITS nudges the author to type the driver). Mirrors the checker's
+    numeric-sort arithmetic on the small algebra DOF exprs actually use:
+    unitless literals coerce (`drive + 0.02` stays ratio), ratio×distance is a
+    distance, distance/distance is a ratio. Anything opaque (fn calls, mixed
+    kinds) → None."""
+    if node is None or depth > 24:
+        return None
+    if isinstance(node, A.Num):
+        return "unitless"
+    if isinstance(node, A.Name):
+        for m in sd.body:
+            if isinstance(m, A.ParamStmt) and m.name == node.id:
+                return m.kind or None
+            if isinstance(m, A.LetStmt) and m.name == node.id:
+                return (m.ann if m.ann in ("ratio", "distance", "length", "angle")
+                        else dof_expr_kind(sd, m.expr, depth + 1))
+            # a name bound by ANOTHER joint's independent DOF declaration
+            # (`-> trolley_pos: distance in …` introduces a driver param too)
+            if isinstance(m, A.JointStmt) and m.dof_name == node.id \
+                    and m.dof_expr is None and m.dof_kind:
+                return m.dof_kind
+        # constants AFTER declared names — same shadowing order as Env.lookup
+        return CONST_KINDS.get(node.id)
+    if isinstance(node, A.Bin):
+        a = dof_expr_kind(sd, node.left, depth + 1)
+        b = dof_expr_kind(sd, node.right, depth + 1)
+        if node.op in ("+", "-"):
+            kinds = {k for k in (a, b) if k not in (None, "unitless")}
+            if len(kinds) == 1:
+                return kinds.pop()
+            return ("unitless" if a == b == "unitless" else None)
+        if node.op == "*":
+            if a is None or b is None:
+                return None
+            if a == "unitless":
+                return b
+            if b == "unitless":
+                return a
+            if {a, b} == {"ratio"}:
+                return "ratio"
+            if "ratio" in (a, b) and ("distance" in (a, b) or "length" in (a, b)):
+                return "distance"
+            return None
+        if node.op == "/":
+            if a is None or b is None:
+                return None
+            if b == "unitless":
+                return a
+            if a == b and a in ("distance", "length", "ratio", "angle"):
+                return "ratio"           # same-kind quotient is a pure fraction
+            return None
+        return None
+    return None
+
+def decide_units(jkind: str, dof_kind: str, dof_expr, sd) -> tuple:
+    """(units, kind) for a slide/travel joint: units in {"fraction","absolute"},
+    kind = the resolved numeric kind or None (undecidable → historic default)."""
+    k = dof_kind or (dof_expr_kind(sd, dof_expr) if dof_expr is not None else None)
+    if k in RATIO_KINDS:
+        return "fraction", k
+    if k in ABS_KINDS:
+        return "absolute", k
+    return ("absolute" if jkind == "slide" else "fraction"), (None if k in (None, "unitless") else k)

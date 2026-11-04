@@ -1,0 +1,3 @@
+flat_rig = shape {
+  part flat = disc(1)
+}

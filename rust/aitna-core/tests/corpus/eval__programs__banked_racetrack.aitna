@@ -1,0 +1,116 @@
+# banked_racetrack.aitna
+# A curved, banked section of futuristic racetrack as a background prop.
+# The track sweeps along a smooth arc, is banked (outer edge raised, velodrome-style),
+# carries an inner kerb with alternating red/white stripes, and a row of outer
+# marker lights that pulse in a travelling wave driven by one `wave` param.
+#
+# Coordinate convention: STANDARD Z-up. The centreline arc lies in the XY plane
+# (z=0); banking raises the OUTER edge in +Z (velodrome camber). In Z-up a swept
+# profile's chord axis is horizontal (radial) and its "up" is +Z, so the banked
+# surface, the inner kerb, the flat-lying stripes and the upright marker lights
+# all seat correctly off the same arc — nothing floats or points sideways.
+# ───────────────────────────── Materials (file-level, shared with sub-shapes) ──
+let mat_track: Material = material(base_colour: (0.1, 0.1, 0.12), roughness: 0.75, metallic: 0.05)
+
+let mat_kerb_body: Material = material(base_colour: (0.82, 0.82, 0.84), roughness: 0.65)
+
+let mat_kerb_red: Material = material(base_colour: (0.88, 0.07, 0.07), roughness: 0.6)
+
+let mat_kerb_white: Material = material(base_colour: (0.94, 0.94, 0.94), roughness: 0.6)
+
+let mat_housing: Material = material(base_colour: (0.28, 0.3, 0.34), metallic: 0.75, roughness: 0.35)
+
+let mat_glow: Material = material(base_colour: (0.3, 0.85, 1), emission: (0.3, 0.85, 1), emission_strength: 9)
+
+# ─────────────────────────── Sub-shape: one marker light ─────────────────────
+# A stubby post (axis +Z) with a end_cap slot. A bright emissive lens slides up into
+# view when driven; the slide distance is coupled to the `pulse` param
+# (0 = retracted, 1 = extended). This makes the travelling wave GEOMETRIC
+# (a material channel can't animate at runtime). The post stands up +Z, so when
+# this sub-shape is mounted on a horizontal ribbon (+Z = n̂) it stands upright.
+marker_light = shape {
+  # coupled DOF driver: the instancing site passes a phase-shifted value
+  param pulse: ratio in 0..1 = 0
+  # post and end_cap housing (cyl axis is +Z, so the post stands up)
+  part post = cyl(radius: 0.045, height: 0.14) |> bevel(0.006) |> move((0, 0, 0.07))
+  part end_cap = cyl(radius: 0.06, height: 0.04) |> move((0, 0, 0.16))
+  # emissive lens: a small thickened disc that lives inside the end_cap slot
+  part lens = disc(0.036) |> thicken(0.016) |> move((0, 0, 0.15))
+  # the rail along which the lens slides: from inside the housing up to flush-with-end_cap
+  let slot_travel: length = 0.045
+  anchor slot_axis = segment((0, 0, 0.15), (0, 0, 0.15 + slot_travel))
+  # couple the slide DOF to the pulse param so the instancing site can drive it
+  joint lens_extend = slide lens to:slot_axis -> travel = pulse
+  finish post with:mat_housing
+  finish end_cap with:mat_housing
+  finish lens with:mat_glow
+}
+
+# ─────────────────────────── Main shape ──────────────────────────────────────
+banked_racetrack = shape {
+  # ── Params ────────────────────────────────────────────────────────────────
+  param track_width: distance in 2..6 = 4  # inner→outer edge width (m)
+  param bank_height: distance in 0.2..1.8 = 0.9  # how much the outer edge rises (m)
+  param marker_count: count in <8, 10, 12, 16> = 12  # outer marker lights
+  param wave: angle in 0..tau = 0  # travelling-wave driver
+  # ── Derived values ────────────────────────────────────────────────────────
+  let kerb_width: distance = 0.3  # inner kerb strip width
+  let kerb_height: distance = 0.09  # kerb block height above track surface
+  let arc_centreline_r: distance = 9  # curve radius of the track centreline
+  let half_width: distance = track_width * 0.5
+  # Arc span: 120° centred on +X, in the XY plane (z=0).
+  let arc_start: angle = 0 - tau / 6  # -60 deg
+  let arc_end: angle = 0 + tau / 6  # +60 deg
+  # ── Track surface (banked) ────────────────────────────────────────────────
+  # Sweep an OPEN banked cross-section along the centreline arc → a ribbon Surface.
+  # Profile local frame: +X = chord (radial, inner→outer), +Z = up. Inner edge low,
+  # outer edge raised by bank_height (velodrome camber). The sweep keeps the profile
+  # upright (+Z), so the band tilts about the rail tangent and banks correctly.
+  let centre_rail: Path = arc((0, 0, 0), arc_centreline_r, arc_start, arc_end)
+  let track_profile: Path = polyline([(-half_width, 0, 0), (half_width, 0, bank_height)])
+  part track_surface = sweep(track_profile) along centre_rail
+  # ── Inner kerb ────────────────────────────────────────────────────────────
+  # A solid kerb block running along the inner edge of the track. The inner edge
+  # sits at radius (arc_centreline_r - half_width), z=0 (the low side of the bank).
+  let inner_r: distance = arc_centreline_r - half_width + kerb_width * 0.5
+  let inner_rail: Path = arc((0, 0, 0), inner_r, arc_start, arc_end)
+  # Kerb cross-section: a filled rectangle (kerb_width along the chord ×
+  # kerb_height up), swept along the rail. A sweep profile is a filled XY Surface
+  # that the sweep frame-transports onto the rail's normal plane — so use `quad`
+  # (a polygon with z-bearing points would flatten: `polygon` drops z).
+  let kerb_cross: Surface = quad(kerb_width, kerb_height)
+  part kerb_body_solid = sweep(kerb_cross) along inner_rail
+  # Alternating red/white stripes lying FLAT on the kerb's top face.
+  # The kerb top is a horizontal ribbon at z=kerb_height: sweep an open chord
+  # segment (in the radial direction) along the inner rail, raised to the top.
+  # Its normal is +Z, so stripe slabs mounted on it lie flat and face up.
+  let stripe_top_rail: Path = arc((0, 0, kerb_height), inner_r, arc_start, arc_end)
+  let stripe_ribbon: Surface = sweep(segment((-kerb_width * 0.5, 0, 0), (kerb_width * 0.5, 0, 0))) along stripe_top_rail
+  let stripe_count: count = 24
+  # Thin slab the full kerb width, a hair proud of the top so it reads as a stripe.
+  let stripe_slab_proto: Solid = quad(kerb_width, 0.1) |> thicken(0.006)
+  part kerb_stripes = linear(count: stripe_count, gap: (0.16, 0)) on stripe_ribbon of { stripe_slab_proto }
+  # ── Outer marker lights ─────────────────────────────────────────────────────
+  # A neat row of marker_light sub-shapes ON the raised outer edge of the track.
+  # The outer edge arc sits at radius (arc_centreline_r + half_width), z=bank_height
+  # (the high side of the camber). We sweep a small horizontal chord segment along
+  # that arc → a flat ribbon whose normal is +Z, then mount the lights along it so
+  # each post stands UP and hugs the outer edge.
+  #
+  # Per-copy phase: the `of { i: index -> … }` closure feeds each copy a
+  # phase-shifted pulse so the bright lens travels down the row as a wave:
+  #   pulse_i = sin(wave - i * (tau / marker_count)) * 0.5 + 0.5    (maps to 0..1)
+  let outer_r: distance = arc_centreline_r + half_width
+  let outer_rail: Path = arc((0, 0, bank_height), outer_r, arc_start, arc_end)
+  # Flat mounting ribbon along the outer edge (chord segment → normal +Z).
+  let outer_ribbon: Surface = sweep(segment((-0.06, 0, 0), (0.06, 0, 0))) along outer_rail
+  part lights = linear(count: marker_count, gap: (1.1, 0)) on outer_ribbon of { i: index -> marker_light(pulse: sin(wave - i * (tau / marker_count)) * 0.5 + 0.5) }
+  # ── Finishes ──────────────────────────────────────────────────────────────
+  finish track_surface with:mat_track
+  finish kerb_body_solid with:mat_kerb_body
+  finish kerb_stripes with:[mat_kerb_red, mat_kerb_white]
+  # marker light sub-shape finishes propagate from marker_light's own finish statements
+  # ── Animation ──────────────────────────────────────────────────────────────
+  # Animate the wave driver so the light pulse travels continuously down the row
+  animate wave loop period: 1.8 ease: linear
+}

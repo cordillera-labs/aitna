@@ -1,0 +1,50 @@
+{
+  "advisories": [
+    {
+      "code": "B-CARRY",
+      "joint": "legs::0__knee",
+      "parts": [
+        "legs__0__hip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CARRY",
+      "joint": "legs::1__knee",
+      "parts": [
+        "legs__1__hip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "legs__0__hip",
+        "torso"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "legs__1__hip",
+        "torso"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "legs__0__hip",
+    "legs__0__shin",
+    "legs__1__hip",
+    "legs__1__shin",
+    "torso"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/kneeling_walker.aitna",
+  "shape": "kneeling_walker",
+  "tier": "animation"
+}

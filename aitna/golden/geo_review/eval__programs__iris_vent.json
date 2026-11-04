@@ -1,0 +1,19 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "blades__0__vent_panel",
+    "blades__1__vent_panel",
+    "blades__2__vent_panel",
+    "blades__3__vent_panel",
+    "blades__4__vent_panel",
+    "blades__5__vent_panel",
+    "rim"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/iris_vent.aitna",
+  "shape": "iris_vent",
+  "tier": "standard"
+}

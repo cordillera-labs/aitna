@@ -1,0 +1,29 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "wings__0__blade"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "wings__1__blade"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "wings__0__blade",
+    "wings__1__blade"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/mirror_probe.aitna",
+  "shape": "mirror_probe",
+  "tier": "animation"
+}

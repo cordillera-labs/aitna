@@ -1,0 +1,54 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body",
+        "handle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body",
+        "neck"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "body",
+          "handle",
+          0.010000020246398945
+        ],
+        [
+          "body",
+          "neck",
+          0.004999995207560147
+        ]
+      ],
+      "parts": [
+        "body",
+        "handle",
+        "neck"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "body",
+    "cap",
+    "handle",
+    "neck"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/woodland_camo_jerrycan.aitna",
+  "shape": "woodland_camo_jerrycan",
+  "tier": "animation"
+}

@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "handwheel"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "handwheel",
+    "stem",
+    "vessel"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/reactor_lid.aitna",
+  "shape": "reactor_lid",
+  "tier": "standard"
+}

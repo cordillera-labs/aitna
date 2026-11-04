@@ -1,0 +1,25 @@
+# Survey-marker bollard: a squat concrete post carrying a flush-seated metal
+# cap disc, the cap itself stamped with a bright-painted center mark. Purely
+# static (no articulation implied by the brief) — geometry seated with
+# `attach` so the cap rides the post and the mark rides the cap.
+marker_bollard = shape {
+  param post_radius: distance in 0.15..0.35 = 0.22
+  param post_height: distance in 0.25..0.45 = 0.32
+  param cap_thickness: distance in 0.02..0.05 = 0.03
+  let cap_radius: distance = post_radius * 0.85  # seats within the post's top, not overhanging
+  let mark_radius: distance = cap_radius * 0.35
+  let mark_height: distance = 0.006
+  let concrete: Material = material(base_colour: (0.62, 0.6, 0.56), metallic: 0, roughness: 0.85)
+  let brass: Material = material(base_colour: (0.75, 0.65, 0.35), metallic: 1, roughness: 0.35)
+  let paint_mark: Material = material(base_colour: (0.95, 0.35, 0.05), metallic: 0, roughness: 0.5)
+  # base-at-origin cylinders (disc |> extrude) so `attach` seats flush on
+  # each host's top face without a hand-computed z offset
+  part post = disc(post_radius) |> extrude(post_height) |> round(0.01)
+  part cap_disc = disc(cap_radius) |> extrude(cap_thickness) |> round(0.004)
+  part center_mark = disc(mark_radius) |> extrude(mark_height)
+  attach cap_disc to:((planar(normal: (0, 0, 1)) on post) @ center)
+  attach center_mark to:((planar(normal: (0, 0, 1)) on cap_disc) @ center)
+  finish post with:concrete
+  finish cap_disc with:brass
+  finish center_mark with:paint_mark
+}

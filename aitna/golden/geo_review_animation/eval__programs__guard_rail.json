@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "beam",
+        "posts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "beam",
+          "posts",
+          0.0399999994952087
+        ]
+      ],
+      "parts": [
+        "beam",
+        "posts"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "beam",
+    "posts"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/guard_rail.aitna",
+  "shape": "guard_rail",
+  "tier": "animation"
+}

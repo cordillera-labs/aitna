@@ -1,0 +1,19 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "base",
+    "collar",
+    "finger_left",
+    "finger_right",
+    "forearm",
+    "gripper_palm",
+    "shoulder_boom"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/loader_arm_v2.aitna",
+  "shape": "loader_arm",
+  "tier": "standard"
+}

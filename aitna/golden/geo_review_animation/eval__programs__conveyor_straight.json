@@ -1,0 +1,177 @@
+{
+  "advisories": [
+    {
+      "code": "B-CARRY",
+      "joint": "spin_far",
+      "parts": [
+        "belt_surface"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CARRY",
+      "joint": "spin_near",
+      "parts": [
+        "belt_surface"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "belt_surface",
+        "roller_far"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "belt_surface",
+        "roller_near"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "chassis",
+        "cleats__3__bar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "chassis",
+        "cleats__4__bar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "chassis",
+        "roller_far"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "chassis",
+        "roller_near"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleats__0__bar",
+        "roller_far"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleats__0__bar",
+        "roller_near"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleats__2__bar",
+        "roller_near"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleats__3__bar",
+        "roller_far"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleats__3__bar",
+        "roller_near"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleats__4__bar",
+        "roller_far"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleats__4__bar",
+        "roller_near"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleats__6__bar",
+        "roller_near"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleats__7__bar",
+        "roller_far"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleats__7__bar",
+        "roller_near"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "roller_far",
+        "roller_near"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 12,
+  "ok": true,
+  "parts": [
+    "belt_surface",
+    "chassis",
+    "cleats__0__bar",
+    "cleats__1__bar",
+    "cleats__2__bar",
+    "cleats__3__bar",
+    "cleats__4__bar",
+    "cleats__5__bar",
+    "cleats__6__bar",
+    "cleats__7__bar",
+    "roller_far",
+    "roller_near"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/conveyor_straight.aitna",
+  "shape": "conveyor_straight",
+  "tier": "animation"
+}

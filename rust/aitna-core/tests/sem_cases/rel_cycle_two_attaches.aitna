@@ -1,0 +1,6 @@
+s = shape {
+  part a = cube(1)
+  part b = cube(1)
+  attach a to: frame(b)
+  attach b to: frame(a)
+}

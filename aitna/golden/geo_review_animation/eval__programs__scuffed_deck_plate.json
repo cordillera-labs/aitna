@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "plate"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/scuffed_deck_plate.aitna",
+  "shape": "scuffed_deck_plate",
+  "tier": "animation"
+}

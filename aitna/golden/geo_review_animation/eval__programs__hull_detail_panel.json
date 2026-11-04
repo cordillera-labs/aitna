@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "boxes",
+    "hull_panel",
+    "ports",
+    "vents"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/hull_detail_panel.aitna",
+  "shape": "hull_detail_panel",
+  "tier": "animation"
+}

@@ -1,0 +1,372 @@
+//! The build session equals the one-call entries, bit for bit (live-edit
+//! plan, step 2, and §7: a change in WHEN a stage runs, not in what it
+//! computes).
+//!
+//! Each case drives ONE [`aitna_wasm::BuildSession`] in the order the IDE
+//! drives it (`ir_wire`, `channel_tracks`, `realize_mesh`, `realize_preview`,
+//! `realize_full`) and compares each output with the old path:
+//!
+//! - the wire IR envelope with [`aitna_wasm::ir_wire`],
+//! - the tracks envelope with [`aitna_wasm::channel_tracks`],
+//! - the GLB bytes and the review text with
+//!   [`aitna_wasm::realize_glb_with_overlays`].
+//!
+//! The `timings` field of an envelope is a measurement, so the comparison
+//! takes it out. Every other byte must be equal.
+//!
+//! The default cases cover each kind of state the session shares between its
+//! stages: a texture bake, a flow trace, a decal, coupled channels, a
+//! material clip on a pointer profile, a slider binding, imports and the
+//! refusals. `every_corpus_program_matches_the_one_call_path` runs the whole
+//! corpus and is `#[ignore]`d because it takes minutes; run it in release:
+//!
+//! ```text
+//! cargo test -p aitna-wasm --release --test build_session -- --ignored
+//! ```
+
+use std::path::PathBuf;
+
+use serde_json::Value;
+
+fn corpus_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../aitna-core/tests/corpus")
+}
+
+fn corpus(name: &str) -> String {
+    let p = corpus_dir().join(name);
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
+}
+
+/// An envelope with its `timings` field taken out, serialized again.
+fn untimed(json: &str) -> String {
+    let mut v: Value = serde_json::from_str(json).expect("an envelope is JSON");
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("timings");
+    }
+    v.to_string()
+}
+
+/// One case: the session against the one-call entries, on one input.
+fn same(label: &str, src: &str, path: &str, params: &str, overlays: &str, profile: &str) {
+    let prof = Some(profile.to_string());
+    let old_ir = aitna_wasm::ir_wire(src, path, params, overlays)
+        .unwrap_or_else(|_| panic!("{label}: ir_wire threw"));
+    let old_tracks = aitna_wasm::channel_tracks(src, path, params, overlays, 24)
+        .unwrap_or_else(|_| panic!("{label}: channel_tracks threw"));
+    let old =
+        aitna_wasm::realize_glb_with_overlays(src, path, params, overlays, None, prof.clone());
+
+    let mut s = aitna_wasm::BuildSession::new(src, path, params, overlays);
+    let ir = s
+        .ir_wire()
+        .unwrap_or_else(|_| panic!("{label}: session ir_wire threw"));
+    assert_eq!(
+        untimed(&ir),
+        untimed(&old_ir),
+        "{label}: the wire IR envelope differs"
+    );
+    let tracks = s
+        .channel_tracks(24)
+        .unwrap_or_else(|_| panic!("{label}: session channel_tracks threw"));
+    assert_eq!(
+        untimed(&tracks),
+        untimed(&old_tracks),
+        "{label}: the tracks envelope differs"
+    );
+
+    let mesh = s.realize_mesh(prof.clone());
+    if mesh.is_final() {
+        assert_eq!(
+            mesh.glb(),
+            old.glb(),
+            "{label}: a final mesh stage differs from the clean GLB"
+        );
+        assert_eq!(
+            mesh.review(),
+            old.review(),
+            "{label}: a final mesh stage review differs"
+        );
+    } else {
+        assert!(!mesh.glb().is_empty(), "{label}: the mesh preview is empty");
+        let preview = s.realize_preview(prof.clone(), 256);
+        assert!(
+            !preview.is_final(),
+            "{label}: a preview bake says it is final"
+        );
+        assert!(
+            !preview.glb().is_empty(),
+            "{label}: the preview bake is empty"
+        );
+    }
+    let full = s.realize_full(prof.clone());
+    assert!(full.is_final(), "{label}: the full stage is not final");
+    assert_eq!(
+        full.glb(),
+        old.glb(),
+        "{label}: the full GLB differs from the clean GLB"
+    );
+    assert_eq!(
+        full.review(),
+        old.review(),
+        "{label}: the full review differs"
+    );
+
+    // The STAGED full bake, with the stages in REVERSE order, equals the same
+    // bytes: the order of the stages does not matter.
+    let steps = s.bake_begin(prof.clone());
+    for i in (0..steps).rev() {
+        assert!(
+            !s.bake_step(i).is_empty(),
+            "{label}: bake step {i} of {steps} gave no record"
+        );
+    }
+    assert!(
+        s.bake_step(steps).is_empty(),
+        "{label}: a step past the last one gave a record"
+    );
+    let staged = s.bake_finish(prof);
+    assert!(staged.is_final(), "{label}: the staged bake is not final");
+    assert_eq!(
+        staged.glb(),
+        old.glb(),
+        "{label}: the staged GLB differs from the clean GLB"
+    );
+    assert_eq!(
+        staged.review(),
+        old.review(),
+        "{label}: the staged review differs"
+    );
+}
+
+fn same_corpus(name: &str, profile: &str) {
+    same(name, &corpus(name), name, "", "{}", profile);
+}
+
+#[test]
+fn a_texture_bake_matches() {
+    same_corpus("eval__programs__tex_patterns_probe.aitna", "generic");
+}
+
+/// The stage count is the number of materials that need a raster, and a
+/// stage that does not run, or runs twice, changes no byte.
+#[test]
+fn a_staged_bake_is_the_one_call_bake() {
+    let name = "eval__programs__tex_patterns_probe.aitna";
+    let src = corpus(name);
+    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None);
+
+    // Stages in order, one of them twice.
+    let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
+    let steps = s.bake_begin(None);
+    assert!(steps > 1, "the probe has several textured materials");
+    for i in 0..steps {
+        assert!(!s.bake_step(i).is_empty());
+    }
+    s.bake_step(0);
+    let all = s.bake_finish(None);
+    assert_eq!(all.glb(), old.glb(), "all stages, one twice");
+
+    // No stage runs: the finish bakes everything.
+    let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
+    s.bake_begin(None);
+    let none = s.bake_finish(None);
+    assert_eq!(none.glb(), old.glb(), "no stage");
+
+    // No begin: the finish is the one-call bake.
+    let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
+    let bare = s.bake_finish(None);
+    assert_eq!(bare.glb(), old.glb(), "no begin");
+
+    // A stage index past the end gives no record, and a plan for another
+    // profile is dropped by the finish.
+    let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
+    s.bake_begin(None);
+    assert!(s.bake_step(9999).is_empty());
+    let other = aitna_wasm::realize_glb_with_overlays(
+        &src,
+        name,
+        "",
+        "{}",
+        None,
+        Some("three".to_string()),
+    );
+    let three = s.bake_finish(Some("three".to_string()));
+    assert_eq!(three.glb(), other.glb(), "a plan for another profile");
+}
+
+/// A refusal comes out of the finish, as the one-call bake reports it.
+#[test]
+fn a_staged_bake_reports_a_refusal() {
+    let mut s = aitna_wasm::BuildSession::new("shape {", "x.aitna", "", "{}");
+    assert_eq!(s.bake_begin(None), 0);
+    let old = aitna_wasm::realize_glb_with_overlays("shape {", "x.aitna", "", "{}", None, None);
+    assert_eq!(s.bake_finish(None).review(), old.review());
+}
+
+#[test]
+fn a_flow_trace_matches() {
+    same_corpus("eval__programs__tex_flow_probe.aitna", "generic");
+}
+
+#[test]
+fn a_decal_matches() {
+    same_corpus("gallery__decal_placard.aitna", "generic");
+}
+
+#[test]
+fn coupled_channels_match() {
+    same_corpus("eval__programs__harbor_crane.aitna", "generic");
+    same_corpus("eval__programs__radar_sentry.aitna", "three");
+}
+
+#[test]
+fn a_material_clip_on_a_pointer_profile_matches() {
+    // `hologram_conduit_cube` animates a material; a pointer profile samples
+    // the appearance clip, which the session keeps for each profile.
+    let name = "eval__programs__hologram_conduit_cube.aitna";
+    for profile in profile_names() {
+        same_corpus(name, &profile);
+    }
+}
+
+#[test]
+fn an_untextured_asset_is_final_at_the_mesh_stage() {
+    let name = "eval__programs__weld_probe.aitna";
+    let src = corpus(name);
+    let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
+    let mesh = s.realize_mesh(None);
+    assert!(
+        mesh.is_final(),
+        "no slot needs a raster, so the mesh stage is the full GLB"
+    );
+    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None);
+    assert_eq!(mesh.glb(), old.glb());
+}
+
+#[test]
+fn a_textured_asset_previews_without_rasters_first() {
+    let name = "eval__programs__tex_patterns_probe.aitna";
+    let src = corpus(name);
+    let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
+    let mesh = s.realize_mesh(None);
+    assert!(!mesh.is_final());
+    let doc = glb_json(&mesh.glb());
+    assert!(
+        doc.get("images").is_none(),
+        "the mesh stage bakes no raster"
+    );
+    let preview = s.realize_preview(None, 256);
+    let doc = glb_json(&preview.glb());
+    assert!(
+        doc["images"].as_array().is_some_and(|a| !a.is_empty()),
+        "the preview bakes"
+    );
+    let bad = s.realize_preview(None, 300);
+    let review: Value = serde_json::from_str(&bad.review()).unwrap();
+    assert!(review["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("texture-size:"));
+}
+
+#[test]
+fn a_slider_binding_matches() {
+    let src = "sized = shape {\n  param w: distance in 0.05..1 = 0.2\n  part body = cube((w, 0.1, 0.1))\n}\nother = shape {\n  part body = cube(0.05)\n}\n";
+    same(
+        "binding",
+        src,
+        "dir/sized.aitna",
+        "{\"w\": 0.5}",
+        "{}",
+        "generic",
+    );
+    same(
+        "exact binding",
+        src,
+        "dir/sized.aitna",
+        "{\"w\": \"1/2\"}",
+        "{}",
+        "generic",
+    );
+    same("no binding", src, "dir/sized.aitna", "", "", "generic");
+}
+
+#[test]
+fn an_import_matches() {
+    let lib = "fn wide(x) = x * 2\n";
+    let src =
+        "import \"parts\" as p\nuser = shape {\n  part body = cube((p.wide(0.1), 0.1, 0.1))\n}\n";
+    let overlays = serde_json::json!({ "parts.aitna": lib, "user.aitna": src }).to_string();
+    same("import", src, "user.aitna", "", &overlays, "generic");
+    same("missing import", src, "user.aitna", "", "{}", "generic");
+}
+
+#[test]
+fn refusals_match() {
+    same(
+        "parse refusal",
+        "shape oops {",
+        "oops.aitna",
+        "",
+        "{}",
+        "generic",
+    );
+    same(
+        "library module",
+        "fn f(x) = x\n",
+        "lib.aitna",
+        "",
+        "{}",
+        "generic",
+    );
+    // A bad slider binding: the realize answers an envelope, and the session
+    // answers the same one. (The IR entry throws a `JsError`, which a host
+    // test cannot make: `JsError::new` calls into JavaScript.)
+    let src = "s = shape {\n  part body = cube(0.1)\n}\n";
+    let mut s = aitna_wasm::BuildSession::new(src, "s.aitna", "not json", "{}");
+    let old = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "not json", "{}", None, None);
+    assert_eq!(s.realize_full(None).review(), old.review());
+    // An unknown profile.
+    let old =
+        aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, Some("nope".into()));
+    let mut s = aitna_wasm::BuildSession::new(src, "s.aitna", "", "{}");
+    assert_eq!(s.realize_full(Some("nope".into())).review(), old.review());
+}
+
+/// The JSON chunk of a GLB.
+fn glb_json(bytes: &[u8]) -> Value {
+    assert_eq!(&bytes[0..4], b"glTF");
+    let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    serde_json::from_slice(&bytes[20..20 + len]).unwrap()
+}
+
+fn profile_names() -> Vec<String> {
+    aitna_core::profile::names()
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+}
+
+#[test]
+#[ignore = "the whole corpus takes minutes; run it in release with --ignored"]
+fn every_corpus_program_matches_the_one_call_path() {
+    let mut names: Vec<String> = std::fs::read_dir(corpus_dir())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.ends_with(".aitna"))
+        .collect();
+    names.sort();
+    let only = std::env::var("AITNA_SESSION_ONLY").ok();
+    for name in &names {
+        if only
+            .as_deref()
+            .is_some_and(|o| !o.split(',').any(|w| name.contains(w)))
+        {
+            continue;
+        }
+        let t = std::time::Instant::now();
+        same_corpus(name, "generic");
+        eprintln!("same  {:>8.3} s  {name}", t.elapsed().as_secs_f64());
+    }
+}

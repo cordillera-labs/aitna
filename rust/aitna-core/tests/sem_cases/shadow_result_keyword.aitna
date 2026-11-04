@@ -1,0 +1,3 @@
+s = shape {
+  part result = cube(1)
+}

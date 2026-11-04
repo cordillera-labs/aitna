@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/wall_hook.aitna",
+  "shape": "wall_hook",
+  "tier": "standard"
+}

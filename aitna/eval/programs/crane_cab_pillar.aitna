@@ -1,0 +1,37 @@
+# Dockside crane: a fixed pillar (adjustable height) topped by a self-contained
+# cab unit (cab body + boom) that spins as one rigid piece about the point
+# where it meets the pillar. Kit pattern: each unit measures its own mount
+# off its own built geometry, the composite shape only mates the two ports.
+let steel_gray: Material = material(base_colour: (0.5, 0.52, 0.55), metallic: 0.8, roughness: 0.35)
+
+let hazard_yellow: Material = material(base_colour: (0.85, 0.65, 0.08), metallic: 0.2, roughness: 0.45)
+
+pillar = shape {
+  param pillar_height: distance in 1..6 = 3.2
+  let pillar_radius: distance = 0.35
+  part shaft = cyl(radius: pillar_radius, height: pillar_height) |> move((0, 0, pillar_height / 2))
+  anchor top = (cap(at: end) on shaft) @ center  # measured off the BUILT top face
+  finish all with:steel_gray
+}
+
+crane_cab = shape {
+  let cab_width: distance = 1
+  let cab_depth: distance = 0.8
+  let cab_height: distance = 0.7
+  let boom_length: distance = 2.8
+  let boom_height: distance = 0.5
+  let boom_thick: distance = 0.2
+  part cab_body = box((-cab_width / 2, -cab_depth / 2, 0), (cab_width / 2, cab_depth / 2, cab_height))
+  part boom = box((cab_width / 2, -boom_thick / 2, boom_height - boom_thick / 2), (cab_width / 2 + boom_length, boom_thick / 2, boom_height + boom_thick / 2))
+  part counterweight = box((-cab_width / 2 - 0.35, -cab_depth / 2 - 0.05, 0.05), (-cab_width / 2, cab_depth / 2 + 0.05, 0.35))
+  anchor foot = (planar(normal: (0, 0, -1)) on cab_body) @ center  # own underside, outward
+  finish all with:hazard_yellow
+  finish boom with:steel_gray
+}
+
+crane_cab_pillar = shape {
+  param pillar_height: distance in 1..6 = 3.2
+  part tower = pillar(pillar_height: pillar_height)
+  joint cab_sweep = hinge crane_cab to:tower.top by:foot -> azimuth: angle in 0..tau rest: 0
+  animate cab_sweep loop period: 16  # slow sweep of the boom around the pillar
+}

@@ -1,0 +1,125 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "front_brace"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "side_brace"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base_pad",
+        "leg_columns"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base_pad",
+        "leg_truss"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "boom",
+        "leg_columns"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "boom",
+        "leg_truss"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "hoist_cable",
+        "hook_block"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "hoist_cable",
+        "trolley"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "hook_block",
+        "hook_shank"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "hook_shank",
+        "hook_tip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "leg_columns",
+        "leg_truss"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "leg_truss",
+          "leg_columns",
+          0.06485994772338204
+        ]
+      ],
+      "parts": [
+        "leg_columns",
+        "leg_truss"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 19,
+  "ok": true,
+  "parts": [
+    "base_pad",
+    "boom",
+    "front_brace",
+    "hoist_cable",
+    "hook_block",
+    "hook_shank",
+    "hook_tip",
+    "leg_columns",
+    "leg_truss",
+    "side_brace",
+    "trolley"
+  ],
+  "pieces": 6,
+  "rel": "aitna/eval/programs/cargo_crane.aitna",
+  "shape": "cargo_crane",
+  "tier": "animation"
+}

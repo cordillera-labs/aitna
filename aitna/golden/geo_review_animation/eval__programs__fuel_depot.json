@@ -1,0 +1,186 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "valve"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cradles",
+        "nozzle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cradles",
+        "skid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cradles",
+        "straps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cradles",
+        "tank_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cradles",
+        "tank_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "nozzle",
+        "pipe_elbow"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "nozzle",
+        "skid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "pipe_elbow",
+        "riser"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "pipe_elbow",
+        "skid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "riser",
+        "skid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "straps",
+        "tank_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "straps",
+        "tank_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "tank_right",
+          "straps",
+          0.07982873352531406
+        ],
+        [
+          "tank_left",
+          "straps",
+          0.07982872586911761
+        ],
+        [
+          "cradles",
+          "straps",
+          0.07610525066346785
+        ],
+        [
+          "cradles",
+          "tank_right",
+          0.05881006920597185
+        ],
+        [
+          "cradles",
+          "tank_left",
+          0.05881006920596996
+        ],
+        [
+          "riser",
+          "pipe_elbow",
+          0.054882189426414915
+        ],
+        [
+          "pipe_elbow",
+          "nozzle",
+          0.017462537468715227
+        ],
+        [
+          "skid",
+          "pipe_elbow",
+          0.015000000356823
+        ],
+        [
+          "skid",
+          "nozzle",
+          0.004999995208380325
+        ]
+      ],
+      "parts": [
+        "cradles",
+        "nozzle",
+        "pipe_elbow",
+        "riser",
+        "skid",
+        "straps",
+        "tank_left",
+        "tank_right"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "cradles",
+    "nozzle",
+    "pipe_elbow",
+    "riser",
+    "skid",
+    "straps",
+    "tank_left",
+    "tank_right",
+    "valve"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/fuel_depot.aitna",
+  "shape": "fuel_depot",
+  "tier": "animation"
+}

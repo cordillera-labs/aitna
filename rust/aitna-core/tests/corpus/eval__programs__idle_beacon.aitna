@@ -1,0 +1,25 @@
+# An ambient beacon that breathes: the lamp bobs up and down on a soft sine
+# idle imported from the shared easing-preset library. Demonstrates ease: with
+# an IMPORTED preset (fx.breathe) plus a period: timebase, and a second channel
+# with an inline ease. The bob (translate) and turn (rotate) are each real
+# JOINT DOFs, not rigid-transform params — two animated transform params on
+# one shape is W-ANIM-MULTI; a joint per axis is the idiomatic multi-axis rig.
+import "lib/idles" as fx
+
+idle_beacon = shape {
+  let post: Solid = cyl(0.05, 0.6)
+  let rest_z: distance = 0.6  # head rest height (bob DOF starts at 0 here)
+  part stem = post
+  part lamp = sphere(0.12) |> move((0, 0, rest_z))
+  part cowl = cone(0.18, 0.12, 0) |> move((0, 0, rest_z))
+  # bob: a vertical slide axis through the head; turn: a vertical hinge axis
+  # through the cowl, riding the bob joint so the cowl breathes AND scans.
+  anchor bob_axis = segment((0, 0, 0), (0, 0, 1))
+  anchor turn_axis = axis(segment((0, 0, 0.6), (0, 0, 1.6)))
+  joint bob_joint = slide lamp to:bob_axis -> bob: distance in 0..0.18 rest: 0
+  joint turn_joint = hinge cowl on bob_joint to:turn_axis -> turn: angle in 0..tau rest: 0
+  # breathe up the soft imported curve; scan turns on its own timebase
+  animate bob_joint pingpong period: 2.4 ease: fx.breathe
+  animate turn_joint loop period: 6 ease: sine.inOut
+  anchor top = point((0, 0, 0.9))
+}

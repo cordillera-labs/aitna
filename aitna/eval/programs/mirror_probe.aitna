@@ -1,0 +1,12 @@
+# `mirror axis:x of { leaf }` — a chart-free reflection replicator. Copy 0 is the
+# `leaf` sub-shape at +x; copy 1 is its x-reflection at -x (det -1, the pseudovector
+# hinge-axis law). Each side bakes `wings::N__blade` instance PartNodes via the
+# `mirror_stamps` harvest — the SAME path hinge_walker exercises, already ported.
+# (A raw-geo mirror body — mirror_geo_probe — is the Group form, gated separately.)
+leaf = shape {
+  part blade = cube((0.1, 0.1, 0.2)) |> move((0.25, 0, 0.1))
+}
+
+mirror_probe = shape {
+  part wings = mirror(axis:x) of { leaf }
+}

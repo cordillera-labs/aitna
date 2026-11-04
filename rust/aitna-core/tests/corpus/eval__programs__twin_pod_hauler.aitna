@@ -1,0 +1,29 @@
+# cargo_pod: one storage-pod DESIGN, reused at two sizes via a build-scale param
+cargo_pod = shape {
+  param pod_scale: scale in 0.3..2 = 1
+  let pod_width: distance = 0.5 * pod_scale
+  let pod_depth: distance = 0.34 * pod_scale
+  let pod_height: distance = 0.3 * pod_scale
+  # base at the local origin (z=0) so `attach` seats the pod FLUSH on
+  # whichever host face it's mounted to (top deck or a side wall alike)
+  part shell_body = box((-pod_width / 2, -pod_depth / 2, 0), (pod_width / 2, pod_depth / 2, pod_height)) |> bevel(0.015 * pod_scale)
+}
+
+twin_pod_hauler = shape {
+  let hull_length: distance = 2
+  let hull_width: distance = 1
+  let hull_height: distance = 0.6
+  part chassis = box((-hull_length / 2, -hull_width / 2, 0), (hull_length / 2, hull_width / 2, hull_height)) |> bevel(0.04)
+  surface deck_top = planar(normal: (0, 0, 1)) on chassis
+  surface side_wall = planar(normal: (0, 1, 0)) on chassis
+  # the SAME cargo_pod design, instantiated at two different sizes
+  part big_pod = cargo_pod(pod_scale: 1.5)
+  part small_pod = cargo_pod(pod_scale: 0.55)
+  attach big_pod to:(deck_top @ center)
+  attach small_pod to:(side_wall @ (0.5, 0.35))
+  let hull_steel: Material = material(base_colour: (0.35, 0.38, 0.42), metallic: 0.6, roughness: 0.45)
+  let pod_paint: Material = material(base_colour: (0.75, 0.45, 0.12), metallic: 0.2, roughness: 0.55)
+  finish chassis with:hull_steel
+  finish big_pod.shell_body with:pod_paint
+  finish small_pod.shell_body with:pod_paint
+}

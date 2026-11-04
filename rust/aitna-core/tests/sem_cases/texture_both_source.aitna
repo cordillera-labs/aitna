@@ -1,0 +1,1 @@
+d = texture(image:"x.png", pattern:checker)

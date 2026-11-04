@@ -1,0 +1,32 @@
+buoy_cleats = shape {
+  param float_radius: distance in 0.3..0.7 = 0.45
+  param float_height: distance in 1.0..2.0 = 1.5
+
+  let waist_height: distance = float_height / 2
+  let cleat_plate_thickness: distance = 0.016
+
+  fn cleat(): Solid = {
+    let plate: Solid = box((-0.055, -0.03, 0), (0.055, 0.03, cleat_plate_thickness))
+    let post: Solid  = cyl(0.012, 0.05) |> move((0, 0, cleat_plate_thickness + 0.025))
+    let horn: Solid  = cyl(0.012, 0.16) |> roty(pi/2)
+                          |> move((0, 0, cleat_plate_thickness + 0.05 + 0.012))
+    result plate ∪ post ∪ horn
+  }
+
+  -- upright cylindrical float, base at the origin, growing up +Z
+  part float_body = disc(float_radius) |> extrude(float_height)
+
+  -- six identical mooring cleats, evenly spaced around the waist, each
+  -- cleat's mounting plate landing flush on the float's curved wall
+  -- (radial's own radius equals the float's radius, so every copy's
+  -- local origin — the plate's back face — sits exactly on the surface)
+  part cleats = radial(count:6, radius:float_radius, at:(0, 0, waist_height)) of { cleat() }
+
+  let beacon_post_radius: distance = 0.05
+  let beacon_post_height: distance = 0.3
+
+  part beacon_post  = cyl(beacon_post_radius, beacon_post_height)
+                         |> move((0, 0, float_height + beacon_post_height / 2))
+  part beacon_light = sphere(0.07)
+                         |> move((0, 0, float_height + beacon_post_height + 0.07))
+}

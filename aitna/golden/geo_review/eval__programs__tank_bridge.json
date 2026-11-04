@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "crossover"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/tank_bridge.aitna",
+  "shape": "tank_bridge",
+  "tier": "standard"
+}

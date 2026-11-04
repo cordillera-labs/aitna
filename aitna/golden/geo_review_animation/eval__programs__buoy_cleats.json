@@ -1,0 +1,21 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "beacon_light",
+    "beacon_post",
+    "cleats__0__hardware",
+    "cleats__1__hardware",
+    "cleats__2__hardware",
+    "cleats__3__hardware",
+    "cleats__4__hardware",
+    "cleats__5__hardware",
+    "float"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/buoy_cleats.aitna",
+  "shape": "buoy_cleats",
+  "tier": "animation"
+}

@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "boss_body",
+    "injector_plug"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/injector_boss.aitna",
+  "shape": "injector_boss",
+  "tier": "animation"
+}

@@ -1,0 +1,107 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "beam",
+        "post_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "beam",
+        "post_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "beam",
+        "scanner__carriage"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "post_right",
+        "scanner__carriage"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "post_right",
+        "scanner__sensor_head"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "scanner__carriage",
+        "scanner__neck"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "scanner__lens",
+        "scanner__sensor_head"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "scanner__neck",
+        "scanner__sensor_head"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "post_right",
+          "scanner__carriage",
+          0.03999996165980394
+        ]
+      ],
+      "parts": [
+        "post_right",
+        "scanner__carriage"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "post_right",
+        "scanner__carriage"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "beam",
+    "post_left",
+    "post_right",
+    "scanner__carriage",
+    "scanner__lens",
+    "scanner__neck",
+    "scanner__sensor_head"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/beam_scanner.aitna",
+  "shape": "beam_scanner",
+  "tier": "animation"
+}

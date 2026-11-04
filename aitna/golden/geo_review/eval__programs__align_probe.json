@@ -1,0 +1,43 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "stud_neg"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "stud_centred",
+        "stud_flat"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "stud_chained",
+        "stud_side"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "slab",
+    "stud_centred",
+    "stud_chained",
+    "stud_flat",
+    "stud_neg",
+    "stud_sampled",
+    "stud_side"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/align_probe.aitna",
+  "shape": "align_probe",
+  "tier": "standard"
+}

@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "cabinet",
+    "carriage",
+    "dish",
+    "rotor",
+    "vane"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/bare_seat_probe.aitna",
+  "shape": "bare_seat_probe",
+  "tier": "standard"
+}

@@ -1,0 +1,76 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "emissive_ring",
+        "floor_plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "emissive_ring",
+        "inspection_pad"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "floor_plate",
+        "inspection_pad"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "floor_plate",
+        "stripe_east"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "floor_plate",
+        "stripe_north"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "floor_plate",
+        "stripe_south"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "floor_plate",
+        "stripe_west"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "emissive_ring",
+    "floor_plate",
+    "inspection_pad",
+    "stripe_east",
+    "stripe_north",
+    "stripe_south",
+    "stripe_west"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/hazard_pad_tile.aitna",
+  "shape": "hazard_pad_tile",
+  "tier": "animation"
+}

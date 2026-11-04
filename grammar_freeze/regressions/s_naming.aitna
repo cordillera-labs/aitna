@@ -1,0 +1,3 @@
+naming_rig = shape {
+  part b = cube(1)
+}

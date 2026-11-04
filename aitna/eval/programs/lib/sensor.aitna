@@ -1,0 +1,24 @@
+# lib/sensor.aitna
+# Reusable pan/tilt sensor-head module.
+# pan_angle  : rotates the yoke left/right about the vertical axis
+# tilt_angle : tilts the barrel up/down on the yoke
+# Callers drive both joints by passing their own params as coupled DOF.
+fn sensor_head(pan_angle: angle, tilt_angle: angle): Solid = { 
+  # Small square base plate
+  let sensor_base: Solid = cube((0.18, 0.18, 0.06))
+  # Yoke: two upright side arms + a cross-bridge at the top
+  let yoke_arm: Solid = box((-0.07, -0.04, 0), (-0.01, 0.04, 0.22))
+  let yoke_right: Solid = box((0.01, -0.04, 0), (0.07, 0.04, 0.22))
+  let yoke_bridge: Solid = box((-0.07, -0.03, 0.2), (0.07, 0.03, 0.25))
+  let yoke_solid: Solid = yoke_arm ∪ yoke_right ∪ yoke_bridge
+  # Barrel: a short cylinder pointing forward (along Y)
+  let barrel_solid: Solid = cyl(radius: 0.045, height: 0.18) |> rotx(deg(90)) |> move((0, 0.09, 0.135))
+  # lay it along Y
+  # Lens cap: a small disc-cap at the front of the barrel
+  let lens_cap: Solid = cyl(radius: 0.038, height: 0.018) |> rotx(deg(90)) |> move((0, 0.18, 0.135))
+  # Barrel + lens assembled, tilt applied about the X axis at yoke height
+  let tilted_barrel: Solid = barrel_solid ∪ lens_cap |> rotx(tilt_angle)
+  # Full head (base + yoke + tilted barrel), pan applied about Z
+  let full_head: Solid = sensor_base ∪ yoke_solid ∪ tilted_barrel |> rotz(pan_angle)
+  result full_head
+}

@@ -1,0 +1,45 @@
+tank_ports = shape {
+  -- A horizontal pressure tank resting on two saddle supports, with three
+  -- circular inspection covers seated snugly along its curved wall.
+
+  param tank_r:   distance in 0.4..1.2 = 0.7
+  param tank_len: distance in 2.0..6.0 = 3.6
+
+  let axis_z: Distance = tank_r * 1.3   -- ground clearance to the tank's centerline
+
+  -- shell: a cylindrical body along +X, capped by hemispherical heads
+  let body: Solid = cyl(radius:tank_r, height:tank_len) |> roty(pi/2) |> move((0, 0, axis_z))
+  let head_front: Solid = (sphere(tank_r) |> move((tank_len/2, 0, axis_z))) ∩ halfspace(normal:(1,0,0), at:(tank_len/2, 0, axis_z))
+  let head_back: Solid  = (sphere(tank_r) |> move((-tank_len/2, 0, axis_z))) ∩ halfspace(normal:(-1,0,0), at:(-tank_len/2, 0, axis_z))
+
+  part tank = body ∪ head_front ∪ head_back
+
+  -- saddle supports: a block cradle carved by a cylinder matching the tank radius,
+  -- so the notch hugs the tank with no gap
+  let saddle_w: Distance = tank_len * 0.09
+  let saddle_d: Distance = tank_r * 2.3
+  let saddle_x: Distance = tank_len * 0.28
+
+  fn saddle(x_pos: Distance): Solid = {
+    let blk   = box((x_pos - saddle_w/2, -saddle_d/2, 0), (x_pos + saddle_w/2, saddle_d/2, axis_z))
+    let notch = cyl(radius:tank_r, height:saddle_w*3) |> roty(pi/2) |> move((x_pos, 0, axis_z))
+    result blk ∖ notch
+  }
+
+  part support_a = saddle(-saddle_x)
+  part support_b = saddle(saddle_x)
+
+  -- three shallow inspection covers, seated flush on the curved wall
+  let cover_r: Distance = tank_r * 0.22
+  let cover_t: Distance = cover_r * 0.15
+
+  fn cover(): Solid = disc(cover_r) |> extrude(cover_t)
+
+  part cover_a = cover()
+  part cover_b = cover()
+  part cover_c = cover()
+
+  attach cover_a to:(cylindrical on body) at:(0.25, 0.3) by:(planar(normal:(0,0,-1)) on cover_a @ center)
+  attach cover_b to:(cylindrical on body) at:(0.25, 0.5) by:(planar(normal:(0,0,-1)) on cover_b @ center)
+  attach cover_c to:(cylindrical on body) at:(0.25, 0.7) by:(planar(normal:(0,0,-1)) on cover_c @ center)
+}

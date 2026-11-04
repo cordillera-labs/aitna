@@ -1,0 +1,59 @@
+mast_platform = shape {
+  # A maintenance lift: a square mast on a ground base, and a railed work
+  # platform held against the mast's +Y face. The platform slides vertically
+  # between knee height (rest) and near the mast top.
+
+  param mast_w:      distance in 0.1..0.3 = 0.15   # mast cross-section
+  param mast_h:      distance in 2.0..4.0 = 3.0    # mast height
+  param base_size:   distance in 0.6..1.2 = 0.9    # ground base footprint (square)
+  param base_t:      distance in 0.05..0.15 = 0.08 # ground base thickness
+  param platform_w:  distance in 0.6..1.0 = 0.8    # platform width (across the mast face)
+  param platform_d:  distance in 0.5..0.9 = 0.6    # platform depth (out from the mast face)
+  param platform_t:  distance in 0.03..0.06 = 0.04 # platform floor thickness
+  param rail_h:      distance in 0.9..1.1 = 1.0    # guardrail height above the floor
+
+  let knee_h:  distance = 0.5   # rest height of the platform floor above the mast foot
+  let top_clear: distance = 0.3 # clearance kept below the mast top at full lift
+  let inset:   distance = 0.05  # rail/post setback from the platform's outer edge
+  let post_r:  distance = 0.015
+  let rail_r:  distance = 0.015
+
+  let mast_z0 = base_t                          # mast foot sits on top of the base
+  let min_platform_h = mast_z0 + knee_h          # rest position (knee height)
+  let max_platform_h = mast_z0 + mast_h - top_clear  # top of stroke (near mast top)
+  where max_platform_h > min_platform_h
+
+  part base = box((-base_size/2, -base_size/2, 0), (base_size/2, base_size/2, base_t))
+  part mast = box((-mast_w/2, -mast_w/2, mast_z0), (mast_w/2, mast_w/2, mast_z0 + mast_h))
+
+  # --- platform, built at its REST position (knee height), flush against the mast's +Y face
+  let floor_z0 = min_platform_h
+  let floor_z1 = floor_z0 + platform_t
+  let rail_top_z = floor_z1 + rail_h
+  let rail_mid_z = floor_z1 + rail_h / 2
+
+  let floor = box((-platform_w/2, mast_w/2, floor_z0), (platform_w/2, mast_w/2 + platform_d, floor_z1))
+  surface floor_top = planar(normal:(0,0,1)) on floor
+  let posts = grid(rows:2, cols:2, spread:(0.85,0.85)) on floor_top of { disc(post_r) |> extrude(rail_h) }
+  let posts_solid = weld(posts)
+
+  let rail_p0 = (-platform_w/2 + inset, mast_w/2 + inset, rail_top_z)
+  let rail_p1 = (-platform_w/2 + inset, mast_w/2 + platform_d - inset, rail_top_z)
+  let rail_p2 = (platform_w/2 - inset, mast_w/2 + platform_d - inset, rail_top_z)
+  let rail_p3 = (platform_w/2 - inset, mast_w/2 + inset, rail_top_z)
+  let top_rail = sweep(disc(rail_r)) along (polyline([rail_p0, rail_p1, rail_p2, rail_p3]))
+
+  let mid_p0 = (-platform_w/2 + inset, mast_w/2 + inset, rail_mid_z)
+  let mid_p1 = (-platform_w/2 + inset, mast_w/2 + platform_d - inset, rail_mid_z)
+  let mid_p2 = (platform_w/2 - inset, mast_w/2 + platform_d - inset, rail_mid_z)
+  let mid_p3 = (platform_w/2 - inset, mast_w/2 + inset, rail_mid_z)
+  let mid_rail = sweep(disc(rail_r)) along (polyline([mid_p0, mid_p1, mid_p2, mid_p3]))
+
+  part platform = floor ∪ posts_solid ∪ top_rail ∪ mid_rail
+
+  # --- the lift: a vertical stroke rail sized to the full travel; the platform
+  # was BUILT at the rest (knee-height) position, so ratio 0 leaves it there and
+  # ratio 1 displaces it by the full stroke vector, up to near the mast top.
+  anchor lift_rail = segment((0,0,0), (0,0, max_platform_h - min_platform_h))
+  joint lift = slide platform to:lift_rail -> height_ratio: ratio in 0..1 rest: 0
+}

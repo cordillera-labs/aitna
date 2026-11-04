@@ -1,0 +1,28 @@
+# `align <frame>` gate — the GEOMETRIC half of `attach` (`_xf_align`,
+# evaluator.py:2003): pose the subject AT a frame (local +Z onto the frame
+# normal, origin onto the frame origin) as a pure Mat4 baked into the part.
+# No relation edge, so it is a resting POSE, not tree membership.
+#
+# The reference computes `frame_mat(tgt) @ frame_inv(src)` where
+# `src = _make_frame((0,0,0), (0,0,1), (0,1,0))`. `_frame_inv` is a
+# transpose-plus-negated-dot of an ORTHONORMAL basis, not a general inverse, and
+# at a zero origin its translation column is `-0.0` — so the product is NOT just
+# `frame_mat(tgt)`. `neg_origin_seat` pins that: a `-0.0` frame origin comes out
+# of the matmul as `+0.0`, which only happens if the multiply is really done.
+align_probe = shape {
+  let stud: Solid = cyl(0.04, 0.12)
+  part slab = cube((1, 0.8, 0.1))
+  # A tilted seat: +Y normal, +Z up → a basis that is not the identity.
+  anchor side_seat = frame(origin: (0.25, -0.4, 0.3), normal: (0, 1, 0), up: (0, 0, 1))
+  # The DEFAULT frame — align against it must be a (near-)identity pose.
+  anchor flat_seat = frame(origin: (0, 0, 0.05), normal: (0, 0, 1), up: (0, 1, 0))
+  # A signed-zero origin — laundered to +0.0 by the frame_inv matmul.
+  anchor neg_origin_seat = frame(origin: (-0, -0, 0.4), normal: (0, 0, 1), up: (0, 1, 0))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  part stud_side = stud |> align(side_seat)
+  part stud_flat = stud |> align(flat_seat)
+  part stud_neg = stud |> align(neg_origin_seat)
+  part stud_chained = stud |> align(side_seat) |> move((0, 0, -0.02))
+  part stud_sampled = stud |> align(top @ (0.25, 0.75))
+  part stud_centred = stud |> align(slab @ center)
+}

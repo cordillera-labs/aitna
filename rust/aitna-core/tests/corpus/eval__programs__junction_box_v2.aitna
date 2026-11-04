@@ -1,0 +1,35 @@
+# Junction box: a wall-mounted electrical prop.
+# Body is ~0.3 W × 0.08 D × 0.2 H, depth along Y.
+# Front face (+Y) holds a bank of connector ports in the lower zone.
+# Back face (−Y) has four mounting tabs near the corners.
+junction_box_v2 = shape {
+  # ── body ──────────────────────────────────────────────────────────────────
+  part body = cube((0.3, 0.08, 0.2)) |> bevel(0.004)
+  # ── connector port element (mounted on front face, base at z=0) ──────────
+  # A square bezel ring extruded slightly, with a round hole for the receptacle.
+  let port_bezel: Surface = quad(0.038, 0.038) ∖ disc(0.011)
+  let port_solid: Solid = port_bezel |> extrude(0.008)
+  # ── front-face port bank (lower portion only) ────────────────────────────
+  # The front face chart: u = X-axis (width), v = Z-axis (height).
+  # Lower zone = v in 0.05..0.48; full width with side margins.
+  let front_face: Surface = planar(normal: (0, 1, 0)) on body
+  let lower_zone: Surface = front_face @ (0.06..0.94, 0.04..0.48)
+  part ports = grid(rows: 2, cols: 4) on lower_zone of { port_solid }
+  # ── mounting tab element (mounted on back face, protrudes in −Y) ─────────
+  # Origin at z=0, so the tab sits ON the back face and sticks outward.
+  let tab_solid: Solid = cube((0.04, 0.04, 0.012)) |> move((0, 0, 0.006))  # centre tab, base at z=0
+  # ── back-face corner tabs ─────────────────────────────────────────────────
+  # Back face normal (0,−1,0); mount a 2×2 grid pushed into the corners.
+  # spread:(0.1..0.9, 0.1..0.9) fills the face band; with rows:2 cols:2 the
+  # four frames land near the four corners.
+  let back_face: Surface = planar(normal: (0, -1, 0)) on body
+  let corner_zone: Surface = back_face @ (0.05..0.95, 0.05..0.95)
+  part tabs = grid(rows: 2, cols: 2) on corner_zone of { tab_solid }
+  # ── materials ─────────────────────────────────────────────────────────────
+  let housing: Material = material(base_colour: (0.22, 0.24, 0.26), metallic: 0.05, roughness: 0.75)
+  let port_mat: Material = material(base_colour: (0.1, 0.12, 0.14), metallic: 0.4, roughness: 0.5)
+  let tab_mat: Material = material(base_colour: (0.28, 0.28, 0.3), metallic: 0.15, roughness: 0.7)
+  finish body with:housing
+  finish ports with:port_mat
+  finish tabs with:tab_mat
+}

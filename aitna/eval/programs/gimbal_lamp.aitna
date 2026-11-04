@@ -1,0 +1,32 @@
+# SPIKE Phase B asset 2: a TRUE interface gimbal — BOTH axes at the mount
+# port, neither internal to a unit. yaw = the by: mount (about the port
+# normal); pitch = a second hinge about the SAME port frame's in-plane `up`
+# axis, spelled off the TARGET's port (base.top.up) — zero extra anchors.
+# Was the CREAK-1 repro (sibling-port target double-transformed by the
+# subject's seat: the pod orbited off its seat, pivot 0.87 not 0.35);
+# FIXED by the seat-transport partition (sibling refs = host truth) and
+# pinned by test_eval.test_joint_target_transport_partition. The pod now
+# nods in place about the port.
+lamp_pod = shape {
+  part body = sphere(0.13)
+  part lens = cyl(0.055, 0.05) |> rotx(-pi / 2) |> move((0, 0.13, 0))
+  part collar = cyl(0.05, 0.05) |> move((0, 0, -0.145))
+  anchor foot = (cap(at: start) on collar) @ center  # its natural underside
+}
+
+gimbal_base = shape {
+  param stem_h: distance in 0.2..0.6 = 0.3
+  part plinth = box((-0.14, -0.14, 0), (0.14, 0.14, 0.05))
+  part stem = cyl(0.045, stem_h) |> move((0, 0, 0.05 + stem_h / 2))
+  anchor top = (cap(at: end) on stem) @ center  # measured off the BUILT top
+}
+
+gimbal_lamp = shape {
+  param stem_h: distance in 0.2..0.6 = 0.3
+  param phase: angle in 0..tau = 0
+  animate phase loop period: 6
+  part base = gimbal_base(stem_h: stem_h)
+  part pod = lamp_pod()
+  joint yaw = hinge pod to:base.top by:foot -> az = phase
+  joint pitch = hinge pod on yaw to:base.top.up -> el = 0.35 * sin(2 * phase)
+}

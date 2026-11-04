@@ -1,0 +1,6 @@
+s = shape {
+  fn wrap(x: Solid) = frame(x)
+  part a = cube(1)
+  part w = cube(1)
+  attach w to: wrap(a)
+}

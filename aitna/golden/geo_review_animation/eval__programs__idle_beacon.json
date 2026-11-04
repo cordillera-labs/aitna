@@ -1,0 +1,30 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "stem"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "cowl"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "cowl",
+    "lamp",
+    "stem"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/idle_beacon.aitna",
+  "shape": "idle_beacon",
+  "tier": "animation"
+}

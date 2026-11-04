@@ -1,0 +1,33 @@
+conveyor_segment = shape {
+  param belt_length: distance in 0.6..2 = 1
+  param belt_width: distance in 0.4..1 = 0.6
+  # housing slab: beveled flat-shaded block, StarCraft-chunky
+  let housing_height: distance = 0.12
+  let housing: Solid = cube((belt_length, belt_width, housing_height)) |> bevel(0.025)
+  # rollers: cylinders reoriented to lie along Y (width) axis with rotx
+  let roller_radius: distance = 0.055
+  let roller_x_offset: distance = belt_length * 0.5 - roller_radius
+  # cyl default axis is Z; rotx pi/2 tips it to lie along Y. The second move
+  # lifts the cylinder in its OWN frame until its lowest line touches z=0, so
+  # the roller's local origin is its contact line — that is what the seat rests
+  # on the housing.
+  let roller_template: Solid = cyl(roller_radius, belt_width) |> rotx(pi / 2) |> move((0, 0, roller_radius))
+  part housing_body = housing
+  # The rollers REST on the housing: seat them on its top face instead of
+  # computing a tangent height. Each sits one roller radius in from its end of
+  # the face, so the chart fraction is that inset over the face length.
+  surface housing_top = planar(normal: (0, 0, 1)) on housing_body
+  let roller_u: ratio = roller_radius / belt_length
+  part roller_near = roller_template
+  attach roller_near to:housing_top at:(roller_u, 50%)
+  part roller_far = roller_template
+  attach roller_far to:housing_top at:(1 - roller_u, 50%)
+  # carrier block: chunky boxy payload that rides the belt surface
+  let carrier_height: distance = 0.08
+  let carrier_z: distance = housing_height * 0.5 + carrier_height * 0.5
+  part carrier = cube((belt_width * 0.55, belt_width * 0.35, carrier_height)) |> bevel(0.015) |> move((0, 0, carrier_z))
+  # 1-D prismatic track anchor spanning travel range along X at carrier height
+  anchor track = segment((0 - roller_x_offset, 0, carrier_z), (roller_x_offset, 0, carrier_z))
+  # slide joint: carrier travels along track; s=0 at near end, s=1 at far end
+  joint travel = slide carrier to:track -> s: ratio in 0..1 rest: 0
+}

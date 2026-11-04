@@ -1,0 +1,161 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/carnival_marquee.aitna",
+  "eval_skips": [],
+  "parts": {
+    "base_plinth": {
+      "slots": [
+        {
+          "area": 2.51683172,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 2.51683172
+    },
+    "lamp_globe": {
+      "slots": [
+        {
+          "area": 0.603339203,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.949999988,
+              0.349999994,
+              0.100000001,
+              1.0
+            ],
+            "emission_color": [
+              1.0,
+              0.349999994,
+              0.0799999982
+            ],
+            "emission_strength": 0.600000024,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.603339203
+    },
+    "pole": {
+      "slots": [
+        {
+          "area": 1.21737417,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.21737417
+    },
+    "rotor": {
+      "slots": [
+        {
+          "area": 1.02759726,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.720000029,
+              0.579999983,
+              0.25,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.02759726
+    },
+    "topper": {
+      "slots": [
+        {
+          "area": 0.0433109423,
+          "area_fraction": 0.148563084,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.720000029,
+              0.579999983,
+              0.25,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.25,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.248221389,
+          "area_fraction": 0.851436916,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.75,
+              0.200000003,
+              1.0
+            ],
+            "emission_color": [
+              1.0,
+              0.850000024,
+              0.300000012
+            ],
+            "emission_strength": 1.5,
+            "ior": 1.45000005,
+            "metallic": 0.600000024,
+            "roughness": 0.200000003,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.291532331
+    }
+  },
+  "shape": "carnival_marquee"
+}

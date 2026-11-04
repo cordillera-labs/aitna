@@ -1,0 +1,48 @@
+{
+  "advisories": [
+    {
+      "code": "B-CARRY",
+      "joint": "yaw",
+      "parts": [
+        "arm"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "arm",
+        "dish"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "dish",
+        "turntable"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "pedestal"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "arm",
+    "dish",
+    "pedestal",
+    "turntable"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/radar_sentry.aitna",
+  "shape": "radar_sentry",
+  "tier": "animation"
+}

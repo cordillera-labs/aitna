@@ -1,0 +1,47 @@
+# A reusable pressure-gauge dial housing. Its back face is the fixing pad —
+# the face a composing shape mounts flush against a host wall.
+dial_housing = shape {
+  param pressure_reading: angle in -0.3..2.6 = 0.3
+
+  let case_material:   Material = material(base_colour:(0.72,0.73,0.75), metallic:0.9,  roughness:0.35)
+  let dial_material:   Material = material(base_colour:(0.94,0.93,0.89), metallic:0.0,  roughness:0.6)
+  let needle_material: Material = material(base_colour:(0.78,0.05,0.05), metallic:0.2,  roughness:0.4)
+
+  part housing_body = cyl(radius:0.07, height:0.025) |> bevel(0.002)
+  part pivot_hub     = cyl(radius:0.008, height:0.012) |> move((0, 0, 0.0125 + 0.006))
+
+  surface dial_face = planar(normal:(0,0,1))  on housing_body
+  anchor  back      = planar(normal:(0,0,-1)) on housing_body   # the fixing pad, outward
+
+  part needle = box(min:(-0.003, 0, 0.0125), max:(0.003, 0.05, 0.0155))
+  anchor needle_pivot = axis(segment((0, 0, 0.0125), (0, 0, 0.02)))
+  joint needle_swing = hinge needle to:needle_pivot -> angle = pressure_reading
+
+  surface tick_marks = ring(count:8, radius:0.05) on dial_face of { quad(0.015, 0.006) }
+  emboss tick_marks depth:0.001 with:needle_material
+
+  finish housing_body with:case_material
+  finish (faces from housing_body(normal:(0,0,1))) with:dial_material
+  finish needle        with:needle_material
+}
+
+# A cylindrical boiler with a pressure-gauge unit mounted snug on its curved
+# wall — the housing's fixing pad sinks by the wall's sagitta so its rim
+# rests flush, no hand-computed offset and no gap under the rim.
+gauge_pod = shape {
+  param boiler_radius: distance in 0.35..0.55 = 0.42
+  param boiler_length: distance in 0.8..1.6   = 1.1
+  param gauge_reading:  angle in -0.3..2.6    = 0.3
+
+  let boiler_material: Material = material(base_colour:(0.22,0.23,0.25), metallic:0.85, roughness:0.4)
+
+  part boiler = cyl(radius:boiler_radius, height:boiler_length)
+  surface boiler_wall = cylindrical(axis:(0,0,1)) on boiler
+
+  part gauge = dial_housing(pressure_reading: gauge_reading)
+  attach gauge to:boiler_wall at:(0.25, 0.5) by:back
+
+  finish boiler with:boiler_material
+
+  animate gauge_reading over 0.2..1.2 pingpong period: 2.0
+}

@@ -1,0 +1,102 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "clock_head__dial",
+        "clock_head__drum"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "clock_head__dial",
+        "clock_head__rim"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "clock_head__dial",
+        "pillar_post"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "clock_head__drum",
+        "clock_head__rim"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "clock_head__drum",
+        "pillar_post"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "clock_head__rim",
+        "pillar_post"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "pillar_post",
+          "clock_head__drum",
+          0.03143255453920522
+        ],
+        [
+          "pillar_post",
+          "clock_head__rim",
+          0.027441122334246264
+        ],
+        [
+          "pillar_post",
+          "clock_head__dial",
+          0.02544540445761851
+        ]
+      ],
+      "parts": [
+        "clock_head__dial",
+        "clock_head__drum",
+        "clock_head__rim",
+        "pillar_post"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "clock_head__hand",
+        "clock_head__hub"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "clock_head__dial",
+    "clock_head__drum",
+    "clock_head__hand",
+    "clock_head__hub",
+    "clock_head__rim",
+    "pillar_post"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/station_clock.aitna",
+  "shape": "station_clock",
+  "tier": "animation"
+}

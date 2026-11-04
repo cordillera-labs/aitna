@@ -1,0 +1,20 @@
+{
+  "_": "Pure-Python animation golden — NO Blender involved. Regenerate with: PYTHONPATH=. python3 grammar_freeze/anim_equiv.py --bake-goldens. A moved number is a reviewed claim about the Python reference's channel classification, loop timebase, sweep curves, or pose math.",
+  "asset": "aitna/eval/programs/millipede_drone.aitna",
+  "channel_curve": {},
+  "channel_cyc": {},
+  "channels": {
+    "coupled": [],
+    "geom": [
+      "gait"
+    ],
+    "joint_keyed": [],
+    "material": []
+  },
+  "clips": [],
+  "joint_curves": {},
+  "loop_secs": null,
+  "n_phases": 17,
+  "rest_pose": {},
+  "shape": "millipede_drone"
+}

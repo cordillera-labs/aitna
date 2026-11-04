@@ -1,0 +1,7 @@
+# `mirror axis:x of { <raw geo> }` — a RAW-GEO mirror body (no sub-shape) evaluates
+# to a `G.Group` of the two posed geos with NO rig, so the single `fin` part's geo
+# is a `Group` node. The Rust `geo.rs` has no `Group` variant, so this cannot be
+# represented — gated #[ignore] pending a Group port.
+mirror_geo_probe = shape {
+  part fin = mirror(axis:x) of { cube((0.1, 0.1, 0.2)) |> move((0.25, 0, 0.1)) }
+}

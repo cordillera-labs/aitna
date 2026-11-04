@@ -1,0 +1,35 @@
+turbine_intake = shape {
+  # A sleek ducted intake fan: a smooth aerodynamic ring duct housing a
+  # spinning rotor (hub + a radial array of curved/swept blades). One `spin`
+  # param drives the whole rotor about the duct axis.
+  param blade_count: count in <5, 7, 9> = 7
+  param duct_radius: distance in 0.4..0.55 = 0.5
+  param lip_thick: distance in 0.06..0.12 = 0.09
+  # ---- Duct lip: revolve a smooth round profile around the axis (Z) ----
+  # A small disc offset out to the duct radius, revolved a full turn, reads as
+  # a torus-like aerodynamic ring (smooth curved surfaces, not a square frame).
+  let lip_profile: Surface = disc(lip_thick) |> rotx(pi / 2) |> move((duct_radius, 0, 0))  # push out to the ring radius
+  # stand the disc up in the X-Z plane
+  let duct: Solid = lip_profile |> revolve(tau)
+  # ---- One curved/swept rotor blade ----
+  # A thin aerofoil profile swept along a curved rail that rises along the axis
+  # and twists outward in radius, so the blade reads as swept, not a flat box.
+  fn blade(): Solid = { 
+  let foil: Surface = quad(0.18, 0.03)  # chord x thickness cross-section
+  let rail: Path = catmull([(0.1, 0, 0), (0.22, 0, 0.06), (0.4, 0, 0.12)])
+  # root, near hub
+  # mid, swept up + out
+  # tip, near duct wall
+  result sweep(foil) along rail
+}
+  # ---- Rotor = hub + blades, modelled around its own origin on the axis ----
+  let hub: Solid = sphere(0.14) |> scale((1, 1, 1.4))  # smooth nose hub
+  let blades: Group = place(ring(count: blade_count, radius: 0)) of { blade() }
+  part lip = duct
+  part rotor = group([hub, blades])
+  # ---- Spin: one hinge about the central duct axis drives the whole rotor ----
+  anchor spin_axis = axis(segment((0, 0, -0.2), (0, 0, 0.2)))
+  joint spin = hinge rotor to:spin_axis -> angle: angle in 0..tau rest: 0
+  animate spin loop period: 1.6  # rotor spins continuously about the duct axis
+  anchor mount = point((0, 0, 0))
+}

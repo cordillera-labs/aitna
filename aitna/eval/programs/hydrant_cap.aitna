@@ -1,0 +1,30 @@
+# A fire-hydrant cap: squat cylindrical body, hazard-yellow top disc,
+# a hexagonal drive nut standing flush on that top, and a wider shallow
+# flange forming a lip flush against the cap's flat bottom.
+hydrant_cap = shape {
+  param cap_radius: distance in 0.35..0.6 = 0.45
+  param cap_height: distance in 0.18..0.32 = 0.22
+  param nut_radius: distance in 0.12..0.22 = 0.16
+  param nut_height: distance in 0.15..0.3 = 0.2
+  param flange_radius: distance in 0.5..0.75 = 0.62
+  param flange_height: distance in 0.03..0.08 = 0.05
+  where cap_radius > cap_height  # squat: wider than tall
+  where flange_radius > cap_radius  # flange is WIDER than the cap, forms a lip
+  where nut_radius < cap_radius  # nut fits centered on the cap top
+  where flange_height < cap_height  # flange stays SHALLOW relative to the cap
+  let cast_iron: Material = material(base_colour: (0.15, 0.15, 0.17), metallic: 0.7, roughness: 0.55)
+  let hazard_yellow: Material = material(base_colour: (0.95, 0.75, 0.05), metallic: 0.1, roughness: 0.4)
+  part cap_body = cyl(cap_radius, cap_height)
+  part drive_nut = prism(sides: 6, radius: nut_radius, height: nut_height) |> move((0, 0, cap_height / 2 + nut_height / 2))
+  # prism is centred on its own origin (spans +/- nut_height/2); shifting it up by
+  # half its own height plus half the cap's height lands its BASE exactly on the
+  # cap's flat top, standing upright with no embedding and no gap.
+  part base_flange = cyl(flange_radius, flange_height) |> move((0, 0, -(cap_height / 2 + flange_height / 2)))
+  # symmetric trick: shifting the flange down by half its own height plus half the
+  # cap's height lands its TOP face exactly on the cap's flat bottom.
+  surface cap_top = planar(normal: (0, 0, 1)) on cap_body
+  finish cap_body with:cast_iron
+  finish drive_nut with:cast_iron
+  finish base_flange with:cast_iron
+  finish cap_top with:hazard_yellow
+}

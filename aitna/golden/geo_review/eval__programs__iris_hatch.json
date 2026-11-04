@@ -1,0 +1,25 @@
+{
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "housing",
+        "rim"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "blade_ring",
+    "housing",
+    "hub",
+    "rim"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/iris_hatch.aitna",
+  "shape": "iris_hatch",
+  "tier": "standard"
+}

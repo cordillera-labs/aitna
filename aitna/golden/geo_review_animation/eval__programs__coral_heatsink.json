@@ -1,0 +1,66 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base",
+        "collar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base",
+        "coral"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "collar",
+        "coral"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "base",
+          "coral",
+          0.11862830715272481
+        ],
+        [
+          "collar",
+          "coral",
+          0.03925358482034309
+        ],
+        [
+          "base",
+          "collar",
+          0.029999993921733914
+        ]
+      ],
+      "parts": [
+        "base",
+        "collar",
+        "coral"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "base",
+    "collar",
+    "coral"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/coral_heatsink.aitna",
+  "shape": "coral_heatsink",
+  "tier": "animation"
+}

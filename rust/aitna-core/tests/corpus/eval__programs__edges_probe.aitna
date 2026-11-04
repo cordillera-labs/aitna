@@ -1,0 +1,36 @@
+# `edges` gate — a solid's edges as PATH geometry (a Group of Paths), first
+# class enough to be a sweep rail, a map target or a bevel selector. Assembly
+# (edges → maximal polylines/loops, "M1") lives in the realizer, so the node is
+# SYMBOLIC here: `_call_edges` (evaluator.py:2301) only records child + filter.
+#
+# Wire shape: `{child, by, vec, other, index}` with ALL FIVE fields emitted
+# unconditionally — `geo_to_json` walks every dataclass field, so the three that
+# are `None` in this whole family still ride as nulls.
+#
+#   by:"all"        — no filter
+#   by:"direction"  — `direction:(v)`; edges running along v
+#   by:"normal"     — `normal:(v)`; edges incident to a face with that normal
+#   `direction:` WINS over `normal:` (the reference tests it in an if/elif)
+#
+# `other`/`index` stay null here: a `by:"shared"` set only comes from `(∂A) ∩ (∂B)`,
+# and an `index` only from `map (edges x) of { e -> … }`, which hands the closure one
+# assembled path per element (`_map_elements`). The corpus writes neither.
+edges_probe = shape {
+  let cage: Solid = cube((0.9, 0.9, 0.6))
+  # the unfiltered form, used raw
+  part wire_all = edges(cage)
+  # filtered forms
+  part wire_dir = edges(cage, direction: (0, 0, 1)) |> move((1.2, 0, 0))
+  part wire_norm = edges(cage, normal: (0, 0, 1)) |> move((2.4, 0, 0))
+  # both given: `direction:` wins, and `normal:` is not even evaluated into `vec`
+  part wire_both = edges(cage, direction: (1, 0, 0), normal: (0, 1, 0)) |> move((3.6, 0, 0))
+  # the `from` clause spelling of the same read
+  part wire_from = (edges from cage) |> move((0, 1.2, 0))
+  # the corpus shape: an edge set as a SWEEP RAIL. It must ride through
+  # UNCHANGED — taking its rim points would collapse a twelve-edge wireframe to
+  # a single polyline (M2: the sweep maps over each assembled Path).
+  part conduit = (sweep(disc(0.025)) along edges(cage)) |> move((1.2, 1.2, 0))
+  part conduit_dir = (sweep(disc(0.02)) along edges(cage, direction: (0, 0, 1))) |> move((2.4, 1.2, 0))
+  # an edge set of a TRANSFORMED solid keeps the transform inside `child`
+  part wire_posed = edges(cage |> rotz(0.4)) |> move((3.6, 1.2, 0))
+}

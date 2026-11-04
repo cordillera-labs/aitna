@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "rails",
+        "rings"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "rails",
+          "rings",
+          0.039914343475181094
+        ]
+      ],
+      "parts": [
+        "rails",
+        "rings"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "rails",
+    "rings"
+  ],
+  "pieces": 8,
+  "rel": "aitna/gallery/neon_lattice_spire.aitna",
+  "shape": "neon_lattice_spire",
+  "tier": "animation"
+}

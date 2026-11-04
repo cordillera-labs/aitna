@@ -1,0 +1,21 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "block",
+    "face_band__0__stud",
+    "face_band__1__stud",
+    "face_band__2__stud",
+    "face_band__3__stud",
+    "face_band__4__stud",
+    "face_band__5__stud",
+    "face_c",
+    "face_edge"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/planar_cut_probe.aitna",
+  "shape": "planar_cut_probe",
+  "tier": "standard"
+}

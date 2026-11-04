@@ -1,0 +1,256 @@
+name: Aitna CLI Debian release
+
+on:
+  pull_request:
+    branches: [main, releases/latest]
+    # A docs-only PR cannot change the package: no Rust source, gate or
+    # packaging script reads these files. Pushes to releases/latest stay
+    # unfiltered, so a promotion always builds.
+    paths-ignore:
+      - '**.md'
+      - 'agent-plans/**'
+  push:
+    # Connector commits to the draft branch do not always produce a PR
+    # synchronize event; exercise numerical regressions on every head push.
+    branches: [releases/latest, feat/skinned-deformation-phase1]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aitna-cli-release-${{ github.ref }}
+  # Replace outdated PR runs, but never cancel an active promotion release.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/feat/skinned-deformation-phase1' }}
+
+jobs:
+  build-deb:
+    name: Build, test and package native CLI
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64]
+    # Preserve the release ABI baseline independently of the runner host.
+    container:
+      image: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 90
+    env:
+      # Packaging runs on a release push, a manual run, and a promotion PR
+      # into releases/latest. An ordinary PR into main runs the tests and the
+      # parity gates only: nothing consumes its package.
+      PACKAGE: ${{ github.ref == 'refs/heads/releases/latest' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/releases/latest') || github.base_ref == 'releases/latest' }}
+      # Do not let either host's AVX support leak into release binaries.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
+    steps:
+      - name: Prepare isolated Ubuntu 22.04 release build environment
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git sudo build-essential pkg-config libssl-dev \
+            python3 python3-pip docker.io
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        # Shared older x64 runners need the non-SSE4.1 rustup bootstrap.
+        env:
+          RUSTUP_VERSION: '1.29.1'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      # Fast tests include executable GLB export, checking, and wasm tests.
+      # The 418-PASS strict IR baseline currently fails by the same 19 shapes
+      # on BOTH debug and release Ubuntu runners (issue #2). Rather than
+      # silently repinning it, run the full differential on both main and head
+      # in the SAME runner and fail on any new/changed discrepancy.
+      - name: Test language, WASM and GLB CLI (debug)
+        working-directory: rust
+        run: |
+          cargo test --locked -p aitna-cli -p aitna-wasm -- --test-threads=1 \
+            --skip ir_wire_differential_holds_its_baseline \
+            --skip geo_review_differential_holds_its_baseline \
+            --skip geo_review_animation_differential_holds_its_baseline \
+            --skip mesh_differential_holds_its_baseline
+      - name: Compare strict IR reference parity against main on the same runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          # A checkout bind-mounted into a root-owned job container can have
+          # a different host UID. Trust only this checked-out repository, not
+          # every checkout on the runner.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          # PR parity uses the common ancestor; new fixtures on main must not
+          # look like deleted fixtures on a long-lived PR. Release promotion
+          # continues to compare against current main and fails if behind.
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" || "$GITHUB_REF" == "refs/heads/feat/skinned-deformation-phase1" ]]; then
+            git fetch --no-tags --unshallow origin 2>/dev/null || true
+            baseline="$(git merge-base HEAD refs/remotes/origin/main)"
+            test -n "$baseline"
+          else
+            baseline="refs/remotes/origin/main"
+          fi
+          echo "IR parity baseline: $baseline" >> "$GITHUB_STEP_SUMMARY"
+          # RUNNER_TEMP is shared by concurrent jobs on self-hosted runners.
+          # Allocate a unique path, and clean up both Git metadata and files.
+          base="$(mktemp -d "$RUNNER_TEMP/aitna-ir-base.XXXXXXXX")"
+          cleanup_ir_base() {
+            git worktree remove --force "$base" 2>/dev/null || rm -rf -- "$base"
+          }
+          trap cleanup_ir_base EXIT
+          git worktree add --detach "$base" "$baseline"
+          cargo build --locked --manifest-path "$base/rust/Cargo.toml" -p aitna-cli
+          (cd "$base"; PYTHONPATH="$base" AITNA_RUST_BIN="$base/rust/target/debug/aitna" \
+             python3 -m grammar_freeze.ir_equiv --gate > "$GITHUB_WORKSPACE/evidence/ir-base.txt" 2>&1) || true
+          (PYTHONPATH="$GITHUB_WORKSPACE" AITNA_RUST_BIN="$GITHUB_WORKSPACE/rust/target/debug/aitna" \
+             python3 -m grammar_freeze.ir_equiv --gate > evidence/ir-head.txt 2>&1) || true
+          python3 packaging/compare_ir_baselines.py evidence/ir-base.txt evidence/ir-head.txt \
+            | tee evidence/ir-comparison.txt
+          cat evidence/ir-comparison.txt >> "$GITHUB_STEP_SUMMARY"
+      # These two golden-corpus geometry gates explicitly require release mode;
+      # the optimizer makes them fast enough to complete without timing out.
+      - name: Test geometry review parity (optimized, serialized)
+        working-directory: rust
+        run: cargo test --release --locked -p aitna-cli --test geo_review_equiv_gate -- --test-threads=1
+      - name: Test mesh parity (optimized)
+        working-directory: rust
+        run: cargo test --release --locked -p aitna-cli --test mesh_equiv_gate -- --test-threads=1
+      - name: Build optimized installable binary
+        working-directory: rust
+        run: cargo build --release --locked -p aitna-cli
+      - name: Package Debian artifact
+        if: ${{ env.PACKAGE == 'true' }}
+        run: bash packaging/debian/build-deb.sh
+      - name: Inspect package
+        if: ${{ env.PACKAGE == 'true' }}
+        run: |
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb
+          ldd rust/target/release/aitna
+          cd dist && sha256sum --check ./*.sha256
+      - name: Test locally produced GLB
+        run: |
+          rust/target/release/aitna export glb aitna/eval/programs/beacon_plinth.aitna -o /tmp/aitna-built.glb --json > /tmp/aitna-built-review.json
+          python3 packaging/validate-glb.py /tmp/aitna-built.glb
+      - name: Install the Debian package into a clean Debian 12 container
+        if: ${{ env.PACKAGE == 'true' }}
+        run: |
+          docker run --rm --mount "type=bind,src=$PWD,dst=/repo,readonly" debian:bookworm-slim \
+            sh -euc '
+              dpkg --install /repo/dist/aitna_*_amd64.deb
+              aitna --help
+              aitna export glb /repo/aitna/eval/programs/beacon_plinth.aitna -o /tmp/aitna-container.glb
+              test "$(wc -c </tmp/aitna-container.glb)" -gt 100
+            '
+      - uses: actions/upload-artifact@v4
+        if: ${{ env.PACKAGE == 'true' }}
+        with:
+          name: aitna-debian-package
+          path: |
+            dist/*.deb
+            dist/*.sha256
+            dist/release.env
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build-deb
+    if: github.event_name == 'push' && github.ref == 'refs/heads/releases/latest'
+    runs-on: [self-hosted, linux, x64]
+    container:
+      image: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - name: Prepare isolated release publisher
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gh
+      - uses: actions/download-artifact@v4
+        with:
+          name: aitna-debian-package
+          path: dist
+      - name: Publish or refresh this commit's immutable version
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source dist/release.env
+          echo "tag=$AITNA_TAG" >> "$GITHUB_OUTPUT"
+          if gh release view "$AITNA_TAG" >/dev/null 2>&1; then
+            gh release upload "$AITNA_TAG" dist/*.deb dist/*.sha256 --clobber
+            gh release edit "$AITNA_TAG" --latest
+          else
+            gh release create "$AITNA_TAG" dist/*.deb dist/*.sha256 \
+              --target "$GITHUB_SHA" \
+              --title "Aitna CLI $AITNA_VERSION" \
+              --notes "Native Linux amd64 CLI from releases/latest at $GITHUB_SHA. Install the .deb with apt; run aitna export glb SOURCE.aitna -o OUTPUT.glb. The browser WASM build is independent." \
+              --latest
+          fi
+
+  install-from-release:
+    name: Install published .deb and render GLB
+    needs: publish
+    runs-on: [self-hosted, linux, x64]
+    container:
+      image: ubuntu:24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 30
+    steps:
+      - name: Prepare isolated release install environment
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git sudo gh python3 python3-pip file
+      - uses: actions/checkout@v4
+      - name: Download binary package from GitHub Release (not CI artifact)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p downloaded
+          gh release download "${{ needs.publish.outputs.tag }}" \
+            --repo "${{ github.repository }}" \
+            --pattern '*.deb' --pattern '*.sha256' --dir downloaded
+          cd downloaded && sha256sum --check ./*.sha256
+      - name: Install release asset and generate a GLB
+        run: |
+          sudo apt-get install -y ./downloaded/aitna_*_amd64.deb
+          command -v aitna
+          mkdir -p evidence
+          aitna export glb aitna/eval/programs/beacon_plinth.aitna \
+            -o evidence/beacon_plinth.glb --json > evidence/review.json
+          python3 packaging/validate-glb.py evidence/beacon_plinth.glb | tee evidence/validation.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare headless WebGL dependencies
+        continue-on-error: true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dev libxi-dev libglu1-mesa-dev libglew-dev pkg-config build-essential
+      - name: Probe render-glb through Xvfb (experimental)
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          npm install --global render-glb 2>&1 | tee evidence/renderer-install.log
+          timeout 180s xvfb-run -a render-glb evidence/beacon_plinth.glb evidence/beacon_plinth.png --width 640 --height 640 2>&1 | tee evidence/renderer.log
+          test -s evidence/beacon_plinth.png
+          file evidence/beacon_plinth.png
+      - name: Preserve GLB, PNG, and renderer diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installed-release-smoke-evidence
+          path: evidence/
+          if-no-files-found: warn

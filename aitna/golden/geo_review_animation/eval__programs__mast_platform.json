@@ -1,0 +1,24 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base",
+        "mast"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "base",
+    "mast",
+    "platform"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/mast_platform.aitna",
+  "shape": "mast_platform",
+  "tier": "animation"
+}

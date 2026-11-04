@@ -1,0 +1,7 @@
+override_rig = shape {
+  let steel = material(base_colour:(0.60, 0.63, 0.68), roughness:0.35)
+  let brass = material(base_colour:(0.80, 0.60, 0.20), roughness:0.5)
+  part body = cube(1)
+  finish body with:steel
+  finish body with:brass
+}

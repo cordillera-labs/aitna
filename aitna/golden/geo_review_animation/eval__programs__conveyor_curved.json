@@ -1,0 +1,144 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_0",
+        "exit_lip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_0",
+        "tile_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_1",
+        "tile_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_2",
+        "entry_lip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_2",
+        "exit_lip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_3",
+        "tile_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_4",
+        "entry_lip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_4",
+        "exit_lip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_5",
+        "tile_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_6",
+        "entry_lip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_6",
+        "exit_lip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_6",
+        "tile_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cleat_7",
+        "tile_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "entry_lip",
+        "tile_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "exit_lip",
+        "tile_base"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 11,
+  "ok": true,
+  "parts": [
+    "cleat_0",
+    "cleat_1",
+    "cleat_2",
+    "cleat_3",
+    "cleat_4",
+    "cleat_5",
+    "cleat_6",
+    "cleat_7",
+    "entry_lip",
+    "exit_lip",
+    "tile_base"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/conveyor_curved.aitna",
+  "shape": "conveyor_curved",
+  "tier": "animation"
+}

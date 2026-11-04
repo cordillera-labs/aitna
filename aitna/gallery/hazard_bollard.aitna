@@ -1,0 +1,18 @@
+# A course marker: a squat armoured bollard with a hazard-checker band
+# wrapping its curved wall (uv:chart, seam-correct), a dark scuffed-metal body,
+# and a bright emissive dome dome.
+hazard_bollard = shape {
+  param body_r: distance in 0.28..0.42 = 0.34
+  param body_h: distance in 0.7..1.1 = 0.9
+  let hazard: Texture = texture(pattern: checker, scale: 100, colours: [(0.95, 0.75, 0.05), (0.05, 0.05, 0.06)])
+  let scuffed: Material = material(base_colour: (0.28, 0.3, 0.33), metallic: 0.9, roughness: texture(pattern: noise, scale: 70, range: (0.3, 0.62)))
+  let warn: Material = material(base_colour: (0.95, 0.55, 0.1), emission: (1, 0.45, 0.08), emission_strength: 5)
+  # squat body; a shallow collar band sits proud of the wall as a hazard stripe zone
+  part body = cyl(body_r, body_h) |> bevel(0.02) |> move((0, 0, body_h / 2))
+  surface wall = cylindrical(axis: (0, 0, 1)) on body
+  # a domed dome
+  part dome = sphere(body_r * 0.85) |> scale((1, 1, 0.5)) |> move((0, 0, body_h))
+  finish body with:scuffed
+  finish wall with:hazard uv:chart
+  finish dome with:warn
+}

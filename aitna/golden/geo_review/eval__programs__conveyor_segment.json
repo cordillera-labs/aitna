@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "carrier",
+    "housing_body",
+    "roller_far",
+    "roller_near"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/conveyor_segment.aitna",
+  "shape": "conveyor_segment",
+  "tier": "standard"
+}

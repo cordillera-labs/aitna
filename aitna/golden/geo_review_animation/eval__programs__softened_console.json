@@ -1,0 +1,46 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cabinet",
+        "console"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "cabinet",
+          "console",
+          0.030000000712562605
+        ]
+      ],
+      "parts": [
+        "cabinet",
+        "console"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "cabinet",
+        "console"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "cabinet",
+    "console"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/softened_console.aitna",
+  "shape": "softened_console",
+  "tier": "animation"
+}

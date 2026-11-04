@@ -1,0 +1,16 @@
+# `chain count:3 of { i: index -> link_seg(bend: i*0.2) }` — the sequential fold:
+# 3 `link_seg` copies laid tip-to-tail along +Z (each base measured from the prior
+# copy's extent), each copy's hinge auto-wired to RIDE the previous copy's leaf
+# joint. Bakes `spine::N__bar` parts + `spine::N__flex` joints with cross-copy
+# instance-joint-parent edges. The `chain` fold harvest is ported in Rust via
+# `harvest_chain` (`combinator_of` accepts `chain`); the byte-exact gate is green.
+link_seg = shape {
+  param bend: angle in -1..1 = 0
+  part bar = cube((0.1, 0.1, 0.3)) |> move((0, 0, 0.15))
+  anchor hinge_ax = axis(segment((0, 0, 0), (1, 0, 0)))
+  joint flex = hinge bar to:hinge_ax -> b = bend
+}
+
+chain_probe = shape {
+  part spine = chain(count:3) of { i: index -> link_seg(bend: i * 0.2) }
+}

@@ -1,0 +1,67 @@
+{
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "back_frame",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "feet",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "front_frame",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "panel",
+        "ridge"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "panel",
+        "stand"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "ridge",
+        "stand"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "back_frame",
+    "feet",
+    "front_frame",
+    "panel",
+    "ridge",
+    "stand"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/solar_tracker.aitna",
+  "shape": "solar_tracker",
+  "tier": "standard"
+}

@@ -1,0 +1,32 @@
+# Region finish targets that resolve through the C0 chart kernel (Phase 2 Slice
+# 5c) — closes the `_finish_target` PLANAR + TUBULAR deferrals. A `planar`/`tubular`
+# finish subject is charted the SAME way the mount path charts it, so a finish and
+# a mount land on the identical face:
+#   planar on <solid> normal:N  -> {kind:planarplane, point, normal}
+#       (`_planar_plane`: chart the LOCAL face, push through the host transform,
+#        sample the centre -> WORLD plane; `_seat_plane` composes any attach seat,
+#        pass-through for an un-attached owner).
+#   tubular on <sweep>          -> {kind:tubular, caps, facing, rail}
+#       (`_tube_caps`: the two rail-end cap planes to EXCLUDE — a closed rail has
+#        none; `_tube_rail`: the rail centreline so `facing:inward` tells bore from
+#        outer). Both are arithmetic + a naive `sqrt` unit (no trig/summation).
+#
+# Hand-checks: `finish top` -> planarplane point (0,0,0.2) (the slab's +Z face),
+# normal (0,0,1). `finish wall` -> tubular caps [((0,0,0),(0,0,−1)), ((0,0.2,0.8),
+# …)], facing outward, rail the 3 polyline points.
+region_finish_probe = shape {
+  let steel: Material = material(name: "Steel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+  let brass: Material = material(name: "Brass", base_colour: (0.8, 0.6, 0.2), metallic: 1, roughness: 0.4)
+
+  # a PLANAR face finish -> {kind:planarplane, point, normal}
+  part slab = box((-0.4, -0.3, 0), (0.4, 0.3, 0.2))
+  surface top = planar(normal:(0, 0, 1)) on slab
+  finish slab with:steel
+  finish top with:brass
+
+  # a TUBULAR wall finish -> {kind:tubular, caps, facing, rail}
+  let rail: Path = polyline([(0, 0, 0), (0, 0, 0.4), (0, 0.2, 0.8)])
+  part pipe = sweep(disc(0.12)) along rail
+  surface wall = tubular on pipe
+  finish wall with:steel
+}

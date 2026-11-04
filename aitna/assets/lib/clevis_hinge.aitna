@@ -1,0 +1,47 @@
+# clevis_hinge — a reusable, mechanically PLAUSIBLE pin hinge.
+# The pin is fixed in the bracket's ears (one rigid body); the tongue swings
+# on a bored knuckle with real running clearance (0.003 radial, 0.005 per
+# side), so nothing interpenetrates anywhere in the swing range. Mount it by
+# its `foot` port and drive `bend`:
+#
+#     import "clevis_hinge" as ch
+#     attach ch.clevis(bend: 0.65 + sin(sway) * 0.8)
+#         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
+let steel: Material = material(name: "HingeSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+let amber: Material = material(name: "HingeAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
+
+let slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
+
+clevis = shape {
+  param bend: angle in -0.2..1.5 = 0.35
+  # everything round lives ON the pin axis: X-aligned, centred at z 0.07
+  fn on_pin(r: distance, l: distance): Solid = cyl(r, l) |> roty(pi / 2) |> move((0, 0, 0.07))
+  # bracket: base plate + two eared cheeks + the pin, ONE rigid body (a real
+  # clevis pin is fixed in its ears).
+  let plate: Solid = box((-0.09, -0.07, 0), (0.09, 0.07, 0.02))
+  let boss: Solid = on_pin(0.035, 0.02)
+  let ear_r: Solid = box((0.045, -0.035, 0.02), (0.065, 0.035, 0.07)) ∪ (boss |> move((0.055, 0, 0)))
+  let ear_l: Solid = box((-0.065, -0.035, 0.02), (-0.045, 0.035, 0.07)) ∪ (boss |> move((-0.055, 0, 0)))
+  part bracket = plate ∪ ear_l ∪ ear_r ∪ on_pin(0.02, 0.15)
+  # tongue: a knuckle bored 0.003 over the pin, fitting between the ears with
+  # 0.005 side clearance, carrying a flat arm that clears the bore.
+  let arm: Solid = box((-0.04, 0.03, 0.055), (0.04, 0.19, 0.085))
+  part tongue = on_pin(0.035, 0.08) ∪ arm ∖ on_pin(0.023, 0.1)
+  anchor pin_ax = axis(segment((-0.075, 0, 0.07), (0.075, 0, 0.07)))
+  anchor foot = (planar(normal: (0, 0, -1)) on bracket) @ center
+  # domain bounded to the CLEAR range: at -0.2 the arm still clears the base
+  # plate; past 1.5 it would reach back over the ears.
+  joint swing = hinge tongue to:pin_ax -> a = bend
+  finish bracket with:steel
+  finish tongue with:amber
+}
+
+# showcase demo: the hinge seated on a bench, waving through its clear range
+clevis_hinge = shape {
+  param sway: angle in 0..tau = 0
+  part bench = box((-0.14, -0.12, -0.02), (0.14, 0.24, 0))
+  attach clevis(bend: 0.65 + sin(sway) * 0.8) to:((planar(normal: (0, 0, 1)) on bench) @ center) by:foot
+  finish bench with:slate
+  animate sway loop period: 3
+}

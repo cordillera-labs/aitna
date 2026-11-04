@@ -1,0 +1,76 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "orb"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cage_band",
+        "cage_struts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cage_struts",
+        "pole_bot"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cage_struts",
+        "pole_top"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "cage_band",
+          "cage_struts",
+          0.029871938805034637
+        ],
+        [
+          "cage_struts",
+          "pole_bot",
+          0.029871029838870754
+        ],
+        [
+          "cage_struts",
+          "pole_top",
+          0.029871029557232455
+        ]
+      ],
+      "parts": [
+        "cage_band",
+        "cage_struts",
+        "pole_bot",
+        "pole_top"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "cage_band",
+    "cage_struts",
+    "orb",
+    "pole_bot",
+    "pole_top"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/reactor_core.aitna",
+  "shape": "reactor_core",
+  "tier": "animation"
+}

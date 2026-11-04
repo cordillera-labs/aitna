@@ -1,0 +1,28 @@
+traction_plate = shape {
+  param plate_width: distance in 1.2..2.4 = 1.6
+  param plate_depth: distance in 0.7..1.4 = 1
+  param plate_thickness: distance in 0.04..0.1 = 0.06
+  param pad_width: distance in 0.3..0.8 = 0.6
+  param pad_depth: distance in 0.25..0.6 = 0.45
+  param pad_height: distance in 0.01..0.04 = 0.02
+  param channel_width: distance in 0.08..0.25 = 0.15
+  param channel_depth: distance in 0.005..0.03 = 0.012
+  let channel_length: distance = plate_width * 0.98
+  let steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.35)
+  part plate = cube((plate_width, plate_depth, plate_thickness)) |> bevel(0.01)
+  surface deck_top = planar(normal: (0, 0, 1)) on plate
+  # two rectangular tread pads, offset diagonally so they overlap only near
+  # one shared corner (front pad toward the near edge, back pad toward the far edge)
+  surface tread_pad_front = (quad(pad_width, pad_depth) on deck_top) @ (35%, 37.5%)
+  surface tread_pad_back = (quad(pad_width, pad_depth) on deck_top) @ (60%, 62.5%)
+  # a shallow drainage channel spanning the width, crossing both pads and
+  # their shared overlap corner
+  surface drain_channel = (quad(channel_length, channel_width) on deck_top) @ (50%, 50%)
+  # marks compose additively: the corner where the two pads overlap stands
+  # higher than either pad alone, and the channel's floor steps up wherever
+  # it crosses a pad (and steps up again over the double-pad overlap)
+  emboss tread_pad_front depth:pad_height
+  emboss tread_pad_back depth:pad_height
+  engrave drain_channel depth:channel_depth
+  finish all with:steel
+}
