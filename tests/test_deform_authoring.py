@@ -75,6 +75,20 @@ class AuthoredDeformationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "E-ANIM-DOF-TARGET.*elbow, knee"):
             compile_ir(shape, program=nodes)
 
+    def test_mistargeted_dof_rejected_without_deformation_binding(self):
+        # A wrong animation target is a semantic error even for a rigid
+        # scene: it must not silently become a non-joint geometry channel.
+        src = """rigid_mistarget = shape {
+          part guide = cube((0.05, 0.05, 0.05))
+          anchor pivot = axis(segment((0,0,0), (0,0,1)))
+          joint elbow = hinge guide to:pivot -> bend: angle in 0..1 rest: 0
+          animate bend pingpong period: 2
+        }"""
+        nodes = parse(src)
+        shape = next(x for x in nodes if isinstance(x, A.ShapeDef))
+        with self.assertRaisesRegex(ValueError, "E-ANIM-DOF-TARGET.*elbow"):
+            compile_ir(shape, program=nodes)
+
     def test_invalid_joint_does_not_downgrade_to_rigid_export(self):
         src = """invalid = shape {
           part tissue = cube((0.1, 0.1, 0.1))
