@@ -1,6 +1,6 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
-**Last review:** 2026-11-03 16:36 America/Vancouver — repair Deform AST exhaustive matches; current-head CI unverified
+**Last review:** 2026-11-03 17:36 America/Vancouver — repair independent AST canonicalization for Deform; current-head CI pending
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
 **Status:** Native source → **animated** skinned GLB gate passed for all six anatomy fixtures on 41743076023; whole-corpus grammar parity still requires 4b1d475 verification. PR draft; syntax unratified.
@@ -60,6 +60,14 @@
 - `aitna/ir.py`, `rust/aitna-core/src/ir.rs` — IR wire; default legacy representation must not drift.
 
 ## Iteration log
+
+### 2026-11-03 17:36 PDT — close second grammar canonicalization gap
+
+- **Engineering:** `grammar_freeze/ast_canon.py` now canonicalizes experimental `DeformStmt` and PEG `deform` symmetrically, preserving both target and weight expression. The earlier [4b1d475](https://github.com/cordillera-labs/aitna/commit/4b1d47588be826a37e4151d761a588ba0da2f632) repaired `same_source_equiv`, but its separate `ast_canon` precedence/completeness oracle still raised `NotImplementedError` for the six new authored fixtures. This is parity infrastructure, **not** grammar ratification.
+- **CI evidence:** [41743076023](https://github.com/cordillera-labs/aitna/actions/runs/41743076023) failed `same_source_gate` on `UNKNOWN_AST DeformStmt` / `UNKNOWN_PEG deform`; [41744959978](https://github.com/cordillera-labs/aitna/actions/runs/41744959978) was still running on previous head `75749fed` at inspection. This new change is **not executed**; next inspect its self-hosted run and fix the first actual failure. Six source→animated GLB cases passed in earlier debug test stages, not the full workflow.
+- **Architecture:** PR #47 remains draft; main latest `77eb865`; PR #46 deep-flexion inversions unresolved. Both Nov 2 design proposals remain unratified. No temporary CI repair workflow touched.
+- **Next:** verify current-head same-source and AST canonicalization checks, then add independent posed-vertex reconstruction and diagnose invalid independent DOF animation targets.
+
 
 ### 2026-11-03 16:51 PDT — authored joint IDs now drive six GLB fixtures
 

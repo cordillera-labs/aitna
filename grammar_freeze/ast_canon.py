@@ -190,6 +190,7 @@ def canon_ast_stmt(s):
     if T == 'AttachStmt':
         return ('attach', canon_ast(s.shape), _opt_a(s.to), _opt_a(s.by),
                 _opt_a(s.at), _opt_a(s.roll), bool(s.flip))
+    if T == 'DeformStmt': return ('deform', canon_ast(s.target), canon_ast(s.weights))
     if T == 'FinishStmt': return ('finish', canon_ast(s.target), _opt_a(s.material), s.uv or None)
     if T == 'ReliefStmt':
         return ('relief', s.kind, canon_ast(s.target), _opt_a(s.depth), _opt_a(s.material))
@@ -244,6 +245,7 @@ def canon_peg_stmt(t):
     if tag == 'attach':
         return ('attach', canon_peg(t[1]), _opt_p(t[2]), _opt_p(t[3]),
                 _opt_p(t[4]), _opt_p(t[5]), bool(t[6]))
+    if tag == 'deform': return ('deform', canon_peg(t[1]), canon_peg(t[2]))
     if tag == 'finish': return ('finish', canon_peg(t[1]), _opt_p(t[2]), t[3])
     if tag == 'relief': return ('relief', t[1], canon_peg(t[2]), _opt_p(t[3]), _opt_p(t[4]))
     if tag == 'emit':   return ('emit', canon_peg(t[1]))
