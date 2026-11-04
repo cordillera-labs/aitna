@@ -22,6 +22,8 @@ pub enum WeightField {
     Constant { value: f64 },
     Ramp { axis: Vec3, start: f64, end: f64 },
     Complement { of: Box<WeightField> },
+    /// C1 dimensionless mask shared by skin influences and displacement.
+    Smoothstep { of: Box<WeightField> },
     Product { factors: Vec<WeightField> },
     Sum { terms: Vec<WeightField> },
 }
@@ -218,6 +220,13 @@ impl WeightField {
                 ((along - start) / span).clamp(0.0, 1.0)
             }
             Self::Complement { of } => 1.0 - of.evaluate(p)?,
+            Self::Smoothstep { of } => {
+                let t = of.evaluate(p)?;
+                if t > 1.0 {
+                    return Err("skinning: smoothstep requires a unit-interval mask".into());
+                }
+                t * t * (3.0 - 2.0 * t)
+            },
             Self::Product { factors } => {
                 if factors.is_empty() {
                     return Err("skinning: empty field product".into());
@@ -965,6 +974,24 @@ mod tests {
         for (actual, expected) in result.into_iter().zip([point[0] + dx, point[1] + dy, point[2]]) {
             assert!((actual - expected).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn smoothstep_field_is_shared_by_skin_and_rest_displacement() {
+        let mask = WeightField::Smoothstep {
+            of: Box::new(WeightField::Ramp {
+                axis: [1.0, 0.0, 0.0], start: 0.0, end: 1.0,
+            }),
+        };
+        let sculpt = DisplacementField { vector: [0.0, 0.02, 0.0], mask: mask.clone() };
+        for (x, expected) in [(0.0, 0.0), (0.25, 0.15625), (0.5, 0.5), (0.75, 0.84375), (1.0, 1.0)] {
+            let p = [x, 0.0, 0.0];
+            assert!((mask.evaluate(p).unwrap() - expected).abs() < 1e-12);
+            assert!((sculpt.evaluate(p).unwrap()[1] - 0.02 * expected).abs() < 1e-12);
+        }
+        assert!(WeightField::Smoothstep {
+            of: Box::new(WeightField::Constant { value: 1.2 }),
+        }.evaluate([0.0; 3]).unwrap_err().contains("unit-interval"));
     }
 
     #[test]

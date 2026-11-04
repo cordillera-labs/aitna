@@ -42,6 +42,11 @@ def _field(expr):
         if len(pos) != 1 or named:
             raise ValueError("deform: complement expects one field")
         return {"kind": "complement", "of": _field(pos[0])}
+    if isinstance(expr, A.Call) and expr.head == "smoothstep":
+        pos, named = _call(expr, "smoothstep")
+        if len(pos) != 1 or named:
+            raise ValueError("deform: smoothstep expects one mask")
+        return {"kind": "smoothstep", "of": _field(pos[0])}
     if isinstance(expr, A.Call) and expr.head == "ramp":
         pos, named = _call(expr, "ramp")
         if pos or set(named) != {"along", "over"} or len(named) != 2:

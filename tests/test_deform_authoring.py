@@ -150,6 +150,23 @@ class AuthoredDeformationTests(unittest.TestCase):
                          {"elbow": 2, "knee": 3})
         self.assertEqual({j.id for j in compiled.joints}, {"elbow", "knee"})
 
+    def test_smoothstep_field_source_to_ir(self):
+        src = """soft = shape {
+          part tissue = cube((0.1, 0.1, 0.1))
+          part guide = cube((0.05, 0.05, 0.05))
+          anchor pivot = axis(segment((0,0,0), (0,0,1)))
+          joint elbow = hinge guide to:pivot -> bend: angle in 0..2 rest: 0
+          deform tissue with:weights(elbow: smoothstep(ramp(along:(1,0,0), over:0..1)))
+        }"""
+        nodes = parse(src)
+        shape = next(x for x in nodes if isinstance(x, A.ShapeDef))
+        binding = next(x for x in shape.body if isinstance(x, A.DeformStmt))
+        field = lower_binding(binding.weights, {"elbow"})["skin"]["influences"][0]["field"]
+        self.assertEqual(field["kind"], "smoothstep")
+        self.assertEqual(field["of"]["kind"], "ramp")
+        tissue = next(p for p in compile_ir(shape, program=nodes).parts if p.id == "tissue")
+        self.assertEqual(tissue.deformation["skin"]["influences"][0]["field"], field)
+
     def test_invalid_joint_does_not_downgrade_to_rigid_export(self):
         src = """invalid = shape {
           part tissue = cube((0.1, 0.1, 0.1))

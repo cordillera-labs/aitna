@@ -52,6 +52,13 @@ fn field(e: &Expr) -> Result<WeightField, String> {
             }
             Ok(WeightField::Complement { of: Box::new(field(&pos[0])?) })
         }
+        ExprKind::Call { head, .. } if matches!(&head.kind, ExprKind::Name(s) if s == "smoothstep") => {
+            let (pos, named) = call(e, "smoothstep")?;
+            if pos.len() != 1 || !named.is_empty() {
+                return Err("deform: smoothstep expects one mask".into());
+            }
+            Ok(WeightField::Smoothstep { of: Box::new(field(&pos[0])?) })
+        }
         ExprKind::Call { head, .. } if matches!(&head.kind, ExprKind::Name(s) if s == "ramp") => {
             let (pos, named) = call(e, "ramp")?;
             if !pos.is_empty() || named.len() != 2 ||
