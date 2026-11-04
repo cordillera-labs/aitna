@@ -3,7 +3,7 @@
 **Last review:** 2026-11-03 16:36 America/Vancouver — repair Deform AST exhaustive matches; current-head CI unverified
 **Working branch:** `feat/skinned-deformation-phase1` — [draft PR #47](https://github.com/cordillera-labs/aitna/pull/47)  
 **Anatomy research:** [PR #46](https://github.com/cordillera-labs/aitna/pull/46) (`research/posed-path-sweep-spike`) — **do not merge blindly**  
-**Status:** Experimental source → skin IR → GLB pipeline and six anatomy fixtures committed; no current-head build/test pass yet. PR draft; syntax unratified.
+**Status:** Native source → **animated** skinned GLB gate passed for all six anatomy fixtures on 41743076023; whole-corpus grammar parity still requires 4b1d475 verification. PR draft; syntax unratified.
 
 ## Operating contract for each iteration
 
@@ -13,6 +13,13 @@
 4. **UPDATE THIS FILE IN THE SAME WORKING BRANCH.** Maintain current stage, blockers, priorities, and a compact dated iteration log with commits, tested evidence, next target. Archive/condense old entries when this grows unwieldy; never erase the reasoning behind unresolved issues.
 5. **Protect denotation and compatibility.** Aitna describes assets resolution-independently. Keep authored surfaces, influence fields, corrective fields and pose drivers independent of mesh tessellation. No silent changes to legacy IR wire, canonical grammar, or rigid GLB semantics. Treat glTF as a lowering target with explicit precision/capability limits.
 6. **Keep the PR draft** until the new syntax compiles end-to-end, CI and parity checks are green, and anatomical fixtures demonstrate useful quality. Do not merge major architectural decisions, approve an unratified keyword, or promote a broken release unattended. User request for decisions takes precedence over inferred preference.
+
+## Joint identity versus DOF name (2026-11-03 source semantics clarification)
+
+- `joint elbow = hinge forearm ... -> bend: angle in 0..2.5 rest: 0` declares **joint ID** `elbow` and a distinct **independent DOF label** `bend`. They are not alternate spellings of a joint.
+- An independent joint animation targets the joint ID: `animate elbow pingpong period: 2`. A *coupled* joint is animated through its declared driver parameter (`joint elbow = ... -> angle = bend`, `animate bend ...`). This distinction already exists in native and Python channel resolvers. Do **not** add automatic aliases from independent DOF labels to joint IDs without a separate language review; collisions with driver parameters or instanced joint namespaces would be ambiguous.
+- The original six anatomy fixtures incorrectly animated independent DOF names; [7cc4801](https://github.com/cordillera-labs/aitna/commit/7cc4801a6d8c63fb225a1688212be386f849bb79) changed them to joint IDs. [Debian run 41743076023](https://github.com/cordillera-labs/aitna/actions/runs/41743076023) now **passes all six native source→animated GLB fixtures including nonconstant quaternion rotations**. The overall workflow still fails `same_source_gate` for a separate `DeformStmt` normalizer omission, fixed in [4b1d475](https://github.com/cordillera-labs/aitna/commit/4b1d47588be826a37e4151d761a588ba0da2f632), pending CI.
+- **Next diagnostic work:** an independent DOF label accidentally used as an animation target must not silently fall into geometry animation and export statically. Add a clear error with the suggested joint ID, consistently in Python/Rust and through the native GLB export review. Avoid changing semantics into two aliases just to satisfy a test.
 
 ## Milestone board
 
