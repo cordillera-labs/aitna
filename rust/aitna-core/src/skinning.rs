@@ -139,14 +139,32 @@ impl Deformation {
         point: Vec3,
         pose: &std::collections::BTreeMap<String, f64>,
     ) -> Result<Vec3, String> {
-        let mut out = point;
-        for target in &self.correctives {
+        // Corrections all sample the same completed-rest point. Sort by stable
+        // target identity and use compensated f64 reduction so reordering source
+        // declarations cannot change the evaluated geometry through rounding.
+        // This is a consumer-independent field sum, never a vertex-offset array.
+        let mut targets: Vec<_> = self.correctives.iter().collect();
+        targets.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        let mut sum = [0.0f64; 3];
+        let mut compensation = [0.0f64; 3];
+        for target in targets {
             let a = target.driver.evaluate(pose)?;
             let delta = target.displacement.evaluate(point)?;
             for i in 0..3 {
-                out[i] += a * delta[i];
+                let contribution = a * delta[i];
+                if !contribution.is_finite() {
+                    return Err("corrective: non-finite contribution".into());
+                }
+                let next = sum[i] + contribution;
+                if sum[i].abs() >= contribution.abs() {
+                    compensation[i] += (sum[i] - next) + contribution;
+                } else {
+                    compensation[i] += (contribution - next) + sum[i];
+                }
+                sum[i] = next;
             }
         }
+        let out = std::array::from_fn(|i| point[i] + (sum[i] + compensation[i]));
         if !finite_vec3(out) {
             return Err("corrective: non-finite corrected point".into());
         }
@@ -992,6 +1010,36 @@ mod tests {
         assert!(WeightField::Smoothstep {
             of: Box::new(WeightField::Constant { value: 1.2 }),
         }.evaluate([0.0; 3]).unwrap_err().contains("unit-interval"));
+    }
+
+    #[test]
+    fn corrective_sum_is_source_order_independent_and_compensated() {
+        use std::collections::BTreeMap;
+        let pose = BTreeMap::from([("elbow".to_string(), 1.0)]);
+        let make = |name: &str, magnitude: f64| CorrectiveTarget {
+            name: name.into(),
+            displacement: DisplacementField {
+                vector: [magnitude, 0.0, 0.0],
+                mask: WeightField::Constant { value: 1.0 },
+            },
+            driver: PoseDriver {
+                factors: vec![PoseFactor {
+                    joint: "elbow".into(), start: 0.0, end: 1.0,
+                }],
+            },
+        };
+        // An ordinary left-to-right sum loses the small term.
+        let a = make("a", 1e16);
+        let b = make("b", 1.0);
+        let c = make("c", -1e16);
+        let mut d = Deformation {
+            skin: joint_pair(),
+            correctives: vec![c.clone(), a.clone(), b.clone()],
+        };
+        let first = d.corrected_point([0.0; 3], &pose).unwrap();
+        d.correctives = vec![b, c, a];
+        assert_eq!(first, d.corrected_point([0.0; 3], &pose).unwrap());
+        assert_eq!(first[0], 1.0);
     }
 
     #[test]
