@@ -89,6 +89,24 @@ class AuthoredDeformationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "E-ANIM-DOF-TARGET.*elbow"):
             compile_ir(shape, program=nodes)
 
+    def test_joint_identity_wins_over_another_joints_dof_label(self):
+        # A real joint named "bend" is a valid target even when another
+        # independent joint happens to call its DOF "bend". The diagnostic
+        # must not reject a resolved joint identity based on a label collision.
+        src = """joint_name_collision = shape {
+          part upper = cube((0.05, 0.05, 0.05))
+          part lower = cube((0.05, 0.05, 0.05))
+          anchor pivot = axis(segment((0,0,0), (0,0,1)))
+          joint elbow = hinge upper to:pivot -> bend: angle in 0..1 rest: 0
+          joint bend = hinge lower to:pivot -> flex: angle in 0..1 rest: 0
+          animate bend pingpong period: 2
+        }"""
+        nodes = parse(src)
+        shape = next(x for x in nodes if isinstance(x, A.ShapeDef))
+        compiled = compile_ir(shape, program=nodes)
+        self.assertIn("bend", {j.id for j in compiled.joints})
+        self.assertEqual(compiled.channels[0].name, "bend")
+
     def test_invalid_joint_does_not_downgrade_to_rigid_export(self):
         src = """invalid = shape {
           part tissue = cube((0.1, 0.1, 0.1))
