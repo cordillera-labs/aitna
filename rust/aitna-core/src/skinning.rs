@@ -944,7 +944,7 @@ mod tests {
                 .map(|i| JointInfluence {
                     joint: ids[i].clone(),
                     field: WeightField::Constant {
-                        value: f64::from(i + 1),
+                        value: (i + 1) as f64,
                     },
                 })
                 .collect(),
