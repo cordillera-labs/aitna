@@ -1,5 +1,13 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### Preview permissive / export strict policy — new implementation track (2026-11-05)
+
+- **Decision:** Browser IDE viewport uses permissive previews so finite local folds are visible and diagnosable. Final GLB export defaults to strict and refuses unsuppressed export-impacting warnings, while preserving diagnostics. Hard representability/structural errors refuse in both modes.
+- **Specification:** `agent-plans/2026-11-05-preview-export-validation-policy.md` — read before implementation. Existing `W-*` advisories require classification: do not blindly block on informational capability notes. Export-stage warnings, not only checker diagnostics, must count.
+- **Implementation TODO:** shared engine validation policy; stable scoped source+target suppression with required reason and reviewable/portable representation; IDE model/gutter surfacing, explicit warning acceptance and actionable export-blocked panel; CLI strict default + explicit permissive diagnostic export; independent strict CI gate and permissive Blender render gate.
+- **Acceptance:** with a finite inverted-triangle arm, IDE displays actual GLB frames + samples while default strict export refuses only its unsuppressed warning(s), with an actionable full report. Suppressing a particular diagnostic enables strict export without silencing the warning display; unrelated unsuppressed warnings remain blocking. Geometry and animation semantics must agree across modes. **Do not claim this design implemented until verified in the browser, CLI and CI.**
+- **Priority:** Finish authentic CI Blender corrected/control render first; treat policy as next integration work and avoid changing default export to strict until suppression + all diagnostic producers are wired end to end.
+
 ### 2026-11-05 15:33 PST — decoded off-keyframe corrective morph integration gate (execution pending)
 
 - **Code:** [8d94b38](https://github.com/cordillera-labs/aitna/commit/8d94b38cca2f24af8e82de4ba19de2f1ae5b7846) extends the existing production source-authored elbow corrective GLB regression: decode morph sampler INPUT f32 timestamps from the binary, require strict monotonicity and LINEAR interpolation, reconstruct morph weights at actual midpoint times between exported keys, and assert a nonconstant interval has a finite interpolated result distinct from both endpoints. This is a source→GLB binary decode, not a separate numerical prototype. It verifies interpolation semantics but does not independently compare posed skinned vertex coordinates against an analytic source reference.
