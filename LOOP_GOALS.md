@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 09:34 PST — Python compound corrective neutrality parity (unverified)
+
+- **Code:** [2780b47](https://github.com/cordillera-labs/aitna/commit/2780b47cfd3d0543b5b32bf36910cfff5a5e45e8) fixes Python `lower_corrective` to multiply resolved pose factors before testing rest neutrality, matching Rust `PoseDriver`; a neutral wrist factor now correctly cancels an active elbow factor. Missing resolved rest coordinates fail closed instead of silently bypassing neutrality. [ea32d6b](https://github.com/cordillera-labs/aitna/commit/ea32d6b674ff00b51acdd2f27de202bfb7bffba1) and [07942d7](https://github.com/cordillera-labs/aitna/commit/07942d75b38d8b0b66ff3bb024f52b0bf0a4a93d) add/fix a source-parsed compound corrective regression.
+- **Evidence:** GitHub accepted commits; no local checkout (GitHub DNS unavailable) or Rust toolchain; Python/Rust tests **not run**. Reproduce: `python3 -m unittest discover -s tests -p test_deform_authoring.py`. PR-triggered workflow query for `07942d7` returned no runs, **not** a green CI result. Historical first failing run: [42012433108](https://github.com/cordillera-labs/aitna/actions/runs/42012433108); post-repair still unverified. No render, topology metrics, or off-keyframe decoding.
+- **I0–I3:** I0 Python/Rust compound response parity improved, but typed DOF/Ease and stable named domains incomplete; I1 actual source `displace`→completed-rest GLB and post-sculpt seats pending; I2 typed joint+DOF/Ease `correct`→nonconstant morph GLB pending; I3 independent off-keyframe decode and rendered quality pending.
+- **Q0–Q7:** Q0 organic tapered/elliptical paired render pending; Q1–Q6 experiments not production-quality accepted; Q7 complete source-authored organic animated demonstration pending. Render pending.
+- **Next:** execute/fix the source-parsed test on a runner, inspect current-head CI first failure, then prioritize production source→GLB displacement with completed-rest seating and typed pose corrective morph clips. Keep PR #47 draft; no syntax ratification.
+
+
 ### 2026-11-05 08:38 PST — Python/Rust source adapter parity (unverified)
 
 - **Code:** [d1a7834](https://github.com/cordillera-labs/aitna/commit/d1a78343fe7adc8a7de03a451eaafc252bd908e7) rejects duplicate resolved palettes in Python `lower_binding` and `lower_corrective`, matching Rust; also rejects nonfinite resolved rest coordinates and uses endpoint-first saturation for pose responses. [47ee36b](https://github.com/cordillera-labs/aitna/commit/47ee36b08c831e346661400fdd753f286cce7bf8) adds a source-parsed duplicate-palette regression.
