@@ -63,6 +63,7 @@ fn fixture() -> (Vec<PartOut>, Vec<Joint>, Vec<GltfClip>) {
         part_id: "continuous_arm".into(),
         owner: None,
         deformation: Some(deformation),
+        source_rest: None,
         mesh: Some(mesh),
         mats: None,
         error: None,

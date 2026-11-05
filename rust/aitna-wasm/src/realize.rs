@@ -558,7 +558,8 @@ fn realize_parts(
                         );
                     }
                     for t in &d.correctives {
-                        let chart_address = source_rest.as_ref()
+                        let chart_address = source_rest
+                            .as_ref()
                             .map(|points| points[vertex_index])
                             .unwrap_or(v);
                         let delta = t.displacement.evaluate(chart_address)?;
@@ -3509,9 +3510,7 @@ fn build_glb(
                     .iter()
                     .enumerate()
                     .map(|(i, &p)| {
-                        let chart_address = original_chart
-                            .map(|points| points[i])
-                            .unwrap_or(p);
+                        let chart_address = original_chart.map(|points| points[i]).unwrap_or(p);
                         target
                             .displacement
                             .evaluate(chart_address)
