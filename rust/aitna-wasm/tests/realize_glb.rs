@@ -515,7 +515,7 @@ fn no_clip_list_still_emits_the_one_named_loop() {
     assert_eq!(anims.len(), 1);
     assert_eq!(anims[0].0, "loop");
     assert!(
-        anims[0].1.iter().all(|(_, _, keys)| *keys == 25),
+        anims[0].1.iter().all(|(_, _, keys)| *keys == 33),
         "no one-key rest-hold track in the single-loop mode: {:?}",
         anims[0].1
     );
@@ -540,15 +540,15 @@ fn each_named_clip_is_one_animation_of_that_name() {
         vec![
             ("tilt".to_string(), "rotation".to_string(), 1),
             ("tilt".to_string(), "translation".to_string(), 1),
-            ("yaw".to_string(), "rotation".to_string(), 25),
+            ("yaw".to_string(), "rotation".to_string(), 33),
         ],
         "scan drives yaw and rest-holds tilt"
     );
     assert_eq!(
         anims[2].1,
         vec![
-            ("tilt".to_string(), "rotation".to_string(), 25),
-            ("yaw".to_string(), "rotation".to_string(), 25),
+            ("tilt".to_string(), "rotation".to_string(), 33),
+            ("yaw".to_string(), "rotation".to_string(), 33),
         ],
         "a clip that drives every joint holds nothing"
     );
@@ -573,8 +573,8 @@ fn a_repeated_clip_name_merges_into_one_animation() {
     assert_eq!(
         anims[0].1,
         vec![
-            ("tilt".to_string(), "rotation".to_string(), 25),
-            ("yaw".to_string(), "rotation".to_string(), 25),
+            ("tilt".to_string(), "rotation".to_string(), 33),
+            ("yaw".to_string(), "rotation".to_string(), 33),
         ],
     );
 }
