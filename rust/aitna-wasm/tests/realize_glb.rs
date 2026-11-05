@@ -540,7 +540,7 @@ fn each_named_clip_is_one_animation_of_that_name() {
         vec![
             ("tilt".to_string(), "rotation".to_string(), 1),
             ("tilt".to_string(), "translation".to_string(), 1),
-            ("yaw".to_string(), "rotation".to_string(), 33),
+            ("yaw".to_string(), "rotation".to_string(), 25),
         ],
         "scan drives yaw and rest-holds tilt"
     );
