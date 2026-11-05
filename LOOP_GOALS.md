@@ -1,5 +1,15 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-04 21:30 PDT — independent sculpted-rest GLB mask alignment regression
+
+- **Code:** [aa74ff1](https://github.com/cordillera-labs/aitna/commit/aa74ff1ece0ab7f1712c6d1a21ad053fc9c67009) adds a production GLB-buffer decoding test in `rust/aitna-wasm/src/realize/skin_tests.rs`. It exports a deliberately shifted completed-rest mesh with separately retained original chart samples, decodes POSITION, morph POSITION and WEIGHTS_0, and asserts original-chart skin/morph mask agreement. A regression to completed-rest sampling would produce -0.14 rather than -0.10 for the test vertex. This exercises the previous exporter fix in real binary output, not merely field evaluation.
+- **Reproduce:** `cargo test -p aitna-wasm sculpted_rest_mesh_exports_correctives_from_original_chart_addresses -- --nocapture` from `rust/` (package name/runner availability must be checked). **Not executed in this connector-only run**; commit accepted by GitHub, no green claim. Blender matched renders pending.
+- **I0:** shared analytic masks/deterministic additive reduction partial. **I1:** experimental rest-displacement IR already reaches the mesh realizer, but accepted source `displace`, post-sculpt seats, low/high tessellation and texture alignment incomplete. **I2:** binary mask-alignment regression added; source `correct`, resolved joint+DOF/Ease and nonconstant baked morph clips remain incomplete. **I3:** off-keyframe source-vs-GLB numerical motion, quality renders and seated-joint regression pending.
+- **Q0–Q7:** Q0 tapered/elliptical research shape exists without matched paired renders; Q1–Q6 experimental evidence does not prove production anatomical quality; Q7 source-authored rendered demonstration pending.
+- **CI:** historical [41917571183](https://github.com/cordillera-labs/aitna/actions/runs/41917571183) failed the tail assertion; this is not current-head evidence. Inspect new workflow jobs and first failing log when available.
+- **Next:** execute/fix this binary regression, then prioritize actual `.aitna` `displace`→GLB and post-sculpt seating, immediately followed by resolved-pose `correct`→nonconstant morph GLB. Preserve unratified grammar, ratified Texture and Boolean emboss/engrave; keep PR #47 draft.
+
+
 ### 2026-11-04 20:31 PDT — I1/I2 exporter chart-address alignment fix
 
 - **Code:** [93b4bf3](https://github.com/cordillera-labs/aitna/commit/93b4bf3bd54eae423437231fd793027964213be2) corrects the production Rust GLB morph lowering and its preflight: corrective masks now sample original stable rest-chart addresses (`PartOut.source_rest`) when permanent `rest_displacements` have moved the completed-rest mesh. Previously skin weights sampled original coordinates while corrective masks sampled the sculpted mesh, causing physical/material/corrective misregistration. Morph offsets remain applied to completed-rest geometry before skinning. This is a real exporter integration fix, **not** completed source syntax or I2.
