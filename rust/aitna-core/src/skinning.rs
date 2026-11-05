@@ -210,22 +210,30 @@ impl Deformation {
         if !finite_vec3(completed_rest) || !finite_vec3(stable_rest_address) {
             return Err("corrective: non-finite rest geometry or chart address".into());
         }
-        // Corrections all sample the same stable rest-domain address. Sort by stable
-        // target identity and use compensated f64 reduction so reordering source
-        // declarations cannot change the evaluated geometry through rounding.
-        // This is a consumer-independent field sum, never a vertex-offset array.
-        let mut targets: Vec<_> = self.correctives.iter().collect();
-        targets.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        // Evaluate every target against the same completed-rest chart address.
+        // Canonicalize by the actual vector contribution, not the user-visible
+        // target name: renaming or reordering corrective layers cannot change
+        // the denotation through floating-point reduction order.
+        let mut deltas = Vec::with_capacity(self.correctives.len());
+        for target in &self.correctives {
+            let activation = target.driver.evaluate(pose)?;
+            let displacement = target.displacement.evaluate(stable_rest_address)?;
+            let delta = displacement.map(|component| activation * component);
+            if !finite_vec3(delta) {
+                return Err("corrective: non-finite contribution".into());
+            }
+            deltas.push(delta);
+        }
+        deltas.sort_unstable_by(|a, b| {
+            a[0].total_cmp(&b[0])
+                .then(a[1].total_cmp(&b[1]))
+                .then(a[2].total_cmp(&b[2]))
+        });
         let mut sum = [0.0f64; 3];
         let mut compensation = [0.0f64; 3];
-        for target in targets {
-            let a = target.driver.evaluate(pose)?;
-            let delta = target.displacement.evaluate(stable_rest_address)?;
+        for delta in deltas {
             for i in 0..3 {
-                let contribution = a * delta[i];
-                if !contribution.is_finite() {
-                    return Err("corrective: non-finite contribution".into());
-                }
+                let contribution = delta[i];
                 let next = sum[i] + contribution;
                 if sum[i].abs() >= contribution.abs() {
                     compensation[i] += (sum[i] - next) + contribution;
