@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 — fail-closed authored field regressions (unverified)
+
+- **Code:** [f95a399](https://github.com/cordillera-labs/aitna/commit/f95a3998c007b4395654862fde1dfc2f8585b645) adds real Rust authored-expression tests for duplicate displacement vector/mask arguments, duplicate resolved-joint corrective factors, zero-width response intervals, and active-at-rest correction. This tests the existing lowerers, not accepted source statements or source-to-GLB integration.
+- **Evidence:** GitHub accepted code commit; Rust compilation/tests and current-head Actions results **not verified**. Reproduce: `cd rust && cargo test -p aitna-core authored_ -- --nocapture`. Negative-range expression parser acceptance must be checked on runner. No render or anatomy metrics.
+- **I0:** partial analytic field semantics; **I1:** source `displace`→completed-rest GLB plus post-sculpt seats pending; **I2:** typed DOF/Ease source `correct`→nonconstant morph GLB pending; **I3:** independent off-keyframe GLB reconstruction pending.
+- **Q0–Q7:** Q0 organic taper/ellipse not accepted with paired renders; Q1–Q6 experimental, no new measurements; Q7 production organic animated demonstration pending.
+- **Next:** run/fix current authored tests first; inspect current-head Actions failures; wire actual source statements to mesh/seat and morph lowering. PR #47 stays draft.
+
+
 ### 2026-11-05 — authored I1/I2 lowerer integration regressions (unverified)
 
 - **Code:** [2980b31](https://github.com/cordillera-labs/aitna/commit/2980b31cd27766a218f0fef5ec6d3119c97f3bbb) adds Rust tests using the actual expression parser and authored lowerers, not a standalone Python field prototype. I1 samples an analytic displacement at 8/64 subdivisions; I2 lowers a resolved elbow pose response, checks neutral/active physical coordinates, rejects an active rest pose and an unknown joint.
