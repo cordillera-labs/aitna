@@ -17,7 +17,9 @@ on:
   workflow_dispatch:
 concurrency:
   group: aitna-field-arm-glb-${{ github.ref }}
-  cancel-in-progress: true
+  # Preserve in-flight authentic export/render evidence when concurrent agents push.
+  # Runs queue rather than repeatedly cancelling expensive cold Rust builds.
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
