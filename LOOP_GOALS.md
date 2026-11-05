@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 11:35 PST — fail closed on non-exportable completed-rest displacement
+
+- **Code:** [0c677c0](https://github.com/cordillera-labs/aitna/commit/0c677c04af3b3c001a13f1cce8fdb65ef4768e5c) adds a glTF f32 range/finite check immediately after continuous rest displacement sampling in the production Rust realizer, including **static and rigid** parts without a skeletal binding. Previously the explicit range gate was inside the optional skinned-part branch. This prevents out-of-range sculpted rest positions from silently passing that gate before GLB packing; no canonical vertex-offset field is introduced.
+- **Verification:** GitHub accepted the code commit; no local Rust checkout/toolchain (GitHub DNS resolution failed) and no post-fix workflow result. PR-triggered run lookup for prior head `a9404a0` returned no runs; that does not establish CI success. Reproduce: `cd rust && cargo test -p aitna-wasm --test realize_glb -- --nocapture`. Renderer, independent off-keyframe decode, and topology/texture measurements **not run**.
+- **I0–I3:** I0 partial shared field semantics; I1 source `displace`→GLB has this export-safety improvement, but completed-rest host seating and accepted source-to-GLB regression remain open; I2 typed DOF/Ease `correct`→nonconstant morph GLB remains open; I3 off-keyframe and paired render verification pending.
+- **Q0–Q7:** Q0 matched tapered/elliptical organic renders pending; Q1–Q6 experimental and not quality-accepted; Q7 full animated source-authored demonstration pending. No new anatomical quality evidence.
+- **Next:** verify current-head native CLI CI first failure, implement completed-rest host seat resolution in production `displace` source-to-GLB fixture, then typed resolved-DOF/Ease `correct` morph export. Keep PR #47 draft and unratified grammar unmerged.
+
+
 ### 2026-11-05 10:35 PST — current-head CI clip-local sampling failure repaired (post-fix pending)
 
 - **CI:** [run 42065995682](https://github.com/cordillera-labs/aitna/actions/runs/42065995682) at head `0554eb8`, completed failure in native CLI debug `aitna-wasm/tests/realize_glb.rs`: 42 passed, 1 failed. `each_named_clip_is_one_animation_of_that_name` expected 33 yaw rotation keys for `scan`, observed **25**; `no_clip_list_still_emits_the_one_named_loop` and repeated-clip tests passed. This demonstrates clip-local timebase differs from whole-asset loop; the prior blanket 33-key fixture adjustment was incorrect for `scan`.
