@@ -52,14 +52,14 @@ class AuthoredDeformationTests(unittest.TestCase):
         stmt = next(n for n in shape.body if isinstance(n, A.CorrectStmt))
         joints = ["elbow", "wrist"]
         # Elbow is active but wrist is neutral: the product is zero.
-        result = lower_corrective("bulge", stmt.displacement, stmt.when,
+        result = lower_corrective("bulge", stmt.field, stmt.response,
                                   joints, {"elbow": 1.0, "wrist": 0.0})
         self.assertEqual(len(result["driver"]["factors"]), 2)
         with self.assertRaisesRegex(ValueError, "activates at resolved rest pose"):
-            lower_corrective("bulge", stmt.displacement, stmt.when,
+            lower_corrective("bulge", stmt.field, stmt.response,
                              joints, {"elbow": 1.0, "wrist": 1.5})
         with self.assertRaisesRegex(ValueError, "missing resolved rest coordinate"):
-            lower_corrective("bulge", stmt.displacement, stmt.when,
+            lower_corrective("bulge", stmt.field, stmt.response,
                              joints, {"elbow": 1.0})
 
     def test_field_sculpted_arm_source_roundtrips_additive_rest_fields(self):
