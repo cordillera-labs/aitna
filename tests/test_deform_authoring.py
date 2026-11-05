@@ -20,6 +20,25 @@ COUNTS = {
 
 
 class AuthoredDeformationTests(unittest.TestCase):
+
+    def test_field_sculpted_arm_source_roundtrips_additive_rest_fields(self):
+        path = ROOT / "tools/research/quality_fixtures/field_sculpted_arm.aitna"
+        nodes = parse(path.read_text(encoding="utf-8"))
+        shape = next(s for s in nodes if isinstance(s, A.ShapeDef))
+        displacements = [s for s in shape.body if isinstance(s, A.DisplaceStmt)]
+        self.assertEqual(len(displacements), 2)
+        compiled = compile_ir(shape, program=nodes)
+        tissue = next(p for p in compiled.parts if p.id == "tissue")
+        self.assertEqual(len(tissue.rest_displacements), 2)
+        for field in tissue.rest_displacements:
+            self.assertEqual(len(field["vector"]), 3)
+            self.assertEqual(field["mask"]["kind"], "product")
+        self.assertIsNotNone(tissue.deformation)
+        from aitna.ir import asset_to_json, asset_from_json
+        decoded = asset_from_json(asset_to_json(compiled))
+        expected = next(p.rest_displacements for p in decoded.parts if p.id == "tissue")
+        self.assertEqual(expected, tissue.rest_displacements)
+
     def test_six_source_files_compile_to_continuous_skin_ir(self):
         for name, count in COUNTS.items():
             with self.subTest(fixture=name):

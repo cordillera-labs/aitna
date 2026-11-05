@@ -132,6 +132,14 @@ jobs:
             --output evidence/quality/tapered_elliptical_arm.glb --json \
             > evidence/quality/tapered_elliptical_arm.json
           python3 packaging/validate-glb.py evidence/quality/tapered_elliptical_arm.glb
+      - name: Export continuous field-sculpted animated arm
+        run: |
+          set -euo pipefail
+          rust/target/debug/aitna export glb \
+            tools/research/quality_fixtures/field_sculpted_arm.aitna \
+            --output evidence/quality/field_sculpted_arm.glb --json \
+            > evidence/quality/field_sculpted_arm.json
+          python3 packaging/validate-glb.py evidence/quality/field_sculpted_arm.glb
           python3 - <<'PY'
           import json
           from pathlib import Path

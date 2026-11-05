@@ -127,3 +127,104 @@ fn tapered_elliptical_arm_source_compiles_to_animated_skinned_glb() {
     }), "missing rotation animation");
     std::fs::remove_file(dest).expect("remove temporary GLB");
 }
+
+fn arm_payload(doc: &serde_json::Value, bin: &[u8]) -> (Vec<[f32; 3]>, Vec<[f32; 4]>) {
+    let tissue = doc["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["extras"]["aitna_part_id"] == "tissue")
+        .expect("named tissue node");
+    assert_eq!(tissue["skin"], 0, "arm must stay skinned");
+    let mesh = &doc["meshes"][tissue["mesh"].as_u64().unwrap() as usize];
+    let mut vertices = Vec::new();
+    let mut weights = Vec::new();
+    for primitive in mesh["primitives"].as_array().unwrap() {
+        let attrs = &primitive["attributes"];
+        vertices.extend(positions(
+            doc,
+            bin,
+            attrs["POSITION"].as_u64().unwrap() as usize,
+        ));
+        let acc = &doc["accessors"][attrs["WEIGHTS_0"].as_u64().unwrap() as usize];
+        assert_eq!(acc["componentType"], 5126);
+        assert_eq!(acc["type"], "VEC4");
+        let view = &doc["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+        let start = view["byteOffset"].as_u64().unwrap_or(0) as usize
+            + acc["byteOffset"].as_u64().unwrap_or(0) as usize;
+        let stride = view["byteStride"].as_u64().unwrap_or(16) as usize;
+        for i in 0..acc["count"].as_u64().unwrap() as usize {
+            let off = start + i * stride;
+            assert!(off + 16 <= bin.len());
+            weights.push(std::array::from_fn(|k| {
+                f32::from_le_bytes(bin[off + 4 * k..off + 4 * (k + 1)].try_into().unwrap())
+            }));
+        }
+    }
+    (vertices, weights)
+}
+
+#[test]
+fn authored_additive_rest_fields_change_arm_glb_without_rebinding_skin() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tools/research/quality_fixtures/field_sculpted_arm.aitna");
+    let source = std::fs::read_to_string(&fixture).expect("field-sculpted arm fixture");
+    // A second export of the EXACT same source with only the rest-field
+    // relations omitted is the baseline. Mesh topology and skin identities
+    // should not change when a rest sculpt modifies the embedding.
+    let undisplaced: String = source
+        .lines()
+        .filter(|s| !s.trim_start().starts_with("displace tissue with:"))
+        .map(|s| format!("{s}\n"))
+        .collect();
+    let dir = std::env::temp_dir().join(format!("aitna-field-arm-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let plain = dir.join("base.aitna");
+    std::fs::write(&plain, undisplaced).unwrap();
+
+    let export = |source_path: &Path, output_name: &str| {
+        let out = dir.join(output_name);
+        let status = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb"])
+            .arg(source_path)
+            .arg("-o")
+            .arg(&out)
+            .arg("--json")
+            .output()
+            .expect("run Aitna exporter");
+        assert!(
+            status.status.success(),
+            "{}: stdout {} stderr {}",
+            source_path.display(),
+            String::from_utf8_lossy(&status.stdout),
+            String::from_utf8_lossy(&status.stderr),
+        );
+        let review: serde_json::Value =
+            serde_json::from_slice(&status.stdout).expect("export review");
+        assert!(review["animation_error"].is_null(), "{}", review["animation_error"]);
+        let glb = std::fs::read(out).unwrap();
+        let (doc, bytes) = glb_document(&glb);
+        let (vertices, weights) = arm_payload(&doc, bytes);
+        assert!(doc["animations"].as_array().is_some_and(|v| !v.is_empty()));
+        (vertices, weights)
+    };
+
+    let (base, base_weights) = export(&plain, "base.glb");
+    let (sculpt, sculpt_weights) = export(&fixture, "sculpt.glb");
+    assert_eq!(base.len(), sculpt.len(), "a displacement must not change topology");
+    assert_eq!(base_weights, sculpt_weights, "sculpt changed original-rest skin weights");
+    let differences: Vec<f32> = base.iter().zip(&sculpt).map(|(a,b)| {
+        ((a[0]-b[0]).powi(2) + (a[1]-b[1]).powi(2) + (a[2]-b[2]).powi(2)).sqrt()
+    }).collect();
+    assert!(
+        differences.iter().any(|&d| d > 0.04),
+        "authoring displace made no meaningful change: maximum delta {:?}",
+        differences.iter().copied().reduce(f32::max)
+    );
+    assert!(
+        differences.iter().any(|&d| d < 1e-6),
+        "local fields unexpectedly displaced every tissue vertex"
+    );
+    assert!(sculpt.iter().flatten().all(|v| v.is_finite()));
+    std::fs::remove_dir_all(dir).unwrap();
+}
