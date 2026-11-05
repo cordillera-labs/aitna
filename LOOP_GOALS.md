@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 05:33 PDT — shared authored-mask cross-consumer regression (unverified)
+
+- **Code:** [f94a939](https://github.com/cordillera-labs/aitna/commit/f94a939f55e537f9ec40fb149c05c669ae698189) adds a Rust integration regression using actual authored-expression lowerers for a permanent rest sculpt, a two-joint skin mask, and a pose-driven corrective sharing the same analytic ramp. It checks 8/64 tessellation sampling, completed-rest displacement, half-active corrective displacement, and that both influence/correction sample the original stable rest address rather than displaced positions. This does **not** establish accepted source statements or source-to-GLB functionality.
+- **Evidence:** GitHub accepted commit; no Rust toolchain or checkout in execution container (GitHub DNS unavailable), so compilation/test **not run**. Reproduce: `cd rust && cargo test -p aitna-core authored_sculpt_and_corrective_share_rest_mask_across_sampling_densities -- --nocapture`. PR #47 open/draft at head `f909c8b` when inspected; no PR-triggered workflow runs returned for that head. Last directly inspected failed run remains [42012433108](https://github.com/cordillera-labs/aitna/actions/runs/42012433108); post-fix result unverified.
+- **I0–I3:** I0 shared analytic mask exercised across authored adapters; I1 actual `.aitna` statement→completed-rest GLB and post-sculpt seats **pending**; I2 typed joint+DOF/Ease `correct` source→nonconstant morph GLB **pending**; I3 off-keyframe independent decode, topology and texture alignment, paired renders **pending**.
+- **Q0–Q7:** Q0 tapered elliptical matched render pending; Q1–Q6 experimental, not production-quality accepted; Q7 source-authored animated organic demonstration pending. No new rendered or numerical anatomy-quality evidence.
+- **Next:** verify post-fix CI, run this regression, and stop extending lowerer-only tests until actual source-statement→GLB integration is connected. Keep PR #47 draft; no grammar ratification.
+
+
 ### 2026-11-05 — current-head CI first failure: radar clip sampling regression
 
 - **CI evidence:** [push run 42012433108](https://github.com/cordillera-labs/aitna/actions/runs/42012433108), head `df77a08`, completed **failure**. Native CLI debug suite reached `aitna-wasm/tests/realize_glb.rs`: 40 passed, 3 failed (`no_clip_list_still_emits_the_one_named_loop`, `each_named_clip_is_one_animation_of_that_name`, `a_repeated_clip_name_merges_into_one_animation`). All three expected 25 rotation samples for radar_sentry, while decoded GLB contained 33. Other suite sections preceding this passed; do not infer all jobs passed.
