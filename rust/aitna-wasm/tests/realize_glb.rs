@@ -558,6 +558,41 @@ fn each_named_clip_is_one_animation_of_that_name() {
     assert_eq!(clips[0]["rest_hold"], serde_json::json!(["tilt"]));
 }
 
+/// Decode clip-local sampler time accessors rather than trusting key counts alone.
+/// In particular, a one-key rest hold must be at t=0, while active tracks
+/// must be strictly increasing and fit the reported clip-local duration.
+#[test]
+fn named_clip_sample_times_are_bounded_and_monotone() {
+    let (glb, review) = realize_clips(
+        "eval__programs__radar_sentry.aitna",
+        &[("scan", &["yaw"]), ("both", &["yaw", "tilt"])],
+    );
+    let clips = review["animation"]["clips"].as_array().unwrap();
+    for animation in glb.doc["animations"].as_array().unwrap() {
+        let name = animation["name"].as_str().unwrap();
+        let duration = clips.iter().find(|c| c["name"] == name).unwrap()["duration"]
+            .as_f64().unwrap();
+        let mut active = 0;
+        for channel in animation["channels"].as_array().unwrap() {
+            let sampler = &animation["samplers"][channel["sampler"].as_u64().unwrap() as usize];
+            let times = read_f32(&glb, sampler["input"].as_u64().unwrap() as usize);
+            assert!(!times.is_empty(), "{name}: empty sampler");
+            assert!(times.iter().all(|t| t.is_finite()), "{name}: nonfinite time");
+            assert!(times[0].abs() < 1e-6, "{name}: first sample not at zero");
+            assert!(times.windows(2).all(|w| w[1] > w[0]), "{name}: unordered samples");
+            assert!(f64::from(*times.last().unwrap()) <= duration + 1e-4,
+                "{name}: sample exceeds clip-local duration {duration}: {times:?}");
+            if times.len() == 1 {
+                assert_eq!(times[0], 0.0, "{name}: rest hold must start at zero");
+            } else {
+                active += 1;
+                assert!(*times.last().unwrap() > 0.0, "{name}: active track is static");
+            }
+        }
+        assert!(active > 0, "{name}: no active animation channel");
+    }
+}
+
 /// A repeated `--clip NAME` merges into ONE animation carrying the union of the
 /// channels — Blender's exporter merges same-named NLA tracks into one
 /// animation, and a consumer selects a clip by that one name.
