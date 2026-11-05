@@ -201,3 +201,48 @@ pub fn lower_corrective(
     }
     Ok(target)
 }
+
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+    use crate::parser::parse_expr;
+    use std::collections::BTreeMap;
+
+    fn expression(source: &str) -> Expr {
+        parse_expr(source).expect("valid experimental expression")
+    }
+
+    #[test]
+    fn authored_displacement_samples_stable_rest_domain_at_two_resolutions() {
+        let field = lower_displacement_field(&expression(
+            "displacement(vector:(0,0,0.2), mask:ramp(along:(0,0,1), over:0..1))"
+        )).expect("lower displacement");
+        for divisions in [8, 64] {
+            for i in 0..=divisions {
+                let z = i as f64 / divisions as f64;
+                let point = [0.0, 0.0, z];
+                let completed = field.apply_rest(point).expect("completed rest");
+                assert!((completed[2] - (z + 0.2 * z)).abs() < 1e-12);
+                assert_eq!(completed[0], 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn authored_corrective_depends_on_resolved_pose_not_clip_time() {
+        let displacement = expression("displacement(vector:(0,0.1,0), mask:1)");
+        let response = expression("activate(elbow, over:0..2)");
+        let joints = vec!["elbow".to_string()];
+        let rest = BTreeMap::from([("elbow".to_string(), 0.0)]);
+        let target = lower_corrective("elbow_bulge", &displacement, &response, &joints, &rest)
+            .expect("lower pose correction");
+        let q = BTreeMap::from([("elbow".to_string(), 1.0)]);
+        assert!((target.driver.evaluate(&q).unwrap() - 0.5).abs() < 1e-12);
+        assert_eq!(target.driver.evaluate(&rest).unwrap(), 0.0);
+        let active_rest = BTreeMap::from([("elbow".to_string(), 1.0)]);
+        assert!(lower_corrective("elbow_bulge", &displacement, &response, &joints, &active_rest)
+            .unwrap_err().contains("rest pose"));
+        assert!(lower_corrective("elbow_bulge", &displacement, &response,
+            &["different_joint".to_string()], &rest).unwrap_err().contains("unknown joint"));
+    }
+}
