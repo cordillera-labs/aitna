@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 — authored I1/I2 lowerer integration regressions (unverified)
+
+- **Code:** [2980b31](https://github.com/cordillera-labs/aitna/commit/2980b31cd27766a218f0fef5ec6d3119c97f3bbb) adds Rust tests using the actual expression parser and authored lowerers, not a standalone Python field prototype. I1 samples an analytic displacement at 8/64 subdivisions; I2 lowers a resolved elbow pose response, checks neutral/active physical coordinates, rejects an active rest pose and an unknown joint.
+- **Evidence:** GitHub accepted the commit. Local checkout unavailable (container GitHub DNS resolution failed), and Rust/cargo unavailable; **tests not run**, parser acceptance of experimental expressions unverified. Reproduce with `cd rust && cargo test -p aitna-core authored_ -- --nocapture`. PR #47 inspected open/draft at head `7c3daad` before this commit; no PR-triggered workflow runs returned for that head. Historical [41917571183](https://github.com/cordillera-labs/aitna/actions/runs/41917571183) remains non-current evidence. No renders or numerical anatomy-quality metrics.
+- **I0:** analytic shared masks partial; typed domain/frame/Ease not accepted. **I1:** new source-expression-to-lowerer regression only; source statement to mesh/GLB and post-sculpt seating still pending. **I2:** pose-expression regression only; typed joint+DOF/Ease source-to-nonconstant morph GLB pending. **I3:** off-keyframe independent GLB motion, topology and matched render gates pending.
+- **Q0–Q7:** Q0 tapered/elliptical reference remains without paired production renders; Q1–Q6 research not accepted as anatomical quality; Q7 full animated source-authored demo pending.
+- **Next:** execute/fix these parser/lowerer tests on a Rust runner, inspect first current-head failing job, then connect real `displace` source statement to completed-rest GLB and post-sculpt `@` seats, followed by resolved-pose `correct` and off-keyframe GLB decoding. Keep PR #47 draft.
+
+
 ### 2026-11-05 — physical-pose response saturation regression (I2 numerical correctness)
 
 - **Code:** [23f440a](https://github.com/cordillera-labs/aitna/commit/23f440a4e6deb2876a85d2cf3f5701d5d0bd13b4) fixes the existing production `PoseDriver::evaluate` response at extreme *finite* physical joint coordinates. It compares against response endpoints before subtracting, avoiding overflow in `q-start` and retaining explicit saturation in forward/reverse response intervals. A new Rust regression checks ±f64::MAX and interior coordinates for both interval directions. This preserves pose-domain semantics, not time- or bounds-normalized response; it is **not** accepted typed Ease integration.
