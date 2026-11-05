@@ -37,6 +37,31 @@ class AuthoredDeformationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate resolved joint"):
             lower_binding(binding.weights, ["elbow", "elbow"])
 
+    def test_compound_corrective_rest_neutrality_matches_rust_product(self):
+        from aitna.deform_authoring import lower_corrective
+        source = """compound = shape {
+          part tissue = cube((0.1,0.1,0.1))
+          part guide = cube((0.05,0.05,0.05))
+          anchor pivot = axis(segment((0,0,0),(0,0,1)))
+          joint elbow = hinge guide to:pivot -> bend: angle in 0..3 rest: 0
+          joint wrist = hinge guide to:pivot -> twist: angle in 0..3 rest: 0
+          correct bulge on tissue with:displacement(vector:(0,0.1,0), mask:1)
+            when:activate(elbow, over:0..2) * activate(wrist, over:1..2)
+        }"""
+        shape = next(n for n in parse(source) if isinstance(n, A.ShapeDef))
+        stmt = next(n for n in shape.body if isinstance(n, A.CorrectStmt))
+        joints = ["elbow", "wrist"]
+        # Elbow is active but wrist is neutral: the product is zero.
+        result = lower_corrective("bulge", stmt.displacement, stmt.when,
+                                  joints, {"elbow": 1.0, "wrist": 0.0})
+        self.assertEqual(len(result["driver"]["factors"]), 2)
+        with self.assertRaisesRegex(ValueError, "activates at resolved rest pose"):
+            lower_corrective("bulge", stmt.displacement, stmt.when,
+                             joints, {"elbow": 1.0, "wrist": 1.5})
+        with self.assertRaisesRegex(ValueError, "missing resolved rest coordinate"):
+            lower_corrective("bulge", stmt.displacement, stmt.when,
+                             joints, {"elbow": 1.0})
+
     def test_field_sculpted_arm_source_roundtrips_additive_rest_fields(self):
         path = ROOT / "tools/research/quality_fixtures/field_sculpted_arm.aitna"
         nodes = parse(path.read_text(encoding="utf-8"))
