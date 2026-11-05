@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 08:38 PST — Python/Rust source adapter parity (unverified)
+
+- **Code:** [d1a7834](https://github.com/cordillera-labs/aitna/commit/d1a78343fe7adc8a7de03a451eaafc252bd908e7) rejects duplicate resolved palettes in Python `lower_binding` and `lower_corrective`, matching Rust; also rejects nonfinite resolved rest coordinates and uses endpoint-first saturation for pose responses. [47ee36b](https://github.com/cordillera-labs/aitna/commit/47ee36b08c831e346661400fdd753f286cce7bf8) adds a source-parsed duplicate-palette regression.
+- **Evidence:** GitHub accepted commits; Python tests and Rust tests **not executed** here. Reproduce: `python3 -m unittest tests.test_deform_authoring` (or `python3 -m unittest discover -s tests -p test_deform_authoring.py`). PR #47 head was `874b2ca` at inspection and remains draft; commit-associated PR workflow query returned no runs. No render, topology metrics, or independent off-keyframe GLB decode.
+- **I0–I3:** I0 Python/Rust joint-palette and resolved-rest numerical validation improved, but typed shared domain/Ease not complete. I1 source `displace` to completed-rest GLB and post-sculpt seats **not accepted**. I2 source `correct` to typed joint+DOF/Ease nonconstant morph GLB **not accepted**. I3 off-keyframe decoding and matched anatomy quality **pending**.
+- **Q0–Q7:** Q0 tapered/elliptical paired production renders pending; Q1–Q6 experimental/not quality-accepted; Q7 full source-authored animated organic render pending. Render pending.
+- **Next:** run the new Python regression and current Rust suite on a runner; then prioritize completed-rest seating/source-to-GLB I1 and typed resolved-pose I2, rather than additional adapter-only tests. Preserve ratified Texture and relief semantics and leave PR #47 draft.
+
+
 ### 2026-11-05 07:33 PST — corrective reduction independent of target names (unverified)
 
 - **Code:** [5da568d](https://github.com/cordillera-labs/aitna/commit/5da568d4a981e333e43cf51229d73f1ad4183b75) canonicalizes additive pre-skin corrective contributions by evaluated displacement vectors instead of user-facing corrective names; [f74ff52](https://github.com/cordillera-labs/aitna/commit/f74ff52de71a5739d0ad07c4e54de8141f84b238) extends the existing compensated-cancellation regression to rename targets. All correctives still sample the same stable rest address and accumulate on completed-rest geometry. Renaming/reordering no longer affects reduction order.
