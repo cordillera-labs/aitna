@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 07:33 PST — corrective reduction independent of target names (unverified)
+
+- **Code:** [5da568d](https://github.com/cordillera-labs/aitna/commit/5da568d4a981e333e43cf51229d73f1ad4183b75) canonicalizes additive pre-skin corrective contributions by evaluated displacement vectors instead of user-facing corrective names; [f74ff52](https://github.com/cordillera-labs/aitna/commit/f74ff52de71a5739d0ad07c4e54de8141f84b238) extends the existing compensated-cancellation regression to rename targets. All correctives still sample the same stable rest address and accumulate on completed-rest geometry. Renaming/reordering no longer affects reduction order.
+- **Evidence:** GitHub accepted both commits. No Rust test or renderer executed in this run. Reproduce: `cd rust && cargo test -p aitna-core corrective_sum_is_source_order_independent_and_compensated -- --nocapture`. Current-head PR-triggered workflow query for prior head `54d01c3` returned no runs; this is **not** a green CI result. No matched renders, topology metrics, or off-keyframe decoding.
+- **I0–I3:** I0 deterministic shared-field semantics strengthened; I1 accepted source `displace`→completed-rest GLB and post-sculpt seats **pending**; I2 typed joint+DOF/Ease source `correct`→nonconstant GLB morph **pending**; I3 independent off-keyframe reconstruction and quality evidence **pending**.
+- **Q0–Q7:** Q0 tapered/elliptical matched renders pending; Q1–Q6 research not quality-accepted; Q7 source-authored organic animation pending. Render pending.
+- **Next:** stop expanding isolated field tests; connect actual source statements to compiler/IR and GLB, beginning with `displace` and sculpted-host seating, then `correct` and decoded off-keyframe morphs. Inspect current-head CI jobs when available. Keep PR #47 draft and unratified grammar unmerged.
+
+
 ### 2026-11-05 06:33 PDT — reject ambiguous resolved joint palettes (unverified)
 
 - **Code:** [54d01c3](https://github.com/cordillera-labs/aitna/commit/54d01c3d6855411837c58fd33f7f67af9fcefb70) adds duplicate resolved joint-palette identity checks to both experimental authored binding and corrective adapters, before field lowering. This closes a stable instance-identity ambiguity in the I0/I2 source-expression seam, **not** the missing source-statement-to-GLB integration. A Rust regression covers both adapters.
