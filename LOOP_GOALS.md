@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-04 19:31 PDT — deterministic overlapping rest sculpt completion (partial I1)
+
+- **Code:** [f5027b8](https://github.com/cordillera-labs/aitna/commit/f5027b8b5da96d37401b8341b3d465ab75a4c30d) adds production Rust `complete_rest_fields(original, fields)`. Multiple analytic displacements sample the same original chart address, with sorted compensated reduction and finite completed-rest validation. `DisplacementField::apply_rest` now delegates to this common stage. A new numerical regression checks order independence, cancellation-sensitive overlapping layers, and 8/64 subdivision sampling. This is a reusable mesh/seat consumer primitive, **not** source-to-GLB integration.
+- **CI evidence:** PR [#47](https://github.com/cordillera-labs/aitna/pull/47) confirmed open/draft; [#46](https://github.com/cordillera-labs/aitna/pull/46) still open research with documented ordinary-flexion inversions. No PR-triggered workflow returned for previous branch head `2d94e3d`. Previously failed [41917571183](https://github.com/cordillera-labs/aitna/actions/runs/41917571183) native job 126881186856 remains the latest directly inspected failed run, not current-head evidence. New Rust regression **not run**; renders **pending**.
+- **I0:** analytic shared mask and stable-coordinate multi-field reduction partial; typed domain/unit/frame and Ease parity pending. **I1:** analytic rest completion implemented; source parser/IR→real mesh→GLB, post-sculpt `@` seat and topology/texture tests **not done**. **I2:** resolved joint+DOF pose response to nonconstant morph-target GLB **not done**. **I3:** independent off-keyframe GLB reconstruction and paired renders **not done**.
+- **Q0–Q7:** Q0 tapered elliptical reference remains without matched renders; Q1–Q6 research is not a production quality pass; Q7 full source-authored animated demonstration pending. No anatomical-quality claim.
+- **Next:** wire `complete_rest_fields` into actual source-to-GLB completed-rest mesh construction and seat/bind resolution, with a sculpted-host seated-joint regression; then implement resolved-pose `correct` via existing Ease and off-keyframe morph decoding. Do not ratify grammar or merge PR #47.
+
+
 ### 2026-11-04 18:30 PDT — completed-rest displacement stage (partial I1)
 
 - **Implementation:** [57f3339](https://github.com/cordillera-labs/aitna/commit/57f333937faae880dc0888ab8e8e9c4c500d743d) adds `DisplacementField::apply_rest(original_rest_point)` to the production Rust field evaluator. It evaluates the analytic mask at the *original stable rest address*, adds the resulting vector, and fails on nonfinite original/completed coordinates. Two numerical regressions exercise two sampling densities (8 and 64) and overflow. This is a usable completed-rest operation for the next mesh/seat consumer, **not** wired source-to-GLB I1.
