@@ -1,0 +1,75 @@
+name: Aitna field-sculpted arm actual GLB smoke
+on:
+  push:
+    branches: [feat/skinned-deformation-phase1]
+    paths:
+      - '.github/workflows/field-arm-glb-smoke.yml'
+      - 'tools/research/quality_fixtures/field_sculpted_arm.aitna'
+      - 'rust/**'
+  workflow_dispatch:
+concurrency:
+  group: aitna-field-arm-glb-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  export-arm:
+    runs-on: [self-hosted, linux, x64]
+    container:
+      image: ubuntu:24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
+    steps:
+      - name: Install build requirements
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config libssl-dev python3
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        env:
+          RUSTUP_VERSION: '1.29.1'
+      - name: Build native Aitna CLI for authentic source to GLB export
+        working-directory: rust
+        run: cargo build --locked -p aitna-cli
+      - name: Export baseline and field-sculpted animated GLBs
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/field-arm
+          python3 - <<'PY'
+          from pathlib import Path
+          src = Path("tools/research/quality_fixtures/field_sculpted_arm.aitna").read_text()
+          base = "".join(line for line in src.splitlines(keepends=True)
+                         if not line.lstrip().startswith("displace tissue with:"))
+          Path("evidence/field-arm/arm_baseline.aitna").write_text(base)
+          PY
+          rust/target/debug/aitna export glb \
+            tools/research/quality_fixtures/field_sculpted_arm.aitna \
+            -o evidence/field-arm/sculpted_arm.glb --json \
+            > evidence/field-arm/sculpted_review.json
+          rust/target/debug/aitna export glb \
+            evidence/field-arm/arm_baseline.aitna \
+            -o evidence/field-arm/arm_baseline.glb --json \
+            > evidence/field-arm/baseline_review.json
+          python3 packaging/validate-glb.py \
+            evidence/field-arm/sculpted_arm.glb evidence/field-arm/arm_baseline.glb
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for name in ('sculpted','baseline'):
+              report=json.loads(Path(f'evidence/field-arm/{name}_review.json').read_text())
+              assert report.get('animation_error') is None, report
+              assert report.get('deformation'), report
+              print(name, 'export verified, animation and skin review')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aitna-field-arm-actual-glb
+          path: evidence/field-arm/
+          if-no-files-found: warn
+          retention-days: 14
