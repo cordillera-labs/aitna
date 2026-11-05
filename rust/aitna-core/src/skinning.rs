@@ -202,7 +202,7 @@ impl Deformation {
         if !finite_vec3(completed_rest) || !finite_vec3(stable_rest_address) {
             return Err("corrective: non-finite rest geometry or chart address".into());
         }
-        // Corrections all sample the same completed-rest point. Sort by stable
+        // Corrections all sample the same stable rest-domain address. Sort by stable
         // target identity and use compensated f64 reduction so reordering source
         // declarations cannot change the evaluated geometry through rounding.
         // This is a consumer-independent field sum, never a vertex-offset array.
@@ -234,8 +234,6 @@ impl Deformation {
         Ok(out)
     }
 
-    /// Stable chart addresses remain unchanged when permanent sculpting moves
-    /// the completed-rest embedding. This is independent of tessellation.
     pub fn check_neutral(
         &self,
         rest_pose: &std::collections::BTreeMap<String, f64>,
