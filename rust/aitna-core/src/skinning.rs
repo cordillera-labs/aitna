@@ -82,20 +82,51 @@ pub struct Deformation {
     pub correctives: Vec<CorrectiveTarget>,
 }
 
+/// Evaluate a set of authored rest sculpt fields at one stable chart address.
+/// All fields see the *original* address, never another field's output. This
+/// avoids source-order dependence and keeps material/skin masks registered.
+/// Mesh vertices may sample this function at export time, but are not its domain.
+pub fn complete_rest_fields(original: Vec3, fields: &[DisplacementField]) -> Result<Vec3, String> {
+    if !finite_vec3(original) {
+        return Err("displace: non-finite original rest point".into());
+    }
+    // Sorting numeric contributions makes the reduction independent of authored
+    // declaration order even when several sculpt layers overlap.
+    let mut deltas = Vec::with_capacity(fields.len());
+    for field in fields {
+        deltas.push(field.evaluate(original)?);
+    }
+    deltas.sort_unstable_by(|a, b| {
+        a[0].total_cmp(&b[0])
+            .then(a[1].total_cmp(&b[1]))
+            .then(a[2].total_cmp(&b[2]))
+    });
+    let mut sum = [0.0_f64; 3];
+    let mut error = [0.0_f64; 3];
+    for delta in deltas {
+        for i in 0..3 {
+            let next = sum[i] + delta[i];
+            if sum[i].abs() >= delta[i].abs() {
+                error[i] += (sum[i] - next) + delta[i];
+            } else {
+                error[i] += (delta[i] - next) + sum[i];
+            }
+            sum[i] = next;
+        }
+    }
+    let completed = std::array::from_fn(|i| original[i] + (sum[i] + error[i]));
+    if !finite_vec3(completed) {
+        return Err("displace: completed rest point is non-finite".into());
+    }
+    Ok(completed)
+}
+
 impl DisplacementField {
     /// Complete a rest-space point before seats, joint bind frames, and skinning.
     /// The caller retains the original chart address for masks/materials; this
     /// method never uses a mesh index or reparameterizes the surface.
     pub fn apply_rest(&self, original_rest_point: Vec3) -> Result<Vec3, String> {
-        if !finite_vec3(original_rest_point) {
-            return Err("displace: non-finite original rest point".into());
-        }
-        let displacement = self.evaluate(original_rest_point)?;
-        let completed = std::array::from_fn(|i| original_rest_point[i] + displacement[i]);
-        if !finite_vec3(completed) {
-            return Err("displace: completed rest point is non-finite".into());
-        }
-        Ok(completed)
+        complete_rest_fields(original_rest_point, std::slice::from_ref(self))
     }
 
     pub fn evaluate(&self, point: Vec3) -> Result<Vec3, String> {
@@ -1094,6 +1125,29 @@ mod rest_displacement_stage_tests {
                 // A second consumer samples the original chart address, not
                 // the displaced point or a tessellation-dependent vertex id.
                 assert!((sculpt.mask.evaluate(original).unwrap() - z).abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn overlapping_sculpt_fields_are_order_independent_and_keep_chart_address() {
+        let field = |x| DisplacementField {
+            vector: [x, 0.0, 0.0],
+            mask: WeightField::Ramp {
+                axis: [0.0, 0.0, 1.0], start: 0.0, end: 1.0,
+            },
+        };
+        let fields = vec![field(1e16), field(1.0), field(-1e16)];
+        for divisions in [8, 64] {
+            for i in 0..=divisions {
+                let z = i as f64 / divisions as f64;
+                let p = [0.0, 0.0, z];
+                let forward = complete_rest_fields(p, &fields).unwrap();
+                let reverse = complete_rest_fields(p, &fields.iter().cloned().rev().collect::<Vec<_>>()).unwrap();
+                assert_eq!(forward, reverse);
+                assert!((forward[0] - z).abs() < 1e-12);
+                assert_eq!(forward[2], z);
+                assert!((fields[1].mask.evaluate(p).unwrap() - z).abs() < 1e-12);
             }
         }
     }
