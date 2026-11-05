@@ -123,7 +123,7 @@ pub struct Clip {
 }
 
 /// One non-fatal animation finding.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Advisory {
     pub code: String,
     pub channel: String,
@@ -1381,6 +1381,7 @@ pub const DEFAULT_KEYS: usize = 24;
 /// One joint's animated node properties. A property this joint never moves is
 /// `None` — a hinge rotates about a fixed pivot, a slide translates without
 /// rotating, and only a travel joint moves both.
+#[derive(Clone, Debug)]
 pub struct JointTrack {
     /// The RAW joint id — the name the rig manifest and the glTF node share.
     pub joint: String,
@@ -1391,6 +1392,7 @@ pub struct JointTrack {
 }
 
 /// One seamless loop over the shared timebase, as node-local TRS tracks.
+#[derive(Clone, Debug)]
 pub struct GltfClip {
     /// The glTF animation name. [`bake_clip`] names the single whole-asset loop
     /// `loop`; [`bake_named_clips`] names each clip after its `--clip NAME`.
