@@ -469,6 +469,7 @@ struct Realized {
     joints: Vec<Joint>,
     parts: Vec<PartOut>,
     finish_notes: Vec<serde_json::Value>,
+    geometry_notes: Vec<serde_json::Value>,
     review_parts: Vec<serde_json::Value>,
 }
 
@@ -498,6 +499,7 @@ fn realize_parts(
         })
         .collect();
     let mut parts: Vec<PartOut> = Vec::with_capacity(ir.parts.len());
+    let mut geometry_notes: Vec<serde_json::Value> = Vec::new();
     let rest_dofs: BTreeMap<String, f64> = joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
     let joint_ids: Vec<String> = joints.iter().map(|j| j.id.clone()).collect();
     let bind_worlds = if ir.parts.iter().any(|p| p.extra.contains_key("deformation")) {
@@ -522,6 +524,7 @@ fn realize_parts(
         // Deformation lives on an existing part in the experimental wire.
         // A malformed/unsupported binding fails the part, never falling back
         // silently to rigid rendering.
+        let mut geometry_warning: Option<serde_json::Value> = None;
         let realized = realized.and_then(|mesh| {
             let Some(mut mesh) = mesh else {
                 return Ok(None);
@@ -548,12 +551,15 @@ fn realize_parts(
                     }
                     *vertex = displaced;
                 }
-                // Displacement preserves the authored surface domain and triangle
-                // connectivity. Reject a local orientation reversal rather than
-                // silently exporting a folded surface as if it were valid.
-                // This is a necessary local check, not a global self-intersection
-                // proof (nonadjacent triangles may still intersect).
-                for tri in &mesh.tris {
+                // The authored surface topology is unchanged. Flag local folds
+                // and collapses, but still export the finite mesh so a renderer
+                // can show the defect. This check is NOT a global intersection
+                // proof, nor should it suppress visual debugging of a sculpt.
+                let mut inverted = 0usize;
+                let mut collapsed = 0usize;
+                let mut samples = Vec::new();
+                let mut worst_normal_cosine = 1.0f64;
+                for (tri_idx, tri) in mesh.tris.iter().enumerate() {
                     let normal = |positions: &[[f64; 3]]| {
                         let a = positions[tri[0] as usize];
                         let b = positions[tri[1] as usize];
@@ -568,22 +574,56 @@ fn realize_parts(
                     };
                     let before = normal(original);
                     let after = normal(&mesh.pos);
-                    let length = |v: [f64; 3]| {
-                        v[0].hypot(v[1]).hypot(v[2])
-                    };
+                    let length = |v: [f64; 3]| v[0].hypot(v[1]).hypot(v[2]);
                     let before_len = length(before);
                     let after_len = length(after);
-                    if before_len > 0.0
-                        && (after_len == 0.0
-                            || !after_len.is_finite()
-                            || before.iter().zip(after.iter()).map(|(a, b)| a * b).sum::<f64>()
-                                <= 0.0)
-                    {
-                        return Err(
-                            "displace: completed-rest surface has a collapsed or inverted triangle"
-                                .into(),
-                        );
+                    // Ignore pre-existing degenerate source faces. They are
+                    // not evidence that this displacement caused a fold.
+                    if before_len <= 0.0 || !before_len.is_finite() {
+                        continue;
                     }
+                    let dot: f64 = before.iter().zip(after.iter())
+                        .map(|(a, b)| a * b).sum();
+                    let flat = after_len == 0.0 || !after_len.is_finite();
+                    let cosine = if flat {
+                        -1.0
+                    } else {
+                        (dot / before_len / after_len).clamp(-1.0, 1.0)
+                    };
+                    worst_normal_cosine = worst_normal_cosine.min(cosine);
+                    if flat || dot <= 0.0 {
+                        if flat {
+                            collapsed += 1;
+                        } else {
+                            inverted += 1;
+                        }
+                        if samples.len() < 8 {
+                            samples.push(serde_json::json!({
+                                "triangle": tri_idx,
+                                "vertices": tri,
+                                "kind": if flat { "collapsed" } else { "inverted" },
+                                "rest": [original[tri[0] as usize],
+                                         original[tri[1] as usize],
+                                         original[tri[2] as usize]],
+                                "displaced": [mesh.pos[tri[0] as usize],
+                                              mesh.pos[tri[1] as usize],
+                                              mesh.pos[tri[2] as usize]],
+                                "normal_cosine": cosine,
+                            }));
+                        }
+                    }
+                }
+                if inverted + collapsed > 0 {
+                    geometry_warning = Some(serde_json::json!({
+                        "code": "W-DISPLACE-TOPOLOGY",
+                        "channel": p.id,
+                        "message": "completed-rest displacement locally inverted or collapsed triangles; exported for visual inspection (inspect the sample triangle coordinates)",
+                        "total_triangles": mesh.tris.len(),
+                        "inverted_triangles": inverted,
+                        "collapsed_triangles": collapsed,
+                        "worst_normal_cosine": worst_normal_cosine,
+                        "examples": samples,
+                    }));
                 }
             }
             let deformation = p.deformation()?;
@@ -628,16 +668,21 @@ fn realize_parts(
             Ok(Some((mesh, deformation, source_rest)))
         });
         match realized {
-            Ok(Some((mesh, deformation, source_rest))) => parts.push(PartOut {
-                name,
-                part_id: p.id.clone(),
-                owner: p.owner.clone(),
-                deformation,
-                source_rest,
-                mesh: Some(mesh),
-                mats: None,
-                error: None,
-            }),
+            Ok(Some((mesh, deformation, source_rest))) => {
+                if let Some(warning) = geometry_warning {
+                    geometry_notes.push(warning);
+                }
+                parts.push(PartOut {
+                    name,
+                    part_id: p.id.clone(),
+                    owner: p.owner.clone(),
+                    deformation,
+                    source_rest,
+                    mesh: Some(mesh),
+                    mats: None,
+                    error: None,
+                });
+            },
             // no mesh of its own (a bare Path/Edges value) — dropped, like the
             // reference drops it; the review does not name it either.
             Ok(None) => {}
@@ -704,6 +749,7 @@ fn realize_parts(
         joints,
         parts,
         finish_notes,
+        geometry_notes,
         review_parts,
     }
 }
@@ -846,6 +892,7 @@ fn assemble(
         joints,
         parts,
         finish_notes,
+        geometry_notes,
         review_parts,
     } = real;
     let Animation {
@@ -1060,6 +1107,7 @@ fn assemble(
         }
     }
     notes.extend(finish_notes.iter().cloned());
+    notes.extend(geometry_notes.iter().cloned());
     if !notes.is_empty() {
         review["advisories"] = serde_json::json!(notes);
     }
