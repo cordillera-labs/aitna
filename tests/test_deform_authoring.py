@@ -21,6 +21,22 @@ COUNTS = {
 
 class AuthoredDeformationTests(unittest.TestCase):
 
+    def test_python_adapters_reject_duplicate_resolved_palette(self):
+        from aitna.deform_authoring import lower_corrective
+        from aitna.parser_postfreeze import parse
+        # The authored field is valid; the resolved palette is not.
+        source = """duplicate = shape {
+          part tissue = cube((0.1,0.1,0.1))
+          part guide = cube((0.05,0.05,0.05))
+          anchor pivot = axis(segment((0,0,0),(0,0,1)))
+          joint elbow = hinge guide to:pivot -> bend: angle in 0..2 rest: 0
+          deform tissue with:weights(elbow:1)
+        }"""
+        shape = next(n for n in parse(source) if isinstance(n, A.ShapeDef))
+        binding = next(n for n in shape.body if isinstance(n, A.DeformStmt))
+        with self.assertRaisesRegex(ValueError, "duplicate resolved joint"):
+            lower_binding(binding.weights, ["elbow", "elbow"])
+
     def test_field_sculpted_arm_source_roundtrips_additive_rest_fields(self):
         path = ROOT / "tools/research/quality_fixtures/field_sculpted_arm.aitna"
         nodes = parse(path.read_text(encoding="utf-8"))
