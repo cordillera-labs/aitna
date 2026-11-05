@@ -137,3 +137,67 @@ pub fn lower_displacement_field(expr: &Expr) -> Result<crate::skinning::Displace
     mask.evaluate([0.0, 0.0, 0.0])?;
     Ok(crate::skinning::DisplacementField { vector, mask })
 }
+
+
+/// Lower an internal pose-activated corrective against resolved joint identities.
+///
+/// This is an experimental compiler seam, not accepted surface grammar.
+/// The response reads the physical joint coordinate, never clip time or the
+/// declared DOF bounds. Its interval is authored independently of animation.
+pub fn lower_corrective(
+    name: &str,
+    displacement: &Expr,
+    response: &Expr,
+    joints: &[String],
+    rest_pose: &std::collections::BTreeMap<String, f64>,
+) -> Result<crate::skinning::CorrectiveTarget, String> {
+    use crate::skinning::{CorrectiveTarget, PoseDriver, PoseFactor};
+    if name.is_empty() {
+        return Err("correct: target name must not be empty".into());
+    }
+    fn factors(expr: &Expr, joints: &[String], out: &mut Vec<PoseFactor>) -> Result<(), String> {
+        if let ExprKind::Bin(op, left, right) = &expr.kind {
+            if op == "*" {
+                factors(left, joints, out)?;
+                factors(right, joints, out)?;
+                return Ok(());
+            }
+        }
+        let (pos, named) = call(expr, "activate")?;
+        if pos.len() != 1 || named.len() != 1 || named[0].0 != "over" {
+            return Err("correct: activate requires one joint and over:start..end".into());
+        }
+        let joint = match &pos[0].kind {
+            ExprKind::Name(joint) => joint,
+            _ => return Err("correct: activate joint must be a resolved joint name".into()),
+        };
+        if !joints.iter().any(|known| known == joint) {
+            return Err(format!("correct: unknown joint {joint:?}"));
+        }
+        if out.iter().any(|factor| factor.joint == *joint) {
+            return Err(format!("correct: duplicate pose factor for {joint:?}"));
+        }
+        let ExprKind::Range(start, end) = &named[0].1.kind else {
+            return Err("correct: activate over: requires start..end".into());
+        };
+        let (start, end) = (num(start)?, num(end)?);
+        if start == end {
+            return Err("correct: activate interval must have nonzero width".into());
+        }
+        out.push(PoseFactor { joint: joint.clone(), start, end });
+        Ok(())
+    }
+    let mut terms = Vec::new();
+    factors(response, joints, &mut terms)?;
+    let target = CorrectiveTarget {
+        name: name.to_owned(),
+        displacement: lower_displacement_field(displacement)?,
+        driver: PoseDriver { factors: terms },
+    };
+    // Reject corrections active at the resolved bind pose, not just at q=0.
+    let activation = target.driver.evaluate(rest_pose)?;
+    if activation.abs() > 1e-9 {
+        return Err(format!("correct: {name:?} activates at the resolved rest pose"));
+    }
+    Ok(target)
+}
