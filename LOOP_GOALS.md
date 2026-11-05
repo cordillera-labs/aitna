@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 — preserve actual Blender CI render acceptance runs (execution pending)
+
+- **Observed CI:** [run 42124897627](https://github.com/cordillera-labs/aitna/actions/runs/42124897627) export-arm job 127586443990 was **cancelled during a cold Rust build**, after compiling dependencies; the render-arm dependent job was also cancelled. Logs show `The operation was canceled`, not a Rust compile error. Neither GLB nor PNG evidence was produced by that run. This is not a passing or failing renderer result.
+- **Change:** [f72fbeb](https://github.com/cordillera-labs/aitna/commit/f72fbeb691fab0b4387ef560e6758df3e9f00cb8) changes the real `field-arm-glb-smoke.yml` acceptance workflow to `cancel-in-progress: false` so concurrent branch pushes queue instead of destroying in-flight export/Blender runs. Both jobs remain mandatory; no `continue-on-error` was added. Watch runner queue pressure and use future workflow evidence to determine whether this actually unblocks the gate.
+- **Acceptance:** **PENDING**. Must observe successful native export and independent Blender render jobs at the current head, download and inspect `contact-sheet.png`, `corrected-motion.gif`, and manifest/diagnostics; evaluate corrected vs control and anatomical quality. No render or source/GLB numerical pass is claimed from the cancelled run.
+- **I0–I3:** I0 shared analytic field semantics partial; I1 post-displacement sculpted-host seating regression pending; I2 typed joint+DOF/Ease response integration pending; I3 real Blender artifact and off-keyframe skinned geometry comparison pending.
+- **Q0–Q7:** Q0 taper/ellipse visible comparison pending; Q1–Q6 not accepted as visible anatomical evidence; Q7 real corrected arm renders pending. **Next:** inspect first non-cancelled current-head export failure; fix it, then inspect Blender artifact and repair visible anatomy before accepting the gate.
+
+
 ### Preview permissive / export strict policy — new implementation track (2026-11-05)
 
 - **Decision:** Browser IDE viewport uses permissive previews so finite local folds are visible and diagnosable. Final GLB export defaults to strict and refuses unsuppressed export-impacting warnings, while preserving diagnostics. Hard representability/structural errors refuse in both modes.
