@@ -83,6 +83,21 @@ pub struct Deformation {
 }
 
 impl DisplacementField {
+    /// Complete a rest-space point before seats, joint bind frames, and skinning.
+    /// The caller retains the original chart address for masks/materials; this
+    /// method never uses a mesh index or reparameterizes the surface.
+    pub fn apply_rest(&self, original_rest_point: Vec3) -> Result<Vec3, String> {
+        if !finite_vec3(original_rest_point) {
+            return Err("displace: non-finite original rest point".into());
+        }
+        let displacement = self.evaluate(original_rest_point)?;
+        let completed = std::array::from_fn(|i| original_rest_point[i] + displacement[i]);
+        if !finite_vec3(completed) {
+            return Err("displace: completed rest point is non-finite".into());
+        }
+        Ok(completed)
+    }
+
     pub fn evaluate(&self, point: Vec3) -> Result<Vec3, String> {
         if !finite_vec3(self.vector) {
             return Err("corrective: non-finite displacement vector".into());
@@ -1054,5 +1069,41 @@ mod tests {
         assert!(evaluate_lbs([0.0; 3], bad, &[Mat4::IDENT], &[Mat4::IDENT])
             .unwrap_err()
             .contains("normalized"));
+    }
+}
+
+#[cfg(test)]
+mod rest_displacement_stage_tests {
+    use super::*;
+
+    #[test]
+    fn displacement_is_sampled_on_stable_original_rest_domain() {
+        let sculpt = DisplacementField {
+            vector: [0.2, 0.0, 0.0],
+            mask: WeightField::Ramp {
+                axis: [0.0, 0.0, 1.0], start: 0.0, end: 1.0,
+            },
+        };
+        for divisions in [8, 64] {
+            for i in 0..=divisions {
+                let z = i as f64 / divisions as f64;
+                let original = [0.0, 0.0, z];
+                let completed = sculpt.apply_rest(original).unwrap();
+                assert!((completed[0] - 0.2 * z).abs() < 1e-12);
+                assert_eq!(completed[2], z);
+                // A second consumer samples the original chart address, not
+                // the displaced point or a tessellation-dependent vertex id.
+                assert!((sculpt.mask.evaluate(original).unwrap() - z).abs() < 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn rest_completion_rejects_overflow_without_reparameterization() {
+        let sculpt = DisplacementField {
+            vector: [f64::MAX, 0.0, 0.0],
+            mask: WeightField::Constant { value: 1.0 },
+        };
+        assert!(sculpt.apply_rest([f64::MAX, 0.0, 0.0]).is_err());
     }
 }
