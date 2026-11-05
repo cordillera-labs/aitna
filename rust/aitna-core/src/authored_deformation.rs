@@ -94,6 +94,12 @@ pub fn lower_binding(expr: &Expr, joints: &[String]) -> Result<Deformation, Stri
     if !pos.is_empty() || named.is_empty() {
         return Err("deform: weights expects one or more named joint fields".into());
     }
+    // A duplicated resolved palette identity makes binding ambiguous even if
+    // the authored weights mention it only once. Fail before lowering fields.
+    let palette: BTreeSet<_> = joints.iter().map(String::as_str).collect();
+    if palette.len() != joints.len() {
+        return Err("deform: duplicate resolved joint identity in palette".into());
+    }
     let mut seen = BTreeSet::new();
     let mut influences = Vec::new();
     for (joint, value) in named {
@@ -155,6 +161,10 @@ pub fn lower_corrective(
     if name.is_empty() {
         return Err("correct: target name must not be empty".into());
     }
+    let palette: BTreeSet<_> = joints.iter().map(String::as_str).collect();
+    if palette.len() != joints.len() {
+        return Err("correct: duplicate resolved joint identity in palette".into());
+    }
     fn factors(expr: &Expr, joints: &[String], out: &mut Vec<PoseFactor>) -> Result<(), String> {
         if let ExprKind::Bin(op, left, right) = &expr.kind {
             if op == "*" {
@@ -210,6 +220,18 @@ mod integration_tests {
 
     fn expression(source: &str) -> Expr {
         parse_expr(source).expect("valid experimental expression")
+    }
+
+    #[test]
+    fn authored_adapters_reject_ambiguous_resolved_joint_palettes() {
+        let joints = vec!["instance/elbow".to_owned(), "instance/elbow".to_owned()];
+        let binding = expression("weights(instance:1)");
+        assert!(lower_binding(&binding, &joints).unwrap_err().contains("duplicate resolved joint"));
+        let displacement = expression("displacement(vector:(0,0.1,0), mask:1)");
+        let response = expression("activate(elbow, over:0..2)");
+        let rest = BTreeMap::new();
+        assert!(lower_corrective("bulge", &displacement, &response, &joints, &rest)
+            .unwrap_err().contains("duplicate resolved joint"));
     }
 
     #[test]
