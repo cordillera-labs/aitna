@@ -81,3 +81,14 @@ def lower_binding(expr, joints):
             raise ValueError(f"deform: unknown joint {joint!r}")
         influences.append({"joint": joint, "field": _field(value)})
     return {"skin": {"influences": influences}}
+
+
+def lower_displacement_field(expr):
+    """Lower a scalar mask using exactly the skin influence field algebra."""
+    pos, named = _call(expr, "displacement")
+    if pos or set(named) != {"vector", "mask"} or len(named) != 2:
+        raise ValueError("displace: expected displacement(vector:(x,y,z), mask:field)")
+    vector = named["vector"]
+    if not isinstance(vector, A.VecLit) or len(vector.items) != 3:
+        raise ValueError("displace: vector must be a finite 3-vector in rest coordinates")
+    return {"vector": [_number(x) for x in vector.items], "mask": _field(named["mask"])}

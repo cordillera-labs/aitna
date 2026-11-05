@@ -59,6 +59,8 @@ struct PartOut {
     /// The joint that moves this part, or `None` for a static part.
     owner: Option<String>,
     deformation: Option<Deformation>,
+    /// Undisplaced positions used for stable chart-domain influence sampling.
+    source_rest: Option<Vec<[f64; 3]>>,
     mesh: Option<Mesh>,
     /// The resolved material slots + the slot each triangle carries. `None` when
     /// the finish pass declined to answer for this part, which makes the writer
@@ -521,7 +523,14 @@ fn realize_parts(
         // A malformed/unsupported binding fails the part, never falling back
         // silently to rigid rendering.
         let realized = realized.and_then(|mesh| {
-            let Some(mesh) = mesh else { return Ok(None) };
+            let Some(mut mesh) = mesh else { return Ok(None) };
+            let fields = p.rest_displacements()?;
+            let source_rest = if fields.is_empty() { None } else { Some(mesh.pos.clone()) };
+            if let Some(original) = &source_rest {
+                for (vertex, &rest) in mesh.pos.iter_mut().zip(original.iter()) {
+                    *vertex = skinning::complete_rest_fields(rest, &fields)?;
+                }
+            }
             let deformation = p.deformation()?;
             if let Some(d) = &deformation {
                 if p.owner.is_some() {
@@ -531,7 +540,7 @@ fn realize_parts(
                 }
                 let world = bind_worlds.as_ref().map_err(Clone::clone)?;
                 skinning::gltf_inverse_binds(world)?;
-                d.skin.sample_points(&mesh.pos, &joint_ids)?;
+                d.skin.sample_points(source_rest.as_deref().unwrap_or(&mesh.pos), &joint_ids)?;
                 d.check_neutral(&rest_dofs)?;
                 for &v in &mesh.pos {
                     if v.iter()
@@ -556,14 +565,15 @@ fn realize_parts(
                     }
                 }
             }
-            Ok(Some((mesh, deformation)))
+            Ok(Some((mesh, deformation, source_rest)))
         });
         match realized {
-            Ok(Some((mesh, deformation))) => parts.push(PartOut {
+            Ok(Some((mesh, deformation, source_rest))) => parts.push(PartOut {
                 name,
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
                 deformation,
+                source_rest,
                 mesh: Some(mesh),
                 mats: None,
                 error: None,
@@ -576,6 +586,7 @@ fn realize_parts(
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
                 deformation: None,
+                source_rest: None,
                 mesh: None,
                 mats: None,
                 error: Some(msg),
@@ -3414,7 +3425,7 @@ fn build_glb(
         if let Some(d) = &p.deformation {
             let source = d
                 .skin
-                .sample_points(&mesh.pos, &joint_ids)
+                .sample_points(p.source_rest.as_deref().unwrap_or(&mesh.pos), &joint_ids)
                 .expect("deformation weights validated by realize_parts");
             let samples = if textured {
                 skinning::samples_for_corners(&source, &mesh.tris, &corner_order)

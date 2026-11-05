@@ -236,6 +236,11 @@ pub enum StmtKind {
         subject: Expr,
         weights: Expr,
     },
+    /// Add a symbolic rest-space vector displacement field to one part.
+    Displace {
+        subject: Expr,
+        field: Expr,
+    },
     Finish {
         subject: Expr,
         material: Option<Expr>,

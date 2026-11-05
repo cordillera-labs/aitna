@@ -219,6 +219,26 @@ impl PartNode {
         self.extra.insert("deformation".to_owned(), value);
         Ok(())
     }
+
+    /// Optional authored rest-space fields on the original part domain.
+    pub fn rest_displacements(&self) -> Result<Vec<crate::skinning::DisplacementField>, String> {
+        self.extra.get("rest_displacements")
+            .map(|v| serde_json::from_value(v.clone())
+                .map_err(|e| format!("part '{}': invalid rest displacements: {e}", self.id)))
+            .transpose()
+            .map(|o| o.unwrap_or_default())
+    }
+
+    pub fn add_rest_displacement(
+        &mut self,
+        field: &crate::skinning::DisplacementField,
+    ) -> Result<(), String> {
+        let mut fields = self.rest_displacements()?;
+        fields.push(field.clone());
+        let value = serde_json::to_value(fields).map_err(|e| e.to_string())?;
+        self.extra.insert("rest_displacements".to_owned(), value);
+        Ok(())
+    }
 }
 
 /// A joint — one articulated degree of freedom.
@@ -553,6 +573,7 @@ impl AssetIR {
         }
         for p in &ir.parts {
             p.deformation()?;
+            p.rest_displacements()?;
             require_known_tex_ops(&p.geo)?;
         }
         for f in &ir.finishes {

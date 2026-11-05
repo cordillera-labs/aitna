@@ -2616,6 +2616,15 @@ class Checker:
                     lower_binding(st.weights, joints)
                 except ValueError as exc:
                     self.err("E-ARG", str(exc), st)
+        elif isinstance(st, A.DisplaceStmt):
+            from .deform_authoring import lower_displacement_field
+            parts = {x.name for x in self._sd.body if isinstance(x, A.PartStmt)}
+            if not isinstance(st.target, A.Name) or st.target.id not in parts:
+                self.err("E-REL-SUBJECT", "displace subject must be one declared part", st)
+            try:
+                lower_displacement_field(st.field)
+            except ValueError as exc:
+                self.err("E-ARG", str(exc), st)
         elif isinstance(st, A.FinishStmt):
             self.check_finish(st)
         elif isinstance(st, A.ReliefStmt):

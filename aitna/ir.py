@@ -191,6 +191,7 @@ class PartNode:
     # Optional authored deformation prototype; absent on legacy/default 6.0 wire.
     # Stored as plain JSON until the source spelling passes the grammar review.
     deformation: Optional[dict] = None
+    rest_displacements: Optional[List[dict]] = None
 
 
 @dataclass
@@ -1545,6 +1546,19 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             raise ValueError(f"deform: part {part_name!r} has an existing binding")
         part.deformation = lower_binding(st.weights, _joint_names)
 
+    from .deform_authoring import lower_displacement_field
+    for st in sd.body:
+        if not isinstance(st, A.DisplaceStmt):
+            continue
+        if not isinstance(st.target, A.Name):
+            raise ValueError("displace: subject must be one declared part name")
+        part = _part_by_id.get(st.target.id)
+        if part is None or part.instance is not None:
+            raise ValueError(f"displace: unknown or instanced part {st.target.id!r}")
+        if part.rest_displacements is None:
+            part.rest_displacements = []
+        part.rest_displacements.append(lower_displacement_field(st.field))
+
     drivers: Dict[str, List[str]] = {}
     for j in joints:
         for d in j.drivers:
@@ -1767,6 +1781,10 @@ def asset_to_json(ir: AssetIR) -> dict:
     def rec(x):
         d = {}
         for f in dataclasses.fields(x):
+            if f.name == "rest_displacements" and isinstance(x, PartNode):
+                if x.rest_displacements is not None:
+                    d["rest_displacements"] = x.rest_displacements
+                continue
             if f.name == "deformation" and isinstance(x, PartNode):
                 # Only present for bound parts: default corpus wire stays
                 # byte-identical, and no geometry decoder touches this value.
@@ -1900,6 +1918,9 @@ def _rec_from(cls, d: dict):
     vals = {}
     for k, v in d.items():
         if k not in names:
+            continue
+        if k == "rest_displacements" and cls is PartNode:
+            vals[k] = v
             continue
         if k == "deformation" and cls is PartNode:
             vals[k] = v  # a backend-neutral JSON value, not a Geo node

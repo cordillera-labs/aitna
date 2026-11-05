@@ -209,6 +209,7 @@ fn with_body_block(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> bool {
 const STMT_KW: &[&str] = &[
     "shape", "part", "anchor", "surface", "joint", "emit", "let", "fn", "import",
     "param", "where", "attach", "animate", "finish", "emboss", "engrave",
+    "deform", "displace",
 ];
 
 /// If the furthest parse failure is EXACTLY the "a complete operand, nothing
@@ -453,6 +454,10 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
         StmtKind::Deform { subject, weights } => {
             walk_expr_for_applied_value(subject, hits);
             walk_expr_for_applied_value(weights, hits);
+        }
+        StmtKind::Displace { subject, field } => {
+            walk_expr_for_applied_value(subject, hits);
+            walk_expr_for_applied_value(field, hits);
         }
         StmtKind::Import { .. } => {}
         StmtKind::Shape { body, .. } => {
@@ -976,6 +981,12 @@ peg::parser! {
                 StmtKind::Deform { subject, weights }.spanned(span_of(spans, lo, hi))
             }
 
+        rule displace_stmt() -> Stmt =
+            lo:position!() kw("displace") subject:operand()
+            lbl("with") field:operand() hi:position!() {
+                StmtKind::Displace { subject, field }.spanned(span_of(spans, lo, hi))
+            }
+
         rule finish_stmt() -> Stmt =
             lo:position!() kw("finish") subj:operand() opts:finish_opt()* hi:position!() {
                 let mut material = None; let mut uv = None;
@@ -1106,7 +1117,8 @@ peg::parser! {
         rule shape_stmt() -> Stmt =
             param_stmt() / where_stmt() / animate_stmt() / let_stmt() / fn_stmt()
             / part_stmt() / anchor_stmt() / surface_stmt()
-            / joint_stmt() / attach_stmt() / deform_stmt() / finish_stmt() / relief_stmt() / emit_stmt()
+            / joint_stmt() / attach_stmt() / deform_stmt() / displace_stmt()
+            / finish_stmt() / relief_stmt() / emit_stmt()
 
         rule shape_def() -> Stmt =
             lo:position!() name:name_t() op(Op::Eq) kw("shape") op(Op::LBrace) nls()

@@ -33,7 +33,7 @@ CLAUSE_EXPR = {"along", "from", "with"}
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
            "import", "param", "where", "attach", "animate", "finish",
-           "emboss", "engrave", "deform"}
+           "emboss", "engrave", "deform", "displace"}
 ANIM_MODES = vocab.ANIM_MODES              # single source (vocab) — shared with the checker
 ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
 
@@ -261,6 +261,8 @@ class Parser:
             return self.parse_attach()
         if self.at_word("deform"):
             return self.parse_deform()
+        if self.at_word("displace"):
+            return self.parse_displace()
         if self.at_word("finish"):
             return self.parse_finish()
         if self.at_word("emboss", "engrave"):
@@ -624,6 +626,16 @@ class Parser:
         self.next()
         weights = self.parse_postfix()
         return self._finish(A.DeformStmt(t.line, t.col, target=target, weights=weights))
+
+    def parse_displace(self) -> A.Node:
+        t = self.next()
+        target = self.parse_postfix()
+        slot = self.peek()
+        if slot.kind != "KEYARG" or slot.val != "with":
+            raise ParseError("displace requires with:displacement(...)", slot.line, slot.col)
+        self.next()
+        field = self.parse_postfix()
+        return self._finish(A.DisplaceStmt(t.line, t.col, target=target, field=field))
 
     def parse_finish(self) -> A.Node:
         # finish <region> with:<material> [uv:box|triplanar|generated]

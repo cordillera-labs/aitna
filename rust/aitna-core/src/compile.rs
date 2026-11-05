@@ -1512,7 +1512,8 @@ pub fn compile_static_with_params<'a>(
             }
             | StmtKind::Finish { .. }
             | StmtKind::Relief { .. }
-            | StmtKind::Deform { .. } => {}
+            | StmtKind::Deform { .. }
+            | StmtKind::Displace { .. } => {}
             // Joints + animation channels are resolved in second passes below
             // (they need every part + the relation graph in hand).
             StmtKind::Joint { .. } | StmtKind::Animate { .. } => {}
@@ -1865,6 +1866,21 @@ pub fn compile_static_with_params<'a>(
         }
         let authored = crate::authored_deformation::lower_binding(weights, &joint_ids)?;
         part.set_deformation(&authored)?;
+    }
+
+    // ---- additive source-authored rest-surface fields (experimental I1) ----
+    // Every field samples the SAME original part coordinates; the realizer
+    // accumulates their sum before skinning, independent of source order.
+    for st in body {
+        let StmtKind::Displace { subject, field } = &st.kind else { continue };
+        let ExprKind::Name(part_id) = &subject.kind else {
+            return Err("displace: subject must be one declared part name".into());
+        };
+        let part = parts.iter_mut()
+            .find(|p| p.id == *part_id && p.instance.is_none())
+            .ok_or_else(|| format!("displace: unknown or instanced part '{part_id}'"))?;
+        let value = crate::authored_deformation::lower_displacement_field(field)?;
+        part.add_rest_displacement(&value)?;
     }
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
@@ -8561,6 +8577,7 @@ fn stmt_kind(s: &Stmt) -> &'static str {
         StmtKind::Def { .. } => "def",
         StmtKind::Emit(_) => "emit",
         StmtKind::Deform { .. } => "deform",
+        StmtKind::Displace { .. } => "displace",
         StmtKind::Finish { .. } => "finish",
         StmtKind::Relief { .. } => "relief",
         StmtKind::Attach { .. } => "attach",

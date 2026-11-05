@@ -215,6 +215,13 @@ class DeformStmt(Node):
 
 
 @dataclass
+class DisplaceStmt(Node):
+    """Experimental additive analytic rest-displacement relation."""
+    target: Node = None
+    field: Node = None
+
+
+@dataclass
 class FinishStmt(Node):             # finish <region> with:<material> [uv:box|triplanar|generated]
     target: Node = None            # part name / .front/.back / region selector (Solid|Surface)
     material: Node = None          # an expr of sort Material

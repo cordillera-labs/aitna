@@ -4788,10 +4788,9 @@ impl Sem {
             StmtKind::Emit(e) => {
                 self.infer(e);
             }
-            StmtKind::Deform { subject, .. } => {
-                // Field constructors are a separate rest-space algebra; they are
-                // validated by authored_deformation rather than value inference.
-                // Only the declared part subject is an ordinary Aitna expression.
+            StmtKind::Deform { subject, .. } | StmtKind::Displace { subject, .. } => {
+                // Independent analytic field values are checked in the
+                // authored lowering; geometry checker resolves the target.
                 self.infer(subject);
             }
             StmtKind::Finish { subject, material, uv } => {
@@ -11479,6 +11478,10 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
         StmtKind::Deform { subject, weights } => {
             refd_names(subject, out);
             refd_names(weights, out);
+        }
+        StmtKind::Displace { subject, field } => {
+            refd_names(subject, out);
+            refd_names(field, out);
         }
         StmtKind::Import { .. } => {}
     }
