@@ -30,8 +30,12 @@ fn call<'a>(e: &'a Expr, expected: &str) -> Result<(&'a [Expr], &'a [(String, Ex
 }
 
 fn arg<'a>(named: &'a [(String, Expr)], key: &str) -> Result<&'a Expr, String> {
-    named.iter().find(|(k, _)| k == key).map(|(_, v)| v)
-        .ok_or_else(|| format!("deform: missing {key}: argument"))
+    let mut matches = named.iter().filter(|(k, _)| k == key).map(|(_, v)| v);
+    let first = matches.next().ok_or_else(|| format!("deform: missing {key}: argument"))?;
+    if matches.next().is_some() {
+        return Err(format!("deform: duplicate {key}: argument"));
+    }
+    Ok(first)
 }
 
 fn field(e: &Expr) -> Result<WeightField, String> {
@@ -125,6 +129,8 @@ pub fn lower_displacement_field(expr: &Expr) -> Result<crate::skinning::Displace
             [num(&values[0])?, num(&values[1])?, num(&values[2])?],
         _ => return Err("displace: vector must be a finite 3-vector in rest coordinates".into()),
     };
+    // Resolve both required keys before field evaluation: a duplicated vector
+    // or mask must not silently select the first source expression.
     let mask = field(arg(named, "mask")?)?;
     // Validate even constant expressions before they reach geometry lowering.
     // Spatial fields are subsequently checked at each evaluation address.
