@@ -549,7 +549,7 @@ fn realize_parts(
                 d.skin
                     .sample_points(source_rest.as_deref().unwrap_or(&mesh.pos), &joint_ids)?;
                 d.check_neutral(&rest_dofs)?;
-                for &v in &mesh.pos {
+                for (vertex_index, &v) in mesh.pos.iter().enumerate() {
                     if v.iter()
                         .any(|c| !c.is_finite() || c.abs() > f32::MAX as f64)
                     {
@@ -558,7 +558,10 @@ fn realize_parts(
                         );
                     }
                     for t in &d.correctives {
-                        let delta = t.displacement.evaluate(v)?;
+                        let chart_address = source_rest.as_ref()
+                            .map(|points| points[vertex_index])
+                            .unwrap_or(v);
+                        let delta = t.displacement.evaluate(chart_address)?;
                         if (0..3).any(|i| {
                             delta[i].abs() > f32::MAX as f64
                                 || !((v[i] + delta[i]).is_finite())
@@ -3497,13 +3500,21 @@ fn build_glb(
             skin_attrs = Some((joint_acc, weight_acc, normal_acc));
 
             for target in &d.correctives {
+                // The completed-rest mesh is the morph base, but the field's
+                // stable chart address is the original rest position. This
+                // keeps sculpt, skin, appearance and corrective masks aligned.
+                let original_chart = p.source_rest.as_deref();
                 let displacements: Vec<[f64; 3]> = mesh
                     .pos
                     .iter()
-                    .map(|&p| {
+                    .enumerate()
+                    .map(|(i, &p)| {
+                        let chart_address = original_chart
+                            .map(|points| points[i])
+                            .unwrap_or(p);
                         target
                             .displacement
-                            .evaluate(p)
+                            .evaluate(chart_address)
                             .expect("validated corrective displacement")
                     })
                     .collect();
