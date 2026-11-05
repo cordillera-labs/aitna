@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 13:37 PST — decoded clip-local sampler time regression (execution pending)
+
+- **Code:** [f2140ba](https://github.com/cordillera-labs/aitna/commit/f2140ba7081305ade4eee324c8a6b6684cc311c9) adds a native production GLB test that decodes actual animation sampler INPUT accessors for scan and combined clips. It checks finite, strictly increasing timestamps, zero-origin rest holds, and clip-local duration bounds, rather than assuming key counts establish timing fidelity. This is a narrow CI/timing gate, **not** an I1/I2 source integration milestone.
+- **Verification:** GitHub accepted the commit; no local Rust toolchain or GitHub DNS checkout. The PR-triggered workflow query for previous tracker head returned no runs. The new test has **not executed**. Reproduce: `cd rust && cargo test -p aitna-wasm --test realize_glb named_clip_sample_times_are_bounded_and_monotone -- --nocapture`. Last inspected failed run: [42065995682](https://github.com/cordillera-labs/aitna/actions/runs/42065995682); clip-key-count repair remains unverified.
+- **I0–I3:** I0 partial shared fields; I1 source `displace`→GLB with sculpted-host seats **not accepted**; I2 typed joint+DOF/Ease `correct`→nonconstant morph GLB **not accepted**; I3 independent off-keyframe deformation decode and rendered verification pending. This new test decodes timestamps only.
+- **Q0–Q7:** Q0 paired tapered/elliptical renders pending; Q1–Q6 research unaccepted; Q7 full animated organic source model pending. No renderer or anatomy measurements this iteration.
+- **Next:** execute the new timestamp regression on self-hosted CI; prioritize production `.aitna` `displace` statement→completed-rest geometry→post-sculpt `@` seats, then resolved-DOF/Ease `correct` morph clips with independent off-keyframe decoding. No unratified syntax merge; PR #47 remains draft.
+
+
 ### 2026-11-05 12:38 PST — completed-rest topology fail-closed guard (unverified)
 
 - **Code:** [2a3ddf3](https://github.com/cordillera-labs/aitna/commit/2a3ddf3d7b35b39247ea3ad0fea67231400e2826) adds a production GLB realizer check after sampling continuous rest-displacement fields: each previously nondegenerate source triangle must retain nonzero area and a positive dot product with its original oriented normal. Static, rigid and skinned parts all use this gate. This rejects local inversions/collapses rather than silently emitting broken topology; it does **not** detect nonlocal self-intersections, and it is not a complete chart-level injectivity proof.
