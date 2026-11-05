@@ -523,9 +523,15 @@ fn realize_parts(
         // A malformed/unsupported binding fails the part, never falling back
         // silently to rigid rendering.
         let realized = realized.and_then(|mesh| {
-            let Some(mut mesh) = mesh else { return Ok(None) };
+            let Some(mut mesh) = mesh else {
+                return Ok(None);
+            };
             let fields = p.rest_displacements()?;
-            let source_rest = if fields.is_empty() { None } else { Some(mesh.pos.clone()) };
+            let source_rest = if fields.is_empty() {
+                None
+            } else {
+                Some(mesh.pos.clone())
+            };
             if let Some(original) = &source_rest {
                 for (vertex, &rest) in mesh.pos.iter_mut().zip(original.iter()) {
                     *vertex = skinning::complete_rest_fields(rest, &fields)?;
@@ -540,7 +546,8 @@ fn realize_parts(
                 }
                 let world = bind_worlds.as_ref().map_err(Clone::clone)?;
                 skinning::gltf_inverse_binds(world)?;
-                d.skin.sample_points(source_rest.as_deref().unwrap_or(&mesh.pos), &joint_ids)?;
+                d.skin
+                    .sample_points(source_rest.as_deref().unwrap_or(&mesh.pos), &joint_ids)?;
                 d.check_neutral(&rest_dofs)?;
                 for &v in &mesh.pos {
                     if v.iter()
