@@ -185,6 +185,23 @@ impl Deformation {
         point: Vec3,
         pose: &std::collections::BTreeMap<String, f64>,
     ) -> Result<Vec3, String> {
+        self.corrected_point_at(point, point, pose)
+    }
+
+    /// Apply pose corrections to completed-rest geometry, evaluating every
+    /// spatial field at the original stable rest-domain address. Sculpting
+    /// must not move the address used by masks, materials, or skin influences.
+    /// The completed-rest point is the additive origin; all targets sample
+    /// the same address, independently of their declaration order.
+    pub fn corrected_point_at(
+        &self,
+        completed_rest: Vec3,
+        stable_rest_address: Vec3,
+        pose: &std::collections::BTreeMap<String, f64>,
+    ) -> Result<Vec3, String> {
+        if !finite_vec3(completed_rest) || !finite_vec3(stable_rest_address) {
+            return Err("corrective: non-finite rest geometry or chart address".into());
+        }
         // Corrections all sample the same completed-rest point. Sort by stable
         // target identity and use compensated f64 reduction so reordering source
         // declarations cannot change the evaluated geometry through rounding.
@@ -195,7 +212,7 @@ impl Deformation {
         let mut compensation = [0.0f64; 3];
         for target in targets {
             let a = target.driver.evaluate(pose)?;
-            let delta = target.displacement.evaluate(point)?;
+            let delta = target.displacement.evaluate(stable_rest_address)?;
             for i in 0..3 {
                 let contribution = a * delta[i];
                 if !contribution.is_finite() {
@@ -210,13 +227,15 @@ impl Deformation {
                 sum[i] = next;
             }
         }
-        let out = std::array::from_fn(|i| point[i] + (sum[i] + compensation[i]));
+        let out = std::array::from_fn(|i| completed_rest[i] + (sum[i] + compensation[i]));
         if !finite_vec3(out) {
             return Err("corrective: non-finite corrected point".into());
         }
         Ok(out)
     }
 
+    /// Stable chart addresses remain unchanged when permanent sculpting moves
+    /// the completed-rest embedding. This is independent of tessellation.
     pub fn check_neutral(
         &self,
         rest_pose: &std::collections::BTreeMap<String, f64>,
@@ -1159,5 +1178,44 @@ mod rest_displacement_stage_tests {
             mask: WeightField::Constant { value: 1.0 },
         };
         assert!(sculpt.apply_rest([f64::MAX, 0.0, 0.0]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod completed_rest_corrective_address_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn corrected_point_at_uses_original_chart_address_after_sculpt() {
+        let deformation = Deformation {
+            skin: SkeletalBinding { influences: vec![] },
+            correctives: vec![CorrectiveTarget {
+                name: "elbow".into(),
+                displacement: DisplacementField {
+                    vector: [0.0, 0.0, -0.2],
+                    mask: WeightField::Ramp {
+                        axis: [1.0, 0.0, 0.0], start: 0.0, end: 1.0,
+                    },
+                },
+                driver: PoseDriver { factors: vec![PoseFactor {
+                    joint: "elbow".into(), start: 0.0, end: 1.0,
+                }] },
+            }],
+        };
+        let pose = BTreeMap::from([("elbow".to_string(), 1.0)]);
+        for divisions in [8, 64] {
+            for index in 0..=divisions {
+                let x = index as f64 / divisions as f64;
+                let original = [x, 0.0, 0.0];
+                let sculpted = [x + 0.2, 0.0, 0.0];
+                let actual = deformation.corrected_point_at(sculpted, original, &pose).unwrap();
+                assert!((actual[2] + 0.2 * x).abs() < 1e-12);
+                assert!((actual[0] - sculpted[0]).abs() < 1e-12);
+            }
+        }
+        assert!(deformation.corrected_point_at(
+            [0.2, 0.0, 0.0], [f64::NAN, 0.0, 0.0], &pose
+        ).is_err());
     }
 }
