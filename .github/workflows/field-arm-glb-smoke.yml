@@ -5,6 +5,14 @@ on:
     paths:
       - '.github/workflows/field-arm-glb-smoke.yml'
       - 'tools/research/quality_fixtures/field_sculpted_arm.aitna'
+      - 'tools/iterate/render_animated_glb.py'
+      - 'rust/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/field-arm-glb-smoke.yml'
+      - 'tools/research/quality_fixtures/field_sculpted_arm.aitna'
+      - 'tools/iterate/render_animated_glb.py'
       - 'rust/**'
   workflow_dispatch:
 concurrency:
@@ -154,5 +162,100 @@ jobs:
         with:
           name: aitna-field-arm-actual-glb
           path: evidence/field-arm/
+          if-no-files-found: warn
+          retention-days: 14
+
+
+  # This is a genuine consumer-side render: the PR's Rust CLI exported the
+  # GLBs above; Blender independently imports their skin/morph animation,
+  # evaluates evaluated mesh vertices at actual clip times, and renders PNGs.
+  # Use the AVX-labelled host: Blender/graphics dependencies cannot be
+  # guaranteed safe on the shared older x64 runner without AVX.
+  render-arm:
+    name: Render animated corrected/control GLBs in Blender
+    needs: export-arm
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, avx]
+    container:
+      image: ubuntu:24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 35
+    steps:
+      - name: Prepare pinned-distribution headless CPU renderer
+        run: |
+          set -euo pipefail
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git blender python3 python3-pil
+          blender --background --factory-startup --python-exit-code 1 --python-expr \
+            "import bpy; print('Blender', bpy.app.version_string)"
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: aitna-field-arm-actual-glb
+          path: evidence/field-arm
+      - name: Render animated skinned and corrective geometry at matched poses
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/iterate/render_animated_glb.py
+          mkdir -p evidence/field-arm/rendered
+          blender --background --factory-startup --threads 2 --python-exit-code 1 \
+            --python tools/iterate/render_animated_glb.py -- \
+            evidence/field-arm/sculpted_arm.glb \
+            evidence/field-arm/arm_uncorrected.glb \
+            evidence/field-arm/rendered --size 384 --samples 12 \
+            2>&1 | tee evidence/field-arm/rendered/blender.log
+          test -s evidence/field-arm/rendered/manifest.json
+      - name: Verify actual rendered motion and publish visual contact sheet and GIF
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageChops, ImageStat, ImageDraw
+          import json
+          out = Path('evidence/field-arm/rendered')
+          report = json.loads((out / 'manifest.json').read_text())
+          assert len(report['poses']) == 5
+          assert report['poses'][0]['max_corrective_delta_m'] < .001
+          assert max(x['max_corrective_delta_m'] for x in report['poses'][1:]) > 1e-4
+          times = [0, 25, 50, 75, 100]
+          labels = [('corrected','side'),('control','side'),
+                    ('corrected','oblique'),('control','oblique')]
+          sheet = Image.new('RGB', (384 * len(times), 384 * len(labels)), (24,28,37))
+          for row, (model, view) in enumerate(labels):
+              for col, t in enumerate(times):
+                  path = out / f'{model}-{view}-{t:03d}.png'
+                  with Image.open(path) as source:
+                      image = source.convert('RGB')
+                      assert image.size == (384, 384), path
+                      assert max(ImageStat.Stat(image).stddev) > 2, f'blank render: {path}'
+                      sheet.paste(image, (384 * col, 384 * row))
+          sheet.save(out / 'contact-sheet.png')
+          with Image.open(out / 'corrected-side-000.png') as a, \
+               Image.open(out / 'corrected-side-050.png') as b:
+              assert ImageChops.difference(a.convert('RGB'), b.convert('RGB')).getbbox(), \
+                  'PNG renders show no visible animation'
+          sequence = []
+          for t in [0, 25, 50, 75, 100, 75, 50, 25]:
+              with Image.open(out / f'corrected-side-{t:03d}.png') as image:
+                  sequence.append(image.convert('RGB').copy())
+          sequence[0].save(out / 'corrected-motion.gif', save_all=True,
+                           append_images=sequence[1:], duration=180, loop=0,
+                           optimize=False)
+          assert (out / 'contact-sheet.png').stat().st_size > 10000
+          assert (out / 'corrected-motion.gif').stat().st_size > 10000
+          print('Rendered and checked 20 real Blender/Cycles frames.')
+          print('Peak independent corrective delta:',
+                max(p['max_corrective_delta_m'] for p in report['poses']))
+          PY
+          echo "### Aitna animated arm render gate" >> "$GITHUB_STEP_SUMMARY"
+          echo "Blender CPU/Cycles: 20 pose/camera-matched PNGs, corrected-motion.gif, contact-sheet.png, and manifest.json in the **aitna-field-arm-rendered** artifact." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aitna-field-arm-rendered
+          path: evidence/field-arm/rendered/
           if-no-files-found: warn
           retention-days: 14
