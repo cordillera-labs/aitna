@@ -1,9 +1,9 @@
-# SOURCE I1: a real animated skinned arm with two additive continuous rest fields.
-# The centreline is subdivided so the authored spatial fields are visible
-# between the shoulder and elbow, not merely at loft endpoint rings.
+# SOURCE I1: animated skinned arm with twelve additive continuous rest fields.
+# Twenty axial intervals resolve muscle bellies, an elbow crease, forearm ridges,
+# and a tapered wrist. Designed to stress visual skinning, not anatomical accuracy.
 # This is experimental 'displace' source syntax, not yet ratified.
 field_sculpted_arm = shape {
-  part tissue = sweep(disc(0.12) |> scale((1.0, 0.83, 1.0))) along polyline([(0,0,0), (-0.25,0,0), (-0.5,0,0), (-0.75,0,0), (-1.0,0,0), (-1.25,0,0), (-1.5,0,0), (-1.75,0,0), (-2.0,0,0)])
+  part tissue = sweep(disc(0.12) |> scale((1.0, 0.83, 1.0))) along polyline([(0.00,0,0), (-0.10,0,0), (-0.20,0,0), (-0.30,0,0), (-0.40,0,0), (-0.50,0,0), (-0.60,0,0), (-0.70,0,0), (-0.80,0,0), (-0.90,0,0), (-1.00,0,0), (-1.10,0,0), (-1.20,0,0), (-1.30,0,0), (-1.40,0,0), (-1.50,0,0), (-1.60,0,0), (-1.70,0,0), (-1.80,0,0), (-1.90,0,0), (-2.00,0,0)])
   part guide_shoulder = box((-0.08, -0.035, -0.035), (0.08, 0.035, 0.035))
   anchor axis_shoulder = axis(segment((0, 0, -0.06), (0, 0, 0.06)))
   part guide_elbow = box((-1.02, -0.035, -0.035), (-0.86, 0.035, 0.035))
@@ -11,8 +11,31 @@ field_sculpted_arm = shape {
   joint shoulder = hinge guide_shoulder to:axis_shoulder -> shoulder_a: angle in -0.5..0.5 rest: 0
   joint elbow = hinge guide_elbow on shoulder to:axis_elbow -> elbow_a: angle in 0..2.53 rest: 0
   deform tissue with:weights(shoulder: complement(ramp(along: (-1, 0, 0), over: 0.75..1.05)), elbow: ramp(along: (-1, 0, 0), over: 0.75..1.05))
-  displace tissue with:displacement(vector:(0,0.085,0), mask:(ramp(along:(-1,0,0), over:0.25..0.55) * complement(ramp(along:(-1,0,0), over:1.15..1.55)) * ramp(along:(0,1,0), over:-0.085..0.045)))
-  displace tissue with:displacement(vector:(0,0,-0.025), mask:(ramp(along:(-1,0,0), over:0.65..0.95) * complement(ramp(along:(-1,0,0), over:1.45..1.8)) * ramp(along:(0,0,1), over:0.0..0.07)))
+  # Twelve independent additive fields. All masks sample the unmodified rest surface.
+  # Biceps, broad anterior-superior belly; deliberately asymmetric
+  displace tissue with:displacement(vector:(0,0.120,0.042), mask:(ramp(along:(-1,0,0), over:0.12..0.40) * complement(ramp(along:(-1,0,0), over:0.78..1.10)) * ramp(along:(0,1,0), over:0.005..0.085) * ramp(along:(0,0,1), over:-0.060..0.055)))
+  # Triceps, separate posterior belly
+  displace tissue with:displacement(vector:(0,-0.090,-0.038), mask:(ramp(along:(-1,0,0), over:0.20..0.48) * complement(ramp(along:(-1,0,0), over:0.82..1.13)) * ramp(along:(0,-1,0), over:0.005..0.078) * ramp(along:(0,0,-1), over:-0.050..0.055)))
+  # Shoulder-side bulk that reads from oblique view
+  displace tissue with:displacement(vector:(0,0,0.055), mask:(ramp(along:(-1,0,0), over:0.10..0.31) * complement(ramp(along:(-1,0,0), over:0.61..0.90)) * ramp(along:(0,0,1), over:0.025..0.083)))
+  # Anterior elbow crease, isolated to the hinge band
+  displace tissue with:displacement(vector:(0,-0.043,0.008), mask:(ramp(along:(-1,0,0), over:0.77..0.90) * complement(ramp(along:(-1,0,0), over:1.00..1.14)) * ramp(along:(0,1,0), over:0.015..0.087)))
+  # Posterior elbow tip; a landmark during bending
+  displace tissue with:displacement(vector:(0,-0.028,-0.050), mask:(ramp(along:(-1,0,0), over:0.84..0.98) * complement(ramp(along:(-1,0,0), over:1.13..1.26)) * ramp(along:(0,-1,0), over:0.025..0.075) * ramp(along:(0,0,-1), over:-0.025..0.055)))
+  # Long proximal forearm extensor ridge
+  displace tissue with:displacement(vector:(0,0.087,0.048), mask:(ramp(along:(-1,0,0), over:1.06..1.25) * complement(ramp(along:(-1,0,0), over:1.51..1.81)) * ramp(along:(0,1,0), over:0.005..0.082) * ramp(along:(0,0,1), over:-0.035..0.075)))
+  # Forearm flexor counter-mass, visible from underside
+  displace tissue with:displacement(vector:(0,-0.068,-0.018), mask:(ramp(along:(-1,0,0), over:1.10..1.32) * complement(ramp(along:(-1,0,0), over:1.57..1.87)) * ramp(along:(0,-1,0), over:0.015..0.082)))
+  # Medial forearm ridge for different top and side silhouettes
+  displace tissue with:displacement(vector:(0,0,-0.042), mask:(ramp(along:(-1,0,0), over:1.18..1.37) * complement(ramp(along:(-1,0,0), over:1.60..1.90)) * ramp(along:(0,0,-1), over:0.018..0.078)))
+  # Distal forearm taper on positive-Y rim
+  displace tissue with:displacement(vector:(0,-0.051,0), mask:(ramp(along:(-1,0,0), over:1.61..1.86) * ramp(along:(0,1,0), over:0.025..0.082)))
+  # Distal forearm taper on negative-Y rim
+  displace tissue with:displacement(vector:(0,0.051,0), mask:(ramp(along:(-1,0,0), over:1.61..1.86) * ramp(along:(0,-1,0), over:0.025..0.082)))
+  # Distal forearm taper on positive-Z rim
+  displace tissue with:displacement(vector:(0,0,-0.038), mask:(ramp(along:(-1,0,0), over:1.61..1.86) * ramp(along:(0,0,1), over:0.025..0.072)))
+  # Distal forearm taper on negative-Z rim
+  displace tissue with:displacement(vector:(0,0,0.038), mask:(ramp(along:(-1,0,0), over:1.61..1.86) * ramp(along:(0,0,-1), over:0.025..0.072)))
   finish tissue with:material(base_colour:(0.67,0.37,0.27), roughness:0.72)
   animate elbow pingpong period:2.2
 }
