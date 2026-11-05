@@ -72,6 +72,32 @@ jobs:
               assert report.get('deformation'), report
               print(name, 'export verified, animation and skin review')
           PY
+      - name: Assert composed skin material channels survive native GLB export
+        run: |
+          python3 - <<'PY'
+          import json, struct
+          from pathlib import Path
+          for model in ('sculpted_arm.glb', 'arm_baseline.glb'):
+              p = Path('evidence/field-arm') / model
+              with p.open('rb') as f:
+                  assert f.read(4) == b'glTF'
+                  f.seek(12)
+                  size, kind = struct.unpack('<I4s', f.read(8))
+                  assert kind == b'JSON'
+                  doc = json.loads(f.read(size))
+              tissue = next(n for n in doc['nodes']
+                            if n.get('extras', {}).get('aitna_part_id') == 'tissue')
+              mesh = doc['meshes'][tissue['mesh']]
+              primitive = mesh['primitives'][0]
+              assert 'TEXCOORD_0' in primitive['attributes'], 'missing authored surface UVs'
+              mat = doc['materials'][primitive['material']]
+              pbr = mat['pbrMetallicRoughness']
+              assert 'baseColorTexture' in pbr, 'composed pigment was not baked'
+              assert 'metallicRoughnessTexture' in pbr, 'scalar roughness was not baked'
+              assert 'normalTexture' in mat, 'pore normal map was not baked'
+              assert len(doc.get('images', [])) >= 3, 'missing embedded skin rasters'
+              print(model, 'validated colour, roughness, pore normals, UV and skin')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
