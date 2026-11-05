@@ -19,7 +19,7 @@ CLAUSE_EXPR = {"along", "from", "with"}
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
            "import", "param", "where", "attach", "animate", "finish",
-           "emboss", "engrave", "deform", "displace"}
+           "emboss", "engrave", "deform", "displace", "correct"}
 ANIM_MODES = vocab.ANIM_MODES              # single source (vocab) — shared with the checker
 ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
 # (No head registry: ANY Name head may take juxtaposed args — primitives,
@@ -205,6 +205,8 @@ class Parser:
             return self.parse_deform()
         if self.at_word("displace"):
             return self.parse_displace()
+        if self.at_word("correct"):
+            return self.parse_correct()
         if self.at_word("finish"):
             return self.parse_finish()
         if self.at_word("emboss", "engrave"):
@@ -576,6 +578,24 @@ class Parser:
         self.next()
         field = self.parse_postfix()
         return self._finish(A.DisplaceStmt(t.line, t.col, target=target, field=field))
+
+    def parse_correct(self) -> A.Node:
+        t = self.next()
+        name = self.expect_kind("IDENT").val
+        for label in ("on", "with", "when"):
+            token = self.peek()
+            if token.kind != "KEYARG" or token.val != label:
+                raise ParseError(f"correct {name} requires {label}: argument", token.line, token.col)
+            self.next()
+            expr = self.parse_postfix()
+            if label == "on":
+                target = expr
+            elif label == "with":
+                field = expr
+            else:
+                response = expr
+        return self._finish(A.CorrectStmt(t.line, t.col, name=name,
+                                          target=target, field=field, response=response))
 
     def parse_finish(self) -> A.Node:
         # finish <region> with:<material> [uv:box|triplanar|generated]

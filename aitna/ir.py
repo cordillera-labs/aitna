@@ -1559,6 +1559,26 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             part.rest_displacements = []
         part.rest_displacements.append(lower_displacement_field(st.field))
 
+    # Correctives compose as independent additive rest-space targets; their
+    # activation reads the resolved physical DOF of the named joint.
+    from .deform_authoring import lower_corrective
+    rest_pose = {j.id: j.rest for j in joints}
+    for st in sd.body:
+        if not isinstance(st, A.CorrectStmt):
+            continue
+        if not isinstance(st.target, A.Name):
+            raise ValueError("correct: subject must be one declared part name")
+        part = _part_by_id.get(st.target.id)
+        if part is None or part.instance is not None:
+            raise ValueError(f"correct: unknown or instanced part {st.target.id!r}")
+        if part.deformation is None:
+            raise ValueError(f"correct: part {st.target.id!r} requires a deform binding")
+        new_target = lower_corrective(st.name, st.field, st.response, _joint_names, rest_pose)
+        targets = part.deformation.setdefault("correctives", [])
+        if any(t["name"] == st.name for t in targets):
+            raise ValueError(f"correct: duplicate target {st.name!r}")
+        targets.append(new_target)
+
     drivers: Dict[str, List[str]] = {}
     for j in joints:
         for d in j.drivers:

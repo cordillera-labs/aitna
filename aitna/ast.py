@@ -222,6 +222,15 @@ class DisplaceStmt(Node):
 
 
 @dataclass
+class CorrectStmt(Node):
+    """Experimental named additive pose corrective on a skinned part."""
+    name: str = ""
+    target: Node = None
+    field: Node = None
+    response: Node = None
+
+
+@dataclass
 class FinishStmt(Node):             # finish <region> with:<material> [uv:box|triplanar|generated]
     target: Node = None            # part name / .front/.back / region selector (Solid|Surface)
     material: Node = None          # an expr of sort Material

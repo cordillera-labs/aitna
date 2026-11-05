@@ -92,3 +92,41 @@ def lower_displacement_field(expr):
     if not isinstance(vector, A.VecLit) or len(vector.items) != 3:
         raise ValueError("displace: vector must be a finite 3-vector in rest coordinates")
     return {"vector": [_number(x) for x in vector.items], "mask": _field(named["mask"])}
+
+
+def lower_corrective(name, displacement, response, joints, rest_pose):
+    """Lower named additive corrective from actual-joint pose interval fields."""
+    if not name:
+        raise ValueError("correct: target name must not be empty")
+    factors = []
+    def add_factor(node):
+        if isinstance(node, A.Bin) and node.op == "*":
+            add_factor(node.left)
+            add_factor(node.right)
+            return
+        pos, named = _call(node, "activate")
+        if len(pos) != 1 or set(named) != {"over"} or len(named) != 1:
+            raise ValueError("correct: activate requires one joint and over:start..end")
+        joint = pos[0]
+        if not isinstance(joint, A.Name):
+            raise ValueError("correct: activate requires a resolved joint name")
+        if joint.id not in joints:
+            raise ValueError(f"correct: unknown joint {joint.id!r}")
+        if any(f["joint"] == joint.id for f in factors):
+            raise ValueError(f"correct: duplicate pose factor for {joint.id!r}")
+        interval = named["over"]
+        if not isinstance(interval, A.Range):
+            raise ValueError("correct: activate over: requires start..end")
+        start, end = _number(interval.lo), _number(interval.hi)
+        if start == end:
+            raise ValueError("correct: activate interval must have nonzero width")
+        factors.append({"joint": joint.id, "start": start, "end": end})
+    add_factor(response)
+    for f in factors:
+        if f["joint"] not in rest_pose:
+            continue  # checker may not yet have evaluated joint rest values
+        t = (float(rest_pose[f["joint"]]) - f["start"]) / (f["end"] - f["start"])
+        if max(0.0, min(t, 1.0)) > 1e-9:
+            raise ValueError(f"correct: {name!r} activates at resolved rest pose")
+    return {"name": name, "displacement": lower_displacement_field(displacement),
+            "driver": {"factors": factors}}

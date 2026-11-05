@@ -2625,6 +2625,17 @@ class Checker:
                 lower_displacement_field(st.field)
             except ValueError as exc:
                 self.err("E-ARG", str(exc), st)
+        elif isinstance(st, A.CorrectStmt):
+            from .deform_authoring import lower_corrective
+            parts = {x.name for x in self._sd.body if isinstance(x, A.PartStmt)}
+            joints = {x.name for x in self._sd.body if isinstance(x, A.JointStmt)}
+            if not isinstance(st.target, A.Name) or st.target.id not in parts:
+                self.err("E-REL-SUBJECT", "correct subject must be one declared part", st)
+            try:
+                # The IR lowerer checks the resolved joint rest values.
+                lower_corrective(st.name, st.field, st.response, joints, {})
+            except ValueError as exc:
+                self.err("E-ARG", str(exc), st)
         elif isinstance(st, A.FinishStmt):
             self.check_finish(st)
         elif isinstance(st, A.ReliefStmt):

@@ -52,6 +52,12 @@ field_sculpted_arm = shape {
   displace tissue with:displacement(vector:(0,0,-0.038), mask:(ramp(along:(-1,0,0), over:1.61..1.86) * ramp(along:(0,0,1), over:0.025..0.072)))
   # Distal forearm taper on negative-Z rim
   displace tissue with:displacement(vector:(0,0,0.038), mask:(ramp(along:(-1,0,0), over:1.61..1.86) * ramp(along:(0,0,-1), over:0.025..0.072)))
+  # Pose-driven morph correctives are additive; all masks sample stable rest
+  # addresses and are neutral at the elbow's declared rest angle (zero).
+  # The outer elbow needs volume support when the forearm folds inward (-Y).
+  correct elbow_outer_volume on:tissue with:displacement(vector:(0,0.090,0.012), mask:(ramp(along:(-1,0,0), over:0.75..0.89) * complement(ramp(along:(-1,0,0), over:1.03..1.19)) * ramp(along:(0,1,0), over:0.012..0.075))) when:activate(elbow, over:0.35..1.9)
+  # The inner elbow needs a localized furrow without imposing it at rest.
+  correct elbow_inner_fold on:tissue with:displacement(vector:(0,0.025,0), mask:(ramp(along:(-1,0,0), over:0.83..0.97) * complement(ramp(along:(-1,0,0), over:1.07..1.18)) * ramp(along:(0,-1,0), over:0.018..0.08))) when:activate(elbow, over:0.40..1.95)
   # Solid/object-space texture coordinates: no sliding under joint animation.
   # `tubular on tissue` / charted sweep selection remains a separate GLB gap.
   finish tissue with:skin_finish uv:box
