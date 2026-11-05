@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 15:33 PST — decoded off-keyframe corrective morph integration gate (execution pending)
+
+- **Code:** [8d94b38](https://github.com/cordillera-labs/aitna/commit/8d94b38cca2f24af8e82de4ba19de2f1ae5b7846) extends the existing production source-authored elbow corrective GLB regression: decode morph sampler INPUT f32 timestamps from the binary, require strict monotonicity and LINEAR interpolation, reconstruct morph weights at actual midpoint times between exported keys, and assert a nonconstant interval has a finite interpolated result distinct from both endpoints. This is a source→GLB binary decode, not a separate numerical prototype. It verifies interpolation semantics but does not independently compare posed skinned vertex coordinates against an analytic source reference.
+- **Evidence:** GitHub accepted code commit. No local Rust toolchain execution or renderer. Current commit-associated PR-triggered workflow lookup returned 0 runs (not a CI success). Reproduce: `cd rust && cargo test -p aitna-cli --test quality_source_glb source_authored_elbow_correctives_export_nonconstant_morph_weights -- --nocapture`. First failure, if any, must be inspected and fixed on self-hosted CI.
+- **I0–I3:** I0 shared analytic fields partial; I1 source displace export present but completed-rest sculpted-host seat fixture unverified; I2 source correct→GLB nonconstant morph and off-keyframe decode regression authored, **execution pending**, typed joint+DOF/Ease still incomplete; I3 independently reconstructed final skinned geometry and matched renders pending.
+- **Q0–Q7:** Q0 matched organic taper/ellipse render pending; Q1–Q6 research unaccepted as quality evidence; Q7 complete source-authored organic render pending. No new numerical anatomical measurements.
+- **Next:** execute this binary-decode gate, fix first CI failure, implement actual sculpted-host `@` seating after completed-rest displacement, then resolve typed DOF/Ease responses and compare off-keyframe final posed vertices. Keep PR #47 draft; no grammar ratification.
+
+
 ### 2026-11-05 14:30 PST — source-to-GLB corrective morph decoding gate (execution pending)
 
 - **Code:** [6cba28b](https://github.com/cordillera-labs/aitna/commit/6cba28b28ff496f15dfed131c5439ea382349a3b) adds `source_authored_elbow_correctives_export_nonconstant_morph_weights` in `rust/aitna-cli/tests/quality_source_glb.rs`. It compiles the real `field_sculpted_arm.aitna` with its two authored `correct` relations through the native CLI, decodes GLB morph POSITION accessors and the tissue-node animation weights channel, checks nonzero finite geometry, neutral initial weights, nonconstant subsequent weights, and morph count / key count agreement. This is a source-to-GLB integration regression, **not** a passing integration claim until executed.
