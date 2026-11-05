@@ -229,6 +229,34 @@ mod integration_tests {
     }
 
     #[test]
+    fn authored_displacement_rejects_duplicate_named_arguments() {
+        for source in [
+            "displacement(vector:(0,0,1), vector:(0,0,2), mask:1)",
+            "displacement(vector:(0,0,1), mask:1, mask:0)",
+        ] {
+            let error = lower_displacement_field(&expression(source))
+                .expect_err("ambiguous authored field must fail closed");
+            assert!(error.contains("duplicate"), "{source}: {error}");
+        }
+    }
+
+    #[test]
+    fn authored_corrective_rejects_duplicate_joint_factors_and_non_neutral_rest() {
+        let displacement = expression("displacement(vector:(0,0.1,0), mask:1)");
+        let joints = vec!["elbow".to_string()];
+        let rest = BTreeMap::from([("elbow".to_string(), 0.0)]);
+        let duplicate = expression("activate(elbow, over:0..2) * activate(elbow, over:0..3)");
+        assert!(lower_corrective("bulge", &displacement, &duplicate, &joints, &rest)
+            .unwrap_err().contains("duplicate pose factor"));
+        let zero_width = expression("activate(elbow, over:1..1)");
+        assert!(lower_corrective("bulge", &displacement, &zero_width, &joints, &rest)
+            .unwrap_err().contains("nonzero width"));
+        let active_at_rest = expression("activate(elbow, over:-1..1)");
+        assert!(lower_corrective("bulge", &displacement, &active_at_rest, &joints, &rest)
+            .unwrap_err().contains("rest pose"));
+    }
+
+    #[test]
     fn authored_corrective_depends_on_resolved_pose_not_clip_time() {
         let displacement = expression("displacement(vector:(0,0.1,0), mask:1)");
         let response = expression("activate(elbow, over:0..2)");
