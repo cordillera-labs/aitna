@@ -301,6 +301,22 @@ fn source_authored_elbow_correctives_export_nonconstant_morph_weights() {
             assert_eq!(output["componentType"], 5126);
             let key_count = input["count"].as_u64().unwrap() as usize;
             assert!(key_count > 1, "corrective clip must have multiple poses");
+            assert_eq!(input["componentType"], 5126, "time samples must be f32");
+            assert_eq!(sampler["interpolation"], "LINEAR",
+                "off-keyframe reconstruction requires linear GLB morph interpolation");
+            let input_view = &doc["bufferViews"][input["bufferView"].as_u64().unwrap() as usize];
+            let time_base = input_view["byteOffset"].as_u64().unwrap_or(0) as usize
+                + input["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let time_stride = input_view["byteStride"].as_u64().unwrap_or(4) as usize;
+            assert!(time_stride >= 4);
+            let times: Vec<f32> = (0..key_count).map(|i| {
+                let offset = time_base + i * time_stride;
+                assert!(offset + 4 <= bin.len(), "morph time accessor out of bounds");
+                f32::from_le_bytes(bin[offset..offset + 4].try_into().unwrap())
+            }).collect();
+            assert!(times.iter().all(|t| t.is_finite()));
+            assert!(times.windows(2).all(|w| w[1] > w[0]),
+                "morph clip timestamps must strictly increase");
             assert_eq!(output["count"].as_u64().unwrap() as usize, key_count * target_count);
             let view = &doc["bufferViews"][output["bufferView"].as_u64().unwrap() as usize];
             let base = view["byteOffset"].as_u64().unwrap_or(0) as usize
@@ -315,6 +331,28 @@ fn source_authored_elbow_correctives_export_nonconstant_morph_weights() {
                 "rest pose must not activate a corrective");
             animated |= values.chunks_exact(target_count).skip(1)
                 .any(|weights| weights.iter().any(|v| *v > 1e-4));
+            // Decode a pose strictly between exported keys, rather than treating
+            // nonconstant key values as proof of interpolated GLB motion.
+            let mut off_keyframe_motion = false;
+            for i in 0..key_count - 1 {
+                let t = (times[i] as f64 + times[i + 1] as f64) * 0.5;
+                let alpha = (t - times[i] as f64)
+                    / (times[i + 1] as f64 - times[i] as f64);
+                assert!(alpha > 0.0 && alpha < 1.0);
+                let left = &values[i * target_count..(i + 1) * target_count];
+                let right = &values[(i + 1) * target_count..(i + 2) * target_count];
+                let midpoint: Vec<f64> = left.iter().zip(right).map(|(&a, &b)| {
+                    (1.0 - alpha) * a as f64 + alpha * b as f64
+                }).collect();
+                assert!(midpoint.iter().all(|v| v.is_finite()));
+                if left.iter().zip(right).any(|(a,b)| (a-b).abs() > 1e-4) {
+                    assert!(midpoint.iter().zip(left).any(|(m,l)| (m - *l as f64).abs() > 1e-6));
+                    assert!(midpoint.iter().zip(right).any(|(m,r)| (m - *r as f64).abs() > 1e-6));
+                    off_keyframe_motion = true;
+                }
+            }
+            assert!(off_keyframe_motion,
+                "no independently decoded off-keyframe morph motion");
         }
     }
     assert!(animated, "no nonconstant pose-driven morph-weight clip exported");
