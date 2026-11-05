@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 12:38 PST — completed-rest topology fail-closed guard (unverified)
+
+- **Code:** [2a3ddf3](https://github.com/cordillera-labs/aitna/commit/2a3ddf3d7b35b39247ea3ad0fea67231400e2826) adds a production GLB realizer check after sampling continuous rest-displacement fields: each previously nondegenerate source triangle must retain nonzero area and a positive dot product with its original oriented normal. Static, rigid and skinned parts all use this gate. This rejects local inversions/collapses rather than silently emitting broken topology; it does **not** detect nonlocal self-intersections, and it is not a complete chart-level injectivity proof.
+- **Verification:** GitHub accepted code commit. No local Rust execution, no rendered evidence, no off-keyframe GLB decoding. Commit-associated PR-triggered Actions lookup returned no runs. Last inspected failing native CLI job remains [42065995682](https://github.com/cordillera-labs/aitna/actions/runs/42065995682), 42 pass/1 fail in a clip-local yaw sample assertion; later fix [a9404a0](https://github.com/cordillera-labs/aitna/commit/a9404a0ff518d349c8c9ef404c952957f6aef851) is still unverified. Reproduce: `cd rust && cargo test -p aitna-wasm --test realize_glb -- --nocapture`.
+- **I0–I3:** I0 shared analytic field adapters partial; I1 actual source `displace`→GLB and finished-rest host seating **not accepted**, though GLB displacement export now guards local topology; I2 typed joint+DOF/Ease source `correct`→nonconstant morph animation pending; I3 independent off-keyframe decode and matched renders pending.
+- **Q0–Q7:** Q0 matched tapered/elliptical anatomy render pending; Q1–Q6 experimental, not accepted; Q7 source-authored organic animation pending. No new quality measurements.
+- **Next:** add an actual source-to-GLB sculpted-host seating fixture and run topology inversion regression on self-hosted Rust runner; implement typed DOF/Ease corrective source path and independently decode nonconstant morph animation. Keep PR #47 draft; no grammar ratification.
+
+
 ### 2026-11-05 11:35 PST — fail closed on non-exportable completed-rest displacement
 
 - **Code:** [0c677c0](https://github.com/cordillera-labs/aitna/commit/0c677c04af3b3c001a13f1cce8fdb65ef4768e5c) adds a glTF f32 range/finite check immediately after continuous rest displacement sampling in the production Rust realizer, including **static and rigid** parts without a skeletal binding. Previously the explicit range gate was inside the optional skinned-part branch. This prevents out-of-range sculpted rest positions from silently passing that gate before GLB packing; no canonical vertex-offset field is introduced.
