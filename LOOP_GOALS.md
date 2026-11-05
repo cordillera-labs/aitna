@@ -1,5 +1,15 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 10:35 PST — current-head CI clip-local sampling failure repaired (post-fix pending)
+
+- **CI:** [run 42065995682](https://github.com/cordillera-labs/aitna/actions/runs/42065995682) at head `0554eb8`, completed failure in native CLI debug `aitna-wasm/tests/realize_glb.rs`: 42 passed, 1 failed. `each_named_clip_is_one_animation_of_that_name` expected 33 yaw rotation keys for `scan`, observed **25**; `no_clip_list_still_emits_the_one_named_loop` and repeated-clip tests passed. This demonstrates clip-local timebase differs from whole-asset loop; the prior blanket 33-key fixture adjustment was incorrect for `scan`.
+- **Code:** [a9404a0](https://github.com/cordillera-labs/aitna/commit/a9404a0ff518d349c8c9ef404c952957f6aef851) restores the observed 25-key expectation for the scan-only yaw track while preserving 33 for whole-asset and other clips. This is a fixture-specific CI repair, **not** independent timing correctness evidence. Reproduce: `cd rust && cargo test -p aitna-wasm --test realize_glb each_named_clip_is_one_animation_of_that_name -- --nocapture`.
+- **Verification:** actual self-hosted CI log inspected; fix committed; **post-fix test/CI not yet run**. No source-to-GLB displacement or corrective integration, off-keyframe decode, paired anatomical renders or numerical quality evidence this iteration.
+- **I0–I3:** I0 shared field and pose response partial; I1 source `displace`→completed-rest GLB and sculpted-host seats pending; I2 typed DOF/Ease `correct`→nonconstant morph GLB pending; I3 independent off-keyframe GLB motion pending.
+- **Q0–Q7:** Q0 organic taper/ellipse paired render pending; Q1–Q6 research unaccepted for production anatomical quality; Q7 full source-authored animated organic demonstration pending. Renderer not used this iteration.
+- **Next:** verify repaired test on self-hosted runner, then implement production `.aitna` statement→compiler/IR→GLB `displace` with completed-rest seats; follow with typed resolved-pose `correct` morph clips and independent off-keyframe decoding. Keep PR #47 draft; no syntax ratification.
+
+
 ### 2026-11-05 09:34 PST — Python compound corrective neutrality parity (unverified)
 
 - **Code:** [2780b47](https://github.com/cordillera-labs/aitna/commit/2780b47cfd3d0543b5b32bf36910cfff5a5e45e8) fixes Python `lower_corrective` to multiply resolved pose factors before testing rest neutrality, matching Rust `PoseDriver`; a neutral wrist factor now correctly cancels an active elbow factor. Missing resolved rest coordinates fail closed instead of silently bypassing neutrality. [ea32d6b](https://github.com/cordillera-labs/aitna/commit/ea32d6b674ff00b51acdd2f27de202bfb7bffba1) and [07942d7](https://github.com/cordillera-labs/aitna/commit/07942d75b38d8b0b66ff3bb024f52b0bf0a4a93d) add/fix a source-parsed compound corrective regression.
