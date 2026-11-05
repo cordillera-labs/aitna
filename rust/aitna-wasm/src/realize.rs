@@ -534,7 +534,19 @@ fn realize_parts(
             };
             if let Some(original) = &source_rest {
                 for (vertex, &rest) in mesh.pos.iter_mut().zip(original.iter()) {
-                    *vertex = skinning::complete_rest_fields(rest, &fields)?;
+                    let displaced = skinning::complete_rest_fields(rest, &fields)?;
+                    // This gate applies to rigid and static sculpted parts too,
+                    // not only to parts with an optional skeletal binding.
+                    if displaced
+                        .iter()
+                        .any(|c| !c.is_finite() || c.abs() > f32::MAX as f64)
+                    {
+                        return Err(
+                            "displace: completed-rest vertex cannot be exported as glTF f32"
+                                .into(),
+                        );
+                    }
+                    *vertex = displaced;
                 }
             }
             let deformation = p.deformation()?;
