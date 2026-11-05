@@ -548,6 +548,43 @@ fn realize_parts(
                     }
                     *vertex = displaced;
                 }
+                // Displacement preserves the authored surface domain and triangle
+                // connectivity. Reject a local orientation reversal rather than
+                // silently exporting a folded surface as if it were valid.
+                // This is a necessary local check, not a global self-intersection
+                // proof (nonadjacent triangles may still intersect).
+                for tri in &mesh.tris {
+                    let normal = |positions: &[[f64; 3]]| {
+                        let a = positions[tri[0] as usize];
+                        let b = positions[tri[1] as usize];
+                        let c = positions[tri[2] as usize];
+                        let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                        let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+                        [
+                            u[1] * v[2] - u[2] * v[1],
+                            u[2] * v[0] - u[0] * v[2],
+                            u[0] * v[1] - u[1] * v[0],
+                        ]
+                    };
+                    let before = normal(original);
+                    let after = normal(&mesh.pos);
+                    let length = |v: [f64; 3]| {
+                        libm::hypot(libm::hypot(v[0], v[1]), v[2])
+                    };
+                    let before_len = length(before);
+                    let after_len = length(after);
+                    if before_len > 0.0
+                        && (after_len == 0.0
+                            || !after_len.is_finite()
+                            || before.iter().zip(after.iter()).map(|(a, b)| a * b).sum::<f64>()
+                                <= 0.0)
+                    {
+                        return Err(
+                            "displace: completed-rest surface has a collapsed or inverted triangle"
+                                .into(),
+                        );
+                    }
+                }
             }
             let deformation = p.deformation()?;
             if let Some(d) = &deformation {
