@@ -145,6 +145,7 @@ fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
         StmtKind::Animate { domain, period, rate, ease, .. } => { opt(domain, out); opt(period, out); opt(rate, out); opt(ease, out); }
         StmtKind::Shape { body, .. } => for stmt in body { walk_stmt(stmt, out); },
         StmtKind::Deform { subject, weights } => { walk_expr(subject, out); walk_expr(weights, out); }
+        StmtKind::Displace { subject, field } => { walk_expr(subject, out); walk_expr(field, out); }
         StmtKind::Import { .. } => {}
     }
 }

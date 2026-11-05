@@ -153,6 +153,10 @@ impl Checker {
                 self.walk_expr(subject);
                 self.walk_expr(weights);
             }
+            StmtKind::Displace { subject, field } => {
+                self.walk_expr(subject);
+                self.walk_expr(field);
+            }
             StmtKind::Finish { subject, material, .. } => {
                 self.walk_expr(subject);
                 if let Some(m) = material {

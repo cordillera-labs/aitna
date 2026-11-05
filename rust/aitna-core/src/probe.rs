@@ -271,6 +271,7 @@ fn find_stmt_expr<'a>(
             ..
         } => opt(domain, path) || opt(period, path) || opt(rate, path) || opt(ease, path),
         StmtKind::Deform { subject, weights } => expr(subject, path) || expr(weights, path),
+        StmtKind::Displace { subject, field } => expr(subject, path) || expr(field, path),
         StmtKind::Import { .. } | StmtKind::Shape { .. } => false,
     }
 }
@@ -292,6 +293,7 @@ fn statement_kind_and_name(st: &Stmt) -> (Option<String>, Option<String>) {
         StmtKind::Def { name, .. } => ("expr", Some(name)),
         StmtKind::Emit(_) => ("emit", None),
         StmtKind::Deform { .. } => ("deform", None),
+        StmtKind::Displace { .. } => ("displace", None),
         StmtKind::Finish { .. } => ("finish", None),
         StmtKind::Relief { .. } => ("relief", None),
         StmtKind::Attach { .. } => ("attach", None),
