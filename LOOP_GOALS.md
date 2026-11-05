@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 06:33 PDT — reject ambiguous resolved joint palettes (unverified)
+
+- **Code:** [54d01c3](https://github.com/cordillera-labs/aitna/commit/54d01c3d6855411837c58fd33f7f67af9fcefb70) adds duplicate resolved joint-palette identity checks to both experimental authored binding and corrective adapters, before field lowering. This closes a stable instance-identity ambiguity in the I0/I2 source-expression seam, **not** the missing source-statement-to-GLB integration. A Rust regression covers both adapters.
+- **Evidence:** GitHub contents API accepted the commit. The new test has **not been executed**, and no new render, off-keyframe GLB decode, or anatomy measurements were produced. Reproduce: `cd rust && cargo test -p aitna-core authored_adapters_reject_ambiguous_resolved_joint_palettes -- --nocapture`. Latest inspected Actions job from [run 42012433108](https://github.com/cordillera-labs/aitna/actions/runs/42012433108) is historical failed native CLI; current branch head CI not confirmed.
+- **I0–I3:** I0 analytic field adapters partial, joint identity ambiguity now rejected; I1 actual `.aitna` `displace`→GLB and completed-rest seating **pending**; I2 typed joint+DOF/Ease `correct`→nonconstant morph GLB **pending**; I3 off-keyframe decode, topology/texture and matched renders **pending**.
+- **Q0–Q7:** Q0 matched organic taper/ellipse renders pending; Q1–Q6 research not quality-accepted; Q7 source-authored animated organic render pending. No quality claims.
+- **Next:** prioritize actual source-statement compiler/IR→GLB integration and run existing regressions, not further lowerer-only checks. Keep PR #47 draft; no syntax ratification.
+
+
 ### 2026-11-05 05:33 PDT — shared authored-mask cross-consumer regression (unverified)
 
 - **Code:** [f94a939](https://github.com/cordillera-labs/aitna/commit/f94a939f55e537f9ec40fb149c05c669ae698189) adds a Rust integration regression using actual authored-expression lowerers for a permanent rest sculpt, a two-joint skin mask, and a pose-driven corrective sharing the same analytic ramp. It checks 8/64 tessellation sampling, completed-rest displacement, half-active corrective displacement, and that both influence/correction sample the original stable rest address rather than displaced positions. This does **not** establish accepted source statements or source-to-GLB functionality.
