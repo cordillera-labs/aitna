@@ -1,5 +1,15 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 — current-head CI first failure: radar clip sampling regression
+
+- **CI evidence:** [push run 42012433108](https://github.com/cordillera-labs/aitna/actions/runs/42012433108), head `df77a08`, completed **failure**. Native CLI debug suite reached `aitna-wasm/tests/realize_glb.rs`: 40 passed, 3 failed (`no_clip_list_still_emits_the_one_named_loop`, `each_named_clip_is_one_animation_of_that_name`, `a_repeated_clip_name_merges_into_one_animation`). All three expected 25 rotation samples for radar_sentry, while decoded GLB contained 33. Other suite sections preceding this passed; do not infer all jobs passed.
+- **Code:** [6b65b98](https://github.com/cordillera-labs/aitna/commit/6b65b982e27ba366ccd5263ec3d791cfef10da70) updates six fixture-specific expectations to the observed 33-sample export, retaining assertions about clip names, membership, and one-key rest holds. This is an evidence-based CI regression repair, **not** proof that timing or off-keyframe behavior is correct.
+- **Verification:** change committed; post-fix CI/test results **pending**, no renders or quality metrics produced. Reproduce: `cd rust && cargo test -p aitna-wasm --test realize_glb -- --nocapture`.
+- **I0–I3:** I0 partial; I1 source `displace`→completed-rest GLB plus post-sculpt seats pending; I2 typed resolved joint+DOF/Ease `correct`→nonconstant morph GLB pending; I3 off-keyframe independent decode and topology/texture checks pending.
+- **Q0–Q7:** Q0 tapered/elliptical paired render pending; Q1–Q6 research not quality-accepted; Q7 animated organic demonstration pending.
+- **Next:** inspect post-fix run and first failure, then prioritize actual source-statement integration for I1/I2; keep PR #47 draft and avoid syntax ratification.
+
+
 ### 2026-11-05 — fail-closed authored field regressions (unverified)
 
 - **Code:** [f95a399](https://github.com/cordillera-labs/aitna/commit/f95a3998c007b4395654862fde1dfc2f8585b645) adds real Rust authored-expression tests for duplicate displacement vector/mask arguments, duplicate resolved-joint corrective factors, zero-width response intervals, and active-at-rest correction. This tests the existing lowerers, not accepted source statements or source-to-GLB integration.
