@@ -615,6 +615,7 @@ fn sculpted_rest_mesh_exports_correctives_from_original_chart_addresses() {
         primitive["targets"][0]["POSITION"].as_u64().unwrap() as usize,
     );
     let weights = read_f32(&doc, bin, attrs["WEIGHTS_0"].as_u64().unwrap() as usize);
+    let joint_slots = read_u16(&doc, bin, attrs["JOINTS_0"].as_u64().unwrap() as usize);
     assert_eq!(positions.len(), original.len() * 3);
     assert_eq!(morph.len(), positions.len());
     for (i, point) in original.iter().enumerate() {
@@ -628,8 +629,14 @@ fn sculpted_rest_mesh_exports_correctives_from_original_chart_addresses() {
         );
         // The same original chart also drives the elbow skin influence.
         let expected_elbow = ((point[0] - 0.5) / 1.0).clamp(0.0, 1.0);
+        // glTF packs active influences into the first available slot.
+        // A fully elbow-owned vertex can therefore use slot 0, not slot 1.
+        let actual_elbow: f64 = (0..4)
+            .filter(|&slot| joint_slots[4 * i + slot] == 1)
+            .map(|slot| f64::from(weights[4 * i + slot]))
+            .sum();
         assert!(
-            (f64::from(weights[4 * i + 1]) - expected_elbow).abs() < 1e-5,
+            (actual_elbow - expected_elbow).abs() < 1e-5,
             "vertex {i}: skin and corrective chart identities diverged"
         );
     }

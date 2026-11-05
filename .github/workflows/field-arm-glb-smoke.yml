@@ -140,7 +140,7 @@ jobs:
           json_length=struct.unpack_from('<I',raw,12)[0]
           bin_at=20+json_length
           chunk_length,chunk_kind=struct.unpack_from('<I4s',raw,bin_at)
-          assert chunk_kind==b'BIN\\0'
+          assert chunk_kind==b'BIN\0'
           binary=raw[bin_at+8:bin_at+8+chunk_length]
           for channel in channels:
               sampler=corrected['animations'][0]['samplers'][channel['sampler']]
