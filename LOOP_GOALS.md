@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-04 18:30 PDT — completed-rest displacement stage (partial I1)
+
+- **Implementation:** [57f3339](https://github.com/cordillera-labs/aitna/commit/57f333937faae880dc0888ab8e8e9c4c500d743d) adds `DisplacementField::apply_rest(original_rest_point)` to the production Rust field evaluator. It evaluates the analytic mask at the *original stable rest address*, adds the resulting vector, and fails on nonfinite original/completed coordinates. Two numerical regressions exercise two sampling densities (8 and 64) and overflow. This is a usable completed-rest operation for the next mesh/seat consumer, **not** wired source-to-GLB I1.
+- **CI evidence:** Inspected [run 41917571183](https://github.com/cordillera-labs/aitna/actions/runs/41917571183), job 126881186856: native/WASM compilation succeeded and the first debug failure was `anatomy_source_glb.rs:56`, missing expected `review.animation_error` for the tail. Subsequent changes to the assertion have **not** been verified by current-head CI. This commit's tests have **not run**.
+- **I0:** shared analytic spatial mask and rest-stage numeric completion partially implemented; typed domains, frames, units and existing Ease parity incomplete. **I1:** rest completion helper implemented but parser/IR/mesh GLB and post-sculpt `@` seat integration still absent. **I2:** typed resolved joint+DOF pose response to nonconstant morph-target GLB still absent. **I3:** independent off-keyframe decode, low/high mesh comparisons, post-sculpt seat regression, topology/texture alignment, and paired renders pending.
+- **Q0–Q7:** Q0 tapered/elliptical authored reference remains unrendered; Q1–Q6 research references do not establish source-export anatomical quality; Q7 source-authored high-quality animated demonstration pending. No anatomical pass or render claimed.
+- **Next:** consume `apply_rest` in the actual mesh realization path *before* `@` seat and joint bind-frame resolution, with source fixture and low/high export tests; immediately follow with pure resolved-pose `correct` using existing typed Ease and off-keyframe GLB morph decoding. Keep PR #47 draft, unratified grammar untouched.
+
+
 ### 2026-11-04 15:34 PDT — shared analytic rest-displacement lowerer; current CI failure confirmed
 
 - **Code:** [482e7ee](https://github.com/cordillera-labs/aitna/commit/482e7ee0da7ee01119c27943fd3ddd3fb786d19d) adds `lower_displacement_field` to the real Rust authored-deformation module. It parses an internal `displacement(vector:(x,y,z), mask:field)` expression into the existing analytic `DisplacementField`, reusing the exact `deform` scalar mask algebra; it checks vector finiteness and evaluates the mask for basic validity. This is an internal lowering seam, **not** ratified syntax, and does not yet connect the source parser, completed-rest geometry, post-sculpt seats or GLB export. No vertex-indexed canonical offsets.
