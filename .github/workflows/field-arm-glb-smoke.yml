@@ -89,7 +89,21 @@ jobs:
               report=json.loads(Path(f'evidence/field-arm/{name}_review.json').read_text())
               assert report.get('animation_error') is None, report
               assert report.get('deformation'), report
-              print(name, 'export verified, animation and skin review')
+              # Finite local fold/collapse defects are review advisories,
+              # not export vetoes. Preserve counts and triangle coordinates
+              # so the rendered image can be matched against the defect.
+              folds=[a for a in report.get('advisories',[])
+                     if a.get('code')=='W-DISPLACE-TOPOLOGY']
+              for fold in folds:
+                  count=fold['inverted_triangles']+fold['collapsed_triangles']
+                  assert count>0 and fold['total_triangles']>=count, fold
+                  assert fold['examples'] and len(fold['examples'])<=8, fold
+                  print(f"::warning title=Rest sculpt topology::"
+                        f"{name}: {count}/{fold['total_triangles']} folded/collapsed "
+                        f"triangles in {fold['channel']} (see JSON diagnostics)")
+              Path(f'evidence/field-arm/{name}_topology_diagnostics.json').write_text(
+                  json.dumps(folds,indent=2)+'\\n')
+              print(name, 'export verified, animation and skin review; topology warnings:',len(folds))
           PY
       - name: Assert composed skin material channels survive native GLB export
         run: |
