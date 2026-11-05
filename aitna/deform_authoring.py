@@ -75,6 +75,8 @@ def lower_binding(expr, joints):
     pos, named = _call(expr, "weights")
     if pos or not named:
         raise ValueError("deform: weights expects one or more named joint fields")
+    if len(set(joints)) != len(joints):
+        raise ValueError("deform: duplicate resolved joint identity in palette")
     influences = []
     for joint, value in named.items():
         if joint not in joints:
@@ -98,6 +100,8 @@ def lower_corrective(name, displacement, response, joints, rest_pose):
     """Lower named additive corrective from actual-joint pose interval fields."""
     if not name:
         raise ValueError("correct: target name must not be empty")
+    if len(set(joints)) != len(joints):
+        raise ValueError("correct: duplicate resolved joint identity in palette")
     factors = []
     def add_factor(node):
         if isinstance(node, A.Bin) and node.op == "*":
@@ -125,8 +129,16 @@ def lower_corrective(name, displacement, response, joints, rest_pose):
     for f in factors:
         if f["joint"] not in rest_pose:
             continue  # checker may not yet have evaluated joint rest values
-        t = (float(rest_pose[f["joint"]]) - f["start"]) / (f["end"] - f["start"])
-        if max(0.0, min(t, 1.0)) > 1e-9:
+        q = float(rest_pose[f["joint"]])
+        if not math.isfinite(q):
+            raise ValueError("correct: resolved rest coordinate must be finite")
+        # Compare before subtracting to avoid overflow at extreme finite poses.
+        lo, hi = f["start"], f["end"]
+        if lo < hi:
+            active = 0.0 if q <= lo else 1.0 if q >= hi else (q - lo) / (hi - lo)
+        else:
+            active = 0.0 if q >= lo else 1.0 if q <= hi else (lo - q) / (lo - hi)
+        if active > 1e-9:
             raise ValueError(f"correct: {name!r} activates at resolved rest pose")
     return {"name": name, "displacement": lower_displacement_field(displacement),
             "driver": {"factors": factors}}
