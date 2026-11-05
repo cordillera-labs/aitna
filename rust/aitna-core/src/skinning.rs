@@ -1139,6 +1139,12 @@ mod tests {
         d.correctives = vec![b, c, a];
         assert_eq!(first, d.corrected_point([0.0; 3], &pose).unwrap());
         assert_eq!(first[0], 1.0);
+        // Corrective identity is metadata, not part of additive field algebra.
+        // Rename all three targets to deliberately reverse their lexical order.
+        d.correctives[0].name = "z".into();
+        d.correctives[1].name = "m".into();
+        d.correctives[2].name = "a".into();
+        assert_eq!(first, d.corrected_point([0.0; 3], &pose).unwrap());
     }
 
     #[test]
