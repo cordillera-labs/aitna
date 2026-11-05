@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 — stable chart-address corrective evaluation (I0/I2 production evaluator)
+
+- **Code:** [40f5730](https://github.com/cordillera-labs/aitna/commit/40f5730785be9e96c1c610d1cfc04a046d904879) adds `Deformation::corrected_point_at(completed_rest, stable_rest_address, pose)`. All corrective spatial masks sample the original stable rest address, while offsets accumulate on the finished sculpted rest point before skinning. The old `corrected_point` API delegates for callers with identical addresses. New Rust regression exercises 8/64 samples and rejects nonfinite chart addresses.
+- **Evidence:** GitHub accepted code commit; Rust test and compilation **not executed** in this environment (no local Rust checkout/toolchain). Render and off-keyframe GLB evidence **pending**. This helper is not yet a source-to-GLB feature.
+- **I0:** partial common mask and stable rest-address semantics; typed units/frames/domains incomplete. **I1:** accepted `.aitna` `displace`→GLB, completed-rest seating and topology/texture checks pending. **I2:** internal corrective evaluator improved, but resolved joint+DOF/Ease source grammar, Python/Rust parity and nonconstant source morph export pending. **I3:** independent off-keyframe decoding, seated sculpted-host regression and matched renders pending.
+- **Q0–Q7:** Q0 tapered elliptical reference exists, no matched rendered comparison; Q1–Q6 research does not establish production quality; Q7 source-authored organic animated render pending. No new quality evidence this iteration.
+- **Next:** inspect current-head CI first failure and compile/test this change; prioritize real source `displace`→completed-rest geometry→seating→GLB, followed immediately by `correct` resolved-pose morph clips. Keep PR #47 draft.
+
+
 ### 2026-11-04 23:35 PDT — experimental source-expression corrective lowering (I2 integration seam)
 
 - **Code:** [ac9d16b](https://github.com/cordillera-labs/aitna/commit/ac9d16bf097768075aa4bbcc66fea111e93fbf10) adds `lower_corrective` to `rust/aitna-core/src/authored_deformation.rs`. It lowers existing AST expressions `displacement(...)` and `activate(joint, over:start..end)` (including products of distinct factors) into the production `CorrectiveTarget`/ `PoseDriver` model. It checks resolved joint IDs, duplicate factors, nonzero intervals and actual bind-pose neutrality. The response depends on the resolved physical joint coordinate, not time, clip period or DOF bound fractions. This is an **unratified internal adapter**, not accepted `.aitna` syntax or end-to-end I2.
