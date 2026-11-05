@@ -126,9 +126,13 @@ def lower_corrective(name, displacement, response, joints, rest_pose):
             raise ValueError("correct: activate interval must have nonzero width")
         factors.append({"joint": joint.id, "start": start, "end": end})
     add_factor(response)
+    # A multi-DOF response is a PRODUCT: one active factor does not make
+    # the correction active when another factor is neutral. Match Rust's
+    # PoseDriver evaluation and reject missing resolved rest coordinates.
+    activation = 1.0
     for f in factors:
         if f["joint"] not in rest_pose:
-            continue  # checker may not yet have evaluated joint rest values
+            raise ValueError(f"correct: missing resolved rest coordinate for {f['joint']!r}")
         q = float(rest_pose[f["joint"]])
         if not math.isfinite(q):
             raise ValueError("correct: resolved rest coordinate must be finite")
@@ -138,7 +142,8 @@ def lower_corrective(name, displacement, response, joints, rest_pose):
             active = 0.0 if q <= lo else 1.0 if q >= hi else (q - lo) / (hi - lo)
         else:
             active = 0.0 if q >= lo else 1.0 if q <= hi else (lo - q) / (lo - hi)
-        if active > 1e-9:
-            raise ValueError(f"correct: {name!r} activates at resolved rest pose")
+        activation *= active
+    if activation > 1e-9:
+        raise ValueError(f"correct: {name!r} activates at resolved rest pose")
     return {"name": name, "displacement": lower_displacement_field(displacement),
             "driver": {"factors": factors}}
