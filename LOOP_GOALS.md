@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-04 23:35 PDT — experimental source-expression corrective lowering (I2 integration seam)
+
+- **Code:** [ac9d16b](https://github.com/cordillera-labs/aitna/commit/ac9d16bf097768075aa4bbcc66fea111e93fbf10) adds `lower_corrective` to `rust/aitna-core/src/authored_deformation.rs`. It lowers existing AST expressions `displacement(...)` and `activate(joint, over:start..end)` (including products of distinct factors) into the production `CorrectiveTarget`/ `PoseDriver` model. It checks resolved joint IDs, duplicate factors, nonzero intervals and actual bind-pose neutrality. The response depends on the resolved physical joint coordinate, not time, clip period or DOF bound fractions. This is an **unratified internal adapter**, not accepted `.aitna` syntax or end-to-end I2.
+- **Evidence:** GitHub accepted the code commit. No compiler/test or current-head workflow result has been observed for this commit; Rust/Python parity, source parser connection, typed Ease interpolation, and independent off-keyframe GLB checks remain **pending**. No new renders or metrics.
+- **I0:** shared scalar mask and continuous rest displacement partial; typed domain/unit/frame and Ease semantics pending. **I1:** source `displace`→GLB and post-sculpt seats not complete. **I2:** internal corrective AST lowering now present; source statement→compiler/IR→nonconstant morph clip still not connected. **I3:** off-keyframe decode and matched quality evidence pending.
+- **Q0–Q7:** Q0 tapered/elliptical reference not yet matched-rendered; Q1–Q6 research evidence does not establish production anatomy quality; Q7 rendered source-authored demonstration pending.
+- **Next:** run/fix compilation of new adapter, then connect real source `displace` to completed-rest GLB geometry and seats before completing source `correct`→resolved-pose morph clips. Keep PR #47 draft, avoid ratifying experimental grammar.
+
+
 ### 2026-11-04 22:30 PDT — production GLB resolved-pose response regression (I2 verification)
 
 - **Code:** [3eefcc0](https://github.com/cordillera-labs/aitna/commit/3eefcc03e24143a66a7090565ffe4186eaad82f8) adds a binary GLB morph-channel regression comparing identical resolved elbow DOFs at different clip periods (1 s versus 7 s), plus a widened angular excursion (π instead of π/2) at 9 s. It independently decodes the exported weight accessors and asserts neutral-at-rest and pose-based response saturation. This targets the existing production exporter, not an isolated Python prototype.
