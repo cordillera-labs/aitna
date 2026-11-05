@@ -596,15 +596,22 @@ fn sculpted_rest_mesh_exports_correctives_from_original_chart_addresses() {
         p[0] += 0.4;
     }
     let (bytes, _) = build_glb(
-        &parts, &joints, &clips, None, &profile::GENERIC,
-        None, None, None,
+        &parts,
+        &joints,
+        &clips,
+        None,
+        &profile::GENERIC,
+        None,
+        None,
+        None,
     );
     let (doc, bin) = decode(&bytes);
     let primitive = &doc["meshes"][0]["primitives"][0];
     let attrs = &primitive["attributes"];
     let positions = read_f32(&doc, bin, attrs["POSITION"].as_u64().unwrap() as usize);
     let morph = read_f32(
-        &doc, bin,
+        &doc,
+        bin,
         primitive["targets"][0]["POSITION"].as_u64().unwrap() as usize,
     );
     let weights = read_f32(&doc, bin, attrs["WEIGHTS_0"].as_u64().unwrap() as usize);
@@ -615,16 +622,19 @@ fn sculpted_rest_mesh_exports_correctives_from_original_chart_addresses() {
         // The fixture corrective is +0.2 in Aitna Y, mapped to glTF -Z,
         // with a rest-domain ramp from x=0 to x=2.
         let expected = -0.2 * (point[0] / 2.0).clamp(0.0, 1.0);
-        assert!((f64::from(morph[3 * i + 2]) - expected).abs() < 1e-5,
-            "vertex {i}: corrective sampled completed rest instead of original chart");
+        assert!(
+            (f64::from(morph[3 * i + 2]) - expected).abs() < 1e-5,
+            "vertex {i}: corrective sampled completed rest instead of original chart"
+        );
         // The same original chart also drives the elbow skin influence.
         let expected_elbow = ((point[0] - 0.5) / 1.0).clamp(0.0, 1.0);
-        assert!((f64::from(weights[4 * i + 1]) - expected_elbow).abs() < 1e-5,
-            "vertex {i}: skin and corrective chart identities diverged");
+        assert!(
+            (f64::from(weights[4 * i + 1]) - expected_elbow).abs() < 1e-5,
+            "vertex {i}: skin and corrective chart identities diverged"
+        );
     }
     assert!((morph[5] + 0.1).abs() < 1e-5);
 }
-
 
 #[test]
 fn morph_response_depends_on_resolved_pose_not_clip_duration_or_declared_range() {
@@ -636,7 +646,8 @@ fn morph_response_depends_on_resolved_pose_not_clip_duration_or_declared_range()
     slow.name = "slow_wide_range".into();
     slow.duration = 9.0;
     slow.times = vec![0.0, 9.0];
-    slow.joint_dofs.insert("elbow".into(), vec![0.0, std::f64::consts::PI]);
+    slow.joint_dofs
+        .insert("elbow".into(), vec![0.0, std::f64::consts::PI]);
     let mut same_pose = clips[0].clone();
     same_pose.name = "same_pose_later".into();
     same_pose.duration = 7.0;
@@ -646,15 +657,24 @@ fn morph_response_depends_on_resolved_pose_not_clip_duration_or_declared_range()
     clips.push(same_pose);
     clips.push(slow);
     let (bytes, _) = build_glb(
-        &parts, &joints, &clips, None, &profile::GENERIC,
-        None, None, None,
+        &parts,
+        &joints,
+        &clips,
+        None,
+        &profile::GENERIC,
+        None,
+        None,
+        None,
     );
     let (doc, bin) = decode(&bytes);
     let animations = doc["animations"].as_array().expect("animations");
     assert_eq!(animations.len(), 3);
     let mut end_weights = Vec::new();
     for animation in animations {
-        let channel = animation["channels"].as_array().unwrap().iter()
+        let channel = animation["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
             .find(|channel| channel["target"]["path"] == "weights")
             .expect("pose-driven morph weight channel");
         let sampler = &animation["samplers"][channel["sampler"].as_u64().unwrap() as usize];
@@ -663,9 +683,13 @@ fn morph_response_depends_on_resolved_pose_not_clip_duration_or_declared_range()
         assert!(weights[0].abs() < 1e-6, "rest must remain neutral");
         end_weights.push(weights[1]);
     }
-    assert!((end_weights[0] - end_weights[1]).abs() < 1e-6,
-        "identical resolved pose produced different morph weights across clip durations");
+    assert!(
+        (end_weights[0] - end_weights[1]).abs() < 1e-6,
+        "identical resolved pose produced different morph weights across clip durations"
+    );
     assert!((end_weights[0] - 1.0).abs() < 1e-6);
-    assert!((end_weights[2] - 1.0).abs() < 1e-6,
-        "response should clamp outside its authored interval, not normalize to clip excursion");
+    assert!(
+        (end_weights[2] - 1.0).abs() < 1e-6,
+        "response should clamp outside its authored interval, not normalize to clip excursion"
+    );
 }
