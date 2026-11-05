@@ -229,6 +229,53 @@ mod integration_tests {
     }
 
     #[test]
+    fn authored_sculpt_and_corrective_share_rest_mask_across_sampling_densities() {
+        // Exercise the actual authored expression adapters together: permanent
+        // displacement changes completed rest geometry, but neither the skin
+        // influence nor the corrective may resample its moved coordinate.
+        let sculpt = lower_displacement_field(&expression(
+            "displacement(vector:(0.25,0,0), mask:ramp(along:(1,0,0), over:0..1))"
+        )).expect("authored rest sculpt");
+        let binding = lower_binding(&expression(
+            "weights(upper:complement(ramp(along:(1,0,0), over:0..1)), elbow:ramp(along:(1,0,0), over:0..1))"
+        ), &["upper".into(), "elbow".into()]).expect("authored skin binding");
+        let rest = BTreeMap::from([("elbow".to_owned(), 0.0)]);
+        let correction = lower_corrective(
+            "crease",
+            &expression("displacement(vector:(0,0.2,0), mask:ramp(along:(1,0,0), over:0..1))"),
+            &expression("activate(elbow, over:0..2)"),
+            &["elbow".into()],
+            &rest,
+        ).expect("authored corrective");
+        let deformation = Deformation {
+            skin: binding.skin,
+            correctives: vec![correction],
+        };
+        let pose = BTreeMap::from([("elbow".to_owned(), 1.0)]);
+        for divisions in [8, 64] {
+            for i in 0..=divisions {
+                let x = i as f64 / divisions as f64;
+                let address = [x, 0.0, 0.0];
+                let completed = sculpt.apply_rest(address).expect("completed rest");
+                let corrected = deformation.corrected_point_at(completed, address, &pose)
+                    .expect("corrected completed rest");
+                assert!((completed[0] - (x + 0.25 * x)).abs() < 1e-12);
+                assert!((corrected[1] - 0.1 * x).abs() < 1e-12);
+                assert!((corrected[0] - completed[0]).abs() < 1e-12);
+                let elbow = deformation.skin.influences.iter()
+                    .find(|influence| influence.joint == "elbow").unwrap();
+                assert!((elbow.field.evaluate(address).unwrap() - x).abs() < 1e-12);
+                // This intentionally differs from sampling at completed rest:
+                // the original chart address is retained across all consumers.
+                if i > 0 && i < divisions {
+                    let shifted = elbow.field.evaluate(completed).unwrap();
+                    assert!(shifted > x);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn authored_displacement_rejects_duplicate_named_arguments() {
         for source in [
             "displacement(vector:(0,0,1), vector:(0,0,2), mask:1)",
