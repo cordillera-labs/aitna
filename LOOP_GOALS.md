@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 14:30 PST — source-to-GLB corrective morph decoding gate (execution pending)
+
+- **Code:** [6cba28b](https://github.com/cordillera-labs/aitna/commit/6cba28b28ff496f15dfed131c5439ea382349a3b) adds `source_authored_elbow_correctives_export_nonconstant_morph_weights` in `rust/aitna-cli/tests/quality_source_glb.rs`. It compiles the real `field_sculpted_arm.aitna` with its two authored `correct` relations through the native CLI, decodes GLB morph POSITION accessors and the tissue-node animation weights channel, checks nonzero finite geometry, neutral initial weights, nonconstant subsequent weights, and morph count / key count agreement. This is a source-to-GLB integration regression, **not** a passing integration claim until executed.
+- **Evidence:** GitHub accepted the commit. No local Rust toolchain/checkout (GitHub DNS unavailable). Commit-associated pull-request workflow query for prior head `cd10d89` returned no runs; this is not green CI. Reproduce: `cd rust && cargo test -p aitna-cli --test quality_source_glb source_authored_elbow_correctives_export_nonconstant_morph_weights -- --nocapture`. Existing fixture includes 12 analytic `displace` fields and 2 pose-driven `correct` fields. No renderer, paired anatomy renders, or independent off-keyframe interpolation reconstruction this iteration.
+- **I0–I3:** I0 partial shared analytic fields; I1 source displacement export already exercised by `authored_additive_rest_fields_change_arm_glb_without_rebinding_skin`, but sculpted-host post-rest seating unverified; I2 source corrective morph clip now has an explicit decode gate, **execution pending**, typed joint+DOF/Ease semantics remain incomplete; I3 independent off-keyframe motion and matched renders pending.
+- **Q0–Q7:** Q0 matched taper/ellipse renders pending; Q1–Q6 research not accepted for anatomical quality; Q7 fully rendered organic demonstration pending. No new measurements.
+- **Next:** run this new regression and inspect its first failure on the self-hosted runner; implement post-displacement host seating and an actual source→GLB seated-joint fixture. Then resolve typed DOF/Ease pose response and independently interpolate GLB morph weights at off-keyframe poses. Keep PR #47 draft and no grammar ratification.
+
+
 ### 2026-11-05 13:37 PST — decoded clip-local sampler time regression (execution pending)
 
 - **Code:** [f2140ba](https://github.com/cordillera-labs/aitna/commit/f2140ba7081305ade4eee324c8a6b6684cc311c9) adds a native production GLB test that decodes actual animation sampler INPUT accessors for scan and combined clips. It checks finite, strictly increasing timestamps, zero-origin rest holds, and clip-local duration bounds, rather than assuming key counts establish timing fidelity. This is a narrow CI/timing gate, **not** an I1/I2 source integration milestone.
