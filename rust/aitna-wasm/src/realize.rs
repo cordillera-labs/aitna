@@ -569,7 +569,7 @@ fn realize_parts(
                     let before = normal(original);
                     let after = normal(&mesh.pos);
                     let length = |v: [f64; 3]| {
-                        libm::hypot(libm::hypot(v[0], v[1]), v[2])
+                        v[0].hypot(v[1]).hypot(v[2])
                     };
                     let before_len = length(before);
                     let after_len = length(after);
