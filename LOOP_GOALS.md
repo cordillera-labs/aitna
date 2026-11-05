@@ -1,5 +1,15 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-04 22:30 PDT — production GLB resolved-pose response regression (I2 verification)
+
+- **Code:** [3eefcc0](https://github.com/cordillera-labs/aitna/commit/3eefcc03e24143a66a7090565ffe4186eaad82f8) adds a binary GLB morph-channel regression comparing identical resolved elbow DOFs at different clip periods (1 s versus 7 s), plus a widened angular excursion (π instead of π/2) at 9 s. It independently decodes the exported weight accessors and asserts neutral-at-rest and pose-based response saturation. This targets the existing production exporter, not an isolated Python prototype.
+- **Run:** `cd rust && cargo test -p aitna-wasm morph_response_depends_on_resolved_pose_not_clip_duration_or_declared_range -- --nocapture`. **Not executed here**; compile/test and actual morph evidence remain pending. No renders generated.
+- **Current head:** PR #47 open/draft at inspected head `69a6c522` before this commit; PR #46 open research. No PR-triggered workflow runs returned for that head. Historical [41917571183](https://github.com/cordillera-labs/aitna/actions/runs/41917571183) is not current-head evidence.
+- **I0:** partial shared analytic fields. **I1:** experimental IR reaches GLB rest mesh; accepted source `displace`, post-sculpt seat, texture/tessellation parity still pending. **I2:** new independent pose/clip invariance regression committed but unrun; source `correct`, typed Ease, resolved joint+DOF and nonconstant source-authored morph clip still pending. **I3:** independent off-keyframe reconstruction, paired renders and seated sculpted-host fixture pending.
+- **Q0–Q7:** Q0 taper/ellipse reference remains without matched production renders; Q1–Q6 are research evidence only, not anatomy acceptance; Q7 source-authored rendered demonstration pending.
+- **Next:** run/fix binary GLB tests and current CI first failure, then implement source `displace`→completed-rest GLB with post-sculpt `@` seats; immediately follow with source `correct`→pose-driven morph weights and independent off-keyframe verification. Preserve unratified grammar, ratified Texture/Boolean semantics and draft PR status.
+
+
 ### 2026-11-04 21:30 PDT — independent sculpted-rest GLB mask alignment regression
 
 - **Code:** [aa74ff1](https://github.com/cordillera-labs/aitna/commit/aa74ff1ece0ab7f1712c6d1a21ad053fc9c67009) adds a production GLB-buffer decoding test in `rust/aitna-wasm/src/realize/skin_tests.rs`. It exports a deliberately shifted completed-rest mesh with separately retained original chart samples, decodes POSITION, morph POSITION and WEIGHTS_0, and asserts original-chart skin/morph mask agreement. A regression to completed-rest sampling would produce -0.14 rather than -0.10 for the test vertex. This exercises the previous exporter fix in real binary output, not merely field evaluation.
