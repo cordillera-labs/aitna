@@ -228,3 +228,95 @@ fn authored_additive_rest_fields_change_arm_glb_without_rebinding_skin() {
     assert!(sculpt.iter().flatten().all(|v| v.is_finite()));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+
+#[test]
+fn source_authored_elbow_correctives_export_nonconstant_morph_weights() {
+    // I2 integration gate: exercise the actual .aitna parser, compiler and
+    // native GLB exporter, not an isolated deformation adapter or JSON mock.
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tools/research/quality_fixtures/field_sculpted_arm.aitna");
+    let dest = std::env::temp_dir().join(format!(
+        "aitna-corrective-morph-{}.glb", std::process::id()
+    ));
+    let _ = std::fs::remove_file(&dest);
+    let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["export", "glb"])
+        .arg(&fixture)
+        .arg("-o")
+        .arg(&dest)
+        .arg("--json")
+        .output()
+        .expect("launch native exporter");
+    assert!(
+        result.status.success(),
+        "source-to-GLB failed: stdout {} stderr {}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let review: serde_json::Value =
+        serde_json::from_slice(&result.stdout).expect("export review");
+    assert!(review["animation_error"].is_null(), "{}", review["animation_error"]);
+    let glb = std::fs::read(&dest).expect("GLB output");
+    let (doc, bin) = glb_document(&glb);
+    let tissue = doc["nodes"].as_array().unwrap().iter()
+        .find(|node| node["extras"]["aitna_part_id"] == "tissue")
+        .expect("source tissue node");
+    assert!(tissue["skin"].is_u64(), "correctives must remain pre-skin");
+    let mesh = &doc["meshes"][tissue["mesh"].as_u64().unwrap() as usize];
+    let primitives = mesh["primitives"].as_array().expect("tissue primitives");
+    assert!(!primitives.is_empty());
+    let target_count = primitives[0]["targets"].as_array()
+        .expect("source corrective morph targets").len();
+    assert!(target_count >= 2, "expected both elbow correctives");
+    let mut nonzero_geometry = false;
+    for primitive in primitives {
+        let targets = primitive["targets"].as_array().expect("morph targets on every primitive");
+        assert_eq!(targets.len(), target_count);
+        for target in targets {
+            let index = target["POSITION"].as_u64().expect("POSITION morph delta") as usize;
+            let deltas = positions(&doc, bin, index);
+            assert!(deltas.iter().flatten().all(|x| x.is_finite()));
+            nonzero_geometry |= deltas.iter().any(|d| d.iter().any(|x| x.abs() > 1e-5));
+        }
+    }
+    assert!(nonzero_geometry, "source correctives lowered to zero morph geometry");
+
+    let tissue_index = doc["nodes"].as_array().unwrap().iter()
+        .position(|node| node["extras"]["aitna_part_id"] == "tissue")
+        .unwrap() as u64;
+    let mut animated = false;
+    for animation in doc["animations"].as_array().expect("source animation") {
+        let samplers = animation["samplers"].as_array().unwrap();
+        for channel in animation["channels"].as_array().unwrap() {
+            if channel["target"]["node"].as_u64() != Some(tissue_index)
+                || channel["target"]["path"] != "weights" {
+                continue;
+            }
+            let sampler = &samplers[channel["sampler"].as_u64().unwrap() as usize];
+            let input = &doc["accessors"][sampler["input"].as_u64().unwrap() as usize];
+            let output = &doc["accessors"][sampler["output"].as_u64().unwrap() as usize];
+            assert_eq!(input["type"], "SCALAR");
+            assert_eq!(output["type"], "SCALAR");
+            assert_eq!(output["componentType"], 5126);
+            let key_count = input["count"].as_u64().unwrap() as usize;
+            assert!(key_count > 1, "corrective clip must have multiple poses");
+            assert_eq!(output["count"].as_u64().unwrap() as usize, key_count * target_count);
+            let view = &doc["bufferViews"][output["bufferView"].as_u64().unwrap() as usize];
+            let base = view["byteOffset"].as_u64().unwrap_or(0) as usize
+                + output["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let values: Vec<f32> = (0..key_count * target_count).map(|i| {
+                let offset = base + i * 4;
+                assert!(offset + 4 <= bin.len());
+                f32::from_le_bytes(bin[offset..offset + 4].try_into().unwrap())
+            }).collect();
+            assert!(values.iter().all(|v| v.is_finite() && *v >= -1e-6 && *v <= 1.0 + 1e-6));
+            assert!(values[..target_count].iter().all(|v| v.abs() < 1e-5),
+                "rest pose must not activate a corrective");
+            animated |= values.chunks_exact(target_count).skip(1)
+                .any(|weights| weights.iter().any(|v| *v > 1e-4));
+        }
+    }
+    assert!(animated, "no nonconstant pose-driven morph-weight clip exported");
+    std::fs::remove_file(dest).unwrap();
+}
