@@ -582,3 +582,45 @@ fn duplicated_surface_corners_retain_identical_skin_and_corrective_samples() {
         }
     }
 }
+
+#[test]
+fn sculpted_rest_mesh_exports_correctives_from_original_chart_addresses() {
+    // The export mesh is a completed-rest sample. Its x coordinates are
+    // deliberately shifted so re-evaluating the ramp on sculpted positions
+    // would give a different morph delta (0.14 instead of 0.10 at vertex 1).
+    // source_rest is a sampling view, never a canonical per-vertex field.
+    let (mut parts, joints, clips) = fixture();
+    let original = parts[0].mesh.as_ref().unwrap().pos.clone();
+    parts[0].source_rest = Some(original.clone());
+    for p in &mut parts[0].mesh.as_mut().unwrap().pos {
+        p[0] += 0.4;
+    }
+    let (bytes, _) = build_glb(
+        &parts, &joints, &clips, None, &profile::GENERIC,
+        None, None, None,
+    );
+    let (doc, bin) = decode(&bytes);
+    let primitive = &doc["meshes"][0]["primitives"][0];
+    let attrs = &primitive["attributes"];
+    let positions = read_f32(&doc, bin, attrs["POSITION"].as_u64().unwrap() as usize);
+    let morph = read_f32(
+        &doc, bin,
+        primitive["targets"][0]["POSITION"].as_u64().unwrap() as usize,
+    );
+    let weights = read_f32(&doc, bin, attrs["WEIGHTS_0"].as_u64().unwrap() as usize);
+    assert_eq!(positions.len(), original.len() * 3);
+    assert_eq!(morph.len(), positions.len());
+    for (i, point) in original.iter().enumerate() {
+        assert!((positions[3 * i] - (point[0] + 0.4) as f32).abs() < 1e-5);
+        // The fixture corrective is +0.2 in Aitna Y, mapped to glTF -Z,
+        // with a rest-domain ramp from x=0 to x=2.
+        let expected = -0.2 * (point[0] / 2.0).clamp(0.0, 1.0);
+        assert!((f64::from(morph[3 * i + 2]) - expected).abs() < 1e-5,
+            "vertex {i}: corrective sampled completed rest instead of original chart");
+        // The same original chart also drives the elbow skin influence.
+        let expected_elbow = ((point[0] - 0.5) / 1.0).clamp(0.0, 1.0);
+        assert!((f64::from(weights[4 * i + 1]) - expected_elbow).abs() < 1e-5,
+            "vertex {i}: skin and corrective chart identities diverged");
+    }
+    assert!((morph[5] + 0.1).abs() < 1e-5);
+}
