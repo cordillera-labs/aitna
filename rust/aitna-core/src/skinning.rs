@@ -164,14 +164,22 @@ impl PoseDriver {
                     f.joint
                 ));
             }
-            let t = (q - f.start) / span;
-            if t.is_nan() {
+            // Compare in physical joint coordinates before subtracting. An
+            // extreme but finite pose may be outside the response interval;
+            // subtracting first can overflow to infinity and conceal a
+            // malformed response. Outside behaviour is explicitly saturated.
+            let activation = if span > 0.0 {
+                if q <= f.start { 0.0 } else if q >= f.end { 1.0 }
+                else { (q - f.start) / span }
+            } else if q >= f.start { 0.0 } else if q <= f.end { 1.0 }
+            else { (f.start - q) / -span };
+            if !activation.is_finite() {
                 return Err(format!(
                     "corrective: undefined activation for '{}'",
                     f.joint
                 ));
             }
-            weight *= t.clamp(0.0, 1.0);
+            weight *= activation;
         }
         Ok(weight)
     }
@@ -968,6 +976,26 @@ mod tests {
                     assert!((actual - expected).abs() < 2e-6);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn pose_response_saturates_at_extreme_physical_coordinates() {
+        use std::collections::BTreeMap;
+        let mut driver = PoseDriver { factors: vec![PoseFactor {
+            joint: "elbow".into(), start: -1.0, end: 1.0,
+        }] };
+        for (q, expected) in [(f64::MAX, 1.0), (-f64::MAX, 0.0),
+                              (0.0, 0.5)] {
+            let pose = BTreeMap::from([("elbow".to_string(), q)]);
+            assert_eq!(driver.evaluate(&pose).unwrap(), expected);
+        }
+        driver.factors[0].start = 1.0;
+        driver.factors[0].end = -1.0;
+        for (q, expected) in [(f64::MAX, 0.0), (-f64::MAX, 1.0),
+                              (0.0, 0.5)] {
+            let pose = BTreeMap::from([("elbow".to_string(), q)]);
+            assert_eq!(driver.evaluate(&pose).unwrap(), expected);
         }
     }
 
