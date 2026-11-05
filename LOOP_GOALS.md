@@ -1,5 +1,14 @@
 # Aitna Engineering Loop — Organic Deformable Animation
 
+### 2026-11-05 — physical-pose response saturation regression (I2 numerical correctness)
+
+- **Code:** [23f440a](https://github.com/cordillera-labs/aitna/commit/23f440a4e6deb2876a85d2cf3f5701d5d0bd13b4) fixes the existing production `PoseDriver::evaluate` response at extreme *finite* physical joint coordinates. It compares against response endpoints before subtracting, avoiding overflow in `q-start` and retaining explicit saturation in forward/reverse response intervals. A new Rust regression checks ±f64::MAX and interior coordinates for both interval directions. This preserves pose-domain semantics, not time- or bounds-normalized response; it is **not** accepted typed Ease integration.
+- **Evidence:** GitHub contents API accepted code commit. Rust compilation/test **not run**; no current-head Actions logs, off-keyframe GLB decode, or matched renders verified in this iteration. Reproduce with `cd rust && cargo test -p aitna-core pose_response_saturates_at_extreme_physical_coordinates -- --nocapture`.
+- **I0:** partial stable rest-domain masks. **I1:** source `displace`→completed-rest geometry→post-sculpt seats→GLB still pending. **I2:** numeric resolved-pose response fixed; typed joint+DOF/Ease source-to-nonconstant morph GLB still pending. **I3:** independent off-keyframe motion and rendered quality evidence pending.
+- **Q0–Q7:** Q0 tapered/elliptical reference not yet matched-rendered; Q1–Q6 not production-quality accepted; Q7 animated organic source demonstration pending. No new quality evidence.
+- **Next:** run the Rust test and inspect the first current-head CI failure, then prioritize accepted source-to-GLB `displace` and post-sculpt seating; follow with source `correct` using existing typed Ease. PR #47 remains draft; no unratified syntax merged.
+
+
 ### 2026-11-05 — stable chart-address corrective evaluation (I0/I2 production evaluator)
 
 - **Code:** [40f5730](https://github.com/cordillera-labs/aitna/commit/40f5730785be9e96c1c610d1cfc04a046d904879) adds `Deformation::corrected_point_at(completed_rest, stable_rest_address, pose)`. All corrective spatial masks sample the original stable rest address, while offsets accumulate on the finished sculpted rest point before skinning. The old `corrected_point` API delegates for callers with identical addresses. New Rust regression exercises 8/64 samples and rejects nonfinite chart addresses.
