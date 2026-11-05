@@ -4788,7 +4788,9 @@ impl Sem {
             StmtKind::Emit(e) => {
                 self.infer(e);
             }
-            StmtKind::Deform { subject, .. } | StmtKind::Displace { subject, .. } => {
+            StmtKind::Deform { subject, .. }
+            | StmtKind::Displace { subject, .. }
+            | StmtKind::Correct { subject, .. } => {
                 // Independent analytic field values are checked in the
                 // authored lowering; geometry checker resolves the target.
                 self.infer(subject);
@@ -11482,6 +11484,11 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
         StmtKind::Displace { subject, field } => {
             refd_names(subject, out);
             refd_names(field, out);
+        }
+        StmtKind::Correct { subject, field, response, .. } => {
+            refd_names(subject, out);
+            refd_names(field, out);
+            refd_names(response, out);
         }
         StmtKind::Import { .. } => {}
     }

@@ -157,6 +157,11 @@ impl Checker {
                 self.walk_expr(subject);
                 self.walk_expr(field);
             }
+            StmtKind::Correct { subject, field, response, .. } => {
+                self.walk_expr(subject);
+                self.walk_expr(field);
+                self.walk_expr(response);
+            }
             StmtKind::Finish { subject, material, .. } => {
                 self.walk_expr(subject);
                 if let Some(m) = material {

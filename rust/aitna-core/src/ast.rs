@@ -241,6 +241,14 @@ pub enum StmtKind {
         subject: Expr,
         field: Expr,
     },
+    /// Named additive pose corrective: apply a continuous rest-space field
+    /// under a driver keyed to the resolved physical joint coordinate.
+    Correct {
+        name: String,
+        subject: Expr,
+        field: Expr,
+        response: Expr,
+    },
     Finish {
         subject: Expr,
         material: Option<Expr>,

@@ -146,6 +146,9 @@ fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
         StmtKind::Shape { body, .. } => for stmt in body { walk_stmt(stmt, out); },
         StmtKind::Deform { subject, weights } => { walk_expr(subject, out); walk_expr(weights, out); }
         StmtKind::Displace { subject, field } => { walk_expr(subject, out); walk_expr(field, out); }
+        StmtKind::Correct { subject, field, response, .. } => {
+            walk_expr(subject, out); walk_expr(field, out); walk_expr(response, out);
+        }
         StmtKind::Import { .. } => {}
     }
 }

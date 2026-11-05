@@ -209,7 +209,7 @@ fn with_body_block(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> bool {
 const STMT_KW: &[&str] = &[
     "shape", "part", "anchor", "surface", "joint", "emit", "let", "fn", "import",
     "param", "where", "attach", "animate", "finish", "emboss", "engrave",
-    "deform", "displace",
+    "deform", "displace", "correct",
 ];
 
 /// If the furthest parse failure is EXACTLY the "a complete operand, nothing
@@ -458,6 +458,11 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
         StmtKind::Displace { subject, field } => {
             walk_expr_for_applied_value(subject, hits);
             walk_expr_for_applied_value(field, hits);
+        }
+        StmtKind::Correct { subject, field, response, .. } => {
+            walk_expr_for_applied_value(subject, hits);
+            walk_expr_for_applied_value(field, hits);
+            walk_expr_for_applied_value(response, hits);
         }
         StmtKind::Import { .. } => {}
         StmtKind::Shape { body, .. } => {
@@ -987,6 +992,13 @@ peg::parser! {
                 StmtKind::Displace { subject, field }.spanned(span_of(spans, lo, hi))
             }
 
+        rule correct_stmt() -> Stmt =
+            lo:position!() kw("correct") name:name_t() lbl("on") subject:operand()
+            lbl("with") field:operand() lbl("when") response:operand() hi:position!() {
+                StmtKind::Correct { name: name.to_string(), subject, field, response }
+                    .spanned(span_of(spans, lo, hi))
+            }
+
         rule finish_stmt() -> Stmt =
             lo:position!() kw("finish") subj:operand() opts:finish_opt()* hi:position!() {
                 let mut material = None; let mut uv = None;
@@ -1118,7 +1130,7 @@ peg::parser! {
             param_stmt() / where_stmt() / animate_stmt() / let_stmt() / fn_stmt()
             / part_stmt() / anchor_stmt() / surface_stmt()
             / joint_stmt() / attach_stmt() / deform_stmt() / displace_stmt()
-            / finish_stmt() / relief_stmt() / emit_stmt()
+            / correct_stmt() / finish_stmt() / relief_stmt() / emit_stmt()
 
         rule shape_def() -> Stmt =
             lo:position!() name:name_t() op(Op::Eq) kw("shape") op(Op::LBrace) nls()

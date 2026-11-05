@@ -1513,7 +1513,8 @@ pub fn compile_static_with_params<'a>(
             | StmtKind::Finish { .. }
             | StmtKind::Relief { .. }
             | StmtKind::Deform { .. }
-            | StmtKind::Displace { .. } => {}
+            | StmtKind::Displace { .. }
+            | StmtKind::Correct { .. } => {}
             // Joints + animation channels are resolved in second passes below
             // (they need every part + the relation graph in hand).
             StmtKind::Joint { .. } | StmtKind::Animate { .. } => {}
@@ -1881,6 +1882,33 @@ pub fn compile_static_with_params<'a>(
             .ok_or_else(|| format!("displace: unknown or instanced part '{part_id}'"))?;
         let value = crate::authored_deformation::lower_displacement_field(field)?;
         part.add_rest_displacement(&value)?;
+    }
+
+    // ---- named source-authored pose correctives (experimental I2) ----
+    // Bind on the same completed-rest part as its skin. Drivers use the
+    // resolved joint identity/physical DOF rather than animation clip time.
+    let rest_pose: BTreeMap<String, f64> = joints.iter()
+        .map(|j| (j.id.clone(), j.rest))
+        .collect();
+    for st in body {
+        let StmtKind::Correct { name, subject, field, response } = &st.kind else {
+            continue;
+        };
+        let ExprKind::Name(part_id) = &subject.kind else {
+            return Err("correct: subject must be one declared part name".into());
+        };
+        let part = parts.iter_mut()
+            .find(|p| p.id == *part_id && p.instance.is_none())
+            .ok_or_else(|| format!("correct: unknown or instanced part '{part_id}'"))?;
+        let Some(mut deformation) = part.deformation()? else {
+            return Err(format!("correct: part '{part_id}' requires a deform binding"));
+        };
+        let target = crate::authored_deformation::lower_corrective(
+            name, field, response, &joint_ids, &rest_pose,
+        )?;
+        deformation.correctives.push(target);
+        deformation.check_neutral(&rest_pose)?;
+        part.set_deformation(&deformation)?;
     }
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
@@ -8578,6 +8606,7 @@ fn stmt_kind(s: &Stmt) -> &'static str {
         StmtKind::Emit(_) => "emit",
         StmtKind::Deform { .. } => "deform",
         StmtKind::Displace { .. } => "displace",
+        StmtKind::Correct { .. } => "correct",
         StmtKind::Finish { .. } => "finish",
         StmtKind::Relief { .. } => "relief",
         StmtKind::Attach { .. } => "attach",

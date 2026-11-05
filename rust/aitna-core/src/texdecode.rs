@@ -414,6 +414,11 @@ impl<'a, 'm> Walk<'a, 'm> {
                 self.expr(subject, scopes);
                 self.expr(field, scopes);
             }
+            StmtKind::Correct { subject, field, response, .. } => {
+                self.expr(subject, scopes);
+                self.expr(field, scopes);
+                self.expr(response, scopes);
+            }
             StmtKind::Import { .. } => {}
             StmtKind::Shape { body, .. } => {
                 scopes.push(scope_of(body));
