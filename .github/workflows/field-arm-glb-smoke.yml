@@ -52,21 +52,30 @@ jobs:
           base = "".join(line for line in src.splitlines(keepends=True)
                          if not line.lstrip().startswith("displace tissue with:"))
           Path("evidence/field-arm/arm_baseline.aitna").write_text(base)
+          # Matched sculpted geometry/materials/skin, without pose correctives.
+          without_correct = "".join(line for line in src.splitlines(keepends=True)
+                                    if not line.lstrip().startswith("correct elbow_"))
+          Path("evidence/field-arm/arm_uncorrected.aitna").write_text(without_correct)
           PY
           rust/target/debug/aitna export glb \
             tools/research/quality_fixtures/field_sculpted_arm.aitna \
             -o evidence/field-arm/sculpted_arm.glb --json \
             > evidence/field-arm/sculpted_review.json
           rust/target/debug/aitna export glb \
+            evidence/field-arm/arm_uncorrected.aitna \
+            -o evidence/field-arm/arm_uncorrected.glb --json \
+            > evidence/field-arm/uncorrected_review.json
+          rust/target/debug/aitna export glb \
             evidence/field-arm/arm_baseline.aitna \
             -o evidence/field-arm/arm_baseline.glb --json \
             > evidence/field-arm/baseline_review.json
           python3 packaging/validate-glb.py \
-            evidence/field-arm/sculpted_arm.glb evidence/field-arm/arm_baseline.glb
+            evidence/field-arm/sculpted_arm.glb evidence/field-arm/arm_baseline.glb \
+            evidence/field-arm/arm_uncorrected.glb
           python3 - <<'PY'
           import json
           from pathlib import Path
-          for name in ('sculpted','baseline'):
+          for name in ('sculpted','baseline','uncorrected'):
               report=json.loads(Path(f'evidence/field-arm/{name}_review.json').read_text())
               assert report.get('animation_error') is None, report
               assert report.get('deformation'), report
@@ -77,7 +86,7 @@ jobs:
           python3 - <<'PY'
           import json, struct
           from pathlib import Path
-          for model in ('sculpted_arm.glb', 'arm_baseline.glb'):
+          for model in ('sculpted_arm.glb', 'arm_baseline.glb', 'arm_uncorrected.glb'):
               p = Path('evidence/field-arm') / model
               with p.open('rb') as f:
                   assert f.read(4) == b'glTF'
@@ -97,6 +106,48 @@ jobs:
               assert 'normalTexture' in mat, 'pore normal map was not baked'
               assert len(doc.get('images', [])) >= 3, 'missing embedded skin rasters'
               print(model, 'validated colour, roughness, pore normals, UV and skin')
+          # The actual source corrective must produce two morph targets
+          # with nonconstant pose-driven weight channels. The matched control
+          # must not contain a morph target or weights channel.
+          def glb_json(name):
+              b = (Path('evidence/field-arm') / name).read_bytes()
+              n,kind = struct.unpack_from('<I4s',b,12)
+              assert kind == b'JSON'
+              return json.loads(b[20:20+n])
+          corrected = glb_json('sculpted_arm.glb')
+          control = glb_json('arm_uncorrected.glb')
+          def tissue_primitive(doc):
+              node = next(n for n in doc['nodes']
+                          if n.get('extras',{}).get('aitna_part_id') == 'tissue')
+              return doc['meshes'][node['mesh']]['primitives'][0]
+          targets = tissue_primitive(corrected).get('targets',[])
+          assert len(targets) == 2, f'expected two corrective morphs, got {len(targets)}'
+          assert not tissue_primitive(control).get('targets'), 'uncorrected control has morphs'
+          channels = [c for c in corrected['animations'][0]['channels']
+                      if c['target']['path'] == 'weights']
+          assert channels, 'missing animated morph weights'
+          assert all(not any(c['target']['path'] == 'weights'
+                             for c in anim['channels'])
+                     for anim in control.get('animations',[])), 'control has morph tracks'
+          # Decode every accessor value; a zero-only morph track is a false pass.
+          def accessor(doc, binary, idx):
+              acc=doc['accessors'][idx]
+              view=doc['bufferViews'][acc['bufferView']]
+              start=view.get('byteOffset',0)+acc.get('byteOffset',0)
+              assert acc['componentType'] == 5126
+              return struct.unpack_from('<'+'f'*acc['count'],binary,start)
+          raw=(Path('evidence/field-arm')/'sculpted_arm.glb').read_bytes()
+          json_length=struct.unpack_from('<I',raw,12)[0]
+          bin_at=20+json_length
+          chunk_length,chunk_kind=struct.unpack_from('<I4s',raw,bin_at)
+          assert chunk_kind==b'BIN\\0'
+          binary=raw[bin_at+8:bin_at+8+chunk_length]
+          for channel in channels:
+              sampler=corrected['animations'][0]['samplers'][channel['sampler']]
+              vals=accessor(corrected,binary,sampler['output'])
+              assert len(vals)>=2 and min(vals) < 1e-5 and max(vals) > 0.5, vals
+          print('verified two pose-driven morph targets, nonconstant weights and an uncorrected control')
+
           PY
       - uses: actions/upload-artifact@v4
         if: always()
