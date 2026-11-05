@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Render actual Aitna-exported animated GLBs through Blender's glTF importer.
+
+Run inside Blender:
+  blender -b --factory-startup -t 2 -P tools/iterate/render_animated_glb.py -- \
+    CORRECTED.glb UNCORRECTED.glb OUTPUT_DIR
+
+This is a consumer-side test: no Aitna Python evaluator or synthetic poses.
+It checks evaluated skinned + morphed mesh geometry, then saves matched PNGs.
+"""
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import struct
+import sys
+
+import bpy
+from mathutils import Vector
+
+
+def animation_duration(path):
+    raw = path.read_bytes()
+    assert raw[:4] == b"glTF", "not a GLB"
+    json_size, kind = struct.unpack_from("<I4s", raw, 12)
+    assert kind == b"JSON"
+    doc = json.loads(raw[20:20 + json_size])
+    at = 20 + json_size
+    binary_size, kind = struct.unpack_from("<I4s", raw, at)
+    assert kind == b"BIN\0"
+    binary = memoryview(raw)[at + 8:at + 8 + binary_size]
+    times = []
+    for anim in doc.get("animations", []):
+        for sampler in anim.get("samplers", []):
+            acc = doc["accessors"][sampler["input"]]
+            view = doc["bufferViews"][acc["bufferView"]]
+            assert acc["type"] == "SCALAR" and acc["componentType"] == 5126
+            offset = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+            times.extend(struct.unpack_from("<f", binary, offset + 4*i)[0]
+                         for i in range(acc["count"]))
+    assert times and all(math.isfinite(x) for x in times) and max(times) > 0
+    return max(times), len(doc["animations"])
+
+
+def import_tissue(path, corrected):
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(path.resolve()))
+    meshes = [o for o in set(bpy.data.objects) - before if o.type == "MESH"]
+    skinned = [o for o in meshes if any(m.type == "ARMATURE" for m in o.modifiers)]
+    assert skinned, f"no skinned tissue in {path}"
+    tissue = max(skinned, key=lambda o: len(o.data.vertices))
+    assert len(tissue.data.vertices) > 100, "skinned tissue unexpectedly small"
+    if corrected:
+        keys = tissue.data.shape_keys
+        assert keys and len(keys.key_blocks) >= 3, "two corrective morphs not imported"
+    for o in meshes:
+        o.hide_render = o != tissue  # Hide small visible joint guides.
+    return tissue
+
+
+def coords(obj, frame):
+    bpy.context.scene.frame_set(frame)
+    dg = bpy.context.evaluated_depsgraph_get()
+    evaluated = obj.evaluated_get(dg)
+    mesh = evaluated.to_mesh()
+    try:
+        return [tuple(evaluated.matrix_world @ vertex.co) for vertex in mesh.vertices]
+    finally:
+        evaluated.to_mesh_clear()
+
+
+def displacement(a, b):
+    assert len(a) == len(b), "corrected/control vertex counts diverged"
+    return max(math.dist(x, y) for x, y in zip(a, b))
+
+
+def setup_scene(size, samples, center, span):
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = samples
+    scene.render.resolution_x = size
+    scene.render.resolution_y = size
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.film_transparent = False
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("Aitna studio")
+    scene.world.use_nodes = True
+    bg = scene.world.node_tree.nodes.get("Background")
+    bg.inputs["Color"].default_value = (0.15, 0.19, 0.25, 1)
+    bg.inputs["Strength"].default_value = 0.65
+    for name, direction, watts in (
+        ("key", (1.4, 1.3, 2.5), 450),
+        ("fill", (-2, -1.5, 0.9), 190),
+        ("rim", (0.5, -0.4, 2.0), 260),
+    ):
+        light = bpy.data.lights.new(name, "AREA")
+        light.energy = watts * max(span / 2, 0.5)**2
+        light.shape = "DISK"
+        light.size = span
+        obj = bpy.data.objects.new(name, light)
+        scene.collection.objects.link(obj)
+        obj.location = center + Vector(direction) * span
+        obj.rotation_euler = (center - obj.location).to_track_quat("-Z", "Y").to_euler()
+    cameras = {}
+    for name, direction in (
+        ("side", (0.08, 1, 0.1)),
+        ("oblique", (0.55, 1, 0.70)),
+    ):
+        camera = bpy.data.cameras.new(name)
+        obj = bpy.data.objects.new(name, camera)
+        scene.collection.objects.link(obj)
+        offset = Vector(direction).normalized() * (span * 3)
+        obj.location = center + offset
+        obj.rotation_euler = (-offset).to_track_quat("-Z", "Y").to_euler()
+        camera.type = "ORTHO"
+        camera.ortho_scale = span * 1.32
+        cameras[name] = obj
+    return cameras
+
+
+def main():
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("corrected", type=Path)
+    parser.add_argument("control", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--size", type=int, default=384)
+    parser.add_argument("--samples", type=int, default=12)
+    opt = parser.parse_args(args)
+    assert 128 <= opt.size <= 1024 and 1 <= opt.samples <= 128
+    opt.out.mkdir(parents=True, exist_ok=True)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.render.fps = 24
+    length, count = animation_duration(opt.corrected)
+    control_length, _ = animation_duration(opt.control)
+    assert abs(length - control_length) < 0.01, "control clip duration differs"
+    corrected = import_tissue(opt.corrected, True)
+    control = import_tissue(opt.control, False)
+    fractions = [0, .25, .5, .75, 1]
+    frames = [round(f * length * scene.render.fps) for f in fractions]
+    assert len(set(frames)) == len(frames)
+    poses = []
+    bounds = []
+    for f, frame in zip(fractions, frames):
+        a, b = coords(corrected, frame), coords(control, frame)
+        delta = displacement(a, b)
+        poses.append({"fraction": f, "frame": frame, "max_corrective_delta_m": delta})
+        bounds.extend(a)
+        bounds.extend(b)
+    assert poses[0]["max_corrective_delta_m"] < 1e-3, "correction active at rest"
+    assert max(x["max_corrective_delta_m"] for x in poses[1:]) > 1e-4, (
+        "no corrective deformation evaluated by Blender")
+    assert displacement(coords(corrected, frames[0]), coords(corrected, frames[2])) > 1e-3, (
+        "Blender rendered a static animation")
+    mins = [min(v[i] for v in bounds) for i in range(3)]
+    maxs = [max(v[i] for v in bounds) for i in range(3)]
+    center = Vector([(a+b)/2 for a, b in zip(mins, maxs)])
+    span = max(b-a for a, b in zip(mins, maxs))
+    assert math.isfinite(span) and span > 1e-3
+    cameras = setup_scene(opt.size, opt.samples, center, span)
+    for label in ("corrected", "control"):
+        corrected.hide_render = label != "corrected"
+        control.hide_render = label != "control"
+        for f, frame in zip(fractions, frames):
+            scene.frame_set(frame)
+            for view, camera in cameras.items():
+                scene.camera = camera
+                path = opt.out / f"{label}-{view}-{round(f*100):03d}.png"
+                scene.render.filepath = str(path.resolve())
+                bpy.ops.render.render(write_still=True)
+                assert path.stat().st_size > 1000, f"empty PNG: {path}"
+                print("RENDER", path, flush=True)
+    manifest = {
+        "provenance": "Aitna source -> native Rust GLB -> Blender glTF importer -> Cycles CPU",
+        "github_sha": os.environ.get("GITHUB_SHA"),
+        "blender": bpy.app.version_string,
+        "duration_s": length,
+        "animations": count,
+        "poses": poses,
+        "resolution": opt.size,
+        "samples": opt.samples,
+        "corrected_mesh": corrected.name,
+        "control_mesh": control.name,
+        "sha256": {name: hashlib.sha256(path.read_bytes()).hexdigest()
+                   for name, path in (("corrected", opt.corrected), ("control", opt.control))},
+    }
+    (opt.out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(json.dumps(manifest, indent=2), flush=True)
+
+
+if __name__ == "__main__":
+    main()
