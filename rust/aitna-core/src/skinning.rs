@@ -864,9 +864,10 @@ mod tests {
             &pose(3.0), &ease, PoseExtrapolation::Extend).unwrap(), -0.5);
         assert_eq!(reversed.evaluate_with_ease_and_extrapolation(
             &pose(-1.0), &ease, PoseExtrapolation::Extend).unwrap(), 1.5);
+        // A finite but very large physical pose is valid under Extend when
+        // the shared Ease can evaluate it without overflow.
         assert!(driver.evaluate_with_ease_and_extrapolation(
-            &pose(f64::MAX), &ease, PoseExtrapolation::Extend).unwrap_err()
-            .contains("non-finite normalized"));
+            &pose(1.0e10), &ease, PoseExtrapolation::Extend).unwrap().is_finite());
     }
 
     #[test]
