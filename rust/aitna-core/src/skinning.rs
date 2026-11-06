@@ -250,6 +250,30 @@ impl Deformation {
         Ok(out)
     }
 
+    /// Evaluate a source-authored part at an arbitrary resolved rig pose.
+    ///
+    /// This is the engine-level path, independent of animation time and GLB's
+    /// four-influence/f32 representation. Spatial masks are always evaluated
+    /// at the stable original rest-domain address; permanent sculpt fields
+    /// complete the rest embedding before pose correctives and skinning.
+    pub fn evaluate_pose_at(
+        &self,
+        rest_address: Vec3,
+        rest_sculpt: &[DisplacementField],
+        pose: &std::collections::BTreeMap<String, f64>,
+        joint_ids: &[String],
+        posed_world: &[Mat4],
+        inverse_bind: &[Mat4],
+    ) -> Result<Vec3, String> {
+        if joint_ids.len() != posed_world.len() || joint_ids.len() != inverse_bind.len() {
+            return Err("deformation: joint palette and transform counts disagree".into());
+        }
+        let completed_rest = complete_rest_fields(rest_address, rest_sculpt)?;
+        let corrected_rest = self.corrected_point_at(completed_rest, rest_address, pose)?;
+        let influences = self.skin.weights(rest_address, joint_ids)?;
+        evaluate_lbs_full(corrected_rest, &influences, posed_world, inverse_bind)
+    }
+
     pub fn check_neutral(
         &self,
         rest_pose: &std::collections::BTreeMap<String, f64>,
