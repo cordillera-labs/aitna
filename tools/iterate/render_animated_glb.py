@@ -107,6 +107,52 @@ def displacement(a, b):
     return max(math.dist(x, y) for x, y in zip(a, b))
 
 
+def evaluated_triangles(obj):
+    """Evaluated triangle indices after morph and skin; never canonical offsets."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    evaluated = obj.evaluated_get(dg)
+    mesh = evaluated.to_mesh()
+    try:
+        mesh.calc_loop_triangles()
+        return [tuple(tri.vertices) for tri in mesh.loop_triangles]
+    finally:
+        evaluated.to_mesh_clear()
+
+
+def triangle_quality(corrected, control, triangles):
+    """Compare oriented surface area under the same resolved rig pose.
+
+    Reversed normals are measured relative to the control, not an assumed
+    outward orientation. This detects correction-induced local foldovers,
+    including those hidden by a nearly unchanged silhouette.
+    """
+    inverted = 0
+    collapsed = 0
+    min_area_ratio = float("inf")
+    max_area_ratio = 0.0
+    for i, j, k in triangles:
+        a0, a1, a2 = (Vector(control[v]) for v in (i, j, k))
+        b0, b1, b2 = (Vector(corrected[v]) for v in (i, j, k))
+        na = (a1 - a0).cross(a2 - a0)
+        nb = (b1 - b0).cross(b2 - b0)
+        aa, ab = na.length, nb.length
+        if aa <= 1e-12 or ab <= 1e-12:
+            collapsed += 1
+            continue
+        ratio = ab / aa
+        min_area_ratio = min(min_area_ratio, ratio)
+        max_area_ratio = max(max_area_ratio, ratio)
+        if na.dot(nb) < 0:
+            inverted += 1
+    return {
+        "triangle_count": len(triangles),
+        "collapsed_triangle_count": collapsed,
+        "reversed_vs_control_triangle_count": inverted,
+        "min_area_ratio_vs_control": min_area_ratio if math.isfinite(min_area_ratio) else None,
+        "max_area_ratio_vs_control": max_area_ratio,
+    }
+
+
 def setup_scene(size, samples, center, span):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -179,6 +225,9 @@ def main():
     fractions = [0, .25, .5, .75, 1]
     frames = [round(f * length * scene.render.fps) for f in fractions]
     assert len(set(frames)) == len(frames)
+    corrected_triangles = evaluated_triangles(corrected)
+    control_triangles = evaluated_triangles(control)
+    assert corrected_triangles == control_triangles and corrected_triangles, (\n        "corrected/control evaluated triangle topology differs")
     poses = []
     bounds = []
     for f, frame in zip(fractions, frames):
@@ -201,6 +250,7 @@ def main():
                             min(v[i] for v in vertices) for i in range(3)])
         poses.append({
             "fraction": f, "frame": frame,
+            "triangle_quality": triangle_quality(a, b, corrected_triangles),
             "max_joint_pose_matrix_delta": pose_matrix_delta,
             "max_corrective_delta_m": delta,
             "mean_corrective_delta_m": sum(distances) / len(distances),
