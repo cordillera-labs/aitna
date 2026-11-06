@@ -786,6 +786,40 @@ mod tests {
     }
 
     #[test]
+    fn physical_pose_responses_reuse_ease_and_ignore_clip_and_dof_bounds() {
+        let driver = PoseDriver { factors: vec![PoseFactor {
+            joint: "elbow".into(), start: 0.5, end: 2.5,
+        }] };
+        let sine = crate::easing::family("sine", "inOut").unwrap();
+        let pose = std::collections::BTreeMap::from([("elbow".into(), 1.0)]);
+        let expected = (sine)(0.25);
+        assert!((driver.evaluate_with_ease(&pose, &sine).unwrap() - expected).abs() < 1e-12);
+        assert!((driver.evaluate(&pose).unwrap() - 0.25).abs() < 1e-12);
+        // Both clips may have entirely different durations, sweeps, or DOF
+        // bounds. None is an input to the resolved physical-pose response.
+        let same_pose_other_clip = std::collections::BTreeMap::from([("elbow".into(), 1.0)]);
+        assert_eq!(driver.evaluate_with_ease(&pose, &sine).unwrap(),
+                   driver.evaluate_with_ease(&same_pose_other_clip, &sine).unwrap());
+        for (q, value) in [(0.0, 0.0), (0.5, 0.0), (2.5, 1.0), (3.5, 1.0)] {
+            let p = std::collections::BTreeMap::from([("elbow".into(), q)]);
+            assert!((driver.evaluate_with_ease(&p, &sine).unwrap() - value).abs() < 1e-12);
+        }
+        let active_rest = std::collections::BTreeMap::from([("elbow".into(), 1.0)]);
+        let d = Deformation {
+            skin: joint_pair(),
+            correctives: vec![CorrectiveTarget {
+                name: "bulge".into(),
+                displacement: DisplacementField {
+                    vector: [0.0, 0.1, 0.0],
+                    mask: WeightField::Constant { value: 1.0 },
+                },
+                driver,
+            }],
+        };
+        assert!(d.check_neutral(&active_rest).unwrap_err().contains("activates at rest"));
+    }
+
+    #[test]
     fn arbitrary_pose_evaluator_composes_sculpt_corrective_and_full_skin() {
         let sculpt = DisplacementField {
             vector: [0.0, 0.5, 0.0],
