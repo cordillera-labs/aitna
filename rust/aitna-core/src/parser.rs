@@ -1289,10 +1289,7 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
             Some(Dof::Coupled { .. }) => None,
         };
         if let Some(dof_name) = auto_name {
-            if !dof_name.is_empty()
-                && !animated.contains(&dof_name)
-                && !animated.contains(name)
-            {
+            if !dof_name.is_empty() && !animated.contains(name) {
                 // The synthesized channel has a source POSITION but no source
                 // EXTENT: it sits on the joint that minted it, and no token
                 // range belongs to it. `end = 0` marks that, and no parsed
@@ -1637,6 +1634,20 @@ mod tests {
             }
             other => panic!("expected implicit joint animation, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn unrelated_animation_named_like_spin_dof_does_not_suppress_joint_loop() {
+        // Animation targets joints, never DOF labels. An unrelated joint may
+        // legitimately share the DOF label of this spin joint.
+        let b = body(
+            "s = shape {\n  joint wheel_spin = spin drum to:ax -> turn: angle\n  animate turn loop period: 2\n}\n",
+        );
+        let names: Vec<&str> = b.iter().filter_map(|s| match &s.kind {
+            StmtKind::Animate { name, .. } => Some(name.as_str()),
+            _ => None,
+        }).collect();
+        assert_eq!(names, vec!["turn", "wheel_spin"]);
     }
 
     #[test]
