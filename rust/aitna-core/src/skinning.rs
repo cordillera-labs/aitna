@@ -769,6 +769,50 @@ mod tests {
     }
 
     #[test]
+    fn completed_rest_export_path_matches_full_pose_engine_without_double_sculpt() {
+        let sculpt = DisplacementField {
+            vector: [0.0, 0.4, 0.0],
+            mask: WeightField::Ramp { axis: [1.0, 0.0, 0.0], start: 0.0, end: 2.0 },
+        };
+        let corrective = CorrectiveTarget {
+            name: "elbow_volume".into(),
+            displacement: DisplacementField {
+                vector: [0.0, 0.0, 0.3],
+                mask: WeightField::Ramp { axis: [1.0, 0.0, 0.0], start: 0.0, end: 2.0 },
+            },
+            driver: PoseDriver { factors: vec![PoseFactor {
+                joint: "elbow".into(), start: 0.0, end: 2.0,
+            }] },
+        };
+        let deformation = Deformation { skin: joint_pair(), correctives: vec![corrective] };
+        let neutral = std::collections::BTreeMap::from([("elbow".into(), 0.0)]);
+        let flexed = std::collections::BTreeMap::from([("elbow".into(), 1.0)]);
+        let bind = vec![Mat4::IDENT; 2];
+        let posed = vec![Mat4::IDENT, Mat4::translate([0.0, 0.0, 0.8])];
+        for divisions in [8, 64] {
+            for i in 0..=divisions {
+                let address = [2.0 * i as f64 / divisions as f64, 0.0, 0.0];
+                let completed = complete_rest_fields(address, std::slice::from_ref(&sculpt)).unwrap();
+                let full = deformation.evaluate_pose_at(address, std::slice::from_ref(&sculpt),
+                    &flexed, &names(), &posed, &bind).unwrap();
+                let export = deformation.evaluate_completed_pose_at(completed, address,
+                    &flexed, &names(), &posed, &bind).unwrap();
+                for k in 0..3 {
+                    assert!((full[k] - export[k]).abs() < 1e-12,
+                        "sample {i}, component {k}: {full:?} != {export:?}");
+                }
+                // At bind pose, morph weight is zero and the completed rest
+                // surface is preserved. A second sculpt application would fail.
+                let rest = deformation.evaluate_completed_pose_at(completed, address,
+                    &neutral, &names(), &bind, &bind).unwrap();
+                for k in 0..3 {
+                    assert!((rest[k] - completed[k]).abs() < 1e-12);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn fields_are_resolution_independent_and_normalized() {
         let b = joint_pair();
         let middle = b.sample([1.0, 0.0, 0.0], &names()).unwrap();
