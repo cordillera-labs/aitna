@@ -45,7 +45,7 @@ class AuthoredDeformationTests(unittest.TestCase):
           anchor pivot = axis(segment((0,0,0),(0,0,1)))
           joint elbow = hinge guide to:pivot -> bend: angle in 0..3 rest: 0
           joint wrist = hinge guide to:pivot -> twist: angle in 0..3 rest: 0
-          correct bulge on tissue with:displacement(vector:(0,0.1,0), mask:1)
+          correct bulge on:tissue with:displacement(vector:(0,0.1,0), mask:1)
             when:activate(elbow, over:0..2) * activate(wrist, over:1..2)
         }"""
         shape = next(n for n in parse(source) if isinstance(n, A.ShapeDef))
