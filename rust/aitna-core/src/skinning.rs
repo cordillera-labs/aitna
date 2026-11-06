@@ -789,6 +789,23 @@ mod tests {
     use super::*;
     use std::f64::consts::FRAC_PI_2;
 
+    #[test]
+    fn composed_spatial_masks_are_order_independent_at_rest() {
+        let c = |value| WeightField::Constant { value };
+        let terms = vec![c(1.0e16), c(1.0), c(2.0), c(3.0)];
+        let forward = WeightField::Sum { terms: terms.clone() };
+        let backward = WeightField::Sum { terms: terms.into_iter().rev().collect() };
+        let point = [0.25, 0.5, 0.75];
+        assert_eq!(forward.evaluate(point).unwrap(), backward.evaluate(point).unwrap());
+        assert_eq!(forward.evaluate(point).unwrap(), 1.0e16 + 6.0);
+        let product = WeightField::Product { factors: vec![c(1.0e-12), c(1.0e12), c(0.25)] };
+        let reverse_product = WeightField::Product { factors: vec![c(0.25), c(1.0e12), c(1.0e-12)] };
+        assert_eq!(product.evaluate(point).unwrap(), reverse_product.evaluate(point).unwrap());
+        let displaced = DisplacementField { vector: [0.0, 0.0, 0.1], mask: forward };
+        let displaced_reordered = DisplacementField { vector: [0.0, 0.0, 0.1], mask: backward };
+        assert_eq!(displaced.evaluate(point).unwrap(), displaced_reordered.evaluate(point).unwrap());
+    }
+
     fn names() -> Vec<String> {
         vec!["root".into(), "elbow".into()]
     }
