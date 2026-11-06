@@ -142,6 +142,20 @@ impl DisplacementField {
     }
 }
 
+/// Explicit behavior outside an authored physical response interval.
+/// This is a boundary policy, not a new easing family. The same named/custom
+/// Aitna Ease shapes the response inside the interval.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PoseExtrapolation {
+    /// Hold the Ease's endpoint value outside the authored interval.
+    Hold,
+    /// Extend the authored Ease's function outside the interval. Some Ease
+    /// constructors internally clamp; that behavior remains their own law.
+    Extend,
+    /// Reject a pose outside the response's physical interval.
+    Error,
+}
+
 impl PoseDriver {
     pub fn evaluate(&self, pose: &std::collections::BTreeMap<String, f64>) -> Result<f64, String> {
         // The existing experimental activate(...) syntax denotes linear ease.
@@ -160,6 +174,17 @@ impl PoseDriver {
         &self,
         pose: &std::collections::BTreeMap<String, f64>,
         ease: &crate::easing::Ease,
+    ) -> Result<f64, String> {
+        self.evaluate_with_ease_and_extrapolation(pose, ease, PoseExtrapolation::Hold)
+    }
+
+    /// Evaluate resolved physical coordinates with explicit outside-interval
+    /// behavior, reusing the same typed Ease as the animation algebra.
+    pub fn evaluate_with_ease_and_extrapolation(
+        &self,
+        pose: &std::collections::BTreeMap<String, f64>,
+        ease: &crate::easing::Ease,
+        extrapolation: PoseExtrapolation,
     ) -> Result<f64, String> {
         if self.factors.is_empty() {
             return Err("corrective: pose driver needs at least one factor".into());
@@ -188,12 +213,29 @@ impl PoseDriver {
             // extreme but finite pose may be outside the response interval;
             // subtracting first can overflow to infinity and conceal a
             // malformed response. Outside behaviour is explicitly saturated.
-            let activation = if span > 0.0 {
-                if q <= f.start { 0.0 } else if q >= f.end { 1.0 }
-                else { (q - f.start) / span }
-            } else if q >= f.start { 0.0 } else if q <= f.end { 1.0 }
-            else { (f.start - q) / -span };
-            let activation = ease(activation);
+            let before = if span > 0.0 { q < f.start } else { q > f.start };
+            let after = if span > 0.0 { q > f.end } else { q < f.end };
+            if (before || after) && extrapolation == PoseExtrapolation::Error {
+                return Err(format!(
+                    "corrective: physical pose outside response interval for '{}'", f.joint
+                ));
+            }
+            // For interior values this is exactly (q-start)/(end-start).
+            // Avoid subtracting when outside the interval under Hold, since
+            // extreme finite coordinates can overflow an otherwise valid span.
+            let normalized = if extrapolation == PoseExtrapolation::Hold && before {
+                0.0
+            } else if extrapolation == PoseExtrapolation::Hold && after {
+                1.0
+            } else {
+                (q - f.start) / span
+            };
+            if !normalized.is_finite() {
+                return Err(format!(
+                    "corrective: non-finite normalized physical response for '{}'", f.joint
+                ));
+            }
+            let activation = ease(normalized);
             if !activation.is_finite() {
                 return Err(format!(
                     "corrective: undefined eased activation for '{}'",
