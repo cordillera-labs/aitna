@@ -62,6 +62,10 @@ def import_tissue(path, corrected):
 
 def coords(obj, frame):
     bpy.context.scene.frame_set(frame)
+    return coords_at_current_frame(obj)
+
+
+def coords_at_current_frame(obj):
     dg = bpy.context.evaluated_depsgraph_get()
     evaluated = obj.evaluated_get(dg)
     mesh = evaluated.to_mesh()
@@ -213,6 +217,21 @@ def main():
         "no corrective deformation evaluated by Blender")
     assert displacement(coords(corrected, frames[0]), coords(corrected, frames[2])) > 1e-3, (
         "Blender rendered a static animation")
+    # Exercise Blender's actual imported animation at a fractional frame.
+    # This samples the evaluated mesh, not GLB accessors or Aitna's evaluator.
+    midframe = (frames[1] + frames[2]) / 2 + 0.25
+    scene.frame_set(math.floor(midframe), subframe=midframe % 1)
+    off_a, off_b = coords_at_current_frame(corrected), coords_at_current_frame(control)
+    off_pose_delta = assert_matching_skin_poses(corrected, control, midframe)
+    assert len(off_a) == len(off_b) and len(off_a) > 100
+    assert all(math.isfinite(c) for p in off_a + off_b for c in p), (
+        "nonfinite off-keyframe evaluated geometry")
+    off_delta = displacement(off_a, off_b)
+    assert math.isfinite(off_delta), "nonfinite off-keyframe corrective delta"
+    assert displacement(off_a, coords(corrected, frames[1])) > 1e-5, (
+        "off-keyframe geometry frozen at preceding sampled pose")
+    assert displacement(off_a, coords(corrected, frames[2])) > 1e-5, (
+        "off-keyframe geometry frozen at following sampled pose")
     mins = [min(v[i] for v in bounds) for i in range(3)]
     maxs = [max(v[i] for v in bounds) for i in range(3)]
     center = Vector([(a+b)/2 for a, b in zip(mins, maxs)])
@@ -237,6 +256,9 @@ def main():
         "blender": bpy.app.version_string,
         "duration_s": length,
         "animations": count,
+        "off_keyframe": {"frame": midframe, "time_s": midframe / scene.render.fps,
+                         "max_joint_pose_matrix_delta": off_pose_delta,
+                         "max_corrective_delta_m": off_delta},
         "poses": poses,
         "resolution": opt.size,
         "samples": opt.samples,
