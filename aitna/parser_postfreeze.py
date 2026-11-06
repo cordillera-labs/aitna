@@ -227,7 +227,7 @@ class Parser:
             if isinstance(st, A.JointStmt) and st.jkind in vocab.JOINT_KIND_SUGAR:
                 st.jkind = vocab.JOINT_KIND_SUGAR[st.jkind]
                 if (st.dof_expr is None and st.dof_name
-                        and st.dof_name not in animated and st.name not in animated):
+                        and st.name not in animated):
                     extra.append(A.AnimateStmt(st.line, st.col,
                                                name=st.name, mode="loop"))
         return body + extra
