@@ -81,6 +81,10 @@ def setup_scene(size, samples, center, span):
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.samples = samples
+    # Ubuntu distribution Blender may lack OpenImageDenoise entirely. Cycles
+    # still renders without it; disable both render and viewport denoising.
+    for layer in scene.view_layers:
+        layer.cycles.use_denoising = False
     scene.render.resolution_x = size
     scene.render.resolution_y = size
     scene.render.resolution_percentage = 100
