@@ -1589,7 +1589,7 @@ mod tests {
     #[test]
     fn bare_spin_desugars_to_hinge_with_default_dof_and_loop() {
         // `spin` → `hinge`, DOF defaults to `<joint>: angle in 0..tau`, plus an
-        // implicit `animate <dof> loop` (port of parser.py's `_desugar_spins`).
+        // implicit `animate <joint> loop` (port of parser.py's `_desugar_spins`).
         let b = body("s = shape {\n  joint twirl = spin drum to:ax\n}\n");
         assert_eq!(b.len(), 2, "joint + synthesized animate");
         match &b[0].kind {
@@ -1612,6 +1612,30 @@ mod tests {
                 assert_eq!(mode.as_deref(), Some("loop"));
             }
             other => panic!("expected a synthesized animate, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn spin_with_distinct_dof_animates_joint_identity_not_dof_label() {
+        // A DOF name is a physical coordinate label, not a rig animation target.
+        // The two names intentionally differ to catch accidental aliasing.
+        let b = body("s = shape {\n  joint wheel_spin = spin drum to:ax -> turn: angle\n}\n");
+        assert_eq!(b.len(), 2, "joint plus implicit animation");
+        match &b[0].kind {
+            StmtKind::Joint { name, kind, dof, .. } => {
+                assert_eq!(name, "wheel_spin");
+                assert_eq!(kind, "hinge");
+                assert!(matches!(dof, Some(Dof::Param { name, .. }) if name == "turn"));
+            }
+            other => panic!("expected a joint, got {other:?}"),
+        }
+        match &b[1].kind {
+            StmtKind::Animate { name, mode, .. } => {
+                assert_eq!(name, "wheel_spin");
+                assert_ne!(name, "turn");
+                assert_eq!(mode.as_deref(), Some("loop"));
+            }
+            other => panic!("expected implicit joint animation, got {other:?}"),
         }
     }
 
