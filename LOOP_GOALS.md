@@ -1,3 +1,11 @@
+### 2026-11-05 — Blender evaluated-geometry finite gate (render execution pending)
+
+- **Code:** [cf6df63](https://github.com/cordillera-labs/aitna/commit/cf6df635de3da0619b8ba86b9a7a0f6667f21fa8) strengthens the *real Blender consumer-side* `tools/iterate/render_animated_glb.py`: for all five corrected/control animation poses, require matching evaluated vertex counts (>100), finite world-space coordinates, and finite corrective deltas. This catches nonfinite skinned/morphed output before render or visual acceptance, rather than allowing invalid geometry to contaminate camera bounds/quality diagnostics.
+- **Evidence:** Source reviewed and GitHub accepted commit; **Blender execution not yet observed**. [Earlier run 42124897627](https://github.com/cordillera-labs/aitna/actions/runs/42124897627) was cancelled during cold Rust compilation, before export or render. Commit-associated PR-triggered run query for preceding head returned no runs; this does not prove no push runs exist. Do not claim rendered acceptance.
+- **I0–I3:** I0 analytic field semantics partial; I1 sculpted-host post-displacement seat regression pending; I2 typed joint+DOF/Ease pose response pending (nonconstant morph source regression authored but not accepted); I3 independent Blender final-geometry acceptance **pending**. This change improves its rejection checks, not implementation of I1/I2.
+- **Q0–Q7:** No new accepted matched renders, silhouette/strain/area metrics or anatomy assessment. Q0 taper/ellipse and Q7 animated organic visual gate pending; Q1–Q6 not accepted as visible-quality evidence.
+- **Next:** Inspect the first *current-head* non-cancelled export/render job logs; fix its first failure; download and inspect contact sheet/GIF before visual acceptance. Then prioritize completed-rest sculpted-host seating and typed resolved-pose responses. Keep PR #47 draft.
+
 # Aitna Engineering Loop — Organic Deformable Animation
 
 ### 2026-11-05 — preserve actual Blender CI render acceptance runs (execution pending)
