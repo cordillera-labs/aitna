@@ -269,6 +269,24 @@ impl Deformation {
             return Err("deformation: joint palette and transform counts disagree".into());
         }
         let completed_rest = complete_rest_fields(rest_address, rest_sculpt)?;
+        self.evaluate_completed_pose_at(completed_rest, rest_address, pose, joint_ids, posed_world, inverse_bind)
+    }
+
+    /// Lower a mesh that has already realized its permanent rest sculpt.
+    /// Exporters pass the completed mesh position and its separate stable
+    /// original chart address, preventing either double-sculpting or mask drift.
+    pub fn evaluate_completed_pose_at(
+        &self,
+        completed_rest: Vec3,
+        rest_address: Vec3,
+        pose: &std::collections::BTreeMap<String, f64>,
+        joint_ids: &[String],
+        posed_world: &[Mat4],
+        inverse_bind: &[Mat4],
+    ) -> Result<Vec3, String> {
+        if joint_ids.len() != posed_world.len() || joint_ids.len() != inverse_bind.len() {
+            return Err("deformation: joint palette and transform counts disagree".into());
+        }
         let corrected_rest = self.corrected_point_at(completed_rest, rest_address, pose)?;
         let influences = self.skin.weights(rest_address, joint_ids)?;
         evaluate_lbs_full(corrected_rest, &influences, posed_world, inverse_bind)
