@@ -103,7 +103,7 @@ jobs:
           (cd "$base"; PYTHONPATH="$base" AITNA_RUST_BIN="$base/rust/target/debug/aitna" \
              python3 -m grammar_freeze.ir_equiv --gate > "$GITHUB_WORKSPACE/evidence/ir-base.txt" 2>&1) || true
           (PYTHONPATH="$GITHUB_WORKSPACE" AITNA_RUST_BIN="$GITHUB_WORKSPACE/rust/target/debug/aitna" \
-             python3 -m grammar_freeze.ir_equiv --gate > evidence/ir-head.txt 2>&1) || true
+             python3 -m grammar_freeze.ir_equiv --gate --verbose > evidence/ir-head.txt 2>&1) || true
           # Preserve the comparator's failure status, but expose the exact
           # reference failures immediately rather than hiding them in a file
           # that is discarded when this mandatory gate stops the job.
