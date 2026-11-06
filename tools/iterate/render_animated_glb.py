@@ -148,7 +148,12 @@ def main():
     bounds = []
     for f, frame in zip(fractions, frames):
         a, b = coords(corrected, frame), coords(control, frame)
+        assert len(a) == len(b) and len(a) > 100, (
+            f"evaluated tissue topology differs at frame {frame}")
+        assert all(math.isfinite(c) for p in a + b for c in p), (
+            f"nonfinite evaluated skinned/morphed coordinate at frame {frame}")
         delta = displacement(a, b)
+        assert math.isfinite(delta), f"nonfinite corrective delta at frame {frame}"
         poses.append({"fraction": f, "frame": frame, "max_corrective_delta_m": delta})
         bounds.extend(a)
         bounds.extend(b)
