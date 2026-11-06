@@ -250,6 +250,25 @@ jobs:
                       assert image.size == (384, 384), path
                       assert max(ImageStat.Stat(image).stddev) > 2, f'blank render: {path}'
                       sheet.paste(image, (384 * col, 384 * row))
+          # The consumer-side geometry delta must also be visible in actual
+          # matched Cycles pixels, not merely present in a GLB accessor.
+          paired_differences = {}
+          for view in ('side', 'oblique'):
+              for t in (25, 50, 75, 100):
+                  with Image.open(out / f'corrected-{view}-{t:03d}.png') as ca, \
+                       Image.open(out / f'control-{view}-{t:03d}.png') as cb:
+                      a, b = ca.convert('RGB'), cb.convert('RGB')
+                      assert a.size == b.size
+                      diff = ImageChops.difference(a, b)
+                      changed = sum(1 for px in diff.getdata() if max(px) >= 8)
+                      paired_differences[f'{view}-{t:03d}'] = changed
+          assert max(paired_differences.values()) >= 10, (
+              'corrective geometry exists but produces no visible matched-pixel '
+              f'difference: {paired_differences}')
+          (out / 'paired-pixel-differences.json').write_text(
+              json.dumps(paired_differences, indent=2) + '\\n')
+          print('Corrected/control changed pixels (RGB delta >= 8):',
+                paired_differences)
           sheet.save(out / 'contact-sheet.png')
           with Image.open(out / 'corrected-side-000.png') as a, \
                Image.open(out / 'corrected-side-050.png') as b:
