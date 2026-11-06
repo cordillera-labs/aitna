@@ -1239,7 +1239,7 @@ fn default_travel_dof(dof: Option<Dof>) -> Option<Dof> {
 ///     its freed DOF (so it never trips the `hinge`/`slide` "no implicit DOF"
 ///     E-DOF), and the kind rewrites `spin` → `hinge`.
 ///  2. A default `loop` animation — a `spin` that nothing already animates gets
-///     an implicit `animate <dof> loop` appended (a bare spin spins on its own).
+///     an implicit `animate <joint> loop` appended (a bare spin spins on its own).
 ///     A coupled spin (`-> name = driver`) is NOT auto-looped (its driver
 ///     controls it). This is the implicit channel the checker analyzes to reach
 ///     W-ANIM-DEAD when the spun joint is dead/overridden.
@@ -1263,7 +1263,7 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
             continue;
         }
         *kind = "hinge".to_string();
-        // DOF defaults + the animate driver name. A coupled DOF (`-> n = expr`)
+        // DOF defaults; animation targets the joint identity, not its DOF label. A coupled DOF (`-> n = expr`)
         // keeps its driver and is never auto-looped, so it yields no name here.
         let auto_name: Option<String> = match dof {
             None => {
@@ -1304,7 +1304,7 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
                 // (`parser_postfreeze.py:217`).
                 extra.push(
                     StmtKind::Animate {
-                        name: dof_name,
+                        name: name.clone(),
                         domain: None,
                         mode: Some("loop".to_string()),
                         period: None,
