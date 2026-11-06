@@ -147,7 +147,10 @@ impl PoseDriver {
         if self.factors.is_empty() {
             return Err("corrective: pose driver needs at least one factor".into());
         }
-        let mut weight = 1.0;
+        // A response is a product of physical-DOF factors, not an ordered
+        // sequence of authored operations. Sort the evaluated factors before
+        // multiplication so reordering factors cannot alter f64 rounding.
+        let mut activations = Vec::with_capacity(self.factors.len());
         for f in &self.factors {
             let q = *pose
                 .get(&f.joint)
@@ -179,7 +182,15 @@ impl PoseDriver {
                     f.joint
                 ));
             }
+            activations.push(activation);
+        }
+        activations.sort_unstable_by(f64::total_cmp);
+        let mut weight = 1.0;
+        for activation in activations {
             weight *= activation;
+            if !weight.is_finite() {
+                return Err("corrective: pose response product is non-finite".into());
+            }
         }
         Ok(weight)
     }
@@ -725,6 +736,35 @@ mod tests {
                 },
             ],
         }
+    }
+
+    #[test]
+    fn pose_response_factor_order_is_deterministic_and_uses_physical_coordinates() {
+        let pose = std::collections::BTreeMap::from([
+            ("elbow".to_owned(), 1.0),
+            ("twist".to_owned(), 0.25),
+            ("slide".to_owned(), 0.3),
+        ]);
+        let factors = vec![
+            PoseFactor { joint: "elbow".into(), start: 0.0, end: 2.0 },
+            PoseFactor { joint: "twist".into(), start: 0.0, end: 1.0 },
+            PoseFactor { joint: "slide".into(), start: 0.0, end: 1.0 },
+        ];
+        let forward = PoseDriver { factors: factors.clone() }.evaluate(&pose).unwrap();
+        let backward = PoseDriver { factors: factors.into_iter().rev().collect() }
+            .evaluate(&pose).unwrap();
+        assert_eq!(forward.to_bits(), backward.to_bits());
+        assert!((forward - 0.0375).abs() < 1e-12);
+        // Neither animation duration nor declared joint bounds is part of
+        // this evaluation; only the resolved physical DOF values are inputs.
+        let altered = std::collections::BTreeMap::from([
+            ("elbow".to_owned(), 1.5),
+            ("twist".to_owned(), 0.25),
+            ("slide".to_owned(), 0.3),
+        ]);
+        assert!(PoseDriver { factors: vec![
+            PoseFactor { joint: "elbow".into(), start: 0.0, end: 2.0 },
+        ] }.evaluate(&altered).unwrap() > 0.5);
     }
 
     #[test]
