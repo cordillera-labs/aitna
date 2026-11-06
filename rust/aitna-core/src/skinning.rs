@@ -441,9 +441,14 @@ impl WeightField {
                 if factors.is_empty() {
                     return Err("skinning: empty field product".into());
                 }
+                // Field algebra is commutative: source declaration order must
+                // not determine rounding or exported skin weights.
+                let mut values = factors.iter().map(|f| f.evaluate(p))
+                    .collect::<Result<Vec<_>, _>>()?;
+                values.sort_unstable_by(f64::total_cmp);
                 let mut result = 1.0;
-                for f in factors {
-                    result *= f.evaluate(p)?;
+                for value in values {
+                    result *= value;
                 }
                 result
             }
@@ -451,11 +456,23 @@ impl WeightField {
                 if terms.is_empty() {
                     return Err("skinning: empty field sum".into());
                 }
-                let mut result = 0.0;
-                for f in terms {
-                    result += f.evaluate(p)?;
+                let mut values = terms.iter().map(|f| f.evaluate(p))
+                    .collect::<Result<Vec<_>, _>>()?;
+                values.sort_unstable_by(f64::total_cmp);
+                // Neumaier compensated reduction avoids losing small masks
+                // when large and small fields share a rest-domain sample.
+                let mut sum = 0.0_f64;
+                let mut correction = 0.0_f64;
+                for value in values {
+                    let next = sum + value;
+                    if sum.abs() >= value.abs() {
+                        correction += (sum - next) + value;
+                    } else {
+                        correction += (value - next) + sum;
+                    }
+                    sum = next;
                 }
-                result
+                sum + correction
             }
         };
         if !value.is_finite() || value < 0.0 {
