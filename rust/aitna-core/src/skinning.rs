@@ -710,6 +710,47 @@ mod tests {
     }
 
     #[test]
+    fn arbitrary_pose_evaluator_composes_sculpt_corrective_and_full_skin() {
+        let sculpt = DisplacementField {
+            vector: [0.0, 0.5, 0.0],
+            mask: WeightField::Ramp { axis: [1.0, 0.0, 0.0], start: 0.0, end: 2.0 },
+        };
+        let corrective = CorrectiveTarget {
+            name: "bulge".into(),
+            displacement: DisplacementField {
+                vector: [0.0, 0.0, 0.4],
+                mask: WeightField::Ramp { axis: [1.0, 0.0, 0.0], start: 0.0, end: 2.0 },
+            },
+            driver: PoseDriver { factors: vec![PoseFactor {
+                joint: "elbow".into(), start: 0.0, end: 2.0,
+            }] },
+        };
+        let deformation = Deformation { skin: joint_pair(), correctives: vec![corrective] };
+        let pose = std::collections::BTreeMap::from([("elbow".into(), 1.0)]);
+        let frames = vec![Mat4::IDENT; 2];
+        for divisions in [8, 64] {
+            for i in 0..=divisions {
+                let x = 2.0 * i as f64 / divisions as f64;
+                let actual = deformation.evaluate_pose_at(
+                    [x, 0.0, 0.0], std::slice::from_ref(&sculpt),
+                    &pose, &names(), &frames, &frames,
+                ).unwrap();
+                // Both spatial fields read x, not x after displacement.
+                assert!((actual[0] - x).abs() < 1e-12);
+                assert!((actual[1] - 0.25 * x).abs() < 1e-12);
+                assert!((actual[2] - 0.1 * x).abs() < 1e-12);
+            }
+        }
+        let other_clip_same_pose = deformation.evaluate_pose_at(
+            [1.0, 0.0, 0.0], &[sculpt], &pose, &names(), &frames, &frames,
+        ).unwrap();
+        assert!((other_clip_same_pose[2] - 0.1).abs() < 1e-12);
+        assert!(deformation.evaluate_pose_at(
+            [1.0, 0.0, 0.0], &[], &pose, &names(), &frames[..1], &frames,
+        ).unwrap_err().contains("counts disagree"));
+    }
+
+    #[test]
     fn fields_are_resolution_independent_and_normalized() {
         let b = joint_pair();
         let middle = b.sample([1.0, 0.0, 0.0], &names()).unwrap();
