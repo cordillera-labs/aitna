@@ -3602,22 +3602,28 @@ fn build_glb(
                 // stable chart address is the original rest position. This
                 // keeps sculpt, skin, appearance and corrective masks aligned.
                 let original_chart = p.source_rest.as_deref();
-                let displacements: Vec<[f64; 3]> = mesh
-                    .pos
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &p)| {
-                        let chart_address = original_chart.map(|points| points[i]).unwrap_or(p);
-                        target
-                            .displacement
-                            .evaluate(chart_address)
-                            .expect("validated corrective displacement")
+                // A morph target is the full engine evaluator at an authored
+                // physical response endpoint with neutral skin transforms,
+                // minus the already-completed rest mesh. Clip animation later
+                // supplies the actual response weight from resolved joint pose.
+                let endpoint_pose: std::collections::BTreeMap<String, f64> = target.driver.factors
+                    .iter().map(|factor| (factor.joint.clone(), factor.end)).collect();
+                let identity_frames = vec![aitna_core::mat4::Mat4::IDENT; joint_ids.len()];
+                let isolated = Deformation {
+                    skin: d.skin.clone(),
+                    correctives: vec![target.clone()],
+                };
+                let displacements: Vec<[f64; 3]> = mesh.pos.iter().enumerate()
+                    .map(|(i, &completed)| {
+                        let address = original_chart.map(|points| points[i]).unwrap_or(completed);
+                        let corrected = isolated.evaluate_completed_pose_at(
+                            completed, address, &endpoint_pose, &joint_ids,
+                            &identity_frames, &identity_frames,
+                        ).expect("validated corrective endpoint and skin fields");
+                        [corrected[0] - completed[0], corrected[1] - completed[1], corrected[2] - completed[2]]
                     })
                     .collect();
-                let corrected: Vec<[f64; 3]> = mesh
-                    .pos
-                    .iter()
-                    .zip(&displacements)
+                let corrected: Vec<[f64; 3]> = mesh.pos.iter().zip(&displacements)
                     .map(|(p, d)| [p[0] + d[0], p[1] + d[1], p[2] + d[2]])
                     .collect();
                 let target_normals = skin_vertex_normals(&corrected, &mesh.tris);
