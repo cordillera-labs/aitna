@@ -828,6 +828,48 @@ mod tests {
     }
 
     #[test]
+    fn physical_response_extrapolation_is_explicit_and_uses_shared_ease() {
+        let driver = PoseDriver { factors: vec![PoseFactor {
+            joint: "elbow".into(), start: 0.0, end: 2.0,
+        }] };
+        let ease = crate::easing::family("linear", "inOut").unwrap();
+        let pose = |q| std::collections::BTreeMap::from([("elbow".into(), q)]);
+        for q in [0.0, 0.25, 1.0, 1.75, 2.0] {
+            let p = pose(q);
+            let hold = driver.evaluate_with_ease_and_extrapolation(
+                &p, &ease, PoseExtrapolation::Hold).unwrap();
+            let extend = driver.evaluate_with_ease_and_extrapolation(
+                &p, &ease, PoseExtrapolation::Extend).unwrap();
+            let error = driver.evaluate_with_ease_and_extrapolation(
+                &p, &ease, PoseExtrapolation::Error).unwrap();
+            assert!((hold - q / 2.0).abs() < 1e-12);
+            assert_eq!(hold, extend);
+            assert_eq!(hold, error);
+        }
+        for (q, held, extended) in [(-1.0, 0.0, -0.5), (3.0, 1.0, 1.5)] {
+            let p = pose(q);
+            assert_eq!(driver.evaluate_with_ease_and_extrapolation(
+                &p, &ease, PoseExtrapolation::Hold).unwrap(), held);
+            assert_eq!(driver.evaluate_with_ease_and_extrapolation(
+                &p, &ease, PoseExtrapolation::Extend).unwrap(), extended);
+            assert!(driver.evaluate_with_ease_and_extrapolation(
+                &p, &ease, PoseExtrapolation::Error).unwrap_err()
+                .contains("outside response interval"));
+        }
+        // Reverse intervals retain physical orientation and extrapolation.
+        let reversed = PoseDriver { factors: vec![PoseFactor {
+            joint: "elbow".into(), start: 2.0, end: 0.0,
+        }] };
+        assert_eq!(reversed.evaluate_with_ease_and_extrapolation(
+            &pose(3.0), &ease, PoseExtrapolation::Extend).unwrap(), -0.5);
+        assert_eq!(reversed.evaluate_with_ease_and_extrapolation(
+            &pose(-1.0), &ease, PoseExtrapolation::Extend).unwrap(), 1.5);
+        assert!(driver.evaluate_with_ease_and_extrapolation(
+            &pose(f64::MAX), &ease, PoseExtrapolation::Extend).unwrap_err()
+            .contains("non-finite normalized"));
+    }
+
+    #[test]
     fn physical_pose_responses_reuse_ease_and_ignore_clip_and_dof_bounds() {
         let driver = PoseDriver { factors: vec![PoseFactor {
             joint: "elbow".into(), start: 0.5, end: 2.5,
