@@ -71,6 +71,33 @@ def coords(obj, frame):
         evaluated.to_mesh_clear()
 
 
+def skin_pose(obj):
+    """World-space joint matrices from the independent glTF-imported armature."""
+    modifiers = [m for m in obj.modifiers if m.type == "ARMATURE"]
+    assert len(modifiers) == 1 and modifiers[0].object is not None, (
+        f"expected one resolved armature on {obj.name}")
+    armature = modifiers[0].object
+    assert armature.pose and armature.pose.bones, "imported skin has no pose bones"
+    return {
+        bone.name: tuple(float(value) for row in
+                         (armature.matrix_world @ bone.matrix) for value in row)
+        for bone in armature.pose.bones
+    }
+
+
+def assert_matching_skin_poses(corrected, control, frame, tolerance=2e-4):
+    """Corrections must not alter the underlying joint animation q(t)."""
+    a, b = skin_pose(corrected), skin_pose(control)
+    assert a.keys() == b.keys(), (
+        f"corrected/control joint identities differ at frame {frame}: "
+        f"{sorted(a)} vs {sorted(b)}")
+    maximum = max(abs(x - y) for name in a for x, y in zip(a[name], b[name]))
+    assert math.isfinite(maximum) and maximum <= tolerance, (
+        f"corrected/control joint poses diverge at frame {frame}: "
+        f"maximum world-matrix component delta {maximum}")
+    return maximum
+
+
 def displacement(a, b):
     assert len(a) == len(b), "corrected/control vertex counts diverged"
     return max(math.dist(x, y) for x, y in zip(a, b))
@@ -152,6 +179,7 @@ def main():
     bounds = []
     for f, frame in zip(fractions, frames):
         a, b = coords(corrected, frame), coords(control, frame)
+        pose_matrix_delta = assert_matching_skin_poses(corrected, control, frame)
         assert len(a) == len(b) and len(a) > 100, (
             f"evaluated tissue topology differs at frame {frame}")
         assert all(math.isfinite(c) for p in a + b for c in p), (
@@ -169,6 +197,7 @@ def main():
                             min(v[i] for v in vertices) for i in range(3)])
         poses.append({
             "fraction": f, "frame": frame,
+            "max_joint_pose_matrix_delta": pose_matrix_delta,
             "max_corrective_delta_m": delta,
             "mean_corrective_delta_m": sum(distances) / len(distances),
             "p95_corrective_delta_m": distances[min(
