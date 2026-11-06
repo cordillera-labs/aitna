@@ -104,9 +104,31 @@ jobs:
              python3 -m grammar_freeze.ir_equiv --gate > "$GITHUB_WORKSPACE/evidence/ir-base.txt" 2>&1) || true
           (PYTHONPATH="$GITHUB_WORKSPACE" AITNA_RUST_BIN="$GITHUB_WORKSPACE/rust/target/debug/aitna" \
              python3 -m grammar_freeze.ir_equiv --gate > evidence/ir-head.txt 2>&1) || true
-          python3 packaging/compare_ir_baselines.py evidence/ir-base.txt evidence/ir-head.txt \
-            | tee evidence/ir-comparison.txt
-          cat evidence/ir-comparison.txt >> "$GITHUB_STEP_SUMMARY"
+          # Preserve the comparator's failure status, but expose the exact
+          # reference failures immediately rather than hiding them in a file
+          # that is discarded when this mandatory gate stops the job.
+          if python3 packaging/compare_ir_baselines.py evidence/ir-base.txt evidence/ir-head.txt \
+            | tee evidence/ir-comparison.txt; then
+            cat evidence/ir-comparison.txt >> "$GITHUB_STEP_SUMMARY"
+          else
+            cat evidence/ir-comparison.txt >> "$GITHUB_STEP_SUMMARY"
+            echo "### Head Python reference failures (mandatory gate)" >> "$GITHUB_STEP_SUMMARY"
+            sed -n '/^== ref-fail (/,$p' evidence/ir-head.txt | head -n 100 \
+              | tee evidence/ir-reference-failures.txt
+            cat evidence/ir-reference-failures.txt >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - name: Upload strict IR comparison diagnostics on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ir-parity-diagnostics
+          path: |
+            evidence/ir-base.txt
+            evidence/ir-head.txt
+            evidence/ir-comparison.txt
+            evidence/ir-reference-failures.txt
+          if-no-files-found: warn
       # These two golden-corpus geometry gates explicitly require release mode;
       # the optimizer makes them fast enough to complete without timing out.
       - name: Test geometry review parity (optimized, serialized)
