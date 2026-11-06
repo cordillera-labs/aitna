@@ -227,7 +227,8 @@ def main():
     assert len(set(frames)) == len(frames)
     corrected_triangles = evaluated_triangles(corrected)
     control_triangles = evaluated_triangles(control)
-    assert corrected_triangles == control_triangles and corrected_triangles, (\n        "corrected/control evaluated triangle topology differs")
+    assert corrected_triangles == control_triangles and corrected_triangles, (
+        "corrected/control evaluated triangle topology differs")
     poses = []
     bounds = []
     for f, frame in zip(fractions, frames):
