@@ -37,10 +37,22 @@ def read(path: str):
             f"{path}: FAIL count {counts['fail']} but parsed "
             f"{len(failures)} failures"
         )
-    if counts["pass"] + counts["provenance"] + counts["skip"] + counts["fail"] != counts["shapes"]:
-        raise ValueError(f"{path}: incomplete differential; refusing to pass")
+    # A reference compile failure is a classified shape outcome, not a missing
+    # shape. Include it in accounting, then reject it explicitly below so the
+    # actionable reference failure is not mislabeled as incomplete output.
+    accounted = sum(counts[k] for k in ("pass", "provenance", "skip", "fail", "ref_fail"))
+    if accounted != counts["shapes"]:
+        raise ValueError(
+            f"{path}: incomplete differential: {accounted}/{counts['shapes']} "
+            f"outcomes (PASS={counts['pass']}, PROV={counts['provenance']}, "
+            f"SKIP={counts['skip']}, FAIL={counts['fail']}, "
+            f"ref-fail={counts['ref_fail']}); refusing to pass"
+        )
     if counts["ref_fail"]:
-        raise ValueError(f"{path}: Python reference failed {counts['ref_fail']} cases")
+        raise ValueError(
+            f"{path}: Python reference failed {counts['ref_fail']} cases; "
+            "inspect the == ref-fail section of the saved IR report"
+        )
     return counts, failures
 
 
