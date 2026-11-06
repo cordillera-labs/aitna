@@ -158,7 +158,25 @@ def main():
             f"nonfinite evaluated skinned/morphed coordinate at frame {frame}")
         delta = displacement(a, b)
         assert math.isfinite(delta), f"nonfinite corrective delta at frame {frame}"
-        poses.append({"fraction": f, "frame": frame, "max_corrective_delta_m": delta})
+        # Independent evaluated-mesh metrics, not GLB accessor predictions.
+        # Mean and p95 distinguish localized tissue corrections from a
+        # single outlier vertex. Bounding-box extent changes expose gross
+        # silhouette changes, while retaining a reproducible numeric trace.
+        distances = sorted(math.dist(x, y) for x, y in zip(a, b))
+        extents = []
+        for vertices in (a, b):
+            extents.append([max(v[i] for v in vertices) -
+                            min(v[i] for v in vertices) for i in range(3)])
+        poses.append({
+            "fraction": f, "frame": frame,
+            "max_corrective_delta_m": delta,
+            "mean_corrective_delta_m": sum(distances) / len(distances),
+            "p95_corrective_delta_m": distances[min(
+                len(distances) - 1, math.ceil(.95 * len(distances)) - 1)],
+            "corrected_bounds_extent_m": extents[0],
+            "control_bounds_extent_m": extents[1],
+            "bounds_extent_delta_m": [x-y for x, y in zip(*extents)],
+        })
         bounds.extend(a)
         bounds.extend(b)
     assert poses[0]["max_corrective_delta_m"] < 1e-3, "correction active at rest"
