@@ -144,6 +144,23 @@ impl DisplacementField {
 
 impl PoseDriver {
     pub fn evaluate(&self, pose: &std::collections::BTreeMap<String, f64>) -> Result<f64, String> {
+        // The existing experimental activate(...) syntax denotes linear ease.
+        // A source-authored typed Ease can use the same evaluator without a
+        // second response-specific interpolation implementation.
+        let linear = crate::easing::family("linear", "inOut")
+            .expect("linear is a built-in Ease family");
+        self.evaluate_with_ease(pose, &linear)
+    }
+
+    /// Evaluate physical joint coordinates through Aitna's existing Ease
+    /// algebra, not animation time or a joint's declared bounds. Outside the
+    /// authored physical interval, the normalized input is held at 0 or 1;
+    /// the Ease controls interpolation and its own output shape.
+    pub fn evaluate_with_ease(
+        &self,
+        pose: &std::collections::BTreeMap<String, f64>,
+        ease: &crate::easing::Ease,
+    ) -> Result<f64, String> {
         if self.factors.is_empty() {
             return Err("corrective: pose driver needs at least one factor".into());
         }
@@ -176,9 +193,10 @@ impl PoseDriver {
                 else { (q - f.start) / span }
             } else if q >= f.start { 0.0 } else if q <= f.end { 1.0 }
             else { (f.start - q) / -span };
+            let activation = ease(activation);
             if !activation.is_finite() {
                 return Err(format!(
-                    "corrective: undefined activation for '{}'",
+                    "corrective: undefined eased activation for '{}'",
                     f.joint
                 ));
             }
