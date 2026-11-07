@@ -1,3 +1,9 @@
+### 2026-11-07 — six-DOF leg nonconstant corrective payload gate
+
+- **Code:** [78bd8fd](https://github.com/cordillera-labs/aitna/commit/78bd8fd194d33560e22274e3fdccebc9ac3412c8) strengthens the strict leg source-to-GLB job: inspect the actual packed scalar morph-weight sampler payload, reject nonfinite or constant values, and require more than metadata-only weight channels. This complements existing six-joint quaternion and Blender consumer checks; it is not an anatomical-quality acceptance.
+- **Evidence:** reviewed current source fixture and branch workflow; code committed but **no new CI execution or render inspection** was available for this change. Earlier real leg Blender/Cycles run [42364652324](https://github.com/cordillera-labs/aitna/actions/runs/42364652324) passed, but its tubular silhouette and blunt ends remain unacceptable as organic anatomy. Keep PR #47 draft and required render gate unchanged.
+- **Next:** inspect current-head CI for the first failure, correct any packed weight layout assumptions from real logs, then iterate on source-authored tapered thigh/calf and joint landmarks with paired real Cycles renders. I0–I3 and Q0–Q7 quality states are not promoted by this check.
+
 ### 2026-11-06 22:33 PST — arm fixture escaped-newline source repair
 
 - **Actual defect:** the current arm fixture had 11 literal `\\n` sequences embedded in three comment lines, causing `deform tissue with:weights(...)`, two late `displace` relations, a third `correct` relation, and `animate elbow pingpong period:2.2` to be swallowed as comments rather than source declarations. Replaced those escapes with real newlines in [822e04b](https://github.com/cordillera-labs/aitna/commit/822e04bc56c6862c8f8730e08f954d13255dda4e), restoring intended executable source. This plausibly explains previously weak/static animation despite a structurally animated GLB; **not yet proven** by fresh compilation or render.
