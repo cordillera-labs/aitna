@@ -1,3 +1,9 @@
+### 2026-11-07 16:28 PST — native trajectory timebase/parser regression (partial)
+
+- **Code:** [391893b](https://github.com/cordillera-labs/aitna/commit/391893b230e930408588b99f4e66132567d4a605) adds native Rust parser regressions for `trajectory:` with `rate:`/`pingpong`, and `period:`/`once` plus an ordinary callable expression AST. This specifically guards the future local-time sampling contract. No runtime evaluator or GLB baking was added; tests not locally executed.
+- **CI evidence:** latest inspected Debian run [42421251579](https://github.com/cordillera-labs/aitna/actions/runs/42421251579) at `be8bb31` failed in `Test language, WASM and GLB CLI (debug)` (job 128549946608). GitHub job metadata does not expose the actual compiler/test failure; no verified current-head render or trajectory-driven leg GLB. Do not infer the cause.
+- **Next:** obtain first actual CI error from job logs; fix build, implement typed q(t) function evaluation in native `anim.rs` and GLB sampler, add end-to-end test and independently inspect real Blender/Cycles gait frames. Keep PR #47 draft and strict gates.
+
 ### 2026-11-07 15:34 PDT — native trajectory parser regression coverage (partial)
 
 - **Code:** [e463e21](https://github.com/cordillera-labs/aitna/commit/e463e213acdf7b3532e342d537817f171c05d9a0) adds Rust parser tests for a named `trajectory:` function with a period, and for retaining conflicting `ease:` / `trajectory:` / `over` AST fields so semantic diagnostics can reject them. This is a substantive test slice, **not** runtime evaluation or GLB support. Tests have not been executed locally.
