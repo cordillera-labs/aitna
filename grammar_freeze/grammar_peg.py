@@ -865,12 +865,12 @@ def p_animate(toks, i):
         if not r:
             return None
         domain = r[0]; j = r[1]                           # a first-class ('range', lo, hi)
-    mode = period = rate = ease = None
+    mode = period = rate = ease = trajectory = None
     while True:
         t = toks[j]
         if is_word(t, *ANIM_MODES):
             mode = t.val; j += 1
-        elif is_label(t, 'period', 'rate', 'ease'):
+        elif is_label(t, 'period', 'rate', 'ease', 'trajectory'):
             r = p_operand(toks, j + 1)
             if not r:
                 return None
@@ -878,6 +878,8 @@ def p_animate(toks, i):
                 period = r[0]
             elif t.val == 'rate':
                 rate = r[0]
+            elif t.val == 'trajectory':
+                trajectory = r[0]
             else:
                 ease = r[0]
             j = r[1]
@@ -888,7 +890,7 @@ def p_animate(toks, i):
             domain = r[0]; j = r[1]
         else:
             break
-    return (('animate', name, domain, mode, period, rate, ease), j)
+    return (('animate', name, domain, mode, period, rate, ease, trajectory), j)
 
 
 def _starts_bare_domain(t):
