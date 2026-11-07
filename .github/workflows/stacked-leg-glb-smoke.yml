@@ -47,7 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence/leg
-          git rev-parse HEAD > evidence/leg/source-commit.txt
+          printf '%s\n' "$GITHUB_SHA" > evidence/leg/source-commit.txt
           sha256sum rust/target/debug/aitna > evidence/leg/cli-sha256.txt
           cp tools/research/quality_fixtures/stacked_six_dof_leg.aitna evidence/leg/stacked_six_dof_leg.aitna
       - uses: actions/upload-artifact@v4
