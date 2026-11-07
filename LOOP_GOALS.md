@@ -1,3 +1,9 @@
+### 2026-11-06 — bend-facing camera, 24-frame Cycles sequence and H.264 MP4 (CI pending)
+
+- **Implementation:** [0a686a8](https://github.com/cordillera-labs/aitna/commit/0a686a81840a33de7dd42e918d4b2360b3a78deb) adds a bend-facing oblique camera and a separate 24-frame full-clip Cycles sequence to `render_animated_glb.py`. Existing five-pose corrected/control mesh evaluation and strict off-keyframe checks remain.
+- **Workflow:** [e1252ca](https://github.com/cordillera-labs/aitna/commit/e1252ca062cf068323d4c314d20931eef42273b2) adds ffmpeg and H.264 CRF 17 MP4 export from **actual Blender PNGs**, 512px/20 Cycles samples, and adjusts the morph-target gate for the newly added third corrective. [29132b7](https://github.com/cordillera-labs/aitna/commit/29132b79b047fef3ce875e41801e7df58e2486a0) updates the contact-sheet dimensions to 512px. Render job remains required, not continue-on-error.
+- **Verification:** no current-head job or new MP4 inspected yet. The user-supplied older GIF shows a largely straight arm; new camera and frame count are intended to improve diagnosis, **not evidence of improved articulation**. Inspect the new artifact and check actual joint matrices, morph deltas, and silhouette at peak flexion. **I3/Q7 pending; Q0–Q6 unchanged.** Keep PR #47 draft.
+
 ### 2026-11-06 — visible arm quality iteration following inspected corrected-motion GIF (render pending)
 
 - **Observed image:** user-provided genuine `corrected-motion.gif` shows a nearly straight tubular silhouette, weak anatomical elbow landmark and no clearly legible elbow flexion in the displayed frames. This is a visual observation, not proof that animation channels are absent; inspect decoded skinning and joint poses before attributing the cause.
