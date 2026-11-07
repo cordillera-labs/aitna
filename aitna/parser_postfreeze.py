@@ -35,7 +35,7 @@ STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
            "import", "param", "where", "attach", "animate", "finish",
            "emboss", "engrave", "deform", "displace", "correct"}
 ANIM_MODES = vocab.ANIM_MODES              # single source (vocab) — shared with the checker
-ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
+ANIM_KEYARGS = {"period", "rate", "ease", "trajectory"}   # colon args after the mode
 
 
 def pipe_after_clause_msg(key: str) -> str:
@@ -325,7 +325,7 @@ class Parser:
         # to remember a fixed slot order (`… pingpong over 0..1` reads as naturally as
         # `… over 0..1 pingpong`).
         mode = ""
-        period = rate = ease = None
+        period = rate = ease = trajectory = None
         while True:
             pk = self.peek()
             if pk.kind == "IDENT" and pk.val in ANIM_MODES:
@@ -340,6 +340,8 @@ class Parser:
                     period = val
                 elif key == "rate":
                     rate = val
+                elif key == "trajectory":
+                    trajectory = val
                 else:
                     ease = val
             elif domain is None and self.at_word("over"):
@@ -350,7 +352,7 @@ class Parser:
             else:
                 break
         return self._finish(A.AnimateStmt(t.line, t.col, name=nm, domain=domain, mode=mode,
-                             period=period, rate=rate, ease=ease))
+                             period=period, rate=rate, ease=ease, trajectory=trajectory))
 
     def _starts_domain(self, allow_name: bool) -> bool:
         """Does the next token begin an animate range-domain? Two disjoint start-sets
