@@ -1427,6 +1427,36 @@ mod tests {
     }
 
     #[test]
+    fn trajectory_preserves_rate_and_pingpong_timebase() {
+        let b = body("s = shape {\n  animate ankle pingpong rate: 0.5 trajectory: ankle_path\n}\n");
+        match &b[0].kind {
+            StmtKind::Animate { name, mode, rate, period, trajectory, ease, domain } => {
+                assert_eq!(name, "ankle");
+                assert_eq!(mode.as_deref(), Some("pingpong"));
+                assert!(rate.is_some(), "rate must survive for local-time sampling");
+                assert!(period.is_none(), "rate must not synthesize a period in the AST");
+                assert!(trajectory.is_some(), "trajectory expression must survive parsing");
+                assert!(ease.is_none());
+                assert!(domain.is_none());
+            }
+            other => panic!("expected animation, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn trajectory_preserves_once_mode_and_inline_function_call() {
+        let b = body("s = shape {\n  animate knee once period: 1.5 trajectory: gait(0.5)\n}\n");
+        match &b[0].kind {
+            StmtKind::Animate { mode, trajectory: Some(expr), .. } => {
+                assert_eq!(mode.as_deref(), Some("once"));
+                assert!(matches!(&expr.kind, ExprKind::Call { .. }),
+                    "a trajectory must retain the ordinary expression AST");
+            }
+            other => panic!("expected callable trajectory, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn trajectory_and_ease_are_retained_for_semantic_conflict_diagnostics() {
         let b = body("s = shape {\n  animate knee over 0..1 ease: linear trajectory: knee_walk period: 2\n}\n");
         let animation = b.iter().find(|s| matches!(s.kind, StmtKind::Animate { .. }))
