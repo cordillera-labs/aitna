@@ -171,6 +171,20 @@ jobs:
           assert report['poses'][0]['max_corrective_delta_m']<1e-3
           assert max(p['max_corrective_delta_m'] for p in report['poses'][1:])>1e-4
           assert len(report['motion_frames'])==24
+          # Consumer-side fractional-frame evaluation catches clips which only
+          # move at authored keys or whose morphs are disconnected on import.
+          off=report['off_keyframe']
+          assert abs(off['frame']-round(off['frame']))>1e-3, off
+          assert off['max_corrective_delta_m']>1e-4, off
+          joint_motion=report['joint_motion_max_matrix_component_from_rest']
+          assert len(joint_motion)>=6 and all(v>1e-4 for v in joint_motion.values()), joint_motion
+          # Inspect mesh topology after independent Blender evaluation at
+          # matched corrected/control poses, not merely GLB schema metadata.
+          for pose in report['poses']:
+              quality=pose['triangle_quality']
+              assert quality['triangle_count']>0, quality
+              assert quality['collapsed_triangle_count']==0, quality
+              assert quality['reversed_vs_control_triangle_count']==0, quality
           rows=[('corrected','side'),('control','side'),('corrected','oblique'),('control','oblique')]
           sheet=Image.new('RGB',(512*5,512*len(rows)))
           differences=[]
