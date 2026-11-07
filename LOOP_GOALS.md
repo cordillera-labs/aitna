@@ -1,3 +1,9 @@
+### 2026-11-06 21:33 PST — leg source preflight syntax repair; current-head render still unverified
+
+- **Actual fixture defect fixed:** [3463b92](https://github.com/cordillera-labs/aitna/commit/3463b92151ac67d96d00100d4e0cd8144060e778) closes the `deform tissue with:weights(...)` invocation. The previous last line `ankle_invert:ramp(...))` closed the ramp and field list but not the outer `weights(` call, so subsequent `displace`/ `correct` relations could not be parsed as intended. Preserve continuous rest-domain field authoring and six stacked DOFs.
+- **Evidence limitation:** source reviewed and defect repaired in repository; no local Aitna CLI compilation, successful GLB, current-head Blender run or inspected image in this iteration. GitHub connector cannot dispatch workflow runs and the generic fetch interface rejected the Actions workflow listing URL. Do not label the render gate green or claim that this is the only parse/export issue. Existing strict leg workflow remains required.
+- **Next:** inspect current-head `stacked-leg-glb-smoke.yml` export job and fix its first actual error; then run independent Blender/Cycles pose, morph and matched-image checks, inspect the 24-frame MP4 and numeric manifest. I0–I3 and Q0–Q7 acceptance unchanged. PR #47 remains draft.
+
 ### 2026-11-06 20:37 PST — six-axis GLB numeric motion gate (CI execution pending)
 
 - **Implementation:** [2a122b9](https://github.com/cordillera-labs/aitna/commit/2a122b991bba9017f202139916a44d2dcb905bb9) strengthens the leg export job by decoding actual binary GLB rotation sampler VEC4 values, checking quaternion normalization and requiring **six distinct nodes with nonconstant rotations**, rather than accepting six structurally present but frozen channels. This is a strict production-export gate, not a substitute for Blender-evaluated skinning or Cycles visual acceptance.
