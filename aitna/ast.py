@@ -161,6 +161,7 @@ class AnimateStmt(Node):           # animate <name> [over] [<range>] [loop|pingp
     period: Node = None            # seconds per cycle (timebase) — excl. with rate
     rate: Node = None              # cycles per second — excl. with period
     ease: Node = None              # Ease value shaping normalized progress (§9)
+    trajectory: Node = None        # Typed function of local animation time (seconds)
 
 
 @dataclass
