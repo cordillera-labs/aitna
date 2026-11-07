@@ -1,3 +1,9 @@
+### 2026-11-06 — six-DOF leg real Blender/Cycles rendering workflow (unverified)
+
+- [754e9b1](https://github.com/cordillera-labs/aitna/commit/754e9b11bf4d5653cd3465b78fe561de10e3c460) parameterizes the independent Blender consumer renderer for expected morph count and leg-specific oblique motion camera, retaining corrected/control pose-matrix, topology, off-keyframe and vertex delta checks.
+- [04bb8dd](https://github.com/cordillera-labs/aitna/commit/04bb8dd2946ec29418bb731f4f08943a54293aa4) adds required `.github/workflows/stacked-leg-glb-smoke.yml`: source->production CLI GLB, control without corrections, six distinct animated rotation nodes, two morph targets, independent Blender/Cycles 512px matched five-pose corrected/control diagnostics, 24 real motion frames, contact sheet, GIF and H.264 CRF17 MP4. Uses AVX render runner; no continue-on-error. [381c244](https://github.com/cordillera-labs/aitna/commit/381c244ec78a45fcddc8671f172834fa4d79b5d6) fixes a missing closing parenthesis in the source leg ankle-roll axis.
+- **Status:** pipeline authored, **no completed CI run or image inspected**. The fixture's joint/weight mapping and multiple independent animation periods may expose real unsupported compiler/GLB/Blender behaviors; fix first failing job from logs. Passing schema assertions alone is not visual acceptance. I0–I3/Q0–Q7 unchanged; Q7 leg visual acceptance pending. Keep PR #47 draft.
+
 ### 2026-11-06 — bend-facing camera, 24-frame Cycles sequence and H.264 MP4 (CI pending)
 
 - **Implementation:** [0a686a8](https://github.com/cordillera-labs/aitna/commit/0a686a81840a33de7dd42e918d4b2360b3a78deb) adds a bend-facing oblique camera and a separate 24-frame full-clip Cycles sequence to `render_animated_glb.py`. Existing five-pose corrected/control mesh evaluation and strict off-keyframe checks remain.
