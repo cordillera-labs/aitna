@@ -71,7 +71,7 @@ jobs:
           # escaped newlines were accidentally embedded in fixture comments.
           # Assert the intended production coverage before constructing a control.
           import re
-          assert r'\\n' not in src, 'literal escaped newline in leg source'
+          assert r'\n' not in src, 'literal escaped newline in leg source'
           statements = [line.strip() for line in src.splitlines()
                         if line.strip() and not line.lstrip().startswith('#')]
           def count(prefix):
