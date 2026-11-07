@@ -27,6 +27,9 @@ jobs:
     container:
       image: ubuntu:24.04
     timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
     steps:
@@ -138,6 +141,9 @@ jobs:
     container:
       image: ubuntu:24.04
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
       - run: |
           apt-get update
