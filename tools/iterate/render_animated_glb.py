@@ -235,10 +235,12 @@ def main():
     assert corrected_triangles == control_triangles and corrected_triangles, (
         "corrected/control evaluated triangle topology differs")
     poses = []
+    joint_poses = []
     bounds = []
     for f, frame in zip(fractions, frames):
         a, b = coords(corrected, frame), coords(control, frame)
         pose_matrix_delta = assert_matching_skin_poses(corrected, control, frame)
+        joint_poses.append(skin_pose(corrected))
         assert len(a) == len(b) and len(a) > 100, (
             f"evaluated tissue topology differs at frame {frame}")
         assert all(math.isfinite(c) for p in a + b for c in p), (
@@ -268,6 +270,21 @@ def main():
         })
         bounds.extend(a)
         bounds.extend(b)
+    # Independent joint-motion evidence: a static rig with animated morphs
+    # must not masquerade as genuine articulated motion.
+    rest_joint_poses = joint_poses[0]
+    joint_motion = {
+        name: max(max(abs(a-b) for a,b in zip(rest_joint_poses[name], pose[name]))
+                  for pose in joint_poses[1:])
+        for name in rest_joint_poses
+    }
+    assert max(joint_motion.values()) > 1e-3, (
+        f"imported armature did not articulate: {joint_motion}")
+    if opt.fixture == "leg":
+        # The leg is a stacked-DOF test. Require multiple independently
+        # moving joint frames, not just a moving hip root or morph-only clip.
+        assert sum(delta > 1e-3 for delta in joint_motion.values()) >= 3, (
+            f"stacked leg has fewer than three moving skin joint frames: {joint_motion}")
     assert poses[0]["max_corrective_delta_m"] < 1e-3, "correction active at rest"
     assert max(x["max_corrective_delta_m"] for x in poses[1:]) > 1e-4, (
         "no corrective deformation evaluated by Blender")
@@ -329,6 +346,7 @@ def main():
                          "max_joint_pose_matrix_delta": off_pose_delta,
                          "max_corrective_delta_m": off_delta},
         "poses": poses,
+        "joint_motion_max_matrix_component_from_rest": joint_motion,
         "motion_frames": motion_frames,
         "motion_view": "oblique" if opt.fixture == "leg" else "bend",
         "fixture": opt.fixture,
