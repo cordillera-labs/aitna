@@ -183,7 +183,7 @@ fn pipe_after_clause(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> Option<
         return None;
     }
     match line.iter().rev().find(|t| matches!(t, Tok::Label(_))) {
-        Some(Tok::Label(k)) if matches!(*k, "period" | "rate" | "ease") => Some(k.to_string()),
+        Some(Tok::Label(k)) if matches!(*k, "period" | "rate" | "ease" | "trajectory") => Some(k.to_string()),
         _ => None,
     }
 }
@@ -446,8 +446,8 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
                 walk_dof_for_applied_value(d, hits);
             }
         }
-        StmtKind::Animate { domain, period, rate, ease, .. } => {
-            for e in [domain, period, rate, ease].into_iter().flatten() {
+        StmtKind::Animate { domain, period, rate, ease, trajectory, .. } => {
+            for e in [domain, period, rate, ease, trajectory].into_iter().flatten() {
                 walk_expr_for_applied_value(e, hits);
             }
         }
@@ -1091,15 +1091,16 @@ peg::parser! {
             domain0:animate_domain()?
             opts:animate_opt()* hi:position!() {
                 let mut domain = domain0;
-                let mut mode = None; let mut period = None; let mut rate = None; let mut ease = None;
+                let mut mode = None; let mut period = None; let mut rate = None; let mut ease = None; let mut trajectory = None;
                 for o in opts { match o {
                     AnimOpt::Mode(m) => mode = Some(m),
                     AnimOpt::Period(e) => period = Some(e),
                     AnimOpt::Rate(e) => rate = Some(e),
                     AnimOpt::Ease(e) => ease = Some(e),
+                    AnimOpt::Trajectory(e) => trajectory = Some(e),
                     AnimOpt::Over(e) => domain = Some(e),
                 }}
-                StmtKind::Animate { name: name.to_string(), domain, mode, period, rate, ease }.spanned(span_of(spans, lo, hi))
+                StmtKind::Animate { name: name.to_string(), domain, mode, period, rate, ease, trajectory }.spanned(span_of(spans, lo, hi))
             }
         rule animate_domain() -> Expr =
             kw("over") r:range() { r }
@@ -1115,6 +1116,7 @@ peg::parser! {
             / lbl("period") e:operand() { AnimOpt::Period(e) }
             / lbl("rate") e:operand() { AnimOpt::Rate(e) }
             / lbl("ease") e:operand() { AnimOpt::Ease(e) }
+            / lbl("trajectory") e:operand() { AnimOpt::Trajectory(e) }
             / kw("over") r:range() { AnimOpt::Over(r) }
         rule anim_mode() -> String =
             kw("loop") { "loop".into() } / kw("pingpong") { "pingpong".into() }
@@ -1343,6 +1345,7 @@ enum AnimOpt {
     Period(Expr),
     Rate(Expr),
     Ease(Expr),
+    Trajectory(Expr),
     Over(Expr),
 }
 
