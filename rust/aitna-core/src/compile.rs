@@ -4365,6 +4365,7 @@ fn shape_channels(body: &[Stmt], rel: &relations::RelationAnalysis) -> Vec<Chann
             period,
             rate,
             ease,
+            trajectory: _,
         } = &st.kind
         else {
             continue;
