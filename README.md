@@ -34,6 +34,21 @@ A curved conveyor: cleats instanced along the belt, driven by one `travel` DOF o
 the curved path, with a material bound by name and a looping animation channel.
 Parts keep their names and provenance all the way down to the IR.
 
+## Architectural direction
+
+**Aitna describes what a 3D object is, not how it must be represented.**
+Its source and typed IR preserve the model's mathematical meaning, so meshes,
+distance fields, and future GPU-native execution can be alternative lowerings.
+This supports agent-native authoring: revise named structures, relationships,
+deformation equations, and material fields rather than treating baked geometry
+as the source of truth.
+
+**Standard-format export remains first-class.** GLB/glTF and other interoperable
+outputs are essential for practical use and adoption, alongside a potential
+Aitna-native renderer. Every backend must preserve semantics or explicitly
+report approximations and unsupported features. See the
+[architectural north star](agent-plans/aitna-architectural-north-star.md).
+
 ## What's here
 
 | | |
