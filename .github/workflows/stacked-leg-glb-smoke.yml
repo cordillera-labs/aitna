@@ -40,6 +40,23 @@ jobs:
       - name: Build actual Aitna CLI
         working-directory: rust
         run: cargo build --locked -p aitna-cli
+      - name: Record exact CLI and source provenance
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/leg
+          git rev-parse HEAD > evidence/leg/source-commit.txt
+          sha256sum rust/target/debug/aitna > evidence/leg/cli-sha256.txt
+          cp tools/research/quality_fixtures/stacked_six_dof_leg.aitna evidence/leg/stacked_six_dof_leg.aitna
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aitna-six-dof-leg-native-cli
+          path: |
+            rust/target/debug/aitna
+            evidence/leg/source-commit.txt
+            evidence/leg/cli-sha256.txt
+            evidence/leg/stacked_six_dof_leg.aitna
+          if-no-files-found: error
+          retention-days: 14
       - name: Export six-DOF source and matched uncorrected control
         run: |
           set -euo pipefail
