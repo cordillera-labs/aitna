@@ -38,6 +38,10 @@ stacked_six_dof_leg = shape {
   # Rest sculpt and two independent pose-dependent corrections.
   displace tissue with:displacement(vector:(0,0.045,0.012), mask:(ramp(along:(-1,0,0), over:0.12..0.32) * complement(ramp(along:(-1,0,0), over:0.58..0.78)) * ramp(along:(0,1,0), over:0.0..0.08)))
   displace tissue with:displacement(vector:(0,0.03,-0.014), mask:(ramp(along:(-1,0,0), over:1.05..1.20) * complement(ramp(along:(-1,0,0), over:1.48..1.62)) * ramp(along:(0,1,0), over:0.0..0.08)))
+  # Q0: asymmetric thigh and calf volume, tapered by continuous axial windows.
+  # These are rest-chart fields, not vertex offsets; preserve skin/material charts.
+  displace tissue with:displacement(vector:(0,0.032,0.016), mask:(ramp(along:(-1,0,0), over:0.08..0.24) * complement(ramp(along:(-1,0,0), over:0.55..0.83)) * ramp(along:(0,1,0), over:-0.03..0.08)))
+  displace tissue with:displacement(vector:(0,0.026,-0.012), mask:(ramp(along:(-1,0,0), over:0.99..1.18) * complement(ramp(along:(-1,0,0), over:1.43..1.68)) * ramp(along:(0,1,0), over:-0.03..0.08)))
   correct knee_volume on:tissue with:displacement(vector:(0,0.060,0), mask:(ramp(along:(-1,0,0), over:0.72..0.83) * complement(ramp(along:(-1,0,0), over:0.98..1.12)))) when:activate(knee_flex, over:0.3..1.8)
   correct ankle_fold on:tissue with:displacement(vector:(0,0.018,0.015), mask:(ramp(along:(-1,0,0), over:1.55..1.66) * complement(ramp(along:(-1,0,0), over:1.76..1.82)))) when:activate(ankle_flex, over:0.05..0.45)
 
