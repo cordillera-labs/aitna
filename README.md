@@ -53,28 +53,42 @@ report approximations and unsupported features. See the
 
 | | |
 |---|---|
-| `aitna/` | the reference implementation (Python, **stdlib-only**) — lexer, parser, checker, IR, rig math, plus the Blender backend under `aitna/bpy/` |
+| `aitna/` | the Python reference implementation and optional Blender backend under `aitna/bpy/` |
 | `spec/` | the normative documents: grammar, operational semantics, IR contract, cheatsheet |
 | `grammar_freeze/` | the grammar conformance harness — corpus oracle, equivalence checks, comment fidelity |
-| `ide/` | the web editor: edit, check, realize, and pose in the browser — a STATIC page, no server needed |
-| `rust/` | reserved for the Rust/wasm port (see `rust/README.md`) |
+| `ide/` | the browser-based editor: edit, check, realize, and pose without a server |
+| `rust/` | the Rust language core, native `aitna` CLI, and browser/WASM realizer (see `rust/README.md`) |
+| `packaging/` | Debian CLI packaging and GLB validation tooling |
 
 ## Getting started
 
-The core has no third-party dependencies:
+Build the native Rust CLI (requires Rust and Cargo):
 
 ```bash
-python3 -m aitna.cli aitna/assets/lib/belt_curve.aitna          # check a program
-python3 -m aitna.cli aitna/assets/lib/belt_curve.aitna --ir     # emit its canonical IR
-python3 -m aitna.run_tests                                      # run the suites
+cd rust
+cargo build --release --locked -p aitna-cli
+cd ..
 ```
 
-Realizing geometry needs [Blender](https://www.blender.org/) 5.x, which is
-optional — the parser, checker, IR, and rig math never touch it:
+From the repository root, check a source model, compile its IR, and export a
+GLB with geometry and materials:
 
 ```bash
-python3 -m aitna.bpy.transpile aitna/assets/lib/belt_curve.aitna --res 640
+rust/target/release/aitna check aitna/eval/programs/beacon_plinth.aitna
+rust/target/release/aitna compile --json aitna/eval/programs/beacon_plinth.aitna
+rust/target/release/aitna export glb aitna/eval/programs/beacon_plinth.aitna -o beacon_plinth.glb
 ```
+
+The CLI exports GLB **directly**, without Blender, Python, Node, or a graphics
+stack. For an installed CLI, use `aitna` instead of
+`rust/target/release/aitna`. Prebuilt Linux amd64 Debian packages, when
+available, are published under [GitHub Releases](https://github.com/cordillera-labs/aitna/releases);
+see [CLI packaging](packaging/README.md) for installation details and options
+such as `--target`, `--params`, `--clip`, and `--texture-size`.
+
+Blender is **optional** for visualizing or rendering an exported GLB, or for
+using the Python reference implementation's Blender backend. It is not
+required to compile, check, or export Aitna models.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full test matrix and the two
 house rules (golden files are contracts; the spec is normative).
