@@ -552,10 +552,18 @@ fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
             period,
             rate,
             ease,
+            trajectory,
         } = &st.kind
         else {
             continue;
         };
+        // Never silently export an eased range sweep when a direct-coordinate
+        // trajectory was authored. This must remain fail-closed until native
+        // typed trajectory evaluation is wired into the GLB sampler.
+        assert!(
+            trajectory.is_none(),
+            "trajectory: requires native typed animation sampling; refusing incorrect GLB export"
+        );
         let dom = crate::compile::domain_range_expr(domain.as_ref(), env)
             .or_else(|| jdom.get(name).copied());
         // period (s/cycle) wins; rate (cycles/s) is its reciprocal.
