@@ -286,6 +286,7 @@ pub enum StmtKind {
         period: Option<Expr>,
         rate: Option<Expr>,
         ease: Option<Expr>,
+        trajectory: Option<Expr>,
     },
     Import {
         path: String,
