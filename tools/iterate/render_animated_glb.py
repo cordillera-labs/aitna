@@ -54,7 +54,7 @@ def import_tissue(path, corrected):
     assert len(tissue.data.vertices) > 100, "skinned tissue unexpectedly small"
     if corrected:
         keys = tissue.data.shape_keys
-        assert keys and len(keys.key_blocks) >= 3, "two corrective morphs not imported"
+        assert keys and len(keys.key_blocks) >= 4, "three corrective morphs not imported"
     for o in meshes:
         o.hide_render = o != tissue  # Hide small visible joint guides.
     return tissue
@@ -190,6 +190,7 @@ def setup_scene(size, samples, center, span):
     for name, direction in (
         ("side", (0.08, 1, 0.1)),
         ("oblique", (0.55, 1, 0.70)),
+        ("bend", (0.15, 0.65, 1.0)),
     ):
         camera = bpy.data.cameras.new(name)
         obj = bpy.data.objects.new(name, camera)
@@ -211,8 +212,10 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--size", type=int, default=384)
     parser.add_argument("--samples", type=int, default=12)
+    parser.add_argument("--motion-frames", type=int, default=24)
     opt = parser.parse_args(args)
     assert 128 <= opt.size <= 1024 and 1 <= opt.samples <= 128
+    assert 8 <= opt.motion_frames <= 120
     opt.out.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -301,6 +304,19 @@ def main():
                 bpy.ops.render.render(write_still=True)
                 assert path.stat().st_size > 1000, f"empty PNG: {path}"
                 print("RENDER", path, flush=True)
+    # Full-resolution motion sequence from the actual imported animated GLB.
+    # Keep the five-pose corrected/control diagnostic images unchanged.
+    corrected.hide_render = False
+    control.hide_render = True
+    scene.camera = cameras["bend"]
+    motion_frames = [round(i * length * scene.render.fps / (opt.motion_frames - 1))
+                     for i in range(opt.motion_frames)]
+    for i, frame in enumerate(motion_frames):
+        scene.frame_set(frame)
+        path = opt.out / f"motion-{i:03d}.png"
+        scene.render.filepath = str(path.resolve())
+        bpy.ops.render.render(write_still=True)
+        assert path.stat().st_size > 1000
     manifest = {
         "provenance": "Aitna source -> native Rust GLB -> Blender glTF importer -> Cycles CPU",
         "github_sha": os.environ.get("GITHUB_SHA"),
@@ -311,6 +327,8 @@ def main():
                          "max_joint_pose_matrix_delta": off_pose_delta,
                          "max_corrective_delta_m": off_delta},
         "poses": poses,
+        "motion_frames": motion_frames,
+        "motion_view": "bend",
         "resolution": opt.size,
         "samples": opt.samples,
         "corrected_mesh": corrected.name,
