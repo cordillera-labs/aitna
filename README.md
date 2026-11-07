@@ -54,7 +54,14 @@ sculpted source model for every variation.
 **Aitna describes what a 3D object is, not how it must be represented.**
 Meshes and baked textures are useful outputs, not the authoritative source.
 The native CLI already exports standard **glTF/GLB** assets without Blender;
-interoperable exports remain a first-class commitment.
+interoperable exports remain a first-class commitment. GLBs can be imported
+into Blender for human editing and refinement. Aitna also has a Python
+**`bpy` backend** that builds native Blender meshes, objects and materials
+directly, allowing the same authored model to enter an artist's Blender
+workflow. This backend currently runs inside Blender to build and render
+scenes; standalone generated `bpy` scripts and automatic `.blend` project
+export are not yet provided. Edits made to exported geometry do not
+automatically round-trip into Aitna source.
 
 The longer-term goal is an **Aitna-native GPU rendering target** that can
 evaluate supported geometry, deformation and material equations directly in
@@ -157,8 +164,10 @@ the checkout root instead. For more options, including `--target`,
 `--params`, `--clip`, and `--texture-size`, see
 [CLI packaging](packaging/README.md).
 
-Blender is optional for rendering exported GLBs or using the Python reference
-backend; a GLB can also be opened by other compatible viewers and engines.
+Blender is optional: import the GLB for human editing, or use the
+[Python `bpy` backend](aitna/bpy/README.md) to construct and render a Blender
+scene directly. Neither Blender nor that backend is required for native GLB
+export, and GLBs also work with other compatible viewers and engines.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full test matrix and the two
 house rules (golden files are contracts; the spec is normative).
