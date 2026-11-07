@@ -26,7 +26,9 @@ field_sculpted_arm = shape {
   anchor axis_elbow = axis(segment((-0.9, 0, -0.06), (-0.9, 0, 0.06)))
   joint shoulder = hinge guide_shoulder to:axis_shoulder -> shoulder_a: angle in -0.5..0.5 rest: 0
   joint elbow = hinge guide_elbow on shoulder to:axis_elbow -> elbow_a: angle in 0..2.53 rest: 0
-  # A narrower transition isolates the hinge so flexion is easier to diagnose.\n  # Unlike a binary seam, this still blends continuously over 0.20 units.\n  deform tissue with:weights(shoulder: complement(ramp(along: (-1, 0, 0), over: 0.80..1.00)), elbow: ramp(along: (-1, 0, 0), over: 0.80..1.00))
+  # A narrower transition isolates the hinge so flexion is easier to diagnose.
+  # Unlike a binary seam, this still blends continuously over 0.20 units.
+  deform tissue with:weights(shoulder: complement(ramp(along: (-1, 0, 0), over: 0.80..1.00)), elbow: ramp(along: (-1, 0, 0), over: 0.80..1.00))
   # Twelve independent additive fields. All masks sample the unmodified rest surface.
   # Biceps, broad anterior-superior belly; deliberately asymmetric
   displace tissue with:displacement(vector:(0,0.120,0.042), mask:(ramp(along:(-1,0,0), over:0.12..0.40) * complement(ramp(along:(-1,0,0), over:0.78..1.10)) * ramp(along:(0,1,0), over:0.005..0.085) * ramp(along:(0,0,1), over:-0.060..0.055)))
@@ -58,8 +60,17 @@ field_sculpted_arm = shape {
   correct elbow_outer_volume on:tissue with:displacement(vector:(0,0.090,0.012), mask:(ramp(along:(-1,0,0), over:0.75..0.89) * complement(ramp(along:(-1,0,0), over:1.03..1.19)) * ramp(along:(0,1,0), over:0.012..0.075))) when:activate(elbow, over:0.35..1.9)
   # The inner elbow needs a localized furrow without imposing it at rest.
   correct elbow_inner_fold on:tissue with:displacement(vector:(0,0.025,0), mask:(ramp(along:(-1,0,0), over:0.83..0.97) * complement(ramp(along:(-1,0,0), over:1.07..1.18)) * ramp(along:(0,-1,0), over:0.018..0.08))) when:activate(elbow, over:0.40..1.95)
-  # Distinctive elbow-cap relief and distal forearm landmarks: the earlier\n  # render was nearly cylindrical and its silhouette hid the joint boundary.\n  # Keep these in the fixed rest domain; they are not time-driven morphs.\n  displace tissue with:displacement(vector:(0,-0.035,0.040), mask:(ramp(along:(-1,0,0), over:0.84..0.93) * complement(ramp(along:(-1,0,0), over:1.02..1.12)) * ramp(along:(0,0,1), over:0.018..0.075)))\n  displace tissue with:displacement(vector:(0,0.034,0.022), mask:(ramp(along:(-1,0,0), over:1.30..1.42) * complement(ramp(along:(-1,0,0), over:1.62..1.78)) * ramp(along:(0,1,0), over:0.012..0.075)))\n  # Additional outer-elbow volume is explicitly pose dependent, providing a\n  # localized control-versus-corrected silhouette difference at deep flexion.\n  correct elbow_posterior_cap on:tissue with:displacement(vector:(0,0.065,0.040), mask:(ramp(along:(-1,0,0), over:0.80..0.91) * complement(ramp(along:(-1,0,0), over:1.02..1.14)) * ramp(along:(0,0,1), over:0.008..0.070))) when:activate(elbow, over:0.50..1.95)\n  # Solid/object-space texture coordinates: no sliding under joint animation.
+  # Distinctive elbow-cap relief and distal forearm landmarks: the earlier
+  # render was nearly cylindrical and its silhouette hid the joint boundary.
+  # Keep these in the fixed rest domain; they are not time-driven morphs.
+  displace tissue with:displacement(vector:(0,-0.035,0.040), mask:(ramp(along:(-1,0,0), over:0.84..0.93) * complement(ramp(along:(-1,0,0), over:1.02..1.12)) * ramp(along:(0,0,1), over:0.018..0.075)))
+  displace tissue with:displacement(vector:(0,0.034,0.022), mask:(ramp(along:(-1,0,0), over:1.30..1.42) * complement(ramp(along:(-1,0,0), over:1.62..1.78)) * ramp(along:(0,1,0), over:0.012..0.075)))
+  # Additional outer-elbow volume is explicitly pose dependent, providing a
+  # localized control-versus-corrected silhouette difference at deep flexion.
+  correct elbow_posterior_cap on:tissue with:displacement(vector:(0,0.065,0.040), mask:(ramp(along:(-1,0,0), over:0.80..0.91) * complement(ramp(along:(-1,0,0), over:1.02..1.14)) * ramp(along:(0,0,1), over:0.008..0.070))) when:activate(elbow, over:0.50..1.95)
+  # Solid/object-space texture coordinates: no sliding under joint animation.
   # `tubular on tissue` / charted sweep selection remains a separate GLB gap.
   finish tissue with:skin_finish uv:box
-  # Preserve the full elbow sweep; do not substitute a cosmetic morph-only clip.\n  animate elbow pingpong period:2.2
+  # Preserve the full elbow sweep; do not substitute a cosmetic morph-only clip.
+  animate elbow pingpong period:2.2
 }
