@@ -241,15 +241,15 @@ jobs:
           times = [0, 25, 50, 75, 100]
           labels = [('corrected','side'),('control','side'),
                     ('corrected','oblique'),('control','oblique')]
-          sheet = Image.new('RGB', (384 * len(times), 384 * len(labels)), (24,28,37))
+          sheet = Image.new('RGB', (512 * len(times), 512 * len(labels)), (24,28,37))
           for row, (model, view) in enumerate(labels):
               for col, t in enumerate(times):
                   path = out / f'{model}-{view}-{t:03d}.png'
                   with Image.open(path) as source:
                       image = source.convert('RGB')
-                      assert image.size == (384, 384), path
+                      assert image.size == (512, 512), path
                       assert max(ImageStat.Stat(image).stddev) > 2, f'blank render: {path}'
-                      sheet.paste(image, (384 * col, 384 * row))
+                      sheet.paste(image, (512 * col, 512 * row))
           # The consumer-side geometry delta must also be visible in actual
           # matched Cycles pixels, not merely present in a GLB accessor.
           paired_differences = {}
