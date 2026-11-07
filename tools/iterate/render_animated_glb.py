@@ -44,7 +44,7 @@ def animation_duration(path):
     return max(times), len(doc["animations"])
 
 
-def import_tissue(path, corrected):
+def import_tissue(path, corrected, expected_correctives):
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(path.resolve()))
     meshes = [o for o in set(bpy.data.objects) - before if o.type == "MESH"]
@@ -54,7 +54,7 @@ def import_tissue(path, corrected):
     assert len(tissue.data.vertices) > 100, "skinned tissue unexpectedly small"
     if corrected:
         keys = tissue.data.shape_keys
-        assert keys and len(keys.key_blocks) >= 4, "three corrective morphs not imported"
+        assert keys and len(keys.key_blocks) >= expected_correctives + 1, (f"expected {expected_correctives} corrective morphs")
     for o in meshes:
         o.hide_render = o != tissue  # Hide small visible joint guides.
     return tissue
@@ -213,6 +213,8 @@ def main():
     parser.add_argument("--size", type=int, default=384)
     parser.add_argument("--samples", type=int, default=12)
     parser.add_argument("--motion-frames", type=int, default=24)
+    parser.add_argument("--expected-correctives", type=int, default=3)
+    parser.add_argument("--fixture", choices=("arm", "leg"), default="arm")
     opt = parser.parse_args(args)
     assert 128 <= opt.size <= 1024 and 1 <= opt.samples <= 128
     assert 8 <= opt.motion_frames <= 120
@@ -223,8 +225,8 @@ def main():
     length, count = animation_duration(opt.corrected)
     control_length, _ = animation_duration(opt.control)
     assert abs(length - control_length) < 0.01, "control clip duration differs"
-    corrected = import_tissue(opt.corrected, True)
-    control = import_tissue(opt.control, False)
+    corrected = import_tissue(opt.corrected, True, opt.expected_correctives)
+    control = import_tissue(opt.control, False, opt.expected_correctives)
     fractions = [0, .25, .5, .75, 1]
     frames = [round(f * length * scene.render.fps) for f in fractions]
     assert len(set(frames)) == len(frames)
@@ -308,7 +310,7 @@ def main():
     # Keep the five-pose corrected/control diagnostic images unchanged.
     corrected.hide_render = False
     control.hide_render = True
-    scene.camera = cameras["bend"]
+    scene.camera = cameras["oblique" if opt.fixture == "leg" else "bend"]
     motion_frames = [round(i * length * scene.render.fps / (opt.motion_frames - 1))
                      for i in range(opt.motion_frames)]
     for i, frame in enumerate(motion_frames):
@@ -328,7 +330,8 @@ def main():
                          "max_corrective_delta_m": off_delta},
         "poses": poses,
         "motion_frames": motion_frames,
-        "motion_view": "bend",
+        "motion_view": "oblique" if opt.fixture == "leg" else "bend",
+        "fixture": opt.fixture,
         "resolution": opt.size,
         "samples": opt.samples,
         "corrected_mesh": corrected.name,
