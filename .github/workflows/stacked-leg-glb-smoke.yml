@@ -1,0 +1,154 @@
+name: Aitna six-DOF leg real GLB animation and Cycles
+on:
+  push:
+    branches: [feat/skinned-deformation-phase1]
+    paths:
+      - '.github/workflows/stacked-leg-glb-smoke.yml'
+      - 'tools/research/quality_fixtures/stacked_six_dof_leg.aitna'
+      - 'tools/iterate/render_animated_glb.py'
+      - 'rust/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/stacked-leg-glb-smoke.yml'
+      - 'tools/research/quality_fixtures/stacked_six_dof_leg.aitna'
+      - 'tools/iterate/render_animated_glb.py'
+      - 'rust/**'
+  workflow_dispatch:
+concurrency:
+  group: aitna-leg-glb-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  export-leg:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64]
+    container:
+      image: ubuntu:24.04
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
+    steps:
+      - run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config libssl-dev python3
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        env:
+          RUSTUP_VERSION: '1.29.1'
+      - name: Build actual Aitna CLI
+        working-directory: rust
+        run: cargo build --locked -p aitna-cli
+      - name: Export six-DOF source and matched uncorrected control
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/leg
+          python3 - <<'PY'
+          from pathlib import Path
+          src = Path('tools/research/quality_fixtures/stacked_six_dof_leg.aitna').read_text()
+          control = ''.join(line for line in src.splitlines(keepends=True)
+                            if not line.lstrip().startswith('correct '))
+          Path('evidence/leg/leg_control.aitna').write_text(control)
+          PY
+          rust/target/debug/aitna export glb tools/research/quality_fixtures/stacked_six_dof_leg.aitna -o evidence/leg/leg_corrected.glb --json > evidence/leg/corrected_review.json
+          rust/target/debug/aitna export glb evidence/leg/leg_control.aitna -o evidence/leg/leg_control.glb --json > evidence/leg/control_review.json
+          python3 packaging/validate-glb.py evidence/leg/leg_corrected.glb evidence/leg/leg_control.glb
+          python3 - <<'PY'
+          import json, struct
+          from pathlib import Path
+          for name in ('corrected','control'):
+              review=json.loads(Path(f'evidence/leg/{name}_review.json').read_text())
+              assert review.get('animation_error') is None, review
+              assert review.get('deformation'), review
+          def load(name):
+              raw=Path(f'evidence/leg/leg_{name}.glb').read_bytes()
+              n,kind=struct.unpack_from('<I4s',raw,12)
+              assert kind==b'JSON'
+              return json.loads(raw[20:20+n])
+          a,b=load('corrected'),load('control')
+          def primitive(doc):
+              node=next(n for n in doc['nodes'] if n.get('extras',{}).get('aitna_part_id')=='tissue')
+              return doc['meshes'][node['mesh']]['primitives'][0]
+          assert len(primitive(a).get('targets',[]))==2, 'two source correctives required'
+          assert not primitive(b).get('targets'), 'control must have no correctives'
+          assert a.get('skins') and b.get('skins'), 'actual skinned mesh required'
+          channels=[c for anim in a.get('animations',[]) for c in anim['channels']]
+          rotation_targets={c['target']['node'] for c in channels if c['target']['path']=='rotation'}
+          assert len(rotation_targets)>=6, f'expected six distinct animated joints: {rotation_targets}'
+          assert any(c['target']['path']=='weights' for c in channels), 'corrective weights animation missing'
+          assert not any(c['target']['path']=='weights' for anim in b.get('animations',[]) for c in anim['channels'])
+          print('Six distinct rotation targets and two corrective morphs verified')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aitna-six-dof-leg-glbs
+          path: evidence/leg/
+          if-no-files-found: warn
+          retention-days: 14
+  render-leg:
+    name: Independent Blender/Cycles six-DOF leg render
+    needs: export-leg
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, avx]
+    container:
+      image: ubuntu:24.04
+    timeout-minutes: 45
+    steps:
+      - run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git blender ffmpeg python3 python3-numpy python3-pil
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: aitna-six-dof-leg-glbs
+          path: evidence/leg
+      - name: Render actual imported skinned and morphed geometry
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/leg/rendered
+          blender --background --factory-startup --threads 2 --python-exit-code 1 --python tools/iterate/render_animated_glb.py -- evidence/leg/leg_corrected.glb evidence/leg/leg_control.glb evidence/leg/rendered --fixture leg --expected-correctives 2 --size 512 --samples 20 --motion-frames 24 2>&1 | tee evidence/leg/rendered/blender.log
+      - name: Build real-frame contact sheet and MP4
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          import json
+          out=Path('evidence/leg/rendered')
+          report=json.loads((out/'manifest.json').read_text())
+          assert len(report['poses'])==5
+          assert report['poses'][0]['max_corrective_delta_m']<1e-3
+          assert max(p['max_corrective_delta_m'] for p in report['poses'][1:])>1e-4
+          assert len(report['motion_frames'])==24
+          rows=[('corrected','side'),('control','side'),('corrected','oblique'),('control','oblique')]
+          sheet=Image.new('RGB',(512*5,512*len(rows)))
+          differences=[]
+          for row,(model,view) in enumerate(rows):
+              for col,t in enumerate((0,25,50,75,100)):
+                  with Image.open(out/f'{model}-{view}-{t:03d}.png') as im:
+                      assert im.size==(512,512)
+                      sheet.paste(im.convert('RGB'),(col*512,row*512))
+          for view in ('side','oblique'):
+              for t in (25,50,75,100):
+                  with Image.open(out/f'corrected-{view}-{t:03d}.png') as a, Image.open(out/f'control-{view}-{t:03d}.png') as b:
+                      diff=ImageChops.difference(a.convert('RGB'),b.convert('RGB'))
+                      differences.append(sum(max(pixel)>=8 for pixel in diff.getdata()))
+          assert max(differences)>=10, f'no visible correction in Cycles pixels: {differences}'
+          sheet.save(out/'contact-sheet.png')
+          frames=[]
+          for i in range(24):
+              with Image.open(out/f'motion-{i:03d}.png') as im:
+                  frames.append(im.convert('RGB').copy())
+          frames[0].save(out/'corrected-motion.gif',save_all=True,append_images=frames[1:],duration=90,loop=0)
+          PY
+          ffmpeg -hide_banner -loglevel error -y -framerate 12 -i evidence/leg/rendered/motion-%03d.png -c:v libx264 -preset medium -crf 17 -pix_fmt yuv420p -movflags +faststart evidence/leg/rendered/corrected-motion.mp4
+          test -s evidence/leg/rendered/corrected-motion.mp4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aitna-six-dof-leg-rendered
+          path: evidence/leg/rendered/
+          if-no-files-found: warn
+          retention-days: 14
