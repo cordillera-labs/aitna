@@ -33,7 +33,8 @@ stacked_six_dof_leg = shape {
   deform tissue with:weights(
     hip_rotate:complement(ramp(along:(-1,0,0), over:0.45..0.95)),
     knee_flex:(ramp(along:(-1,0,0), over:0.45..0.95) * complement(ramp(along:(-1,0,0), over:1.35..1.75))),
-    ankle_invert:ramp(along:(-1,0,0), over:1.35..1.75))
+    ankle_invert:ramp(along:(-1,0,0), over:1.35..1.75)
+  )
   # Rest sculpt and two independent pose-dependent corrections.
   displace tissue with:displacement(vector:(0,0.045,0.012), mask:(ramp(along:(-1,0,0), over:0.12..0.32) * complement(ramp(along:(-1,0,0), over:0.58..0.78)) * ramp(along:(0,1,0), over:0.0..0.08)))
   displace tissue with:displacement(vector:(0,0.03,-0.014), mask:(ramp(along:(-1,0,0), over:1.05..1.20) * complement(ramp(along:(-1,0,0), over:1.48..1.62)) * ramp(along:(0,1,0), over:0.0..0.08)))
