@@ -1407,6 +1407,40 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn trajectory_driver_preserves_named_function_and_timebase() {
+        let b = body("s = shape {\n  animate knee loop period: 2.4 trajectory: knee_walk\n}\n");
+        let animation = b.iter().find(|s| matches!(s.kind, StmtKind::Animate { .. }))
+            .expect("explicit trajectory animation");
+        match &animation.kind {
+            StmtKind::Animate { name, mode, period, ease, trajectory, domain, .. } => {
+                assert_eq!(name, "knee");
+                assert_eq!(mode.as_deref(), Some("loop"));
+                assert!(period.is_some());
+                assert!(ease.is_none());
+                assert!(domain.is_none());
+                assert!(trajectory.is_some());
+            }
+            other => panic!("expected animate, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn trajectory_and_ease_are_retained_for_semantic_conflict_diagnostics() {
+        let b = body("s = shape {\n  animate knee over 0..1 ease: linear trajectory: knee_walk period: 2\n}\n");
+        let animation = b.iter().find(|s| matches!(s.kind, StmtKind::Animate { .. }))
+            .expect("explicit animation");
+        match &animation.kind {
+            StmtKind::Animate { ease, trajectory, domain, .. } => {
+                assert!(ease.is_some(), "checker must see conflicting ease");
+                assert!(trajectory.is_some(), "checker must see trajectory");
+                assert!(domain.is_some(), "checker must see forbidden over");
+            }
+            other => panic!("expected animate, got {other:?}"),
+        }
+    }
+
     // ---- real-span coverage (Stage 2) ----
 
     /// The substring the span points at, for assertions against source text.
