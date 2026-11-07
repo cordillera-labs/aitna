@@ -1,3 +1,9 @@
+### 2026-11-07 13:33 PDT — native Rust trajectory syntax integration (partial)
+
+- **Code:** [232d22e](https://github.com/cordillera-labs/aitna/commit/232d22eaf0c442d5bf7a4d02f7e68359ff29c2dc) adds `trajectory: Option<Expr>` to native Rust animation AST; [f8e4564](https://github.com/cordillera-labs/aitna/commit/f8e45642bedd56dd2326046148c602590100e692) parses `trajectory:` in Rust PEG, carries it into AST, and visits it for invalid applied-value checks. This is native parser support only, **not** evaluator/exporter support.
+- **Evidence:** inspected Rust AST/parser and accepted trajectory spec. No local Rust build or CI result was available in this run. Rust downstream pattern matches, IR serialization/parity, native semantic validation, shared function evaluation and actual GLB sampling still require integration and test. Do not claim feature complete or rendered.
+- **Next:** fix any native compile errors from the added AST field, add Rust/Python parser parity tests and strict fail-closed native semantic diagnostics; then implement typed trajectory function evaluation in exporter and render the externally generated leg gait. Keep PR #47 draft and all strict gates.
+
 ### 2026-11-07 12:38 PDT — trajectory parser regression tests; native exporter still blocked
 
 - **Code:** [406c1d5](https://github.com/cordillera-labs/aitna/commit/406c1d53624b8e9af1ef17ba67ec3ac88816bef6) adds Python reference/postfreeze parser tests for named `trajectory:` expressions and preservation of mutually exclusive/conflicting clauses for semantic rejection. These are regression tests, not native runtime support.
