@@ -62,33 +62,69 @@ report approximations and unsupported features. See the
 
 ## Getting started
 
-Build the native Rust CLI (requires Rust and Cargo):
+The native `aitna` CLI checks, compiles and exports models directly to GLB.
+**Blender, Python, Node and a graphics stack are not required** to use the CLI.
+
+### Install the Debian package (Linux amd64)
+
+Download the latest published `aitna_*_amd64.deb` **and its matching
+`.deb.sha256` file** from [GitHub Releases](https://github.com/cordillera-labs/aitna/releases).
+From the directory containing both downloads:
 
 ```bash
-cd rust
+sha256sum -c aitna_*_amd64.deb.sha256
+sudo apt install ./aitna_*_amd64.deb
+aitna --help
+```
+
+The published package targets x86-64 Debian/Ubuntu systems with
+`libc6 >= 2.35` (for example, Debian 12 or Ubuntu 22.04 and newer).
+**Release packages may lag development**; build from source for changes that
+have not been promoted to a release.
+
+### Build from source
+
+Requires [Rust and Cargo](https://rustup.rs/), Git, and a native C/C++ build
+toolchain. On Debian/Ubuntu, install the usual build dependencies with
+`sudo apt install build-essential pkg-config libssl-dev`.
+
+```bash
+git clone https://github.com/cordillera-labs/aitna.git
+cd aitna/rust
 cargo build --release --locked -p aitna-cli
 cd ..
+rust/target/release/aitna --help
 ```
 
-From the repository root, check a source model, compile its IR, and export a
-GLB with geometry and materials:
+If you already cloned the repository, start from `cd rust` rather than
+cloning again. The built executable is `rust/target/release/aitna` relative
+to the repository root. To use it as a regular `aitna` command, install it
+on your `PATH`, or invoke the binary by that path.
+
+### Check and export a model
+
+With the CLI installed, run:
 
 ```bash
-rust/target/release/aitna check aitna/eval/programs/beacon_plinth.aitna
-rust/target/release/aitna compile --json aitna/eval/programs/beacon_plinth.aitna
-rust/target/release/aitna export glb aitna/eval/programs/beacon_plinth.aitna -o beacon_plinth.glb
+aitna check model.aitna
+aitna compile --json model.aitna
+aitna export glb model.aitna -o model.glb
 ```
 
-The CLI exports GLB **directly**, without Blender, Python, Node, or a graphics
-stack. For an installed CLI, use `aitna` instead of
-`rust/target/release/aitna`. Prebuilt Linux amd64 Debian packages, when
-available, are published under [GitHub Releases](https://github.com/cordillera-labs/aitna/releases);
-see [CLI packaging](packaging/README.md) for installation details and options
-such as `--target`, `--params`, `--clip`, and `--texture-size`.
+Replace `model.aitna` with your own source file. To try an existing example
+from a source checkout, run:
 
-Blender is **optional** for visualizing or rendering an exported GLB, or for
-using the Python reference implementation's Blender backend. It is not
-required to compile, check, or export Aitna models.
+```bash
+aitna export glb aitna/eval/programs/beacon_plinth.aitna -o beacon_plinth.glb
+```
+
+Run that last command from the repository root, using the built binary path
+if you did not install it. For more CLI options, including `--target`,
+`--params`, `--clip`, and `--texture-size`, see
+[CLI packaging](packaging/README.md).
+
+Blender is optional for rendering exported GLBs or using the Python reference
+backend; a GLB can also be opened by other compatible viewers and engines.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full test matrix and the two
 house rules (golden files are contracts; the spec is normative).
