@@ -1,3 +1,9 @@
+### 2026-11-06 22:33 PST — arm fixture escaped-newline source repair
+
+- **Actual defect:** the current arm fixture had 11 literal `\\n` sequences embedded in three comment lines, causing `deform tissue with:weights(...)`, two late `displace` relations, a third `correct` relation, and `animate elbow pingpong period:2.2` to be swallowed as comments rather than source declarations. Replaced those escapes with real newlines in [822e04b](https://github.com/cordillera-labs/aitna/commit/822e04bc56c6862c8f8730e08f954d13255dda4e), restoring intended executable source. This plausibly explains previously weak/static animation despite a structurally animated GLB; **not yet proven** by fresh compilation or render.
+- **Evidence:** inspected actual branch fixture bytes and found 11 literal escapes across three lines. No current-head Actions run, new GLB, Blender image, or matched corrected/control quality measurement yet. Older arm render artifacts must not be used to accept this fix. Required arm/leg Blender gates remain blocking; PR #47 remains draft.
+- **Next:** compile corrected arm fixture through production Rust CLI, verify elbow rotation and nonconstant morph weights at off-keyframe times, then inspect real Blender/Cycles corrected/control contact sheet and 24-frame MP4. Check leg separately for animation channel emission; I0–I3 and Q0–Q7 acceptance states unchanged.
+
 ### 2026-11-06 21:33 PST — leg source preflight syntax repair; current-head render still unverified
 
 - **Actual fixture defect fixed:** [3463b92](https://github.com/cordillera-labs/aitna/commit/3463b92151ac67d96d00100d4e0cd8144060e778) closes the `deform tissue with:weights(...)` invocation. The previous last line `ankle_invert:ramp(...))` closed the ramp and field list but not the outer `weights(` call, so subsequent `displace`/ `correct` relations could not be parsed as intended. Preserve continuous rest-domain field authoring and six stacked DOFs.
