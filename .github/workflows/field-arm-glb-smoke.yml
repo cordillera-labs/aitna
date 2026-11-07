@@ -147,7 +147,7 @@ jobs:
                           if n.get('extras',{}).get('aitna_part_id') == 'tissue')
               return doc['meshes'][node['mesh']]['primitives'][0]
           targets = tissue_primitive(corrected).get('targets',[])
-          assert len(targets) == 2, f'expected two corrective morphs, got {len(targets)}'
+          assert len(targets) == 3, f'expected three corrective morphs, got {len(targets)}'
           assert not tissue_primitive(control).get('targets'), 'uncorrected control has morphs'
           channels = [c for c in corrected['animations'][0]['channels']
                       if c['target']['path'] == 'weights']
@@ -172,7 +172,7 @@ jobs:
               sampler=corrected['animations'][0]['samplers'][channel['sampler']]
               vals=accessor(corrected,binary,sampler['output'])
               assert len(vals)>=2 and min(vals) < 1e-5 and max(vals) > 0.5, vals
-          print('verified two pose-driven morph targets, nonconstant weights and an uncorrected control')
+          print('verified three pose-driven morph targets, nonconstant weights and an uncorrected control')
 
           PY
       - uses: actions/upload-artifact@v4
@@ -206,7 +206,7 @@ jobs:
           set -euo pipefail
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates git blender python3 python3-numpy python3-pil
+            ca-certificates git blender ffmpeg python3 python3-numpy python3-pil
           blender --background --factory-startup --python-exit-code 1 --python-expr \
             "import bpy, numpy; print('Blender', bpy.app.version_string, 'numpy', numpy.__version__)"
       - uses: actions/checkout@v4
@@ -223,7 +223,7 @@ jobs:
             --python tools/iterate/render_animated_glb.py -- \
             evidence/field-arm/sculpted_arm.glb \
             evidence/field-arm/arm_uncorrected.glb \
-            evidence/field-arm/rendered --size 384 --samples 12 \
+            evidence/field-arm/rendered --size 512 --samples 20 --motion-frames 24 \
             2>&1 | tee evidence/field-arm/rendered/blender.log
           test -s evidence/field-arm/rendered/manifest.json
       - name: Verify actual rendered motion and publish visual contact sheet and GIF
@@ -275,12 +275,23 @@ jobs:
               assert ImageChops.difference(a.convert('RGB'), b.convert('RGB')).getbbox(), \
                   'PNG renders show no visible animation'
           sequence = []
-          for t in [0, 25, 50, 75, 100, 75, 50, 25]:
-              with Image.open(out / f'corrected-side-{t:03d}.png') as image:
+          for i in range(len(report['motion_frames'])):
+              with Image.open(out / f'motion-{i:03d}.png') as image:
                   sequence.append(image.convert('RGB').copy())
           sequence[0].save(out / 'corrected-motion.gif', save_all=True,
-                           append_images=sequence[1:], duration=180, loop=0,
+                           append_images=sequence[1:], duration=90, loop=0,
                            optimize=False)
+          # MP4 preserves the true rendered frames with much better colour
+          # fidelity than GIF; never substitute synthetic interpolation.
+          import subprocess
+          subprocess.run([
+              'ffmpeg', '-hide_banner', '-loglevel', 'error', '-y',
+              '-framerate', '12', '-i', str(out / 'motion-%03d.png'),
+              '-c:v', 'libx264', '-preset', 'medium', '-crf', '17',
+              '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+              str(out / 'corrected-motion.mp4'),
+          ], check=True)
+          assert (out / 'corrected-motion.mp4').stat().st_size > 10000
           assert (out / 'contact-sheet.png').stat().st_size > 10000
           assert (out / 'corrected-motion.gif').stat().st_size > 10000
           print('Rendered and checked 20 real Blender/Cycles frames.')
@@ -288,7 +299,7 @@ jobs:
                 max(p['max_corrective_delta_m'] for p in report['poses']))
           PY
           echo "### Aitna animated arm render gate" >> "$GITHUB_STEP_SUMMARY"
-          echo "Blender CPU/Cycles: 20 pose/camera-matched PNGs, corrected-motion.gif, contact-sheet.png, and manifest.json in the **aitna-field-arm-rendered** artifact." >> "$GITHUB_STEP_SUMMARY"
+          echo "Blender CPU/Cycles: matched diagnostic PNGs, 24 motion PNGs, corrected-motion.mp4, corrected-motion.gif, contact-sheet.png, and manifest.json in the **aitna-field-arm-rendered** artifact." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
