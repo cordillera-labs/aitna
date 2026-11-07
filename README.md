@@ -150,8 +150,10 @@ aitna export glb coolant_stack.aitna --params '{"tanks":3,"tank_r":0.32}' -o coo
 aitna export glb coolant_stack.aitna --params '{"tanks":6,"tank_r":0.55}' -o coolant_stack_large.glb
 ```
 
-Run that last command from the repository root, using the built binary path
-if you did not install it. For more CLI options, including `--target`,
+Run the checked-in beacon example from the repository root; run the
+`coolant_stack` commands from wherever you saved that source file. If the
+CLI is not installed on your `PATH`, use `rust/target/release/aitna` from
+the checkout root instead. For more options, including `--target`,
 `--params`, `--clip`, and `--texture-size`, see
 [CLI packaging](packaging/README.md).
 
