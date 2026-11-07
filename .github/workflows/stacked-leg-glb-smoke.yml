@@ -67,6 +67,21 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           src = Path('tools/research/quality_fixtures/stacked_six_dof_leg.aitna').read_text()
+          # Source comments previously swallowed real declarations when literal
+          # escaped newlines were accidentally embedded in fixture comments.
+          # Assert the intended production coverage before constructing a control.
+          import re
+          assert r'\\n' not in src, 'literal escaped newline in leg source'
+          statements = [line.strip() for line in src.splitlines()
+                        if line.strip() and not line.lstrip().startswith('#')]
+          def count(prefix):
+              return sum(line.startswith(prefix) for line in statements)
+          assert count('joint ') == 6, 'leg must author six joints'
+          assert count('animate ') == 6, 'leg must animate all six joints'
+          assert count('displace tissue ') >= 4, 'leg rest sculpt missing'
+          assert count('correct ') == 2, 'leg must author two correctives'
+          assert count('deform tissue ') == 1, 'leg skin influence declaration missing'
+          assert count('finish tissue ') == 1, 'leg material declaration missing'
           control = ''.join(line for line in src.splitlines(keepends=True)
                             if not line.lstrip().startswith('correct '))
           Path('evidence/leg/leg_control.aitna').write_text(control)
