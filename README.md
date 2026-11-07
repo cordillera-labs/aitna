@@ -1,53 +1,77 @@
 # Aitna
 
-A domain-specific language for **authored, composable, typed 3D form**.
+**A language for agent-native, generative 3D modeling.**
 
-An Aitna program *denotes* a geometric form — it does not describe how to build
-one. Backends are interpreters of that denotation, so the same program can be
-realized as a mesh, a scene graph, or a distance field. The language is a small
-algebra of shapes and transforms with first-class typed parameters, named parts,
-frames, anchors, and surfaces, so authored structure survives lowering instead of
-being flattened to anonymous geometry.
+## Why Aitna?
 
-Aitna (Greek **Αἴτνα**) is the original name of Mount Etna, under which
-Hephaestus' forge was said to lie.
+Traditional 3D tools are built around a human authoring loop: sculpt or edit a
+mesh, inspect the result, and keep adjusting vertices, topology and weights.
+Meshes are excellent for that interaction, and for rendering and interchange.
+But a mesh is a poor **primary authoring representation for an agent**: its
+vertices do not explain which features are meaningful, how parts relate, or
+what to change when a design fails a constraint.
+
+**Aitna changes the loop:** define named parts, geometric relationships,
+typed parameters, materials and motion as a mathematical program; render and
+measure the result; diagnose problems; revise the expressions. The agent edits
+the *meaning* of the model rather than manipulating an anonymous surface.
+Aitna preserves that structure in its typed IR instead of flattening it away
+during authoring.
+
+### One model, an entire family of assets
+
+A parameterized Aitna model is also a **procedural asset generator**. Bounded
+numeric domains and enumerated choices describe a reproducible family of
+geometry. For a game, one source file could generate a whole population of
+distinct props, vehicles or modular structures by sampling dimensions,
+proportions and configurations—without manually authoring each mesh.
+
+For example, this model has both discrete and continuous build parameters:
 
 ```aitna
-let steel: Material = material name:"Steel" base_colour:(0.6,0.63,0.68) metallic:1.0 roughness:0.35
+coolant_stack = shape {
+  param tanks: count     in <3,4,6>  = 4
+  param tank_r: distance in 0.3..0.6 = 0.42
 
-belt_curve = shape {
-  param drive: ratio in 0..1 = 0
+  let tank: Solid       = cyl(tank_r, 1.1) |> bevel(0.03)
+  let ring_t: FrameSet  = ring(count:tanks, radius:0.9, at:(0, 0, 0.55))
 
-  let rail: Path = arc (0, 0, 0.05) 0.4 pi (pi/2)
-  part bed    = sweep (disc 0.03) along rail
-  part cleats = map count:6 of { i: index -> cube (0.06, 0.02, 0.04) |> move (i * 0.11, 0, 0.09) }
+  part base = cube((2.2, 2.2, 0.2)) |> bevel(0.04)
+  part bank = place(ring_t) of { tank }
+  part cap  = cone(1.0, 0.4) |> move((0, 0, 1.3))
 
-  joint run = travel cleats to:(arc (0, 0, 0.09) 0.4 pi (pi/2)) -> t = drive
-
-  finish bed with:steel
-
-  animate drive loop period: 1.6
+  anchor top = point(0, 0, 1.7)
 }
 ```
 
-A curved conveyor: cleats instanced along the belt, driven by one `travel` DOF on
-the curved path, with a material bound by name and a looping animation channel.
-Parts keep their names and provenance all the way down to the IR.
+Choosing three, four or six tanks and sampling their radius yields distinct,
+repeatable assets from the **same program**. An external pipeline can choose
+parameter sets and export each variant; Aitna does not require a separately
+sculpted source model for every variation.
 
-## Architectural direction
+### One mathematical model, multiple rendering targets
 
 **Aitna describes what a 3D object is, not how it must be represented.**
-Its source and typed IR preserve the model's mathematical meaning, so meshes,
-distance fields, and future GPU-native execution can be alternative lowerings.
-This supports agent-native authoring: revise named structures, relationships,
-deformation equations, and material fields rather than treating baked geometry
-as the source of truth.
+Meshes and baked textures are useful outputs, not the authoritative source.
+The native CLI already exports standard **glTF/GLB** assets without Blender;
+interoperable exports remain a first-class commitment.
 
-**Standard-format export remains first-class.** GLB/glTF and other interoperable
-outputs are essential for practical use and adoption, alongside a potential
-Aitna-native renderer. Every backend must preserve semantics or explicitly
-report approximations and unsupported features. See the
-[architectural north star](agent-plans/aitna-architectural-north-star.md).
+The longer-term goal is an **Aitna-native GPU rendering target** that can
+evaluate supported geometry, deformation and material equations directly in
+shaders or compute programs. Engines could drive those expressions with pose,
+physics or game state, potentially avoiding CPU-side remeshing and repeated
+baking, simplifying asset workflows and enabling more responsive objects.
+These are performance opportunities to **measure**, not guaranteed speedups;
+a hybrid renderer may still use meshes where they work best. The native
+renderer is a planned alternative target, **not** a current GLB feature.
+
+All targets should lower the **same mathematical meaning**, with explicit
+diagnostics for approximation or unsupported operations. See the
+[architectural north star](agent-plans/aitna-architectural-north-star.md) for
+the design principles and implementation path.
+
+Aitna (Greek **Αἴτνα**) is the original name of Mount Etna, beneath which
+Hephaestus' forge was said to lie.
 
 ## What's here
 
@@ -118,6 +142,14 @@ from a source checkout, run:
 aitna export glb aitna/eval/programs/beacon_plinth.aitna -o beacon_plinth.glb
 ```
 
+For a parameterized model like `coolant_stack` above, save the example as
+`coolant_stack.aitna` and export different members of its asset family:
+
+```bash
+aitna export glb coolant_stack.aitna --params '{"tanks":3,"tank_r":0.32}' -o coolant_stack_small.glb
+aitna export glb coolant_stack.aitna --params '{"tanks":6,"tank_r":0.55}' -o coolant_stack_large.glb
+```
+
 Run that last command from the repository root, using the built binary path
 if you did not install it. For more CLI options, including `--target`,
 `--params`, `--clip`, and `--texture-size`, see
@@ -131,29 +163,16 @@ house rules (golden files are contracts; the spec is normative).
 
 ## Design notes
 
-**The language is an algebra of bounded geometry — capabilities are
-interpreters, not features.** The foundation was built as a principled
-algebra: typed sorts, denotational programs, named structure, and bounded
-numeric domains on every degree of freedom. The recurring consequence is
-that new capabilities keep falling out without new syntax, because they are
-new *interpreters* of structure the algebra already carries. The declared
-domains are the animation contract and the validity bounds — and a sampler
-can read the same domains as a distribution, so every program is also a
-procedural generator of an asset family, and a parameter vector names a
-variant reproducibly. Rig semantics declared for animation double as
-liveness analysis for budget-aware export (what may be fused is derivable
-from what moves). Named parts and anchors declared for editing double as
-measurement recipes for machine-checkable constraints. The physical-claims
-lint reads the motion algebra as reachable configuration space. None of
-these were design goals of the constructs they reuse; they were latent in
-the denotation. That is the test the language is held to: a proposed
-construct earns its place by what it *denotes*, not by the feature that
-motivated it.
+**Capabilities are interpreters, not features.** The bounded, typed
+geometry algebra lets several tools reuse the same structure: parameter
+domains define reproducible asset families, rig laws support animation and
+liveness analysis, and named parts and anchors support measurement and
+validation. New backends should interpret these meanings, not introduce
+backend-specific definitions of the model.
 
 **The IR is the contract.** `aitna_ir` is a versioned wire format (`MAJOR.minor`)
-pinned by golden files: same major = readable, minor = additive. Anything
-downstream — the editor, other backends, the planned wasm core — depends on that
-contract rather than on this implementation.
+pinned by golden files: same major = readable, minor = additive. The editor, native CLI, browser/WASM core and future backends depend on that
+contract rather than on one particular realizer.
 
 **Ports conform against goldens, not against tests.** `aitna/golden/rigmath_golden.json`
 is every joint/part world matrix for a set of fixture assets at sampled DOF
