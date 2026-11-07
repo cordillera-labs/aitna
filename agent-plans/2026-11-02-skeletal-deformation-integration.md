@@ -4,6 +4,18 @@
 **Research:** PR #46 (`research/posed-path-sweep-spike`).  
 **Handoff:** skeletal skinning and pose-space correctives as engine-independent asset values.
 
+## Joint and coordinate terminology (clarification; no grammar change)
+
+Aitna's authored `joint` is **one degree of freedom**, not a container of multiple DOFs. Every joint has exactly one scalar **joint coordinate**, with physical kind `angle`, `distance`, or `ratio`; the optional `->` DOF label names that coordinate locally and does **not** create a second globally addressable rig entity. The joint declaration's name is the **joint identity** and is the animation target. In particular, `joint elbow = hinge ... -> flex: angle ...` identifies the joint as `elbow`, and labels its sole coordinate `flex`. Do not target `animate flex` or interpret `flex` as a separate joint.
+
+**Stacked joints** (`joint tilt = hinge head on pan ...`) are ordered compositions of one-DOF motions on the same subject, not multiple independent constraints in parallel between the same two rigid bodies. A compound physical articulation can be *lowered* from this chain for physics/IK, but does not require multi-DOF source joints or a second skeleton. The second joint's axis/frame follows the first joint's posed transform. Solvers must preserve this order and not assume that coincident axes imply a common articulation.
+
+In deformation and corrective APIs, prefer **resolved joint coordinate** (stable, instance-qualified joint ID + one typed physical scalar) over ambiguous phrases such as "joint+DOF identity", "joint DOFs" or "multi-DOF joint". A pose map keyed by joint ID is valid because there is exactly one coordinate per joint; its values must be resolved **after coupled parameter drivers** and expressed in physical units, not animation phase or normalized joint limits. A corrective depending on two axes names two stacked joint identities. The DOF label remains useful for authoring, diagnostics and the declared type/range, but is not a separate animation target. Preserve stable identities across instances and do not resolve by unqualified suffix.
+
+`spin` is shorthand for a cyclic single-DOF hinge; its implicit loop targets the **joint name** when the DOF is independent and no explicit animation targets that joint. A coupled `spin` does not invent an independent loop. This clarification aligns with `spec/GRAMMAR_SPEC.md` §3.4, the cheatsheet's multi-DOF mounts, `spec/aitna_operational_semantics.md`, and `aitna/assets/lib/u_joint.aitna`. It **does not ratify** the proposed `deform`/`correct` syntax.
+
+**Regression expectations:** test two stacked one-DOF joints on the same part, including axis-following, coupled drivers, identical local DOF labels on distinct joints, instance-qualified names, correction at equal physical pose under different animation clips/periods, and decoded off-keyframe GLB geometry. Do not conflate a passing schema test with validated solver behavior or visible render quality.
+
 ## Existing architecture (verified on `main`)
 
 - `ir::JointNode` is the existing articulated identity: id, parent, kind, pivot/axis, rest DOF, coupled drivers, travel curve and source/placement metadata. `rigmath::Joint` is its pose subset; `anim::rest_node_transforms` and `GltfClip` already produce glTF-compatible joint-local rest transforms and animated node TRS. **Do not invent a second skeleton.**
