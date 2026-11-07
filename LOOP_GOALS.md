@@ -1,3 +1,9 @@
+### 2026-11-07 12:38 PDT — trajectory parser regression tests; native exporter still blocked
+
+- **Code:** [406c1d5](https://github.com/cordillera-labs/aitna/commit/406c1d53624b8e9af1ef17ba67ec3ac88816bef6) adds Python reference/postfreeze parser tests for named `trajectory:` expressions and preservation of mutually exclusive/conflicting clauses for semantic rejection. These are regression tests, not native runtime support.
+- **CI inspection:** Latest inspected Debian run [42403811743](https://github.com/cordillera-labs/aitna/actions/runs/42403811743) failed in `Compare strict IR reference parity against main on the same runner`; package install and render were skipped. Do not relax strict parity. Earlier leg/arm runs do not prove current-head trajectory export.
+- **Environment:** local git clone still fails DNS resolution of github.com; tests were committed through GitHub connector but not run locally. Rust AST/parser, typed trajectory evaluator, exporter sampling, and real gait render remain outstanding. Next run must prioritize Rust implementation and identify parity mismatch from actual job logs.
+
 ### 2026-11-07 11:34 PST — trajectory parsing slice; fail-closed, NOT runtime support
 
 - **Code committed:** Python AST and both Python parser variants now recognize `trajectory:` (779b908, 79fb6bf, 04e228d); independent grammar parser recognizes the clause (5f6b865); Python semantic checker diagnoses `ease:` + `trajectory:`, trajectory + `over:`, missing finite timebase (c42f922). Checker explicitly **rejects every trajectory** until its evaluator and GLB lowering exist (7bb27cf), preventing silent false animation success.
