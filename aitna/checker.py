@@ -2795,6 +2795,10 @@ class Checker:
         # Trajectories produce typed coordinates directly; an eased sweep maps
         # dimensionless progress across a range. Never conflate the two.
         if st.trajectory is not None:
+            # Fail closed until the typed trajectory evaluator and exporter are
+            # wired. Accepting syntax without motion would produce false renders.
+            self.err("E-ANIM",
+                     f"animate '{st.name}': trajectory: parsing is available, but execution/export is not yet implemented", st)
             if st.ease is not None:
                 self.err("E-ANIM",
                          f"animate '{st.name}': ease: and trajectory: are mutually exclusive", st)
