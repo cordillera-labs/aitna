@@ -42,7 +42,8 @@ stacked_six_dof_leg = shape {
   correct ankle_fold on:tissue with:displacement(vector:(0,0.018,0.015), mask:(ramp(along:(-1,0,0), over:1.55..1.66) * complement(ramp(along:(-1,0,0), over:1.76..1.82)))) when:activate(ankle_flex, over:0.05..0.45)
 
   finish tissue with:bone_paint
-  # Commensurate periods give a bounded 9.6s shared glTF clip, while each\n  # authored hinge retains its independent animation channel.\n  animate hip_flex pingpong period:2.4
+  # Commensurate periods give a bounded 9.6s shared glTF clip, while each
+  # authored hinge retains its independent animation channel.\n  animate hip_flex pingpong period:2.4
   animate hip_abduct pingpong period:3.2
   animate hip_rotate pingpong period:4.8
   animate knee_flex pingpong period:2.4
