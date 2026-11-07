@@ -1450,9 +1450,17 @@ slides multiply by |axis|; absolute travels divide by arc length), so
 (§3.2 — a fraction times a rescaled rail IS the rescaled distance) all inherit
 it with no per-site cases.
 
-`spin` is PARSE-TIME SUGAR for a `hinge` whose DOF defaults to a full-turn cyclic
-angle (`0..tau`) and which auto-adds `animate <dof> loop` when nothing else
-animates it (a bare spin spins); downstream only ever sees `hinge`/`slide`.
+`spin` is PARSE-TIME SUGAR for a `hinge` whose single independent DOF
+defaults to a full-turn cyclic angle (`0..tau`). Unless that **joint** already
+has an explicit animation, an independent spin auto-adds `animate <joint> loop`
+(a bare spin spins); a coupled DOF does not synthesize an animation. The
+animation target is the joint declaration's identity, **not** the DOF's local
+coordinate label (`joint wheel_spin = spin wheel to:ax -> turn: angle` targets
+`wheel_spin`, never `turn`). The DOF label is scoped to the joint and is not
+an independently animatable joint. Downstream desugaring sees a `hinge` and,
+when applicable, its separate `animate` statement. A multi-DOF mount is an
+ordered stack of single-DOF joints linked with `on <joint>`, not a joint
+containing multiple coordinates.
 
 `travel` is a fourth joint kind: a part moves **along a curve**. Its `to:` anchor
 is a **Path** (`polyline`/`catmull`/`arc`/`elbow`, a `.rail`/`.spine`, any Framed
