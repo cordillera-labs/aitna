@@ -1,3 +1,8 @@
+### 2026-11-06 19:37 PST — Blender evaluated-joint motion acceptance strengthened
+
+- **Code:** [f0494b4](https://github.com/cordillera-labs/aitna/commit/f0494b4997a22cd2295712ea2007d0a66a5fe26c) extends `tools/iterate/render_animated_glb.py`: record actual imported armature world-space matrices at all five matched poses, compute per-joint maximum component change from rest, and fail if the armature is static. The six-DOF leg additionally requires at least **three moving skin-joint frames**, to reject a morph-only or single-root animated false positive. Publish per-joint motion metrics in `manifest.json`. This is independent Blender-evaluated motion, not a schema-only GLB assertion.
+- **Evidence:** source change committed; **not executed** on a fresh GLB, no new Cycles images or numerical results observed. PR #47 confirmed still open/draft. Do not promote I3/Q7 or claim leg visual quality. The strict leg workflow and arm render gate remain required. Next: inspect current-head Actions first failing job and paired images; address any compiler/fixture failure and then evaluate leg knee/ankle bends, self-intersection and corrective-control pixel deltas. I0–I2/Q0–Q6 statuses unchanged.
+
 ### 2026-11-06 — six-DOF leg real Blender/Cycles rendering workflow (unverified)
 
 - [754e9b1](https://github.com/cordillera-labs/aitna/commit/754e9b11bf4d5653cd3465b78fe561de10e3c460) parameterizes the independent Blender consumer renderer for expected morph count and leg-specific oblique motion camera, retaining corrected/control pose-matrix, topology, off-keyframe and vertex delta checks.
