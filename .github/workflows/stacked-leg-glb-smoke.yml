@@ -76,6 +76,32 @@ jobs:
           channels=[c for anim in a.get('animations',[]) for c in anim['channels']]
           rotation_targets={c['target']['node'] for c in channels if c['target']['path']=='rotation'}
           assert len(rotation_targets)>=6, f'expected six distinct animated joints: {rotation_targets}'
+          # Validate the actual quaternion payload, not just channel metadata.
+          raw=Path('evidence/leg/leg_corrected.glb').read_bytes()
+          n=struct.unpack_from('<I',raw,12)[0]
+          bin_at=20+n
+          bin_size,kind=struct.unpack_from('<I4s',raw,bin_at)
+          assert kind==b'BIN\\0'
+          blob=raw[bin_at+8:bin_at+8+bin_size]
+          moving=set()
+          for anim in a.get('animations',[]):
+              for channel in anim['channels']:
+                  if channel['target']['path']!='rotation':
+                      continue
+                  sampler=anim['samplers'][channel['sampler']]
+                  acc=a['accessors'][sampler['output']]
+                  view=a['bufferViews'][acc['bufferView']]
+                  assert acc['type']=='VEC4' and acc['componentType']==5126
+                  assert acc['count']>=2
+                  offset=view.get('byteOffset',0)+acc.get('byteOffset',0)
+                  stride=view.get('byteStride',16)
+                  quats=[struct.unpack_from('<4f',blob,offset+i*stride)
+                         for i in range(acc['count'])]
+                  assert all(abs(sum(q*q for q in quat)-1)<.02 for quat in quats), 'nonunit rotation'
+                  if max(max(abs(x-y) for x,y in zip(quats[0],quat)) for quat in quats[1:])>1e-4:
+                      moving.add(channel['target']['node'])
+          assert len(moving)>=6, f'only {len(moving)} of six authored axes have nonconstant quaternion motion: {moving}'
+
           assert any(c['target']['path']=='weights' for c in channels), 'corrective weights animation missing'
           assert not any(c['target']['path']=='weights' for anim in b.get('animations',[]) for c in anim['channels'])
           print('Six distinct rotation targets and two corrective morphs verified')
