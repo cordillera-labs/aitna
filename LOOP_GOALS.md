@@ -977,3 +977,9 @@
 - **I0–I3:** I0 partial (shared analytic field expression, duplicate argument diagnostic now fail-closed); I1 blocked (no source-to-completed-rest mesh and GLB); I2 blocked (no typed resolved DOF to nonconstant morph); I3 pending (independent off-keyframe decoding and paired renders).
 - **Q0–Q7:** Q0 tapered reference authored, render pending; Q1 experimental C1 influence; Q2–Q3 field research only; Q4 corrective research only; Q5–Q6 numeric research only; Q7 animated quality demonstration pending. No new image, metric, or anatomical quality claim.
 - **Next:** add actual source-to-GLB displacement fixture and post-sculpt seat check, run Rust/Python parity and current-head CI, then integrate resolved-pose `correct` with off-keyframe morph decoding. Keep PR #47 draft; do not ratify grammar.
+
+### 2026-11-06 — Reproducible leg CLI/GLB artifact pairing
+
+- Commit `cd5324399269294da0d3feb319cdf0ecefbf766d` adds `aitna-six-dof-leg-native-cli` to the strict `stacked-leg-glb-smoke.yml` export job, retaining the existing `aitna-six-dof-leg-glbs` and render artifacts. The CLI bundle includes the executable, `source-commit.txt`, `cli-sha256.txt`, and the exact six-DOF source fixture. This prevents local VTK experiments from accidentally using an older CLI against a newer source.
+- Artifact upload occurs before GLB export, so a failed source-to-GLB gate still leaves a matching CLI for diagnosis. CI run, exported animations, Blender renders and visual quality are **not verified** by this change; keep the required render gate and draft PR.
+- Next: inspect the workflow run triggered by this change, download matching CLI/GLB artifacts, verify off-keyframe six-axis motion and corrected/control differences, and inspect real Cycles frames.
