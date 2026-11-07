@@ -151,9 +151,21 @@ jobs:
               assert acc['componentType']==5126 and acc['count']>=2
               assert acc['type']=='SCALAR', 'glTF morph weights must be scalar packed'
               offset=view.get('byteOffset',0)+acc.get('byteOffset',0)
-              values=struct.unpack_from('<'+'f'*acc['count'],blob,offset)
+              # glTF packs one SCALAR per target per keyframe. A changing
+              # first target must not conceal a dead second corrective.
+              input_acc=a['accessors'][sampler['input']]
+              target_count=len(primitive(a)['targets'])
+              assert acc['count']==input_acc['count']*target_count, (
+                  'morph sampler layout does not match keyframes x targets',
+                  acc['count'],input_acc['count'],target_count)
+              stride=view.get('byteStride',4)
+              values=[struct.unpack_from('<f',blob,offset+i*stride)[0]
+                      for i in range(acc['count'])]
               assert all(math.isfinite(v) for v in values), 'nonfinite corrective weights'
-              assert max(values)-min(values)>1e-4, 'static corrective weight track'
+              for target in range(target_count):
+                  track=values[target::target_count]
+                  assert max(track)-min(track)>1e-4, (
+                      f'corrective target {target} has a constant weight track')
           print('Verified nonconstant finite corrective weight payloads')
           print('Six distinct rotation targets and two corrective morphs verified')
           PY
