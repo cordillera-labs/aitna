@@ -1,3 +1,7 @@
+### PRIORITY — implement general animation trajectories (2026-11-07)
+
+Accepted specification: `agent-plans/2026-11-07-general-animation-trajectories.md` (commit d64ea5c). Implement `trajectory:<fn>` as mutually exclusive with `ease:<fn>` in BOTH language implementations, shared expression evaluation, typed animation IR and production GLB exporter. Test arbitrary user functions for both drivers, preserve old easing semantics, reject invalid combinations, and wire the externally solved gait into the real leg render. Do code and CI, not only plans. Mark done only after verified source-to-GLB trajectory-driven render.
+
 ### 2026-11-07 10:33 PST — physically coherent gait math baseline (not yet integrated)
 
 - **Code:** [9ca1f64](https://github.com/cordillera-labs/aitna/commit/9ca1f642811a824a8c330db74f8d17c0371d6220) adds `tools/iterate/leg_gait_ik.py`, a deterministic external analytic two-link IK trajectory generator with 60% planted stance, smooth swing-foot clearance, continuous cycle seam, explicit reachability and existing hip/knee/ankle-pitch bound assertions, and CSV output for sampled ordinary joint-coordinate animations. Run `python tools/iterate/leg_gait_ik.py --fps 60 > gait.csv`. This is an authoring/quality experiment, **not** an integrated source-to-GLB gait or a dynamics simulation. Foot-level ankle offset is fixture-specific and needs GLB pose calibration; no source syntax ratified.
