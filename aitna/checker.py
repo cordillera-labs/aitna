@@ -2792,6 +2792,18 @@ class Checker:
                      f"use `over` only to animate a SUB-range).", st)
 
     def check_animate(self, st: A.AnimateStmt):
+        # Trajectories produce typed coordinates directly; an eased sweep maps
+        # dimensionless progress across a range. Never conflate the two.
+        if st.trajectory is not None:
+            if st.ease is not None:
+                self.err("E-ANIM",
+                         f"animate '{st.name}': ease: and trajectory: are mutually exclusive", st)
+            if st.domain is not None:
+                self.err("E-ANIM",
+                         f"animate '{st.name}': trajectory: returns a coordinate directly; over: is invalid", st)
+            if st.period is None and st.rate is None:
+                self.err("E-ANIM",
+                         f"animate '{st.name}': trajectory: needs period: or rate: for finite sampling", st)
         sd = self._sd
         params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
         rel = relation_resolution.analyze_shape_relations(sd)
