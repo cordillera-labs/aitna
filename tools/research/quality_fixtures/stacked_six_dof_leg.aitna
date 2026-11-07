@@ -20,7 +20,7 @@ stacked_six_dof_leg = shape {
   anchor hip_twist_axis = axis(segment((-0.08,0,0),(0.08,0,0)))
   anchor knee_axis = axis(segment((-0.88,0,-0.08),(-0.88,0,0.08)))
   anchor ankle_pitch_axis = axis(segment((-1.72,0,-0.08),(-1.72,0,0.08)))
-  anchor ankle_roll_axis = axis(segment((-1.72,-0.08,0),(-1.72,0.08,0))
+  anchor ankle_roll_axis = axis(segment((-1.72,-0.08,0),(-1.72,0.08,0)))
 
   joint hip_flex = hinge hip_guide to:hip_pitch_axis -> flex: angle in -0.9..1.1 rest:0
   joint hip_abduct = hinge hip_guide on hip_flex to:hip_roll_axis -> abduct: angle in -0.5..0.5 rest:0
