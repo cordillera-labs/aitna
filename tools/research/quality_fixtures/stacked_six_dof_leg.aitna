@@ -1,0 +1,50 @@
+# Six single-DOF joints across hip (3), knee (1), ankle (2).
+# Source integration fixture, not an anatomically validated asset.
+# Coordinates: hip at x=0; knee at x=-0.88; ankle at x=-1.72.
+# All stacked axes are explicit; the child joint rides its parent via 'on'.
+let bone_paint: Material = material(base_colour:(0.72,0.49,0.37), roughness:0.66)
+
+stacked_six_dof_leg = shape {
+  param gait: angle in -0.5..0.5 = 0.0
+  param knee_bend: angle in 0..2.1 = 0.0
+  param ankle_pitch: angle in -0.4..0.5 = 0.0
+  param ankle_roll: angle in -0.25..0.25 = 0.0
+
+  part tissue = sweep(disc(0.115) |> scale((1.0,0.84,1.0))) along polyline([(0,0,0),(-0.15,0,0),(-0.30,0,0),(-0.45,0,0),(-0.60,0,0),(-0.75,0,0),(-0.90,0,0),(-1.05,0,0),(-1.20,0,0),(-1.35,0,0),(-1.50,0,0),(-1.65,0,0),(-1.80,0,0)])
+  part hip_guide = box((-0.06,-0.028,-0.028),(0.06,0.028,0.028))
+  part knee_guide = box((-0.93,-0.025,-0.025),(-0.83,0.025,0.025))
+  part ankle_guide = box((-1.77,-0.023,-0.023),(-1.67,0.023,0.023))
+
+  anchor hip_pitch_axis = axis(segment((0,0,-0.08),(0,0,0.08)))
+  anchor hip_roll_axis = axis(segment((0,-0.08,0),(0,0.08,0)))
+  anchor hip_twist_axis = axis(segment((-0.08,0,0),(0.08,0,0)))
+  anchor knee_axis = axis(segment((-0.88,0,-0.08),(-0.88,0,0.08)))
+  anchor ankle_pitch_axis = axis(segment((-1.72,0,-0.08),(-1.72,0,0.08)))
+  anchor ankle_roll_axis = axis(segment((-1.72,-0.08,0),(-1.72,0.08,0))
+
+  joint hip_flex = hinge hip_guide to:hip_pitch_axis -> flex: angle in -0.9..1.1 rest:0
+  joint hip_abduct = hinge hip_guide on hip_flex to:hip_roll_axis -> abduct: angle in -0.5..0.5 rest:0
+  joint hip_rotate = hinge hip_guide on hip_abduct to:hip_twist_axis -> rotate: angle in -0.5..0.5 rest:0
+  joint knee_flex = hinge knee_guide on hip_rotate to:knee_axis -> flex: angle in 0..2.1 rest:0
+  joint ankle_flex = hinge ankle_guide on knee_flex to:ankle_pitch_axis -> flex: angle in -0.4..0.5 rest:0
+  joint ankle_invert = hinge ankle_guide on ankle_flex to:ankle_roll_axis -> invert: angle in -0.25..0.25 rest:0
+
+  # Continuous masks: no vertex-indexed authoring. Adjacent fields overlap.
+  deform tissue with:weights(
+    hip_rotate:complement(ramp(along:(-1,0,0), over:0.45..0.95)),
+    knee_flex:(ramp(along:(-1,0,0), over:0.45..0.95) * complement(ramp(along:(-1,0,0), over:1.35..1.75))),
+    ankle_invert:ramp(along:(-1,0,0), over:1.35..1.75))
+  # Rest sculpt and two independent pose-dependent corrections.
+  displace tissue with:displacement(vector:(0,0.045,0.012), mask:(ramp(along:(-1,0,0), over:0.12..0.32) * complement(ramp(along:(-1,0,0), over:0.58..0.78)) * ramp(along:(0,1,0), over:0.0..0.08)))
+  displace tissue with:displacement(vector:(0,0.03,-0.014), mask:(ramp(along:(-1,0,0), over:1.05..1.20) * complement(ramp(along:(-1,0,0), over:1.48..1.62)) * ramp(along:(0,1,0), over:0.0..0.08)))
+  correct knee_volume on:tissue with:displacement(vector:(0,0.060,0), mask:(ramp(along:(-1,0,0), over:0.72..0.83) * complement(ramp(along:(-1,0,0), over:0.98..1.12)))) when:activate(knee_flex, over:0.3..1.8)
+  correct ankle_fold on:tissue with:displacement(vector:(0,0.018,0.015), mask:(ramp(along:(-1,0,0), over:1.55..1.66) * complement(ramp(along:(-1,0,0), over:1.76..1.82)))) when:activate(ankle_flex, over:0.05..0.45)
+
+  finish tissue with:bone_paint
+  animate hip_flex pingpong period:3.0
+  animate hip_abduct pingpong period:3.7
+  animate hip_rotate pingpong period:4.1
+  animate knee_flex pingpong period:2.2
+  animate ankle_flex pingpong period:2.8
+  animate ankle_invert pingpong period:3.4
+}
