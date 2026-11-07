@@ -1,3 +1,9 @@
+### 2026-11-07 07:33 PDT — fixture declaration integrity preflight
+
+- **Code:** [e1367c5](https://github.com/cordillera-labs/aitna/commit/e1367c594ac8284df919683ed0e75222927406af) adds source-level preflight to the strict six-DOF leg export job. It rejects literal escaped-newline sequences and asserts six authored joints, six executable `animate` statements, four rest `displace` fields, two `correct` declarations, one `deform` and one material `finish`. Earlier arm and leg defects silently swallowed executable statements in comments; this fails before costly export and avoids a false pass from partially animated source. No render gate was relaxed.
+- **Evidence:** reviewed current leg source and workflow; previously observed [42372661073](https://github.com/cordillera-labs/aitna/actions/runs/42372661073) passed export and Blender on older geometry. **No new run or images inspected for the Q0 sculpt or this preflight**; latest-head CI and anatomical quality remain pending. Q0 still in progress; I0–I3 and Q1–Q7 not promoted.
+- **Next:** inspect first current-head failure, then compare actual corrected/control Cycles frames and off-keyframe skin/pose evidence for the new thigh/calf fields; address weak tubular silhouette with matched render evidence. PR #47 stays draft.
+
 ### 2026-11-07 06:34 PDT — Q0 continuous leg silhouette iteration
 
 - **Current-head CI inspected:** six-DOF leg workflow [42372661073](https://github.com/cordillera-labs/aitna/actions/runs/42372661073) at `78bd8fd` passed both native export and independent Blender/Cycles render jobs, including the new nonconstant corrective payload assertion. The branch's later `d280e7a` documentation-only head was not separately rendered. Debian CLI workflow [42372669085](https://github.com/cordillera-labs/aitna/actions/runs/42372669085) failed in its build/test job; it is distinct from the successful leg render acceptance.
