@@ -1,3 +1,9 @@
+### 2026-11-07 09:33 PDT — correct literal-newline preflight matcher
+
+- **Code:** [bb05f44](https://github.com/cordillera-labs/aitna/commit/bb05f44223721e616306c3d9f01ae724bf838e89) fixes the strict six-DOF leg workflow's source preflight: Python raw string `r'\\\\n'` matched *two* backslashes followed by n, while the prior fixture failure was a *single* literal backslash followed by n. The assertion now uses `r'\\n'` to catch the actual comment-swallowing regression. All required export and Blender jobs remain blocking.
+- **Evidence:** inspected the branch workflow source and the earlier [42372661073](https://github.com/cordillera-labs/aitna/actions/runs/42372661073) job conclusions (export and independent Cycles both successful at older SHA). No current-head CI logs or new rendered artifacts were inspected in this iteration; the new sculpt, latest morph checks, and this preflight correction remain **unverified**. No anatomical acceptance or Q0–Q7/I0–I3 state promoted.
+- **Next:** obtain current-head export and render job logs and matched Cycles frames; inspect actual thigh/calf, knee/ankle silhouette, corrected/control pixel differences and off-keyframe metrics. Keep PR #47 draft.
+
 ### 2026-11-07 08:34 PDT — per-corrective GLB sampler acceptance
 
 - **Implementation:** [938c141](https://github.com/cordillera-labs/aitna/commit/938c141a28c7345c92cd3a6b6b059be6492d2064) strengthens the required six-DOF leg native export gate. The previous aggregate `max(values)-min(values)` assertion could pass when only one of two authored correctives animated. The gate now checks glTF SCALAR output count equals keyframe count times morph target count, reads actual packed values with buffer-view stride, and independently rejects a constant weight track for either target. This is a production GLB payload regression, not a geometry/visual-quality claim.
