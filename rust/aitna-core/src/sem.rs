@@ -5163,6 +5163,19 @@ impl Sem {
                 }
             }
             StmtKind::Animate { name, mode, domain, period, rate, ease, trajectory } => {
+                if trajectory.is_some() {
+                    if ease.is_some() {
+                        self.err("E-ANIM", format!("animate '{name}': ease: and trajectory: are mutually exclusive"));
+                    }
+                    if domain.is_some() {
+                        self.err("E-ANIM", format!("animate '{name}': trajectory: cannot be combined with over"));
+                    }
+                    if period.is_none() && rate.is_none() {
+                        self.err("E-ANIM", format!("animate '{name}': trajectory: requires period: or rate:"));
+                    }
+                    // Fail closed until the native evaluator can sample typed q(t).
+                    self.err("E-ANIM", format!("animate '{name}': trajectory: native typed evaluation is not yet implemented"));
+                }
                 for e in [domain, period, rate].into_iter().flatten() {
                     self.infer(e);
                 }
