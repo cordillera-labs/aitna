@@ -75,7 +75,7 @@ jobs:
           rust/target/debug/aitna export glb evidence/leg/leg_control.aitna -o evidence/leg/leg_control.glb --json > evidence/leg/control_review.json
           python3 packaging/validate-glb.py evidence/leg/leg_corrected.glb evidence/leg/leg_control.glb
           python3 - <<'PY'
-          import json, struct
+          import json, struct, math
           from pathlib import Path
           for name in ('corrected','control'):
               review=json.loads(Path(f'evidence/leg/{name}_review.json').read_text())
@@ -124,6 +124,22 @@ jobs:
 
           assert any(c['target']['path']=='weights' for c in channels), 'corrective weights animation missing'
           assert not any(c['target']['path']=='weights' for anim in b.get('animations',[]) for c in anim['channels'])
+          # Decode actual morph-weight sampler values, not only channel presence.
+          # A static all-zero track must not satisfy source-authored correctives.
+          weight_channels=[(anim,c) for anim in a.get('animations',[])
+                           for c in anim['channels'] if c['target']['path']=='weights']
+          assert weight_channels, 'missing corrective weight channels'
+          for anim,channel in weight_channels:
+              sampler=anim['samplers'][channel['sampler']]
+              acc=a['accessors'][sampler['output']]
+              view=a['bufferViews'][acc['bufferView']]
+              assert acc['componentType']==5126 and acc['count']>=2
+              assert acc['type']=='SCALAR', 'glTF morph weights must be scalar packed'
+              offset=view.get('byteOffset',0)+acc.get('byteOffset',0)
+              values=struct.unpack_from('<'+'f'*acc['count'],blob,offset)
+              assert all(math.isfinite(v) for v in values), 'nonfinite corrective weights'
+              assert max(values)-min(values)>1e-4, 'static corrective weight track'
+          print('Verified nonconstant finite corrective weight payloads')
           print('Six distinct rotation targets and two corrective morphs verified')
           PY
       - uses: actions/upload-artifact@v4
