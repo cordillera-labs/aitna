@@ -1,25 +1,27 @@
-# rust/ — the Rust language core (in progress)
+# rust/ — Rust compiler, geometry engine, CLI and browser realizer
 
-A Rust reimplementation of the Aitna language core (lexer → parser → checker →
-IR → rig math), targeting wasm so the editor can compile and realize designs
-client-side. The Python package in `aitna/` stays the reference implementation
-until the port passes the same conformance suites.
+The Rust workspace implements the Aitna language and geometry pipeline: parsing,
+checking, compiling to the typed IR, realizing geometry and exporting GLB assets.
+The native CLI does not require Blender or Python. The Python implementation in
+`aitna/` remains a conformance reference.
 
 ## Workspace
 
-- `aitna-core` — the language core (below). Dependency-free by default; the
-  optional `serde` feature derives `Serialize`/`Deserialize` on the AST, `Mat4`,
-  and pose types. Compiles to `wasm32-unknown-unknown` unchanged.
-- `aitna-cli` — the native binary (`aitna parse [--json] <file>`). The CLI half
-  of the "drops into both" target.
-- `aitna-wasm` — the `wasm-bindgen` module (`parse` + `joint_worlds` /
-  `part_worlds`), the wasm half. Data crosses as JSON strings. Build with
-  `cargo build -p aitna-wasm --target wasm32-unknown-unknown --profile wasm-release`
-  (the IDE bundle: `rust/aitna-wasm/build-wasm.sh`).
+- `aitna-core` — parsing, semantic checking, typed IR, geometry, materials,
+  deformation and rig mathematics, shared across native and browser targets.
+- `aitna-cli` — the native `aitna` command-line binary: `check`,
+  `compile --json`, `realize --json`, `export glb` and other commands.
+- `aitna-wasm` — the browser/WASM interface and shared GLB realizer; the CLI
+  links its native library rather than running a WASM runtime. Build the browser
+  bundle through `rust/aitna-wasm/build-wasm.sh`.
+
+For an executable example, see [Getting started](../README.md#getting-started)
+and [CLI packaging](../packaging/README.md).
 
 ## What's here
 
-`aitna-core` — the **front stage**: lexer and the frozen-grammar PEG parser.
+`aitna-core` includes the lexer and frozen-grammar parser, as well as the
+compiler, typed geometry IR and realization engine.
 
 - `src/token.rs` — `Copy` tokens borrowing `&str` from the source (so `[Tok]` is
   a valid `peg` input); operators are a closed `Op` enum.
