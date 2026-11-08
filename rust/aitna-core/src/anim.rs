@@ -2791,6 +2791,28 @@ mod tests {
     }
 
     #[test]
+    fn authored_pingpong_trajectory_exports_full_forward_and_reverse_cycle() {
+        let src = "s = shape {\n  fn motion(t: Number): Number = t\n  \\
+                   param a: ratio in 0..2 = 0\n  \\
+                   part body = box((0,0,0),(1,1,1))\n  \\
+                   animate a pingpong period:2 trajectory:motion\n}\n";
+        let program = crate::parse(src).expect("authored pingpong source parses");
+        let body = program.iter().find_map(|st| match &st.kind {
+            StmtKind::Shape { body, .. } => Some(body.as_slice()),
+            _ => None,
+        }).expect("shape body");
+        let mut env = Env::from_body(body);
+        let raw = shape_animations(body, &mut env);
+        let mut channel = chan("a", 0.0, 2.0);
+        channel.period = raw[0].period;
+        channel.meta.mode = Some("pingpong".into());
+        channel.trajectory = raw[0].trajectory.clone();
+        assert_eq!(loop_secs(&[&channel]), Some(4.0));
+        let values = sample_channel_with_env(&channel, 1, 4, true, &mut env).unwrap();
+        assert_eq!(values, vec![0.0, 1.0, 2.0, 1.0, 0.0]);
+    }
+
+    #[test]
     fn a_channel_that_never_moves_raises_w_anim_dead() {
         // a zero-width domain widens to a full turn (`sweep_value`), so the
         // constant case has to be built from an ease that flattens it.
