@@ -510,9 +510,52 @@ pub fn trajectory_coordinate(
     Ok(coordinate)
 }
 
+
+/// Check the physical-coordinate seam of a direct trajectory without confusing
+/// a wrapping clock with a continuous authored function. A looping GLB clip
+/// must not conceal a jump by sampling its final key at local time zero.
+/// Pingpong reverses the same function and therefore meets itself at both
+/// endpoints; once is not periodic and needs no seam check.
+pub fn trajectory_seam(
+    period_secs: f64,
+    mode: &str,
+    domain: (f64, f64),
+    tolerance: f64,
+    mut eval: impl FnMut(f64) -> Result<f64, String>,
+) -> Result<(), String> {
+    if !tolerance.is_finite() || tolerance < 0.0 {
+        return Err("trajectory seam tolerance must be finite and nonnegative".into());
+    }
+    if !period_secs.is_finite() || period_secs <= 0.0 {
+        return Err("trajectory seam requires a positive finite period".into());
+    }
+    match mode {
+        "once" => Ok(()),
+        "pingpong" => {
+            // Endpoint validation is still mandatory even though reversing the
+            // trajectory makes the two pingpong seams continuous by construction.
+            trajectory_coordinate(0.0, period_secs, "once", domain, &mut eval)?;
+            trajectory_coordinate(period_secs, period_secs, "once", domain, &mut eval)?;
+            Ok(())
+        }
+        "loop" | "" => {
+            let first = trajectory_coordinate(0.0, period_secs, "once", domain, &mut eval)?;
+            let last = trajectory_coordinate(period_secs, period_secs, "once", domain, &mut eval)?;
+            if (last - first).abs() > tolerance {
+                return Err(format!(
+                    "trajectory loop seam jumps by {} (start {first}, end {last}); use pingpong, a continuous trajectory, or an explicit discontinuity policy",
+                    (last - first).abs()
+                ));
+            }
+            Ok(())
+        }
+        _ => Err("unknown trajectory animation mode".into()),
+    }
+}
+
 #[cfg(test)]
 mod trajectory_sampling_tests {
-    use super::{trajectory_coordinate, trajectory_local_time};
+    use super::{trajectory_coordinate, trajectory_local_time, trajectory_seam};
 
     #[test]
     fn local_seconds_obey_once_loop_and_pingpong() {
@@ -523,6 +566,20 @@ mod trajectory_sampling_tests {
         assert_eq!(trajectory_local_time(2.0, 2.0, "loop"), Ok(0.0));
         assert!(trajectory_local_time(0.0, 0.0, "loop").is_err());
         assert!(trajectory_local_time(f64::NAN, 2.0, "loop").is_err());
+    }
+
+
+    #[test]
+    fn seam_checks_authored_endpoint_not_wrapped_clock() {
+        let linear = |t: f64| Ok(t);
+        assert!(trajectory_seam(2.0, "loop", (0.0, 2.0), 1e-9, linear).is_err());
+        assert!(trajectory_seam(2.0, "pingpong", (0.0, 2.0), 1e-9, linear).is_ok());
+        assert!(trajectory_seam(2.0, "once", (0.0, 2.0), 1e-9, linear).is_ok());
+        assert!(trajectory_seam(2.0, "loop", (-1.0, 1.0), 1e-9, |t| {
+            Ok((std::f64::consts::PI * t).sin())
+        }).is_ok());
+        assert!(trajectory_seam(2.0, "loop", (0.0, 2.0), f64::NAN, linear).is_err());
+        assert!(trajectory_seam(2.0, "pingpong", (0.0, 0.5), 1e-9, linear).is_err());
     }
 
     #[test]
