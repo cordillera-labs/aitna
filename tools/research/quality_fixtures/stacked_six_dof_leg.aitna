@@ -29,16 +29,7 @@ stacked_six_dof_leg = shape {
   joint ankle_flex = hinge ankle_guide on knee_flex to:ankle_pitch_axis -> flex: angle in -0.4..0.5 rest:0
   joint ankle_invert = hinge ankle_guide on ankle_flex to:ankle_roll_axis -> invert: angle in -0.25..0.25 rest:0
 
-  # Six authored time->physical-coordinate trajectories (seconds -> radians).
-  # This periodic smoke fixture tests the production trajectory exporter; it is
-  # NOT the external analytic IK gait or a validated planted-foot walk.
-  fn hip_sagittal(t: Number): Number = 0.28 * sin(2 * 3.141592653589793 * t / 2.4)
-  fn hip_lateral(t: Number): Number = 0.12 * sin(2 * 3.141592653589793 * t / 2.4)
-  fn hip_axial(t: Number): Number = 0.14 * sin(4 * 3.141592653589793 * t / 2.4)
-  fn knee_sagittal(t: Number): Number = 0.60 * (1 - cos(2 * 3.141592653589793 * t / 2.4))
-  fn ankle_sagittal(t: Number): Number = 0.16 * (1 - cos(2 * 3.141592653589793 * t / 2.4))
-  fn ankle_lateral(t: Number): Number = 0.09 * sin(4 * 3.141592653589793 * t / 2.4)
-
+  # Time->physical-coordinate IK-derived trajectories (seconds -> radians).
   # Periodic Fourier fit of tools/iterate/leg_gait_ik.py at period 2.4 s.
   # 2048 evenly spaced IK samples, eight harmonics; joint angles in radians.
   # Auxiliary frontal/transverse axes are small periodic balance motions.
@@ -66,12 +57,12 @@ stacked_six_dof_leg = shape {
   correct ankle_fold on:tissue with:displacement(vector:(0,0.018,0.015), mask:(ramp(along:(-1,0,0), over:1.55..1.66) * complement(ramp(along:(-1,0,0), over:1.76..1.82)))) when:activate(ankle_flex, over:0.05..0.45)
 
   finish tissue with:bone_paint
-  # Each channel samples authored local seconds, not normalized ease progress.
+  # IK-derived sagittal channels and small auxiliary axes sample local seconds.
   # All six repeat on the same 2.4-second seam for a coherent GLB clip.
-  animate hip_flex loop period:2.4 trajectory:hip_sagittal
-  animate hip_abduct loop period:2.4 trajectory:hip_lateral
+  animate hip_flex loop period:2.4 trajectory:hip_ik
+  animate hip_abduct loop period:2.4 trajectory:hip_abduction
   animate hip_rotate loop period:2.4 trajectory:hip_axial
-  animate knee_flex loop period:2.4 trajectory:knee_sagittal
-  animate ankle_flex loop period:2.4 trajectory:ankle_sagittal
-  animate ankle_invert loop period:2.4 trajectory:ankle_lateral
+  animate knee_flex loop period:2.4 trajectory:knee_ik
+  animate ankle_flex loop period:2.4 trajectory:ankle_ik
+  animate ankle_invert loop period:2.4 trajectory:ankle_inversion
 }
