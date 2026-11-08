@@ -517,6 +517,84 @@ pub fn trajectory_coordinate(
 }
 
 
+/// The production-facing animation driver contract. Both variants produce a
+/// physical joint coordinate; only the eased sweep maps normalized progress
+/// through the authored range. Direct trajectories receive seconds, never a
+/// normalized phase. The caller supplies the existing shared expression
+/// evaluator as `evaluate`, so this type does not introduce another function
+/// language or hold vertex-indexed animation data.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AnimationDriver {
+    EasedSweep { domain: (f64, f64) },
+    DirectTrajectory { bounds: (f64, f64) },
+}
+
+/// Resolve a single joint coordinate at a clip time through one of the two
+/// driver contracts. `evaluate` receives normalized progress for an eased
+/// sweep and local seconds for a trajectory. The mode's time folding is shared
+/// with direct-coordinate sampling. A trajectory may not declare an `over:`
+/// range: its bounds are the joint's authoritative physical DOF bounds.
+pub fn evaluate_animation_driver(
+    driver: AnimationDriver,
+    clip_time: f64,
+    period_secs: f64,
+    mode: &str,
+    mut evaluate: impl FnMut(f64) -> Result<f64, String>,
+) -> Result<f64, String> {
+    let local = trajectory_local_time(clip_time, period_secs, mode)
+        .map_err(str::to_string)?;
+    match driver {
+        AnimationDriver::DirectTrajectory { bounds } => {
+            let coordinate = evaluate(local)?;
+            if !coordinate.is_finite() {
+                return Err("trajectory returned a nonfinite coordinate".into());
+            }
+            if !bounds.0.is_finite() || !bounds.1.is_finite() || bounds.0 > bounds.1 {
+                return Err("trajectory joint bounds must be finite and ordered".into());
+            }
+            if coordinate < bounds.0 || coordinate > bounds.1 {
+                return Err(format!(
+                    "trajectory coordinate {coordinate} is outside joint bounds [{}, {}]",
+                    bounds.0, bounds.1
+                ));
+            }
+            Ok(coordinate)
+        }
+        AnimationDriver::EasedSweep { domain } => {
+            if !domain.0.is_finite() || !domain.1.is_finite() || domain.0 > domain.1 {
+                return Err("eased sweep range must be finite and ordered".into());
+            }
+            let progress = evaluate(local / period_secs)?;
+            if !progress.is_finite() {
+                return Err("easing returned nonfinite progress".into());
+            }
+            Ok(domain.0 + (domain.1 - domain.0) * progress)
+        }
+    }
+}
+
+#[cfg(test)]
+mod animation_driver_contract_tests {
+    use super::{evaluate_animation_driver, AnimationDriver};
+
+    #[test]
+    fn normalized_sweep_and_physical_trajectory_are_distinct() {
+        let sweep = AnimationDriver::EasedSweep { domain: (2.0, 6.0) };
+        let trajectory = AnimationDriver::DirectTrajectory { bounds: (-3.0, 3.0) };
+        assert_eq!(evaluate_animation_driver(sweep, 0.5, 2.0, "once", |u| Ok(u)).unwrap(), 3.0);
+        assert_eq!(evaluate_animation_driver(trajectory, 0.5, 2.0, "once", |t| Ok(t)).unwrap(), 0.5);
+        assert_eq!(evaluate_animation_driver(trajectory, 2.5, 2.0, "pingpong", |t| Ok(t)).unwrap(), 1.5);
+    }
+
+    #[test]
+    fn physical_bounds_and_nonfinite_samples_fail_closed() {
+        let driver = AnimationDriver::DirectTrajectory { bounds: (-1.0, 1.0) };
+        assert!(evaluate_animation_driver(driver, 0.5, 2.0, "once", |_| Ok(2.0)).is_err());
+        assert!(evaluate_animation_driver(driver, 0.5, 2.0, "once", |_| Ok(f64::NAN)).is_err());
+        assert!(evaluate_animation_driver(driver, 0.5, 0.0, "once", |_| Ok(0.0)).is_err());
+    }
+}
+
 /// Bake a direct-coordinate trajectory at explicitly supplied GLB key times.
 /// Unlike a normalized ease sweep, every value is the authored physical DOF
 /// coordinate at local seconds. Keeping this sampler independent of the
