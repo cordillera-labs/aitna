@@ -571,6 +571,72 @@ pub fn trajectory_linear_midpoint_error(
     Ok(worst)
 }
 
+/// Adaptively sample a direct typed trajectory for glTF LINEAR channels.
+/// Each interval is bisected until its physical-coordinate midpoint error is
+/// within tolerance. A hard depth/key budget fails closed instead of silently
+/// exporting visibly inaccurate interpolation. The caller supplies the same
+/// checked authored-function evaluator used by trajectory_coordinate.
+pub fn trajectory_adaptive_samples(
+    duration_secs: f64,
+    period_secs: f64,
+    mode: &str,
+    domain: (f64, f64),
+    tolerance: f64,
+    max_depth: usize,
+    max_keys: usize,
+    mut eval: impl FnMut(f64) -> Result<f64, String>,
+) -> Result<(Vec<f64>, Vec<f64>), String> {
+    if !duration_secs.is_finite() || duration_secs <= 0.0
+        || !tolerance.is_finite() || tolerance < 0.0
+        || max_keys < 2 || max_depth > 32
+    {
+        return Err("invalid adaptive trajectory sampling limits".into());
+    }
+    let start = trajectory_coordinate(0.0, period_secs, mode, domain, &mut eval)?;
+    // For loop clips, the final sample must read the UNWRAPPED endpoint.
+    // Otherwise the wrapping clock can conceal an authored seam jump.
+    let end = if matches!(mode, "loop" | "") && duration_secs == period_secs {
+        trajectory_coordinate(period_secs, period_secs, "once", domain, &mut eval)?
+    } else {
+        trajectory_coordinate(duration_secs, period_secs, mode, domain, &mut eval)?
+    };
+    let mut times = vec![0.0];
+    let mut values = vec![start];
+    fn subdivide(
+        a: f64, qa: f64, b: f64, qb: f64, depth: usize,
+        period: f64, mode: &str, domain: (f64, f64), tolerance: f64,
+        max_depth: usize, max_keys: usize,
+        times: &mut Vec<f64>, values: &mut Vec<f64>,
+        eval: &mut impl FnMut(f64) -> Result<f64, String>,
+    ) -> Result<(), String> {
+        let mid = a + (b - a) * 0.5;
+        if mid <= a || mid >= b {
+            return Err("trajectory sampling interval cannot be subdivided".into());
+        }
+        let qm = trajectory_coordinate(mid, period, mode, domain, eval)?;
+        let error = (qm - (qa + (qb - qa) * 0.5)).abs();
+        if error > tolerance {
+            if depth >= max_depth {
+                return Err("trajectory interpolation exceeds maximum subdivision depth".into());
+            }
+            subdivide(a, qa, mid, qm, depth + 1, period, mode, domain,
+                      tolerance, max_depth, max_keys, times, values, eval)?;
+            subdivide(mid, qm, b, qb, depth + 1, period, mode, domain,
+                      tolerance, max_depth, max_keys, times, values, eval)?;
+        } else {
+            if times.len() >= max_keys {
+                return Err("trajectory interpolation exceeds maximum key budget".into());
+            }
+            times.push(b);
+            values.push(qb);
+        }
+        Ok(())
+    }
+    subdivide(0.0, start, duration_secs, end, 0, period_secs, mode, domain,
+              tolerance, max_depth, max_keys, &mut times, &mut values, &mut eval)?;
+    Ok((times, values))
+}
+
 /// Check the physical-coordinate seam of a direct trajectory without confusing
 /// a wrapping clock with a continuous authored function. A looping GLB clip
 /// must not conceal a jump by sampling its final key at local time zero.
@@ -2347,6 +2413,32 @@ pub fn bake_material_clip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adaptive_trajectory_sampling_refines_nonlinear_coordinates() {
+        let (times, values) = trajectory_adaptive_samples(
+            1.0, 1.0, "once", (0.0, 1.0), 0.001, 12, 1024,
+            |t| Ok(t * t),
+        ).unwrap();
+        assert!(times.len() > 2);
+        assert_eq!(times.first(), Some(&0.0));
+        assert_eq!(times.last(), Some(&1.0));
+        assert!(trajectory_linear_midpoint_error(
+            &times, &values, 1.0, "once", (0.0, 1.0), |t| Ok(t * t)
+        ).unwrap() <= 0.001);
+        let (linear_times, _) = trajectory_adaptive_samples(
+            1.0, 1.0, "once", (0.0, 1.0), 0.0, 12, 1024, Ok
+        ).unwrap();
+        assert_eq!(linear_times, vec![0.0, 1.0]);
+        assert!(trajectory_adaptive_samples(
+            1.0, 1.0, "once", (0.0, 1.0), 0.001, 2, 1024,
+            |t| Ok(t * t)
+        ).is_err());
+        assert!(trajectory_adaptive_samples(
+            1.0, 1.0, "once", (0.0, 1.0), 0.001, 12, 2,
+            |t| Ok(t * t)
+        ).is_err());
+    }
 
     #[test]
     fn trajectory_midpoint_fidelity_detects_nonlinear_motion() {
