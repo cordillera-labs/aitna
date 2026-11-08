@@ -466,6 +466,12 @@ pub fn trajectory_local_time(
     if clip_time < 0.0 {
         return Err("trajectory clip time must be nonnegative");
     }
+    // Pingpong uses a doubled period. Reject a finite period whose doubled
+    // value overflows: rem_euclid(INFINITY) otherwise silently degenerates
+    // into forward-only playback instead of reversing the trajectory.
+    if mode == "pingpong" && !(2.0 * period_secs).is_finite() {
+        return Err("trajectory pingpong doubled period must be finite");
+    }
     match mode {
         "once" => Ok(clip_time.min(period_secs)),
         "loop" | "" => Ok(clip_time.rem_euclid(period_secs)),
