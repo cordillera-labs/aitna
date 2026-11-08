@@ -2317,6 +2317,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn trajectory_pingpong_rejects_doubled_period_overflow() {
+        let huge = f64::MAX * 0.75;
+        assert!(huge.is_finite());
+        assert!(trajectory_local_time(1.0, huge, "pingpong")
+            .unwrap_err().contains("doubled period"));
+        // Other modes never double the period and remain well-defined.
+        assert_eq!(trajectory_local_time(1.0, huge, "once").unwrap(), 1.0);
+        assert_eq!(trajectory_local_time(1.0, huge, "loop").unwrap(), 1.0);
+        assert_eq!(trajectory_local_time(1.5, 1.0, "pingpong").unwrap(), 0.5);
+    }
+
+    #[test]
     fn the_last_phase_sits_one_step_short_of_the_seam() {
         // The loop-seam contract: `i / n`, never `i / (n - 1)`.
         let ch = Channel {
