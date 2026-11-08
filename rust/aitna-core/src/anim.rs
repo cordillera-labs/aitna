@@ -435,7 +435,12 @@ fn sample_channel_with_env(
     };
     let period = ch.period.ok_or("trajectory requires explicit period")?;
     let bounds = ch.meta.domain.ok_or("trajectory requires physical joint bounds")?;
-    let mode = ch.meta.mode.as_deref().unwrap_or("loop");
+    // Empty mode is the historical default loop in sweep_value and
+    // trajectory_local_time. Normalize it before seam validation too.
+    let mode = match ch.meta.mode.as_deref() {
+        None | Some("") => "loop",
+        Some(mode) => mode,
+    };
     trajectory_seam(period, mode, bounds, 1e-6, |t| env.eval_animation_fn(name, t))?;
     let count = n + usize::from(closed);
     (0..count).map(|i| {
