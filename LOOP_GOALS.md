@@ -1,3 +1,9 @@
+### 2026-11-08 10:29 PST — shared Rust evaluator entry point for typed animation functions
+
+- **Code:** [783f58a](https://github.com/cordillera-labs/aitna/commit/783f58a26aa757b58cc568c7347c2c83f2c93d91) adds `Env::eval_animation_fn(name, input)` in `rust/aitna-core/src/eval.rs`. It uses the existing lexical-scoped `call_user_fn` machinery with a numeric argument (seconds for trajectories, normalized progress for custom ease), rejects unknown or non-unary functions, and rejects nonfinite inputs/outputs. This is the common expression evaluation entry point; no parallel animation math language was introduced.
+- **CI inspected:** [arm 42504922576](https://github.com/cordillera-labs/aitna/actions/runs/42504922576) in progress, [leg 42504922590](https://github.com/cordillera-labs/aitna/actions/runs/42504922590) queued, [Debian 42504937474](https://github.com/cordillera-labs/aitna/actions/runs/42504937474) pending at the time of inspection. None establishes success at this code commit; tests and render not verified.
+- **Blocker:** `shape_animations` still intentionally rejects authored trajectories. Next wire the AST expression and shared evaluator into resolved `Channel` and GLB sample times, retain strict Python/Rust IR parity and actual Blender acceptance. No I0–I3/Q0–Q7 visual acceptance; PR #47 stays draft.
+
 ### 2026-11-08 — typed Rust animation driver contract (production integration pending)
 
 - **Code:** [5d3ad35](https://github.com/cordillera-labs/aitna/commit/5d3ad35a0a2bcb4d0a0db74cdcd14557939442ea) introduces `AnimationDriver::{EasedSweep,DirectTrajectory}` and a common physical-coordinate evaluator in `rust/aitna-core/src/anim.rs`. The eased driver receives normalized progress; direct trajectory receives local seconds. Both share once/loop/pingpong folding; direct trajectory rejects nonfinite and out-of-bounds coordinates. Added focused Rust unit tests.
