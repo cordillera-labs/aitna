@@ -539,6 +539,38 @@ pub fn trajectory_samples(
         .collect()
 }
 
+/// Measure the largest midpoint error introduced by glTF's linear interpolation
+/// between sampled physical DOF coordinates. This is an independent off-keyframe
+/// fidelity check: a nonlinear authored trajectory may pass all keyframe tests
+/// while visibly deviating between them. Callers can increase sample density
+/// until the error is within their chosen coordinate-space tolerance.
+pub fn trajectory_linear_midpoint_error(
+    key_times: &[f64],
+    samples: &[f64],
+    period_secs: f64,
+    mode: &str,
+    domain: (f64, f64),
+    mut eval: impl FnMut(f64) -> Result<f64, String>,
+) -> Result<f64, String> {
+    if key_times.len() != samples.len() || key_times.len() < 2 {
+        return Err("trajectory fidelity requires at least two matching keys and samples".into());
+    }
+    if key_times.iter().any(|t| !t.is_finite() || *t < 0.0)
+        || key_times.windows(2).any(|w| w[0] >= w[1])
+        || samples.iter().any(|q| !q.is_finite() || *q < domain.0 || *q > domain.1)
+    {
+        return Err("trajectory fidelity keys must be ordered, finite and within joint bounds".into());
+    }
+    let mut worst = 0.0_f64;
+    for (times, values) in key_times.windows(2).zip(samples.windows(2)) {
+        let midpoint = times[0] + (times[1] - times[0]) * 0.5;
+        let actual = trajectory_coordinate(midpoint, period_secs, mode, domain, &mut eval)?;
+        let interpolated = values[0] + (values[1] - values[0]) * 0.5;
+        worst = worst.max((actual - interpolated).abs());
+    }
+    Ok(worst)
+}
+
 /// Check the physical-coordinate seam of a direct trajectory without confusing
 /// a wrapping clock with a continuous authored function. A looping GLB clip
 /// must not conceal a jump by sampling its final key at local time zero.
@@ -2315,6 +2347,25 @@ pub fn bake_material_clip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trajectory_midpoint_fidelity_detects_nonlinear_motion() {
+        use super::{trajectory_linear_midpoint_error, trajectory_samples};
+        let keys = [0.0, 0.5, 1.0];
+        let quadratic = |t: f64| Ok(t * t);
+        let values = trajectory_samples(&keys, 1.0, "once", (0.0, 1.0), quadratic).unwrap();
+        let error = trajectory_linear_midpoint_error(
+            &keys, &values, 1.0, "once", (0.0, 1.0), quadratic
+        ).unwrap();
+        assert!((error - 0.0625).abs() < 1e-12);
+        let linear = trajectory_linear_midpoint_error(
+            &keys, &[0.0, 0.5, 1.0], 1.0, "once", (0.0, 1.0), |t| Ok(t)
+        ).unwrap();
+        assert!(linear < 1e-12);
+        assert!(trajectory_linear_midpoint_error(
+            &keys, &values[..2], 1.0, "once", (0.0, 1.0), quadratic
+        ).is_err());
+    }
 
     #[test]
     fn trajectory_pingpong_rejects_doubled_period_overflow() {
