@@ -84,6 +84,8 @@ pub struct Channel {
     pub period: Option<f64>,
     /// The evaluated shaping curve, or `None` for no `ease:`.
     pub ease: Option<Ease>,
+    /// Authored unary direct-coordinate function; sampled via Env at export time.
+    pub trajectory: Option<String>,
 }
 
 /// The `aitna anim --json` record for one asset.
@@ -419,6 +421,30 @@ pub fn sample_channel(ch: &Channel, cycles: i64, n: usize) -> Vec<f64> {
             )
         })
         .collect()
+}
+
+/// Sample authored direct-coordinate trajectories using the existing Aitna
+/// expression evaluator. A trajectory has no normalized range remapping.
+/// Export callers use this checked path so invalid motion never becomes GLB.
+fn sample_channel_with_env(
+    ch: &Channel, cycles: i64, n: usize, closed: bool, env: &mut Env,
+) -> Result<Vec<f64>, String> {
+    let Some(name) = &ch.trajectory else {
+        return Ok(if closed { sample_channel_closed(ch, cycles, n) }
+            else { sample_channel(ch, cycles, n) });
+    };
+    let period = ch.period.ok_or("trajectory requires explicit period")?;
+    let bounds = ch.meta.domain.ok_or("trajectory requires physical joint bounds")?;
+    let mode = ch.meta.mode.as_deref().unwrap_or("loop");
+    trajectory_seam(period, mode, bounds, 1e-6, |t| env.eval_animation_fn(name, t))?;
+    let count = n + usize::from(closed);
+    (0..count).map(|i| {
+        let clip_time = (i as f64 / n as f64) * cycles as f64 * period;
+        evaluate_animation_driver(
+            AnimationDriver::DirectTrajectory { bounds }, clip_time, period, mode,
+            |t| env.eval_animation_fn(name, t),
+        )
+    }).collect()
 }
 
 /// The same sweep, CLOSED: `n + 1` values, the last at phase `cycles` exactly.
@@ -927,6 +953,7 @@ struct RawAnim {
     domain: Option<(f64, f64)>,
     period: Option<f64>,
     ease: Option<Ease>,
+    trajectory: Option<String>,
 }
 
 /// The declared `animate` lines, evaluated — `evaluator.py::shape_animations`.
@@ -969,13 +996,8 @@ fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
         else {
             continue;
         };
-        // Never silently export an eased range sweep when a direct-coordinate
-        // trajectory was authored. This must remain fail-closed until native
-        // typed trajectory evaluation is wired into the GLB sampler.
-        assert!(
-            trajectory.is_none(),
-            "trajectory: requires native typed animation sampling; refusing incorrect GLB export"
-        );
+        assert!(trajectory.is_none() || (ease.is_none() && domain.is_none()),
+            "trajectory cannot combine with ease or over");
         let dom = crate::compile::domain_range_expr(domain.as_ref(), env)
             .or_else(|| jdom.get(name).copied());
         // period (s/cycle) wins; rate (cycles/s) is its reciprocal.
@@ -994,12 +1016,21 @@ fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
             None
         };
         let ease_v = ease.as_ref().and_then(|e| eval_ease(e, env, 0));
+        let trajectory_name = trajectory.as_ref().map(|e| match &e.kind {
+            ExprKind::Name(name) => name.clone(),
+            _ => panic!("trajectory requires a named unary function"),
+        });
+        if trajectory_name.is_some() {
+            assert!(period_v.is_some_and(|p| p.is_finite() && p > 0.0),
+                "trajectory requires a positive finite period or rate");
+        }
         out.push(RawAnim {
             name: name.clone(),
             mode: mode.clone().unwrap_or_default(),
             domain: dom,
             period: period_v,
             ease: ease_v,
+            trajectory: trajectory_name,
         });
     }
     out
@@ -1314,6 +1345,7 @@ fn resolve_channels(
             meta,
             period: a.period,
             ease: a.ease,
+            trajectory: a.trajectory,
         });
     }
     out
@@ -1487,7 +1519,7 @@ pub fn bake(
         let cyc = channel_cycles(c.period, t);
         // Quantized: see [`round9`] — the coupled re-assembly below must read
         // exactly the driver value this record publishes.
-        let curve: Vec<f64> = sample_channel(c, cyc, N_PHASES)
+        let curve: Vec<f64> = sample_channel_with_env(c, cyc, N_PHASES, false, &mut env)?
             .into_iter()
             .map(round9)
             .collect();
@@ -2242,12 +2274,18 @@ fn bake_from_ctx(
         resolver,
     };
     let mut memo = ctx.phase_memo.borrow_mut();
+    let imports = crate::compile::Imports::load(program, base_dir, resolver);
+    let mut anim_env = Env::from_body(body);
+    anim_env.add_file_lets(program);
+    for (alias, module) in imports.iter() {
+        anim_env.add_module(alias, &module.nodes);
+    }
     for c in channels {
         if c.bucket == Bucket::Geom || !is_member(c) {
             continue;
         }
         let cyc = channel_cycles(c.period, t);
-        let curve = sample_channel_closed(c, cyc, n);
+        let curve = sample_channel_with_env(c, cyc, n, true, &mut anim_env)?;
         curves.insert(c.name.clone(), curve.clone());
         match c.bucket {
             Bucket::JointKeyed => {
@@ -2613,6 +2651,7 @@ mod tests {
             },
             period: None,
             ease: None,
+            trajectory: None,
         };
         let c = sample_channel(&ch, 1, N_PHASES);
         assert_eq!(c.len(), N_PHASES);
@@ -2663,6 +2702,7 @@ mod tests {
             },
             period: Some(3.0),
             ease: None,
+            trajectory: None,
         }
     }
 
