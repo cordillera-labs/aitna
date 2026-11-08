@@ -29,7 +29,7 @@ def solve_leg(x, z, thigh=0.88, shin=0.84):
 def gait(t, period=2.4, stance_fraction=0.60, stride=0.46,
          hip_height=1.52, clearance=0.16):
     """(hip, knee, ankle, world_foot_x, world_foot_z, contact)."""
-    if period <= 0 or not 0 < stance_fraction < 1:
+    if not math.isfinite(t) or not math.isfinite(period) or period <= 0 or not 0 < stance_fraction < 1:
         raise ValueError("invalid period or stance fraction")
     phase = (t/period) % 1
     hip_x = stride*phase
@@ -74,6 +74,23 @@ def validate(samples=241, period=2.4):
     # Explicitly guard the duplicate phase-zero endpoint in periodic exports.
     assert abs(values[-1][0] - values[0][0]) < 1e-12
     assert abs(values[-1][1] - values[0][1]) < 1e-12
+    # World-space positions advance by one stride per cycle. Compare local
+    # coordinates after subtracting that translation; otherwise a physically
+    # continuous planted-to-planted gait appears to teleport at the seam.
+    end = gait(period - 1e-8, period=period)
+    start = gait(0, period=period)
+    relative_end_x = end[3] - 0.46
+    assert abs(relative_end_x - start[3]) < 1e-7, (
+        f"relative foot x discontinuity: {relative_end_x - start[3]}")
+    assert abs(end[4] - start[4]) < 1e-7, "foot height discontinuity"
+    # Check the planted foot stays fixed and the swing endpoint has zero
+    # horizontal/vertical velocity (C1 at the cycle boundary).
+    h = min(1e-5, period * 1e-5)
+    before = gait(period - h, period=period)
+    near = gait(period - 2*h, period=period)
+    swing_velocity = math.hypot((before[3] - near[3])/h,
+                                (before[4] - near[4])/h)
+    assert swing_velocity < 1e-3, f"swing foot lands with velocity {swing_velocity}"
     # Compare the *relative* foot and joint pose across the wrapping boundary.
     seam = max(abs(a-b) for a,b in zip(gait(0, period=period)[:3],
                                        gait(period-1e-6, period=period)[:3]))
@@ -84,7 +101,8 @@ def validate(samples=241, period=2.4):
     stance_slide = max(v[3] for v in stance) - min(v[3] for v in stance)
     return {"stance_slide": stance_slide, "seam_jump_rad": seam,
             "max_fk_error_m": fk_error, "swing_clearance_m": max(swing),
-            "max_knee_rad": max(v[1] for v in values)}
+            "max_knee_rad": max(v[1] for v in values),
+            "landing_speed_m_per_s": swing_velocity}
 
 
 
