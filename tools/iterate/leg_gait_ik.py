@@ -63,12 +63,17 @@ def validate(samples=241, period=2.4):
     # Current fixture's hip, knee and ankle pitch domains.
     assert all(-0.9 <= v[0] <= 1.1 and 0 <= v[1] <= 2.1 and -0.4 <= v[2] <= 0.5 for v in values)
     # Reconstruct the foot from joint coordinates independently of the IK solver.
-    # World hip travels one stride per cycle; subtract it to compare local FK.
+    # World hip advances within each cycle, then resets at the periodic seam.
+    # The final sample is t=period (phase zero), NOT the end of the prior
+    # cycle. Using i/(samples-1) here falsely reports a full-stride FK error.
     fk_error = max(math.hypot(*(a-b for a,b in zip(
         forward_leg(v[0], v[1]),
-        (v[3] - 0.46*(i/(samples-1)), v[4] - 1.52))))
+        (v[3] - 0.46*((i/(samples-1)) % 1.0), v[4] - 1.52))))
         for i,v in enumerate(values))
     assert fk_error < 1e-9, f"IK/FK foot mismatch: {fk_error}"
+    # Explicitly guard the duplicate phase-zero endpoint in periodic exports.
+    assert abs(values[-1][0] - values[0][0]) < 1e-12
+    assert abs(values[-1][1] - values[0][1]) < 1e-12
     # Compare the *relative* foot and joint pose across the wrapping boundary.
     seam = max(abs(a-b) for a,b in zip(gait(0, period=period)[:3],
                                        gait(period-1e-6, period=period)[:3]))
