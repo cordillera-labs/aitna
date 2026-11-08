@@ -1,3 +1,9 @@
+### 2026-11-08 01:33 PST — first current-head CI failure repaired (verification pending)
+
+- **Actual failure:** [arm run 42459256067](https://github.com/cordillera-labs/aitna/actions/runs/42459256067), [texture run 42459256034](https://github.com/cordillera-labs/aitna/actions/runs/42459256034), [leg run 42459256118](https://github.com/cordillera-labs/aitna/actions/runs/42459256118), and [Debian run 42459265762](https://github.com/cordillera-labs/aitna/actions/runs/42459265762) failed at 7bd1fc7/bdda88b during native compilation. Job logs show Rust `E0382` at `rust/aitna-core/src/anim.rs:623`: `eval` (`&mut impl FnMut`) moved into `trajectory_coordinate` then reused for recursive subdivisions.
+- **Fix:** [ac023bc](https://github.com/cordillera-labs/aitna/commit/ac023bc93ac65b3be1c87f4f7b8e587f3386cfd9) explicitly reborrows `&mut *eval` for midpoint evaluation, preserving the evaluator for both recursive calls. **Not yet CI verified**; no local test run claimed.
+- **Next:** verify current-head native build and strict CI gates, then connect authored typed trajectory functions to production GLB channel sampling and generate/inspect the IK walking-leg render. No Q0–Q7 visual or I0–I3 integration completion claimed; arm/leg render jobs at the failing head were skipped after export failures. PR #47 stays draft.
+
 ### 2026-11-08 00:32 PST — adaptive trajectory GLB interpolation preparation (partial)
 
 - **Code:** [7bd1fc7](https://github.com/cordillera-labs/aitna/commit/7bd1fc7cb3fe48b0e3dd394b534df2405570ccbb) adds `trajectory_adaptive_samples` in Rust, recursively subdividing physical joint-coordinate clips against actual midpoint evaluation with bounded depth and key budget. Includes quadratic, linear, interpolation-fidelity, depth and budget regression tests. **Tests not run locally; CI pending.** This is reusable GLB fidelity machinery, not yet connected to authored functions or production exporter.
