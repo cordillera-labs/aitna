@@ -45,8 +45,7 @@ class AuthoredDeformationTests(unittest.TestCase):
           anchor pivot = axis(segment((0,0,0),(0,0,1)))
           joint elbow = hinge guide to:pivot -> bend: angle in 0..3 rest: 0
           joint wrist = hinge guide to:pivot -> twist: angle in 0..3 rest: 0
-          correct bulge on:tissue with:displacement(vector:(0,0.1,0), mask:1)
-            when:activate(elbow, over:0..2) * activate(wrist, over:1..2)
+          correct bulge on:tissue with:displacement(vector:(0,0.1,0), mask:1) when:activate(elbow, over:0..2) * activate(wrist, over:1..2)
         }"""
         shape = next(n for n in parse(source) if isinstance(n, A.ShapeDef))
         stmt = next(n for n in shape.body if isinstance(n, A.CorrectStmt))
@@ -67,17 +66,17 @@ class AuthoredDeformationTests(unittest.TestCase):
         nodes = parse(path.read_text(encoding="utf-8"))
         shape = next(s for s in nodes if isinstance(s, A.ShapeDef))
         displacements = [s for s in shape.body if isinstance(s, A.DisplaceStmt)]
-        self.assertEqual(len(displacements), 12)
+        self.assertEqual(len(displacements), 14)
         compiled = compile_ir(shape, program=nodes)
         tissue = next(p for p in compiled.parts if p.id == "tissue")
-        self.assertEqual(len(tissue.rest_displacements), 12)
+        self.assertEqual(len(tissue.rest_displacements), 14)
         for field in tissue.rest_displacements:
             self.assertEqual(len(field["vector"]), 3)
             self.assertEqual(field["mask"]["kind"], "product")
         self.assertIsNotNone(tissue.deformation)
-        self.assertEqual(len(tissue.deformation["correctives"]), 2)
+        self.assertEqual(len(tissue.deformation["correctives"]), 3)
         self.assertEqual({t["name"] for t in tissue.deformation["correctives"]},
-                         {"elbow_outer_volume", "elbow_inner_fold"})
+                         {"elbow_outer_volume", "elbow_inner_fold", "elbow_posterior_cap"})
         from aitna.ir import asset_to_json, asset_from_json
         decoded = asset_from_json(asset_to_json(compiled))
         expected = next(p.rest_displacements for p in decoded.parts if p.id == "tissue")
