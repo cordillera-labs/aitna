@@ -31,7 +31,13 @@ def read(path: str):
         if match is None:
             raise ValueError(f"{path}: absent {key} count; refusing to infer pass")
         counts[key] = int(match.group(1))
-    failures = dict(FAIL_RE.findall(data))
+    # The reporter may append a count of additional differences to first-diff.
+    # This presentation metadata varies by verbosity, not by IR semantics.
+    # Continue comparing the exact first path and Python/Rust values.
+    failures = {
+        key: re.sub(r"\s+\[\+\d+ more; --verbose lists them\]$", "", detail)
+        for key, detail in FAIL_RE.findall(data)
+    }
     if len(failures) != counts["fail"]:
         raise ValueError(
             f"{path}: FAIL count {counts['fail']} but parsed "
