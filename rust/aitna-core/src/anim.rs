@@ -613,7 +613,7 @@ pub fn trajectory_adaptive_samples(
         if mid <= a || mid >= b {
             return Err("trajectory sampling interval cannot be subdivided".into());
         }
-        let qm = trajectory_coordinate(mid, period, mode, domain, eval)?;
+        let qm = trajectory_coordinate(mid, period, mode, domain, &mut *eval)?;
         let error = (qm - (qa + (qb - qa) * 0.5)).abs();
         if error > tolerance {
             if depth >= max_depth {
