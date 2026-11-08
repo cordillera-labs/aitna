@@ -592,6 +592,12 @@ pub fn trajectory_adaptive_samples(
     {
         return Err("invalid adaptive trajectory sampling limits".into());
     }
+    // A glTF LINEAR channel cannot encode a discontinuous loop seam. Validate
+    // the authored endpoints before adaptive refinement, rather than letting
+    // a wrapped endpoint or dense keyframes conceal a jump.
+    if matches!(mode, "loop" | "") {
+        trajectory_seam(period_secs, mode, domain, tolerance, &mut eval)?;
+    }
     let start = trajectory_coordinate(0.0, period_secs, mode, domain, &mut eval)?;
     // For loop clips, the final sample must read the UNWRAPPED endpoint.
     // Otherwise the wrapping clock can conceal an authored seam jump.
@@ -682,6 +688,23 @@ pub fn trajectory_seam(
 #[cfg(test)]
 mod trajectory_sampling_tests {
     use super::{trajectory_coordinate, trajectory_local_time, trajectory_samples, trajectory_seam};
+
+    #[test]
+    fn adaptive_export_rejects_discontinuous_loop_seam() {
+        use super::trajectory_adaptive_samples;
+        // A linear ramp is smooth inside the clip but jumps when repeated.
+        assert!(trajectory_adaptive_samples(
+            2.0, 2.0, "loop", (0.0, 2.0), 1e-6, 12, 256, |t| Ok(t)
+        ).unwrap_err().contains("seam"));
+        // A truly periodic authored function is valid and retains endpoints.
+        let (times, values) = trajectory_adaptive_samples(
+            2.0, 2.0, "loop", (-1.0, 1.0), 1e-3, 16, 4096,
+            |t| Ok((std::f64::consts::PI * t).sin())
+        ).unwrap();
+        assert_eq!(times.first(), Some(&0.0));
+        assert_eq!(times.last(), Some(&2.0));
+        assert!(values.last().unwrap().abs() < 1e-12);
+    }
 
     #[test]
     fn sampled_direct_coordinates_preserve_local_seconds_and_bounds() {
