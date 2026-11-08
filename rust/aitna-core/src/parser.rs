@@ -1309,6 +1309,7 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
                         period: None,
                         rate: None,
                         ease: None,
+                        trajectory: None,
                     }
                     .spanned(Span { start: at, end: 0 }),
                 );
