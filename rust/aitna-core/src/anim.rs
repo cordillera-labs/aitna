@@ -462,7 +462,7 @@ fn sample_channel_with_env(
     trajectory_seam(period, mode, bounds, 1e-6, |t| env.eval_animation_fn(name, t))?;
     let count = n + usize::from(closed);
     (0..count).map(|i| {
-        let clip_time = (i as f64 / n as f64) * cycles as f64 * period;
+        let clip_time = (i as f64 / n as f64) * cycles as f64 * ch.effective_period().unwrap_or(period);
         evaluate_animation_driver(
             AnimationDriver::DirectTrajectory { bounds }, clip_time, period, mode,
             |t| env.eval_animation_fn(name, t),
@@ -1385,8 +1385,22 @@ fn resolve_channels(
 
 /// The shared loop period over a channel set — the rational lcm of the declared
 /// periods, `None` when none of them declares one.
+impl Channel {
+    /// A direct pingpong trajectory reverses after one authored period, so
+    /// its repeatable clip lasts TWO periods. Other channels retain their
+    /// historical timebase, preserving existing easing/parity semantics.
+    fn effective_period(&self) -> Option<f64> {
+        let period = self.period?;
+        if self.trajectory.is_some() && self.meta.mode.as_deref() == Some("pingpong") {
+            Some(period * 2.0)
+        } else {
+            Some(period)
+        }
+    }
+}
+
 pub fn loop_secs(channels: &[&Channel]) -> Option<f64> {
-    let ps: Vec<f64> = channels.iter().filter_map(|c| c.period).collect();
+    let ps: Vec<f64> = channels.iter().filter_map(|c| c.effective_period()).collect();
     rigmath::loop_timebase(&ps)
 }
 
@@ -1548,7 +1562,7 @@ pub fn bake(
         if c.bucket == Bucket::Geom {
             continue; // a geom channel reaches no node and is not sampled
         }
-        let cyc = channel_cycles(c.period, t);
+        let cyc = channel_cycles(c.effective_period(), t);
         // Quantized: see [`round9`] — the coupled re-assembly below must read
         // exactly the driver value this record publishes.
         let curve: Vec<f64> = sample_channel_with_env(c, cyc, N_PHASES, false, &mut env)?
@@ -2260,7 +2274,7 @@ fn bake_from_ctx(
     // Preserve the authored period, but require at least 16 intervals per
     // shortest declared cycle. Reject impractical exports rather than emit
     // a visually incorrect animation or allocate an unbounded buffer.
-    let shortest = timed.iter().filter_map(|c| c.period).fold(f64::INFINITY, f64::min);
+    let shortest = timed.iter().filter_map(|c| c.effective_period()).fold(f64::INFINITY, f64::min);
     let required = if shortest.is_finite() && shortest > 0.0 {
         (duration / shortest * 16.0).ceil()
     } else {
@@ -2316,7 +2330,7 @@ fn bake_from_ctx(
         if c.bucket == Bucket::Geom || !is_member(c) {
             continue;
         }
-        let cyc = channel_cycles(c.period, t);
+        let cyc = channel_cycles(c.effective_period(), t);
         let curve = sample_channel_with_env(c, cyc, n, true, &mut anim_env)?;
         curves.insert(c.name.clone(), curve.clone());
         match c.bucket {
@@ -2571,7 +2585,7 @@ pub fn bake_material_clip(
         .map(|c| {
             (
                 c.name.clone(),
-                sample_channel_closed(c, channel_cycles(c.period, t), n),
+                sample_channel_closed(c, channel_cycles(c.effective_period(), t), n),
             )
         })
         .collect();
