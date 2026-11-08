@@ -1015,6 +1015,30 @@ impl<'a> Env<'a> {
         Ok(())
     }
 
+    /// Evaluate a user-authored unary numeric function for an animation driver.
+    /// This is the same lexical-scoped evaluator used by ordinary Aitna calls,
+    /// not a separate animation expression interpreter. The input is the
+    /// driver's normalized progress or local time in seconds; the caller
+    /// checks its physical output domain and finite sampling window.
+    pub fn eval_animation_fn(&mut self, name: &str, input: f64) -> Result<f64, String> {
+        if !input.is_finite() {
+            return Err("animation function input must be finite".into());
+        }
+        let decl = self.maybe_fn(name)
+            .ok_or_else(|| format!("unknown animation function '{name}'"))?;
+        if decl.params.len() != 1 {
+            return Err(format!("animation function '{name}' must take one argument"));
+        }
+        let result = self.call_user_fn(
+            name, &decl, Some(Val::Num(Num::from(input))), &[], &[],
+        )?;
+        let coordinate = result.as_num()?.f();
+        if !coordinate.is_finite() {
+            return Err(format!("animation function '{name}' returned a nonfinite value"));
+        }
+        Ok(coordinate)
+    }
+
     /// `call_fn` (`evaluator.py:598`). Arguments evaluate in the CALLER's scope,
     /// iterating the params in DECLARATION order — a named arg beats the positional
     /// slot, a missing one is a hard error (so *which* arg is reported depends on
