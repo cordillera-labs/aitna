@@ -86,6 +86,8 @@ pub struct Channel {
     pub ease: Option<Ease>,
     /// Authored unary direct-coordinate function; sampled via Env at export time.
     pub trajectory: Option<String>,
+    /// Ordinary user-authored unary easing function (normalized progress).
+    pub ease_fn: Option<String>,
 }
 
 /// The `aitna anim --json` record for one asset.
@@ -429,10 +431,26 @@ pub fn sample_channel(ch: &Channel, cycles: i64, n: usize) -> Vec<f64> {
 fn sample_channel_with_env(
     ch: &Channel, cycles: i64, n: usize, closed: bool, env: &mut Env,
 ) -> Result<Vec<f64>, String> {
-    let Some(name) = &ch.trajectory else {
+    if ch.trajectory.is_none() && ch.ease_fn.is_none() {
         return Ok(if closed { sample_channel_closed(ch, cycles, n) }
             else { sample_channel(ch, cycles, n) });
-    };
+    }
+    if let Some(name) = &ch.ease_fn {
+        let count = n + usize::from(closed);
+        let shaped = &ch.meta;
+        return (0..count).map(|i| {
+            let phase = (i as f64 / n as f64) * cycles as f64;
+            let period = ch.period.unwrap_or(DEFAULT_PERIOD);
+            let time = phase * period;
+            evaluate_animation_driver(
+                AnimationDriver::EasedSweep {
+                    domain: shaped.domain.ok_or("custom ease requires a range")?,
+                }, time, period, shaped.mode.as_deref().filter(|m| !m.is_empty()).unwrap_or("loop"),
+                |u| env.eval_animation_fn(name, u),
+            )
+        }).collect();
+    }
+    let name = ch.trajectory.as_ref().expect("trajectory driver");
     let period = ch.period.ok_or("trajectory requires explicit period")?;
     let bounds = ch.meta.domain.ok_or("trajectory requires physical joint bounds")?;
     // Empty mode is the historical default loop in sweep_value and
@@ -959,6 +977,7 @@ struct RawAnim {
     period: Option<f64>,
     ease: Option<Ease>,
     trajectory: Option<String>,
+    ease_fn: Option<String>,
 }
 
 /// The declared `animate` lines, evaluated — `evaluator.py::shape_animations`.
@@ -1021,6 +1040,12 @@ fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
             None
         };
         let ease_v = ease.as_ref().and_then(|e| eval_ease(e, env, 0));
+        let ease_fn = if ease_v.is_none() {
+            ease.as_ref().and_then(|e| match &e.kind {
+                ExprKind::Name(name) => Some(name.clone()),
+                _ => None,
+            })
+        } else { None };
         let trajectory_name = trajectory.as_ref().map(|e| match &e.kind {
             ExprKind::Name(name) => name.clone(),
             _ => panic!("trajectory requires a named unary function"),
@@ -1036,6 +1061,7 @@ fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
             period: period_v,
             ease: ease_v,
             trajectory: trajectory_name,
+            ease_fn,
         });
     }
     out
@@ -1351,6 +1377,7 @@ fn resolve_channels(
             period: a.period,
             ease: a.ease,
             trajectory: a.trajectory,
+            ease_fn: a.ease_fn,
         });
     }
     out
@@ -2657,6 +2684,7 @@ mod tests {
             period: None,
             ease: None,
             trajectory: None,
+            ease_fn: None,
         };
         let c = sample_channel(&ch, 1, N_PHASES);
         assert_eq!(c.len(), N_PHASES);
@@ -2708,6 +2736,7 @@ mod tests {
             period: Some(3.0),
             ease: None,
             trajectory: None,
+            ease_fn: None,
         }
     }
 
