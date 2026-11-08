@@ -1,3 +1,9 @@
+### 2026-11-08 — typed Rust animation driver contract (production integration pending)
+
+- **Code:** [5d3ad35](https://github.com/cordillera-labs/aitna/commit/5d3ad35a0a2bcb4d0a0db74cdcd14557939442ea) introduces `AnimationDriver::{EasedSweep,DirectTrajectory}` and a common physical-coordinate evaluator in `rust/aitna-core/src/anim.rs`. The eased driver receives normalized progress; direct trajectory receives local seconds. Both share once/loop/pingpong folding; direct trajectory rejects nonfinite and out-of-bounds coordinates. Added focused Rust unit tests.
+- **Verification:** source committed; tests and Blender rendering not yet verified. Production `shape_animations` still rejects `trajectory:`, so this is a driver-contract building block, not completed GLB wiring. Strict IR parity gate and visual acceptance remain required; no gates relaxed.
+- **Next:** connect the authored Rust AST expression to the shared typed function evaluator and resolved channels, replace fail-closed assertion only when production sampling works, then Python/Rust parity, actual trajectory-driven six-DOF leg GLB, off-keyframe tests and independent Blender inspection. Keep PR #47 draft and I0–I3/Q0–Q7 visual acceptance pending.
+
 ### 2026-11-08 07:33 PST — gait landing continuity regression (verification pending)
 
 - **Code:** [fd4c51d](https://github.com/cordillera-labs/aitna/commit/fd4c51d5da17ece39fc312d06e03c7af7bfe72cb) adds stride-relative seam foot position and landing-velocity assertions to the analytic IK gait validator. This distinguishes expected world-space stride translation from actual local discontinuity, and checks C1-like swing touchdown behavior. Also rejects nonfinite time and period inputs. **The checked-in script and new tests were not run locally or in CI.** This is a gait quality guard, not production typed trajectory GLB wiring.
