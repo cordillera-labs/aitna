@@ -447,6 +447,97 @@ pub fn sample_channel_closed(ch: &Channel, cycles: i64, n: usize) -> Vec<f64> {
         .collect()
 }
 
+/// Map global clip time to the seconds argument of a direct-coordinate
+/// trajectory. Unlike an eased sweep, this never normalizes the function's
+/// input or maps its output through the joint's declared domain.
+///
+/// The endpoint of a looping clip is evaluated at t=0 to make the GLB seam
+/// explicit; callers should separately diagnose a discontinuous authored
+/// function at t=period. A pingpong clip reverses local time on alternating
+/// half-cycles. Once holds its terminal coordinate.
+pub fn trajectory_local_time(
+    clip_time: f64,
+    period_secs: f64,
+    mode: &str,
+) -> Result<f64, &'static str> {
+    if !clip_time.is_finite() || !period_secs.is_finite() || period_secs <= 0.0 {
+        return Err("trajectory requires finite time and a positive finite period");
+    }
+    if clip_time < 0.0 {
+        return Err("trajectory clip time must be nonnegative");
+    }
+    match mode {
+        "once" => Ok(clip_time.min(period_secs)),
+        "loop" | "" => Ok(clip_time.rem_euclid(period_secs)),
+        "pingpong" => {
+            let phase = clip_time.rem_euclid(2.0 * period_secs);
+            Ok(if phase <= period_secs {
+                phase
+            } else {
+                2.0 * period_secs - phase
+            })
+        }
+        _ => Err("unknown trajectory animation mode"),
+    }
+}
+
+/// Evaluate a direct-coordinate trajectory against the authoritative physical
+/// joint domain. The callback is intentionally a numeric function: production
+/// lowering will supply the shared expression evaluator, rather than inventing
+/// an animation-specific expression language.
+pub fn trajectory_coordinate(
+    clip_time: f64,
+    period_secs: f64,
+    mode: &str,
+    domain: (f64, f64),
+    eval: impl FnOnce(f64) -> Result<f64, String>,
+) -> Result<f64, String> {
+    if !domain.0.is_finite() || !domain.1.is_finite() || domain.0 > domain.1 {
+        return Err("trajectory joint domain must be finite and ordered".into());
+    }
+    let local = trajectory_local_time(clip_time, period_secs, mode)
+        .map_err(str::to_owned)?;
+    let coordinate = eval(local)?;
+    if !coordinate.is_finite() {
+        return Err("trajectory returned a nonfinite coordinate".into());
+    }
+    if coordinate < domain.0 || coordinate > domain.1 {
+        return Err(format!(
+            "trajectory coordinate {coordinate} is outside joint bounds [{}, {}]",
+            domain.0, domain.1
+        ));
+    }
+    Ok(coordinate)
+}
+
+#[cfg(test)]
+mod trajectory_sampling_tests {
+    use super::{trajectory_coordinate, trajectory_local_time};
+
+    #[test]
+    fn local_seconds_obey_once_loop_and_pingpong() {
+        assert_eq!(trajectory_local_time(2.5, 2.0, "once"), Ok(2.0));
+        assert_eq!(trajectory_local_time(2.5, 2.0, "loop"), Ok(0.5));
+        assert_eq!(trajectory_local_time(2.5, 2.0, "pingpong"), Ok(1.5));
+        assert_eq!(trajectory_local_time(4.0, 2.0, "pingpong"), Ok(0.0));
+        assert_eq!(trajectory_local_time(2.0, 2.0, "loop"), Ok(0.0));
+        assert!(trajectory_local_time(0.0, 0.0, "loop").is_err());
+        assert!(trajectory_local_time(f64::NAN, 2.0, "loop").is_err());
+    }
+
+    #[test]
+    fn direct_coordinate_is_not_normalized_and_is_checked() {
+        let q = |t| Ok(0.25 + t * 0.5);
+        assert_eq!(
+            trajectory_coordinate(1.0, 2.0, "once", (0.0, 2.0), q),
+            Ok(0.75)
+        );
+        assert!(trajectory_coordinate(1.0, 2.0, "once", (0.0, 0.5), q).is_err());
+        assert!(trajectory_coordinate(1.0, 2.0, "once", (0.0, 2.0), |_| Ok(f64::NAN)).is_err());
+        assert!(trajectory_coordinate(1.0, 2.0, "once", (0.0, 2.0), |_| Err("bad fn".into())).is_err());
+    }
+}
+
 /// The keyframe TIME, in seconds, of phase index `i` of `n` over a clip of
 /// `loop_secs` — the seconds axis a glTF sampler's `input` accessor carries.
 ///
