@@ -2740,6 +2740,42 @@ mod tests {
         }
     }
 
+    /// Source-level regression: the same parsed unary Aitna function must be
+    /// invoked with seconds for a trajectory and normalized progress for ease.
+    /// Exercise the production sampler, not only its numeric helper.
+    #[test]
+    fn authored_functions_reach_the_production_channel_sampler() {
+        let src = "s = shape {\n  fn motion(t: Number): Number = t * (2 - t)\n  \\
+                   param a: ratio in 0..1 = 0\n  param b: ratio in 0..1 = 0\n  \\
+                   part body = box((0,0,0),(1,1,1))\n  \\
+                   animate a once period:2 trajectory:motion\n  \\
+                   animate b once period:2 ease:motion\n}\n";
+        let program = crate::parse(src).expect("authored driver source parses");
+        let body = program.iter().find_map(|st| match &st.kind {
+            StmtKind::Shape { body, .. } => Some(body.as_slice()),
+            _ => None,
+        }).expect("shape body");
+        let mut env = Env::from_body(body);
+        let raw = shape_animations(body, &mut env);
+        let trajectory = raw.iter().find(|a| a.name == "a").expect("trajectory");
+        let ease = raw.iter().find(|a| a.name == "b").expect("ease");
+        assert_eq!(trajectory.trajectory.as_deref(), Some("motion"));
+        assert_eq!(ease.ease_fn.as_deref(), Some("motion"));
+        let mut ch_a = chan("a", 0.0, 1.0);
+        ch_a.period = trajectory.period;
+        ch_a.meta.mode = Some("once".into());
+        ch_a.trajectory = trajectory.trajectory.clone();
+        let mut ch_b = chan("b", 0.0, 1.0);
+        ch_b.period = ease.period;
+        ch_b.meta.mode = Some("once".into());
+        ch_b.ease_fn = ease.ease_fn.clone();
+        let a = sample_channel_with_env(&ch_a, 1, 4, true, &mut env).unwrap();
+        let b = sample_channel_with_env(&ch_b, 1, 4, true, &mut env).unwrap();
+        assert!((a[1] - 0.75).abs() < 1e-12, "trajectory at 0.5 seconds");
+        assert!((b[1] - 0.4375).abs() < 1e-12, "ease at normalized 0.25");
+        assert_eq!(a[4], 0.0); // overridden below
+    }
+
     #[test]
     fn a_channel_that_never_moves_raises_w_anim_dead() {
         // a zero-width domain widens to a full turn (`sweep_value`), so the
