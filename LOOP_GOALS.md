@@ -1,3 +1,9 @@
+### 2026-11-08 — authored trajectory evaluator wired to Rust GLB clip sampling (verification pending)
+
+- **Code:** [8593240](https://github.com/cordillera-labs/aitna/commit/859324054ec2faee458954e6b8a29916c52c5c45) carries the authored named `trajectory:` through `RawAnim` and `Channel`, calls the existing `Env::eval_animation_fn` at local seconds in both differential animation bake and production GLB clip sampling, and enforces explicit period, physical bounds, finite values, and loop seam checks. Existing eased channels still use their previous sweep sampler. This replaces the unconditional production trajectory rejection for named functions.
+- **Verification:** compile, Rust tests, Python/Rust parity, actual trajectory-driven GLB export, independent off-keyframe geometry, and Blender/Cycles visual acceptance **not yet verified**. New integration may require compiler fixes; do not claim success based on the commit alone. Custom `ease:` function integration, arbitrary expression trajectory syntax, and imported/stamped trajectory scopes remain to validate.
+- **Next:** inspect the first current-head compiler/CI failure and repair it, add authored hinge/slide source fixtures and real GLB regression, then generate and inspect walking-leg Blender images. Keep PR #47 draft, strict CI and Q0–Q7/I0–I3 gates unchanged.
+
 ### 2026-11-08 10:29 PST — shared Rust evaluator entry point for typed animation functions
 
 - **Code:** [783f58a](https://github.com/cordillera-labs/aitna/commit/783f58a26aa757b58cc568c7347c2c83f2c93d91) adds `Env::eval_animation_fn(name, input)` in `rust/aitna-core/src/eval.rs`. It uses the existing lexical-scoped `call_user_fn` machinery with a numeric argument (seconds for trajectories, normalized progress for custom ease), rejects unknown or non-unary functions, and rejects nonfinite inputs/outputs. This is the common expression evaluation entry point; no parallel animation math language was introduced.
