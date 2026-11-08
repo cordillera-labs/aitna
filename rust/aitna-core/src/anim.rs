@@ -511,6 +511,28 @@ pub fn trajectory_coordinate(
 }
 
 
+/// Bake a direct-coordinate trajectory at explicitly supplied GLB key times.
+/// Unlike a normalized ease sweep, every value is the authored physical DOF
+/// coordinate at local seconds. Keeping this sampler independent of the
+/// expression language lets the native exporter supply the shared evaluator.
+/// The callback is invoked for every key (including off-grid test times), and
+/// bounds/nonfinite checks are never deferred to the glTF consumer.
+pub fn trajectory_samples(
+    key_times: &[f64],
+    period_secs: f64,
+    mode: &str,
+    domain: (f64, f64),
+    mut eval: impl FnMut(f64) -> Result<f64, String>,
+) -> Result<Vec<f64>, String> {
+    if key_times.windows(2).any(|w| w[0] >= w[1]) {
+        return Err("trajectory key times must be strictly increasing".into());
+    }
+    key_times
+        .iter()
+        .map(|&t| trajectory_coordinate(t, period_secs, mode, domain, &mut eval))
+        .collect()
+}
+
 /// Check the physical-coordinate seam of a direct trajectory without confusing
 /// a wrapping clock with a continuous authored function. A looping GLB clip
 /// must not conceal a jump by sampling its final key at local time zero.
@@ -555,7 +577,17 @@ pub fn trajectory_seam(
 
 #[cfg(test)]
 mod trajectory_sampling_tests {
-    use super::{trajectory_coordinate, trajectory_local_time, trajectory_seam};
+    use super::{trajectory_coordinate, trajectory_local_time, trajectory_samples, trajectory_seam};
+
+    #[test]
+    fn sampled_direct_coordinates_preserve_local_seconds_and_bounds() {
+        let keys = [0.0, 0.25, 0.75, 1.25, 1.75];
+        let values = trajectory_samples(&keys, 1.0, "pingpong", (-2.0, 2.0), |t| Ok(t * 2.0 - 1.0)).unwrap();
+        assert_eq!(values, vec![-1.0, -0.5, 0.5, 0.5, -0.5]);
+        assert!(trajectory_samples(&[0.0, 0.5, 0.5], 1.0, "loop", (-2.0, 2.0), Ok).is_err());
+        assert!(trajectory_samples(&[0.0, 0.5], 1.0, "once", (-0.1, 0.1), |t| Ok(t)).is_err());
+        assert!(trajectory_samples(&[0.0, f64::NAN], 1.0, "once", (-1.0, 1.0), Ok).is_err());
+    }
 
     #[test]
     fn local_seconds_obey_once_loop_and_pingpong() {
