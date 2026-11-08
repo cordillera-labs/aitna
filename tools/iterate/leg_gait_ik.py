@@ -46,17 +46,38 @@ def gait(t, period=2.4, stance_fraction=0.60, stride=0.46,
     return hip, knee, ankle, foot_x, foot_z, contact
 
 
-def validate(samples=241):
-    values = [gait(2.4*i/(samples-1)) for i in range(samples)]
+def forward_leg(hip, knee, thigh=0.88, shin=0.84):
+    """Independent sagittal FK oracle: hip at origin, x forward, z up."""
+    return (thigh*math.sin(hip) + shin*math.sin(hip+knee),
+            -thigh*math.cos(hip) - shin*math.cos(hip+knee))
+
+
+def validate(samples=241, period=2.4):
+    if samples < 3 or not math.isfinite(period) or period <= 0:
+        raise ValueError("validation requires >=3 samples and a finite positive period")
+    values = [gait(period*i/(samples-1), period=period) for i in range(samples)]
     stance = [v for i,v in enumerate(values) if i/(samples-1) < 0.60]
     assert max(v[3] for v in stance)-min(v[3] for v in stance) < 1e-12
     assert max(abs(v[4]) for v in stance) < 1e-12
     assert all(math.isfinite(q) for v in values for q in v[:3])
     # Current fixture's hip, knee and ankle pitch domains.
     assert all(-0.9 <= v[0] <= 1.1 and 0 <= v[1] <= 2.1 and -0.4 <= v[2] <= 0.5 for v in values)
-    seam = max(abs(a-b) for a,b in zip(gait(0)[:3],gait(2.4-1e-6)[:3]))
+    # Reconstruct the foot from joint coordinates independently of the IK solver.
+    # World hip travels one stride per cycle; subtract it to compare local FK.
+    fk_error = max(math.hypot(*(a-b for a,b in zip(
+        forward_leg(v[0], v[1]),
+        (v[3] - 0.46*(i/(samples-1)), v[4] - 1.52))))
+        for i,v in enumerate(values))
+    assert fk_error < 1e-9, f"IK/FK foot mismatch: {fk_error}"
+    # Compare the *relative* foot and joint pose across the wrapping boundary.
+    seam = max(abs(a-b) for a,b in zip(gait(0, period=period)[:3],
+                                       gait(period-1e-6, period=period)[:3]))
     assert seam < 1e-4, f"pose discontinuity at cycle seam: {seam}"
+    swing = [v[4] for i,v in enumerate(values)
+             if i/(samples-1) > 0.60 and i < samples-1]
+    assert swing and max(swing) > 0.15, "swing foot fails to clear the ground"
     return {"stance_slide": 0.0, "seam_jump_rad": seam,
+            "max_fk_error_m": fk_error, "swing_clearance_m": max(swing),
             "max_knee_rad": max(v[1] for v in values)}
 
 
@@ -67,7 +88,7 @@ def main():
     args = ap.parse_args()
     if args.fps <= 0 or args.period <= 0:
         ap.error("fps and period must be positive")
-    print(f"validation: {validate()}", file=sys.stderr)
+    print(f"validation: {validate(period=args.period)}", file=sys.stderr)
     writer = csv.writer(sys.stdout)
     writer.writerow(("time_s","hip_flex_rad","knee_flex_rad","ankle_pitch_rad",
                      "foot_x_world","foot_z_world","stance_contact"))
