@@ -620,7 +620,21 @@ pub fn trajectory_adaptive_samples(
             return Err("trajectory sampling interval cannot be subdivided".into());
         }
         let qm = trajectory_coordinate(mid, period, mode, domain, &mut *eval)?;
-        let error = (qm - (qa + (qb - qa) * 0.5)).abs();
+        // Midpoint-only checks alias periodic motion: a full sine cycle has
+        // identical endpoints AND midpoint, despite large quarter-cycle motion.
+        // Probe quarter points against the same LINEAR glTF segment before
+        // deciding that the interval is sufficiently resolved.
+        let q1_time = a + (b - a) * 0.25;
+        let q3_time = a + (b - a) * 0.75;
+        if q1_time <= a || q3_time >= b {
+            return Err("trajectory sampling interval cannot resolve quarter points".into());
+        }
+        let q1 = trajectory_coordinate(q1_time, period, mode, domain, &mut *eval)?;
+        let q3 = trajectory_coordinate(q3_time, period, mode, domain, &mut *eval)?;
+        let delta = qb - qa;
+        let error = (qm - (qa + delta * 0.5)).abs()
+            .max((q1 - (qa + delta * 0.25)).abs())
+            .max((q3 - (qa + delta * 0.75)).abs());
         if error > tolerance {
             if depth >= max_depth {
                 return Err("trajectory interpolation exceeds maximum subdivision depth".into());
@@ -704,6 +718,19 @@ mod trajectory_sampling_tests {
         assert_eq!(times.first(), Some(&0.0));
         assert_eq!(times.last(), Some(&2.0));
         assert!(values.last().unwrap().abs() < 1e-12);
+    }
+
+    #[test]
+    fn adaptive_export_resolves_full_cycle_midpoint_aliasing() {
+        use super::trajectory_adaptive_samples;
+        // At 0, 0.5 and 1 seconds this sine is exactly zero. A midpoint-only
+        // sampler exports a motionless GLB channel despite nonzero motion.
+        let (times, values) = trajectory_adaptive_samples(
+            1.0, 1.0, "loop", (-1.0, 1.0), 0.01, 16, 4096,
+            |t| Ok((2.0 * std::f64::consts::PI * t).sin())
+        ).unwrap();
+        assert!(times.len() > 2, "quarter-cycle motion must produce keys");
+        assert!(values.iter().any(|q| q.abs() > 0.5));
     }
 
     #[test]
