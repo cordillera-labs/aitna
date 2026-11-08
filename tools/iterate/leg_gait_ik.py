@@ -81,9 +81,32 @@ def validate(samples=241, period=2.4):
     swing = [v[4] for i,v in enumerate(values)
              if i/(samples-1) > 0.60 and i < samples-1]
     assert swing and max(swing) > 0.15, "swing foot fails to clear the ground"
-    return {"stance_slide": 0.0, "seam_jump_rad": seam,
+    stance_slide = max(v[3] for v in stance) - min(v[3] for v in stance)
+    return {"stance_slide": stance_slide, "seam_jump_rad": seam,
             "max_fk_error_m": fk_error, "swing_clearance_m": max(swing),
             "max_knee_rad": max(v[1] for v in values)}
+
+
+
+def validate_period_invariance(periods=(1.2, 2.4, 4.8), samples=241):
+    """Equal gait phase must produce equal physical coordinates at any period.
+
+    This tests analytic IK, not the exported GLB's off-keyframe interpolation.
+    """
+    if samples < 3 or not periods or any(not math.isfinite(p) or p <= 0 for p in periods):
+        raise ValueError("periods must be finite and positive; samples >= 3")
+    reference = [gait(periods[0]*i/(samples-1), period=periods[0])
+                 for i in range(samples)]
+    max_error = 0.0
+    for period in periods:
+        validate(samples=samples, period=period)
+        for i, expected in enumerate(reference):
+            actual = gait(period*i/(samples-1), period=period)
+            max_error = max(max_error, *(abs(a-b) for a, b in
+                                         zip(actual[:5], expected[:5])))
+            assert actual[5] == expected[5], "contact changed with period"
+    assert max_error < 1e-12, f"period-dependent gait pose: {max_error}"
+    return {"periods_s": list(periods), "max_pose_difference": max_error}
 
 
 def main():
@@ -94,6 +117,7 @@ def main():
     if args.fps <= 0 or args.period <= 0:
         ap.error("fps and period must be positive")
     print(f"validation: {validate(period=args.period)}", file=sys.stderr)
+    print(f"period invariance: {validate_period_invariance()}", file=sys.stderr)
     writer = csv.writer(sys.stdout)
     writer.writerow(("time_s","hip_flex_rad","knee_flex_rad","ankle_pitch_rad",
                      "foot_x_world","foot_z_world","stance_contact"))
