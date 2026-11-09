@@ -6,6 +6,8 @@ on:
       - '.github/workflows/stacked-leg-glb-smoke.yml'
       - 'tools/research/quality_fixtures/stacked_six_dof_leg.aitna'
       - 'tools/iterate/render_animated_glb.py'
+      - 'tools/iterate/audit_leg_trajectory_fit.py'
+      - 'tools/iterate/leg_gait_ik.py'
       - 'rust/**'
   pull_request:
     branches: [main]
@@ -13,6 +15,8 @@ on:
       - '.github/workflows/stacked-leg-glb-smoke.yml'
       - 'tools/research/quality_fixtures/stacked_six_dof_leg.aitna'
       - 'tools/iterate/render_animated_glb.py'
+      - 'tools/iterate/audit_leg_trajectory_fit.py'
+      - 'tools/iterate/leg_gait_ik.py'
       - 'rust/**'
   workflow_dispatch:
 concurrency:
@@ -60,6 +64,30 @@ jobs:
             evidence/leg/stacked_six_dof_leg.aitna
           if-no-files-found: error
           retention-days: 14
+      - name: Audit authored IK Fourier gait against analytical reference
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/leg
+          python3 - <<'PY'
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path('tools/iterate').resolve()))
+          from audit_leg_trajectory_fit import audit
+          report = audit(samples=2048)
+          Path('evidence/leg/ik-fit-audit.json').write_text(
+              json.dumps(report, indent=2, sort_keys=True) + '\n')
+          print(json.dumps(report, indent=2, sort_keys=True))
+          # These thresholds validate the *authored approximation* in the
+          # sagittal reference frame, not GLB interpolation or rig axes.
+          assert max(report['max_joint_error_rad'].values()) < 0.005, (
+              'IK Fourier joint-angle approximation exceeds 5 mrad', report)
+          assert report['max_foot_error_m'] < 0.003, (
+              'IK Fourier foot-position approximation exceeds 3 mm', report)
+          assert report['max_stance_drift_m'] < 0.003, (
+              'IK Fourier stance-foot drift exceeds 3 mm', report)
+          assert report['loop_seam_error_rad'] < 1e-5, (
+              'IK Fourier loop seam is discontinuous', report)
+          PY
       - name: Export six-DOF source and matched uncorrected control
         run: |
           set -euo pipefail
