@@ -1,3 +1,9 @@
+### 2026-11-09 — repair disabled trajectory mutation sample loop (render pending)
+
+- **Code:** [ef64a63](https://github.com/cordillera-labs/aitna/commit/ef64a635b4ed2ed175d24ad0fe4d15da278ef595) fixes literal `\\n` sequences embedded in a Python comment in `tools/iterate/audit_leg_trajectory_fit.py`. The previous source had the `for i in range(2049)` loop on the same physical comment line, so the five expression-body mutation cases were not actually sampled. The fix restores a real executable loop at 2049 timestamps, including t=0.6. This is a code review finding; the full suite has **not** been executed after this commit.
+- **CI:** [leg 42713132270](https://github.com/cordillera-labs/aitna/actions/runs/42713132270) failed the strict runner workspace ownership preflight, so Blender was skipped; [Debian 42713153749](https://github.com/cordillera-labs/aitna/actions/runs/42713153749) failed. No new accepted Cycles images or independently decoded off-keyframe motion. Host ownership and strict geometry parity remain blockers.
+- **I0–I3 / Q0–Q7:** unchanged. Next execute the repaired 15-case regression on an accessible runner, fix actual failures, then inspect real corrected/control renders and improve anatomical quality. PR #47 remains draft.
+
 ### 2026-11-09 — reject interior trajectory singularities (render pending)
 
 - **Implementation:** [5e28aba](https://github.com/cordillera-labs/aitna/commit/5e28aba3835aeb7529c5374f5c6b4158e309b495) adds an authored negative mutation with a singularity at t=0.6 seconds, missed by the previous three-point probe. The mutation evaluator now checks 2049 evenly spaced times across the 2.4-second sampling window. [b66c84d](https://github.com/cordillera-labs/aitna/commit/b66c84d3d6bd187abf27ab81115c8d2628eb27d0) makes CI require all 15 negative cases. This is an audit improvement, not proof of arbitrary between-sample safety or Rust GLB interpolation parity.
