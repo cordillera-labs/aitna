@@ -72,10 +72,10 @@ def load_functions(source):
         if mode != "loop" or not math.isfinite(period) or period != PERIOD:
             raise AssertionError(f"{target} requires loop period {PERIOD}, got {mode} {period_text}")
     for name in CHANNELS:
-        match = re.search(r"^\s*fn\s+" + name + r"\(t:\s*Number\):\s*Number\s*=\s*(.+)$", source, re.M)
-        if not match:
-            raise AssertionError(f"missing {name} function")
-        functions[name] = ast.parse(match.group(1), mode="eval")
+        matches = re.findall(r"^\s*fn\s+" + name + r"\(t:\s*Number\):\s*Number\s*=\s*(.+)$", source, re.M)
+        if len(matches) != 1:
+            raise AssertionError(f"expected exactly one {name} function, found {len(matches)}")
+        functions[name] = ast.parse(matches[0], mode="eval")
     return functions
 
 
@@ -98,6 +98,9 @@ def test_binding_rejections():
         "trajectory over": source.replace("trajectory:hip_ik",
                                          "trajectory:hip_ik over:0..1", 1),
     }
+    mutations["duplicate hip function"] = source + "\nfn hip_ik(t: Number): Number = 0\n"
+    mutations["missing knee function"] = re.sub(
+        r"^\s*fn\s+knee_ik\(t:.*$", "", source, count=1, flags=re.M)
     for label, mutated in mutations.items():
         if mutated == source:
             raise AssertionError(f"mutation fixture did not match: {label}")
