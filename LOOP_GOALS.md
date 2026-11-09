@@ -1,3 +1,9 @@
+### 2026-11-08 22:32 PST — leg CI certificate bootstrap repaired (verification pending)
+
+- **Actual failure:** [leg run 42563382918](https://github.com/cordillera-labs/aitna/actions/runs/42563382918), export-leg job 128984647916, failed before checkout: HTTPS Ubuntu mirrors reported `No system certificates available` and `Certificate verification failed` in the minimal `ubuntu:24.04` container. This is a trust-store bootstrap ordering defect, not a gait, Rust, or Blender failure.
+- **Fix:** bootstrap `ca-certificates` using HTTP Ubuntu mirrors with mandatory APT signed Release and package-hash verification; assert the installed CA bundle exists; then switch back to HTTPS for subsequent package installation. Preserve strict APT index failure handling and never disable TLS or repository signature checks. Fresh CI **pending**.
+- **Trajectory and quality:** source-authored six-axis Fourier trajectories and the analytical IK-fit audit already exist; this iteration does not claim new parser/IR work or visual acceptance. Prior real leg render [42541350587](https://github.com/cordillera-labs/aitna/actions/runs/42541350587) exposed tubular anatomy and unverified world-foot contact. I0–I3 and Q0–Q7 remain subject to strict source/export/off-keyframe and real Cycles review. Next: inspect the new leg export and Blender jobs; if successful, decode off-keyframe GLB world-foot motion and compare against analytic IK before accepting the gait.
+
 ### 2026-11-08 — material bump-channel corpus audit (test execution pending)
 
 - **Commits:** [a320cf9](https://github.com/cordillera-labs/aitna/commit/a320cf9dfb7b8bad1ab0b5faecf89cddebd6b73f) renames two scalar-bump semantic fixture files; [6ff339f](https://github.com/cordillera-labs/aitna/commit/6ff339f8a1abd32d3756a07edee5a77015aea9d0) migrates six embedded Python material-channel references, one Rust expected diagnostic, and a stale texture-field comment.
