@@ -1,3 +1,9 @@
+### 2026-11-08 — concrete ground moved from Blender to Aitna source (render pending)
+
+- **Source:** [2fd38f0](https://github.com/cordillera-labs/aitna/commit/2fd38f0cc5b42ea337d756e393119d2a64187354) authors `concrete_ground` as a static box in the existing six-DOF `.aitna` fixture, with source-authored grey rough concrete material; no new fixture. Its Z=-0.14 m top is a preliminary visual witness, **not** verified IK ground alignment. Fine concrete texture is not yet authored.
+- **Renderer:** [a01d6a2](https://github.com/cordillera-labs/aitna/commit/a01d6a256d0db2e8449c3c6cf8591e13ef9e5c6e) deletes Blender-generated concrete and grid; displays only imported corrected Aitna ground alongside tissue. [574926b](https://github.com/cordillera-labs/aitna/commit/574926b0799add2028f1b19768c0066746db87b8) requires that the source ground survives independent GLB import.
+- **Verification:** CI and real Cycles render pending. The exporter may need additional handling for static geometry beside skinned tissue; inspect first failing job. Next: verify ground GLB import and actual render, add Aitna-authored concrete texture and calibrated foot/ground positions, then improve anatomy. Do not claim source-to-render success before evidence. PR #47 draft.
+
 ### 2026-11-08 — static concrete ground witness for existing leg render (CI pending)
 
 - **Code:** [2d3fb21](https://github.com/cordillera-labs/aitna/commit/2d3fb21173323dc079a5b4af300694c02fd4283c) adds a stationary square procedural-concrete ground witness with 0.25 m world-space grid, roughness and bump to the **existing** Blender/Cycles leg renderer. It is included in matched corrected/control views and motion frames; manifest explicitly labels it Blender-only, with height estimated from evaluated tissue bounds rather than claiming an IK ground-contact solution. No new fixture, no relaxed assertions, no changes to source-authored continuous fields or exported GLB.
