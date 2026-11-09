@@ -217,8 +217,16 @@ jobs:
       - name: Verify runner Blender prerequisites
         run: |
           set -euo pipefail
-          for cmd in git blender ffmpeg python3; do command -v "$cmd"; done
-          python3 -c 'from PIL import Image; import numpy; print("Pillow and NumPy available")'
+          for cmd in git blender ffmpeg python3; do
+            if ! command -v "$cmd"; then
+              echo "::error title=Missing AVX runner dependency::$cmd is not installed on the host. Install it on the AVX-labelled self-hosted runner; do not bypass the Blender render gate."
+              exit 1
+            fi
+          done
+          if ! python3 -c 'from PIL import Image; import numpy; print("Pillow and NumPy available")'; then
+            echo "::error title=Missing AVX runner Python dependencies::Install Pillow and NumPy for the host python3 used by CI."
+            exit 1
+          fi
           blender --background --factory-startup --python-exit-code 1 --python-expr \
             "import bpy, numpy; print('Blender', bpy.app.version_string, 'numpy', numpy.__version__)"
       - uses: actions/checkout@v4
