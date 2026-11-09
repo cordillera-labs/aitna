@@ -55,6 +55,10 @@ def import_tissue(path, corrected, expected_correctives):
     if corrected:
         keys = tissue.data.shape_keys
         assert keys and len(keys.key_blocks) >= expected_correctives + 1, (f"expected {expected_correctives} corrective morphs")
+    if expected_correctives == 2:
+        ground = [o for o in meshes if "concrete_ground" in o.name]
+        assert len(ground) == 1, (
+            f"source-authored concrete_ground absent from imported GLB: {[o.name for o in meshes]}")
     for o in meshes:
         # Keep only the authored ground in addition to the skinned tissue.
         # The ground is imported from the actual GLB, never built in Blender.
