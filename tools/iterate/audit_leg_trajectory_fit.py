@@ -13,7 +13,7 @@ import re
 from leg_gait_ik import gait, forward_leg
 
 FIXTURE = Path(__file__).resolve().parents[1] / "research/quality_fixtures/stacked_six_dof_leg.aitna"
-PERIOD = 2.4
+PERIOD = 2.4  # Analytical IK reference period, checked against source declarations.
 CHANNELS = {"hip_ik": 0, "knee_ik": 1, "ankle_ik": 2}
 ALLOWED = {ast.Add: lambda a,b:a+b, ast.Sub: lambda a,b:a-b,
            ast.Mult: lambda a,b:a*b, ast.Div: lambda a,b:a/b}
@@ -39,13 +39,27 @@ def evaluate(node, t):
 
 def load_functions(source):
     functions = {}
+    # Fail closed if an authored animation silently changes its playback
+    # period or mode: the analytical reference is explicitly 2.4 seconds.
+    bindings = re.findall(
+        r"^\\s*animate\\s+\\w+\\s+(once|loop|pingpong)\\s+period:([^\\s]+)\\s+trajectory:(\\w+)\\s*$",
+        source, re.M)
+    for mode, period_text, name in bindings:
+        if name not in CHANNELS:
+            continue
+        try:
+            period = float(period_text)
+        except ValueError as exc:
+            raise AssertionError(f"invalid period for {name}: {period_text}") from exc
+        if mode != "loop" or not math.isfinite(period) or period != PERIOD:
+            raise AssertionError(f"{name} requires loop period {PERIOD}, got {mode} {period_text}")
+    if sorted(name for _, _, name in bindings if name in CHANNELS) != sorted(CHANNELS):
+        raise AssertionError("expected exactly one trajectory binding per IK channel")
     for name in CHANNELS:
         match = re.search(r"^\s*fn\s+" + name + r"\(t:\s*Number\):\s*Number\s*=\s*(.+)$", source, re.M)
         if not match:
             raise AssertionError(f"missing {name} function")
         functions[name] = ast.parse(match.group(1), mode="eval")
-        if not re.search(r"^\s*animate\s+\w+\s+loop\s+period:2\.4\s+trajectory:" + name + r"\s*$", source, re.M):
-            raise AssertionError(f"{name} not bound to a 2.4-second loop")
     return functions
 
 
