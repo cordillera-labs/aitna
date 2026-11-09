@@ -35,7 +35,7 @@ M32 = 0xFFFFFFFF
 TAU = math.tau
 PI = math.pi
 
-# The relief of a `normal:` texture, in metres per unit of its height
+# The relief of a `bump:` texture, in metres per unit of its height
 # (`texbake::BUMP_RELIEF_M`). The height of a `normal:` leaf is its luminance, so
 # a leaf with `range: (0, 1)` has a peak-to-peak relief of this many metres. The
 # surface slope is this value times the gradient of the height per metre of the

@@ -1729,7 +1729,7 @@ _RENAMED_WIRE_KEYS = {"MaterialDef": ("base_color", "base_colour"),
 # The decode each MaterialDef channel implies for an image leaf: a colour slot
 # reads sRGB, a scalar slot reads linear.
 _SLOT_DECODE = {"base_colour": "srgb", "emission": "srgb",
-                "metallic": "linear", "roughness": "linear", "normal": "linear"}
+                "metallic": "linear", "roughness": "linear", "bump": "linear"}
 
 
 def migrate_wire(data: dict) -> dict:

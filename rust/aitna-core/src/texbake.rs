@@ -1843,8 +1843,8 @@ pub fn bake_normal_tile(spec: &TexSpec, px: u32, unit_m: f64) -> Image {
     Image { w: px, h: px, rgb }
 }
 
-/// The relief of a `normal:` texture, in metres per unit of its height. The
-/// height of a `normal:` leaf is its [`luminance`], so a leaf with
+/// The relief of a `bump:` texture, in metres per unit of its height. The
+/// height of a `bump:` leaf is its [`luminance`], so a leaf with
 /// `range: (0, 1)` has a relief of this many metres from the lowest point to
 /// the highest. The slope of the surface is this value times the gradient of
 /// the height per metre. It depends on neither the size of the part nor a bake

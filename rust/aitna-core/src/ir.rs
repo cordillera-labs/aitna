@@ -113,7 +113,7 @@ const SLOT_DECODE: &[(&str, &str)] = &[
     ("emission", "srgb"),
     ("metallic", "linear"),
     ("roughness", "linear"),
-    ("normal", "linear"),
+    ("bump", "linear"),
 ];
 
 /// One node of the 3.x step of [`AssetIR::migrate`]. `chan` is the MaterialDef channel

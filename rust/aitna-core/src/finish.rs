@@ -46,7 +46,7 @@ use crate::select;
 /// only an image material splits by mode. An image leaf inside a composed
 /// texture (a `TexOp` tree) counts as an image the material reads.
 pub fn projection_mode(mdef: &Value, uv: Option<&str>) -> &'static str {
-    let reads_image = ["base_colour", "metallic", "roughness", "emission", "normal"]
+    let reads_image = ["base_colour", "metallic", "roughness", "emission", "bump"]
         .iter()
         .filter_map(|k| mdef.get(*k))
         .flat_map(crate::texbake::tree_leaves)
@@ -406,7 +406,7 @@ impl Table {
         let name = self.names.claim(base);
         let pbr = material_pbr(mdef, self.base_dir.as_deref());
         // The RAW texture records, for the rasterizer. The reference treats
-        // `normal:` as Bump HEIGHT, not a ready tangent-space normal image.
+        // `bump:` as scalar HEIGHT, not a ready tangent-space normal image.
         // The GLB writer now converts that height field into a tangent-space
         // normal map, retaining the authored texture record as metadata.
         let tex: Vec<(String, Value)> =

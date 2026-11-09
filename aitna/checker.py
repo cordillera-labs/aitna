@@ -294,7 +294,7 @@ MATERIAL_COLOR_CHANS = {"base_colour", "emission"}
 MATERIAL_SCALAR_TEX_CHANS = {"metallic", "roughness"}
 MATERIAL_UNIT_CHANS = {"transmission", "alpha", "flow"} | MATERIAL_SCALAR_TEX_CHANS
 MATERIAL_SCALAR_CHANS = {"emission_strength", "ior", "flow_width"}
-MATERIAL_TEX_CHANS = {"normal"}           # texture-only channels (normal map)
+MATERIAL_TEX_CHANS = {"bump"}             # scalar bump-height texture channel
 MATERIAL_CHANS = (MATERIAL_COLOR_CHANS | MATERIAL_UNIT_CHANS
                   | MATERIAL_SCALAR_CHANS | MATERIAL_TEX_CHANS)
 # `texture` patterns (procedural) — bare enum words, like animate's mode words
@@ -5764,12 +5764,15 @@ class Checker:
             if k in RENAMED_KEYS:
                 self.err("E-ARG", f"`{k}` is spelled `{RENAMED_KEYS[k]}`", v)
                 continue
+            if k == "normal":
+                self.err("E-ARG", "material scalar `normal:` was renamed `bump:`; vector normal maps are not yet supported", v)
+                continue
             if k not in MATERIAL_CHANS:
                 self.err("E-ARG", f"material has no channel '{k}' "
                          f"(channels: {', '.join(sorted(MATERIAL_CHANS))})", v)
                 continue
             vt = self.infer(v)
-            if k in ("normal", "emission") and TEX_TREE in vt.facets:
+            if k in ("bump", "emission") and TEX_TREE in vt.facets:
                 self.err("E-TEX-CHANNEL",
                          f"a composed texture on `{k}:` is not realized yet; step 1 "
                          f"realizes base_colour, roughness and metallic", v)

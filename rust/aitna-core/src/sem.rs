@@ -9855,6 +9855,10 @@ impl Sem {
                 self.err("E-ARG", format!("`{k}` is spelled `{fix}`"));
                 continue;
             }
+            if k == "normal" {
+                self.err("E-ARG", "material scalar `normal:` was renamed `bump:`; vector normal maps are not yet supported".into());
+                continue;
+            }
             if !MATERIAL_CHANS.contains(&k.as_str()) {
                 // an unknown channel — the value is NOT resolved (matching the
                 // reference: it errors and `continue`s without inferring `v`).
@@ -9865,7 +9869,7 @@ impl Sem {
                 continue;
             }
             let vt = self.infer(v);
-            if (k == "normal" || k == "emission") && vt.facets.contains(TEX_TREE) {
+            if (k == "bump" || k == "emission") && vt.facets.contains(TEX_TREE) {
                 self.err(
                     "E-TEX-CHANNEL",
                     format!("a composed texture on `{k}:` is not realized yet; step 1 realizes base_colour, roughness and metallic"),
@@ -10832,7 +10836,7 @@ pub(crate) fn shadow_head_msg(kind: &str, name: &str) -> String {
 /// Material channel names (`checker.MATERIAL_CHANS`).
 const MATERIAL_CHANS: &[&str] = &[
     "alpha", "base_colour", "emission", "emission_strength", "flow", "flow_width", "ior",
-    "metallic", "normal", "roughness", "transmission",
+    "metallic", "bump", "roughness", "transmission",
 ];
 /// The keys that R10 renamed (texture-sort plan §2.8; `checker.RENAMED_KEYS`).
 /// The rename is a hard switch with no alias: an old key is `E-ARG`, and the
@@ -10848,7 +10852,7 @@ fn renamed_key(k: &str) -> Option<&'static str> {
 /// Colour channels — take a Vec (rgb) or a Texture.
 const MATERIAL_COLOR_CHANS: &[&str] = &["base_colour", "emission"];
 /// Texture-only channels.
-const MATERIAL_TEX_CHANS: &[&str] = &["normal"];
+const MATERIAL_TEX_CHANS: &[&str] = &["bump"];
 /// Scalar channels that also accept a grayscale Texture.
 const MATERIAL_SCALAR_TEX_CHANS: &[&str] = &["metallic", "roughness"];
 /// Unit-ratio numeric channels — a literal value outside `[0,1]` earns a
