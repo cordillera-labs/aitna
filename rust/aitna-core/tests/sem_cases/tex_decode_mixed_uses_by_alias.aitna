@@ -2,5 +2,5 @@ d = shape {
   let t = texture(image: "a.png")
   let u = t
   part p = cube(1)
-  finish p with: material(base_colour: t, normal: u)
+  finish p with: material(base_colour: t, bump: u)
 }
