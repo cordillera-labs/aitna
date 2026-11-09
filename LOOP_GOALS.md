@@ -1,3 +1,9 @@
+### 2026-11-09 — trajectory expression mutation gate (execution pending)
+
+- **Code:** [5b2b56b](https://github.com/cordillera-labs/aitna/commit/5b2b56b9069ce58e4dc52ec69ccf8719e81bd507) extends the authored six-DOF gait audit with nonfinite numeric, unknown variable, unsupported trig function, and division-by-zero mutations. The mutation gate now evaluates trajectories at 0, one-third period, and the period endpoint, rather than checking only binding declarations. Total negative cases: 13. Python execution and GLB render **not verified**; no acceptance claim.
+- **Current CI:** [leg 42647061443](https://github.com/cordillera-labs/aitna/actions/runs/42647061443) failed at `actions/checkout@v4`, skipping Blender. [Debian 42647096858](https://github.com/cordillera-labs/aitna/actions/runs/42647096858) failed; inspect its exact log before fixing. Runner workspace access remains the immediate host blocker. Keep strict geometry and render gates; PR #47 stays draft.
+- **I0–I3 / Q0–Q7:** no newly inspected Cycles images or independent off-keyframe world-foot proof. Next: execute audit, repair checkout, then verify rendered anatomy and foot planting.
+
 ### 2026-11-09 — reject duplicate/missing authored trajectory functions (execution pending)
 
 - **Code:** [c875531](https://github.com/cordillera-labs/aitna/commit/c875531fb240bd3ff1d1d31060f433a9557242ba) changes the independent six-DOF gait audit from first-match `re.search` to exact-one `re.findall` for each required `fn` definition. It adds mutation cases for a duplicated hip trajectory function and a missing knee trajectory function, preventing an ambiguous source from being silently audited against the first definition. Nine negative binding/function mutations now exist; full Python execution and Rust source-to-GLB parity **not run** in this environment.
