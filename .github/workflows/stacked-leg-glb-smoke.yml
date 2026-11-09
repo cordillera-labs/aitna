@@ -72,7 +72,10 @@ jobs:
           import json, sys
           from pathlib import Path
           sys.path.insert(0, str(Path('tools/iterate').resolve()))
-          from audit_leg_trajectory_fit import audit
+          from audit_leg_trajectory_fit import audit, test_binding_rejections
+          rejected = test_binding_rejections()
+          assert rejected == 13, f'expected 13 negative trajectory mutations, got {rejected}'
+          print(f'Validated {rejected} negative authored trajectory mutations')
           report = audit(samples=2048)
           Path('evidence/leg/ik-fit-audit.json').write_text(
               json.dumps(report, indent=2, sort_keys=True) + '\n')
