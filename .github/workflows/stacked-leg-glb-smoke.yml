@@ -40,6 +40,29 @@ jobs:
           set -euo pipefail
           for cmd in git cc pkg-config python3; do command -v "$cmd"; done
           test -s /etc/ssl/certs/ca-certificates.crt
+      - name: Check persistent runner workspace ownership
+        run: |
+          set -euo pipefail
+          # Old root-run containers can leave unmodifiable Git refs in the
+          # shared self-hosted workspace. Fail before checkout attempts to
+          # delete them; never chmod/chown another account's files in CI.
+          if [ -d "$GITHUB_WORKSPACE" ]; then
+            if [ ! -w "$GITHUB_WORKSPACE" ]; then
+              echo "::error title=Runner workspace ownership::$(id -un) cannot write $GITHUB_WORKSPACE; repair ownership on the host while runner is idle"
+              exit 1
+            fi
+            if [ -e "$GITHUB_WORKSPACE/.git" ] && [ ! -w "$GITHUB_WORKSPACE/.git" ]; then
+              echo "::error title=Runner Git ownership::$(id -un) cannot write $GITHUB_WORKSPACE/.git; repair ownership recursively on the host"
+              exit 1
+            fi
+            if [ -d "$GITHUB_WORKSPACE/.git/logs" ]; then
+              blocked=$(find "$GITHUB_WORKSPACE/.git/logs" ! -user "$(id -un)" -print -quit)
+              if [ -n "$blocked" ]; then
+                echo "::error title=Root-owned Git reflog::Found foreign-owned $blocked; repair $GITHUB_WORKSPACE on the host before rerunning"
+                exit 1
+              fi
+            fi
+          fi
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         env:
@@ -201,13 +224,13 @@ jobs:
           print('Six distinct rotation targets and two corrective morphs verified')
           PY
       - name: Package exact renderer script with exported GLBs
-        if: always()
+        if: success()
         run: |
           mkdir -p evidence/leg
           cp tools/iterate/render_animated_glb.py evidence/leg/render_animated_glb.py
           sha256sum evidence/leg/render_animated_glb.py > evidence/leg/renderer-sha256.txt
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: success()
         with:
           name: aitna-six-dof-leg-glbs
           path: evidence/leg/
