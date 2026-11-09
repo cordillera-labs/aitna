@@ -1,3 +1,9 @@
+### 2026-11-09 — fix broken trajectory declaration audit regex (render pending)
+
+- **Code:** [6edfafe](https://github.com/cordillera-labs/aitna/commit/6edfafe2a58a47528336e3b415bcafc865d1df54) fixes accidentally doubled regex escapes in the `animate` declaration scanner and binding validator in `tools/iterate/audit_leg_trajectory_fit.py`. Before this fix, ordinary `animate hip_flex loop period:2.4 trajectory:hip_ik` source lines were not recognized by the new guard. A standalone Python regex smoke check passed on hip/knee source-shaped declarations; the complete authored Fourier audit and source-to-GLB render have **not** run here.
+- **Current-head CI before fix:** [leg 42617513533](https://github.com/cordillera-labs/aitna/actions/runs/42617513533) failed at `actions/checkout@v4` on the self-hosted runner; Blender job skipped. [Debian 42617513528](https://github.com/cordillera-labs/aitna/actions/runs/42617513528) failed; geometry goldens remain a known separate gate pending full log review. No new Blender images or off-keyframe GLB evidence; Q0–Q7 quality and I0–I3 final acceptance remain pending.
+- **Next:** run full authored trajectory audit on real fixture and add negative regression cases for swapped bindings, then repair host checkout and obtain independent Blender/Cycles and decoded GLB foot-plant evidence. PR #47 stays draft.
+
 ### 2026-11-09 — gait trajectory target-binding guard (render pending)
 
 - **Code:** tighten the independent Fourier IK audit to verify that hip_flex, knee_flex, and ankle_flex each bind their matching typed trajectory function, not merely that all three function names occur somewhere. Reject duplicate/missing target declarations, mismatched target/function pairs, extra driver clauses and malformed timing. This closes a false-pass path where hip and knee trajectories could be swapped while the analytical audit still passed. Source-to-GLB and off-keyframe visual validation remain independent gates.
