@@ -110,6 +110,18 @@ waits for ONE stage of the full bake (the largest is a tile bake of 2.6 s
 native), the staged bake repeats the unmemoised decal, flow and image work,
 and the 256 px preview size is chosen, not measured.
 
+**Next on the live-edit pipeline (2026-10-25):** main holds steps 0 and 2, the
+per-material bake, the `wasm-release` profile and the size ratchet (#40 to #45).
+The work order is:
+1. **Phobos access.** The self-hosted CI runner and the `phobos/native` and
+   `phobos/browser` timing baselines wait on it. Until then the timing gate is
+   inactive and the `kalliope` numbers are a record only.
+2. **CI job.** It must rebuild the wasm before `npm run wasm-size`
+   (TECH_DEBT, "The wasm bundle is large").
+3. **Plan step 3, the stage caches.** Then step 4 (the worker pool, which
+   removes the wait for one bake stage), then step 5 (the heavy kernels).
+4. **Small:** the `W-ANIM-MATERIAL` text (TECH_DEBT, 2026-10-25).
+
 **Operating notes:**
 - `diag_surface.py` defaults to the DEBUG binary, which is often stale. Run
   it with `AITNA_RUST_BIN=rust/target/release/aitna`.
