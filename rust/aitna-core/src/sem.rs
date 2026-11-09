@@ -16651,7 +16651,7 @@ mod tests {
             ("roughness: smoothstep(0.4, 0.6, t)", "E-SORT"),
             ("roughness: smoothstep(t, 0.5, 0.5)", "E-ARG"),
             ("roughness: clamp(t, 0.5)", "E-ARG"),
-            ("normal: t + t", "E-TEX-CHANNEL"),
+            ("bump: t + t", "E-TEX-CHANNEL"),
         ];
         for (chan, code) in refused {
             assert_eq!(codes(&shape(chan)), vec![code], "{chan}");

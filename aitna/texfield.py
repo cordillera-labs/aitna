@@ -36,7 +36,7 @@ TAU = math.tau
 PI = math.pi
 
 # The relief of a `bump:` texture, in metres per unit of its height
-# (`texbake::BUMP_RELIEF_M`). The height of a `normal:` leaf is its luminance, so
+# (`texbake::BUMP_RELIEF_M`). The height of a `bump:` leaf is its luminance, so
 # a leaf with `range: (0, 1)` has a peak-to-peak relief of this many metres. The
 # surface slope is this value times the gradient of the height per metre of the
 # surface; it does not depend on the size of the part or on a bake resolution.

@@ -404,7 +404,7 @@ asset = shape {
   let glow: Material = material(base_colour: (0.9, 0.4, 0.1), emission: (1, 0.4, 0.1), emission_strength: 6)
   let grid: Texture = texture(pattern: checker, scale: 8)
   let rust: Texture = texture(image: "textures/rust.png")
-  let painted: Material = material(base_colour: rust, roughness: 0.6, normal: grid)
+  let painted: Material = material(base_colour: rust, roughness: 0.6, bump: grid)
   finish hull with:steel
   finish canopy with:glass uv:box
   finish strip with:glow
@@ -427,7 +427,7 @@ POS["channel_texture"] = """
 asset = shape {
   part plate = box((-1, -1, -0.1), (1, 1, 0.1))
   # roughness/metallic driven by a grayscale texture; range remaps its [0,1] output
-  let worn: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: texture(pattern: noise, scale: 9, range: (0.3, 0.65)), normal: texture(pattern: noise, scale: 22))
+  let worn: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: texture(pattern: noise, scale: 9, range: (0.3, 0.65)), bump: texture(pattern: noise, scale: 22))
   finish (planar(normal: (0, 0, 1)) on plate) with:worn uv:chart
 }
 """
@@ -439,7 +439,7 @@ asset = shape {
   let mask: Texture = pattern(wave, scale: 8)
   let grain: Texture = pattern(noise, pitch: 0.01)
   let bare: Texture = pattern(checker)
-  let worn: Material = material(base_colour: (0.55, 0.58, 0.62), roughness: pattern(noise, scale: 9), normal: pattern(wave, pitch: 0.006))
+  let worn: Material = material(base_colour: (0.55, 0.58, 0.62), roughness: pattern(noise, scale: 9), bump: pattern(wave, pitch: 0.006))
   finish (planar(normal: (0, 0, 1)) on plate) with:worn uv:chart
 }
 """
@@ -453,11 +453,11 @@ asset = shape {
   let c: Texture = texture(pattern: dots, scale: 8, colours: [(0.85, 0.82, 0.74), (0.92, 0.45, 0.12)])
   let d: Texture = texture(pattern: voronoi, scale: 7, colours: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
   let e2: Texture = texture(pattern: wave, scale: 9, colours: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
-  # surface texture on metal: the pattern drives roughness + normal; on normal:
+  # surface texture on metal: the pattern drives roughness + bump; on bump:
   # the range remap is the bump amplitude. pitch: = METRIC repeat (material grain,
   # one band/cell every N meters, same physical size on every part)
-  let brushed: Material = material(base_colour: (0.62, 0.64, 0.68), metallic: 1, roughness: texture(pattern: wave, pitch: 0.006, range: (0.22, 0.4)), normal: texture(pattern: wave, pitch: 0.006, range: (0, 1)))
-  let cast: Material = material(base_colour: (0.42, 0.43, 0.46), metallic: 0.85, roughness: 0.55, normal: texture(pattern: voronoi, pitch: 0.01, range: (0, 2.2)))
+  let brushed: Material = material(base_colour: (0.62, 0.64, 0.68), metallic: 1, roughness: texture(pattern: wave, pitch: 0.006, range: (0.22, 0.4)), bump: texture(pattern: wave, pitch: 0.006, range: (0, 1)))
+  let cast: Material = material(base_colour: (0.42, 0.43, 0.46), metallic: 0.85, roughness: 0.55, bump: texture(pattern: voronoi, pitch: 0.01, range: (0, 2.2)))
   finish plate with:cast
   finish (planar(normal: (0, 0, 1)) on plate) with:brushed
 }
