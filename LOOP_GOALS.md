@@ -1,3 +1,9 @@
+### 2026-11-09 — diagnose phobos checkout ownership (render pending)
+
+- **Observed:** [leg 42693642195](https://github.com/cordillera-labs/aitna/actions/runs/42693642195) failed on phobos under gha-runner at checkout: permission denied unlinking /opt/actions-runner/_work/aitna/aitna/.git/logs/refs/heads/feat/skinned-deformation-phase1. The unconditional renderer packaging step then also failed to create evidence/leg, obscuring the first failure. Independent Blender skipped. [Debian 42693664730](https://github.com/cordillera-labs/aitna/actions/runs/42693664730) failed strict geometry review parity on zebes.
+- **Commit:** [d2959f9](https://github.com/cordillera-labs/aitna/commit/d2959f97c8aa68cbb2ce0f0361a9917cbb799476) adds a nonprivileged runner-workspace ownership preflight before checkout and prevents artifact packaging after failed export. Strict gates remain enabled. Administrator must repair phobos workspace ownership recursively while runner idle; workflow does not change permissions.
+- **I0–I3 / Q0–Q7:** no new GLB or Cycles images in this iteration. Off-keyframe gait, foot contact, corrected/control appearance, and anatomical quality still pending. Next repair phobos ownership, rerun latest head, inspect actual rendered frames. PR #47 remains draft.
+
 ### 2026-11-09 — decouple independent Cycles render from root-owned host checkout (render pending)
 
 - **CI evidence:** [leg rerun 42685263386](https://github.com/cordillera-labs/aitna/actions/runs/42685263386) passed the strict native export on zebes (including the 14 authored negative trajectory mutations), but the dependent Blender job on phobos failed at checkout while deleting a root-owned Git branch ref in `/opt/actions-runner/_work/aitna/aitna`. This is a distinct host ownership problem from sonic. [Debian 42685285241](https://github.com/cordillera-labs/aitna/actions/runs/42685285241) still fails strict geometry review parity.
