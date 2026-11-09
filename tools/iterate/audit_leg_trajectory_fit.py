@@ -145,7 +145,10 @@ def test_binding_rejections():
         try:
             functions = load_functions(mutated)
             for tree in functions.values():
-                # Check the entire export sampling window, not just three\n                # probes: a singularity at t=0.6 was previously missed.\n                for i in range(2049):\n                    t = PERIOD * i / 2048
+                # Check the entire export sampling window, not just three
+                # probes: a singularity at t=0.6 was previously missed.
+                for i in range(2049):
+                    t = PERIOD * i / 2048
                     value = evaluate(tree, t)
                     if not math.isfinite(value):
                         raise AssertionError(f"nonfinite trajectory in {label}")
