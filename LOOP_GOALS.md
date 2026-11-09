@@ -1,3 +1,9 @@
+### 2026-11-08 — material bump-channel corpus audit (test execution pending)
+
+- **Commits:** [a320cf9](https://github.com/cordillera-labs/aitna/commit/a320cf9dfb7b8bad1ab0b5faecf89cddebd6b73f) renames two scalar-bump semantic fixture files; [6ff339f](https://github.com/cordillera-labs/aitna/commit/6ff339f8a1abd32d3756a07edee5a77015aea9d0) migrates six embedded Python material-channel references, one Rust expected diagnostic, and a stale texture-field comment.
+- **Semantic boundary:** material `bump:` is scalar height; geometric `normal:` in `planar`, `faces`, `frame` and related selectors is intentionally unchanged. The independent `faces_normal_probe.aitna` must retain those geometric selectors. The six-DOF leg fixture already uses `bump:` for concrete.
+- **Evidence/limits:** source files and branch head inspected via GitHub; no local Python/Rust tests or fresh CI/render evidence in this iteration. This is a targeted audit, **not** proof that all 984 `.aitna` files and embedded sources have been exhaustively scanned. Next: run repository-wide context-aware material-key scan and Python/Rust suites, then strict GLB/Blender CI; preserve required render gate and draft PR #47.
+
 ### 2026-11-08 — concrete ground moved from Blender to Aitna source (render pending)
 
 - **Source:** [2fd38f0](https://github.com/cordillera-labs/aitna/commit/2fd38f0cc5b42ea337d756e393119d2a64187354) authors `concrete_ground` as a static box in the existing six-DOF `.aitna` fixture, with source-authored grey rough concrete material; no new fixture. Its Z=-0.14 m top is a preliminary visual witness, **not** verified IK ground alignment. Fine concrete texture is not yet authored.
