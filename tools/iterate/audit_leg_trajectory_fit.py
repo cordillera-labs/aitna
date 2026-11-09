@@ -45,7 +45,8 @@ def load_functions(source):
     # period or mode: the analytical reference is explicitly 2.4 seconds.
     # Validate the target as well as the function: swapping hip/knee drivers
     # previously passed because only the set of function names was checked.
-    declarations = re.findall(r"^\\s*animate\\s+(\\w+)\\s+([^#\\n]+)", source, re.M)
+    # Regex escapes must be single in raw strings: doubled escapes match literal backslashes.
+    declarations = re.findall(r"^\s*animate\s+(\w+)\s+([^#\n]+)", source, re.M)
     seen = {}
     for target, body in declarations:
         if target not in EXPECTED_TARGETS:
@@ -57,7 +58,7 @@ def load_functions(source):
         raise AssertionError(f"IK targets mismatch: {set(seen)}")
     for target, expected_name in EXPECTED_TARGETS.items():
         match = re.fullmatch(
-            r"(once|loop|pingpong)\\s+period:([^\\s]+)\\s+trajectory:(\\w+)",
+            r"(once|loop|pingpong)\s+period:([^\s]+)\s+trajectory:(\w+)",
             seen[target])
         if not match:
             raise AssertionError(f"invalid trajectory declaration for {target}: {seen[target]}")
