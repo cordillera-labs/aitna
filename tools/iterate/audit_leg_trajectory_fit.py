@@ -101,12 +101,32 @@ def test_binding_rejections():
     mutations["duplicate hip function"] = source + "\nfn hip_ik(t: Number): Number = 0\n"
     mutations["missing knee function"] = re.sub(
         r"^\s*fn\s+knee_ik\(t:.*$", "", source, count=1, flags=re.M)
+    # A syntactically valid binding must not conceal an invalid trajectory body.
+    # These cases exercise the same restricted evaluator used for the IK audit.
+    for label, replacement in {
+        "nonfinite trajectory": "1e309",
+        "undefined trajectory symbol": "unknown_time",
+        "unsupported trajectory call": "tan(t)",
+        "trajectory division by zero": "1 / (t - t)",
+    }.items():
+        mutated = re.sub(
+            r"^(\\s*fn\\s+hip_ik\\(t:\\s*Number\\):\\s*Number\\s*=\\s*).+$",
+            lambda match: match.group(1) + replacement,
+            source, count=1, flags=re.M)
+        if mutated == source:
+            raise AssertionError(f"mutation fixture did not match: {label}")
+        mutations[label] = mutated
     for label, mutated in mutations.items():
         if mutated == source:
             raise AssertionError(f"mutation fixture did not match: {label}")
         try:
-            load_functions(mutated)
-        except AssertionError:
+            functions = load_functions(mutated)
+            for tree in functions.values():
+                for t in (0.0, PERIOD / 3, PERIOD):
+                    value = evaluate(tree, t)
+                    if not math.isfinite(value):
+                        raise AssertionError(f"nonfinite trajectory in {label}")
+        except (AssertionError, ValueError, ZeroDivisionError, OverflowError, NameError):
             continue
         raise AssertionError(f"invalid binding accepted: {label}")
     return len(mutations)
