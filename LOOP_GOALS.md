@@ -1,3 +1,9 @@
+### 2026-11-09 — authored trajectory mutation regression gate (execution pending)
+
+- **Code:** [14d9bdb](https://github.com/cordillera-labs/aitna/commit/14d9bdba3e5d463e2f7228bc3ccfbb6ed09da7cd) adds seven negative mutations of the actual six-DOF leg fixture to the independent Python gait audit: swapped hip/knee binding, duplicate target, wrong or NaN period, once instead of loop, simultaneous ease/trajectory, and forbidden trajectory over-range. Positive control must parse before mutation checks. Source declaration text was inspected and matches the mutation patterns. Full Python audit and Rust export **not executed in this run**.
+- **Latest observed CI:** [leg 42627105535](https://github.com/cordillera-labs/aitna/actions/runs/42627105535) fails at actions/checkout; Blender skipped. [Debian 42627151587](https://github.com/cordillera-labs/aitna/actions/runs/42627151587) fails; strict geometry goldens remain unresolved. No fresh Blender or decoded off-keyframe evidence.
+- **I0–I3 / Q0–Q7:** no visual acceptance change. Next: run this regression gate, diagnose checkout on sonic, then export and inspect independent Cycles frames and planted-foot motion. PR #47 remains draft.
+
 ### 2026-11-09 — fix broken trajectory declaration audit regex (render pending)
 
 - **Code:** [6edfafe](https://github.com/cordillera-labs/aitna/commit/6edfafe2a58a47528336e3b415bcafc865d1df54) fixes accidentally doubled regex escapes in the `animate` declaration scanner and binding validator in `tools/iterate/audit_leg_trajectory_fit.py`. Before this fix, ordinary `animate hip_flex loop period:2.4 trajectory:hip_ik` source lines were not recognized by the new guard. A standalone Python regex smoke check passed on hip/knee source-shaped declarations; the complete authored Fourier audit and source-to-GLB render have **not** run here.
