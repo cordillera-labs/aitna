@@ -2,7 +2,7 @@
 # default `uv:box`. The camera sees the +X, +Y and +Z face of every cube, so
 # the face that faces +X shows the projection split (TECH_DEBT, "A procedural
 # pattern under `uv:box` is a 3-D field in Blender and a per-face 2-D field in
-# the GLB"). The eighth cube carries a noise roughness and a noise normal on a
+# the GLB"). The eighth cube carries a noise roughness and a noise bump on a
 # metal, for the glTF shading path.
 rp_box_patterns = shape {
   let t_checker:  Texture = texture(pattern: checker, scale: 4)
@@ -14,7 +14,7 @@ rp_box_patterns = shape {
   let t_wave:     Texture = texture(pattern: wave, scale: 3, colours: [(0.2, 0.5, 0.25), (0.9, 0.9, 0.85)])
   let worn_metal: Material = material(base_colour: (0.62, 0.6, 0.58), metallic: 1.0,
     roughness: (texture(pattern: noise, scale: 6, range: (0.2, 0.7))),
-    normal: (texture(pattern: noise, scale: 10, range: (0, 0.5))))
+    bump: (texture(pattern: noise, scale: 10, range: (0, 0.5))))
 
   part p_checker  = box((0.0, 0.0, 0.0), (0.3, 0.3, 0.3))
   part p_grid     = box((0.45, 0.0, 0.0), (0.75, 0.3, 0.3))

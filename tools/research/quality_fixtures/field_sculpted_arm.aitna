@@ -12,7 +12,7 @@ let skin_finish: Material = material(
   base_colour:living_skin,
   metallic:0.0,
   roughness:skin_roughness,
-  normal:texture(pattern:noise, scale:145, range:(0,0.12)))
+  bump:texture(pattern:noise, scale:145, range:(0,0.12)))
 
 # SOURCE I1: animated skinned arm with twelve additive continuous rest fields.
 # Twenty axial intervals resolve muscle bellies, an elbow crease, forearm ridges,
