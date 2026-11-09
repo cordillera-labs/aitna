@@ -123,6 +123,7 @@ def test_binding_rejections():
         "undefined trajectory symbol": "unknown_time",
         "unsupported trajectory call": "tan(t)",
         "trajectory division by zero": "1 / (t - t)",
+        "interior trajectory singularity": "1 / (t - 0.6)",
     }.items():
         mutated = re.sub(
             r"^(\s*fn\s+hip_ik\(t:\s*Number\):\s*Number\s*=\s*).+$",
@@ -144,7 +145,7 @@ def test_binding_rejections():
         try:
             functions = load_functions(mutated)
             for tree in functions.values():
-                for t in (0.0, PERIOD / 3, PERIOD):
+                # Check the entire export sampling window, not just three\n                # probes: a singularity at t=0.6 was previously missed.\n                for i in range(2049):\n                    t = PERIOD * i / 2048
                     value = evaluate(tree, t)
                     if not math.isfinite(value):
                         raise AssertionError(f"nonfinite trajectory in {label}")
