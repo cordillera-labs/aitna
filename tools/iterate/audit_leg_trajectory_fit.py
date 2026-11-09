@@ -80,6 +80,21 @@ def load_functions(source):
 
 
 
+def validate_loop_seam(functions, samples=2048):
+    """Check physical-coordinate position and velocity at a periodic seam."""
+    h = PERIOD / samples
+    for name, tree in functions.items():
+        q0, q1 = evaluate(tree, 0.0), evaluate(tree, PERIOD)
+        v0 = (evaluate(tree, h) - q0) / h
+        v1 = (q1 - evaluate(tree, PERIOD - h)) / h
+        if not all(math.isfinite(v) for v in (q0, q1, v0, v1)):
+            raise AssertionError(f"nonfinite loop seam for {name}")
+        if abs(q1 - q0) >= 1e-5:
+            raise AssertionError(f"loop position seam for {name}")
+        if abs(v1 - v0) >= 0.01:
+            raise AssertionError(f"loop velocity seam for {name}")
+
+
 def test_binding_rejections():
     """Mutation regressions for the actual authored fixture, not synthetic declarations."""
     source = FIXTURE.read_text()
@@ -116,6 +131,13 @@ def test_binding_rejections():
         if mutated == source:
             raise AssertionError(f"mutation fixture did not match: {label}")
         mutations[label] = mutated
+    seam_mutation = re.sub(
+        r"^(\s*fn\s+hip_ik\(t:\s*Number\):\s*Number\s*=\s*)(.+)$",
+        lambda match: match.group(1) + "(" + match.group(2) + ") + 0.1*t",
+        source, count=1, flags=re.M)
+    if seam_mutation == source:
+        raise AssertionError("nonperiodic mutation did not match")
+    mutations["nonperiodic trajectory"] = seam_mutation
     for label, mutated in mutations.items():
         if mutated == source:
             raise AssertionError(f"mutation fixture did not match: {label}")
@@ -126,6 +148,7 @@ def test_binding_rejections():
                     value = evaluate(tree, t)
                     if not math.isfinite(value):
                         raise AssertionError(f"nonfinite trajectory in {label}")
+            validate_loop_seam(functions)
         except (AssertionError, ValueError, ZeroDivisionError, OverflowError, NameError):
             continue
         raise AssertionError(f"invalid binding accepted: {label}")
@@ -136,6 +159,7 @@ def audit(samples=2048):
     if samples < 16:
         raise ValueError("need at least 16 independent audit samples")
     functions = load_functions(FIXTURE.read_text())
+    validate_loop_seam(functions, samples)
     angular_error = {name:0.0 for name in CHANNELS}
     relative_foot_error = 0.0
     stance_foot_drift = 0.0
