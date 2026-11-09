@@ -1,3 +1,9 @@
+### 2026-11-09 — repair executable trajectory mutation gate (render pending)
+
+- **Code:** [661d98f](https://github.com/cordillera-labs/aitna/commit/661d98fe6650ccacb86d5fae5d8d35963e6ce897) fixes a second doubled-backslash raw-regex defect in `audit_leg_trajectory_fit.py`: the four expression-body mutation cases could not match the actual `fn hip_ik(t: Number): Number = ...` declaration and therefore aborted at `mutation fixture did not match` before testing any invalid expressions. A local Python `re.sub` smoke test confirms the corrected pattern matches and the old one does not. **Full fixture audit not run** (repository not locally accessible); the 13 negative cases are not yet verified end to end.
+- **Latest CI inspected:** [leg 42655698938](https://github.com/cordillera-labs/aitna/actions/runs/42655698938) export-leg fails `actions/checkout@v4` on sonic: `.git/index.lock` permission denied and `.claude/skills` EACCES; Blender skipped. [Debian 42655723177](https://github.com/cordillera-labs/aitna/actions/runs/42655723177) fails strict geometry review with `no_golden 0 -> 6`. Neither gate relaxed.
+- **I0–I3 / Q0–Q7:** no new real Cycles inspection or off-keyframe GLB evidence. Next: run the complete authored mutation audit on an accessible runner, repair sonic workspace ownership, then inspect independently decoded leg/arm renders and anatomical quality. PR #47 remains draft.
+
 ### 2026-11-09 — trajectory expression mutation gate (execution pending)
 
 - **Code:** [5b2b56b](https://github.com/cordillera-labs/aitna/commit/5b2b56b9069ce58e4dc52ec69ccf8719e81bd507) extends the authored six-DOF gait audit with nonfinite numeric, unknown variable, unsupported trig function, and division-by-zero mutations. The mutation gate now evaluates trajectories at 0, one-third period, and the period endpoint, rather than checking only binding declarations. Total negative cases: 13. Python execution and GLB render **not verified**; no acceptance claim.
