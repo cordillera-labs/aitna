@@ -56,7 +56,9 @@ def import_tissue(path, corrected, expected_correctives):
         keys = tissue.data.shape_keys
         assert keys and len(keys.key_blocks) >= expected_correctives + 1, (f"expected {expected_correctives} corrective morphs")
     for o in meshes:
-        o.hide_render = o != tissue  # Hide small visible joint guides.
+        # Keep only the authored ground in addition to the skinned tissue.
+        # The ground is imported from the actual GLB, never built in Blender.
+        o.hide_render = o != tissue and not ("concrete_ground" in o.name and corrected)
     return tissue
 
 
@@ -204,64 +206,6 @@ def setup_scene(size, samples, center, span):
     return cameras
 
 
-def add_leg_ground_witness(center, span, lowest_z):
-    """Static diagnostic concrete square; not an IK contact or Aitna asset.
-
-    Keep the world-space ground fixed across all poses, cameras and controls.
-    The square and grid reveal sliding and axis mistakes, but the height is
-    estimated from evaluated tissue bounds, NOT from the IK ground target.
-    """
-    side = max(2.5, span * 2.0)
-    bpy.ops.mesh.primitive_plane_add(size=side, location=(center.x, center.y, lowest_z - 0.015))
-    ground = bpy.context.object
-    ground.name = "STATIC concrete ground witness (render only)"
-    mat = bpy.data.materials.new("Concrete witness - procedural")
-    mat.use_nodes = True
-    nodes = mat.node_tree.nodes
-    links = mat.node_tree.links
-    bsdf = nodes.get("Principled BSDF")
-    bsdf.inputs["Roughness"].default_value = 0.91
-    noise = nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 72.0
-    noise.inputs["Detail"].default_value = 2.0
-    ramp = nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].position = 0.20
-    ramp.color_ramp.elements[0].color = (0.20, 0.21, 0.22, 1)
-    ramp.color_ramp.elements[1].position = 0.80
-    ramp.color_ramp.elements[1].color = (0.40, 0.41, 0.42, 1)
-    links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
-    links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
-    bump = nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.13
-    bump.inputs["Distance"].default_value = 0.006
-    links.new(noise.outputs["Fac"], bump.inputs["Height"])
-    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
-    ground.data.materials.append(mat)
-    # Regular world-space grout markings: a fixed ruler for foot sliding.
-    # Curves are kept out of the GLB and do not participate in skinning.
-    spacing = 0.25
-    count = int(side / (2 * spacing))
-    for axis in (0, 1):
-        for i in range(-count, count + 1):
-            value = (center.x if axis == 0 else center.y) + i * spacing
-            curve = bpy.data.curves.new("concrete grid line", "CURVE")
-            curve.dimensions = "3D"
-            curve.bevel_depth = 0.0015
-            curve.bevel_resolution = 1
-            spline = curve.splines.new("POLY")
-            spline.points.add(1)
-            p0 = [center.x - side / 2, center.y - side / 2, lowest_z - 0.012]
-            p1 = [center.x + side / 2, center.y + side / 2, lowest_z - 0.012]
-            p0[axis] = p1[axis] = value
-            spline.points[0].co = (*p0, 1)
-            spline.points[1].co = (*p1, 1)
-            obj = bpy.data.objects.new("stationary ground grid", curve)
-            bpy.context.scene.collection.objects.link(obj)
-    return {"side_m": side, "grid_spacing_m": spacing,
-            "z_m": lowest_z - 0.015, "height_source": "evaluated mesh lower bound",
-            "role": "Blender-only visual witness; not IK contact validation"}
-
-
 def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description=__doc__)
@@ -376,8 +320,6 @@ def main():
     span = max(b-a for a, b in zip(mins, maxs))
     assert math.isfinite(span) and span > 1e-3
     cameras = setup_scene(opt.size, opt.samples, center, span)
-    ground_witness = (add_leg_ground_witness(center, span, mins[2])
-                      if opt.fixture == "leg" else None)
     for label in ("corrected", "control"):
         corrected.hide_render = label != "corrected"
         control.hide_render = label != "control"
@@ -417,7 +359,7 @@ def main():
         "motion_frames": motion_frames,
         "motion_view": "oblique" if opt.fixture == "leg" else "bend",
         "fixture": opt.fixture,
-        "ground_witness": ground_witness,
+        "ground_witness": "source-authored concrete_ground GLB mesh" if opt.fixture == "leg" else None,
         "resolution": opt.size,
         "samples": opt.samples,
         "corrected_mesh": corrected.name,
