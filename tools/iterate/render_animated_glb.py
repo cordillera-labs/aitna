@@ -285,7 +285,14 @@ def main():
         # moving joint frames, not just a moving hip root or morph-only clip.
         assert sum(delta > 1e-3 for delta in joint_motion.values()) >= 3, (
             f"stacked leg has fewer than three moving skin joint frames: {joint_motion}")
-    assert poses[0]["max_corrective_delta_m"] < 1e-3, "correction active at rest"
+    # Frame zero is not necessarily the neutral rig pose: an IK walking leg
+    # begins flexed and its pose-driven morphs may already be active. The arm
+    # smoke fixture starts neutral, so retain its stricter rest assertion.
+    # Neutral-response correctness is a separate rig-space invariant, not
+    # something inferred from the first animation sample.
+    if opt.fixture == "arm":
+        assert poses[0]["max_corrective_delta_m"] < 1e-3, (
+            "arm correction active at neutral first frame")
     assert max(x["max_corrective_delta_m"] for x in poses[1:]) > 1e-4, (
         "no corrective deformation evaluated by Blender")
     assert displacement(coords(corrected, frames[0]), coords(corrected, frames[2])) > 1e-3, (
