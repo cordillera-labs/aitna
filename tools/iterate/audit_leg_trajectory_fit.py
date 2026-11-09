@@ -110,7 +110,7 @@ def test_binding_rejections():
         "trajectory division by zero": "1 / (t - t)",
     }.items():
         mutated = re.sub(
-            r"^(\\s*fn\\s+hip_ik\\(t:\\s*Number\\):\\s*Number\\s*=\\s*).+$",
+            r"^(\s*fn\s+hip_ik\(t:\s*Number\):\s*Number\s*=\s*).+$",
             lambda match: match.group(1) + replacement,
             source, count=1, flags=re.M)
         if mutated == source:
