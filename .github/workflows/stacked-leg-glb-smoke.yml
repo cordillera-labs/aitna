@@ -200,6 +200,12 @@ jobs:
           print('Verified nonconstant finite corrective weight payloads')
           print('Six distinct rotation targets and two corrective morphs verified')
           PY
+      - name: Package exact renderer script with exported GLBs
+        if: always()
+        run: |
+          mkdir -p evidence/leg
+          cp tools/iterate/render_animated_glb.py evidence/leg/render_animated_glb.py
+          sha256sum evidence/leg/render_animated_glb.py > evidence/leg/renderer-sha256.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -232,7 +238,9 @@ jobs:
           fi
           blender --background --factory-startup --python-exit-code 1 --python-expr \
             "import bpy, numpy; print('Blender', bpy.app.version_string, 'numpy', numpy.__version__)"
-      - uses: actions/checkout@v4
+      # Render consumes only immutable exporter artifacts. Avoid checkout of a
+      # stale host workspace with root-owned Git refs; this also guarantees the
+      # renderer is exactly the script packaged by the successful export job.
       - uses: actions/download-artifact@v4
         with:
           name: aitna-six-dof-leg-glbs
@@ -241,7 +249,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence/leg/rendered
-          blender --background --factory-startup --threads 2 --python-exit-code 1 --python tools/iterate/render_animated_glb.py -- evidence/leg/leg_corrected.glb evidence/leg/leg_control.glb evidence/leg/rendered --fixture leg --expected-correctives 2 --size 512 --samples 20 --motion-frames 24 2>&1 | tee evidence/leg/rendered/blender.log
+          sha256sum -c evidence/leg/renderer-sha256.txt
+          test "$(cat evidence/leg/source-commit.txt)" = "$GITHUB_SHA"
+          blender --background --factory-startup --threads 2 --python-exit-code 1 --python evidence/leg/render_animated_glb.py -- evidence/leg/leg_corrected.glb evidence/leg/leg_control.glb evidence/leg/rendered --fixture leg --expected-correctives 2 --size 512 --samples 20 --motion-frames 24 2>&1 | tee evidence/leg/rendered/blender.log
       - name: Build real-frame contact sheet and MP4
         run: |
           set -euo pipefail
