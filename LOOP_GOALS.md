@@ -1,3 +1,9 @@
+### 2026-11-09 — reject duplicate/missing authored trajectory functions (execution pending)
+
+- **Code:** [c875531](https://github.com/cordillera-labs/aitna/commit/c875531fb240bd3ff1d1d31060f433a9557242ba) changes the independent six-DOF gait audit from first-match `re.search` to exact-one `re.findall` for each required `fn` definition. It adds mutation cases for a duplicated hip trajectory function and a missing knee trajectory function, preventing an ambiguous source from being silently audited against the first definition. Nine negative binding/function mutations now exist; full Python execution and Rust source-to-GLB parity **not run** in this environment.
+- **Current CI inspected:** [leg 42636711549](https://github.com/cordillera-labs/aitna/actions/runs/42636711549) failed at checkout; independent Blender job skipped. [Debian 42636745594](https://github.com/cordillera-labs/aitna/actions/runs/42636745594) failed strict geometry parity. This commit has not yet been CI-tested. No new independent rendered images or off-keyframe GLB decoding; I0–I3 and Q0–Q7 acceptance unchanged.
+- **Next:** run Python mutation suite and gait audit on the actual fixture; fix runner checkout, resolve missing geometry goldens, then inspect real Blender/Cycles animation and foot planting. PR #47 remains draft.
+
 ### 2026-11-09 — authored trajectory mutation regression gate (execution pending)
 
 - **Code:** [14d9bdb](https://github.com/cordillera-labs/aitna/commit/14d9bdba3e5d463e2f7228bc3ccfbb6ed09da7cd) adds seven negative mutations of the actual six-DOF leg fixture to the independent Python gait audit: swapped hip/knee binding, duplicate target, wrong or NaN period, once instead of loop, simultaneous ease/trajectory, and forbidden trajectory over-range. Positive control must parse before mutation checks. Source declaration text was inspected and matches the mutation patterns. Full Python audit and Rust export **not executed in this run**.
