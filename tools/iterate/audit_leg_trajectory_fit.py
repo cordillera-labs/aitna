@@ -57,11 +57,21 @@ def audit(samples=2048):
     relative_foot_error = 0.0
     stance_foot_drift = 0.0
     seam_error = 0.0
+    seam_velocity_error = 0.0
+    max_joint_speed = {name: 0.0 for name in CHANNELS}
+    previous_actual = None
     previous_stance = None
     for i in range(samples+1):
         t = PERIOD*i/samples
         expected = gait(t)
         actual = {name:evaluate(tree,t) for name,tree in functions.items()}
+        if not all(math.isfinite(v) for v in actual.values()):
+            raise AssertionError(f"nonfinite authored trajectory at t={t}: {actual}")
+        if previous_actual is not None:
+            for name in CHANNELS:
+                speed = abs(actual[name] - previous_actual[name]) * samples / PERIOD
+                max_joint_speed[name] = max(max_joint_speed[name], speed)
+        previous_actual = actual
         for name,idx in CHANNELS.items():
             angular_error[name] = max(angular_error[name],abs(actual[name]-expected[idx]))
         x,z = forward_leg(actual["hip_ik"],actual["knee_ik"])
@@ -76,7 +86,17 @@ def audit(samples=2048):
             stance_foot_drift = max(stance_foot_drift,math.dist(world_foot,previous_stance))
         if i == samples:
             seam_error = max(abs(actual[name]-evaluate(tree,0.0)) for name,tree in functions.items())
+    # Periodic position alone is insufficient for a smooth walking loop:
+    # report the left/right endpoint velocity mismatch as an independent
+    # numerical diagnostic (not yet an acceptance threshold).
+    h = PERIOD / samples
+    for name, tree in functions.items():
+        v_start = (evaluate(tree, h) - evaluate(tree, 0.0)) / h
+        v_end = (evaluate(tree, PERIOD) - evaluate(tree, PERIOD-h)) / h
+        seam_velocity_error = max(seam_velocity_error, abs(v_start-v_end))
     return {"samples":samples,"max_joint_error_rad":angular_error,
+            "max_joint_speed_rad_s":max_joint_speed,
+            "loop_seam_velocity_error_rad_s":seam_velocity_error,
             "max_foot_error_m":relative_foot_error,
             "max_stance_drift_m":stance_foot_drift,
             "loop_seam_error_rad":seam_error}

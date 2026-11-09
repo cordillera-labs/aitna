@@ -1,3 +1,9 @@
+### 2026-11-09 — independent gait continuity diagnostics (CI pending)
+
+- **Code:** extend the source-authored Fourier/analytic IK audit to reject nonfinite trajectory samples and report maximum joint angular speed and periodic seam velocity mismatch, alongside the existing position seam and foot-fit metrics. These additional diagnostics are *not* GLB off-keyframe or Blender world-foot evidence, and no acceptance threshold is inferred from unmeasured results.
+- **CI:** after host-workspace ownership repairs, arm/leg run attempts 3 of [42582217746](https://github.com/cordillera-labs/aitna/actions/runs/42582217746) and [42582217777](https://github.com/cordillera-labs/aitna/actions/runs/42582217777) were queued at inspection. Earlier attempt 2 failed checkout with root-owned files on the sonic runner. Debian run [42582217794](https://github.com/cordillera-labs/aitna/actions/runs/42582217794) failed strict geo-review parity with six missing anatomy deformation goldens. Do not weaken either gate.
+- **I0–I3 / Q0–Q7:** no new render acceptance; previous leg render is structurally successful but anatomically tubular and foot planting remains unverified. Next: inspect current rerun logs, confirm Blender artifacts, then compare off-keyframe decoded GLB world-foot motion against analytical IK and improve authored leg silhouette.
+
 ### 2026-11-08 23:29 PST — separate Blender job CA bootstrap repaired (verification pending)
 
 - **Actual current-head evidence:** [leg run 42567944413](https://github.com/cordillera-labs/aitna/actions/runs/42567944413) at 9c55a20 passed **export-leg**, including authored IK audit and six-axis GLB checks, but the independent Blender/Cycles job failed during its *own* package setup. Job 129002028318 reports HTTPS certificate issuer unknown and missing CA roots in its fresh ubuntu:24.04 container. Export-job CA bootstrap does not persist into the render container.
