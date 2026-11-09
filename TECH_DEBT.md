@@ -2797,3 +2797,15 @@ with `AITNA_WASM_SIZE_UPDATE=1`.
 `ide/src/wasm`. It does not rebuild the module, so a stale module gives a stale
 verdict. A rebuild takes about 3 minutes.
 
+## `W-ANIM-MATERIAL` says an export freezes the value at the default, and the IDE does not (2026-10-25)
+
+The text of `W-ANIM-MATERIAL` (`sem.rs`, the checker twin in `checker.py`) says
+"every export freezes it at the param's default". Since PR #42 the IDE export
+binds the current slider values (DECISIONS, "A clip bakes under the build's
+current param values"). The CLI still binds the defaults. The text is true for
+the CLI and false for the IDE.
+
+**The exit:** change the text in both checkers to say that an export freezes the
+texture at the param values of the build, and update the conformance cases that
+quote it. Do it as its own small change, because the text is a diagnostic
+contract.
