@@ -1,0 +1,87 @@
+"""Audit authored Fourier gait against analytical IK before accepting a render.
+
+Run from repository root:
+    python tools/iterate/audit_leg_trajectory_fit.py
+
+This audits source equations, not GLB interpolation or Blender rig axes.
+"""
+import ast
+import math
+from pathlib import Path
+import re
+
+from leg_gait_ik import gait, forward_leg
+
+FIXTURE = Path(__file__).resolve().parents[1] / "research/quality_fixtures/stacked_six_dof_leg.aitna"
+PERIOD = 2.4
+CHANNELS = {"hip_ik": 0, "knee_ik": 1, "ankle_ik": 2}
+ALLOWED = {ast.Add: lambda a,b:a+b, ast.Sub: lambda a,b:a-b,
+           ast.Mult: lambda a,b:a*b, ast.Div: lambda a,b:a/b}
+
+
+def evaluate(node, t):
+    """Evaluate only the arithmetic and trig subset used by authored trajectories."""
+    if isinstance(node, ast.Expression):
+        return evaluate(node.body, t)
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        return float(node.value)
+    if isinstance(node, ast.Name) and node.id == "t":
+        return t
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        return -evaluate(node.operand, t)
+    if isinstance(node, ast.BinOp) and type(node.op) in ALLOWED:
+        return ALLOWED[type(node.op)](evaluate(node.left,t),evaluate(node.right,t))
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and len(node.args)==1 and not node.keywords:
+        if node.func.id in ("sin", "cos"):
+            return getattr(math,node.func.id)(evaluate(node.args[0],t))
+    raise ValueError(f"unsupported trajectory expression: {ast.dump(node)}")
+
+
+def load_functions(source):
+    functions = {}
+    for name in CHANNELS:
+        match = re.search(r"^\s*fn\s+" + name + r"\(t:\s*Number\):\s*Number\s*=\s*(.+)$", source, re.M)
+        if not match:
+            raise AssertionError(f"missing {name} function")
+        functions[name] = ast.parse(match.group(1), mode="eval")
+        if not re.search(r"^\s*animate\s+\w+\s+loop\s+period:2\.4\s+trajectory:" + name + r"\s*$", source, re.M):
+            raise AssertionError(f"{name} not bound to a 2.4-second loop")
+    return functions
+
+
+def audit(samples=2048):
+    if samples < 16:
+        raise ValueError("need at least 16 independent audit samples")
+    functions = load_functions(FIXTURE.read_text())
+    angular_error = {name:0.0 for name in CHANNELS}
+    relative_foot_error = 0.0
+    stance_foot_drift = 0.0
+    seam_error = 0.0
+    previous_stance = None
+    for i in range(samples+1):
+        t = PERIOD*i/samples
+        expected = gait(t)
+        actual = {name:evaluate(tree,t) for name,tree in functions.items()}
+        for name,idx in CHANNELS.items():
+            angular_error[name] = max(angular_error[name],abs(actual[name]-expected[idx]))
+        x,z = forward_leg(actual["hip_ik"],actual["knee_ik"])
+        x_expected,z_expected = forward_leg(expected[0],expected[1])
+        relative_foot_error = max(relative_foot_error,math.hypot(x-x_expected,z-z_expected))
+        # Relative FK foot coordinates in the moving hip frame; compensate
+        # for the prescribed hip translation to inspect world-space planting.
+        if t < PERIOD*0.6:
+            world_foot = (x + 0.46*(t/PERIOD),z + 1.52)
+            if previous_stance is None:
+                previous_stance = world_foot
+            stance_foot_drift = max(stance_foot_drift,math.dist(world_foot,previous_stance))
+        if i == samples:
+            seam_error = max(abs(actual[name]-evaluate(tree,0.0)) for name,tree in functions.items())
+    return {"samples":samples,"max_joint_error_rad":angular_error,
+            "max_foot_error_m":relative_foot_error,
+            "max_stance_drift_m":stance_foot_drift,
+            "loop_seam_error_rad":seam_error}
+
+
+if __name__ == "__main__":
+    import json
+    print(json.dumps(audit(),indent=2,sort_keys=True))
