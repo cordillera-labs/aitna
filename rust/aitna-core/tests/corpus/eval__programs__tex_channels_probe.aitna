@@ -10,7 +10,7 @@ tex_channels_probe = shape {
     roughness: texture(pattern: noise, scale: 8, range: (0.3, 0.6)),
     emission: texture(pattern: gradient, scale: 2, colours: [(1, 0.4, 0.05), (0.05, 0.1, 0.4)]),
     emission_strength: 3,
-    normal: texture(pattern: wave, scale: 5))
+    bump: texture(pattern: wave, scale: 5))
 
   part block = box((-0.15, -0.15, 0), (0.15, 0.15, 0.1)) |> bevel(0.01)
   finish block with:multi
