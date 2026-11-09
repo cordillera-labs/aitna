@@ -1,3 +1,8 @@
+### 2026-11-09 — gait trajectory target-binding guard (render pending)
+
+- **Code:** tighten the independent Fourier IK audit to verify that hip_flex, knee_flex, and ankle_flex each bind their matching typed trajectory function, not merely that all three function names occur somewhere. Reject duplicate/missing target declarations, mismatched target/function pairs, extra driver clauses and malformed timing. This closes a false-pass path where hip and knee trajectories could be swapped while the analytical audit still passed. Source-to-GLB and off-keyframe visual validation remain independent gates.
+- **Actual current-head CI:** [leg 42610150258](https://github.com/cordillera-labs/aitna/actions/runs/42610150258) failed at checkout on sonic with .git/index.lock EACCES and inaccessible .claude/skills; render skipped. [Debian 42610150308](https://github.com/cordillera-labs/aitna/actions/runs/42610150308) failed strict geometry parity. No fresh image inspection; Q0–Q7 quality acceptance remains pending. Next: fix sonic workspace ownership, run full export/render, inspect actual Cycles images and decode GLB off-keyframe world-foot motion.
+
 ### 2026-11-09 — trajectory audit binding consistency; current CI host blocker
 
 - **Code:** the independent authored-Fourier gait audit now parses all IK trajectory bindings and rejects duplicate/missing bindings, nonfinite or changed periods, and non-loop playback rather than relying on one exact literal regex. This prevents a silently modified source period from being compared against the wrong 2.4-second analytical IK reference. It does not replace Python/Rust parser parity or independent GLB off-keyframe decoding.

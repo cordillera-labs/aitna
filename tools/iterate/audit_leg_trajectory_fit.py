@@ -15,6 +15,8 @@ from leg_gait_ik import gait, forward_leg
 FIXTURE = Path(__file__).resolve().parents[1] / "research/quality_fixtures/stacked_six_dof_leg.aitna"
 PERIOD = 2.4  # Analytical IK reference period, checked against source declarations.
 CHANNELS = {"hip_ik": 0, "knee_ik": 1, "ankle_ik": 2}
+EXPECTED_TARGETS = {"hip_flex": "hip_ik", "knee_flex": "knee_ik",
+                    "ankle_flex": "ankle_ik"}
 ALLOWED = {ast.Add: lambda a,b:a+b, ast.Sub: lambda a,b:a-b,
            ast.Mult: lambda a,b:a*b, ast.Div: lambda a,b:a/b}
 
@@ -41,20 +43,33 @@ def load_functions(source):
     functions = {}
     # Fail closed if an authored animation silently changes its playback
     # period or mode: the analytical reference is explicitly 2.4 seconds.
-    bindings = re.findall(
-        r"^\\s*animate\\s+\\w+\\s+(once|loop|pingpong)\\s+period:([^\\s]+)\\s+trajectory:(\\w+)\\s*$",
-        source, re.M)
-    for mode, period_text, name in bindings:
-        if name not in CHANNELS:
+    # Validate the target as well as the function: swapping hip/knee drivers
+    # previously passed because only the set of function names was checked.
+    declarations = re.findall(r"^\\s*animate\\s+(\\w+)\\s+([^#\\n]+)", source, re.M)
+    seen = {}
+    for target, body in declarations:
+        if target not in EXPECTED_TARGETS:
             continue
+        if target in seen:
+            raise AssertionError(f"duplicate animation for {target}")
+        seen[target] = body.strip()
+    if set(seen) != set(EXPECTED_TARGETS):
+        raise AssertionError(f"IK targets mismatch: {set(seen)}")
+    for target, expected_name in EXPECTED_TARGETS.items():
+        match = re.fullmatch(
+            r"(once|loop|pingpong)\\s+period:([^\\s]+)\\s+trajectory:(\\w+)",
+            seen[target])
+        if not match:
+            raise AssertionError(f"invalid trajectory declaration for {target}: {seen[target]}")
+        mode, period_text, name = match.groups()
+        if name != expected_name:
+            raise AssertionError(f"{target} must use {expected_name}, not {name}")
         try:
             period = float(period_text)
         except ValueError as exc:
-            raise AssertionError(f"invalid period for {name}: {period_text}") from exc
+            raise AssertionError(f"invalid period for {target}: {period_text}") from exc
         if mode != "loop" or not math.isfinite(period) or period != PERIOD:
-            raise AssertionError(f"{name} requires loop period {PERIOD}, got {mode} {period_text}")
-    if sorted(name for _, _, name in bindings if name in CHANNELS) != sorted(CHANNELS):
-        raise AssertionError("expected exactly one trajectory binding per IK channel")
+            raise AssertionError(f"{target} requires loop period {PERIOD}, got {mode} {period_text}")
     for name in CHANNELS:
         match = re.search(r"^\s*fn\s+" + name + r"\(t:\s*Number\):\s*Number\s*=\s*(.+)$", source, re.M)
         if not match:
