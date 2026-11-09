@@ -79,6 +79,36 @@ def load_functions(source):
     return functions
 
 
+
+def test_binding_rejections():
+    """Mutation regressions for the actual authored fixture, not synthetic declarations."""
+    source = FIXTURE.read_text()
+    load_functions(source)  # Positive control must parse before mutation tests.
+    mutations = {
+        "swapped hip/knee": source.replace("trajectory:hip_ik", "trajectory:knee_ik", 1),
+        "duplicate hip": source + "\nanimate hip_flex loop period:2.4 trajectory:hip_ik\n",
+        "wrong period": source.replace("period:2.4 trajectory:hip_ik",
+                                       "period:2.5 trajectory:hip_ik", 1),
+        "nonfinite period": source.replace("period:2.4 trajectory:hip_ik",
+                                          "period:nan trajectory:hip_ik", 1),
+        "wrong mode": source.replace("loop period:2.4 trajectory:hip_ik",
+                                     "once period:2.4 trajectory:hip_ik", 1),
+        "conflicting ease": source.replace("trajectory:hip_ik",
+                                          "ease:linear trajectory:hip_ik", 1),
+        "trajectory over": source.replace("trajectory:hip_ik",
+                                         "trajectory:hip_ik over:0..1", 1),
+    }
+    for label, mutated in mutations.items():
+        if mutated == source:
+            raise AssertionError(f"mutation fixture did not match: {label}")
+        try:
+            load_functions(mutated)
+        except AssertionError:
+            continue
+        raise AssertionError(f"invalid binding accepted: {label}")
+    return len(mutations)
+
+
 def audit(samples=2048):
     if samples < 16:
         raise ValueError("need at least 16 independent audit samples")
@@ -134,4 +164,5 @@ def audit(samples=2048):
 
 if __name__ == "__main__":
     import json
+    print(f"binding mutation regressions passed: {test_binding_rejections()}")
     print(json.dumps(audit(),indent=2,sort_keys=True))
