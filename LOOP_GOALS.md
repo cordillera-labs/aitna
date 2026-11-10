@@ -1,3 +1,9 @@
+### 2026-11-10 — execute analytic IK/FK regressions in mandatory leg CI (render pending)
+
+- **Code:** [f2a8a0a](https://github.com/cordillera-labs/aitna/commit/f2a8a0af0ea2d0305b555fc6bf6fc1ec3befa517) wires `python3 -m unittest discover -s tools/iterate -p 'test_leg_gait_ik_inputs.py' -v` into the required six-DOF native export job *before* the authored trajectory audit. Both push and PR path filters now include the test file. Previously the analytic FK reconstruction, invalid IK geometry, and nonfinite-input regressions were committed but never executed by this workflow. No strict gate is disabled.
+- **Evidence:** Read the current workflow, test source, accepted trajectory design, and top of LOOP_GOALS. GitHub Actions for previous head `af7a45e` returned no PR-triggered runs through the commit-run endpoint; this is not evidence of a pass. A local clone attempt failed because the container could not resolve github.com. The new test step is committed but **not yet executed**. No independent Blender/Cycles frames or off-keyframe GLB measurements were inspected; I0–I3 and Q0–Q7 acceptance remains pending. PR #47 stays draft.
+- **Next:** Observe first current-head leg workflow, repair first failing test/export/render job, inspect independently imported real Blender geometry and matched correction/control images. Keep six missing anatomy goldens as a strict separate gate.
+
 ### 2026-11-10 — align strict leg CI with 16 authored trajectory mutations (render pending)
 
 - **CI code:** [0e725fe](https://github.com/cordillera-labs/aitna/commit/0e725fe3a97793a725cc4aa194b3793da60e181e) repairs the *real* stacked-leg export job's stale assertion: `test_binding_rejections()` now defines 16 negative mutations (including velocity-only seam discontinuity), while `.github/workflows/stacked-leg-glb-smoke.yml` still required exactly 15. Previously a correctly functioning audit would fail CI before exporting a GLB. The required count is now 16; no gate weakened.
