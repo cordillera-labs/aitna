@@ -1,0 +1,2488 @@
+{
+  "method": "existing Deform (LBS centerline, normalized quaternion skeletal frame, transported ellipses)",
+  "units": "arbitrary webpage geometry units / illustrative angular controls in degrees",
+  "warning": "NOT species-specific anatomical data, global collision detection, topology proof, bone-validated tissue volume, or Aitna language implementation",
+  "scenarios": {
+    "human_arm": {
+      "title": "Human arm \u2014 elbow flexion",
+      "note": "Shoulder swing, elbow 0\u2013145\u00b0, plus axial forearm rotation; no muscle volume model",
+      "transitions_s": [
+        0.47
+      ],
+      "blend_halfwidth_s": 0.085,
+      "keyframes": {
+        "0": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2059617,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0
+        },
+        "1": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              60
+            ]
+          ],
+          "inverted_fraction": 0.0124113,
+          "minimum_signed_area_jacobian": -0.2055235,
+          "max_vs_lbs": 0.044938,
+          "rms_vs_lbs": 0.0098087,
+          "length_ratio": 1.0026,
+          "surface_area_ratio": 1.0158328,
+          "max_authored_axis_angle_deg": 60
+        },
+        "2": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              100
+            ]
+          ],
+          "inverted_fraction": 0.0248227,
+          "minimum_signed_area_jacobian": -0.5770911,
+          "max_vs_lbs": 0.0688141,
+          "rms_vs_lbs": 0.0150908,
+          "length_ratio": 1.0039846,
+          "surface_area_ratio": 1.0539352,
+          "max_authored_axis_angle_deg": 100
+        },
+        "3": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              130
+            ]
+          ],
+          "inverted_fraction": 0.0265957,
+          "minimum_signed_area_jacobian": -0.8118729,
+          "max_vs_lbs": 0.1044668,
+          "rms_vs_lbs": 0.0192201,
+          "length_ratio": 1.0028297,
+          "surface_area_ratio": 1.0798124,
+          "max_authored_axis_angle_deg": 130
+        },
+        "4": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              145
+            ]
+          ],
+          "inverted_fraction": 0.0239362,
+          "minimum_signed_area_jacobian": -0.8229859,
+          "max_vs_lbs": 0.1217978,
+          "rms_vs_lbs": 0.0213071,
+          "length_ratio": 1.0014232,
+          "surface_area_ratio": 1.0865781,
+          "max_authored_axis_angle_deg": 145
+        },
+        "5": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              65,
+              0,
+              120
+            ]
+          ],
+          "inverted_fraction": 0.0265957,
+          "minimum_signed_area_jacobian": -0.701403,
+          "max_vs_lbs": 0.1105833,
+          "rms_vs_lbs": 0.0213451,
+          "length_ratio": 1.0034633,
+          "surface_area_ratio": 1.0714247,
+          "max_authored_axis_angle_deg": 120
+        }
+      },
+      "animation": [
+        {
+          "phase": 0.0,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0.0
+        },
+        {
+          "phase": 0.042,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.0020342,
+          "rms_vs_lbs": 0.0004512,
+          "length_ratio": 1.0000049,
+          "surface_area_ratio": 1.000004,
+          "max_authored_axis_angle_deg": 2.4703776
+        },
+        {
+          "phase": 0.083,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.0079408,
+          "rms_vs_lbs": 0.0017682,
+          "length_ratio": 1.0000758,
+          "surface_area_ratio": 1.0000632,
+          "max_authored_axis_angle_deg": 9.7131582
+        },
+        {
+          "phase": 0.125,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1486885,
+          "max_vs_lbs": 0.0168678,
+          "rms_vs_lbs": 0.0038152,
+          "length_ratio": 1.0003511,
+          "surface_area_ratio": 1.0003254,
+          "max_authored_axis_angle_deg": 21.2347584
+        },
+        {
+          "phase": 0.167,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0252845,
+          "max_vs_lbs": 0.028277,
+          "rms_vs_lbs": 0.0063251,
+          "length_ratio": 1.0009478,
+          "surface_area_ratio": 1.0014519,
+          "max_authored_axis_angle_deg": 36.25
+        },
+        {
+          "phase": 0.208,
+          "inverted_fraction": 0.0100806,
+          "minimum_signed_area_jacobian": -0.1186105,
+          "max_vs_lbs": 0.0407554,
+          "rms_vs_lbs": 0.0089634,
+          "length_ratio": 1.0018066,
+          "surface_area_ratio": 1.0093858,
+          "max_authored_axis_angle_deg": 53.7356192
+        },
+        {
+          "phase": 0.25,
+          "inverted_fraction": 0.0181452,
+          "minimum_signed_area_jacobian": -0.2695609,
+          "max_vs_lbs": 0.0527538,
+          "rms_vs_lbs": 0.0114895,
+          "length_ratio": 1.0026313,
+          "surface_area_ratio": 1.0246734,
+          "max_authored_axis_angle_deg": 72.5
+        },
+        {
+          "phase": 0.292,
+          "inverted_fraction": 0.0262097,
+          "minimum_signed_area_jacobian": -0.4129155,
+          "max_vs_lbs": 0.0630151,
+          "rms_vs_lbs": 0.0138366,
+          "length_ratio": 1.0030551,
+          "surface_area_ratio": 1.0413655,
+          "max_authored_axis_angle_deg": 91.2643808
+        },
+        {
+          "phase": 0.333,
+          "inverted_fraction": 0.0302419,
+          "minimum_signed_area_jacobian": -0.5361374,
+          "max_vs_lbs": 0.0737862,
+          "rms_vs_lbs": 0.0160103,
+          "length_ratio": 1.0029183,
+          "surface_area_ratio": 1.0575247,
+          "max_authored_axis_angle_deg": 108.75
+        },
+        {
+          "phase": 0.375,
+          "inverted_fraction": 0.0342742,
+          "minimum_signed_area_jacobian": -0.6313613,
+          "max_vs_lbs": 0.0934145,
+          "rms_vs_lbs": 0.0179525,
+          "length_ratio": 1.0023836,
+          "surface_area_ratio": 1.0705363,
+          "max_authored_axis_angle_deg": 123.7652416
+        },
+        {
+          "phase": 0.417,
+          "inverted_fraction": 0.0342742,
+          "minimum_signed_area_jacobian": -0.6960691,
+          "max_vs_lbs": 0.1094609,
+          "rms_vs_lbs": 0.0195178,
+          "length_ratio": 1.0017789,
+          "surface_area_ratio": 1.0795825,
+          "max_authored_axis_angle_deg": 135.2868418
+        },
+        {
+          "phase": 0.458,
+          "inverted_fraction": 0.0342742,
+          "minimum_signed_area_jacobian": -0.732067,
+          "max_vs_lbs": 0.1199053,
+          "rms_vs_lbs": 0.0205386,
+          "length_ratio": 1.0013569,
+          "surface_area_ratio": 1.0847487,
+          "max_authored_axis_angle_deg": 142.5296224
+        },
+        {
+          "phase": 0.5,
+          "inverted_fraction": 0.0342742,
+          "minimum_signed_area_jacobian": -0.7433211,
+          "max_vs_lbs": 0.1235214,
+          "rms_vs_lbs": 0.0208932,
+          "length_ratio": 1.001212,
+          "surface_area_ratio": 1.0864027,
+          "max_authored_axis_angle_deg": 145.0
+        },
+        {
+          "phase": 0.542,
+          "inverted_fraction": 0.0342742,
+          "minimum_signed_area_jacobian": -0.732067,
+          "max_vs_lbs": 0.1199053,
+          "rms_vs_lbs": 0.0205386,
+          "length_ratio": 1.0013569,
+          "surface_area_ratio": 1.0847487,
+          "max_authored_axis_angle_deg": 142.5296224
+        },
+        {
+          "phase": 0.583,
+          "inverted_fraction": 0.0342742,
+          "minimum_signed_area_jacobian": -0.6960691,
+          "max_vs_lbs": 0.1094609,
+          "rms_vs_lbs": 0.0195178,
+          "length_ratio": 1.0017789,
+          "surface_area_ratio": 1.0795825,
+          "max_authored_axis_angle_deg": 135.2868418
+        },
+        {
+          "phase": 0.625,
+          "inverted_fraction": 0.0342742,
+          "minimum_signed_area_jacobian": -0.6313613,
+          "max_vs_lbs": 0.0934145,
+          "rms_vs_lbs": 0.0179525,
+          "length_ratio": 1.0023836,
+          "surface_area_ratio": 1.0705363,
+          "max_authored_axis_angle_deg": 123.7652416
+        },
+        {
+          "phase": 0.667,
+          "inverted_fraction": 0.0302419,
+          "minimum_signed_area_jacobian": -0.5361374,
+          "max_vs_lbs": 0.0737862,
+          "rms_vs_lbs": 0.0160103,
+          "length_ratio": 1.0029183,
+          "surface_area_ratio": 1.0575247,
+          "max_authored_axis_angle_deg": 108.75
+        },
+        {
+          "phase": 0.708,
+          "inverted_fraction": 0.0262097,
+          "minimum_signed_area_jacobian": -0.4129155,
+          "max_vs_lbs": 0.0630151,
+          "rms_vs_lbs": 0.0138366,
+          "length_ratio": 1.0030551,
+          "surface_area_ratio": 1.0413655,
+          "max_authored_axis_angle_deg": 91.2643808
+        },
+        {
+          "phase": 0.75,
+          "inverted_fraction": 0.0181452,
+          "minimum_signed_area_jacobian": -0.2695609,
+          "max_vs_lbs": 0.0527538,
+          "rms_vs_lbs": 0.0114895,
+          "length_ratio": 1.0026313,
+          "surface_area_ratio": 1.0246734,
+          "max_authored_axis_angle_deg": 72.5
+        },
+        {
+          "phase": 0.792,
+          "inverted_fraction": 0.0100806,
+          "minimum_signed_area_jacobian": -0.1186105,
+          "max_vs_lbs": 0.0407554,
+          "rms_vs_lbs": 0.0089634,
+          "length_ratio": 1.0018066,
+          "surface_area_ratio": 1.0093858,
+          "max_authored_axis_angle_deg": 53.7356192
+        },
+        {
+          "phase": 0.833,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0252845,
+          "max_vs_lbs": 0.028277,
+          "rms_vs_lbs": 0.0063251,
+          "length_ratio": 1.0009478,
+          "surface_area_ratio": 1.0014519,
+          "max_authored_axis_angle_deg": 36.25
+        },
+        {
+          "phase": 0.875,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1486885,
+          "max_vs_lbs": 0.0168678,
+          "rms_vs_lbs": 0.0038152,
+          "length_ratio": 1.0003511,
+          "surface_area_ratio": 1.0003254,
+          "max_authored_axis_angle_deg": 21.2347584
+        },
+        {
+          "phase": 0.917,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.0079408,
+          "rms_vs_lbs": 0.0017682,
+          "length_ratio": 1.0000758,
+          "surface_area_ratio": 1.0000632,
+          "max_authored_axis_angle_deg": 9.7131582
+        },
+        {
+          "phase": 0.958,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.0020342,
+          "rms_vs_lbs": 0.0004512,
+          "length_ratio": 1.0000049,
+          "surface_area_ratio": 1.000004,
+          "max_authored_axis_angle_deg": 2.4703776
+        },
+        {
+          "phase": 1.0,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0.0
+        }
+      ],
+      "max_animation_inverted_fraction": 0.0342742,
+      "max_animation_lbs_deviation": 0.1235214,
+      "range_animation_length_ratio": [
+        1.0,
+        1.0030551
+      ]
+    },
+    "human_forearm_twist": {
+      "title": "Human forearm \u2014 elbow bend + axial twist",
+      "note": "Elbow to 90\u00b0 followed by pronation-like axial rotation; local X is limb axis",
+      "transitions_s": [
+        0.47
+      ],
+      "blend_halfwidth_s": 0.085,
+      "keyframes": {
+        "0": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2059617,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0
+        },
+        "1": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              90
+            ]
+          ],
+          "inverted_fraction": 0.0248227,
+          "minimum_signed_area_jacobian": -0.486421,
+          "max_vs_lbs": 0.0623825,
+          "rms_vs_lbs": 0.0137796,
+          "length_ratio": 1.0038955,
+          "surface_area_ratio": 1.0440235,
+          "max_authored_axis_angle_deg": 90
+        },
+        "2": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              60,
+              0,
+              90
+            ]
+          ],
+          "inverted_fraction": 0.0239362,
+          "minimum_signed_area_jacobian": -0.4588091,
+          "max_vs_lbs": 0.0799823,
+          "rms_vs_lbs": 0.0172708,
+          "length_ratio": 1.0038955,
+          "surface_area_ratio": 1.0432026,
+          "max_authored_axis_angle_deg": 90
+        },
+        "3": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              120,
+              0,
+              90
+            ]
+          ],
+          "inverted_fraction": 0.0212766,
+          "minimum_signed_area_jacobian": -0.3814314,
+          "max_vs_lbs": 0.1342043,
+          "rms_vs_lbs": 0.0272591,
+          "length_ratio": 1.0038955,
+          "surface_area_ratio": 1.0453207,
+          "max_authored_axis_angle_deg": 120
+        }
+      },
+      "animation": [
+        {
+          "phase": 0.0,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0.0
+        },
+        {
+          "phase": 0.042,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.0012624,
+          "rms_vs_lbs": 0.0002803,
+          "length_ratio": 1.0000019,
+          "surface_area_ratio": 1.0000027,
+          "max_authored_axis_angle_deg": 2.0444504
+        },
+        {
+          "phase": 0.083,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.004916,
+          "rms_vs_lbs": 0.0011095,
+          "length_ratio": 1.0000294,
+          "surface_area_ratio": 1.0000401,
+          "max_authored_axis_angle_deg": 8.0384758
+        },
+        {
+          "phase": 0.125,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.0107438,
+          "rms_vs_lbs": 0.0024897,
+          "length_ratio": 1.0001386,
+          "surface_area_ratio": 1.00018,
+          "max_authored_axis_angle_deg": 17.5735931
+        },
+        {
+          "phase": 0.167,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1441133,
+          "max_vs_lbs": 0.0189672,
+          "rms_vs_lbs": 0.0044974,
+          "length_ratio": 1.0003923,
+          "surface_area_ratio": 1.0004966,
+          "max_authored_axis_angle_deg": 30.0
+        },
+        {
+          "phase": 0.208,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0583889,
+          "max_vs_lbs": 0.0294844,
+          "rms_vs_lbs": 0.0072529,
+          "length_ratio": 1.0008169,
+          "surface_area_ratio": 1.0011272,
+          "max_authored_axis_angle_deg": 44.4708573
+        },
+        {
+          "phase": 0.25,
+          "inverted_fraction": 0.0040323,
+          "minimum_signed_area_jacobian": -0.023526,
+          "max_vs_lbs": 0.0416974,
+          "rms_vs_lbs": 0.0107623,
+          "length_ratio": 1.0013704,
+          "surface_area_ratio": 1.0036491,
+          "max_authored_axis_angle_deg": 60.0
+        },
+        {
+          "phase": 0.292,
+          "inverted_fraction": 0.0080645,
+          "minimum_signed_area_jacobian": -0.100083,
+          "max_vs_lbs": 0.0609474,
+          "rms_vs_lbs": 0.0147768,
+          "length_ratio": 1.0019491,
+          "surface_area_ratio": 1.0108046,
+          "max_authored_axis_angle_deg": 75.5291427
+        },
+        {
+          "phase": 0.333,
+          "inverted_fraction": 0.0100806,
+          "minimum_signed_area_jacobian": -0.1627996,
+          "max_vs_lbs": 0.0842696,
+          "rms_vs_lbs": 0.0188246,
+          "length_ratio": 1.0024394,
+          "surface_area_ratio": 1.0198855,
+          "max_authored_axis_angle_deg": 90.0
+        },
+        {
+          "phase": 0.375,
+          "inverted_fraction": 0.0141129,
+          "minimum_signed_area_jacobian": -0.1985811,
+          "max_vs_lbs": 0.1059749,
+          "rms_vs_lbs": 0.0223924,
+          "length_ratio": 1.0027739,
+          "surface_area_ratio": 1.0288795,
+          "max_authored_axis_angle_deg": 102.4264069
+        },
+        {
+          "phase": 0.417,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.2205389,
+          "max_vs_lbs": 0.1232223,
+          "rms_vs_lbs": 0.0251014,
+          "length_ratio": 1.0029538,
+          "surface_area_ratio": 1.0369354,
+          "max_authored_axis_angle_deg": 111.9615242
+        },
+        {
+          "phase": 0.458,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.2336242,
+          "max_vs_lbs": 0.1341529,
+          "rms_vs_lbs": 0.0267626,
+          "length_ratio": 1.0030267,
+          "surface_area_ratio": 1.0425504,
+          "max_authored_axis_angle_deg": 117.9555496
+        },
+        {
+          "phase": 0.5,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.2368484,
+          "max_vs_lbs": 0.137876,
+          "rms_vs_lbs": 0.0273187,
+          "length_ratio": 1.0030439,
+          "surface_area_ratio": 1.0445082,
+          "max_authored_axis_angle_deg": 120.0
+        },
+        {
+          "phase": 0.542,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.2336242,
+          "max_vs_lbs": 0.1341529,
+          "rms_vs_lbs": 0.0267626,
+          "length_ratio": 1.0030267,
+          "surface_area_ratio": 1.0425504,
+          "max_authored_axis_angle_deg": 117.9555496
+        },
+        {
+          "phase": 0.583,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.2205389,
+          "max_vs_lbs": 0.1232223,
+          "rms_vs_lbs": 0.0251014,
+          "length_ratio": 1.0029538,
+          "surface_area_ratio": 1.0369354,
+          "max_authored_axis_angle_deg": 111.9615242
+        },
+        {
+          "phase": 0.625,
+          "inverted_fraction": 0.0141129,
+          "minimum_signed_area_jacobian": -0.1985811,
+          "max_vs_lbs": 0.1059749,
+          "rms_vs_lbs": 0.0223924,
+          "length_ratio": 1.0027739,
+          "surface_area_ratio": 1.0288795,
+          "max_authored_axis_angle_deg": 102.4264069
+        },
+        {
+          "phase": 0.667,
+          "inverted_fraction": 0.0100806,
+          "minimum_signed_area_jacobian": -0.1627996,
+          "max_vs_lbs": 0.0842696,
+          "rms_vs_lbs": 0.0188246,
+          "length_ratio": 1.0024394,
+          "surface_area_ratio": 1.0198855,
+          "max_authored_axis_angle_deg": 90.0
+        },
+        {
+          "phase": 0.708,
+          "inverted_fraction": 0.0080645,
+          "minimum_signed_area_jacobian": -0.100083,
+          "max_vs_lbs": 0.0609474,
+          "rms_vs_lbs": 0.0147768,
+          "length_ratio": 1.0019491,
+          "surface_area_ratio": 1.0108046,
+          "max_authored_axis_angle_deg": 75.5291427
+        },
+        {
+          "phase": 0.75,
+          "inverted_fraction": 0.0040323,
+          "minimum_signed_area_jacobian": -0.023526,
+          "max_vs_lbs": 0.0416974,
+          "rms_vs_lbs": 0.0107623,
+          "length_ratio": 1.0013704,
+          "surface_area_ratio": 1.0036491,
+          "max_authored_axis_angle_deg": 60.0
+        },
+        {
+          "phase": 0.792,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0583889,
+          "max_vs_lbs": 0.0294844,
+          "rms_vs_lbs": 0.0072529,
+          "length_ratio": 1.0008169,
+          "surface_area_ratio": 1.0011272,
+          "max_authored_axis_angle_deg": 44.4708573
+        },
+        {
+          "phase": 0.833,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1441133,
+          "max_vs_lbs": 0.0189672,
+          "rms_vs_lbs": 0.0044974,
+          "length_ratio": 1.0003923,
+          "surface_area_ratio": 1.0004966,
+          "max_authored_axis_angle_deg": 30.0
+        },
+        {
+          "phase": 0.875,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.0107438,
+          "rms_vs_lbs": 0.0024897,
+          "length_ratio": 1.0001386,
+          "surface_area_ratio": 1.00018,
+          "max_authored_axis_angle_deg": 17.5735931
+        },
+        {
+          "phase": 0.917,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.004916,
+          "rms_vs_lbs": 0.0011095,
+          "length_ratio": 1.0000294,
+          "surface_area_ratio": 1.0000401,
+          "max_authored_axis_angle_deg": 8.0384758
+        },
+        {
+          "phase": 0.958,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.0012624,
+          "rms_vs_lbs": 0.0002803,
+          "length_ratio": 1.0000019,
+          "surface_area_ratio": 1.0000027,
+          "max_authored_axis_angle_deg": 2.0444504
+        },
+        {
+          "phase": 1.0,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2070803,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0.0
+        }
+      ],
+      "max_animation_inverted_fraction": 0.0201613,
+      "max_animation_lbs_deviation": 0.137876,
+      "range_animation_length_ratio": [
+        1.0,
+        1.0030439
+      ]
+    },
+    "human_leg": {
+      "title": "Human leg \u2014 knee flexion",
+      "note": "Hip swing, knee flexion 0\u2013135\u00b0, ankle plantar/dorsiflexion; schematic joints",
+      "transitions_s": [
+        0.46,
+        0.86
+      ],
+      "blend_halfwidth_s": 0.075,
+      "keyframes": {
+        "0": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2338783,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0
+        },
+        "1": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              -45
+            ],
+            [
+              0,
+              0,
+              5
+            ]
+          ],
+          "inverted_fraction": 0.0115248,
+          "minimum_signed_area_jacobian": -0.1980905,
+          "max_vs_lbs": 0.0489469,
+          "rms_vs_lbs": 0.0092061,
+          "length_ratio": 1.0014382,
+          "surface_area_ratio": 1.008619,
+          "max_authored_axis_angle_deg": 45
+        },
+        "2": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              -90
+            ],
+            [
+              0,
+              0,
+              10
+            ]
+          ],
+          "inverted_fraction": 0.0239362,
+          "minimum_signed_area_jacobian": -0.9220068,
+          "max_vs_lbs": 0.0791243,
+          "rms_vs_lbs": 0.0163314,
+          "length_ratio": 1.0033475,
+          "surface_area_ratio": 1.0471582,
+          "max_authored_axis_angle_deg": 90
+        },
+        "3": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              -120
+            ],
+            [
+              0,
+              0,
+              15
+            ]
+          ],
+          "inverted_fraction": 0.0257092,
+          "minimum_signed_area_jacobian": -1.3909256,
+          "max_vs_lbs": 0.1087472,
+          "rms_vs_lbs": 0.0207835,
+          "length_ratio": 1.0030731,
+          "surface_area_ratio": 1.0751146,
+          "max_authored_axis_angle_deg": 120
+        },
+        "4": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              -135
+            ],
+            [
+              0,
+              0,
+              25
+            ]
+          ],
+          "inverted_fraction": 0.0257092,
+          "minimum_signed_area_jacobian": -1.5930341,
+          "max_vs_lbs": 0.1342013,
+          "rms_vs_lbs": 0.0231817,
+          "length_ratio": 1.0026051,
+          "surface_area_ratio": 1.0886471,
+          "max_authored_axis_angle_deg": 135
+        },
+        "5": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              35
+            ],
+            [
+              0,
+              0,
+              -105
+            ],
+            [
+              0,
+              0,
+              25
+            ]
+          ],
+          "inverted_fraction": 0.0257092,
+          "minimum_signed_area_jacobian": -1.1626515,
+          "max_vs_lbs": 0.0924371,
+          "rms_vs_lbs": 0.0187189,
+          "length_ratio": 1.0037833,
+          "surface_area_ratio": 1.061385,
+          "max_authored_axis_angle_deg": 105
+        }
+      },
+      "animation": [
+        {
+          "phase": 0.0,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2347142,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0.0
+        },
+        {
+          "phase": 0.042,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2347142,
+          "max_vs_lbs": 0.0026525,
+          "rms_vs_lbs": 0.0005031,
+          "length_ratio": 1.0000036,
+          "surface_area_ratio": 1.0000057,
+          "max_authored_axis_angle_deg": 2.3000067
+        },
+        {
+          "phase": 0.083,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2347142,
+          "max_vs_lbs": 0.0103652,
+          "rms_vs_lbs": 0.001972,
+          "length_ratio": 1.0000553,
+          "surface_area_ratio": 1.0000896,
+          "max_authored_axis_angle_deg": 9.0432852
+        },
+        {
+          "phase": 0.125,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2036476,
+          "max_vs_lbs": 0.0221063,
+          "rms_vs_lbs": 0.0042597,
+          "length_ratio": 1.0002572,
+          "surface_area_ratio": 1.0004866,
+          "max_authored_axis_angle_deg": 19.7702923
+        },
+        {
+          "phase": 0.167,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.03251,
+          "max_vs_lbs": 0.0355836,
+          "rms_vs_lbs": 0.0070785,
+          "length_ratio": 1.0006998,
+          "surface_area_ratio": 1.0024138,
+          "max_authored_axis_angle_deg": 33.75
+        },
+        {
+          "phase": 0.208,
+          "inverted_fraction": 0.0120968,
+          "minimum_signed_area_jacobian": -0.1620457,
+          "max_vs_lbs": 0.0475507,
+          "rms_vs_lbs": 0.0100611,
+          "length_ratio": 1.0013535,
+          "surface_area_ratio": 1.0099484,
+          "max_authored_axis_angle_deg": 50.0297145
+        },
+        {
+          "phase": 0.25,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.3589905,
+          "max_vs_lbs": 0.058466,
+          "rms_vs_lbs": 0.0129289,
+          "length_ratio": 1.0020142,
+          "surface_area_ratio": 1.0229319,
+          "max_authored_axis_angle_deg": 67.5
+        },
+        {
+          "phase": 0.292,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.5356549,
+          "max_vs_lbs": 0.0745348,
+          "rms_vs_lbs": 0.0155882,
+          "length_ratio": 1.002398,
+          "surface_area_ratio": 1.037616,
+          "max_authored_axis_angle_deg": 84.9702855
+        },
+        {
+          "phase": 0.333,
+          "inverted_fraction": 0.0241935,
+          "minimum_signed_area_jacobian": -0.6710825,
+          "max_vs_lbs": 0.089181,
+          "rms_vs_lbs": 0.0180276,
+          "length_ratio": 1.0023291,
+          "surface_area_ratio": 1.0508157,
+          "max_authored_axis_angle_deg": 101.25
+        },
+        {
+          "phase": 0.375,
+          "inverted_fraction": 0.0241935,
+          "minimum_signed_area_jacobian": -0.7514341,
+          "max_vs_lbs": 0.1009624,
+          "rms_vs_lbs": 0.0201656,
+          "length_ratio": 1.0018605,
+          "surface_area_ratio": 1.0607173,
+          "max_authored_axis_angle_deg": 115.2297077
+        },
+        {
+          "phase": 0.417,
+          "inverted_fraction": 0.0241935,
+          "minimum_signed_area_jacobian": -0.7782818,
+          "max_vs_lbs": 0.1158975,
+          "rms_vs_lbs": 0.0218379,
+          "length_ratio": 1.0012343,
+          "surface_area_ratio": 1.0669266,
+          "max_authored_axis_angle_deg": 125.9567148
+        },
+        {
+          "phase": 0.458,
+          "inverted_fraction": 0.0241935,
+          "minimum_signed_area_jacobian": -0.7732118,
+          "max_vs_lbs": 0.1258765,
+          "rms_vs_lbs": 0.0228909,
+          "length_ratio": 1.0007321,
+          "surface_area_ratio": 1.0699898,
+          "max_authored_axis_angle_deg": 132.6999933
+        },
+        {
+          "phase": 0.5,
+          "inverted_fraction": 0.0241935,
+          "minimum_signed_area_jacobian": -0.7666464,
+          "max_vs_lbs": 0.1292617,
+          "rms_vs_lbs": 0.0232476,
+          "length_ratio": 1.0005442,
+          "surface_area_ratio": 1.0708554,
+          "max_authored_axis_angle_deg": 135.0
+        },
+        {
+          "phase": 0.542,
+          "inverted_fraction": 0.0241935,
+          "minimum_signed_area_jacobian": -0.7732118,
+          "max_vs_lbs": 0.1258765,
+          "rms_vs_lbs": 0.0228909,
+          "length_ratio": 1.0007321,
+          "surface_area_ratio": 1.0699898,
+          "max_authored_axis_angle_deg": 132.6999933
+        },
+        {
+          "phase": 0.583,
+          "inverted_fraction": 0.0241935,
+          "minimum_signed_area_jacobian": -0.7782818,
+          "max_vs_lbs": 0.1158975,
+          "rms_vs_lbs": 0.0218379,
+          "length_ratio": 1.0012343,
+          "surface_area_ratio": 1.0669266,
+          "max_authored_axis_angle_deg": 125.9567148
+        },
+        {
+          "phase": 0.625,
+          "inverted_fraction": 0.0241935,
+          "minimum_signed_area_jacobian": -0.7514341,
+          "max_vs_lbs": 0.1009624,
+          "rms_vs_lbs": 0.0201656,
+          "length_ratio": 1.0018605,
+          "surface_area_ratio": 1.0607173,
+          "max_authored_axis_angle_deg": 115.2297077
+        },
+        {
+          "phase": 0.667,
+          "inverted_fraction": 0.0241935,
+          "minimum_signed_area_jacobian": -0.6710825,
+          "max_vs_lbs": 0.089181,
+          "rms_vs_lbs": 0.0180276,
+          "length_ratio": 1.0023291,
+          "surface_area_ratio": 1.0508157,
+          "max_authored_axis_angle_deg": 101.25
+        },
+        {
+          "phase": 0.708,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.5356549,
+          "max_vs_lbs": 0.0745348,
+          "rms_vs_lbs": 0.0155882,
+          "length_ratio": 1.002398,
+          "surface_area_ratio": 1.037616,
+          "max_authored_axis_angle_deg": 84.9702855
+        },
+        {
+          "phase": 0.75,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.3589905,
+          "max_vs_lbs": 0.058466,
+          "rms_vs_lbs": 0.0129289,
+          "length_ratio": 1.0020142,
+          "surface_area_ratio": 1.0229319,
+          "max_authored_axis_angle_deg": 67.5
+        },
+        {
+          "phase": 0.792,
+          "inverted_fraction": 0.0120968,
+          "minimum_signed_area_jacobian": -0.1620457,
+          "max_vs_lbs": 0.0475507,
+          "rms_vs_lbs": 0.0100611,
+          "length_ratio": 1.0013535,
+          "surface_area_ratio": 1.0099484,
+          "max_authored_axis_angle_deg": 50.0297145
+        },
+        {
+          "phase": 0.833,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.03251,
+          "max_vs_lbs": 0.0355836,
+          "rms_vs_lbs": 0.0070785,
+          "length_ratio": 1.0006998,
+          "surface_area_ratio": 1.0024138,
+          "max_authored_axis_angle_deg": 33.75
+        },
+        {
+          "phase": 0.875,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2036476,
+          "max_vs_lbs": 0.0221063,
+          "rms_vs_lbs": 0.0042597,
+          "length_ratio": 1.0002572,
+          "surface_area_ratio": 1.0004866,
+          "max_authored_axis_angle_deg": 19.7702923
+        },
+        {
+          "phase": 0.917,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2347142,
+          "max_vs_lbs": 0.0103652,
+          "rms_vs_lbs": 0.001972,
+          "length_ratio": 1.0000553,
+          "surface_area_ratio": 1.0000896,
+          "max_authored_axis_angle_deg": 9.0432852
+        },
+        {
+          "phase": 0.958,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2347142,
+          "max_vs_lbs": 0.0026525,
+          "rms_vs_lbs": 0.0005031,
+          "length_ratio": 1.0000036,
+          "surface_area_ratio": 1.0000057,
+          "max_authored_axis_angle_deg": 2.3000067
+        },
+        {
+          "phase": 1.0,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2347142,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0.0
+        }
+      ],
+      "max_animation_inverted_fraction": 0.0241935,
+      "max_animation_lbs_deviation": 0.1292617,
+      "range_animation_length_ratio": [
+        1.0,
+        1.002398
+      ]
+    },
+    "quadruped_fore": {
+      "title": "Quadruped foreleg \u2014 shoulder/elbow/carpus",
+      "note": "Flexing forelimb, three modeled segments; illustrated range, not species-specific",
+      "transitions_s": [
+        0.38,
+        0.76
+      ],
+      "blend_halfwidth_s": 0.075,
+      "keyframes": {
+        "0": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0750836,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0
+        },
+        "1": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              -15
+            ],
+            [
+              0,
+              0,
+              40
+            ],
+            [
+              0,
+              0,
+              -10
+            ]
+          ],
+          "inverted_fraction": 0.0177305,
+          "minimum_signed_area_jacobian": -0.2469118,
+          "max_vs_lbs": 0.0353628,
+          "rms_vs_lbs": 0.0070572,
+          "length_ratio": 1.0024691,
+          "surface_area_ratio": 1.0176934,
+          "max_authored_axis_angle_deg": 40
+        },
+        "2": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              -25
+            ],
+            [
+              0,
+              0,
+              75
+            ],
+            [
+              0,
+              0,
+              -20
+            ]
+          ],
+          "inverted_fraction": 0.0265957,
+          "minimum_signed_area_jacobian": -0.6922409,
+          "max_vs_lbs": 0.0565977,
+          "rms_vs_lbs": 0.0120873,
+          "length_ratio": 1.004826,
+          "surface_area_ratio": 1.0575666,
+          "max_authored_axis_angle_deg": 75
+        },
+        "3": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              -35
+            ],
+            [
+              0,
+              0,
+              105
+            ],
+            [
+              0,
+              0,
+              -30
+            ]
+          ],
+          "inverted_fraction": 0.0319149,
+          "minimum_signed_area_jacobian": -1.0595328,
+          "max_vs_lbs": 0.0783112,
+          "rms_vs_lbs": 0.0162556,
+          "length_ratio": 1.005437,
+          "surface_area_ratio": 1.0910065,
+          "max_authored_axis_angle_deg": 105
+        },
+        "4": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              -45
+            ],
+            [
+              0,
+              0,
+              125
+            ],
+            [
+              0,
+              0,
+              -40
+            ]
+          ],
+          "inverted_fraction": 0.0301418,
+          "minimum_signed_area_jacobian": -1.2553917,
+          "max_vs_lbs": 0.1063083,
+          "rms_vs_lbs": 0.0193121,
+          "length_ratio": 1.0048983,
+          "surface_area_ratio": 1.1098233,
+          "max_authored_axis_angle_deg": 125
+        }
+      },
+      "animation": [
+        {
+          "phase": 0.0,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0949355,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0.0
+        },
+        {
+          "phase": 0.042,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0946994,
+          "max_vs_lbs": 0.0020694,
+          "rms_vs_lbs": 0.0004049,
+          "length_ratio": 1.0000751,
+          "surface_area_ratio": 1.0000845,
+          "max_authored_axis_angle_deg": 2.1296359
+        },
+        {
+          "phase": 0.083,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0943115,
+          "max_vs_lbs": 0.0080874,
+          "rms_vs_lbs": 0.0015796,
+          "length_ratio": 1.0003296,
+          "surface_area_ratio": 1.000397,
+          "max_authored_axis_angle_deg": 8.3734123
+        },
+        {
+          "phase": 0.125,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0250512,
+          "max_vs_lbs": 0.0173852,
+          "rms_vs_lbs": 0.0033949,
+          "length_ratio": 1.0008284,
+          "surface_area_ratio": 1.001489,
+          "max_authored_axis_angle_deg": 18.3058262
+        },
+        {
+          "phase": 0.167,
+          "inverted_fraction": 0.0120968,
+          "minimum_signed_area_jacobian": -0.1000195,
+          "max_vs_lbs": 0.0286666,
+          "rms_vs_lbs": 0.0056283,
+          "length_ratio": 1.0016035,
+          "surface_area_ratio": 1.0079714,
+          "max_authored_axis_angle_deg": 31.25
+        },
+        {
+          "phase": 0.208,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.2561724,
+          "max_vs_lbs": 0.0401292,
+          "rms_vs_lbs": 0.0080145,
+          "length_ratio": 1.0025695,
+          "surface_area_ratio": 1.0221435,
+          "max_authored_axis_angle_deg": 46.3238097
+        },
+        {
+          "phase": 0.25,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.4129061,
+          "max_vs_lbs": 0.0500125,
+          "rms_vs_lbs": 0.010345,
+          "length_ratio": 1.0035048,
+          "surface_area_ratio": 1.0392395,
+          "max_authored_axis_angle_deg": 62.5
+        },
+        {
+          "phase": 0.292,
+          "inverted_fraction": 0.0262097,
+          "minimum_signed_area_jacobian": -0.5551117,
+          "max_vs_lbs": 0.0572651,
+          "rms_vs_lbs": 0.0125283,
+          "length_ratio": 1.0041495,
+          "surface_area_ratio": 1.0565987,
+          "max_authored_axis_angle_deg": 78.6761903
+        },
+        {
+          "phase": 0.333,
+          "inverted_fraction": 0.0302419,
+          "minimum_signed_area_jacobian": -0.6713255,
+          "max_vs_lbs": 0.0638163,
+          "rms_vs_lbs": 0.014541,
+          "length_ratio": 1.0043616,
+          "surface_area_ratio": 1.0719759,
+          "max_authored_axis_angle_deg": 93.75
+        },
+        {
+          "phase": 0.375,
+          "inverted_fraction": 0.0302419,
+          "minimum_signed_area_jacobian": -0.7551984,
+          "max_vs_lbs": 0.0802014,
+          "rms_vs_lbs": 0.0163289,
+          "length_ratio": 1.0041962,
+          "surface_area_ratio": 1.0840406,
+          "max_authored_axis_angle_deg": 106.6941738
+        },
+        {
+          "phase": 0.417,
+          "inverted_fraction": 0.0302419,
+          "minimum_signed_area_jacobian": -0.8064531,
+          "max_vs_lbs": 0.0940678,
+          "rms_vs_lbs": 0.0177688,
+          "length_ratio": 1.0038523,
+          "surface_area_ratio": 1.0922542,
+          "max_authored_axis_angle_deg": 116.6265877
+        },
+        {
+          "phase": 0.458,
+          "inverted_fraction": 0.0302419,
+          "minimum_signed_area_jacobian": -0.8310029,
+          "max_vs_lbs": 0.103153,
+          "rms_vs_lbs": 0.01871,
+          "length_ratio": 1.0035488,
+          "surface_area_ratio": 1.0968154,
+          "max_authored_axis_angle_deg": 122.8703641
+        },
+        {
+          "phase": 0.5,
+          "inverted_fraction": 0.0302419,
+          "minimum_signed_area_jacobian": -0.8377064,
+          "max_vs_lbs": 0.1063083,
+          "rms_vs_lbs": 0.0190376,
+          "length_ratio": 1.0034316,
+          "surface_area_ratio": 1.0982449,
+          "max_authored_axis_angle_deg": 125.0
+        },
+        {
+          "phase": 0.542,
+          "inverted_fraction": 0.0302419,
+          "minimum_signed_area_jacobian": -0.8310029,
+          "max_vs_lbs": 0.103153,
+          "rms_vs_lbs": 0.01871,
+          "length_ratio": 1.0035488,
+          "surface_area_ratio": 1.0968154,
+          "max_authored_axis_angle_deg": 122.8703641
+        },
+        {
+          "phase": 0.583,
+          "inverted_fraction": 0.0302419,
+          "minimum_signed_area_jacobian": -0.8064531,
+          "max_vs_lbs": 0.0940678,
+          "rms_vs_lbs": 0.0177688,
+          "length_ratio": 1.0038523,
+          "surface_area_ratio": 1.0922542,
+          "max_authored_axis_angle_deg": 116.6265877
+        },
+        {
+          "phase": 0.625,
+          "inverted_fraction": 0.0302419,
+          "minimum_signed_area_jacobian": -0.7551984,
+          "max_vs_lbs": 0.0802014,
+          "rms_vs_lbs": 0.0163289,
+          "length_ratio": 1.0041962,
+          "surface_area_ratio": 1.0840406,
+          "max_authored_axis_angle_deg": 106.6941738
+        },
+        {
+          "phase": 0.667,
+          "inverted_fraction": 0.0302419,
+          "minimum_signed_area_jacobian": -0.6713255,
+          "max_vs_lbs": 0.0638163,
+          "rms_vs_lbs": 0.014541,
+          "length_ratio": 1.0043616,
+          "surface_area_ratio": 1.0719759,
+          "max_authored_axis_angle_deg": 93.75
+        },
+        {
+          "phase": 0.708,
+          "inverted_fraction": 0.0262097,
+          "minimum_signed_area_jacobian": -0.5551117,
+          "max_vs_lbs": 0.0572651,
+          "rms_vs_lbs": 0.0125283,
+          "length_ratio": 1.0041495,
+          "surface_area_ratio": 1.0565987,
+          "max_authored_axis_angle_deg": 78.6761903
+        },
+        {
+          "phase": 0.75,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.4129061,
+          "max_vs_lbs": 0.0500125,
+          "rms_vs_lbs": 0.010345,
+          "length_ratio": 1.0035048,
+          "surface_area_ratio": 1.0392395,
+          "max_authored_axis_angle_deg": 62.5
+        },
+        {
+          "phase": 0.792,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.2561724,
+          "max_vs_lbs": 0.0401292,
+          "rms_vs_lbs": 0.0080145,
+          "length_ratio": 1.0025695,
+          "surface_area_ratio": 1.0221435,
+          "max_authored_axis_angle_deg": 46.3238097
+        },
+        {
+          "phase": 0.833,
+          "inverted_fraction": 0.0120968,
+          "minimum_signed_area_jacobian": -0.1000195,
+          "max_vs_lbs": 0.0286666,
+          "rms_vs_lbs": 0.0056283,
+          "length_ratio": 1.0016035,
+          "surface_area_ratio": 1.0079714,
+          "max_authored_axis_angle_deg": 31.25
+        },
+        {
+          "phase": 0.875,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0250512,
+          "max_vs_lbs": 0.0173852,
+          "rms_vs_lbs": 0.0033949,
+          "length_ratio": 1.0008284,
+          "surface_area_ratio": 1.001489,
+          "max_authored_axis_angle_deg": 18.3058262
+        },
+        {
+          "phase": 0.917,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0943115,
+          "max_vs_lbs": 0.0080874,
+          "rms_vs_lbs": 0.0015796,
+          "length_ratio": 1.0003296,
+          "surface_area_ratio": 1.000397,
+          "max_authored_axis_angle_deg": 8.3734123
+        },
+        {
+          "phase": 0.958,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0946994,
+          "max_vs_lbs": 0.0020694,
+          "rms_vs_lbs": 0.0004049,
+          "length_ratio": 1.0000751,
+          "surface_area_ratio": 1.0000845,
+          "max_authored_axis_angle_deg": 2.1296359
+        },
+        {
+          "phase": 1.0,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0949355,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0.0
+        }
+      ],
+      "max_animation_inverted_fraction": 0.0302419,
+      "max_animation_lbs_deviation": 0.1063083,
+      "range_animation_length_ratio": [
+        1.0,
+        1.0043616
+      ]
+    },
+    "quadruped_hind": {
+      "title": "Quadruped hindleg \u2014 stifle and hock",
+      "note": "Digitigrade zigzag chain, stifle/hock alternating flexion; no pelvis junction",
+      "transitions_s": [
+        0.34,
+        0.7
+      ],
+      "blend_halfwidth_s": 0.075,
+      "keyframes": {
+        "0": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "inverted_fraction": 0.0177305,
+          "minimum_signed_area_jacobian": -0.3414045,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0
+        },
+        "1": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              10
+            ],
+            [
+              0,
+              0,
+              -30
+            ],
+            [
+              0,
+              0,
+              20
+            ]
+          ],
+          "inverted_fraction": 0.0257092,
+          "minimum_signed_area_jacobian": -0.7439393,
+          "max_vs_lbs": 0.0272005,
+          "rms_vs_lbs": 0.006106,
+          "length_ratio": 1.0041298,
+          "surface_area_ratio": 1.0294914,
+          "max_authored_axis_angle_deg": 30
+        },
+        "2": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              15
+            ],
+            [
+              0,
+              0,
+              -65
+            ],
+            [
+              0,
+              0,
+              48
+            ]
+          ],
+          "inverted_fraction": 0.0443262,
+          "minimum_signed_area_jacobian": -1.2910958,
+          "max_vs_lbs": 0.0542529,
+          "rms_vs_lbs": 0.0122802,
+          "length_ratio": 1.0090728,
+          "surface_area_ratio": 1.0706067,
+          "max_authored_axis_angle_deg": 65
+        },
+        "3": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              20
+            ],
+            [
+              0,
+              0,
+              -95
+            ],
+            [
+              0,
+              0,
+              75
+            ]
+          ],
+          "inverted_fraction": 0.0514184,
+          "minimum_signed_area_jacobian": -1.7272129,
+          "max_vs_lbs": 0.0808403,
+          "rms_vs_lbs": 0.0176939,
+          "length_ratio": 1.0111447,
+          "surface_area_ratio": 1.1063695,
+          "max_authored_axis_angle_deg": 95
+        },
+        "4": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              20
+            ],
+            [
+              0,
+              0,
+              -115
+            ],
+            [
+              0,
+              0,
+              100
+            ]
+          ],
+          "inverted_fraction": 0.0549645,
+          "minimum_signed_area_jacobian": -1.9591498,
+          "max_vs_lbs": 0.1121063,
+          "rms_vs_lbs": 0.0220509,
+          "length_ratio": 1.0103092,
+          "surface_area_ratio": 1.129094,
+          "max_authored_axis_angle_deg": 115
+        }
+      },
+      "animation": [
+        {
+          "phase": 0.0,
+          "inverted_fraction": 0.016129,
+          "minimum_signed_area_jacobian": -0.23629,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0.0
+        },
+        {
+          "phase": 0.042,
+          "inverted_fraction": 0.016129,
+          "minimum_signed_area_jacobian": -0.2557597,
+          "max_vs_lbs": 0.0019072,
+          "rms_vs_lbs": 0.0004512,
+          "length_ratio": 1.0002408,
+          "surface_area_ratio": 1.0013054,
+          "max_authored_axis_angle_deg": 1.959265
+        },
+        {
+          "phase": 0.083,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.3115346,
+          "max_vs_lbs": 0.0074233,
+          "rms_vs_lbs": 0.0017493,
+          "length_ratio": 1.0009744,
+          "surface_area_ratio": 1.0053689,
+          "max_authored_axis_angle_deg": 7.7035393
+        },
+        {
+          "phase": 0.125,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.3958004,
+          "max_vs_lbs": 0.0158926,
+          "rms_vs_lbs": 0.0037304,
+          "length_ratio": 1.0022055,
+          "surface_area_ratio": 1.0131701,
+          "max_authored_axis_angle_deg": 16.8413601
+        },
+        {
+          "phase": 0.167,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.5032511,
+          "max_vs_lbs": 0.0261786,
+          "rms_vs_lbs": 0.0061454,
+          "length_ratio": 1.003858,
+          "surface_area_ratio": 1.02487,
+          "max_authored_axis_angle_deg": 28.75
+        },
+        {
+          "phase": 0.208,
+          "inverted_fraction": 0.0262097,
+          "minimum_signed_area_jacobian": -0.674099,
+          "max_vs_lbs": 0.0373635,
+          "rms_vs_lbs": 0.0087311,
+          "length_ratio": 1.0057065,
+          "surface_area_ratio": 1.0395928,
+          "max_authored_axis_angle_deg": 42.6179049
+        },
+        {
+          "phase": 0.25,
+          "inverted_fraction": 0.0383065,
+          "minimum_signed_area_jacobian": -0.8413911,
+          "max_vs_lbs": 0.0487583,
+          "rms_vs_lbs": 0.0113046,
+          "length_ratio": 1.00739,
+          "surface_area_ratio": 1.0561327,
+          "max_authored_axis_angle_deg": 57.5
+        },
+        {
+          "phase": 0.292,
+          "inverted_fraction": 0.0423387,
+          "minimum_signed_area_jacobian": -0.990465,
+          "max_vs_lbs": 0.0595245,
+          "rms_vs_lbs": 0.0137954,
+          "length_ratio": 1.0085445,
+          "surface_area_ratio": 1.0724887,
+          "max_authored_axis_angle_deg": 72.3820951
+        },
+        {
+          "phase": 0.333,
+          "inverted_fraction": 0.0483871,
+          "minimum_signed_area_jacobian": -1.1113108,
+          "max_vs_lbs": 0.0691138,
+          "rms_vs_lbs": 0.0161717,
+          "length_ratio": 1.0089804,
+          "surface_area_ratio": 1.0869968,
+          "max_authored_axis_angle_deg": 86.25
+        },
+        {
+          "phase": 0.375,
+          "inverted_fraction": 0.0524194,
+          "minimum_signed_area_jacobian": -1.1993269,
+          "max_vs_lbs": 0.0816318,
+          "rms_vs_lbs": 0.0183373,
+          "length_ratio": 1.0087783,
+          "surface_area_ratio": 1.0982871,
+          "max_authored_axis_angle_deg": 98.1586399
+        },
+        {
+          "phase": 0.417,
+          "inverted_fraction": 0.0564516,
+          "minimum_signed_area_jacobian": -1.2553143,
+          "max_vs_lbs": 0.0961221,
+          "rms_vs_lbs": 0.0201082,
+          "length_ratio": 1.0082376,
+          "surface_area_ratio": 1.1062453,
+          "max_authored_axis_angle_deg": 107.2964607
+        },
+        {
+          "phase": 0.458,
+          "inverted_fraction": 0.0564516,
+          "minimum_signed_area_jacobian": -1.2844421,
+          "max_vs_lbs": 0.1056799,
+          "rms_vs_lbs": 0.0212755,
+          "length_ratio": 1.0077245,
+          "surface_area_ratio": 1.1109301,
+          "max_authored_axis_angle_deg": 113.040735
+        },
+        {
+          "phase": 0.5,
+          "inverted_fraction": 0.0564516,
+          "minimum_signed_area_jacobian": -1.2931549,
+          "max_vs_lbs": 0.1090133,
+          "rms_vs_lbs": 0.0216834,
+          "length_ratio": 1.0075193,
+          "surface_area_ratio": 1.1124461,
+          "max_authored_axis_angle_deg": 115.0
+        },
+        {
+          "phase": 0.542,
+          "inverted_fraction": 0.0564516,
+          "minimum_signed_area_jacobian": -1.2844421,
+          "max_vs_lbs": 0.1056799,
+          "rms_vs_lbs": 0.0212755,
+          "length_ratio": 1.0077245,
+          "surface_area_ratio": 1.1109301,
+          "max_authored_axis_angle_deg": 113.040735
+        },
+        {
+          "phase": 0.583,
+          "inverted_fraction": 0.0564516,
+          "minimum_signed_area_jacobian": -1.2553143,
+          "max_vs_lbs": 0.0961221,
+          "rms_vs_lbs": 0.0201082,
+          "length_ratio": 1.0082376,
+          "surface_area_ratio": 1.1062453,
+          "max_authored_axis_angle_deg": 107.2964607
+        },
+        {
+          "phase": 0.625,
+          "inverted_fraction": 0.0524194,
+          "minimum_signed_area_jacobian": -1.1993269,
+          "max_vs_lbs": 0.0816318,
+          "rms_vs_lbs": 0.0183373,
+          "length_ratio": 1.0087783,
+          "surface_area_ratio": 1.0982871,
+          "max_authored_axis_angle_deg": 98.1586399
+        },
+        {
+          "phase": 0.667,
+          "inverted_fraction": 0.0483871,
+          "minimum_signed_area_jacobian": -1.1113108,
+          "max_vs_lbs": 0.0691138,
+          "rms_vs_lbs": 0.0161717,
+          "length_ratio": 1.0089804,
+          "surface_area_ratio": 1.0869968,
+          "max_authored_axis_angle_deg": 86.25
+        },
+        {
+          "phase": 0.708,
+          "inverted_fraction": 0.0423387,
+          "minimum_signed_area_jacobian": -0.990465,
+          "max_vs_lbs": 0.0595245,
+          "rms_vs_lbs": 0.0137954,
+          "length_ratio": 1.0085445,
+          "surface_area_ratio": 1.0724887,
+          "max_authored_axis_angle_deg": 72.3820951
+        },
+        {
+          "phase": 0.75,
+          "inverted_fraction": 0.0383065,
+          "minimum_signed_area_jacobian": -0.8413911,
+          "max_vs_lbs": 0.0487583,
+          "rms_vs_lbs": 0.0113046,
+          "length_ratio": 1.00739,
+          "surface_area_ratio": 1.0561327,
+          "max_authored_axis_angle_deg": 57.5
+        },
+        {
+          "phase": 0.792,
+          "inverted_fraction": 0.0262097,
+          "minimum_signed_area_jacobian": -0.674099,
+          "max_vs_lbs": 0.0373635,
+          "rms_vs_lbs": 0.0087311,
+          "length_ratio": 1.0057065,
+          "surface_area_ratio": 1.0395928,
+          "max_authored_axis_angle_deg": 42.6179049
+        },
+        {
+          "phase": 0.833,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.5032511,
+          "max_vs_lbs": 0.0261786,
+          "rms_vs_lbs": 0.0061454,
+          "length_ratio": 1.003858,
+          "surface_area_ratio": 1.02487,
+          "max_authored_axis_angle_deg": 28.75
+        },
+        {
+          "phase": 0.875,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.3958004,
+          "max_vs_lbs": 0.0158926,
+          "rms_vs_lbs": 0.0037304,
+          "length_ratio": 1.0022055,
+          "surface_area_ratio": 1.0131701,
+          "max_authored_axis_angle_deg": 16.8413601
+        },
+        {
+          "phase": 0.917,
+          "inverted_fraction": 0.0201613,
+          "minimum_signed_area_jacobian": -0.3115346,
+          "max_vs_lbs": 0.0074233,
+          "rms_vs_lbs": 0.0017493,
+          "length_ratio": 1.0009744,
+          "surface_area_ratio": 1.0053689,
+          "max_authored_axis_angle_deg": 7.7035393
+        },
+        {
+          "phase": 0.958,
+          "inverted_fraction": 0.016129,
+          "minimum_signed_area_jacobian": -0.2557597,
+          "max_vs_lbs": 0.0019072,
+          "rms_vs_lbs": 0.0004512,
+          "length_ratio": 1.0002408,
+          "surface_area_ratio": 1.0013054,
+          "max_authored_axis_angle_deg": 1.959265
+        },
+        {
+          "phase": 1.0,
+          "inverted_fraction": 0.016129,
+          "minimum_signed_area_jacobian": -0.23629,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0.0
+        }
+      ],
+      "max_animation_inverted_fraction": 0.0564516,
+      "max_animation_lbs_deviation": 0.1090133,
+      "range_animation_length_ratio": [
+        1.0,
+        1.0089804
+      ]
+    },
+    "raptor_tail": {
+      "title": "Raptor tail \u2014 three-joint wave",
+      "note": "Original webpage tail profile, alternating dorsal/lateral motion and axial twist",
+      "transitions_s": [
+        0.25,
+        0.5,
+        0.75
+      ],
+      "blend_halfwidth_s": 0.085,
+      "keyframes": {
+        "0": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2784461,
+          "max_vs_lbs": 0.0,
+          "rms_vs_lbs": 0.0,
+          "length_ratio": 1.0,
+          "surface_area_ratio": 1.0,
+          "max_authored_axis_angle_deg": 0
+        },
+        "1": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              15,
+              10
+            ],
+            [
+              0,
+              -20,
+              -10
+            ],
+            [
+              0,
+              15,
+              8
+            ]
+          ],
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2784461,
+          "max_vs_lbs": 0.0433915,
+          "rms_vs_lbs": 0.010532,
+          "length_ratio": 1.0009527,
+          "surface_area_ratio": 1.0011016,
+          "max_authored_axis_angle_deg": 20
+        },
+        "2": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              25,
+              20
+            ],
+            [
+              0,
+              -35,
+              -22
+            ],
+            [
+              0,
+              30,
+              18
+            ]
+          ],
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2155633,
+          "max_vs_lbs": 0.0761936,
+          "rms_vs_lbs": 0.0189692,
+          "length_ratio": 1.0031571,
+          "surface_area_ratio": 1.0043721,
+          "max_authored_axis_angle_deg": 35
+        },
+        "3": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              32,
+              27
+            ],
+            [
+              0,
+              -42,
+              -30
+            ],
+            [
+              0,
+              38,
+              24
+            ]
+          ],
+          "inverted_fraction": 0.0053191,
+          "minimum_signed_area_jacobian": -0.4843163,
+          "max_vs_lbs": 0.0963611,
+          "rms_vs_lbs": 0.0240683,
+          "length_ratio": 1.0047812,
+          "surface_area_ratio": 1.0104287,
+          "max_authored_axis_angle_deg": 42
+        },
+        "4": {
+          "angles_deg": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              38,
+              32
+            ],
+            [
+              0,
+              -50,
+              -36
+            ],
+            [
+              0,
+              45,
+              30
+            ]
+          ],
+          "inverted_fraction": 0.0150709,
+          "minimum_signed_area_jacobian": -1.0311003,
+          "max_vs_lbs": 0.1099237,
+          "rms_vs_lbs": 0.0280559,
+          "length_ratio": 1.0062661,
+          "surface_area_ratio": 1.0186847,
+          "max_authored_axis_angle_deg": 50
+        }
+      },
+      "animation": [
+        {
+          "phase": 0.0,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1519182,
+          "max_vs_lbs": 0.0762332,
+          "rms_vs_lbs": 0.0210934,
+          "length_ratio": 1.0033105,
+          "surface_area_ratio": 1.0043047,
+          "max_authored_axis_angle_deg": 49.9786802
+        },
+        {
+          "phase": 0.042,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.126223,
+          "max_vs_lbs": 0.0781769,
+          "rms_vs_lbs": 0.021502,
+          "length_ratio": 1.0032701,
+          "surface_area_ratio": 1.0043632,
+          "max_authored_axis_angle_deg": 48.6535675
+        },
+        {
+          "phase": 0.083,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0951093,
+          "max_vs_lbs": 0.0796731,
+          "rms_vs_lbs": 0.0218156,
+          "length_ratio": 1.0031911,
+          "surface_area_ratio": 1.0043542,
+          "max_authored_axis_angle_deg": 44.0127947
+        },
+        {
+          "phase": 0.125,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0643182,
+          "max_vs_lbs": 0.0812348,
+          "rms_vs_lbs": 0.0219429,
+          "length_ratio": 1.0030931,
+          "surface_area_ratio": 1.0042618,
+          "max_authored_axis_angle_deg": 44.9568311
+        },
+        {
+          "phase": 0.167,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1000857,
+          "max_vs_lbs": 0.0794855,
+          "rms_vs_lbs": 0.0218653,
+          "length_ratio": 1.0029912,
+          "surface_area_ratio": 1.0041081,
+          "max_authored_axis_angle_deg": 43.9349976
+        },
+        {
+          "phase": 0.208,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1161304,
+          "max_vs_lbs": 0.0786244,
+          "rms_vs_lbs": 0.0216111,
+          "length_ratio": 1.0028902,
+          "surface_area_ratio": 1.0039488,
+          "max_authored_axis_angle_deg": 39.9190666
+        },
+        {
+          "phase": 0.25,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1490063,
+          "max_vs_lbs": 0.0764081,
+          "rms_vs_lbs": 0.0212208,
+          "length_ratio": 1.0027901,
+          "surface_area_ratio": 1.0038436,
+          "max_authored_axis_angle_deg": 35.9846497
+        },
+        {
+          "phase": 0.292,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2062563,
+          "max_vs_lbs": 0.0731402,
+          "rms_vs_lbs": 0.0207601,
+          "length_ratio": 1.0027063,
+          "surface_area_ratio": 1.0038389,
+          "max_authored_axis_angle_deg": 35.0305686
+        },
+        {
+          "phase": 0.333,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2207136,
+          "max_vs_lbs": 0.0720366,
+          "rms_vs_lbs": 0.020347,
+          "length_ratio": 1.0026773,
+          "surface_area_ratio": 1.0039682,
+          "max_authored_axis_angle_deg": 36.5576627
+        },
+        {
+          "phase": 0.375,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2065944,
+          "max_vs_lbs": 0.0714566,
+          "rms_vs_lbs": 0.0201195,
+          "length_ratio": 1.0027437,
+          "surface_area_ratio": 1.0042404,
+          "max_authored_axis_angle_deg": 37.995949
+        },
+        {
+          "phase": 0.417,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1860549,
+          "max_vs_lbs": 0.0710573,
+          "rms_vs_lbs": 0.0201506,
+          "length_ratio": 1.0029137,
+          "surface_area_ratio": 1.004611,
+          "max_authored_axis_angle_deg": 42.5528186
+        },
+        {
+          "phase": 0.458,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1597037,
+          "max_vs_lbs": 0.0709421,
+          "rms_vs_lbs": 0.0204208,
+          "length_ratio": 1.0031472,
+          "surface_area_ratio": 1.0049971,
+          "max_authored_axis_angle_deg": 47.8978283
+        },
+        {
+          "phase": 0.5,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.0695178,
+          "max_vs_lbs": 0.0740705,
+          "rms_vs_lbs": 0.0208664,
+          "length_ratio": 1.0033715,
+          "surface_area_ratio": 1.005343,
+          "max_authored_axis_angle_deg": 49.9786802
+        },
+        {
+          "phase": 0.542,
+          "inverted_fraction": 0.0020161,
+          "minimum_signed_area_jacobian": -0.0217575,
+          "max_vs_lbs": 0.0766867,
+          "rms_vs_lbs": 0.0213897,
+          "length_ratio": 1.0035099,
+          "surface_area_ratio": 1.0056384,
+          "max_authored_axis_angle_deg": 48.6535675
+        },
+        {
+          "phase": 0.583,
+          "inverted_fraction": 0.0040323,
+          "minimum_signed_area_jacobian": -0.0647888,
+          "max_vs_lbs": 0.0778772,
+          "rms_vs_lbs": 0.0218277,
+          "length_ratio": 1.0035093,
+          "surface_area_ratio": 1.0058376,
+          "max_authored_axis_angle_deg": 44.0127947
+        },
+        {
+          "phase": 0.625,
+          "inverted_fraction": 0.0020161,
+          "minimum_signed_area_jacobian": -0.1209491,
+          "max_vs_lbs": 0.0798875,
+          "rms_vs_lbs": 0.0220006,
+          "length_ratio": 1.0033635,
+          "surface_area_ratio": 1.0058252,
+          "max_authored_axis_angle_deg": 44.9568311
+        },
+        {
+          "phase": 0.667,
+          "inverted_fraction": 0.0040323,
+          "minimum_signed_area_jacobian": -0.0615037,
+          "max_vs_lbs": 0.0777062,
+          "rms_vs_lbs": 0.02183,
+          "length_ratio": 1.0031239,
+          "surface_area_ratio": 1.0055335,
+          "max_authored_axis_angle_deg": 43.9349976
+        },
+        {
+          "phase": 0.708,
+          "inverted_fraction": 0.0020161,
+          "minimum_signed_area_jacobian": -0.0328071,
+          "max_vs_lbs": 0.077061,
+          "rms_vs_lbs": 0.0213975,
+          "length_ratio": 1.0028825,
+          "surface_area_ratio": 1.0051033,
+          "max_authored_axis_angle_deg": 39.9190666
+        },
+        {
+          "phase": 0.75,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.066691,
+          "max_vs_lbs": 0.0741331,
+          "rms_vs_lbs": 0.0208907,
+          "length_ratio": 1.0027321,
+          "surface_area_ratio": 1.0047112,
+          "max_authored_axis_angle_deg": 35.9846497
+        },
+        {
+          "phase": 0.792,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1438865,
+          "max_vs_lbs": 0.0715216,
+          "rms_vs_lbs": 0.02049,
+          "length_ratio": 1.0027237,
+          "surface_area_ratio": 1.004434,
+          "max_authored_axis_angle_deg": 35.0305686
+        },
+        {
+          "phase": 0.833,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1797827,
+          "max_vs_lbs": 0.0712816,
+          "rms_vs_lbs": 0.0202858,
+          "length_ratio": 1.0028441,
+          "surface_area_ratio": 1.0042626,
+          "max_authored_axis_angle_deg": 36.5576627
+        },
+        {
+          "phase": 0.875,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2100097,
+          "max_vs_lbs": 0.0713353,
+          "rms_vs_lbs": 0.0202773,
+          "length_ratio": 1.0030274,
+          "surface_area_ratio": 1.0041759,
+          "max_authored_axis_angle_deg": 37.995949
+        },
+        {
+          "phase": 0.917,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.2322743,
+          "max_vs_lbs": 0.0715867,
+          "rms_vs_lbs": 0.0204276,
+          "length_ratio": 1.0031934,
+          "surface_area_ratio": 1.0041669,
+          "max_authored_axis_angle_deg": 42.5528186
+        },
+        {
+          "phase": 0.958,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1999776,
+          "max_vs_lbs": 0.0732801,
+          "rms_vs_lbs": 0.0207095,
+          "length_ratio": 1.0032906,
+          "surface_area_ratio": 1.0042221,
+          "max_authored_axis_angle_deg": 47.8978283
+        },
+        {
+          "phase": 1.0,
+          "inverted_fraction": 0.0,
+          "minimum_signed_area_jacobian": 0.1519182,
+          "max_vs_lbs": 0.0762332,
+          "rms_vs_lbs": 0.0210934,
+          "length_ratio": 1.0033105,
+          "surface_area_ratio": 1.0043047,
+          "max_authored_axis_angle_deg": 49.9786802
+        }
+      ],
+      "max_animation_inverted_fraction": 0.0040323,
+      "max_animation_lbs_deviation": 0.0812348,
+      "range_animation_length_ratio": [
+        1.0026773,
+        1.0035099
+      ]
+    }
+  },
+  "filleted_hinge_comparator": {
+    "disclaimer": "Analytic ideal circular fillet comparator only; NOT an Aitna deformation algorithm or anatomically plausible tissue-volume model.",
+    "formula": "trim = R*tan(flexion/2); length = L1+L2 - 2*trim + R*flexion",
+    "rows": [
+      {
+        "flexion_deg": 0,
+        "fillet_radius": 0.205,
+        "section_radius": 0.18,
+        "trim_each_bone": 0.0,
+        "can_fit_each_bone": true,
+        "posed_centerline_length_ratio": 1.0,
+        "minimum_curvature_clearance": 0.025
+      },
+      {
+        "flexion_deg": 30,
+        "fillet_radius": 0.205,
+        "section_radius": 0.18,
+        "trim_each_bone": 0.05493,
+        "can_fit_each_bone": true,
+        "posed_centerline_length_ratio": 0.998739,
+        "minimum_curvature_clearance": 0.025
+      },
+      {
+        "flexion_deg": 45,
+        "fillet_radius": 0.205,
+        "section_radius": 0.18,
+        "trim_each_bone": 0.084914,
+        "can_fit_each_bone": true,
+        "posed_centerline_length_ratio": 0.99559,
+        "minimum_curvature_clearance": 0.025
+      },
+      {
+        "flexion_deg": 60,
+        "fillet_radius": 0.205,
+        "section_radius": 0.18,
+        "trim_each_bone": 0.118357,
+        "can_fit_each_bone": true,
+        "posed_centerline_length_ratio": 0.988981,
+        "minimum_curvature_clearance": 0.025
+      },
+      {
+        "flexion_deg": 90,
+        "fillet_radius": 0.205,
+        "section_radius": 0.18,
+        "trim_each_bone": 0.205,
+        "can_fit_each_bone": true,
+        "posed_centerline_length_ratio": 0.956007,
+        "minimum_curvature_clearance": 0.025
+      },
+      {
+        "flexion_deg": 120,
+        "fillet_radius": 0.205,
+        "section_radius": 0.18,
+        "trim_each_bone": 0.35507,
+        "can_fit_each_bone": true,
+        "posed_centerline_length_ratio": 0.859605,
+        "minimum_curvature_clearance": 0.025
+      },
+      {
+        "flexion_deg": 135,
+        "fillet_radius": 0.205,
+        "section_radius": 0.18,
+        "trim_each_bone": 0.494914,
+        "can_fit_each_bone": true,
+        "posed_centerline_length_ratio": 0.746596,
+        "minimum_curvature_clearance": 0.025
+      },
+      {
+        "flexion_deg": 145,
+        "fillet_radius": 0.205,
+        "section_radius": 0.18,
+        "trim_each_bone": 0.650177,
+        "can_fit_each_bone": true,
+        "posed_centerline_length_ratio": 0.609223,
+        "minimum_curvature_clearance": 0.025
+      },
+      {
+        "flexion_deg": 150,
+        "fillet_radius": 0.205,
+        "section_radius": 0.18,
+        "trim_each_bone": 0.76507,
+        "can_fit_each_bone": true,
+        "posed_centerline_length_ratio": 0.503274,
+        "minimum_curvature_clearance": 0.025
+      }
+    ]
+  }
+}

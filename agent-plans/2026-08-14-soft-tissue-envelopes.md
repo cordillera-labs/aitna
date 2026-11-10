@@ -142,3 +142,21 @@ and the GLSL emitter are hand-rolled small).
   cold authors call these things unprimed.
 - Eval round before any spelling, as always: what do cold authors
   reach for when a brief demands a creature limb that bends smoothly?
+
+## 2026-11-02 research result: posed path sweeps (NOT RATIFIED)
+
+The [posed-path sweep experiment](attachments/2026-11-02-posed-path-sweep-spike.md)
+compares an alternative organic denotation reusing Aitna's existing
+`Path{Framed}`, `sweep`, and loft-like section profiles. A stdlib-only
+mathematical probe based on the dinosaur-earth raptor tail finds a workable
+continuous surface with persistent section coordinates in ordinary poses,
+but also shows why centerline-only deformation loses axial twist and why
+strong bends can locally invert a thick swept surface. The experimental
+surface and conventional rest-mesh linear skinning disagree even when driven
+by the same bone transforms. This **does not replace** the bone-field
+approach or ratify new syntax. Next evaluate both against shared anatomical
+briefs and declared animation-domain validity tests.
+
+## 2026-11-02 follow-up: conventional skinning and target-specific export (unratified)
+
+See [engine-agnostic skinning and target lowerings](attachments/2026-11-02-engine-agnostic-skinning-and-target-lowerings.md). A new GLB-producing experiment tests fixed procedurally-derived weights and LBS against DQS on the same six anatomical fixtures. It separates engine-neutral authored deformation from consumer-specific lowerings: GLB remains a priority target, but an eventual Unreal-native backend may reproduce higher-level corrective behavior without restricting the Aitna denotation. Projection-guided corrective fitting is explicitly future research, not v1. **No new syntax or anatomical DOF constraints are ratified.**
