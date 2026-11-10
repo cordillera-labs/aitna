@@ -38,7 +38,9 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { marked } from "marked";
 import { aitnaLanguage } from "./lang.js";
-import { renderVariants } from "./variants.js";
+import {
+  describeVariant, renderVariants, sampleVariant,
+} from "./variants.js";
 import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
@@ -4516,6 +4518,28 @@ function changeVariantParam(name, value) {
   paramVals[name] = value;
   scheduleVariantCompile();
 }
+// Treat one click on Randomize all as ONE parameter batch and ONE rebuild.
+function randomizeVariantParams(names) {
+  const params = variantParams();
+  let sampled = 0;
+  for (const name of names) {
+    if (!Object.prototype.hasOwnProperty.call(params, name)) continue;
+    const value = sampleVariant(describeVariant(name, params[name], paramVals));
+    if (value === null) continue; // no declared bounded domain
+    paramVals[name] = value;
+    sampled++;
+  }
+  if (sampled) {
+    renderVariantPane();
+    scheduleVariantCompile();
+  }
+}
+function randomizeVariantParam(name) {
+  randomizeVariantParams([name]);
+}
+function randomizeAllVariantParams() {
+  randomizeVariantParams(Object.keys(variantParams()));
+}
 function resetVariantParam(name) {
   delete paramVals[name];
   renderVariantPane();
@@ -4533,6 +4557,8 @@ function renderVariantPane() {
     onChange: changeVariantParam,
     onReset: resetVariantParam,
     onResetAll: resetAllVariantParams,
+    onRandom: randomizeVariantParam,
+    onRandomAll: randomizeAllVariantParams,
   });
 }
 
