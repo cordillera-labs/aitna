@@ -139,7 +139,10 @@ def test_binding_rejections():
         "trajectory over": source.replace("trajectory:hip_ik",
                                          "trajectory:hip_ik over:0..1", 1),
     }
-    mutations["out of bounds hip"] = re.sub(\n        r"^(\\s*fn\\s+hip_ik\\(t:\\s*Number\\):\\s*Number\\s*=\\s*).+$",\n        lambda match: match.group(1) + "2.0", source, count=1, flags=re.M)\n    mutations["duplicate hip function"] = source + "\nfn hip_ik(t: Number): Number = 0\n"
+    mutations["out of bounds hip"] = re.sub(
+        r"^(\s*fn\s+hip_ik\(t:\s*Number\):\s*Number\s*=\s*).+$",
+        lambda match: match.group(1) + "2.0", source, count=1, flags=re.M)
+    mutations["duplicate hip function"] = source + "\nfn hip_ik(t: Number): Number = 0\n"
     mutations["missing knee function"] = re.sub(
         r"^\s*fn\s+knee_ik\(t:.*$", "", source, count=1, flags=re.M)
     # A syntactically valid binding must not conceal an invalid trajectory body.
@@ -178,7 +181,8 @@ def test_binding_rejections():
                     value = evaluate(tree, t)
                     if not math.isfinite(value):
                         raise AssertionError(f"nonfinite trajectory in {label}")
-            validate_joint_bounds(functions)\n            validate_loop_seam(functions)\n        except (AssertionError, ValueError, ZeroDivisionError, OverflowError, NameError):
+            validate_joint_bounds(functions)
+            validate_loop_seam(functions)\n        except (AssertionError, ValueError, ZeroDivisionError, OverflowError, NameError):
             continue
         raise AssertionError(f"invalid binding accepted: {label}")
     return len(mutations)
@@ -188,7 +192,9 @@ def audit(samples=2048):
     if samples < 16:
         raise ValueError("need at least 16 independent audit samples")
     functions = load_functions(FIXTURE.read_text())
-    validate_joint_bounds(functions, samples)\n    validate_loop_seam(functions, samples)\n    angular_error = {name:0.0 for name in CHANNELS}
+    validate_joint_bounds(functions, samples)
+    validate_loop_seam(functions, samples)
+    angular_error = {name:0.0 for name in CHANNELS}
     relative_foot_error = 0.0
     stance_foot_drift = 0.0
     seam_error = 0.0
