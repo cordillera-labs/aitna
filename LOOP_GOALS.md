@@ -1,3 +1,10 @@
+### 2026-11-10 — leg CI mutation-count repair from actual job logs (render pending)
+
+- **Observed:** [leg run #42799537762](https://github.com/cordillera-labs/aitna/actions/runs/42799537762), export job 129773233346, built the real Rust CLI and uploaded its artifact, then failed the strict trajectory audit: `AssertionError: expected 16 negative trajectory mutations, got 17`. Inspection of `test_binding_rejections()` confirms seven initial binding mutations, three additional mutations, five expression mutations, and two seam mutations = **17**. This is an assertion drift, not evidence that the actual trajectory samples or exporter passed.
+- **Fix:** [d38e737](https://github.com/cordillera-labs/aitna/commit/d38e737e0b66f91d66d2284d99a3127843af9632) updates the mandatory workflow to require all 17 negative controls; no gate is bypassed. The earlier IK/FK reachable-target repair `98708bb` remains unverified in CI at this head.
+- **Acceptance:** No current-head successful 17-mutation audit, exported corrected/control GLBs, independent off-keyframe GLB decode, or Blender/Cycles contact sheet/MP4 has been inspected. I0–I3 and Q0–Q7 render and quality acceptance remain pending; PR #47 remains draft. Six missing anatomy goldens separately block Debian geometry parity.
+- **Next:** Observe a current-head leg export run; fix its first failing trajectory numerical threshold or GLB export/Blender stage from actual logs. Inspect real matched frames before claiming success, and resume organic profile/skin quality experiments.
+
 ### 2026-11-10 — fix first current-head leg CI failure: unreachable FK test fixtures (render pending)
 
 - **Observed:** [six-DOF leg run #42808066022](https://github.com/cordillera-labs/aitna/actions/runs/42808066022) at head `f2a8a0a` failed its newly mandatory analytic IK/FK test: two grid points `x=±0.40,z=-1.70` have radius 1.7464249 m, beyond the 0.88+0.84=1.72 m leg reach. The solver correctly rejects them; the regression incorrectly classified them as reachable. Four other tests and the invalid-target tests passed; Blender job was skipped.
