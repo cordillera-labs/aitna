@@ -38,6 +38,7 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { marked } from "marked";
 import { aitnaLanguage } from "./lang.js";
+import { renderVariants } from "./variants.js";
 import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
@@ -4494,6 +4495,45 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
   return { row, input, val };
 }
 
+// The Variants tab and viewport share the same parameter overrides and worker
+// pipeline. Nothing here edits source declarations or invents a second store.
+let variantCompileTimer = null;
+function independentParams() {
+  if (!asset) return {};
+  const channelNames = new Set(asset.channels.map((ch) => ch.name));
+  const driverNames = new Set(Object.keys(asset.drivers || {}));
+  return Object.fromEntries(Object.entries(asset.params || {})
+    .filter(([name]) => !channelNames.has(name) && !driverNames.has(name)));
+}
+function scheduleVariantCompile() {
+  clearTimeout(variantCompileTimer);
+  variantCompileTimer = setTimeout(() => { variantCompileTimer = null; recompile(); }, 300);
+}
+function changeVariantParam(name, value) {
+  if (!Object.prototype.hasOwnProperty.call(independentParams(), name)) return;
+  paramVals[name] = value;
+  scheduleVariantCompile();
+}
+function resetVariantParam(name) {
+  delete paramVals[name];
+  renderVariantPane();
+  scheduleVariantCompile();
+}
+function resetAllVariantParams() {
+  for (const name of Object.keys(independentParams())) delete paramVals[name];
+  renderVariantPane();
+  scheduleVariantCompile();
+}
+function renderVariantPane() {
+  const container = $("variants-view");
+  if (!container) return;
+  renderVariants(container, independentParams(), paramVals, {
+    onChange: changeVariantParam,
+    onReset: resetVariantParam,
+    onResetAll: resetAllVariantParams,
+  });
+}
+
 const fmtVec = (v) => Array.isArray(v)
   ? `(${v.map((n) => +Number(n).toFixed(3)).join(", ")})` : null;
 const fmtVal = (v) => Array.isArray(v) ? fmtVec(v)
@@ -4697,6 +4737,7 @@ async function renderInstanceInspector(container, partId, gen) {
 
 function buildControls() {
   controlsGen++;
+  renderVariantPane();
   const box = $("controls");
   box.innerHTML = "";
   if (!asset) { syncCaptureButtons(); return; }
@@ -4831,21 +4872,14 @@ function buildControls() {
     renderInstanceInspector(instBox, selectedTarget.id, controlsGen);
   }
   if (geoParams.length) {
-    const h = document.createElement("h3");
-    h.textContent = "params · rebuild";
-    box.appendChild(h);
-    for (const [name, meta] of geoParams) {
-      const dom = Array.isArray(meta.domain) && meta.domain.length === 2
-        ? meta.domain : [0, meta.kind === "angle" ? Math.PI * 2 : 1];
-      let t = null;
-      const { row } = slider(name, dom[0], dom[1],
-                             paramVals[name] ?? meta.default ?? dom[0], (v) => {
-        paramVals[name] = v;
-        clearTimeout(t);
-        t = setTimeout(recompile, 300);
-      });
-      box.appendChild(row);
-    }
+    const row = document.createElement("div");
+    row.className = "ctl-row";
+    const button = document.createElement("button");
+    button.textContent = `Variants (${geoParams.length})`;
+    button.title = "Edit typed, declared geometry parameters in the left drawer";
+    button.onclick = () => setPaneView("variants", true);
+    row.appendChild(button);
+    box.appendChild(row);
   }
 
   // ---- instances -------------------------------------------------------
@@ -5242,6 +5276,10 @@ const EDITOR_TAB_META = {
     label: "Structure",
     icon: SVG('<circle cx="4" cy="3" r="1.5"/><circle cx="11.5" cy="7.5" r="1.5"/><circle cx="4" cy="13" r="1.5"/><path d="M4 4.5v7M5.5 7.5H10"/>'),
   },
+  variants: {
+    label: "Variants",
+    icon: SVG('<path d="M2 4h12M2 8h12M2 12h12"/><circle cx="6" cy="4" r="2" fill="currentColor" stroke="none"/><circle cx="11" cy="8" r="2" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="2" fill="currentColor" stroke="none"/>'),
+  },
 };
 const SIDE_KEY = "aitna-ide-side";
 const LAST_FILE_KEY = "aitna-ide-last-file";
@@ -5365,7 +5403,7 @@ try {
     if (s.editorW > 0) layout.editorW = s.editorW;
     if (s.sideW > 0) layout.sideW = s.sideW;
     layout.editorHidden = !!s.editorHidden;
-    if (["source", "tree"].includes(s.editorTab)) layout.editorTab = s.editorTab;
+    if (["source", "tree", "variants"].includes(s.editorTab)) layout.editorTab = s.editorTab;
   }
 } catch { /* ignore malformed layout */ }
 
@@ -5378,7 +5416,7 @@ function applyLayout() {
   L.classList.toggle("editor-hidden", layout.editorHidden);
   L.classList.toggle("mobile-model", layout.mobileView === "model");
   L.classList.toggle("mobile-code", layout.mobileView === "code");
-  for (const tab of ["source", "tree"]) {
+  for (const tab of ["source", "tree", "variants"]) {
     const button = $(`mode-${tab}`);
     const active = !layout.editorHidden && layout.editorTab === tab;
     button?.classList.toggle("on", active);
@@ -6105,7 +6143,7 @@ const treeExpanded = new Map();     // node key -> bool (persists re-renders)
 const treeRows = [];                // [{el, kind, name, root}] for sel sync
 
 function setPaneView(which, on) {
-  if (!["source", "tree"].includes(which)) return;
+  if (!["source", "tree", "variants"].includes(which)) return;
   const activeAndOpen = layout.editorTab === which && !layout.editorHidden;
   if (on === false || (on === undefined && activeAndOpen)) {
     layout.editorHidden = true;
@@ -6119,18 +6157,20 @@ function setPaneView(which, on) {
 }
 
 function applyEditorTabDom() {
-  const source = layout.editorTab === "source";
-  $("source-view").hidden = !source;
-  $("tree-view").hidden = source;
-  $("tree-view").classList.toggle("solo", !source);
-  $("editor-tab-title").textContent = source ? "source" : "structure";
-  for (const tab of ["source", "tree"]) {
-    const button = $(`mode-${tab}`);
-    const active = !layout.editorHidden && layout.editorTab === tab;
+  const tab = layout.editorTab;
+  $("source-view").hidden = tab !== "source";
+  $("tree-view").hidden = tab !== "tree";
+  $("tree-view").classList.toggle("solo", tab === "tree");
+  $("variants-view").hidden = tab !== "variants";
+  $("editor-tab-title").textContent = tab === "tree" ? "structure" : tab;
+  for (const name of ["source", "tree", "variants"]) {
+    const button = $(`mode-${name}`);
+    const active = !layout.editorHidden && tab === name;
     button.classList.toggle("on", active);
     button.setAttribute("aria-pressed", String(active));
   }
-  if (!source) renderOutline();
+  if (tab === "tree") renderOutline();
+  if (tab === "variants") renderVariantPane();
 }
 
 // The structure tree is `/api/outline`, parse-only but span-driven, and not
@@ -6335,6 +6375,7 @@ function highlightOutlineSelection() {
 
 $("mode-source").onclick = () => setPaneView("source");
 $("mode-tree").onclick = () => setPaneView("tree");
+$("mode-variants").onclick = () => setPaneView("variants");
 applyEditorTabDom();
 
 buildToolbar();
