@@ -178,6 +178,8 @@ def test_binding_rejections():
         "unsupported trajectory call": "tan(t)",
         "trajectory division by zero": "1 / (t - t)",
         "interior trajectory singularity": "1 / (t - 0.6)",
+        # 0.6005859375 is halfway between two 2048-step export keys.
+        "off-keyframe trajectory singularity": "1 / (t - 0.6005859375)",
     }.items():
         mutated = re.sub(
             r"^(\s*fn\s+hip_ik\(t:\s*Number\):\s*Number\s*=\s*).+$",
@@ -226,8 +228,10 @@ def test_binding_rejections():
             for tree in functions.values():
                 # Check the entire export sampling window, not just three
                 # probes: a singularity at t=0.6 was previously missed.
-                for i in range(2049):
-                    t = PERIOD * i / 2048
+                for i in range(4097):
+                    # Check both export-grid points and off-grid midpoints.
+                    # A singularity between two keys must not evade validation.
+                    t = PERIOD * i / 4096
                     value = evaluate(tree, t)
                     if not math.isfinite(value):
                         raise AssertionError(f"nonfinite trajectory in {label}")
