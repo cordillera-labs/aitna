@@ -81,9 +81,9 @@ def load_functions(source):
     # checks continue validating the old interval.
     for target, function_name in EXPECTED_TARGETS.items():
         joint = re.findall(
-            r"^\\s*joint\\s+" + target +
-            r"\\s*=\\s*hinge\\b[^\\n]*?->\\s*\\w+:\\s*angle\\s+in\\s+"
-            r"([^\\s]+)\\.\\.([^\\s]+)\\s+rest:([^\\s]+)",
+            r"^\s*joint\s+" + target +
+            r"\s*=\s*hinge\b[^\n]*?->\s*\w+:\s*angle\s+in\s+"
+            r"([^\s]+)\.\.([^\s]+)\s+rest:([^\s]+)",
             source, re.M)
         if len(joint) != 1:
             raise AssertionError(f"missing or ambiguous physical hinge bounds: {target}")
