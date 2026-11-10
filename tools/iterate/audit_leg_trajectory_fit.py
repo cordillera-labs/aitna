@@ -243,9 +243,9 @@ def test_binding_rejections():
     return len(mutations)
 
 
-def audit(samples=2048):
-    if samples < 16:
-        raise ValueError("need at least 16 independent audit samples")
+def audit(samples=4096):
+    if samples < 4096:
+        raise ValueError("audit must include export-grid points and intervening half-step times (4096 intervals)")
     functions = load_functions(FIXTURE.read_text())
     validate_joint_bounds(functions, samples)
     validate_loop_seam(functions, samples)
