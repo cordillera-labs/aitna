@@ -90,6 +90,18 @@ export function sampleVariant(variant, random = Math.random) {
   return variant.min + r * (variant.max - variant.min);
 }
 
+/** Values that differ from authored defaults: preview changes requiring LOCK IN. */
+export function pendingVariantValues(params = {}, overrides = {}) {
+  const pending = {};
+  for (const [name, meta] of Object.entries(params)) {
+    if (!owns(overrides, name)) continue;
+    const variant = describeVariant(name, meta, overrides);
+    if (!variant.error && variant.value !== variant.defaultValue)
+      pending[name] = variant.value;
+  }
+  return pending;
+}
+
 function element(tag, className, text) {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -184,26 +196,52 @@ function controlFor(variant, onChange) {
 }
 
 /** Render values backed by the IDE's existing paramVals map, not another store. */
-export function renderVariants(container, params, overrides, callbacks) {
+export function renderVariants(container, params, overrides, callbacks, options = {}) {
   container.replaceChildren();
   const entries = Object.entries(params || {});
+  const lockedNames = options.lockedNames || new Set();
+  const busy = !!options.busy;
+  const pending = pendingVariantValues(params, overrides);
+  const pendingCount = Object.keys(pending).length;
   const head = element("div", "variants-heading");
   head.append(element("h2", "", "Variants"));
   const randomize = element("button", "variant-random-all", "🎲 Randomize all");
   randomize.type = "button";
   randomize.title = "Randomize every parameter with a finite declared domain";
-  randomize.disabled = !entries.some(([name, meta]) =>
-    canRandomizeVariant(describeVariant(name, meta, overrides)));
+  randomize.disabled = busy || !entries.some(([name, meta]) =>
+    !lockedNames.has(name) && canRandomizeVariant(describeVariant(name, meta, overrides)));
   randomize.addEventListener("click", callbacks.onRandomAll);
   head.append(randomize);
   const reset = element("button", "variant-reset-all", "Reset all");
   reset.type = "button";
-  reset.disabled = !entries.some(([name]) => owns(overrides, name));
+  reset.disabled = busy || !entries.some(([name]) =>
+    !lockedNames.has(name) && owns(overrides, name));
   reset.addEventListener("click", callbacks.onResetAll);
   head.append(reset);
   container.append(head);
   container.append(element("p", "variant-intro",
-    "Explore declared parameter values or randomize bounded parameters. Changes affect the live model and export; source defaults stay intact."));
+    "Explore or randomize declared parameters. Padlocks freeze values while experimenting. LOCK IN writes preview values back to the source defaults."));
+
+  const commitArea = element("div", "variant-commit-area");
+  const status = element("p", pendingCount ? "variant-pending-note" : "variant-saved-note",
+    pendingCount ? `${pendingCount} preview change${pendingCount === 1 ? "" : "s"} not in source defaults`
+      : "Preview matches source defaults");
+  status.setAttribute("aria-live", "polite");
+  const commit = element("button", "variant-lock-in");
+  commit.type = "button";
+  commit.disabled = busy || pendingCount === 0;
+  commit.title = pendingCount
+    ? "Write the current preview values as the Aitna source defaults"
+    : "No uncommitted preview values";
+  const reticle = element("span", "variant-reticle", "⌖");
+  reticle.setAttribute("aria-hidden", "true");
+  commit.append(reticle, element("span", "variant-lock-in-text", "LOCK IN"));
+  const commitCount = element("span", "variant-lock-in-count", busy ? "COMMITTING…" :
+    pendingCount ? `${pendingCount} DEFAULT${pendingCount === 1 ? "" : "S"}` : "SOURCE IS CURRENT");
+  commit.append(commitCount);
+  commit.addEventListener("click", callbacks.onLockIn);
+  commitArea.append(status, commit);
+  container.append(commitArea);
   if (!entries.length) {
     container.append(element("p", "variant-empty",
       "This shape has no independent parameters. Declare a param with a domain to expose a control."));
@@ -215,31 +253,45 @@ export function renderVariants(container, params, overrides, callbacks) {
     const item = element("section", "variant-item");
     item.dataset.param = name;
     const header = element("div", "variant-item-head");
+    const locked = lockedNames.has(name);
+    item.classList.toggle("is-locked", locked);
+    item.classList.toggle("has-preview", owns(pending, name));
     const label = element("label", "variant-title", variant.title);
     label.title = name;
     const kind = element("span", "variant-kind", variant.kind);
+    const lock = element("button", "variant-lock", locked ? "🔒" : "🔓");
+    lock.type = "button";
+    lock.title = locked ? `Unlock ${name} for editing and randomizing`
+      : `Lock ${name} against adjustments and randomization`;
+    lock.setAttribute("aria-label", lock.title);
+    lock.setAttribute("aria-pressed", String(locked));
+    lock.disabled = busy;
+    lock.addEventListener("click", () => callbacks.onToggleLock(name));
     const randomOne = element("button", "variant-random", "🎲");
     randomOne.type = "button";
     randomOne.title = canRandomizeVariant(variant)
       ? `Randomize ${name}`
       : `Randomize ${name}: requires a finite, varying domain`;
     randomOne.setAttribute("aria-label", randomOne.title);
-    randomOne.disabled = !canRandomizeVariant(variant);
+    randomOne.disabled = busy || locked || !canRandomizeVariant(variant);
     randomOne.addEventListener("click", () => callbacks.onRandom(name));
     const resetOne = element("button", "variant-reset", "↺");
     resetOne.type = "button";
     resetOne.title = `Reset ${name} to its source default`;
     resetOne.setAttribute("aria-label", resetOne.title);
-    resetOne.disabled = !variant.hasOverride;
+    resetOne.disabled = busy || locked || !variant.hasOverride;
     resetOne.addEventListener("click", () => callbacks.onReset(name));
-    header.append(label, kind, randomOne, resetOne);
+    header.append(label, kind, lock, randomOne, resetOne);
     item.append(header);
     const control = controlFor(variant, (key, val) => {
+      if (locked || busy) return;
       reset.disabled = false;
       resetOne.disabled = false;
       callbacks.onChange(key, val);
     });
     item.append(control);
+    for (const input of item.querySelectorAll("input, select"))
+      input.disabled = busy || locked;
     if (variant.type === "integer-range" && !variant.error)
       item.append(element("div", "variant-hint", `Integers · ${displayNumber(variant.min)}–${displayNumber(variant.max)}`));
     container.append(item);
