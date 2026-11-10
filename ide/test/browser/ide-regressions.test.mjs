@@ -105,6 +105,49 @@ test("desktop editor activity rail selects and collapses Source or Structure",
     assert.equal(result.hasSeparateCodeButton, false);
   });
 
+test("Variants drawer uses typed choices and shared, resettable model overrides",
+  { timeout: 180_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+    const initial = await page.evaluate(() => {
+      const before = window.__ideTest.getState().source;
+      document.getElementById("mode-variants").click();
+      const tab = window.__ideTest.getState().editorTab;
+      const choice = document.querySelector('#variants-view select[data-param="tooth_count"]');
+      const distance = document.querySelector('#variants-view input[type="range"][data-param="column_height"]');
+      return {
+        before, tab, visible: !document.getElementById("variants-view").hidden,
+        sourceHidden: document.getElementById("source-view").hidden,
+        choiceLabels: [...(choice?.options || [])].map((o) => o.textContent),
+        hasDistanceSlider: !!distance,
+      };
+    });
+    assert.equal(initial.tab, "variants");
+    assert.equal(initial.visible, true);
+    assert.equal(initial.sourceHidden, true);
+    assert.ok(initial.choiceLabels.some((s) => s.includes("12")));
+    assert.ok(initial.choiceLabels.some((s) => s.includes("20")));
+    assert.equal(initial.hasDistanceSlider, true);
+
+    await page.selectOption('#variants-view select[data-param="tooth_count"]', "2");
+    const selected = await page.evaluate(async () => ({
+      source: window.__ideTest.getState().source,
+      share: await window.__ideTest.computeShareLinkTest(),
+    }));
+    assert.equal(selected.source, initial.before, "a variant control rewrote authored source");
+    assert.equal(selected.share.payload.params.tooth_count, 20,
+      "the variant was not bound into the existing share/export state");
+
+    await page.click('#variants-view .variant-item[data-param="tooth_count"] .variant-reset');
+    const reset = await page.evaluate(async () => ({
+      source: window.__ideTest.getState().source,
+      share: await window.__ideTest.computeShareLinkTest(),
+    }));
+    assert.equal(reset.source, initial.before);
+    assert.equal(Object.hasOwn(reset.share.payload.params, "tooth_count"), false,
+      "reset should remove the override instead of replacing the source default");
+  });
+
 test("source and structure panes use the IDE dark scrollbar palette",
   { timeout: 120_000 }, async (t) => {
     const page = await harness.newPage(t);
