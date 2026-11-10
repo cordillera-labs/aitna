@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  canRandomizeVariant, describeVariant, sampleVariant,
+  canRandomizeVariant, describeVariant, pendingVariantValues, sampleVariant,
 } from "../../src/variants.js";
 
 test("choice sets retain identity even with exactly two values", () => {
@@ -93,4 +93,17 @@ test("randomization leaves unbounded and non-varying parameters alone", () => {
     assert.equal(canRandomizeVariant(variant), false);
     assert.equal(sampleVariant(variant, () => { throw Error("RNG must not be called"); }), null);
   }
+});
+
+test("pending previews include only values differing from authored defaults, even when locked", () => {
+  const params = {
+    teeth: {kind: "count", domain: [12, 16, 20], choice_labels: [null, null, null], default: 16},
+    height: {kind: "distance", domain: [1, 2], default: 1.5},
+    rim: {kind: "distance", domain: [0, 1], default: 0.5},
+  };
+  assert.deepEqual(pendingVariantValues(params, {}), {});
+  assert.deepEqual(pendingVariantValues(params,
+    {teeth: 16, height: 1.75, rim: 0.5, unknown: 123}), {height: 1.75});
+  assert.deepEqual(pendingVariantValues(params,
+    {teeth: 20, height: 1.75}), {teeth: 20, height: 1.75});
 });
