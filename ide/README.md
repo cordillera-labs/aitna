@@ -154,6 +154,14 @@ of the shape:
   authored names alongside their evaluated numeric values. Undomained
   parameters use a numeric input without fabricated slider bounds.
 
+Both **Randomize all** and each parameter's dice button sample the same
+declared domains: continuous uniform within a finite range, uniform inclusive
+integers for count ranges, and uniform selection among explicit choices.
+An unbounded or non-varying parameter is deliberately not randomized; its dice
+button is disabled. Randomize all batches the chosen overrides into one rebuild.
+This first iteration uses fresh exploratory randomness; a reproducible,
+seeded/constraint-aware generator remains part of the parameter-space sampling plan.
+
 The Rust and Python compilers carry `choice_labels` in param metadata for
 explicit choice domains, so the IDE need not infer syntax from values or parse
 source text. Selecting a variant updates the existing `paramVals` overrides
