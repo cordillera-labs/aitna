@@ -231,6 +231,38 @@ body.resizing #gl { pointer-events: none; }
 .variant-random { flex: 0 0 auto; font-size: 14px; line-height: 17px; }
 .variant-reset:disabled, .variant-reset-all:disabled,
 .variant-random:disabled, .variant-random-all:disabled { opacity: 0.4; cursor: default; }
+/* Padlocks freeze controls; LOCK IN commits values to source separately. */
+.variant-lock { flex: 0 0 auto; padding: 2px 5px; line-height: 17px; font-size: 14px; }
+.variant-lock[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--panel)); }
+.variant-item.is-locked { border-color: color-mix(in srgb, var(--accent) 55%, var(--edge)); }
+.variant-item.is-locked .variant-title::after { content: " · LOCKED"; color: var(--accent); font: 9px var(--mono); }
+.variant-item.has-preview { box-shadow: inset 3px 0 var(--warn); }
+.variant-item input:disabled, .variant-item select:disabled { opacity: .55; cursor: not-allowed; }
+.variant-commit-area { margin: 10px 0 16px; }
+.variant-pending-note, .variant-saved-note { font: 11px/1.5 var(--mono); margin: 0 0 7px; }
+.variant-pending-note { color: var(--warn); }
+.variant-saved-note { color: var(--dim); }
+.variant-lock-in {
+  width: 100%; display: flex; align-items: center; justify-content: center;
+  flex-wrap: wrap; gap: 9px; min-height: 58px; padding: 10px 8px;
+  background: color-mix(in srgb, var(--accent) 11%, var(--bg));
+  border: 2px solid var(--accent); color: var(--text);
+  font: 800 17px var(--mono); letter-spacing: .13em;
+}
+.variant-lock-in:not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent) 20%, var(--bg));
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.variant-lock-in:disabled { opacity: .48; cursor: default; }
+.variant-reticle {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border: 2px solid currentColor;
+  border-radius: 50%; color: var(--accent); font: 33px/1 var(--mono);
+}
+.variant-lock-in-count {
+  display: block; width: 100%; text-align: center;
+  font: 10px/1.2 var(--mono); letter-spacing: .08em; color: var(--dim);
+}
 .variant-value-row { display: flex; gap: 10px; align-items: center; }
 .variant-slider { flex: 1 1 auto; width: 0; accent-color: var(--accent); cursor: pointer; }
 .variant-number {
@@ -458,7 +490,18 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   background: color-mix(in srgb, var(--bg) 70%, transparent);
   display: flex; align-items: center; justify-content: center;
 }
-#pp-modal-bg[hidden], #share-modal-bg[hidden] { display: none; }
+#pp-modal-bg[hidden], #share-modal-bg[hidden], #preview-export-modal-bg[hidden] { display: none; }
+#preview-export-modal-bg {
+  position: fixed; inset: 0; z-index: 70;
+  background: color-mix(in srgb, var(--bg) 77%, transparent);
+  display: flex; justify-content: center; align-items: center;
+}
+.preview-export-modal { width: 460px; max-width: calc(100vw - 24px); }
+.preview-export-description { color: var(--text); line-height: 1.55; margin: 9px 0; }
+.preview-export-modal .pp-modal-actions { flex-wrap: wrap; }
+.preview-export-commit { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); border-color: var(--accent); font-weight: 700; }
+.preview-export-anyway { color: var(--warn); }
+
 .pp-modal {
   width: 320px; background: var(--panel); border: 1px solid var(--accent);
   padding: 16px 18px;
@@ -801,10 +844,10 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   .pp-cand { min-height: 42px; padding: 6px; }
   .pp-actions button { min-height: 34px; }
   .pp-modal { width: min(320px, calc(100vw - 28px)); }
-  #pp-modal-bg, #share-modal-bg {
+  #pp-modal-bg, #share-modal-bg, #preview-export-modal-bg {
     align-items: flex-start; overflow-y: auto; padding: 60px 14px 14px;
   }
-  .pp-modal, .share-modal {
+  .pp-modal, .share-modal, .preview-export-modal {
     width: 100%; max-width: 420px; max-height: calc(100dvh - 74px);
     overflow-y: auto; padding: 14px;
   }
