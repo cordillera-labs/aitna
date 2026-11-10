@@ -4717,6 +4717,14 @@ async function lockInVariantDefaults() {
       throw new Error("new defaults failed checker validation");
     }
     for (const name of Object.keys(values)) delete paramVals[name];
+    // A bundled example can have its code pane navigated into an imported
+    // sibling while its scene remains active. The ordinary autosave forks
+    // only the *current* example buffer. Bring the source scene into that
+    // buffer first so LOCK IN never claims success on an unsaved example edit.
+    if (isExample(root) && curPath !== root) {
+      stashCurrentBuffer();
+      await loadEditorBuffer(root, source, { markDirty: dirtyPaths.has(root) });
+    }
     // Applying the checked rewrite runs one ordinary rebuild and autosave,
     // including the examples' existing copy-on-write behavior.
     await applyRewriteResponse({ path: root, source: nextSource });
