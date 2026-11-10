@@ -8,6 +8,7 @@ on:
       - 'tools/iterate/render_animated_glb.py'
       - 'tools/iterate/audit_leg_trajectory_fit.py'
       - 'tools/iterate/leg_gait_ik.py'
+      - 'tools/iterate/test_leg_gait_ik_inputs.py'
       - 'rust/**'
   pull_request:
     branches: [main]
@@ -17,6 +18,7 @@ on:
       - 'tools/iterate/render_animated_glb.py'
       - 'tools/iterate/audit_leg_trajectory_fit.py'
       - 'tools/iterate/leg_gait_ik.py'
+      - 'tools/iterate/test_leg_gait_ik_inputs.py'
       - 'rust/**'
   workflow_dispatch:
 concurrency:
@@ -87,6 +89,10 @@ jobs:
             evidence/leg/stacked_six_dof_leg.aitna
           if-no-files-found: error
           retention-days: 14
+      - name: Test analytic IK/FK and fail-closed gait inputs
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tools/iterate -p 'test_leg_gait_ik_inputs.py' -v
       - name: Audit authored IK Fourier gait against analytical reference
         run: |
           set -euo pipefail
