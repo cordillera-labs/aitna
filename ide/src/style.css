@@ -206,7 +206,9 @@ body.resizing #gl { pointer-events: none; }
   scrollbar-color: var(--edge) var(--bg);
 }
 #variants-view[hidden] { display: none; }
-.variants-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.variants-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.variants-heading h2 { margin-right: auto; }
+.variants-heading .variant-random-all { white-space: nowrap; }
 .variants-heading h2 {
   color: var(--accent); font-size: 12px; margin: 0;
   text-transform: uppercase; letter-spacing: 0.14em;
@@ -222,9 +224,13 @@ body.resizing #gl { pointer-events: none; }
 .variant-item-head { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; min-width: 0; }
 .variant-title { font-weight: 600; font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .variant-kind { margin-left: auto; color: var(--dim); font: 10px var(--mono); white-space: nowrap; }
-.variant-reset, .variant-reset-all { padding: 2px 8px; font-size: 11px; }
+.variant-reset, .variant-reset-all, .variant-random, .variant-random-all {
+  padding: 2px 8px; font-size: 11px;
+}
 .variant-reset { flex: 0 0 auto; font-size: 16px; line-height: 17px; }
-.variant-reset:disabled, .variant-reset-all:disabled { opacity: 0.4; cursor: default; }
+.variant-random { flex: 0 0 auto; font-size: 14px; line-height: 17px; }
+.variant-reset:disabled, .variant-reset-all:disabled,
+.variant-random:disabled, .variant-random-all:disabled { opacity: 0.4; cursor: default; }
 .variant-value-row { display: flex; gap: 10px; align-items: center; }
 .variant-slider { flex: 1 1 auto; width: 0; accent-color: var(--accent); cursor: pointer; }
 .variant-number {
