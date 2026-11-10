@@ -16,7 +16,12 @@ FIXTURE = Path(__file__).resolve().parents[1] / "research/quality_fixtures/stack
 PERIOD = 2.4  # Analytical IK reference period, checked against source declarations.
 CHANNELS = {"hip_ik": 0, "knee_ik": 1, "ankle_ik": 2}
 EXPECTED_TARGETS = {"hip_flex": "hip_ik", "knee_flex": "knee_ik",
-                    "ankle_flex": "ankle_ik"}
+                    "ankle_flex": "ankle_ik", "hip_abduct": "hip_abduction",
+                    "hip_rotate": "hip_axial", "ankle_invert": "ankle_inversion"}
+# These are the physical radian limits of the six declared hinge DOFs.
+JOINT_BOUNDS = {"hip_ik": (-0.9, 1.1), "knee_ik": (0.0, 2.1),
+                "ankle_ik": (-0.4, 0.5), "hip_abduction": (-0.5, 0.5),
+                "hip_axial": (-0.5, 0.5), "ankle_inversion": (-0.25, 0.25)}
 ALLOWED = {ast.Add: lambda a,b:a+b, ast.Sub: lambda a,b:a-b,
            ast.Mult: lambda a,b:a*b, ast.Div: lambda a,b:a/b}
 
@@ -71,13 +76,24 @@ def load_functions(source):
             raise AssertionError(f"invalid period for {target}: {period_text}") from exc
         if mode != "loop" or not math.isfinite(period) or period != PERIOD:
             raise AssertionError(f"{target} requires loop period {PERIOD}, got {mode} {period_text}")
-    for name in CHANNELS:
+    for name in JOINT_BOUNDS:
         matches = re.findall(r"^\s*fn\s+" + name + r"\(t:\s*Number\):\s*Number\s*=\s*(.+)$", source, re.M)
         if len(matches) != 1:
             raise AssertionError(f"expected exactly one {name} function, found {len(matches)}")
         functions[name] = ast.parse(matches[0], mode="eval")
     return functions
 
+
+
+def validate_joint_bounds(functions, samples=2048):
+    """Reject finite trajectories that leave their declared physical DOF bounds."""
+    for name, tree in functions.items():
+        lo, hi = JOINT_BOUNDS[name]
+        for i in range(samples + 1):
+            t = PERIOD * i / samples
+            q = evaluate(tree, t)
+            if not math.isfinite(q) or not lo <= q <= hi:
+                raise AssertionError(f"{name} outside [{lo}, {hi}] at t={t}: {q}")
 
 
 def validate_loop_seam(functions, samples=2048):
@@ -107,6 +123,7 @@ def test_binding_rejections():
             value = evaluate(tree, t)
             if not math.isfinite(value):
                 raise AssertionError(f"positive trajectory nonfinite: {name} at {t}")
+    validate_joint_bounds(functions)
     validate_loop_seam(functions)
     mutations = {
         "swapped hip/knee": source.replace("trajectory:hip_ik", "trajectory:knee_ik", 1),
@@ -122,7 +139,7 @@ def test_binding_rejections():
         "trajectory over": source.replace("trajectory:hip_ik",
                                          "trajectory:hip_ik over:0..1", 1),
     }
-    mutations["duplicate hip function"] = source + "\nfn hip_ik(t: Number): Number = 0\n"
+    mutations["out of bounds hip"] = re.sub(\n        r"^(\\s*fn\\s+hip_ik\\(t:\\s*Number\\):\\s*Number\\s*=\\s*).+$",\n        lambda match: match.group(1) + "2.0", source, count=1, flags=re.M)\n    mutations["duplicate hip function"] = source + "\nfn hip_ik(t: Number): Number = 0\n"
     mutations["missing knee function"] = re.sub(
         r"^\s*fn\s+knee_ik\(t:.*$", "", source, count=1, flags=re.M)
     # A syntactically valid binding must not conceal an invalid trajectory body.
@@ -161,8 +178,7 @@ def test_binding_rejections():
                     value = evaluate(tree, t)
                     if not math.isfinite(value):
                         raise AssertionError(f"nonfinite trajectory in {label}")
-            validate_loop_seam(functions)
-        except (AssertionError, ValueError, ZeroDivisionError, OverflowError, NameError):
+            validate_joint_bounds(functions)\n            validate_loop_seam(functions)\n        except (AssertionError, ValueError, ZeroDivisionError, OverflowError, NameError):
             continue
         raise AssertionError(f"invalid binding accepted: {label}")
     return len(mutations)
@@ -172,8 +188,7 @@ def audit(samples=2048):
     if samples < 16:
         raise ValueError("need at least 16 independent audit samples")
     functions = load_functions(FIXTURE.read_text())
-    validate_loop_seam(functions, samples)
-    angular_error = {name:0.0 for name in CHANNELS}
+    validate_joint_bounds(functions, samples)\n    validate_loop_seam(functions, samples)\n    angular_error = {name:0.0 for name in CHANNELS}
     relative_foot_error = 0.0
     stance_foot_drift = 0.0
     seam_error = 0.0
