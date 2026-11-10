@@ -280,6 +280,30 @@ test("Variants padlocks freeze UI edits and randomization; LOCK IN commits the p
     await page.click(".preview-export-cancel");
   });
 
+test("export warning can LOCK IN source defaults before source download",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+    await page.evaluate(() => document.getElementById("mode-variants").click());
+    await page.selectOption('#variants-view select[data-param="tooth_count"]', "2");
+    await page.evaluate(() => window.__ideTest.exportSource());
+    await page.click("#preview-export-modal-bg .preview-export-commit");
+    await page.waitForFunction(() => {
+      const model = window.__ideTest.getState();
+      return model.source.includes("param tooth_count: count in <12, 16, 20> = 20")
+        && document.getElementById("preview-export-modal-bg")?.hidden
+        && document.querySelector("#variants-view .variant-lock-in")?.disabled;
+    }, null, { timeout: 100_000 });
+    const final = await page.evaluate(async () => ({
+      file: window.__ideTest.getState().editorPath,
+      preview: (await window.__ideTest.computeShareLinkTest()).payload.params,
+    }));
+    assert.ok(!Object.hasOwn(final.preview, "tooth_count"),
+      "export's LOCK IN path left a stale preview override");
+    assert.ok(!final.file.startsWith("example:"),
+      "committing a bundled example must fork to a writable workspace design");
+  });
+
 test("source and structure panes use the IDE dark scrollbar palette",
   { timeout: 120_000 }, async (t) => {
     const page = await harness.newPage(t);
