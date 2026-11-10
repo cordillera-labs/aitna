@@ -248,7 +248,53 @@ patch chain.
   collaborators. Git integration may be offered later, but must not define
   revision semantics.
 
-## 9. Sequencing / scope guard
+## 9. Feature ownership: Variants controls vs creative history
+
+**Principle:** Variants is an editing surface over one current parameter
+state. History owns *relationships between states*, not the mechanics of
+editing a value. The same saved creative revision should be discoverable
+from the Variants panel, the tree, the frontier gallery, and an AI session
+without four competing data stores.
+
+| User-visible affordance | Canonical owner | Why |
+|---|---|---|
+| Sliders, discrete selectors, integer snapping, exact fields | Variants | Edit the current parameter values |
+| Per-parameter padlock; Lock all / Unlock all / Invert locks | Variants | Define which values may change **during the current exploration**; not graph nodes by themselves |
+| 🎲 Randomize all / one param | Variants plus sampler | Produce a parameter-state transaction that history can capture |
+| Deterministic seed / sampling strategy | Parameter-space sampler | Define **how** candidates are generated; history stores the seed/strategy and resolved values, not its own PRNG |
+| ⌖ LOCK IN to authored defaults | Variants plus core source rewriter | A semantic source edit; history records the committed source revision and its parent |
+| Previous/Next and undo/redo across creative attempts | **History graph** | A navigation/branching operation, not an independent linear variant stack |
+| Favorites, named variants, bookmarks, milestones | **History graph annotations** | Named references to graph revisions, accessible from any view, never duplicate saved override maps |
+| Gallery/contact sheet/thumbnail picks | **History graph projection** | Show branch tips, saved/favorite revisions, or candidate children from a single graph |
+| A/B comparison and inspection of past previews | **History graph + renderer** | Compare revisions with known provenance; selecting a preview must not change the working cursor |
+| AI alternative attempts | **History graph + agent protocol** | Candidate children pinned to a base revision, with intent and actual outcome |
+| Copy/share current preview | Share/export layer | Can work without graph history; later optionally carries a revision reference and resolved state |
+
+**Avoid the apparently cheap trap:** Adding a separate `variantHistory[]`,
+`favorites: Map<name, overrides>`, or stored gallery inside Variants looks
+small today but forces duplicate version identity, storage, selection, and
+restore rules once source and AI edits join. That system should not ship as a
+temporary "v1" intended for future migration.
+
+An early favorite button or Previous/Next control *can* still appear inside
+the Variants UI, but it must call the history service and point to revision
+IDs. The drawer should not know whether a revision came from randomization,
+code edits, a gizmo, or an agent.
+
+**What can ship now without history:** bulk padlocks, clearer preview/default
+status, parameter filtering/search, and generating reproducible parameter
+sets *if* the sampler's seed/PRNG contract is settled. None should create
+persistent pseudo-revisions. An ephemeral in-memory last-randomization
+"revert preview" is acceptable only as a transient cancel gesture, not a
+claimed history/favorites feature.
+
+**Lock vs preservation constraint:** Variants padlocks protect values against
+manual and random UI adjustments in the current session. An AI instruction
+"preserve this silhouette/material/joint" requires explicit constraints and
+comparisons; the graph records the requested invariants and the evidence.
+The padlock alone does not prove AI preservation.
+
+## 10. Sequencing / scope guard
 
 **No part of this plan should be quietly added to PR #50.** Variants may
 ship its own transient reset/randomize/lock controls. Preserve a clean seam
@@ -269,7 +315,7 @@ H0 needs explicit review before an implementing agent begins H1. A small
 history-aware "previous/next" surface can land with H1, **but not as a
 standalone linear undo stack that will later need replacement**.
 
-## 10. Adversarial acceptance scenarios
+## 11. Adversarial acceptance scenarios
 
 - **Non-monotonic AI improvement:** candidate anatomy is better but textures
   worse; user returns to parent and tries texture work; both branches
@@ -295,7 +341,7 @@ standalone linear undo stack that will later need replacement**.
 - **External edit:** workspace source changed outside the history protocol;
   detect conflict/import rather than silently discarding a branch.
 
-## 11. Open decisions for design review
+## 12. Open decisions for design review
 
 1. Exact transaction boundaries: typing idle, explicit apply, undo group,
    agent tool transaction, and whether preview scrubbing creates entries.
