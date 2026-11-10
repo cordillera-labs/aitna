@@ -1,3 +1,10 @@
+### 2026-11-10 — fix first current-head leg CI failure: unreachable FK test fixtures (render pending)
+
+- **Observed:** [six-DOF leg run #42808066022](https://github.com/cordillera-labs/aitna/actions/runs/42808066022) at head `f2a8a0a` failed its newly mandatory analytic IK/FK test: two grid points `x=±0.40,z=-1.70` have radius 1.7464249 m, beyond the 0.88+0.84=1.72 m leg reach. The solver correctly rejects them; the regression incorrectly classified them as reachable. Four other tests and the invalid-target tests passed; Blender job was skipped.
+- **Code:** [98708bb](https://github.com/cordillera-labs/aitna/commit/98708bb6fae6da8a3065534fe26eb91522cdb508) adjusts the target grid to `z=-1.65` (max radius ≈1.6978 m) and adds a dedicated `(0,-1.719)` near-extension FK reconstruction check. Strict unreachable rejection remains unchanged. The fix has not yet executed in CI.
+- **Other current CI:** [Debian #42808118243](https://github.com/cordillera-labs/aitna/actions/runs/42808118243) still fails mandatory geometry parity; six missing anatomy goldens remain unresolved. Earlier [leg #42799537762](https://github.com/cordillera-labs/aitna/actions/runs/42799537762) failed the authored trajectory audit; re-examine after the IK/FK gate passes.
+- **Acceptance:** No actual independently inspected Cycles render, gait clip, or off-keyframe GLB decode; I0–I3 and Q0–Q7 render/quality gates remain pending. Keep PR #47 draft. Next run the corrected regression, then fix the first trajectory audit/export failure and inspect genuine matched Blender frames.
+
 ### 2026-11-10 — execute analytic IK/FK regressions in mandatory leg CI (render pending)
 
 - **Code:** [f2a8a0a](https://github.com/cordillera-labs/aitna/commit/f2a8a0af0ea2d0305b555fc6bf6fc1ec3befa517) wires `python3 -m unittest discover -s tools/iterate -p 'test_leg_gait_ik_inputs.py' -v` into the required six-DOF native export job *before* the authored trajectory audit. Both push and PR path filters now include the test file. Previously the analytic FK reconstruction, invalid IK geometry, and nonfinite-input regressions were committed but never executed by this workflow. No strict gate is disabled.
