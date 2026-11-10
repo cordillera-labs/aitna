@@ -105,7 +105,7 @@ jobs:
           rejected = test_binding_rejections()
           assert rejected == 20, f'expected 20 negative trajectory mutations, got {rejected}'
           print(f'Validated {rejected} negative authored trajectory mutations')
-          report = audit(samples=2048)
+          report = audit(samples=4096)
           Path('evidence/leg/ik-fit-audit.json').write_text(
               json.dumps(report, indent=2, sort_keys=True) + '\n')
           print(json.dumps(report, indent=2, sort_keys=True))
