@@ -98,7 +98,16 @@ def validate_loop_seam(functions, samples=2048):
 def test_binding_rejections():
     """Mutation regressions for the actual authored fixture, not synthetic declarations."""
     source = FIXTURE.read_text()
-    load_functions(source)  # Positive control must parse before mutation tests.
+    functions = load_functions(source)
+    # A passing parser alone is not a valid positive control: if evaluation
+    # breaks globally, every negative mutation would appear to be rejected.
+    # Exercise all three real authored functions at interior and seam times.
+    for name, tree in functions.items():
+        for t in (0.0, PERIOD / 3, PERIOD * 0.6, PERIOD):
+            value = evaluate(tree, t)
+            if not math.isfinite(value):
+                raise AssertionError(f"positive trajectory nonfinite: {name} at {t}")
+    validate_loop_seam(functions)
     mutations = {
         "swapped hip/knee": source.replace("trajectory:hip_ik", "trajectory:knee_ik", 1),
         "duplicate hip": source + "\nanimate hip_flex loop period:2.4 trajectory:hip_ik\n",
