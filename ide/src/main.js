@@ -4498,19 +4498,21 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
 // The Variants tab and viewport share the same parameter overrides and worker
 // pipeline. Nothing here edits source declarations or invents a second store.
 let variantCompileTimer = null;
-function independentParams() {
+function variantParams() {
   if (!asset) return {};
+  // A non-animated param may also drive a joint: it is still authored
+  // variance, and the usual rebuild/pose pipeline evaluates that binding.
+  // Animated params stay with the channel controller, whose tick owns them.
   const channelNames = new Set(asset.channels.map((ch) => ch.name));
-  const driverNames = new Set(Object.keys(asset.drivers || {}));
   return Object.fromEntries(Object.entries(asset.params || {})
-    .filter(([name]) => !channelNames.has(name) && !driverNames.has(name)));
+    .filter(([name]) => !channelNames.has(name)));
 }
 function scheduleVariantCompile() {
   clearTimeout(variantCompileTimer);
   variantCompileTimer = setTimeout(() => { variantCompileTimer = null; recompile(); }, 300);
 }
 function changeVariantParam(name, value) {
-  if (!Object.prototype.hasOwnProperty.call(independentParams(), name)) return;
+  if (!Object.prototype.hasOwnProperty.call(variantParams(), name)) return;
   paramVals[name] = value;
   scheduleVariantCompile();
 }
@@ -4520,14 +4522,14 @@ function resetVariantParam(name) {
   scheduleVariantCompile();
 }
 function resetAllVariantParams() {
-  for (const name of Object.keys(independentParams())) delete paramVals[name];
+  for (const name of Object.keys(variantParams())) delete paramVals[name];
   renderVariantPane();
   scheduleVariantCompile();
 }
 function renderVariantPane() {
   const container = $("variants-view");
   if (!container) return;
-  renderVariants(container, independentParams(), paramVals, {
+  renderVariants(container, variantParams(), paramVals, {
     onChange: changeVariantParam,
     onReset: resetVariantParam,
     onResetAll: resetAllVariantParams,
@@ -4754,7 +4756,6 @@ function buildControls() {
   mobileHead.appendChild(mobileClose);
   box.appendChild(mobileHead);
   const chanNames = new Set(asset.channels.map((c) => c.name));
-  const driverNames = new Set(Object.keys(asset.drivers));
   const directTargets = new Map();          // channel name -> joint id
   for (const j of asset.joints) {
     directTargets.set(j.id, j.id);
@@ -4800,7 +4801,7 @@ function buildControls() {
 
   // ---- geometry params -------------------------------------------------
   const geoParams = Object.entries(asset.params)
-    .filter(([n]) => !chanNames.has(n) && !driverNames.has(n));
+    .filter(([n]) => !chanNames.has(n));
   if (selectedTarget?.kind === "mount" && selectedTarget.source_ref) {
     const joint = jointById(selectedTarget.joint_id);
     const ref = selectedTarget.source_ref;
@@ -4877,7 +4878,11 @@ function buildControls() {
     const button = document.createElement("button");
     button.textContent = `Variants (${geoParams.length})`;
     button.title = "Edit typed, declared geometry parameters in the left drawer";
-    button.onclick = () => setPaneView("variants", true);
+    button.onclick = () => {
+      // A hidden editor pane cannot show the tab in mobile model-only mode.
+      if (controlsMedia.matches && layout.mobileView === "model") setMobileView("split");
+      setPaneView("variants", true);
+    };
     row.appendChild(button);
     box.appendChild(row);
   }
