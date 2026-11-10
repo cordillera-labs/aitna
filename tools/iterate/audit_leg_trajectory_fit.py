@@ -168,6 +168,16 @@ def test_binding_rejections():
     if seam_mutation == source:
         raise AssertionError("nonperiodic mutation did not match")
     mutations["nonperiodic trajectory"] = seam_mutation
+    # Endpoint equality alone cannot establish a smooth periodic gait.
+    # This perturbation is zero at both ends but has unequal endpoint
+    # derivatives; the velocity-seam gate must reject it independently.
+    velocity_seam_mutation = re.sub(
+        r"^(\\s*fn\\s+hip_ik\\(t:\\s*Number\\):\\s*Number\\s*=\\s*)(.+)$",
+        lambda match: match.group(1) + "(" + match.group(2) + ") + 0.1*t*(2.4-t)",
+        source, count=1, flags=re.M)
+    if velocity_seam_mutation == source:
+        raise AssertionError("velocity seam mutation did not match")
+    mutations["velocity-only seam discontinuity"] = velocity_seam_mutation
     for label, mutated in mutations.items():
         if mutated == source:
             raise AssertionError(f"mutation fixture did not match: {label}")
