@@ -37,6 +37,20 @@ class GaitInputValidation(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     solve_leg(x, z)
 
+    def test_ik_rejects_nonfinite_and_degenerate_inputs(self):
+        for value in (math.nan, math.inf, -math.inf):
+            for args in ((value, -1.5), (0.2, value),
+                         (0.2, -1.5, value, 0.84),
+                         (0.2, -1.5, 0.88, value)):
+                with self.subTest(args=args):
+                    with self.assertRaises(ValueError):
+                        solve_leg(*args)
+        for lengths in ((0, 0.84), (-0.88, 0.84),
+                        (0.88, 0), (0.88, -0.84)):
+            with self.subTest(lengths=lengths):
+                with self.assertRaises(ValueError):
+                    solve_leg(0.2, -1.5, *lengths)
+
     def test_nominal_gait_is_finite(self):
         for i in range(241):
             result = gait(i * 0.01)

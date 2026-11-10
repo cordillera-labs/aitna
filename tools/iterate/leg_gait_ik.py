@@ -16,8 +16,12 @@ def smooth(u):
 
 def solve_leg(x, z, thigh=0.88, shin=0.84):
     """Two-link IK: knee=0 straight, positive flexion; reject unreachable poses."""
-    d2 = x*x + z*z
-    d = math.sqrt(d2)
+    if not all(math.isfinite(v) for v in (x, z, thigh, shin)):
+        raise ValueError("IK target and segment lengths must be finite")
+    if thigh <= 0 or shin <= 0:
+        raise ValueError("IK segment lengths must be positive")
+    d = math.hypot(x, z)
+    d2 = d*d
     if not abs(thigh-shin)+1e-9 < d < thigh+shin-1e-9:
         raise ValueError(f"unreachable target: {d}")
     knee = math.pi - math.acos(max(-1, min(1, (thigh*thigh+shin*shin-d2)/(2*thigh*shin))))

@@ -1,3 +1,9 @@
+### 2026-11-09 — fail-closed IK primitive inputs (render pending)
+
+- **Code:** Validate finite IK targets and positive finite thigh/shin lengths inside `solve_leg` itself, not only the `gait` caller; use `math.hypot` for stable target distance. Add regression cases for NaN/Infinity targets and invalid lengths. This protects independent IK consumers and quality experiments; tests are committed but not yet executed in CI. Run `python -m unittest discover -s tools/iterate -p 'test_leg_gait_ik_inputs.py'`.
+- **Current evidence:** [leg #42736204207](https://github.com/cordillera-labs/aitna/actions/runs/42736204207) failed the strict pre-checkout ownership gate on zebes; renderer skipped. [Debian #42744175577](https://github.com/cordillera-labs/aitna/actions/runs/42744175577) was in progress when checked. User observed root-owned files updated at 18:53 and 19:53 on zebes (hourly), while sonic-owned files dated 03:36: investigate recurring privileged writer rather than blindly repeating chown. No accepted Cycles frames or independent off-keyframe GLB checks; I0–I3 and Q0–Q7 visual acceptance pending. PR #47 remains draft.
+- **Next:** identify hourly privileged writer, restore runner isolation, run trajectory/export/Blender gates, inspect matched organic images and gait contact.
+
 ### 2026-11-09 — independent analytic IK/FK regression (render pending)
 
 - **Code:** [40e539b](https://github.com/cordillera-labs/aitna/commit/40e539b326d812631ab27f65ebef0665164941fa) adds independent forward-kinematics reconstruction of a grid of reachable sagittal targets and fail-closed tests for collapsed, fully extended and overextended two-link targets. This checks the numerical gait oracle separately from the source-authored trajectory/GLB path. Run `python -m unittest discover -s tools/iterate -p 'test_leg_gait_ik_inputs.py'` from the repository root; this iteration did **not** execute the suite.
