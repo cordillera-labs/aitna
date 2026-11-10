@@ -101,11 +101,25 @@ def validate(samples=241, period=2.4):
     seam = max(abs(a-b) for a,b in zip(gait(0, period=period)[:3],
                                        gait(period-1e-6, period=period)[:3]))
     assert seam < 1e-4, f"pose discontinuity at cycle seam: {seam}"
+    # C1 periodic joint continuity is a separate acceptance condition from
+    # matching positions. A source gait can look closed at the seam while
+    # causing an instantaneous angular-velocity impulse in the GLB.
+    # Compare one-sided finite differences at the wrapped boundary.
+    dt = period * 1e-5
+    left_a = gait(period - 2*dt, period=period)[:3]
+    left_b = gait(period - dt, period=period)[:3]
+    right_a = gait(0, period=period)[:3]
+    right_b = gait(dt, period=period)[:3]
+    seam_velocity_error = max(abs((b-a)/dt - (d-c)/dt)
+                              for a,b,c,d in zip(left_a,left_b,right_a,right_b))
+    assert seam_velocity_error < 0.002, (
+        f"joint velocity discontinuity at loop seam: {seam_velocity_error} rad/s")
     swing = [v[4] for i,v in enumerate(values)
              if i/(samples-1) > 0.60 and i < samples-1]
     assert swing and max(swing) > 0.15, "swing foot fails to clear the ground"
     stance_slide = max(v[3] for v in stance) - min(v[3] for v in stance)
     return {"stance_slide": stance_slide, "seam_jump_rad": seam,
+            "seam_velocity_jump_rad_per_s": seam_velocity_error,
             "max_fk_error_m": fk_error, "swing_clearance_m": max(swing),
             "max_knee_rad": max(v[1] for v in values),
             "landing_speed_m_per_s": swing_velocity}

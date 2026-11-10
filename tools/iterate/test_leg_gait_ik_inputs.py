@@ -66,6 +66,7 @@ class GaitInputValidation(unittest.TestCase):
                 report = validate(samples=241, period=period)
                 self.assertLess(report["max_fk_error_m"], 1e-9)
                 self.assertLess(report["stance_slide"], 1e-12)
+                self.assertLess(report["seam_velocity_jump_rad_per_s"], 0.002)
                 self.assertGreater(report["swing_clearance_m"], 0.15)
                 self.assertLess(report["landing_speed_m_per_s"], 1e-3)
 
