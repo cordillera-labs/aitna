@@ -29,8 +29,10 @@ def solve_leg(x, z, thigh=0.88, shin=0.84):
 def gait(t, period=2.4, stance_fraction=0.60, stride=0.46,
          hip_height=1.52, clearance=0.16):
     """(hip, knee, ankle, world_foot_x, world_foot_z, contact)."""
-    if not math.isfinite(t) or not math.isfinite(period) or period <= 0 or not 0 < stance_fraction < 1:
-        raise ValueError("invalid period or stance fraction")
+    if not all(math.isfinite(v) for v in (t, period, stance_fraction, stride, hip_height, clearance)):
+        raise ValueError("gait parameters must be finite")
+    if period <= 0 or not 0 < stance_fraction < 1 or stride <= 0 or clearance <= 0 or hip_height <= 0:
+        raise ValueError("invalid gait period, stance fraction or geometry")
     phase = (t/period) % 1
     hip_x = stride*phase
     if phase < stance_fraction:
