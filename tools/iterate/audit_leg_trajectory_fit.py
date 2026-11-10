@@ -177,6 +177,21 @@ def test_binding_rejections():
         source, count=1, flags=re.M)
     if velocity_seam_mutation == source:
         raise AssertionError("velocity seam mutation did not match")
+    # This negative control must isolate the velocity gate. Verify it still
+    # satisfies all physical bounds and the positional seam, rather than
+    # passing merely because an unrelated guard rejects it.
+    velocity_functions = load_functions(velocity_seam_mutation)
+    validate_joint_bounds(velocity_functions)
+    hip_tree = velocity_functions["hip_ik"]
+    if abs(evaluate(hip_tree, PERIOD) - evaluate(hip_tree, 0.0)) >= 1e-5:
+        raise AssertionError("velocity-only mutation also breaks the position seam")
+    try:
+        validate_loop_seam(velocity_functions)
+    except AssertionError as exc:
+        if "loop velocity seam" not in str(exc):
+            raise AssertionError("velocity-only mutation rejected for wrong reason") from exc
+    else:
+        raise AssertionError("velocity-only mutation escaped velocity seam gate")
     mutations["velocity-only seam discontinuity"] = velocity_seam_mutation
     for label, mutated in mutations.items():
         if mutated == source:
