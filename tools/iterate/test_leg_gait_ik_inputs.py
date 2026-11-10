@@ -2,7 +2,7 @@
 import math
 import unittest
 
-from leg_gait_ik import gait, forward_leg, solve_leg
+from leg_gait_ik import gait, forward_leg, solve_leg, validate, validate_period_invariance
 
 
 class GaitInputValidation(unittest.TestCase):
@@ -58,6 +58,21 @@ class GaitInputValidation(unittest.TestCase):
             with self.subTest(lengths=lengths):
                 with self.assertRaises(ValueError):
                     solve_leg(0.2, -1.5, *lengths)
+
+    def test_full_cycle_fk_and_contact_across_periods(self):
+        """Exercise the reference gait's physical acceptance checks in required CI."""
+        for period in (1.2, 2.4, 4.8):
+            with self.subTest(period=period):
+                report = validate(samples=241, period=period)
+                self.assertLess(report["max_fk_error_m"], 1e-9)
+                self.assertLess(report["stance_slide"], 1e-12)
+                self.assertGreater(report["swing_clearance_m"], 0.15)
+                self.assertLess(report["landing_speed_m_per_s"], 1e-3)
+
+    def test_gait_pose_is_period_invariant(self):
+        """Time scaling changes speed, never the pose at an equal phase."""
+        report = validate_period_invariance(periods=(1.2, 2.4, 4.8), samples=241)
+        self.assertLess(report["max_pose_difference"], 1e-12)
 
     def test_nominal_gait_is_finite(self):
         for i in range(241):
