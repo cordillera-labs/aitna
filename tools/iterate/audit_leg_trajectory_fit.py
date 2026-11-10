@@ -172,7 +172,7 @@ def test_binding_rejections():
     # This perturbation is zero at both ends but has unequal endpoint
     # derivatives; the velocity-seam gate must reject it independently.
     velocity_seam_mutation = re.sub(
-        r"^(\\s*fn\\s+hip_ik\\(t:\\s*Number\\):\\s*Number\\s*=\\s*)(.+)$",
+        r"^(\s*fn\s+hip_ik\(t:\s*Number\):\s*Number\s*=\s*)(.+)$",
         lambda match: match.group(1) + "(" + match.group(2) + ") + 0.1*t*(2.4-t)",
         source, count=1, flags=re.M)
     if velocity_seam_mutation == source:
