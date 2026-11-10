@@ -49,8 +49,10 @@ export function describeVariant(name, meta = {}, overrides = {}) {
     error = "Unsupported declared domain";
   }
 
-  const fallback = options.length ? options[0].value : (min ?? 0);
-  const sourceDefault = meta.default == null ? fallback : Number(meta.default);
+  // Env semantics: an omitted param default evaluates to zero, even when
+  // zero lies outside the declared domain. Never silently show its minimum
+  // (or the first choice) as though the source had selected that value.
+  const sourceDefault = meta.default == null ? 0 : Number(meta.default);
   const value = hasOverride ? Number(overrides[name]) : sourceDefault;
   return {
     name, title: friendlyName(name), kind, type, min, max, options,
