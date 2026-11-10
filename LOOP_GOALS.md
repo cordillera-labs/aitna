@@ -1,3 +1,9 @@
+### 2026-11-10 — preserve binary64 gait CSV precision (CI/render pending)
+
+- **Implementation:** Fix the real `tools/iterate/leg_gait_ik.py` CSV interchange path: the prior nine-decimal formatting rounded subnanosecond terminal timestamps to zero and quantized all six numerical outputs, undermining downstream trajectory fitting despite the exact-duration sampling fix. Emit round-trippable 17-significant-digit binary64 values instead; add a full CLI regression for a 0.4 ns clip and every exported channel. This is an external IK reference exporter fix, not a native GLB rendering claim.
+- **Current CI:** [six-DOF run #42916213851](https://github.com/cordillera-labs/aitna/actions/runs/42916213851) fails at artifact upload (quota), so Blender is skipped; [Debian #42916213856](https://github.com/cordillera-labs/aitna/actions/runs/42916213856) fails the unchanged geometry parity gate with six missing anatomy goldens. The new test has not executed. No independent GLB off-keyframe or Cycles render accepted.
+- **Next:** Restore GitHub Actions artifact quota, rerun strict leg and arm render jobs, generate/review missing Blender goldens, then resume I1/I2 and Q0 anatomical-quality improvements. Keep PR #47 draft.
+
 ### 2026-11-10 — correct non-integral gait CSV export duration (render pending)
 
 - **Implementation:** The external IK gait CSV generator now samples frame-grid times strictly within the requested animation period and always emits one exact terminal sample, even when `period * fps` is nonintegral. Previously `round(fps * period)` could round upward and evaluate outside the authored window, or round downward and omit the terminal key; very short clips could have no closing key. Added regression coverage for exact, fractional and sub-frame durations, invalid rates and the real CLI CSV output. This is source-to-sampler correctness, not evidence of native GLB playback.

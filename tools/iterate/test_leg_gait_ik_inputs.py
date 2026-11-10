@@ -108,6 +108,23 @@ class GaitInputValidation(unittest.TestCase):
         self.assertEqual(float(rows[-1]["time_s"]), 2.405)
         self.assertTrue(all(float(row["time_s"]) <= 2.405 for row in rows))
 
+    def test_csv_preserves_subnanosecond_time_and_joint_precision(self):
+        """The CSV is numerical interchange, not a nine-decimal display format."""
+        period = 0.0000000004
+        out = io.StringIO()
+        with patch("sys.argv", ["leg_gait_ik.py", "--fps", "60", "--period", str(period)]):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                main()
+        rows = list(csv.DictReader(io.StringIO(out.getvalue())))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(float(rows[-1]["time_s"]), period)
+        for row, t in zip(rows, sample_times(period, 60)):
+            self.assertEqual(float(row["time_s"]), t)
+            expected = gait(t, period=period)
+            for key, value in zip(("hip_flex_rad", "knee_flex_rad", "ankle_pitch_rad",
+                                   "foot_x_world", "foot_z_world", "stance_contact"), expected):
+                self.assertEqual(float(row[key]), float(value))
+
     def test_nominal_gait_is_finite(self):
         for i in range(241):
             result = gait(i * 0.01)
