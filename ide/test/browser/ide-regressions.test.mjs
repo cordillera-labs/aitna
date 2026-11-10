@@ -148,6 +148,58 @@ test("Variants drawer uses typed choices and shared, resettable model overrides"
       "reset should remove the override instead of replacing the source default");
   });
 
+test("randomize buttons sample declared domains without rewriting source",
+  { timeout: 180_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+
+    const result = await page.evaluate(async () => {
+      const source = window.__ideTest.getState().source;
+      document.getElementById("mode-variants").click();
+      const tooth = document.querySelector(
+        '#variants-view .variant-item[data-param="tooth_count"]');
+      const height = document.querySelector(
+        '#variants-view .variant-item[data-param="column_height"]');
+      if (!tooth || !height) throw new Error("example params missing");
+
+      const originalRandom = Math.random;
+      let one;
+      let all;
+      try {
+        // Avoid probabilistic tests: force the end of each declared domain.
+        Math.random = () => 0.999999;
+        tooth.querySelector(".variant-random").click();
+        one = (await window.__ideTest.computeShareLinkTest()).payload.params;
+        Math.random = () => 0;
+        document.querySelector("#variants-view .variant-random-all").click();
+        all = (await window.__ideTest.computeShareLinkTest()).payload.params;
+      } finally {
+        Math.random = originalRandom;
+      }
+      const current = window.__ideTest.getState().source;
+      const selectedTooth = document.querySelector(
+        '#variants-view select[data-param="tooth_count"]').selectedOptions[0].textContent;
+      const selectedHeight = document.querySelector(
+        '#variants-view input.variant-number[data-param="column_height"]').value;
+      return {
+        sourceSame: source === current,
+        oneTooth: one.tooth_count,
+        oneHeight: one.column_height,
+        allTooth: all.tooth_count,
+        allHeight: all.column_height,
+        selectedTooth, selectedHeight,
+      };
+    });
+    assert.equal(result.sourceSame, true, "randomization changed authored source");
+    assert.equal(result.oneTooth, 20, "one-param dice missed the choice endpoint");
+    assert.equal(result.oneHeight, undefined,
+      "one-param dice modified a second parameter");
+    assert.equal(result.allTooth, 12);
+    assert.equal(result.allHeight, 0.9);
+    assert.match(result.selectedTooth, /12/);
+    assert.equal(Number(result.selectedHeight), 0.9);
+  });
+
 test("source and structure panes use the IDE dark scrollbar palette",
   { timeout: 120_000 }, async (t) => {
     const page = await harness.newPage(t);
