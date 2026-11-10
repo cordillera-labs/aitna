@@ -255,6 +255,10 @@ def audit(samples=4096):
     seam_error = 0.0
     seam_velocity_error = 0.0
     max_joint_speed = {name: 0.0 for name in CHANNELS}
+    # Audit all six authored channels, not just the three sagittal IK axes.
+    # A constant abduction/axial/inversion channel can otherwise satisfy the
+    # analytic FK fit while producing a visibly incomplete six-DOF gait.
+    extrema = {name: [math.inf, -math.inf] for name in JOINT_BOUNDS}
     previous_actual = None
     previous_stance = None
     for i in range(samples+1):
@@ -263,6 +267,9 @@ def audit(samples=4096):
         actual = {name:evaluate(tree,t) for name,tree in functions.items()}
         if not all(math.isfinite(v) for v in actual.values()):
             raise AssertionError(f"nonfinite authored trajectory at t={t}: {actual}")
+        for name, value in actual.items():
+            extrema[name][0] = min(extrema[name][0], value)
+            extrema[name][1] = max(extrema[name][1], value)
         if previous_actual is not None:
             for name in CHANNELS:
                 speed = abs(actual[name] - previous_actual[name]) * samples / PERIOD
@@ -290,7 +297,12 @@ def audit(samples=4096):
         v_start = (evaluate(tree, h) - evaluate(tree, 0.0)) / h
         v_end = (evaluate(tree, PERIOD) - evaluate(tree, PERIOD-h)) / h
         seam_velocity_error = max(seam_velocity_error, abs(v_start-v_end))
-    return {"samples":samples,"max_joint_error_rad":angular_error,
+    excursions = {name: high-low for name, (low, high) in extrema.items()}
+    for name, excursion in excursions.items():
+        if not math.isfinite(excursion) or excursion <= 1e-4:
+            raise AssertionError(f"authored six-DOF trajectory is constant: {name} excursion={excursion}")
+    return {"samples":samples,"joint_excursion_rad":excursions,
+            "max_joint_error_rad":angular_error,
             "max_joint_speed_rad_s":max_joint_speed,
             "loop_seam_velocity_error_rad_s":seam_velocity_error,
             "max_foot_error_m":relative_foot_error,
