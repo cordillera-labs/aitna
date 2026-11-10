@@ -54,6 +54,9 @@ jobs:
           version=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | grep version | head -1 | cut -d'"' -f2)
           test -n "$version"
           cargo install wasm-bindgen-cli --version "$version" --locked
+      - name: Test atomic LOCK IN source rewrite in native Rust
+        working-directory: rust
+        run: cargo test --locked -p aitna-core --test rewrite_param_defaults
       - name: Build the real Rust/WASM IDE compiler
         run: rust/aitna-wasm/build-wasm.sh
       - uses: actions/setup-node@v4
