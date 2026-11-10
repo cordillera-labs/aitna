@@ -1301,11 +1301,68 @@ async function forkTransient() {
   pill("pill-check", `forked to ${name}`, "ok");
 }
 
+// Preview overrides are real in the viewport, but source defaults are not
+// changed until LOCK IN. Warn before either artifact leaves the IDE, offering
+// one explicit opportunity to commit, export anyway, or cancel.
+let previewExportModal = null;
+function showPreviewExportWarning(format, proceed) {
+  const count = Object.keys(pendingVariants()).length;
+  if (!count) return proceed();
+  if (!previewExportModal) {
+    const bg = document.createElement("div");
+    bg.id = "preview-export-modal-bg";
+    bg.className = "pp-modal-bg";
+    bg.hidden = true;
+    bg.innerHTML = `
+      <div class="pp-modal preview-export-modal" aria-labelledby="preview-export-title">
+        <div class="pp-modal-title" id="preview-export-title">Uncommitted variant preview</div>
+        <p class="preview-export-description"></p>
+        <div class="pp-modal-actions">
+          <button type="button" class="preview-export-cancel">Cancel</button>
+          <button type="button" class="preview-export-anyway">Export anyway</button>
+          <button type="button" class="preview-export-commit">⌖ LOCK IN + export</button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    previewExportModal = bg;
+    installModalBehavior(bg, () => hideModal(bg));
+    bg.addEventListener("click", (event) => {
+      if (event.target === bg) hideModal(bg);
+    });
+  }
+  const bg = previewExportModal;
+  const description = bg.querySelector(".preview-export-description");
+  description.textContent = `${count} parameter${count === 1 ? "" : "s"} differ from the authored defaults. `
+    + (format === "source"
+      ? "Exporting .aitna without LOCK IN will omit these preview values."
+      : "The GLB will use these preview values, but the Aitna source defaults will not reproduce it.");
+  const cancel = bg.querySelector(".preview-export-cancel");
+  const anyway = bg.querySelector(".preview-export-anyway");
+  const commit = bg.querySelector(".preview-export-commit");
+  cancel.onclick = () => hideModal(bg);
+  anyway.onclick = () => { hideModal(bg); proceed(); };
+  commit.onclick = async () => {
+    cancel.disabled = true;
+    anyway.disabled = true;
+    commit.disabled = true;
+    const ok = await lockInVariantDefaults();
+    cancel.disabled = false;
+    anyway.disabled = false;
+    commit.disabled = false;
+    if (ok) { hideModal(bg); proceed(); }
+  };
+  showModal(bg, commit);
+}
+
 // Ctrl-S / the save button: export the buffer as a `.aitna` file. Autosave
 // already persisted it, so this is the DURABLE copy — the only one that
 // survives the user clearing site data.
-function exportSource() {
+function exportSource({ skipPreviewWarning = false } = {}) {
   if (!curPath) return;
+  if (!skipPreviewWarning && Object.keys(pendingVariants()).length) {
+    showPreviewExportWarning("source", () => exportSource({ skipPreviewWarning: true }));
+    return;
+  }
   const name = displayName(curPath);
   const url = URL.createObjectURL(new Blob([currentSource()], { type: "text/plain" }));
   const a = document.createElement("a");
@@ -1320,8 +1377,12 @@ function exportSource() {
 // `#target-select`) and download the bytes. Refuses PLAINLY rather than
 // writing a stale or partial file — no fallback exists once this refuses,
 // because a static page has no server to retry against (plan Part 6).
-async function exportGlb() {
+async function exportGlb({ skipPreviewWarning = false } = {}) {
   if (!curPath) return;
+  if (!skipPreviewWarning && Object.keys(pendingVariants()).length) {
+    showPreviewExportWarning("glb", () => exportGlb({ skipPreviewWarning: true }));
+    return;
+  }
   if (wasmDisabled) {
     pill("pill-build", "glb export refused: the browser realizer is disabled (?server-glb)", "err");
     return;
