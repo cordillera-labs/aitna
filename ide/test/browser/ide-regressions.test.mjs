@@ -200,6 +200,86 @@ test("randomize buttons sample declared domains without rewriting source",
     assert.equal(Number(result.selectedHeight), 0.9);
   });
 
+test("Variants padlocks freeze UI edits and randomization; LOCK IN commits the preview",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+    const original = await page.evaluate(() => {
+      document.getElementById("mode-variants").click();
+      return window.__ideTest.getState().source;
+    });
+
+    await page.click('#variants-view .variant-item[data-param="tooth_count"] .variant-lock');
+    const locked = await page.evaluate(async () => {
+      const el = document.querySelector('#variants-view .variant-item[data-param="tooth_count"]');
+      const freeze = {
+        locked: el.querySelector(".variant-lock").getAttribute("aria-pressed"),
+        inputDisabled: el.querySelector(".variant-select").disabled,
+        randomDisabled: el.querySelector(".variant-random").disabled,
+        resetDisabled: el.querySelector(".variant-reset").disabled,
+      };
+      const oldRandom = Math.random;
+      try {
+        Math.random = () => 0;
+        document.querySelector("#variants-view .variant-random-all").click();
+      } finally { Math.random = oldRandom; }
+      const params = (await window.__ideTest.computeShareLinkTest()).payload.params;
+      return { freeze, params };
+    });
+    assert.equal(locked.freeze.locked, "true");
+    assert.equal(locked.freeze.inputDisabled, true);
+    assert.equal(locked.freeze.randomDisabled, true);
+    assert.equal(locked.freeze.resetDisabled, true);
+    assert.equal(locked.params.tooth_count, undefined,
+      "randomize all modified a locked parameter");
+    assert.equal(locked.params.column_height, 0.9,
+      "randomize all should still modify unlocked parameters");
+
+    // A padlock does NOT mean the source is committed. LOCK IN is independent.
+    await page.click('#variants-view .variant-item[data-param="tooth_count"] .variant-lock');
+    await page.selectOption('#variants-view select[data-param="tooth_count"]', "2");
+    await page.evaluate(() => window.__ideTest.exportSource());
+    const sourceWarning = await page.evaluate(() => ({
+      visible: !document.getElementById("preview-export-modal-bg").hidden,
+      description: document.querySelector(".preview-export-description").textContent,
+      sameSource: window.__ideTest.getState().source === window.__ideEditor.state.doc.toString(),
+    }));
+    assert.equal(sourceWarning.visible, true);
+    assert.match(sourceWarning.description, /will omit these preview values/);
+    assert.equal(sourceWarning.sameSource, true);
+    await page.click(".preview-export-cancel");
+
+    // The large reticle action commits BOTH values in one parsed rewrite.
+    await page.click("#variants-view .variant-lock-in");
+    await page.waitForFunction(() => {
+      const source = window.__ideTest.getState().source;
+      const button = document.querySelector("#variants-view .variant-lock-in");
+      return /param tooth_count: count in <12, 16, 20> = 20/.test(source)
+        && /param column_height: distance in 0.9\.\.1\.7 = 0\.9/.test(source)
+        && button?.disabled;
+    }, null, { timeout: 100_000 });
+    const committed = await page.evaluate(async () => ({
+      source: window.__ideTest.getState().source,
+      params: (await window.__ideTest.computeShareLinkTest()).payload.params,
+      noChanges: document.querySelector("#variants-view .variant-lock-in").disabled,
+    }));
+    assert.notEqual(committed.source, original);
+    assert.equal(committed.params.tooth_count, undefined);
+    assert.equal(committed.params.column_height, undefined);
+    assert.equal(committed.noChanges, true);
+
+    // Preview a fresh value and verify GLB export warns that the source differs.
+    await page.selectOption('#variants-view select[data-param="tooth_count"]', "0");
+    await page.click("#export-glb-btn");
+    const glbWarning = await page.evaluate(() => ({
+      visible: !document.getElementById("preview-export-modal-bg").hidden,
+      description: document.querySelector(".preview-export-description").textContent,
+    }));
+    assert.equal(glbWarning.visible, true);
+    assert.match(glbWarning.description, /GLB will use these preview values/);
+    await page.click(".preview-export-cancel");
+  });
+
 test("source and structure panes use the IDE dark scrollbar palette",
   { timeout: 120_000 }, async (t) => {
     const page = await harness.newPage(t);
