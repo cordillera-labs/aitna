@@ -61,6 +61,35 @@ export function describeVariant(name, meta = {}, overrides = {}) {
   };
 }
 
+/**
+ * Sampling interprets the compiled domain, never source strings. A null result
+ * means "no finite varying domain", so unbounded numeric params are untouched.
+ * The RNG argument makes boundary behavior testable; ordinary UI calls use
+ * Math.random. This is exploratory randomness, not the future seeded sampler.
+ */
+export function canRandomizeVariant(variant) {
+  if (variant.error) return false;
+  if (variant.type === "choice")
+    return variant.options.length > 1;
+  if (variant.type === "range")
+    return variant.min < variant.max;
+  if (variant.type === "integer-range")
+    return Number.isSafeInteger(variant.min)
+      && Number.isSafeInteger(variant.max) && variant.min < variant.max;
+  return false;
+}
+
+export function sampleVariant(variant, random = Math.random) {
+  if (!canRandomizeVariant(variant)) return null;
+  // The last choice and integer endpoint are reachable (unlike round(r * n)).
+  const r = Math.min(1 - Number.EPSILON, Math.max(0, random()));
+  if (variant.type === "choice")
+    return variant.options[Math.floor(r * variant.options.length)].value;
+  if (variant.type === "integer-range")
+    return variant.min + Math.floor(r * (variant.max - variant.min + 1));
+  return variant.min + r * (variant.max - variant.min);
+}
+
 function element(tag, className, text) {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -160,6 +189,13 @@ export function renderVariants(container, params, overrides, callbacks) {
   const entries = Object.entries(params || {});
   const head = element("div", "variants-heading");
   head.append(element("h2", "", "Variants"));
+  const randomize = element("button", "variant-random-all", "🎲 Randomize all");
+  randomize.type = "button";
+  randomize.title = "Randomize every parameter with a finite declared domain";
+  randomize.disabled = !entries.some(([name, meta]) =>
+    canRandomizeVariant(describeVariant(name, meta, overrides)));
+  randomize.addEventListener("click", callbacks.onRandomAll);
+  head.append(randomize);
   const reset = element("button", "variant-reset-all", "Reset all");
   reset.type = "button";
   reset.disabled = !entries.some(([name]) => owns(overrides, name));
@@ -167,7 +203,7 @@ export function renderVariants(container, params, overrides, callbacks) {
   head.append(reset);
   container.append(head);
   container.append(element("p", "variant-intro",
-    "Explore declared parameter values. Changes affect the live model and export; source defaults stay intact."));
+    "Explore declared parameter values or randomize bounded parameters. Changes affect the live model and export; source defaults stay intact."));
   if (!entries.length) {
     container.append(element("p", "variant-empty",
       "This shape has no independent parameters. Declare a param with a domain to expose a control."));
@@ -182,13 +218,21 @@ export function renderVariants(container, params, overrides, callbacks) {
     const label = element("label", "variant-title", variant.title);
     label.title = name;
     const kind = element("span", "variant-kind", variant.kind);
+    const randomOne = element("button", "variant-random", "🎲");
+    randomOne.type = "button";
+    randomOne.title = canRandomizeVariant(variant)
+      ? `Randomize ${name}`
+      : `Randomize ${name}: requires a finite, varying domain`;
+    randomOne.setAttribute("aria-label", randomOne.title);
+    randomOne.disabled = !canRandomizeVariant(variant);
+    randomOne.addEventListener("click", () => callbacks.onRandom(name));
     const resetOne = element("button", "variant-reset", "↺");
     resetOne.type = "button";
     resetOne.title = `Reset ${name} to its source default`;
     resetOne.setAttribute("aria-label", resetOne.title);
     resetOne.disabled = !variant.hasOverride;
     resetOne.addEventListener("click", () => callbacks.onReset(name));
-    header.append(label, kind, resetOne);
+    header.append(label, kind, randomOne, resetOne);
     item.append(header);
     const control = controlFor(variant, (key, val) => {
       reset.disabled = false;
