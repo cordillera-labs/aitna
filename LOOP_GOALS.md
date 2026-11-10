@@ -1,3 +1,8 @@
+### 2026-11-10 — repair malformed trajectory audit source (render pending)
+
+- **Code:** [a1138b3](https://github.com/cordillera-labs/aitna/commit/a1138b3f39464f3c155ec00e171a98c168017d8c) and [8aa2acd](https://github.com/cordillera-labs/aitna/commit/8aa2acd256fb223bd2b893dd2d92cf952dfb80e5) repair literal backslash-n text embedded between Python statements in `tools/iterate/audit_leg_trajectory_fit.py`, including the out-of-bounds mutation, validation/exception handler and main audit initialization. Corrected the mutation's overescaped regex to match the real function declaration. Inspected the resulting source lines; **no Python execution or Blender render performed in this iteration**. The malformed statements would prevent the strict trajectory audit from running at all.
+- **Acceptance:** I0–I3 and Q0–Q7 render/quality gates remain pending; no independently decoded off-keyframe GLB evidence. Next execute `python3 tools/iterate/audit_leg_trajectory_fit.py` in CI, address first actual failure, then obtain and inspect independent Cycles renders. Keep PR #47 draft.
+
 ### 2026-11-09 — six-channel trajectory audit and physical DOF bounds (render pending)
 
 - **Code:** Extend the source-authored walking-leg audit from only the three sagittal IK trajectories to all six animated hinge channels (including hip abduction, hip axial rotation and ankle inversion). Check finite values and declared physical radian bounds over 2,049 samples, check all six loop seams, and add an out-of-bounds positive-finite mutation that must be rejected. This is independent source-function auditing, **not** proof that Rust GLB samples or Blender skinning agree. Reproduce with `python3 tools/iterate/audit_leg_trajectory_fit.py` from repository root.
