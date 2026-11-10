@@ -1,3 +1,9 @@
+### 2026-11-10 — align strict leg CI with 16 authored trajectory mutations (render pending)
+
+- **CI code:** [0e725fe](https://github.com/cordillera-labs/aitna/commit/0e725fe3a97793a725cc4aa194b3793da60e181e) repairs the *real* stacked-leg export job's stale assertion: `test_binding_rejections()` now defines 16 negative mutations (including velocity-only seam discontinuity), while `.github/workflows/stacked-leg-glb-smoke.yml` still required exactly 15. Previously a correctly functioning audit would fail CI before exporting a GLB. The required count is now 16; no gate weakened.
+- **Evidence:** Inspected current PR #47 head `847fbcd` and the leg workflow source; Debian run [#42791520047](https://github.com/cordillera-labs/aitna/actions/runs/42791520047) was in progress when inspected. The updated workflow has **not yet executed**; neither the 16-mutation audit nor independent Blender/Cycles geometry has been verified. I0–I3/Q0–Q7 visual acceptance remains pending, PR stays draft.
+- **Next:** Run leg export job and fix its first actual error; independently inspect GLB off-keyframe joint/morph samples and real Cycles matched control/corrected frames. Resolve six missing geometry goldens without bypassing parity.
+
 ### 2026-11-10 — repair velocity-seam mutation harness; inspect current CI gate (render pending)
 
 - **Code:** [7240d71](https://github.com/cordillera-labs/aitna/commit/7240d71f8cdf14a8573b47a91c838f178a9a5d6e) fixes the overescaped raw regular expression in the new velocity-only seam mutation. Previously the regex matched literal backslashes, so the mutation never altered the fixture and raised `velocity seam mutation did not match` before testing the intended rejection. The corrected pattern matches the actual `fn hip_ik(t: Number): Number = ...` declaration. **Not yet executed**; requires `python3 tools/iterate/audit_leg_trajectory_fit.py` and independent GLB sampling.
