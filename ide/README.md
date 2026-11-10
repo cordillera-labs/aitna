@@ -138,6 +138,36 @@ file. The file dropdown lists your designs above the read-only examples.
 - **Two tabs on one design race**, because `localStorage` has no transactions.
   The IDE warns on another tab's write; it never silently reloads over yours.
 
+## Variants: visual controls for declared parameters
+
+The **Variants** activity tab in the left drawer maps the opened shape's
+independent `param` declarations to controls. It is an editor view of a
+declared parameter space, not a separate model format or a second definition
+of the shape:
+
+- `param height: distance in 0.9..1.7 = 1.35` gets a continuous slider plus
+  an exact numeric input.
+- `param ribs: count in 2..24 = 12` gets a step-1 slider with integer ticks.
+- `param teeth: count in <12, 16, 20> = 16` gets a discrete selector; an
+  explicit two-value choice set is still a selector, **not** a range.
+- Named choice expressions such as `<small, medium, large>` display their
+  authored names alongside their evaluated numeric values. Undomained
+  parameters use a numeric input without fabricated slider bounds.
+
+The Rust and Python compilers carry `choice_labels` in param metadata for
+explicit choice domains, so the IDE need not infer syntax from values or parse
+source text. Selecting a variant updates the existing `paramVals` overrides
+and triggers the normal debounced wasm compile/realize loop. Overrides apply to
+exports and share links; source defaults stay unchanged. Reset removes the
+override instead of editing code. The viewport Controls panel links to this
+tab rather than maintaining another, incorrectly continuous version of
+geometry parameter controls. Animated channels and joint-driven parameters
+remain in the existing Controls panel.
+
+This is a manual parameter editor, **not** the planned seeded random sampler,
+saved-variant gallery, or constraint-aware exploration from
+`agent-plans/2026-08-18-parameter-space-sampling.md`.
+
 ## Export
 
 `export glb` builds the current design through the SAME browser realizer the
