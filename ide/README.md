@@ -165,12 +165,35 @@ seeded/constraint-aware generator remains part of the parameter-space sampling p
 The Rust and Python compilers carry `choice_labels` in param metadata for
 explicit choice domains, so the IDE need not infer syntax from values or parse
 source text. Selecting a variant updates the existing `paramVals` overrides
-and triggers the normal debounced wasm compile/realize loop. Overrides apply to
-exports and share links; source defaults stay unchanged. Reset removes the
-override instead of editing code. The viewport Controls panel links to this
-tab rather than maintaining another, incorrectly continuous version of
-geometry parameter controls. Animated channels and joint-driven parameters
-remain in the existing Controls panel.
+and triggers the normal debounced wasm compile/realize loop. These are preview
+overrides until the user explicitly commits them.
+
+The **padlock icon** on each parameter freezes its current preview value against
+manual editing, reset, and randomization. The lock is a UI exploration state,
+not a permanent declaration or a source edit; it stays in effect through
+rebuilds and tab switching within the current IDE session. Randomize all and
+Reset all skip locked parameters, while **LOCK IN** still commits preview
+changes for locked parameters.
+
+The large reticle-styled **⌖ LOCK IN** button writes all outstanding preview
+values into the corresponding source `param … = value` defaults, without
+modifying their ranges or choice sets. It is an atomic, parser-span-based Rust
+rewrite checker-gated before installation, not a regex/string replacement.
+LOCK IN has the normal source-edit and example-copy-on-write behavior.
+After commit, overrides are removed because the source itself now selects the
+previewed model. A lock need not be unlocked before committing its value.
+
+Both **Export .aitna** and **Export GLB** warn while any preview value differs
+from its source default. The warning offers three explicit outcomes:
+**LOCK IN + export**, **Export anyway**, and **Cancel**. Exporting .aitna
+anyway omits preview-only values; exporting GLB anyway includes those preview
+values in the geometry but leaves the source defaults unchanged. This prevents
+the two artifacts from silently appearing equivalent when they are not.
+
+The viewport Controls panel links to this tab rather than maintaining another,
+incorrectly continuous version of geometry parameter controls. Animated
+channels still use their existing posing controls; non-animated parameters
+that drive joints are also available in Variants.
 
 This is a manual parameter editor, **not** the planned seeded random sampler,
 saved-variant gallery, or constraint-aware exploration from
