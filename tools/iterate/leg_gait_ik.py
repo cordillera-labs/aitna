@@ -147,6 +147,24 @@ def validate_period_invariance(periods=(1.2, 2.4, 4.8), samples=241):
     return {"periods_s": list(periods), "max_pose_difference": max_error}
 
 
+def sample_times(period, fps):
+    """Frame-grid samples with an exact terminal key, never beyond duration.
+
+    Exporting a partial final frame at period is preferable to silently
+    evaluating the next frame past the authored animation window.
+    """
+    if not math.isfinite(period) or period <= 0 or not isinstance(fps, int) or fps <= 0:
+        raise ValueError("sampling requires a finite positive period and integer fps")
+    whole_frames = math.floor(period * fps)
+    times = [i / fps for i in range(whole_frames + 1)]
+    # Avoid a duplicate endpoint when the period is exactly on the grid.
+    if times[-1] < period and not math.isclose(times[-1], period, rel_tol=0, abs_tol=1e-12):
+        times.append(period)
+    else:
+        times[-1] = period
+    return times
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--fps", type=int, default=60)
@@ -159,8 +177,7 @@ def main():
     writer = csv.writer(sys.stdout)
     writer.writerow(("time_s","hip_flex_rad","knee_flex_rad","ankle_pitch_rad",
                      "foot_x_world","foot_z_world","stance_contact"))
-    for i in range(round(args.fps*args.period)+1):
-        t = i/args.fps
+    for t in sample_times(args.period, args.fps):
         writer.writerow((f"{t:.9f}", *(f"{v:.9f}" for v in gait(t, period=args.period))))
 
 

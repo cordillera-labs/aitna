@@ -1,8 +1,12 @@
 """Regression tests for analytic gait input validation (stdlib unittest)."""
 import math
+import io
+import csv
+import contextlib
+from unittest.mock import patch
 import unittest
 
-from leg_gait_ik import gait, forward_leg, solve_leg, validate, validate_period_invariance
+from leg_gait_ik import gait, forward_leg, solve_leg, validate, validate_period_invariance, sample_times, main
 
 
 class GaitInputValidation(unittest.TestCase):
@@ -74,6 +78,35 @@ class GaitInputValidation(unittest.TestCase):
         """Time scaling changes speed, never the pose at an equal phase."""
         report = validate_period_invariance(periods=(1.2, 2.4, 4.8), samples=241)
         self.assertLess(report["max_pose_difference"], 1e-12)
+
+    def test_export_sampling_ends_at_exact_duration(self):
+        """Non-integral frame durations must not emit out-of-window keys."""
+        for period, fps in ((2.4, 60), (2.405, 60), (0.001, 60), (1.0, 7)):
+            with self.subTest(period=period, fps=fps):
+                times = sample_times(period, fps)
+                self.assertEqual(times[0], 0.0)
+                self.assertEqual(times[-1], period)
+                self.assertTrue(all(a < b for a, b in zip(times, times[1:])))
+                self.assertTrue(all(0 <= t <= period for t in times))
+                self.assertLessEqual(max((b-a for a, b in zip(times, times[1:])), default=0), 1/fps + 1e-12)
+
+    def test_export_sampling_rejects_invalid_duration_and_rate(self):
+        for period, fps in ((0, 60), (-1, 60), (math.nan, 60),
+                            (math.inf, 60), (2.4, 0), (2.4, -10),
+                            (2.4, 60.5)):
+            with self.subTest(period=period, fps=fps):
+                with self.assertRaises(ValueError):
+                    sample_times(period, fps)
+
+    def test_csv_export_uses_exact_final_timestamp(self):
+        """Verify the actual CLI CSV path, not only the time helper."""
+        out = io.StringIO()
+        with patch("sys.argv", ["leg_gait_ik.py", "--fps", "60", "--period", "2.405"]):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                main()
+        rows = list(csv.DictReader(io.StringIO(out.getvalue())))
+        self.assertEqual(float(rows[-1]["time_s"]), 2.405)
+        self.assertTrue(all(float(row["time_s"]) <= 2.405 for row in rows))
 
     def test_nominal_gait_is_finite(self):
         for i in range(241):
