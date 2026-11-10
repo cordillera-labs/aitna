@@ -1,3 +1,9 @@
+### 2026-11-09 — independent analytic IK/FK regression (render pending)
+
+- **Code:** [40e539b](https://github.com/cordillera-labs/aitna/commit/40e539b326d812631ab27f65ebef0665164941fa) adds independent forward-kinematics reconstruction of a grid of reachable sagittal targets and fail-closed tests for collapsed, fully extended and overextended two-link targets. This checks the numerical gait oracle separately from the source-authored trajectory/GLB path. Run `python -m unittest discover -s tools/iterate -p 'test_leg_gait_ik_inputs.py'` from the repository root; this iteration did **not** execute the suite.
+- **Current CI:** [leg #42736204207](https://github.com/cordillera-labs/aitna/actions/runs/42736204207) failed the persistent workspace ownership preflight before export; Blender was skipped. [Debian #42736235459](https://github.com/cordillera-labs/aitna/actions/runs/42736235459) was in progress when inspected. This is not a rendering pass.
+- **I0–I3 / Q0–Q7:** no new verified Cycles frames, matched quality renders, or independently decoded off-keyframe GLB motion. Next: repair host-owned Git workspace files on zebes/phobos while runners idle, run strict export/Blender and geometry parity, then inspect actual leg/arm images and foot contact. PR #47 stays draft.
+
 ### 2026-11-09 — reject nonfinite analytic gait inputs (render pending)
 
 - **Code:** [3feed26](https://github.com/cordillera-labs/aitna/commit/3feed266360149d2a5dcb0b73b2978e0e2c83a19) rejects NaN/Infinity in all analytic gait parameters and nonpositive stride/clearance/hip height, rather than silently returning invalid physical coordinates. [e03d2a4](https://github.com/cordillera-labs/aitna/commit/e03d2a43f58b66d55921ec3497c26932775984e2) adds stdlib regression tests for invalid inputs and finite nominal gait. These tests have not yet run in CI; run `python -m unittest discover -s tools/iterate -p 'test_leg_gait_ik_inputs.py'`.
