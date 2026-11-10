@@ -39,7 +39,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { marked } from "marked";
 import { aitnaLanguage } from "./lang.js";
 import {
-  describeVariant, renderVariants, sampleVariant,
+  describeVariant, pendingVariantValues, renderVariants, sampleVariant,
 } from "./variants.js";
 import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
@@ -4498,8 +4498,26 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
 }
 
 // The Variants tab and viewport share the same parameter overrides and worker
-// pipeline. Nothing here edits source declarations or invents a second store.
+// pipeline. Small padlocks freeze the GUI value during exploration; the
+// prominent LOCK IN operation separately writes preview values into source.
 let variantCompileTimer = null;
+let variantCommitting = false;
+const variantLocksByDesign = new Map();
+function variantLockSet() {
+  const key = scenePath || curPath || "";
+  if (!variantLocksByDesign.has(key)) variantLocksByDesign.set(key, new Set());
+  return variantLocksByDesign.get(key);
+}
+function pendingVariants() {
+  return pendingVariantValues(variantParams(), paramVals);
+}
+function toggleVariantLock(name) {
+  if (variantCommitting || !Object.prototype.hasOwnProperty.call(variantParams(), name)) return;
+  const locks = variantLockSet();
+  if (locks.has(name)) locks.delete(name);
+  else locks.add(name);
+  renderVariantPane();
+}
 function variantParams() {
   if (!asset) return {};
   // A non-animated param may also drive a joint: it is still authored
@@ -4514,16 +4532,41 @@ function scheduleVariantCompile() {
   variantCompileTimer = setTimeout(() => { variantCompileTimer = null; recompile(); }, 300);
 }
 function changeVariantParam(name, value) {
-  if (!Object.prototype.hasOwnProperty.call(variantParams(), name)) return;
-  paramVals[name] = value;
+  const params = variantParams();
+  if (variantCommitting || variantLockSet().has(name)
+      || !Object.prototype.hasOwnProperty.call(params, name)) return;
+  const sourceDefault = describeVariant(name, params[name]).defaultValue;
+  if (value === sourceDefault) delete paramVals[name];
+  else paramVals[name] = value;
+  // Update the preview warning and LOCK IN state without destroying a
+  // slider while the pointer is dragging it. Recompile refreshes the full UI.
+  refreshVariantPreviewStatus();
   scheduleVariantCompile();
+}
+function refreshVariantPreviewStatus() {
+  const pending = pendingVariants();
+  const count = Object.keys(pending).length;
+  const note = document.querySelector("#variants-view .variant-pending-note, #variants-view .variant-saved-note");
+  const button = document.querySelector("#variants-view .variant-lock-in");
+  const sub = button?.querySelector(".variant-lock-in-count");
+  if (note) {
+    note.className = count ? "variant-pending-note" : "variant-saved-note";
+    note.textContent = count
+      ? `${count} preview change${count === 1 ? "" : "s"} not in source defaults`
+      : "Preview matches source defaults";
+  }
+  if (button) button.disabled = variantCommitting || count === 0;
+  if (sub) sub.textContent = count
+    ? `${count} DEFAULT${count === 1 ? "" : "S"}` : "SOURCE IS CURRENT";
 }
 // Treat one click on Randomize all as ONE parameter batch and ONE rebuild.
 function randomizeVariantParams(names) {
   const params = variantParams();
   let sampled = 0;
+  if (variantCommitting) return;
+  const locks = variantLockSet();
   for (const name of names) {
-    if (!Object.prototype.hasOwnProperty.call(params, name)) continue;
+    if (locks.has(name) || !Object.prototype.hasOwnProperty.call(params, name)) continue;
     const value = sampleVariant(describeVariant(name, params[name], paramVals));
     if (value === null) continue; // no declared bounded domain
     paramVals[name] = value;
@@ -4541,14 +4584,66 @@ function randomizeAllVariantParams() {
   randomizeVariantParams(Object.keys(variantParams()));
 }
 function resetVariantParam(name) {
+  if (variantCommitting || variantLockSet().has(name)) return;
   delete paramVals[name];
   renderVariantPane();
   scheduleVariantCompile();
 }
 function resetAllVariantParams() {
-  for (const name of Object.keys(variantParams())) delete paramVals[name];
+  if (variantCommitting) return;
+  for (const name of Object.keys(variantParams())) {
+    if (!variantLockSet().has(name)) delete paramVals[name];
+  }
   renderVariantPane();
   scheduleVariantCompile();
+}
+async function lockInVariantDefaults() {
+  if (variantCommitting) return false;
+  const values = pendingVariants();
+  if (!Object.keys(values).length) return true;
+  const root = scenePath || curPath;
+  const source = getSourceForPath(root);
+  const shape = asset?.shape;
+  if (!source || !shape || !compileClient.worker || !lastCheck?.parsed
+      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
+    pill("pill-check", "LOCK IN refused: valid compiled source required", "err");
+    return false;
+  }
+  const docVersion = docGen;
+  const isCurrent = () => root === (scenePath || curPath)
+    && source === getSourceForPath(root) && docVersion === docGen
+    && Object.entries(values).every(([name, value]) => paramVals[name] === value);
+  variantCommitting = true;
+  clearTimeout(variantCompileTimer);
+  variantCompileTimer = null;
+  renderVariantPane();
+  try {
+    const result = await coreRewrite(source, "rewrite_param_defaults", { shape, values });
+    if (!result.ok) throw new Error(result.error || "source rewrite refused");
+    if (!isCurrent()) throw new Error("source or preview changed during LOCK IN");
+    const nextSource = result.value?.source;
+    if (typeof nextSource !== "string" || nextSource === source)
+      throw new Error("rewrite returned no source change");
+    const overlays = { ...getOverlays(), [corePath(root)]: nextSource };
+    const checked = await coreCheck(nextSource, corePath(root), overlays);
+    if (!isCurrent()) throw new Error("source or preview changed during LOCK IN");
+    if (!checked.ok || !checked.value?.parsed
+        || checked.value.diagnostics.some((d) => d.severity === "error")) {
+      throw new Error("new defaults failed checker validation");
+    }
+    for (const name of Object.keys(values)) delete paramVals[name];
+    // Applying the checked rewrite runs one ordinary rebuild and autosave,
+    // including the examples' existing copy-on-write behavior.
+    await applyRewriteResponse({ path: root, source: nextSource });
+    pill("pill-check", `LOCKED IN ${Object.keys(values).length} source defaults`, "ok");
+    return true;
+  } catch (error) {
+    pill("pill-check", `LOCK IN refused: ${error.message}`.slice(0, 100), "err");
+    return false;
+  } finally {
+    variantCommitting = false;
+    renderVariantPane();
+  }
 }
 function renderVariantPane() {
   const container = $("variants-view");
@@ -4559,7 +4654,9 @@ function renderVariantPane() {
     onResetAll: resetAllVariantParams,
     onRandom: randomizeVariantParam,
     onRandomAll: randomizeAllVariantParams,
-  });
+    onToggleLock: toggleVariantLock,
+    onLockIn: lockInVariantDefaults,
+  }, { lockedNames: variantLockSet(), busy: variantCommitting });
 }
 
 const fmtVec = (v) => Array.isArray(v)
