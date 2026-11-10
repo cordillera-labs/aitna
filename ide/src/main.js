@@ -1277,6 +1277,7 @@ async function autosave() {
 // name.
 async function forkTransient() {
   const source = currentSource();
+  const pathBeforeFork = curPath;
   const wasShared = isShared(curPath);
   const name = await ws.freeName(displayName(curPath));
   try {
@@ -1291,6 +1292,12 @@ async function forkTransient() {
   dirtyPaths.delete(name);
   curPath = name;
   if (wasScene) scenePath = name;
+  // The user locked controls on the transient example/share before promoting
+  // it to a writable design; retain those locks under the new design key.
+  if (variantLocksByDesign.has(pathBeforeFork)) {
+    variantLocksByDesign.set(name, variantLocksByDesign.get(pathBeforeFork));
+    variantLocksByDesign.delete(pathBeforeFork);
+  }
   dirty = false;
   if (wasShared) { sharedBuffer = null; hideSharedBanner(); }
   await ws.lastFile(name);
