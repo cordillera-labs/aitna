@@ -76,6 +76,27 @@ def load_functions(source):
             raise AssertionError(f"invalid period for {target}: {period_text}") from exc
         if mode != "loop" or not math.isfinite(period) or period != PERIOD:
             raise AssertionError(f"{target} requires loop period {PERIOD}, got {mode} {period_text}")
+    # Audit the *declared* physical bounds, not only a stale parallel table.
+    # A fixture edit must not silently widen a hinge while the reference
+    # checks continue validating the old interval.
+    for target, function_name in EXPECTED_TARGETS.items():
+        joint = re.findall(
+            r"^\\s*joint\\s+" + target +
+            r"\\s*=\\s*hinge\\b[^\\n]*?->\\s*\\w+:\\s*angle\\s+in\\s+"
+            r"([^\\s]+)\\.\\.([^\\s]+)\\s+rest:([^\\s]+)",
+            source, re.M)
+        if len(joint) != 1:
+            raise AssertionError(f"missing or ambiguous physical hinge bounds: {target}")
+        try:
+            lo, hi, rest = map(float, joint[0])
+        except ValueError as exc:
+            raise AssertionError(f"invalid physical hinge bounds: {target}") from exc
+        if not all(map(math.isfinite, (lo, hi, rest))) or lo >= hi or not lo <= rest <= hi:
+            raise AssertionError(f"invalid hinge domain/rest: {target}")
+        if (lo, hi) != JOINT_BOUNDS[function_name]:
+            raise AssertionError(
+                f"physical bounds drift for {target}: declared {(lo, hi)}, "
+                f"audited {JOINT_BOUNDS[function_name]}")
     for name in JOINT_BOUNDS:
         matches = re.findall(r"^\s*fn\s+" + name + r"\(t:\s*Number\):\s*Number\s*=\s*(.+)$", source, re.M)
         if len(matches) != 1:
@@ -142,6 +163,10 @@ def test_binding_rejections():
     mutations["out of bounds hip"] = re.sub(
         r"^(\s*fn\s+hip_ik\(t:\s*Number\):\s*Number\s*=\s*).+$",
         lambda match: match.group(1) + "2.0", source, count=1, flags=re.M)
+    mutations["widened hip DOF"] = source.replace(
+        "angle in -0.9..1.1 rest:0", "angle in -1.2..1.1 rest:0", 1)
+    mutations["narrowed hip DOF"] = source.replace(
+        "angle in -0.9..1.1 rest:0", "angle in -0.3..1.1 rest:0", 1)
     mutations["duplicate hip function"] = source + "\nfn hip_ik(t: Number): Number = 0\n"
     mutations["missing knee function"] = re.sub(
         r"^\s*fn\s+knee_ik\(t:.*$", "", source, count=1, flags=re.M)
