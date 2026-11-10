@@ -182,7 +182,8 @@ def test_binding_rejections():
                     if not math.isfinite(value):
                         raise AssertionError(f"nonfinite trajectory in {label}")
             validate_joint_bounds(functions)
-            validate_loop_seam(functions)\n        except (AssertionError, ValueError, ZeroDivisionError, OverflowError, NameError):
+            validate_loop_seam(functions)
+        except (AssertionError, ValueError, ZeroDivisionError, OverflowError, NameError):
             continue
         raise AssertionError(f"invalid binding accepted: {label}")
     return len(mutations)
