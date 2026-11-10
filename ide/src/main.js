@@ -4623,9 +4623,26 @@ function refreshVariantPreviewStatus() {
       ? `${count} preview change${count === 1 ? "" : "s"} not in source defaults`
       : "Preview matches source defaults";
   }
-  if (button) button.disabled = variantCommitting || count === 0;
+  if (button) {
+    button.disabled = variantCommitting || count === 0;
+    button.title = count ? "Write preview values into Aitna source defaults"
+      : "No uncommitted preview values";
+  }
   if (sub) sub.textContent = count
     ? `${count} DEFAULT${count === 1 ? "" : "S"}` : "SOURCE IS CURRENT";
+  for (const name of Object.keys(variantParams())) {
+    const item = [...document.querySelectorAll("#variants-view .variant-item")]
+      .find((node) => node.dataset.param === name);
+    if (!item) continue;
+    item.classList.toggle("has-preview", Object.prototype.hasOwnProperty.call(pending, name));
+    const reset = item.querySelector(".variant-reset");
+    if (reset) reset.disabled = variantCommitting || variantLockSet().has(name)
+      || !Object.prototype.hasOwnProperty.call(paramVals, name);
+  }
+  const resetAll = document.querySelector("#variants-view .variant-reset-all");
+  if (resetAll) resetAll.disabled = variantCommitting ||
+    !Object.keys(variantParams()).some((name) => !variantLockSet().has(name)
+      && Object.prototype.hasOwnProperty.call(paramVals, name));
 }
 // Treat one click on Randomize all as ONE parameter batch and ONE rebuild.
 function randomizeVariantParams(names) {
