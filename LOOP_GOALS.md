@@ -1,3 +1,9 @@
+### 2026-11-09 — make trajectory mutation positive control executable (render pending)
+
+- **Code:** [fcb4c97](https://github.com/cordillera-labs/aitna/commit/fcb4c9769156d6de4de627fc602e99882298cb86) changes the 15-case trajectory mutation audit's positive control from parser-only to actual evaluation of all three authored joint functions at zero, one-third period, stance/swing boundary, and loop endpoint, plus physical-coordinate loop seam checks. This closes a false-positive failure mode in which a broken evaluator rejects every negative mutation but the suite still reports success. No Python suite was run locally; this change needs actual CI execution.
+- **Current CI inspected:** [leg 42721322073](https://github.com/cordillera-labs/aitna/actions/runs/42721322073) failed at the strict persistent workspace ownership preflight, so native export and Blender did not run; [Debian 42721340323](https://github.com/cordillera-labs/aitna/actions/runs/42721340323) failed. PR #47 remains open and draft.
+- **I0–I3 / Q0–Q7:** no new independently verified Cycles frames, off-keyframe GLB interpolation evidence, or matched organic quality renders. Keep acceptance pending. Next restore runner workspace ownership, execute full positive/negative gate and real Blender render, then inspect actual anatomy and corrective-control differences.
+
 ### 2026-11-09 — repair disabled trajectory mutation sample loop (render pending)
 
 - **Code:** [ef64a63](https://github.com/cordillera-labs/aitna/commit/ef64a635b4ed2ed175d24ad0fe4d15da278ef595) fixes literal `\\n` sequences embedded in a Python comment in `tools/iterate/audit_leg_trajectory_fit.py`. The previous source had the `for i in range(2049)` loop on the same physical comment line, so the five expression-body mutation cases were not actually sampled. The fix restores a real executable loop at 2049 timestamps, including t=0.6. This is a code review finding; the full suite has **not** been executed after this commit.
