@@ -1,3 +1,10 @@
+### 2026-11-11 — Rust duplicate animation clause parity (unverified)
+
+- **Code:** [8517fbac](https://github.com/cordillera-labs/aitna/commit/8517fbac4472c94e122b6f0acb5cc979fecb12c9) adds a fail-closed Rust parse diagnostic for repeated top-level `period:`, `rate:`, `ease:`, or `trajectory:` labels on one animate statement. Nested function-call labels are excluded. Two Rust parser tests cover the four duplicate cases and nested labels. This follows Python's earlier parser fix, but does **not** implement trajectory evaluation.
+- **Evidence:** Commit accepted through GitHub. Rust tests were **not executed** because this environment cannot clone GitHub over DNS; CI and render evidence on this head have not yet been inspected. Run `cargo test -p aitna-core --lib parser::tests::duplicate_animation_clauses_fail_closed` and the nested-label test under `rust/`; check the first current-head CI failure. Do not claim parser parity verified until both tests pass.
+- **Acceptance:** Native Python/Rust typed evaluator, animation IR, GLB off-keyframe samples, source-authored I1/I2 and Q0–Q7 matched Blender quality evidence remain pending. No strict gates changed; PR #47 remains draft.
+- **Next:** Inspect and fix CI failures; integrate a shared typed trajectory expression evaluator into actual Rust/Python joint-coordinate sampling and independently render the authored walking leg.
+
 ### 2026-11-11 — fail-closed duplicate animation clauses (native trajectory still pending)
 
 - **Code:** [81cf656](https://github.com/cordillera-labs/aitna/commit/81cf6566fe9f22f5e9d3a962c57b9cf3f69e7d41) makes the post-freeze Python parser reject repeated `trajectory:`, `ease:`, `period:` or `rate:` clauses instead of silently taking the last value; [385847a](https://github.com/cordillera-labs/aitna/commit/385847aa611cec980d74038671769cde314ea5e1) adds three regression cases. This is a parser safety correction, **not** implementation of typed trajectories.
