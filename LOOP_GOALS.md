@@ -1,3 +1,10 @@
+### 2026-11-11 — fail-closed duplicate animation clauses (native trajectory still pending)
+
+- **Code:** [81cf656](https://github.com/cordillera-labs/aitna/commit/81cf6566fe9f22f5e9d3a962c57b9cf3f69e7d41) makes the post-freeze Python parser reject repeated `trajectory:`, `ease:`, `period:` or `rate:` clauses instead of silently taking the last value; [385847a](https://github.com/cordillera-labs/aitna/commit/385847aa611cec980d74038671769cde314ea5e1) adds three regression cases. This is a parser safety correction, **not** implementation of typed trajectories.
+- **Evidence:** GitHub connector commits succeeded. Tests were **not run**: the execution container cannot resolve `github.com` to obtain the repository. Rust grammar parity and native trajectory evaluation/export remain outstanding; do not count this as a completed production trajectory milestone.
+- **Render/quality:** No independent GLB off-keyframe decode or Blender/Cycles frames were produced or inspected. I0–I3 and Q0–Q7 visual gates remain pending, with strict workflows unchanged. Prior phobos ownership, artifact quota, and six anatomy goldens require fresh current-head confirmation; PR #47 remains draft.
+- **Next:** Implement the matching Rust duplicate-clause rule and test parity; then complete shared typed trajectory evaluator/IR, real GLB samples and independently rendered gait. Inspect the first actual current-head CI failure.
+
 ### 2026-11-11 — analytic periodic joint-rate seam regression (render pending)
 
 - **Code:** [d422cc8](https://github.com/cordillera-labs/aitna/commit/d422cc81660f2e67fb991bc6ceacec491137e979) adds a regression checking the actual analytic hip/knee/ankle angular velocities on both sides of the periodic seam across 1.2, 2.4 and 4.8 second clips. A closed pose without matching angular velocity is insufficient for a convincing loop. Run `python -m unittest discover -s tools/iterate -p 'test_leg_gait_fk_velocity.py'`.
