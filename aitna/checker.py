@@ -2795,6 +2795,25 @@ class Checker:
         # Trajectories produce typed coordinates directly; an eased sweep maps
         # dimensionless progress across a range. Never conflate the two.
         if st.trajectory is not None:
+            # Check named trajectory signatures before the sampler is enabled.
+            if isinstance(st.trajectory, A.Name):
+                named = [fn for fn in self._sd.body
+                         if isinstance(fn, A.FnStmt) and fn.name == st.trajectory.id]
+                if not named:
+                    self.err("E-ANIM",
+                             f"animate '{st.name}': unknown trajectory function "
+                             f"'{st.trajectory.id}'", st)
+                else:
+                    fn = named[-1]
+                    if len(fn.params) != 1:
+                        self.err("E-ANIM",
+                                 f"animate '{st.name}': trajectory function "
+                                 f"'{fn.name}' must take exactly one local-time argument", st)
+                    kind = self._channel_kind(self._sd, st.name)
+                    if kind is not None and fn.ret is not None and fn.ret != kind:
+                        self.err("E-ANIM",
+                                 f"animate '{st.name}': trajectory function "
+                                 f"'{fn.name}' returns {fn.ret}, expected {kind}", st)
             # Fail closed until the typed trajectory evaluator and exporter are
             # wired. Accepting syntax without motion would produce false renders.
             self.err("E-ANIM",
