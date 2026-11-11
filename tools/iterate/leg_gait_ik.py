@@ -80,6 +80,41 @@ def foot_kinematics(t, period=2.4, stance_fraction=0.60,
     return vx, vz, ax, az
 
 
+
+def joint_kinematics(t, period=2.4, stance_fraction=0.60, stride=0.46,
+                     hip_height=1.52, clearance=0.16, thigh=0.88, shin=0.84):
+    """Physical angular velocities of the three sagittal joints (rad/s).
+
+    Differentiate the authored IK trajectory using the exact two-link FK
+    Jacobian, rather than differentiating sampled animation keys. The hip
+    translates at stride/period, so world-foot velocity must be expressed
+    relative to that moving hip. This is a quality oracle, not a GLB driver.
+    """
+    hip, knee, _, _, _, _ = gait(
+        t, period=period, stance_fraction=stance_fraction, stride=stride,
+        hip_height=hip_height, clearance=clearance)
+    foot_vx, foot_vz, _, _ = foot_kinematics(
+        t, period=period, stance_fraction=stance_fraction,
+        stride=stride, clearance=clearance)
+    c1, c12 = math.cos(hip), math.cos(hip + knee)
+    s1, s12 = math.sin(hip), math.sin(hip + knee)
+    a = thigh*c1 + shin*c12
+    b = shin*c12
+    c = thigh*s1 + shin*s12
+    d = shin*s12
+    determinant = a*d - b*c
+    if abs(determinant) < 1e-10:
+        raise ValueError("singular gait Jacobian; cannot evaluate joint velocity")
+    relative_vx = foot_vx - stride/period
+    hip_rate = (d*relative_vx - b*foot_vz)/determinant
+    knee_rate = (a*foot_vz - c*relative_vx)/determinant
+    ankle_rate = -hip_rate - knee_rate
+    rates = (hip_rate, knee_rate, ankle_rate)
+    if not all(math.isfinite(v) for v in rates):
+        raise ValueError("nonfinite gait joint velocity")
+    return rates
+
+
 def forward_leg(hip, knee, thigh=0.88, shin=0.84):
     """Independent sagittal FK oracle: hip at origin, x forward, z up."""
     return (thigh*math.sin(hip) + shin*math.sin(hip+knee),
@@ -152,6 +187,11 @@ def validate(samples=241, period=2.4):
     peak_swing_speed = max(math.hypot(v[0], v[1]) for v in swing_kinematics)
     peak_swing_acceleration = max(math.hypot(v[2], v[3]) for v in swing_kinematics)
     assert all(math.isfinite(v) for row in swing_kinematics for v in row)
+    # Joint-space speed is the relevant animation sampling burden; a smooth
+    # world-foot curve can still generate fast joint motion near extension.
+    joint_rates = [joint_kinematics(period * i / 4096, period=period)
+                   for i in range(4096)]
+    peak_joint_rate = max(abs(rate) for rates in joint_rates for rate in rates)
     stance_slide = max(v[3] for v in stance) - min(v[3] for v in stance)
     return {"stance_slide": stance_slide, "seam_jump_rad": seam,
             "seam_velocity_jump_rad_per_s": seam_velocity_error,
@@ -159,7 +199,8 @@ def validate(samples=241, period=2.4):
             "max_knee_rad": max(v[1] for v in values),
             "landing_speed_m_per_s": swing_velocity,
             "peak_swing_speed_m_per_s": peak_swing_speed,
-            "peak_swing_acceleration_m_per_s2": peak_swing_acceleration}
+            "peak_swing_acceleration_m_per_s2": peak_swing_acceleration,
+            "peak_joint_rate_rad_per_s": peak_joint_rate}
 
 
 

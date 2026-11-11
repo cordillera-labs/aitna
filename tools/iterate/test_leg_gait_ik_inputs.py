@@ -6,7 +6,7 @@ import contextlib
 from unittest.mock import patch
 import unittest
 
-from leg_gait_ik import gait, forward_leg, solve_leg, validate, validate_period_invariance, sample_times, main, smooth, foot_kinematics
+from leg_gait_ik import gait, forward_leg, solve_leg, validate, validate_period_invariance, sample_times, main, smooth, foot_kinematics, joint_kinematics
 
 
 class GaitInputValidation(unittest.TestCase):
@@ -198,6 +198,22 @@ class GaitInputValidation(unittest.TestCase):
                 report = validate(period=period)
                 self.assertGreater(report["peak_swing_speed_m_per_s"], 0)
                 self.assertGreater(report["peak_swing_acceleration_m_per_s2"], 0)
+
+    def test_analytic_joint_rates_match_off_keyframe_pose_differences(self):
+        """Q7: Jacobian-derived rates must agree with independently sampled IK."""
+        for period in (1.2, 2.4, 4.8):
+            for phase in (0.15, 0.4, 0.67, 0.83, 0.95):
+                with self.subTest(period=period, phase=phase):
+                    t = period * phase
+                    dt = period * 1e-5
+                    before = gait(t-dt, period=period)[:3]
+                    after = gait(t+dt, period=period)[:3]
+                    expected = joint_kinematics(t, period=period)
+                    for measured, analytic in zip(
+                        ((b-a)/(2*dt) for a,b in zip(before,after)), expected
+                    ):
+                        self.assertAlmostEqual(measured, analytic, delta=1e-5)
+            self.assertGreater(validate(period=period)["peak_joint_rate_rad_per_s"], 0)
 
     def test_nominal_gait_is_finite(self):
         for i in range(241):
