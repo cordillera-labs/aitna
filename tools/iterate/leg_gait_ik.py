@@ -155,10 +155,18 @@ def sample_times(period, fps):
     """
     if not math.isfinite(period) or period <= 0 or not isinstance(fps, int) or fps <= 0:
         raise ValueError("sampling requires a finite positive period and integer fps")
-    whole_frames = math.floor(period * fps)
+    # Compare exact binary64 ratios rather than rounding period*fps.
+    # An absolute 1e-12 tolerance previously discarded a legitimate final
+    # partial frame (and its preceding grid key) for sub-nanosecond clips.
+    numerator, denominator = period.as_integer_ratio()
+    whole_frames = (numerator * fps) // denominator
+    # Reject impractically large requests before allocating a huge list.
+    if whole_frames > 10_000_000:
+        raise ValueError("sampling exceeds ten million frames")
     times = [i / fps for i in range(whole_frames + 1)]
-    # Avoid a duplicate endpoint when the period is exactly on the grid.
-    if times[-1] < period and not math.isclose(times[-1], period, rel_tol=0, abs_tol=1e-12):
+    # A frame-grid point can round to the same float as the terminal time;
+    # do not duplicate it, but always retain the exact authored endpoint.
+    if times[-1] < period:
         times.append(period)
     else:
         times[-1] = period

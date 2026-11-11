@@ -90,6 +90,20 @@ class GaitInputValidation(unittest.TestCase):
                 self.assertTrue(all(0 <= t <= period for t in times))
                 self.assertLessEqual(max((b-a for a, b in zip(times, times[1:])), default=0), 1/fps + 1e-12)
 
+    def test_partial_final_frame_is_not_dropped_by_absolute_tolerance(self):
+        """A genuine fractional frame must survive even at subnanosecond scale."""
+        period = 1 / 60 + 5e-13
+        times = sample_times(period, 60)
+        self.assertEqual(times, [0.0, 1 / 60, period])
+        self.assertTrue(all(a < b for a, b in zip(times, times[1:])))
+        # A duration smaller than a frame still needs its own endpoint.
+        self.assertEqual(sample_times(4e-13, 60), [0.0, 4e-13])
+
+    def test_exact_binary64_frame_boundary_and_bounded_allocation(self):
+        self.assertEqual(sample_times(1.0, 60)[-2:], [59 / 60, 1.0])
+        with self.assertRaisesRegex(ValueError, "ten million"):
+            sample_times(1e12, 60)
+
     def test_export_sampling_rejects_invalid_duration_and_rate(self):
         for period, fps in ((0, 60), (-1, 60), (math.nan, 60),
                             (math.inf, 60), (2.4, 0), (2.4, -10),
