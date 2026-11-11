@@ -1,3 +1,9 @@
+### 2026-11-11 — named trajectory signature preflight (export remains blocked)
+
+- **Code:** [846976f](https://github.com/cordillera-labs/aitna/commit/846976fc2a294247dfa97540d3a734acbcfedcc6) adds Python semantic diagnostics for unresolved named trajectory functions, incorrect argument count, and explicit return-kind mismatches with the animated channel. Existing fail-closed trajectory export rejection remains in place. This is a limited checker change, not native trajectory execution or Python/Rust parity.
+- **Verification:** GitHub accepted the source commit; no Python tests, Rust build, independent GLB decoding, or Blender render were executed in this environment (direct GitHub clone still fails DNS resolution). No quality or trajectory acceptance claimed. Strict geometry goldens and actual current-head CI need rechecking after this commit.
+- **Next:** Add checker regressions and Rust parity; integrate typed trajectory q(t) evaluation into shared animation IR and real GLB exporter; run the walking-leg source through independent Blender/Cycles inspection. I0–I3 and Q0–Q7 acceptance remain pending; PR #47 stays draft.
+
 ### 2026-11-11 — current-head CI evidence (trajectory integration still blocked)
 
 - **Head:** PR #47 remains draft at `9d4bb29b`. [Debian #43059882741](https://github.com/cordillera-labs/aitna/actions/runs/43059882741) failed at **Test geometry review parity (optimized, serialized)**; downstream release/render jobs were skipped. This is an actual strict gate failure, not a Rust parser compile failure.
