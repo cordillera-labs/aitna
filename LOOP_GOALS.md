@@ -1,3 +1,9 @@
+### 2026-11-11 — trajectory local-time input sort preflight (native execution pending)
+
+- **Code:** [dbf1185](https://github.com/cordillera-labs/aitna/commit/dbf1185f6ee7f9c134ec144ca63cd466517dec1c) rejects named `trajectory:` functions whose single declared argument is not `Scalar` (local time in seconds). This extends existing named-function arity/return preflight; it does not enable trajectory execution.
+- **Evidence:** GitHub accepted the checker source update. Local checkout is unavailable because `github.com` DNS resolution fails; Python/Rust tests, off-keyframe GLB decoding, Blender/Cycles renders and current-head CI have **not** been verified on this commit. No visual acceptance.
+- **Next:** Add executable checker regressions and Rust equivalent; implement typed q(t) evaluation and animation IR feeding real GLB sampling, then independently inspect the walking-leg and corrected arm Blender renders. I0–I3 and Q0–Q7 quality gates remain pending; PR #47 must stay draft.
+
 ### 2026-11-11 — named trajectory signature preflight (export remains blocked)
 
 - **Code:** [846976f](https://github.com/cordillera-labs/aitna/commit/846976fc2a294247dfa97540d3a734acbcfedcc6) adds Python semantic diagnostics for unresolved named trajectory functions, incorrect argument count, and explicit return-kind mismatches with the animated channel. Existing fail-closed trajectory export rejection remains in place. This is a limited checker change, not native trajectory execution or Python/Rust parity.
