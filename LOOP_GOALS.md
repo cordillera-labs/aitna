@@ -1,3 +1,10 @@
+### 2026-11-11 — consistent custom segment lengths in gait IK and velocity oracle (render pending)
+
+- **Production reference fix:** [89a467f](https://github.com/cordillera-labs/aitna/commit/89a467f25f24b75ddeccc177154cd19b8990cbc4) threads authored `thigh`/`shin` lengths through `gait()` and the `joint_kinematics()` call to `gait()`. Previously custom lengths affected the velocity Jacobian but pose IK silently used the fixed 0.88/0.84 m defaults, invalidating velocity closure for nondefault rigs.
+- **Regression:** [782921d](https://github.com/cordillera-labs/aitna/commit/782921d85e4977e3f0a616266db271c5c66de134) adds independent FK position and finite-difference velocity closure for two nondefault segment pairs, three periods and three off-keyframe phases. Run `python -m unittest discover -s tools/iterate -p 'test_leg_gait_fk_velocity.py'`. **Tests have not been executed** in this run.
+- **Acceptance and blockers:** This corrects the external gait oracle, not Python/Rust typed trajectory parsing, source-authored I1/I2 field integration, or native GLB sampling. No real Blender/Cycles images or off-keyframe GLB decode inspected. Previous phobos ownership, artifact quota and six missing anatomy goldens require fresh CI verification. Q0–Q7 visual acceptance remains pending; keep PR #47 draft.
+- **Next:** Execute regressions and inspect current-head CI; prioritize native typed trajectories, I1/I2 source-to-GLB and strict render evidence, without relaxing acceptance gates.
+
 ### 2026-11-10 — independent gait velocity-level FK closure regression (render pending)
 
 - **Code:** [c4a77c2](https://github.com/cordillera-labs/aitna/commit/c4a77c2b9272c02e6359eb235d055d08d1347f72) adds `tools/iterate/test_leg_gait_fk_velocity.py`. It reconstructs physical foot velocity from independently differentiated forward kinematics and the analytic joint rates across stance/swing and three periods; a separate centered-difference FK oracle checks off-keyframe velocities. Run `python -m unittest discover -s tools/iterate -p 'test_leg_gait_fk_velocity.py'`. These tests are committed but not executed in CI; no GLB or Blender render is claimed.
