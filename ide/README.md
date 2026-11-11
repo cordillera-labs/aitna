@@ -185,22 +185,22 @@ The set is PROVISIONAL — plan Q4 in
 ## Experimental direct Three.js target
 
 The existing work viewport still uses the proven GLB path by default. To try
-the first **direct Three.js snapshot** backend, add \`?direct-three\` to the IDE
+the first **direct Three.js snapshot** backend, add `?direct-three` to the IDE
 URL. This path requires a freshly rebuilt Rust/Wasm bundle with
-\`BuildSession.realize_three\`:
+`BuildSession.realize_three`:
 
 1. Compile/check using the normal browser Wasm session.
 2. Realize the same Rust meshes as the GLB exporter.
 3. Transfer native Z-up positions/indices and a versioned part/material manifest
-   to Three.js; bypass GLB assembly and \`GLTFLoader.parse\`.
+   to Three.js; bypass GLB assembly and `GLTFLoader.parse`.
 4. Keep the existing pose, selection and camera controls.
 
 This is **not yet a full parity target**: procedural/image textures and
 transmission are explicitly refused, the scene is rebuilt as a snapshot rather
 than patched incrementally, and WebGPU compute is not yet enabled. Use the
 default viewport for those assets. GLB export, its consumer-profile setting
-(including \`--target three\`), Blender output and the staged actual-GLB preview
-remain unchanged. CI runs \`ide/test/unit/direct-three-target.test.mjs\`; the
+(including `--target three`), Blender output and the staged actual-GLB preview
+remain unchanged. CI runs `ide/test/unit/direct-three-target.test.mjs`; the
 Rust native snapshot test covers coordinates, buffer offsets and refusal.
 
 ## How the loop works
