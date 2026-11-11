@@ -32,7 +32,7 @@ def solve_leg(x, z, thigh=0.88, shin=0.84):
 
 
 def gait(t, period=2.4, stance_fraction=0.60, stride=0.46,
-         hip_height=1.52, clearance=0.16):
+         hip_height=1.52, clearance=0.16, thigh=0.88, shin=0.84):
     """(hip, knee, ankle, world_foot_x, world_foot_z, contact)."""
     if not all(math.isfinite(v) for v in (t, period, stance_fraction, stride, hip_height, clearance)):
         raise ValueError("gait parameters must be finite")
@@ -47,7 +47,7 @@ def gait(t, period=2.4, stance_fraction=0.60, stride=0.46,
         foot_x = stride/2 + stride*smooth(u)
         foot_z = clearance*math.sin(math.pi*u)**4
         contact = 0
-    hip, knee = solve_leg(foot_x-hip_x, foot_z-hip_height)
+    hip, knee = solve_leg(foot_x-hip_x, foot_z-hip_height, thigh=thigh, shin=shin)
     # Offset is fixture-specific and must be calibrated against exported rig axes.
     ankle = 0.55-hip-knee
     return hip, knee, ankle, foot_x, foot_z, contact
@@ -92,7 +92,8 @@ def joint_kinematics(t, period=2.4, stance_fraction=0.60, stride=0.46,
     """
     hip, knee, _, _, _, _ = gait(
         t, period=period, stance_fraction=stance_fraction, stride=stride,
-        hip_height=hip_height, clearance=clearance)
+        hip_height=hip_height, clearance=clearance,
+        thigh=thigh, shin=shin)
     foot_vx, foot_vz, _, _ = foot_kinematics(
         t, period=period, stance_fraction=stance_fraction,
         stride=stride, clearance=clearance)
