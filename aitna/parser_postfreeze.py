@@ -326,12 +326,18 @@ class Parser:
         # `… over 0..1 pingpong`).
         mode = ""
         period = rate = ease = trajectory = None
+        seen_keys = set()
         while True:
             pk = self.peek()
             if pk.kind == "IDENT" and pk.val in ANIM_MODES:
                 mode = self.next().val
             elif pk.kind == "KEYARG" and pk.val in ANIM_KEYARGS:
-                key = self.next().val
+                key_tok = self.next()
+                key = key_tok.val
+                if key in seen_keys:
+                    raise ParseError(f"duplicate animate clause `{key}:`",
+                                     key_tok.line, key_tok.col)
+                seen_keys.add(key)
                 val = self.parse_postfix_or_block()
                 if self.at_sym("|>"):
                     raise ParseError(pipe_after_clause_msg(key),
