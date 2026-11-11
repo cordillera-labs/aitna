@@ -5978,6 +5978,8 @@ window.__ideTest = {
     isShared: isShared(curPath),
     sharedBannerVisible: !$("shared-banner")?.hidden,
     exportTarget,
+    viewportRenderer,
+    activeViewportRenderer: modelRoot.userData?.directThree ? "three" : "glb",
     lintTier,
     editorTab: layout.editorTab,
     editorHidden: layout.editorHidden,
