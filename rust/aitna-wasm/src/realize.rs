@@ -4208,3 +4208,62 @@ mini = shape {{
         std::fs::remove_dir_all(path).unwrap();
     }
 }
+
+
+#[cfg(test)]
+mod direct_three_tests {
+    use super::*;
+
+    #[test]
+    fn direct_three_snapshot_preserves_z_up_geometry_and_part_identity() {
+        let mesh = Mesh {
+            pos: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+            tris: vec![[0, 1, 2]],
+            ..Mesh::default()
+        };
+        let real = Realized {
+            joints: Vec::new(),
+            parts: vec![PartOut {
+                name: "mini__slab".into(),
+                part_id: "mini::slab".into(),
+                owner: None,
+                mesh: Some(mesh),
+                mats: None,
+                error: None,
+            }],
+            finish_notes: Vec::new(),
+            review_parts: vec![serde_json::json!({"name":"mini__slab","tris":1})],
+        };
+        let snapshot = build_three_scene("mini", &real).expect("direct target accepts mesh");
+        let manifest: serde_json::Value = serde_json::from_str(&snapshot.manifest).unwrap();
+        assert_eq!(manifest["aitna_three"], 1);
+        assert_eq!(manifest["parts"][0]["id"], "mini::slab");
+        assert_eq!(manifest["parts"][0]["index_count"], 3);
+        assert_eq!(snapshot.positions, vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(snapshot.indices, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn direct_three_refuses_invalid_triangle_indices() {
+        let mesh = Mesh {
+            pos: vec![[0.0, 0.0, 0.0]],
+            tris: vec![[0, 1, 2]],
+            ..Mesh::default()
+        };
+        let real = Realized {
+            joints: Vec::new(),
+            parts: vec![PartOut {
+                name: "bad".into(),
+                part_id: "bad".into(),
+                owner: None,
+                mesh: Some(mesh),
+                mats: None,
+                error: None,
+            }],
+            finish_notes: Vec::new(),
+            review_parts: Vec::new(),
+        };
+        assert!(build_three_scene("bad", &real)
+            .unwrap_err().contains("invalid triangle index"));
+    }
+}
