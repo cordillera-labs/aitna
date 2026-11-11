@@ -53,6 +53,33 @@ def gait(t, period=2.4, stance_fraction=0.60, stride=0.46,
     return hip, knee, ankle, foot_x, foot_z, contact
 
 
+
+def foot_kinematics(t, period=2.4, stance_fraction=0.60,
+                    stride=0.46, clearance=0.16):
+    """Analytic world-foot velocity and acceleration (m/s, m/s²).
+
+    Differentiates the same C2 swing fields used by gait(), rather than
+    finite-differencing a sampled GLB. At the periodic seam these are local
+    stride derivatives; world position is intentionally translated by stride.
+    """
+    if not all(math.isfinite(v) for v in
+               (t, period, stance_fraction, stride, clearance)):
+        raise ValueError("foot kinematics parameters must be finite")
+    if period <= 0 or not 0 < stance_fraction < 1 or stride <= 0 or clearance <= 0:
+        raise ValueError("invalid foot kinematics parameters")
+    phase = (t / period) % 1.0
+    if phase < stance_fraction:
+        return 0.0, 0.0, 0.0, 0.0
+    duration = period * (1.0 - stance_fraction)
+    u = (phase - stance_fraction) / (1.0 - stance_fraction)
+    s, c = math.sin(math.pi * u), math.cos(math.pi * u)
+    vx = stride * 30.0 * u*u * (1.0-u)**2 / duration
+    ax = stride * 60.0 * u * (1.0-u) * (1.0-2.0*u) / duration**2
+    vz = clearance * 4.0 * math.pi * s**3 * c / duration
+    az = clearance * 4.0 * math.pi**2 * (3.0*s*s*c*c - s**4) / duration**2
+    return vx, vz, ax, az
+
+
 def forward_leg(hip, knee, thigh=0.88, shin=0.84):
     """Independent sagittal FK oracle: hip at origin, x forward, z up."""
     return (thigh*math.sin(hip) + shin*math.sin(hip+knee),
@@ -118,12 +145,21 @@ def validate(samples=241, period=2.4):
     swing = [v[4] for i,v in enumerate(values)
              if i/(samples-1) > 0.60 and i < samples-1]
     assert swing and max(swing) > 0.15, "swing foot fails to clear the ground"
+    # Analytic quality metrics expose excessive swing accelerations even when
+    # contact, joint limits and IK/FK closure all pass.
+    swing_kinematics = [foot_kinematics(period * (0.60 + 0.40 * i / 512),
+                                       period=period) for i in range(513)]
+    peak_swing_speed = max(math.hypot(v[0], v[1]) for v in swing_kinematics)
+    peak_swing_acceleration = max(math.hypot(v[2], v[3]) for v in swing_kinematics)
+    assert all(math.isfinite(v) for row in swing_kinematics for v in row)
     stance_slide = max(v[3] for v in stance) - min(v[3] for v in stance)
     return {"stance_slide": stance_slide, "seam_jump_rad": seam,
             "seam_velocity_jump_rad_per_s": seam_velocity_error,
             "max_fk_error_m": fk_error, "swing_clearance_m": max(swing),
             "max_knee_rad": max(v[1] for v in values),
-            "landing_speed_m_per_s": swing_velocity}
+            "landing_speed_m_per_s": swing_velocity,
+            "peak_swing_speed_m_per_s": peak_swing_speed,
+            "peak_swing_acceleration_m_per_s2": peak_swing_acceleration}
 
 
 

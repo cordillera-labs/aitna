@@ -6,7 +6,7 @@ import contextlib
 from unittest.mock import patch
 import unittest
 
-from leg_gait_ik import gait, forward_leg, solve_leg, validate, validate_period_invariance, sample_times, main, smooth
+from leg_gait_ik import gait, forward_leg, solve_leg, validate, validate_period_invariance, sample_times, main, smooth, foot_kinematics
 
 
 class GaitInputValidation(unittest.TestCase):
@@ -175,6 +175,29 @@ class GaitInputValidation(unittest.TestCase):
 
         self.assertEqual(smooth(0.0), 0.0)
         self.assertEqual(smooth(1.0), 1.0)
+
+    def test_analytic_swing_kinematics_matches_independent_position_differences(self):
+        """Q7: physical swing velocity/acceleration must match authored foot path."""
+        for period in (1.2, 2.4, 4.8):
+            with self.subTest(period=period):
+                h = period * 1e-4
+                for phase in (0.65, 0.72, 0.83, 0.94):
+                    t = period * phase
+                    before = gait(t-h, period=period)
+                    middle = gait(t, period=period)
+                    after = gait(t+h, period=period)
+                    vx, vz, ax, az = foot_kinematics(t, period=period)
+                    for channel, velocity, acceleration in ((3, vx, ax), (4, vz, az)):
+                        measured_v = (after[channel]-before[channel]) / (2*h)
+                        measured_a = (after[channel]-2*middle[channel]+before[channel]) / h**2
+                        self.assertAlmostEqual(measured_v, velocity, delta=1e-5)
+                        self.assertAlmostEqual(measured_a, acceleration, delta=0.002)
+                for phase in (0.0, 0.3, 0.60, 1.0):
+                    self.assertEqual(foot_kinematics(phase*period, period=period),
+                                     (0.0, 0.0, 0.0, 0.0))
+                report = validate(period=period)
+                self.assertGreater(report["peak_swing_speed_m_per_s"], 0)
+                self.assertGreater(report["peak_swing_acceleration_m_per_s2"], 0)
 
     def test_nominal_gait_is_finite(self):
         for i in range(241):
