@@ -2809,6 +2809,14 @@ class Checker:
                         self.err("E-ANIM",
                                  f"animate '{st.name}': trajectory function "
                                  f"'{fn.name}' must take exactly one local-time argument", st)
+                    elif fn.params[0][1] not in (None, "Scalar"):
+                        # Local time is measured in seconds and is passed as a
+                        # scalar. An angle/distance input is not a time value;
+                        # do not silently feed it raw seconds at export.
+                        self.err("E-ANIM",
+                                 f"animate '{st.name}': trajectory function "
+                                 f"'{fn.name}' local-time argument must be Scalar "
+                                 f"(seconds), got {fn.params[0][1]}", st)
                     kind = self._channel_kind(self._sd, st.name)
                     if kind is not None and fn.ret is not None and fn.ret != kind:
                         self.err("E-ANIM",
