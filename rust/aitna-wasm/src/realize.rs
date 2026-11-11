@@ -112,6 +112,119 @@ impl RealizeOut {
     }
 }
 
+
+/// A direct Three.js scene snapshot. Geometry arrays are transferred as typed
+/// buffers to the browser, without producing or parsing a GLB.
+#[wasm_bindgen]
+pub struct ThreeSceneOut {
+    manifest: String,
+    positions: Vec<f32>,
+    indices: Vec<u32>,
+}
+
+#[wasm_bindgen]
+impl ThreeSceneOut {
+    /// Versioned scene manifest with part identities and buffer offsets.
+    pub fn manifest(&self) -> String {
+        self.manifest.clone()
+    }
+
+    /// Native Aitna Z-up vertex positions; three floats per vertex.
+    pub fn positions(&self) -> Vec<f32> {
+        self.positions.clone()
+    }
+
+    /// Part-local triangle indices, grouped by material slot.
+    pub fn indices(&self) -> Vec<u32> {
+        self.indices.clone()
+    }
+}
+
+/// Write a minimal *live* scene representation directly from the same realized
+/// parts the GLB writer uses. No GLB packing or glTF coordinate conversion.
+/// Textured finishes are explicitly unsupported in this first experimental
+/// slice; the caller keeps its last valid render on refusal.
+fn build_three_scene(shape: &str, real: &Realized) -> Result<ThreeSceneOut, String> {
+    let mut positions: Vec<f32> = Vec::new();
+    let mut indices: Vec<u32> = Vec::new();
+    let mut parts: Vec<serde_json::Value> = Vec::new();
+    for part in &real.parts {
+        let Some(mesh) = &part.mesh else { continue };
+        if mesh.pos.iter().flatten().any(|n| !n.is_finite() || (*n as f32).is_infinite()) {
+            return Err(format!("three: non-finite vertex in {}", part.part_id));
+        }
+        let pm = part.mats.as_ref();
+        if let Some(materials) = pm {
+            if materials.slots.iter().any(|slot|
+                !slot.tex.is_empty() || slot.flow.is_some() || !slot.decal.is_empty())
+            {
+                return Err(format!("three: textured finish on {} needs the future material/UV lowering", part.part_id));
+            }
+            if materials.slots.is_empty() {
+                return Err(format!("three: empty material slot table for {}", part.part_id));
+            }
+        }
+        let vertex_offset = positions.len() / 3;
+        for p in &mesh.pos {
+            positions.extend(p.iter().map(|n| *n as f32));
+        }
+        let index_offset = indices.len();
+        let slot_count = pm.map_or(1, |m| m.slots.len());
+        let mut groups = Vec::new();
+        for slot in 0..slot_count {
+            let start = indices.len() - index_offset;
+            for (ti, tri) in mesh.tris.iter().enumerate() {
+                let tri_slot = pm.and_then(|m| m.tri_slot.get(ti)).copied().unwrap_or(0) as usize;
+                if tri_slot >= slot_count {
+                    return Err(format!("three: invalid material slot on {}", part.part_id));
+                }
+                if tri_slot == slot {
+                    if tri.iter().any(|v| *v as usize >= mesh.pos.len()) {
+                        return Err(format!("three: invalid triangle index on {}", part.part_id));
+                    }
+                    indices.extend_from_slice(tri);
+                }
+            }
+            let count = indices.len() - index_offset - start;
+            if count > 0 {
+                groups.push(serde_json::json!({
+                    "start": start, "count": count, "material": slot
+                }));
+            }
+        }
+        let material_records: Vec<serde_json::Value> = pm.map_or_else(
+            || vec![serde_json::json!({"name":"aitna_default","pbr":{
+                "base_color":[0.72,0.72,0.74,1.0], "metallic":0.0,
+                "roughness":0.85, "alpha":1.0
+            }})],
+            |m| m.slots.iter().map(|s| serde_json::json!({
+                "name":s.name, "pbr":s.pbr
+            })).collect(),
+        );
+        parts.push(serde_json::json!({
+            "id":part.part_id,
+            "name":part.name,
+            "owner":part.owner,
+            "vertex_offset":vertex_offset,
+            "vertex_count":mesh.pos.len(),
+            "index_offset":index_offset,
+            "index_count":indices.len()-index_offset,
+            "groups":groups,
+            "materials":material_records,
+        }));
+    }
+    let manifest = serde_json::json!({
+        "aitna_three":1,
+        "shape":shape,
+        "parts":parts,
+        "review_parts":real.review_parts,
+        "finish_notes":real.finish_notes
+    });
+    Ok(ThreeSceneOut {
+        manifest:manifest.to_string(), positions, indices
+    })
+}
+
 /// Run one public realize entry under a stage recorder, and put the record on
 /// its result. The record never reaches the GLB or the review.
 fn timed(f: impl FnOnce() -> RealizeOut) -> RealizeOut {

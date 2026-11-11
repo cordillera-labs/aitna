@@ -494,6 +494,22 @@ impl BuildSession {
         })
     }
 
+
+    /// Experimental direct Three.js snapshot, using the cached realized parts
+    /// of this session. No GLB bytes or glTF material/pipeline lowering is run.
+    pub fn realize_three(&mut self) -> Result<super::ThreeSceneOut, JsError> {
+        if let Err(out) = self.prepare(None) {
+            return Err(JsError::new(&out.review));
+        }
+        let Some(Ok(ir)) = self.ir.as_ref() else {
+            return Err(JsError::new("three: missing compiled IR"));
+        };
+        let Some(real) = self.realized.as_ref() else {
+            return Err(JsError::new("three: missing realized parts"));
+        };
+        super::build_three_scene(&ir.shape, real).map_err(|e| JsError::new(&e))
+    }
+
     /// The first PREVIEW: the GLB with every texture channel left out, so a
     /// slot shows its scalar PBR factors and no raster is baked. When no slot
     /// needs a raster, this IS the full-quality GLB of
