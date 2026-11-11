@@ -1,3 +1,9 @@
+### 2026-11-11 — analytic periodic joint-rate seam regression (render pending)
+
+- **Code:** [d422cc8](https://github.com/cordillera-labs/aitna/commit/d422cc81660f2e67fb991bc6ceacec491137e979) adds a regression checking the actual analytic hip/knee/ankle angular velocities on both sides of the periodic seam across 1.2, 2.4 and 4.8 second clips. A closed pose without matching angular velocity is insufficient for a convincing loop. Run `python -m unittest discover -s tools/iterate -p 'test_leg_gait_fk_velocity.py'`.
+- **Evidence limits:** Test committed but not executed in this iteration. This is a source-level oracle, not independent GLB off-keyframe decoding or Blender/Cycles evidence. Previous phobos ownership, GitHub artifact quota and six missing anatomy goldens have not been freshly resolved. I0–I3 and Q0–Q7 visual acceptance remain pending; keep PR #47 draft.
+- **Next:** Execute regressions and current-head CI, prioritize production Python/Rust typed trajectory integration and source-authored I1/I2, and obtain independent matched Blender frames without weakening strict gates.
+
 ### 2026-11-11 — consistent custom segment lengths in gait IK and velocity oracle (render pending)
 
 - **Production reference fix:** [89a467f](https://github.com/cordillera-labs/aitna/commit/89a467f25f24b75ddeccc177154cd19b8990cbc4) threads authored `thigh`/`shin` lengths through `gait()` and the `joint_kinematics()` call to `gait()`. Previously custom lengths affected the velocity Jacobian but pose IK silently used the fixed 0.88/0.84 m defaults, invalidating velocity closure for nondefault rigs.
