@@ -1455,7 +1455,7 @@ mod tests {
     #[test]
     fn duplicate_animation_clauses_fail_closed() {
         for key in ["period", "rate", "ease", "trajectory"] {
-            let src = format!("s = shape {{\\n  animate knee loop {key}: 1 {key}: 2\\n}}\\n");
+            let src = format!("s = shape {{\n  animate knee loop {key}: 1 {key}: 2\n}}\n");
             match parse(&src) {
                 Err(ParseError::DuplicateAnimationClause { key: found, .. }) => assert_eq!(found, key),
                 other => panic!("duplicate {key} must fail: {other:?}"),
@@ -1465,7 +1465,7 @@ mod tests {
 
     #[test]
     fn animation_nested_named_args_do_not_count_as_duplicate_clauses() {
-        let src = "s = shape {\\n  animate knee loop period: 2 trajectory: gait(period: 1, rate: 3)\\n}\\n";
+        let src = "s = shape {\n  animate knee loop period: 2 trajectory: gait(period: 1, rate: 3)\n}\n";
         assert!(parse(src).is_ok(), "nested call labels must not be treated as animate clauses");
     }
 
