@@ -37,6 +37,37 @@ class GaitVelocityClosure(unittest.TestCase):
                     self.assertAlmostEqual(actual_vz, expected_vz, delta=1e-10)
                     self.assertAlmostEqual(dh + dk + da, 0, delta=1e-12)
 
+    def test_nondefault_segment_lengths_preserve_fk_velocity_closure(self):
+        # A customized rig must not solve positions with default lengths
+        # while differentiating a different Jacobian.
+        for thigh, shin in ((0.95, 0.80), (0.80, 0.95)):
+            for period in (1.2, 2.4, 4.8):
+                for phase in (0.2, 0.75, 0.9):
+                    with self.subTest(thigh=thigh, shin=shin, period=period, phase=phase):
+                        t = period * phase
+                        h = period * 1e-6
+                        kwargs = dict(period=period, thigh=thigh, shin=shin)
+                        q = gait(t, **kwargs)
+                        reconstructed = forward_leg(q[0], q[1], thigh, shin)
+                        expected = (q[3] - 0.46 * phase, q[4] - 1.52)
+                        for actual, target in zip(reconstructed, expected):
+                            self.assertAlmostEqual(actual, target, delta=1e-10)
+                        rates = joint_kinematics(t, **kwargs)
+                        before = gait(t - h, **kwargs)
+                        after = gait(t + h, **kwargs)
+                        observed = tuple(
+                            (b - a) / (2*h) for a, b in zip(
+                                forward_leg(before[0], before[1], thigh, shin),
+                                forward_leg(after[0], after[1], thigh, shin)))
+                        hip, knee = q[:2]
+                        predicted = (
+                            thigh*math.cos(hip)*rates[0]
+                            + shin*math.cos(hip+knee)*(rates[0]+rates[1]),
+                            thigh*math.sin(hip)*rates[0]
+                            + shin*math.sin(hip+knee)*(rates[0]+rates[1]))
+                        for actual, target in zip(predicted, observed):
+                            self.assertAlmostEqual(actual, target, delta=2e-6)
+
     def test_off_keyframe_fk_derivative_matches_joint_rates(self):
         for period in (1.2, 2.4, 4.8):
             h = period * 1e-6
