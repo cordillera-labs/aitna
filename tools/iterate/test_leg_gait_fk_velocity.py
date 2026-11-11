@@ -68,6 +68,22 @@ class GaitVelocityClosure(unittest.TestCase):
                         for actual, target in zip(predicted, observed):
                             self.assertAlmostEqual(actual, target, delta=2e-6)
 
+    def test_periodic_joint_rate_seam_matches_analytic_oracle(self):
+        # The periodic joint coordinates must also close in velocity. This
+        # catches a visible animation jerk even when the first and last GLB
+        # keys have identical rotations. Check both sides of the wrap without
+        # treating the translated world foot as a periodic position.
+        for period in (1.2, 2.4, 4.8):
+            with self.subTest(period=period):
+                epsilon = period * 1e-7
+                left = joint_kinematics(period - epsilon, period=period)
+                right = joint_kinematics(epsilon, period=period)
+                at_seam = joint_kinematics(0.0, period=period)
+                for a, b, c in zip(left, right, at_seam):
+                    self.assertTrue(all(math.isfinite(x) for x in (a, b, c)))
+                    self.assertAlmostEqual(a, c, delta=2e-5)
+                    self.assertAlmostEqual(b, c, delta=2e-5)
+
     def test_off_keyframe_fk_derivative_matches_joint_rates(self):
         for period in (1.2, 2.4, 4.8):
             h = period * 1e-6
