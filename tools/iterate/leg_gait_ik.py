@@ -11,7 +11,8 @@ import sys
 
 
 def smooth(u):
-    return u*u*(3-2*u)
+    """Minimum-jerk C2 swing progression, zero endpoint velocity/acceleration."""
+    return u*u*u*(10 + u*(-15 + 6*u))
 
 
 def solve_leg(x, z, thigh=0.88, shin=0.84):
@@ -44,7 +45,7 @@ def gait(t, period=2.4, stance_fraction=0.60, stride=0.46,
     else:
         u = (phase-stance_fraction)/(1-stance_fraction)
         foot_x = stride/2 + stride*smooth(u)
-        foot_z = clearance*math.sin(math.pi*u)**2
+        foot_z = clearance*math.sin(math.pi*u)**4
         contact = 0
     hip, knee = solve_leg(foot_x-hip_x, foot_z-hip_height)
     # Offset is fixture-specific and must be calibrated against exported rig axes.

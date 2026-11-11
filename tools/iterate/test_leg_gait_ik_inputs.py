@@ -6,7 +6,7 @@ import contextlib
 from unittest.mock import patch
 import unittest
 
-from leg_gait_ik import gait, forward_leg, solve_leg, validate, validate_period_invariance, sample_times, main
+from leg_gait_ik import gait, forward_leg, solve_leg, validate, validate_period_invariance, sample_times, main, smooth
 
 
 class GaitInputValidation(unittest.TestCase):
@@ -138,6 +138,38 @@ class GaitInputValidation(unittest.TestCase):
             for key, value in zip(("hip_flex_rad", "knee_flex_rad", "ankle_pitch_rad",
                                    "foot_x_world", "foot_z_world", "stance_contact"), expected):
                 self.assertEqual(float(row[key]), float(value))
+
+    def test_swing_has_c2_contact_transitions(self):
+        """Minimum-jerk swing should enter/leave stance without acceleration jumps.
+
+        Compare finite-difference acceleration of the world-space foot on
+        either side of toe-off. At the cycle seam remove the authored stride
+        translation before comparing local foot coordinates.
+        """
+        h = 1e-4
+        for period in (1.2, 2.4, 4.8):
+            with self.subTest(period=period):
+                def foot(phase):
+                    t = phase * period
+                    q = gait(t, period=period)
+                    # Unwrap the world-space stride translation at the seam.
+                    return (q[3] + (0.46 if phase < 0 else 0), q[4])
+
+                for channel in (0, 1):
+                    # Toe-off: stance acceleration is zero.
+                    left = (foot(0.60)[channel] - 2*foot(0.60-h)[channel]
+                            + foot(0.60-2*h)[channel]) / (period*h)**2
+                    right = (foot(0.60+2*h)[channel] - 2*foot(0.60+h)[channel]
+                             + foot(0.60)[channel]) / (period*h)**2
+                    self.assertLess(abs(right-left), 0.05)
+                # Swing terminates at phase 1.0, next stance at phase 0.
+                for channel in (0, 1):
+                    left = (foot(1.0)[channel] - 2*foot(1.0-h)[channel]
+                            + foot(1.0-2*h)[channel]) / (period*h)**2
+                    self.assertLess(abs(left), 0.05)
+
+        self.assertEqual(smooth(0.0), 0.0)
+        self.assertEqual(smooth(1.0), 1.0)
 
     def test_nominal_gait_is_finite(self):
         for i in range(241):
