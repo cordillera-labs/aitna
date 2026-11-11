@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   channel_tracks, check_module, edit, initSync, ir_wire, probe, rewrite, synthesize, realize_glb,
-  realize_glb_with_overlays, version,
+  realize_glb_with_overlays, version, BuildSession,
 } from "../src/wasm/aitna_wasm.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -139,6 +139,27 @@ check("the compile-loop exports are present",
   const synth = JSON.parse(synthesize(synthSrc, "s.aitna", "b", "[0.5,0,0]", "null", "s", "{}", JSON.stringify({ "s.aitna": synthSrc })));
   check("synthesize: generated export returns paint candidates and highlight triangles",
     synth.shape === "s" && synth.candidates.some((c) => c.kind === "planar" && c.tris.length), JSON.stringify(synth));
+}
+
+// Direct three target: the same Wasm BuildSession emits a scene manifest and
+// raw native Z-up vertex/index data, with no GLB writer or GLTFLoader involved.
+{
+  const src = "mini = shape {\n  part block = cube(1)\n}\n";
+  const session = new BuildSession(src, "mini.aitna", "{}", "{}");
+  const out = session.realize_three();
+  const manifest = JSON.parse(out.manifest());
+  const vertices = out.positions();
+  const indices = out.indices();
+  check("three: a compiled session emits a versioned scene with part IDs",
+    manifest.aitna_three === 1 && manifest.parts.length === 1
+    && typeof manifest.parts[0].id === "string");
+  check("three: native buffers are nonempty and consistently laid out",
+    vertices instanceof Float32Array && indices instanceof Uint32Array
+    && vertices.length % 3 === 0 && indices.length % 3 === 0
+    && manifest.parts[0].vertex_count === vertices.length / 3
+    && manifest.parts[0].index_count === indices.length);
+  out.free();
+  session.free();
 }
 
 // ---- the compile loop the IDE runs client-side ------------------------------
