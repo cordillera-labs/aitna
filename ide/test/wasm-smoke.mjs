@@ -186,6 +186,26 @@ check("the compile-loop exports are present",
     uv.length === out.positions().length / 3 * 2 * manifest.uv_layers);
   check("three textures: embedded raster starts with PNG signature",
     Array.from(textureBytes.slice(0, 8)).join(",") === "137,80,78,71,13,10,26,10");
+  // Rasters for the direct scene are byte-for-byte those of the existing
+  // GLB target. There is no competing implementation of Aitna's texture laws.
+  const glb = realize_glb(src, name, "");
+  const glbBytes = glb.glb();
+  const view = new DataView(glbBytes.buffer, glbBytes.byteOffset, glbBytes.byteLength);
+  const jsonLength = view.getUint32(12, true);
+  const gltf = JSON.parse(new TextDecoder().decode(glbBytes.subarray(20, 20 + jsonLength)));
+  const binaryStart = 20 + jsonLength + 8;
+  const embedded = (gltf.images || []).map((img) => {
+    const v = gltf.bufferViews[img.bufferView];
+    const start = binaryStart + (v.byteOffset || 0);
+    return glbBytes.subarray(start, start + v.byteLength);
+  });
+  const parity = manifest.textures.every((t) => {
+    const image = textureBytes.subarray(t.offset, t.offset + t.length);
+    return embedded.some((b) => Buffer.from(b).equals(Buffer.from(image)));
+  });
+  check("three textures: exported rasters equal the GLB target's images",
+    parity && manifest.textures.length > 0);
+  glb.free();
   out.free();
   session.free();
 }
