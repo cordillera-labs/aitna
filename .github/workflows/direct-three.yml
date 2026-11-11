@@ -1,0 +1,43 @@
+name: Aitna direct Three.js target
+
+on:
+  pull_request:
+    paths:
+      - 'ide/src/main.js'
+      - 'ide/src/core-worker.js'
+      - 'ide/src/three-target.js'
+      - 'ide/test/unit/**'
+      - '.github/workflows/direct-three.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  node-tests:
+    name: Direct scene adapter and IDE unit tests
+    runs-on: [self-hosted, linux, x64]
+    container:
+      image: ubuntu:24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 15
+    steps:
+      - name: Prepare Node test environment
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install locked frontend dependencies
+        working-directory: ide
+        run: npm ci
+      - name: Run IDE unit and direct-scene adapter tests
+        working-directory: ide
+        run: npm run test:unit
+      - name: Build browser application
+        working-directory: ide
+        run: npm run build
