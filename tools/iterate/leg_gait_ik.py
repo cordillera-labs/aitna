@@ -178,7 +178,9 @@ def main():
     writer.writerow(("time_s","hip_flex_rad","knee_flex_rad","ankle_pitch_rad",
                      "foot_x_world","foot_z_world","stance_contact"))
     for t in sample_times(args.period, args.fps):
-        # Preserve binary64 coordinates and timestamps for downstream fitting. Nine\n        # decimal places silently quantized short clips and high-rate exports.\n        writer.writerow((format(t, ".17g"), *(format(v, ".17g") for v in gait(t, period=args.period))))
+        # Preserve binary64 coordinates and timestamps for downstream fitting.
+        # Nine decimal places quantize short clips and high-rate exports.
+        writer.writerow((format(t, ".17g"), *(format(v, ".17g") for v in gait(t, period=args.period))))
 
 
 if __name__ == "__main__":
