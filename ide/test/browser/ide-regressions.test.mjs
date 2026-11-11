@@ -8,6 +8,66 @@ let harness;
 before(async () => { harness = await startBrowserHarness(); });
 after(async () => { await harness?.close(); });
 
+test("settings switch the viewport between GLB and direct Three.js, without changing export",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "chalice.aitna", "chalice");
+
+    const before = await page.evaluate(() => window.__ideTest.getState());
+    assert.equal(before.viewportRenderer, "glb");
+    assert.equal(before.activeViewportRenderer, "glb");
+    const originalProfile = before.exportTarget;
+    const originalSource = before.source;
+
+    await page.locator("#settings-menu > summary").click();
+    await page.selectOption("#renderer-select", "three");
+    await page.waitForFunction(() => {
+      const state = window.__ideTest.getState();
+      return state.viewportRenderer === "three" && state.activeViewportRenderer === "three";
+    }, null, { timeout: 120_000 });
+    const direct = await page.evaluate(() => ({
+      mode: window.__ideTest.getState().viewportRenderer,
+      profile: window.__ideTest.getState().exportTarget,
+      source: window.__ideTest.getState().source,
+      saved: localStorage.getItem("aitna-ide-viewport-renderer"),
+      meshCount: window.__ideTest.getMeshParts().length,
+    }));
+    assert.equal(direct.saved, "three");
+    assert.equal(direct.profile, originalProfile);
+    assert.equal(direct.source, originalSource);
+    assert.ok(direct.meshCount > 0, "the direct renderer must display actual geometry");
+
+    await page.selectOption("#renderer-select", "glb");
+    await page.waitForFunction(() => {
+      const state = window.__ideTest.getState();
+      return state.viewportRenderer === "glb" && state.activeViewportRenderer === "glb";
+    }, null, { timeout: 120_000 });
+    await page.reload();
+    await page.waitForFunction(() => !!window.__ideTest?.getState, null, { timeout: 30_000 });
+    const afterReload = await page.evaluate(() => ({
+      mode: window.__ideTest.getState().viewportRenderer,
+      saved: localStorage.getItem("aitna-ide-viewport-renderer"),
+      desktop: document.getElementById("renderer-select").value,
+      mobile: document.getElementById("mobile-renderer-select").value,
+    }));
+    assert.deepEqual(afterReload, {
+      mode: "glb", saved: "glb", desktop: "glb", mobile: "glb",
+    });
+  });
+
+test("mobile settings also change and persist the viewport renderer",
+  { timeout: 120_000 }, async (t) => {
+    const page = await harness.newPage(t, { viewport: { width: 390, height: 760 } });
+    await page.locator("#mobile-menu-btn").click();
+    await page.selectOption("#mobile-renderer-select", "three");
+    const mode = await page.evaluate(() => ({
+      mobile: document.getElementById("mobile-renderer-select").value,
+      desktop: document.getElementById("renderer-select").value,
+      saved: localStorage.getItem("aitna-ide-viewport-renderer"),
+    }));
+    assert.deepEqual(mode, { mobile: "three", desktop: "three", saved: "three" });
+  });
+
 test("selecting a part in an example preserves source and focuses its declaration",
   { timeout: 180_000 }, async (t) => {
     const page = await harness.newPage(t);
