@@ -45,6 +45,7 @@ import * as share from "./share.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
+import { buildDirectThreeScene } from "./three-target.js";
 
 // ------------------------------------------------------------ state --------
 // The client-side realizer runs in a Web Worker (see `wasmRealize` /
@@ -55,6 +56,9 @@ import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 // worker (a wasm panic that unwound past `catch_unwind`, an infinite loop in
 // a pathological program) parked forever.
 const WASM_WORKER_TIMEOUT_MS = 30000;
+// Experimental native scene target: keep existing GLB viewport as the default
+// until the direct material/UV lowering passes its full parity gates.
+const DIRECT_THREE = new URLSearchParams(location.search).has("direct-three");
 
 // A design that arrived over a SHARE LINK is source from a stranger — the
 // visitor never typed it (plan §6.6). The 30 s budget above was sized for the
@@ -3855,6 +3859,17 @@ async function sessionRealize(gen, stage, target = exportTarget, size = undefine
   return { buf: r.buf, review: r.review, timings: r.timings || null, final: r.final !== false };
 }
 
+
+// A direct scene snapshot reuses the same session compile/realized geometry,
+// but never asks the GLB writer to assemble bytes. The worker transfers two
+// typed arrays plus a small manifest.
+async function sessionRealizeThree(gen) {
+  const r = await sessionCall({ op: "session_three", gen });
+  if (r.stale) return { failed: true, stale: true, reason: "stale build" };
+  if (!r.ok) return { failed: true, reason: r.error || "direct Three.js scene refused" };
+  return { three: r.three, review: r.review, timings: r.timings || null };
+}
+
 // The full stage as a STAGED bake (live-edit plan, step 2 follow-up): one worker
 // message for each material, so the worker checks the generation between two
 // materials. A newer edit then waits for at most ONE material bake, not for
@@ -3945,6 +3960,24 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     // the service is absent, still realize the model locally and say that the
     // selected physical claim could not be checked.
     const useLocal = !needsPhysicalService || !serviceUp;
+    // Phase 1 of the direct Three.js target: retain the compiled/realized
+    // session, but skip GLB serialization, GLTFLoader and whole-scene format
+    // conversions. Only opted-in untextured materials are supported here.
+    if (DIRECT_THREE && useLocal && session) {
+      const direct = await timedCall(pipe, "realize_three", () => sessionRealizeThree(session));
+      if (!requestIsCurrent() || direct.stale) { stale(); return; }
+      if (direct.failed) {
+        pill("pill-build", ("three: " + direct.reason).slice(0, 85), "err");
+        if (!background) setRenderState({ stale: true, failed: true });
+        if (pipe) { pipe.stop = "three-failed"; pipe.reason = direct.reason; }
+        return;
+      }
+      showThreeModel(direct.three, direct.review, {
+        pipe, background, hash, physicalReviewUnavailable: needsPhysicalService && !serviceUp,
+        requestedLintTier,
+      });
+      return;
+    }
     const progressive = useLocal && !!session && !background;
     const local = useLocal
       ? await timedCall(pipe, "realize", () => (session
@@ -4012,6 +4045,45 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     buildCount = Math.max(0, buildCount - 1);
     building = buildCount > 0;
   }
+}
+
+
+// Direct Three.js realization: no GLB container, GLTFLoader parsing, Y-up
+// conversion or glTF hierarchy flattening. The source geometry is already
+// in Aitna's Z-up frame and the usual pose engine owns its world matrices.
+function showThreeModel(data, review, { pipe, background, hash,
+                                        physicalReviewUnavailable, requestedLintTier }) {
+  const start = performance.now();
+  // Build and validate before touching the visible scene. A malformed
+  // snapshot cannot discard the last good render.
+  const built = buildDirectThreeScene(data);
+  const old = modelRoot;
+  modelRoot = built.root;
+  partMeshes.clear();
+  for (const [name, meshes] of built.partMeshes) partMeshes.set(name, meshes);
+  scene.remove(old);
+  scene.add(modelRoot);
+  disposeGroup(old);
+  renderedGeoHash = hash;
+  renderedFinal = true;
+  if (pipe) {
+    pipe.calls.three_scene_create = performance.now() - start;
+    pipe.three_bytes = built.bytes;
+    pipe.frame_final = true;
+    if (pipelineFrame && pipelineFrame !== pipe) closePipelineRecord(pipelineFrame, "superseded");
+    markPipeline(pipe, "three_scene_swap_end");
+    pipelineFrame = pipe;
+  }
+  if (!background) {
+    pill("pill-build", physicalReviewUnavailable
+      ? "model ready · physical review needs the analysis service"
+      : "model ready · direct three", physicalReviewUnavailable ? "warn" : "ok");
+  }
+  setRenderState({});
+  pill("pill-mesh", partMeshes.size + "/" + asset.parts.length
+    + " parts · direct " + ((built.bytes / 1024) | 0) + " KB");
+  applyReview(review);
+  if (!fitted) { fitCamera(); fitted = true; }
 }
 
 // Load one GLB and swap it into the viewport. `final` is false for a preview
