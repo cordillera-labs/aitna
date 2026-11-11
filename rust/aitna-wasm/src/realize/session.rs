@@ -507,7 +507,11 @@ impl BuildSession {
         let Some(real) = self.realized.as_ref() else {
             return Err(JsError::new("three: missing realized parts"));
         };
-        super::build_three_scene(&ir.shape, real).map_err(|e| JsError::new(&e))
+        let Ok((_, base_dir)) = &self.workspace else {
+            unreachable!("prepared session has a workspace")
+        };
+        super::build_three_scene(&ir.shape, real, Some(base_dir.as_path()))
+            .map_err(|e| JsError::new(&e))
     }
 
     /// The first PREVIEW: the GLB with every texture channel left out, so a
