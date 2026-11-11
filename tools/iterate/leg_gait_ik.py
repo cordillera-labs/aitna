@@ -84,7 +84,7 @@ def validate(samples=241, period=2.4):
     # World-space positions advance by one stride per cycle. Compare local
     # coordinates after subtracting that translation; otherwise a physically
     # continuous planted-to-planted gait appears to teleport at the seam.
-    end = gait(period - 1e-8, period=period)
+    end = gait(period * (1.0 - 1e-6), period=period)
     start = gait(0, period=period)
     relative_end_x = end[3] - 0.46
     assert abs(relative_end_x - start[3]) < 1e-7, (
@@ -100,7 +100,7 @@ def validate(samples=241, period=2.4):
     assert swing_velocity < 1e-3, f"swing foot lands with velocity {swing_velocity}"
     # Compare the *relative* foot and joint pose across the wrapping boundary.
     seam = max(abs(a-b) for a,b in zip(gait(0, period=period)[:3],
-                                       gait(period-1e-6, period=period)[:3]))
+                                       gait(period * (1.0 - 1e-6), period=period)[:3]))
     assert seam < 1e-4, f"pose discontinuity at cycle seam: {seam}"
     # C1 periodic joint continuity is a separate acceptance condition from
     # matching positions. A source gait can look closed at the seam while

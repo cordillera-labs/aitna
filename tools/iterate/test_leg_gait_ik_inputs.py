@@ -126,7 +126,8 @@ class GaitInputValidation(unittest.TestCase):
         """The CSV is numerical interchange, not a nine-decimal display format."""
         period = 0.0000000004
         out = io.StringIO()
-        with patch("sys.argv", ["leg_gait_ik.py", "--fps", "60", "--period", str(period)]):
+        with patch("sys.argv", ["leg_gait_ik.py", "--fps", "60", "--period", str(period)]), \
+             patch("leg_gait_ik.validate"), patch("leg_gait_ik.validate_period_invariance"):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
                 main()
         rows = list(csv.DictReader(io.StringIO(out.getvalue())))
