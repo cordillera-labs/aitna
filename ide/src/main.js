@@ -46,6 +46,8 @@ import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { buildDirectThreeScene, disposeDirectThreeScene } from "./three-target.js";
+import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
+  from "./renderer-setting.js";
 
 // ------------------------------------------------------------ state --------
 // The client-side realizer runs in a Web Worker (see `wasmRealize` /
@@ -56,9 +58,12 @@ import { buildDirectThreeScene, disposeDirectThreeScene } from "./three-target.j
 // worker (a wasm panic that unwound past `catch_unwind`, an infinite loop in
 // a pathological program) parked forever.
 const WASM_WORKER_TIMEOUT_MS = 30000;
-// Experimental native scene target: keep existing GLB viewport as the default
-// until the direct material/UV lowering passes its full parity gates.
-const DIRECT_THREE = new URLSearchParams(location.search).has("direct-three");
+// The direct Three.js target is experimental. A persisted viewport setting
+// selects it without a URL flag; ?direct-three remains a compatibility default.
+let viewportRenderer = initialViewportRenderer(
+  localStorage.getItem(VIEWPORT_RENDERER_KEY), location.search);
+// null until the generated Wasm bundle reports whether it supports direct scenes.
+let directThreeCapability = null;
 
 // A design that arrived over a SHARE LINK is source from a stranger — the
 // visitor never typed it (plan §6.6). The 30 s budget above was sized for the
@@ -3687,6 +3692,42 @@ function synthesizeViaCore(body) {
 // parameter, so a server-built GLB is always `generic`.
 const TARGET_KEY = "aitna-ide-target";
 let exportTarget = "generic";
+// Viewport renderer is independent of the GLB export consumer profile.
+function syncViewportRendererControls() {
+  const unavailable = wasmDisabled || directThreeCapability === false;
+  for (const id of ["renderer-select", "mobile-renderer-select"]) {
+    const select = $(id);
+    if (!select) continue;
+    select.value = viewportRenderer;
+    const option = [...select.options].find((item) => item.value === "three");
+    if (option) {
+      option.disabled = unavailable;
+      option.title = unavailable
+        ? "Direct Three.js needs a current browser Wasm build session"
+        : "Experimental: direct scene buffers without the GLB round-trip";
+    }
+  }
+}
+
+// Recompile against the same source and IR, forcing a backend-specific scene
+// replacement even if the geometry hash is unchanged. Incrementing buildGen
+// through recompile() also cancels any older async build.
+function setViewportRenderer(mode) {
+  if (!isViewportRenderer(mode)) { syncViewportRendererControls(); return; }
+  if (mode === "three" && (wasmDisabled || directThreeCapability === false)) {
+    pill("pill-build", "direct Three.js unavailable: rebuild browser Wasm", "err");
+    syncViewportRendererControls();
+    return;
+  }
+  if (mode === viewportRenderer) { syncViewportRendererControls(); return; }
+  viewportRenderer = mode;
+  localStorage.setItem(VIEWPORT_RENDERER_KEY, mode);
+  syncViewportRendererControls();
+  renderedFinal = false;
+  renderedGeoHash = null;
+  if (scenePath || curPath) recompile();
+}
+
 const LINT_TIER_KEY = "aitna-ide-lint-tier";
 const LINT_TIERS = ["standard", "animation", "mechanism"];
 const LINT_TIER_LABEL = {
@@ -3816,6 +3857,11 @@ async function loadCore() {
   // `?no-session` pins the one-call path, so a test can compare the two.
   sessionSupported = !!r.value.session && !wasmDisabled
     && !new URLSearchParams(location.search).has("no-session");
+  directThreeCapability = sessionSupported && !!r.value.three;
+  syncViewportRendererControls();
+  if (viewportRenderer === "three" && !directThreeCapability) {
+    pill("pill-build", "direct Three.js requires a current Wasm bundle", "err");
+  }
   if (version !== WASM_EXPECT.version || arity !== WASM_EXPECT.realizeArity) {
     const msg = `stale wasm bundle: version ${version} / realize arity ${arity}, `
       + `expected ${WASM_EXPECT.version} / ${WASM_EXPECT.realizeArity}`;
@@ -3942,8 +3988,9 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
   building = true;
   const want = expectedPath;
   const requestedLintTier = lintTier;
+  const requestedRenderer = viewportRenderer;
   const requestIsCurrent = () => want === (scenePath || curPath)
-    && requestedLintTier === lintTier && isCurrent();
+    && requestedLintTier === lintTier && requestedRenderer === viewportRenderer && isCurrent();
   const stale = () => { if (pipe) pipe.stop = "stale"; };
   if (!requestIsCurrent()) {
     buildCount--;
@@ -3959,11 +4006,16 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     // Animation/mechanical reviews use Blender's swept geometry analysis. If
     // the service is absent, still realize the model locally and say that the
     // selected physical claim could not be checked.
-    const useLocal = !needsPhysicalService || !serviceUp;
-    // Phase 1 of the direct Three.js target: retain the compiled/realized
-    // session, but skip GLB serialization, GLTFLoader and whole-scene format
-    // conversions. Only opted-in untextured materials are supported here.
-    if (DIRECT_THREE && useLocal && session) {
+    const useLocal = requestedRenderer === "three" || !needsPhysicalService || !serviceUp;
+    // The direct backend stays a separate viewport target, even when the user
+    // selects a GLB export profile named "three". No silent fallback to GLB.
+    if (requestedRenderer === "three") {
+      if (!session || directThreeCapability !== true) {
+        pill("pill-build", "direct Three.js requires a current Wasm build session", "err");
+        if (!background) setRenderState({ stale: true, failed: true });
+        if (pipe) { pipe.stop = "three-unavailable"; }
+        return;
+      }
       const direct = await timedCall(pipe, "realize_three", () => sessionRealizeThree(session));
       if (!requestIsCurrent() || direct.stale) { stale(); return; }
       if (direct.failed) {
@@ -3973,7 +4025,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
         return;
       }
       await showThreeModel(direct.three, direct.review, {
-        pipe, background, hash, physicalReviewUnavailable: needsPhysicalService && !serviceUp,
+        pipe, background, hash, physicalReviewUnavailable: needsPhysicalService,
         requestedLintTier, isCurrent: requestIsCurrent,
       });
       return;
@@ -4081,7 +4133,7 @@ async function showThreeModel(data, review, { pipe, background, hash,
   }
   if (!background) {
     pill("pill-build", physicalReviewUnavailable
-      ? "model ready · physical review needs the analysis service"
+      ? "direct three · physical review requires GLB mode"
       : "model ready · direct three", physicalReviewUnavailable ? "warn" : "ok");
   }
   setRenderState({});
@@ -6536,6 +6588,11 @@ ws.onExternalChange((path) => {
   };
 })();
 
+syncViewportRendererControls();
+for (const id of ["renderer-select", "mobile-renderer-select"]) {
+  const select = $(id);
+  if (select) select.onchange = () => setViewportRenderer(select.value);
+}
 syncLintTierControls();
 for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
   const select = $(id);
@@ -6572,6 +6629,7 @@ function setMobileMenu(open) {
     const desktopTarget = $("target-select");
     mobileTarget.innerHTML = desktopTarget.innerHTML;
     mobileTarget.value = desktopTarget.value;
+    syncViewportRendererControls();
     syncLintTierControls();
     syncMobileStatus();
   }
