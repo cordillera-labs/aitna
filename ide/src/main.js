@@ -45,7 +45,7 @@ import * as share from "./share.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
-import { buildDirectThreeScene } from "./three-target.js";
+import { buildDirectThreeScene, disposeDirectThreeScene } from "./three-target.js";
 
 // ------------------------------------------------------------ state --------
 // The client-side realizer runs in a Web Worker (see `wasmRealize` /
@@ -3972,9 +3972,9 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
         if (pipe) { pipe.stop = "three-failed"; pipe.reason = direct.reason; }
         return;
       }
-      showThreeModel(direct.three, direct.review, {
+      await showThreeModel(direct.three, direct.review, {
         pipe, background, hash, physicalReviewUnavailable: needsPhysicalService && !serviceUp,
-        requestedLintTier,
+        requestedLintTier, isCurrent: requestIsCurrent,
       });
       return;
     }
@@ -4051,12 +4051,17 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
 // Direct Three.js realization: no GLB container, GLTFLoader parsing, Y-up
 // conversion or glTF hierarchy flattening. The source geometry is already
 // in Aitna's Z-up frame and the usual pose engine owns its world matrices.
-function showThreeModel(data, review, { pipe, background, hash,
-                                        physicalReviewUnavailable, requestedLintTier }) {
+async function showThreeModel(data, review, { pipe, background, hash,
+                                              physicalReviewUnavailable, requestedLintTier,
+                                              isCurrent = () => true }) {
   const start = performance.now();
   // Build and validate before touching the visible scene. A malformed
   // snapshot cannot discard the last good render.
-  const built = buildDirectThreeScene(data);
+  const built = await buildDirectThreeScene(data);
+  if (!isCurrent()) {
+    disposeDirectThreeScene(built.root);
+    return;
+  }
   const old = modelRoot;
   modelRoot = built.root;
   partMeshes.clear();
@@ -4190,6 +4195,10 @@ async function showModel(buf, review, { pipe, background, hash, physicalReviewUn
 }
 
 function disposeGroup(g) {
+  if (g.userData?.directThree) {
+    disposeDirectThreeScene(g);
+    return;
+  }
   g.traverse((o) => {
     if (o.isMesh) {
       o.geometry?.dispose();

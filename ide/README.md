@@ -195,9 +195,14 @@ URL. This path requires a freshly rebuilt Rust/Wasm bundle with
    to Three.js; bypass GLB assembly and `GLTFLoader.parse`.
 4. Keep the existing pose, selection and camera controls.
 
-This is **not yet a full parity target**: procedural/image textures and
-transmission are explicitly refused, the scene is rebuilt as a snapshot rather
-than patched incrementally, and WebGPU compute is not yet enabled. Use the
+Direct Three.js now accepts baked procedural/image material channels where the
+existing GLB material rasterizer can lower them, including surface atlases,
+per-corner UVs, generated/chart projections, packed metallic/roughness,
+normal maps and emissive maps. The images are decoded and uploaded through
+Three.js without GLB serialization. **Still experimental:** transmission and
+unrepresentable material expressions are refused, full-scene snapshot replacement
+is still used instead of incremental GPU patches, and WebGPU compute is not yet
+enabled. Use the
 default viewport for those assets. GLB export, its consumer-profile setting
 (including `--target three`), Blender output and the staged actual-GLB preview
 remain unchanged. CI runs `ide/test/unit/direct-three-target.test.mjs`; the

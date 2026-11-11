@@ -150,14 +150,42 @@ check("the compile-loop exports are present",
   const manifest = JSON.parse(out.manifest());
   const vertices = out.positions();
   const indices = out.indices();
+  const uvs = out.uvs();
+  const textureBytes = out.texture_bytes();
   check("three: a compiled session emits a versioned scene with part IDs",
-    manifest.aitna_three === 1 && manifest.parts.length === 1
+    manifest.aitna_three === 2 && manifest.parts.length === 1
     && typeof manifest.parts[0].id === "string");
   check("three: native buffers are nonempty and consistently laid out",
     vertices instanceof Float32Array && indices instanceof Uint32Array
     && vertices.length % 3 === 0 && indices.length % 3 === 0
     && manifest.parts[0].vertex_count === vertices.length / 3
-    && manifest.parts[0].index_count === indices.length);
+    && manifest.parts[0].index_count === indices.length
+    && uvs.length === vertices.length / 3 * 2 * manifest.uv_layers
+    && textureBytes.length === 0);
+  out.free();
+  session.free();
+}
+
+
+// Procedural surfaces, including SOLID surface atlases, must travel through
+// the same rasterizer used by GLB, not a second hand-written texture evaluator.
+{
+  const name = "tex_patterns_probe.aitna";
+  const src = readFileSync(join(ROOT, "aitna", "eval", "programs", name), "utf8");
+  const session = new BuildSession(src, name, "{}", "{}");
+  const out = session.realize_three();
+  const manifest = JSON.parse(out.manifest());
+  const textureBytes = out.texture_bytes();
+  const uv = out.uvs();
+  const anyMap = manifest.parts.some((p) => p.materials.some(
+    (m) => m.pbrMetallicRoughness?.baseColorTexture?.index !== undefined));
+  check("three textures: procedural patterns generate real baked image records",
+    manifest.aitna_three === 2 && manifest.textures.length > 0
+    && textureBytes.length > 8 && anyMap);
+  check("three textures: native UVs cover every expanded mesh vertex",
+    uv.length === out.positions().length / 3 * 2 * manifest.uv_layers);
+  check("three textures: embedded raster starts with PNG signature",
+    Array.from(textureBytes.slice(0, 8)).join(",") === "137,80,78,71,13,10,26,10");
   out.free();
   session.free();
 }

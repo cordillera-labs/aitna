@@ -160,8 +160,10 @@ function threeReply(out) {
   const manifest = JSON.parse(out.manifest());
   const positions = out.positions();
   const indices = out.indices();
+  const uvs = out.uvs();
+  const textureBytes = out.texture_bytes();
   out.free();
-  if (manifest.aitna_three !== 1) {
+  if (manifest.aitna_three !== 2) {
     return { ok: false, error: "unsupported Three.js scene protocol version" };
   }
   const advisories = (manifest.review_parts || [])
@@ -174,11 +176,26 @@ function threeReply(out) {
       parts: note.parts || [],
     });
   }
+  for (const [slot, message] of manifest.advisories?.tree || []) {
+    advisories.push({ code: "W-TEX-TREE", msg: message, parts: [slot] });
+  }
+  for (const name of manifest.advisories?.decode || []) {
+    advisories.push({ code: "W-TEX-DECODE", msg: "texture decode differs from material slot",
+      parts: [name] });
+  }
+  for (const name of manifest.advisories?.mixed_space || []) {
+    advisories.push({ code: "W-TEX-SPACE", msg: "mixed metallic/roughness UV spaces",
+      parts: [name] });
+  }
+  for (const name of manifest.advisories?.units || []) {
+    advisories.push({ code: "W-TEX-UNITS", msg: "composed texture pitch requires a fallback",
+      parts: [name] });
+  }
   return {
     ok: true,
-    three: { manifest, positions, indices },
+    three: { manifest, positions, indices, uvs, textureBytes },
     review: { parts: (manifest.review_parts || []).length, advisories },
-    transfer: [positions.buffer, indices.buffer],
+    transfer: [positions.buffer, indices.buffer, uvs.buffer, textureBytes.buffer],
   };
 }
 
