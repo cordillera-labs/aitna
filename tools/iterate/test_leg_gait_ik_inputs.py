@@ -150,10 +150,14 @@ class GaitInputValidation(unittest.TestCase):
         for period in (1.2, 2.4, 4.8):
             with self.subTest(period=period):
                 def foot(phase):
-                    t = phase * period
-                    q = gait(t, period=period)
-                    # Unwrap the world-space stride translation at the seam.
-                    return (q[3] + (0.46 if phase < 0 else 0), q[4])
+                    # The analytic gait resets its world stride at phase 1.
+                    # Reconstruct the left-hand endpoint in the unwrapped
+                    # stride frame rather than sampling wrapped phase zero.
+                    if phase == 1.0:
+                        q = gait(0.0, period=period)
+                        return (q[3] + 0.46, q[4])
+                    q = gait(phase * period, period=period)
+                    return (q[3], q[4])
 
                 for channel in (0, 1):
                     # Toe-off: stance acceleration is zero.
