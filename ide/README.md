@@ -184,9 +184,13 @@ The set is PROVISIONAL — plan Q4 in
 
 ## Experimental direct Three.js target
 
-The existing work viewport still uses the proven GLB path by default. To try
-the first **direct Three.js snapshot** backend, add `?direct-three` to the IDE
-URL. This path requires a freshly rebuilt Rust/Wasm bundle with
+The work viewport uses the GLB-backed renderer by default. To switch to the
+experimental **direct Three.js** backend, open **Settings → Viewport renderer**
+and select **Direct Three.js (experimental)**. The choice persists in this
+browser and can be changed at any time without reloading or editing the URL.
+On mobile, open **Menu → Viewport renderer**. The legacy `?direct-three` URL
+parameter remains a default only if no saved renderer preference exists.
+The direct backend requires a current Rust/Wasm bundle with
 `BuildSession.realize_three`:
 
 1. Compile/check using the normal browser Wasm session.
