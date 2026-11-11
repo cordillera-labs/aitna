@@ -111,7 +111,7 @@ test("direct scene preserves texture UV channel, filtering and color spaces", as
   assert.equal(mesh.material.metalnessMap.colorSpace, THREE.NoColorSpace);
   assert.equal(mesh.material.normalMap, mesh.material.roughnessMap);
   assert.deepEqual(Array.from(mesh.geometry.getAttribute("uv1").array),
-    [0.1, 0.2, 0.5, 0.2, 0.1, 0.8]);
+    Array.from(new Float32Array([0.1, 0.2, 0.5, 0.2, 0.1, 0.8])));
   disposeDirectThreeScene(root);
   assert.equal(closed, 1, "decoded image released with old scene");
 });

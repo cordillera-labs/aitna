@@ -132,7 +132,11 @@ export async function buildDirectThreeScene(data, options = {}) {
   root.userData.directBitmaps = [];
   const partMeshes = new Map();
   try {
-    const decoder = options.decodeImage || ((blob) => createImageBitmap(blob));
+    // Retain the raw texel transfer semantics of glTF's ImageBitmapLoader:
+    // shader texture color spaces, not the browser decoder, determine decoding.
+    const decoder = options.decodeImage || ((blob) => createImageBitmap(blob, {
+      colorSpaceConversion: "none", premultiplyAlpha: "none", imageOrientation: "none",
+    }));
     const bitmaps = [];
     for (const tex of manifest.textures) {
       validRange(tex.offset, tex.length, textureBytes.length, "image");
