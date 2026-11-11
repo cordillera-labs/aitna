@@ -4264,6 +4264,6 @@ mod direct_three_tests {
             review_parts: Vec::new(),
         };
         assert!(build_three_scene("bad", &real)
-            .unwrap_err().contains("invalid triangle index"));
+            .err().expect("invalid mesh must fail").contains("invalid triangle index"));
     }
 }
