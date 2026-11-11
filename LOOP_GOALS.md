@@ -1,3 +1,9 @@
+### 2026-11-10 — independent gait velocity-level FK closure regression (render pending)
+
+- **Code:** [c4a77c2](https://github.com/cordillera-labs/aitna/commit/c4a77c2b9272c02e6359eb235d055d08d1347f72) adds `tools/iterate/test_leg_gait_fk_velocity.py`. It reconstructs physical foot velocity from independently differentiated forward kinematics and the analytic joint rates across stance/swing and three periods; a separate centered-difference FK oracle checks off-keyframe velocities. Run `python -m unittest discover -s tools/iterate -p 'test_leg_gait_fk_velocity.py'`. These tests are committed but not executed in CI; no GLB or Blender render is claimed.
+- **Acceptance:** Source-level velocity closure is not trajectory parser/Rust parity, independent GLB motion decoding, or anatomical quality. The known phobos ownership gate, GitHub artifact quota, and six missing strict anatomy goldens remain unverified on the new head. I0–I3 and Q0–Q7 visual acceptance remain pending; PR #47 stays draft.
+- **Next:** Execute this regression on a runner, repair host ownership and artifact transport, obtain real Blender/Cycles render evidence, and prioritize production typed trajectory and I1/I2 integration.
+
 ### 2026-11-10 — Q7 analytic joint-rate oracle (render pending)
 
 - **Code:** Added `joint_kinematics` to the source-authored six-DOF gait reference. It differentiates the moving-hip two-link inverse kinematics through the exact FK Jacobian, yielding hip/knee/ankle pitch rates in rad/s without finite-differencing exported animation keys. The physical validation report now includes a 4096-sample peak joint angular-rate metric, which helps expose rapid motion near knee extension even when foot trajectories are C2. Added off-keyframe centered-difference regressions at five phases across three animation periods. This is analytical Q7 work, not source-to-GLB acceptance.
