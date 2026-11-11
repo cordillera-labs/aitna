@@ -65,6 +65,8 @@ pub enum ParseError {
     /// (`parser_postfreeze.pipe_after_clause_msg`, the same text); `key` is the
     /// clause label. See `pipe_after_clause` for the detection.
     PipeAfterClause { span: Span, key: String },
+    /// Repeated animation timebase/driver clause, matching the Python parser.
+    DuplicateAnimationClause { span: Span, key: String },
 }
 
 impl ParseError {
@@ -105,6 +107,7 @@ impl ParseError {
             ParseError::WithBlock { span } => *span,
             ParseError::AppliedValue { span, .. } => *span,
             ParseError::PipeAfterClause { span, .. } => *span,
+            ParseError::DuplicateAnimationClause { span, .. } => *span,
         }
     }
 
@@ -136,6 +139,9 @@ impl ParseError {
                 "unexpected {token}: a value can't take an argument list — \
                  arguments belong in the head's own parentheses, `head(a, b)`."
             ),
+            ParseError::DuplicateAnimationClause { key, .. } => {
+                format!("duplicate `{key}:` clause in animate statement")
+            }
             ParseError::PipeAfterClause { key, .. } => {
                 let eg = if key == "ease" {
                     " — e.g. `ease: (back.out |> clamp(0, 1))` or `ease: clamp(back.out, 0, 1)`"
@@ -161,6 +167,7 @@ impl std::fmt::Display for ParseError {
             ParseError::WithBlock { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::AppliedValue { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::PipeAfterClause { .. } => write!(f, "parse error: {}", self.message()),
+            ParseError::DuplicateAnimationClause { .. } => write!(f, "parse error: {}", self.message()),
         }
     }
 }
@@ -1372,11 +1379,47 @@ fn locate_applied_bracket(src: &str, from: u32) -> (Span, String) {
     (span, format!("'{}'", &src[span.start as usize..span.end as usize]))
 }
 
+/// A duplicate must be rejected before optional AST fields can hide it.
+/// Count only top-level labels on an animate logical line; a named argument
+/// inside a parenthesized trajectory function is not an animation clause.
+fn reject_duplicate_animation_clauses(toks: &[Tok], spans: &[(u32, u32)]) -> Result<(), ParseError> {
+    let mut in_animate = false;
+    let mut depth = 0usize;
+    let mut seen = std::collections::HashSet::new();
+    for (i, tok) in toks.iter().enumerate() {
+        match tok {
+            Tok::Newline => {
+                in_animate = false;
+                depth = 0;
+                seen.clear();
+            }
+            Tok::Name("animate") if depth == 0 => {
+                in_animate = true;
+                seen.clear();
+            }
+            Tok::Label(key) if in_animate && depth == 0
+                && matches!(*key, "period" | "rate" | "ease" | "trajectory") => {
+                if !seen.insert(*key) {
+                    let (start, end) = spans[i];
+                    return Err(ParseError::DuplicateAnimationClause {
+                        span: Span { start, end }, key: (*key).to_string(),
+                    });
+                }
+            }
+            Tok::Op { op: Op::LParen | Op::LBrack, .. } => depth += 1,
+            Tok::Op { op: Op::RParen | Op::RBrack, .. } => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Parse a complete post-freeze program into its statement list.
 pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
     let _t = crate::timings::span(crate::timings::Stage::Parse);
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
     let stmts = aitna::program(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
+    reject_duplicate_animation_clauses(&toks, &spans)?;
     if let Some(from) = find_applied_value(&stmts) {
         let (span, token) = locate_applied_bracket(src, from);
         return Err(ParseError::AppliedValue { span, token });
@@ -1408,6 +1451,23 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn duplicate_animation_clauses_fail_closed() {
+        for key in ["period", "rate", "ease", "trajectory"] {
+            let src = format!("s = shape {{\\n  animate knee loop {key}: 1 {key}: 2\\n}}\\n");
+            match parse(&src) {
+                Err(ParseError::DuplicateAnimationClause { key: found, .. }) => assert_eq!(found, key),
+                other => panic!("duplicate {key} must fail: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn animation_nested_named_args_do_not_count_as_duplicate_clauses() {
+        let src = "s = shape {\\n  animate knee loop period: 2 trajectory: gait(period: 1, rate: 3)\\n}\\n";
+        assert!(parse(src).is_ok(), "nested call labels must not be treated as animate clauses");
+    }
 
     #[test]
     fn trajectory_driver_preserves_named_function_and_timebase() {
