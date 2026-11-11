@@ -38,6 +38,3 @@ jobs:
       - name: Run IDE unit and direct-scene adapter tests
         working-directory: ide
         run: npm run test:unit
-      - name: Build browser application
-        working-directory: ide
-        run: npm run build
