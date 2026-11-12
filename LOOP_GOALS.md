@@ -1,3 +1,10 @@
+### 2026-11-11 — Python canonical local-time trajectory sampler (production integration pending)
+
+- **Code:** [7769014](https://github.com/cordillera-labs/aitna/commit/7769014213489b7f86ffdde26c2d9975b3ce6ec7) adds `rigmath.trajectory_value`, a pure local-seconds-to-physical-coordinate sampler with once/loop/pingpong folding, period/rate validation, finite output and declared physical bounds; [475d94a](https://github.com/cordillera-labs/aitna/commit/475d94a174433823d20161af4062e10c96d78e86) adds executable tests for these laws. Unlike eased sweep it does not normalize or remap q(t).
+- **Verification:** GitHub commits accepted. Local repository checkout still unavailable due to GitHub DNS failure; Python tests **not executed** and no CI acceptance asserted. Run `python -m unittest tests.test_trajectory_value` (or discovery if tests is not a package).
+- **Incomplete:** The sampler is not yet connected to Python compiler/IR/render or Rust CLI/GLB exporter; typed named-function evaluation and Rust parity remain critical. No off-keyframe GLB decode or Blender/Cycles render inspected. Strict six anatomy goldens, artifact transport and runner ownership require fresh current-head verification. I0–I3 and Q0–Q7 visual gates remain pending; PR #47 stays draft.
+- **Next:** Wire the source-authored trajectory AST to this sampler and the shared expression evaluator, implement Rust twin and real exporter sampling; then execute independent leg and arm Blender acceptance without weakening CI.
+
 ### 2026-11-11 — trajectory local-time input sort preflight (native execution pending)
 
 - **Code:** [dbf1185](https://github.com/cordillera-labs/aitna/commit/dbf1185f6ee7f9c134ec144ca63cd466517dec1c) rejects named `trajectory:` functions whose single declared argument is not `Scalar` (local time in seconds). This extends existing named-function arity/return preflight; it does not enable trajectory execution.
