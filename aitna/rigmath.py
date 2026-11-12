@@ -290,6 +290,11 @@ def trajectory_value(meta, seconds: float, trajectory) -> float:
     sampler enforces finite time, duration, coordinate and joint bounds.
     The same q(t) can drive a joint transform and pose-dependent correctives.
     """
+    # Keep direct-coordinate trajectories disjoint from normalized range sweeps.
+    # Checking here as well as in the parser prevents hand-built IR and callers
+    # from silently discarding an authored sweep range or ease function.
+    if _get(meta, "over") is not None or _get(meta, "ease") is not None:
+        raise ValueError("trajectory cannot be combined with over or ease")
     if not callable(trajectory):
         raise ValueError("trajectory must be an executable typed function")
     period = _get(meta, "period")
