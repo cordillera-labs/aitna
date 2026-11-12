@@ -1,3 +1,11 @@
+### 2026-11-12 — decoded gait GLB time and quaternion integrity (execution pending)
+
+- **Code:** [d481f1d](https://github.com/cordillera-labs/aitna/commit/d481f1db0fb58ecbb65fb3e684b4c0d3db068c8b) extends the production six-DOF source-to-GLB regression to decode real f32 animation input times and quaternion outputs from BIN buffer views, respecting accessor offsets and strides. It rejects nonfinite/negative/non-increasing timestamps, mismatched time/rotation counts, and nonfinite/non-unit quaternion samples; it retains the six distinct moving-joint requirement.
+- **CI evidence:** At prior head `a6ece73`, [Debian run 43162112084](https://github.com/cordillera-labs/aitna/actions/runs/43162112084) failed in `Test geometry review parity (optimized, serialized)`; release and downstream rendering were skipped. This does not establish whether the newly committed GLB regression passes. The missing six anatomy goldens remain an independently required strict gate.
+- **Execution:** GitHub accepted the source commit, but no local Rust execution, independent off-keyframe decoder, or genuine Blender/Cycles leg/arm frame inspection occurred. Run `cargo test -p aitna-cli --test stacked_leg_source_glb --locked` from `rust/`; fix first actual compiler/export failure. Do not claim visual acceptance.
+- **Quality:** I0–I3 and Q0–Q7 remain unaccepted pending real paired renders and numerical evidence. No authored rest-field or corrective semantics changed. PR #47 remains draft.
+- **Next:** Execute this regression on a runner, verify continuous trajectory interpolation between GLB keys independently, restore and inspect geometry goldens, then render and inspect gait stance/swing and corrected-arm comparisons.
+
 ### 2026-11-12 — decode production gait GLB quaternion tracks (CI pending)
 
 - **Code:** [d67bc25](https://github.com/cordillera-labs/aitna/commit/d67bc2561dd6a85e69fa612b95b5bd4e86a8ef0e) extends the existing production six-DOF stacked-leg source-to-GLB integration test: decode real f32 quaternion samples from the GLB BIN chunk and require all six independently targeted joints to move. This catches a constant/ignored trajectory that previously passed structural-only animation assertions. Source fixture already contains six Fourier-fit time-domain trajectory functions from `tools/iterate/leg_gait_ik.py`.
