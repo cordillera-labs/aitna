@@ -113,6 +113,45 @@ jobs:
                   json.dumps(folds,indent=2)+'\\n')
               print(name, 'export verified, animation and skin review; topology warnings:',len(folds))
           PY
+      - name: Export IK trajectory walking leg and matched uncorrected control
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/field-leg
+          python3 - <<'PY'
+          from pathlib import Path
+          src = Path('tools/research/quality_fixtures/stacked_six_dof_leg.aitna')
+          source = src.read_text()
+          # Remove only pose corrections; retain identical analytic gait,
+          # rest sculpt, material, skin weights, and authored ground.
+          control = ''.join(line for line in source.splitlines(keepends=True)
+                            if not line.lstrip().startswith('correct '))
+          Path('evidence/field-leg/leg_uncorrected.aitna').write_text(control)
+          PY
+          rust/target/debug/aitna export glb \
+            tools/research/quality_fixtures/stacked_six_dof_leg.aitna \
+            -o evidence/field-leg/leg_corrected.glb --json \
+            > evidence/field-leg/corrected_review.json
+          rust/target/debug/aitna export glb \
+            evidence/field-leg/leg_uncorrected.aitna \
+            -o evidence/field-leg/leg_uncorrected.glb --json \
+            > evidence/field-leg/control_review.json
+          python3 packaging/validate-glb.py \
+            evidence/field-leg/leg_corrected.glb evidence/field-leg/leg_uncorrected.glb
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for name in ('corrected', 'control'):
+              report = json.loads(Path(f'evidence/field-leg/{name}_review.json').read_text())
+              assert report.get('animation_error') is None, report
+              assert report.get('deformation'), report
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aitna-field-leg-actual-glb
+          path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-leg/
+          if-no-files-found: error
+          retention-days: 14
       - name: Assert composed skin material channels survive native GLB export
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
@@ -230,6 +269,30 @@ jobs:
         with:
           name: aitna-field-arm-actual-glb
           path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-arm
+      - uses: actions/download-artifact@v4
+        with:
+          name: aitna-field-leg-actual-glb
+          path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-leg
+      - name: Render actual six-DOF IK walking leg in Blender Cycles
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/field-leg/rendered
+          blender --background --factory-startup --threads 2 --python-exit-code 1 \
+            --python tools/iterate/render_animated_glb.py -- \
+            evidence/field-leg/leg_corrected.glb \
+            evidence/field-leg/leg_uncorrected.glb \
+            evidence/field-leg/rendered --fixture leg --expected-correctives 2 \
+            --size 512 --samples 20 --motion-frames 24 \
+            2>&1 | tee evidence/field-leg/rendered/blender.log
+          test -s evidence/field-leg/rendered/manifest.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aitna-field-leg-rendered
+          path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-leg/rendered/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Render animated skinned and corrective geometry at matched poses
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
