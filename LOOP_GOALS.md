@@ -1,3 +1,9 @@
+### 2026-11-11 — direct trajectory runtime rejects mixed sweep metadata (execution unverified)
+
+- **Code:** [5ddc737](https://github.com/cordillera-labs/aitna/commit/5ddc737db9906fe726bef386ee5b565f72056850) rejects `over` and `ease` metadata at the canonical Python `trajectory_value` evaluation boundary, even for hand-built IR, rather than silently ignoring normalized-sweep inputs. [a2502c8](https://github.com/cordillera-labs/aitna/commit/a2502c87d0ce7a77c593da45936ea4231f3bf5a8) adds three executable regression cases (range, named ease, callable ease). This preserves the accepted mutually exclusive driver contract, but is **not** native Rust/GLB trajectory integration.
+- **Evidence:** GitHub accepted both source/test commits. GitHub returned no pull-request-triggered workflow runs for the first commit at inspection. Tests were **not executed**; no independent GLB decode or Blender/Cycles frame inspection. Execute `python -m unittest tests.test_trajectory_value` in a checked-out runner.
+- **Remaining:** Rust/Python typed expression evaluator and resolved animation IR, real GLB sampling, off-keyframe decode, source-authored gait, strict six-anatomy-golden parity and independent arm/leg visual gates. I0–I3 and Q0–Q7 remain unaccepted; PR #47 stays draft. Next work must focus on the exporter/IR rather than further sampler guards.
+
 ### 2026-11-11 — Python canonical local-time trajectory sampler (production integration pending)
 
 - **Code:** [7769014](https://github.com/cordillera-labs/aitna/commit/7769014213489b7f86ffdde26c2d9975b3ce6ec7) adds `rigmath.trajectory_value`, a pure local-seconds-to-physical-coordinate sampler with once/loop/pingpong folding, period/rate validation, finite output and declared physical bounds; [475d94a](https://github.com/cordillera-labs/aitna/commit/475d94a174433823d20161af4062e10c96d78e86) adds executable tests for these laws. Unlike eased sweep it does not normalize or remap q(t).
