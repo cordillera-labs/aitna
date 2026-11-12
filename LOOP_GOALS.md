@@ -1,3 +1,10 @@
+### 2026-11-12 — repair current-head GLB regression compile and binary tag defects (CI pending)
+
+- **Code:** [8fc438e](https://github.com/cordillera-labs/aitna/commit/8fc438e3085e33426bc585adbaa8edfd01448292) fixes two literal backslash-n sequences accidentally inserted into the Rust test statements, which made the regression syntactically invalid, and changes the expected GLB BIN chunk tag from four ASCII bytes `BIN\\0` to the specification's `BIN\0` (three ASCII bytes and one zero byte). These defects were in the newly strengthened test, not proof of an exporter failure. Existing timestamp, loop, six-DOF and off-keyframe assertions remain strict.
+- **Evidence:** Directly inspected current branch source at head `16a9c74` and committed the correction. No Rust compilation or Blender/Cycles render was executed in this run. The previously observed artifact quota and six missing anatomy goldens remain blockers; `W-DISPLACE-TOPOLOGY` remains a genuine unresolved geometry warning.
+- **I0–I3/Q0–Q7:** No source field, rest-domain, pose-response, skinning or animation semantics changed; quality and visual gates remain unaccepted. PR #47 remains draft.
+- **Next:** Run current-head production Rust test, fix first actual failure, restore artifact delivery, inspect authentic corrected/control arm and walking-leg Cycles frames, then quantify displaced-rest triangle inversions and compare authored off-keyframe q(t).
+
 ### 2026-11-12 — validate full GLB container and time-grid coverage (execution pending)
 
 - **Code:** [bc821d4](https://github.com/cordillera-labs/aitna/commit/bc821d4c04ded266434e35625956679243812191) strengthens the production six-DOF leg regression. It checks GLB v2 header and declared file length, JSON and BIN chunk tags and BIN byte count, and bounds the largest consecutive timestamp gap to 0.11 seconds on each rotation channel. The previous minimum of 24 samples allowed pathological clustering that could leave most of the 2.4-second gait unrepresented. All checks use exported GLB bytes; no field semantics or CI gates were weakened.
