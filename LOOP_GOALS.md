@@ -1,3 +1,10 @@
+### 2026-11-12 — decoded six-DOF GLB loop orientation seam regression (execution pending)
+
+- **Code:** [68a2566](https://github.com/cordillera-labs/aitna/commit/68a2566dd62f46a6bcde948cc676df3e1b097d06) adds an endpoint orientation continuity assertion to the production six-DOF source-to-GLB test. All six 2.4-second looped joint channels must return to the same physical orientation (absolute quaternion dot near one); this rejects a visible wrap snap despite correct clock bounds, unit quaternions and moving tracks. [eb7a685](https://github.com/cordillera-labs/aitna/commit/eb7a685b670a8d3d87ebe4cf18b9024e0a0ddda9) clarifies the assertion comment.
+- **Evidence:** GitHub accepted source commits. The regression has **not** executed here; no fresh current-head render jobs or Blender/Cycles artifacts were inspected. Earlier [run 43218518019](https://github.com/cordillera-labs/aitna/actions/runs/43218518019) failed at checkout before export. This test establishes neither analytic q(t) parity between keys nor anatomical quality.
+- **I0–I3/Q0–Q7:** No rest-domain field, corrective or skinning semantics changed. Six missing anatomy goldens and authentic matched arm/leg Cycles renders remain strict blockers. PR #47 stays draft.
+- **Next:** Execute the updated GLB regression on the isolated checkout runner, fix first actual failure, compare independently evaluated q(t) at off-keyframe times, then inspect real corrected/control render evidence and quantitative deformation quality.
+
 ### 2026-11-12 — enforce authored seconds in six-DOF GLB clock (CI pending)
 
 - **Code:** [724cf4c](https://github.com/cordillera-labs/aitna/commit/724cf4c557ba9c446bd3114f25a073caecebd4d8) strengthens the real production GLB regression: every one of the six trajectory channels must start at local 0 seconds, finish at the authored 2.4-second period, and contain at least 24 keys. Previously normalized [0,1] or truncated animation could pass the decoded-quaternion and off-keyframe sanity tests. This checks actual decoded GLB BIN timestamps, not source syntax alone.
