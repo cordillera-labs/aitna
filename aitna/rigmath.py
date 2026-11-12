@@ -308,14 +308,16 @@ def trajectory_value(meta, seconds: float, trajectory) -> float:
     if not math.isfinite(duration) or duration <= 0.0:
         raise ValueError("trajectory duration must be positive and finite")
     t = float(seconds)
-    if not math.isfinite(t):
-        raise ValueError("trajectory time must be finite")
+    if not math.isfinite(t) or t < 0.0:
+        raise ValueError("trajectory time must be finite and nonnegative")
     mode = _get(meta, "mode", "once") or "once"
     if mode == "once":
         local = min(duration, max(0.0, t))
     elif mode == "loop":
         local = t % duration
     elif mode == "pingpong":
+        if not math.isfinite(2.0 * duration):
+            raise ValueError("trajectory pingpong doubled period must be finite")
         folded = t % (2.0 * duration)
         local = min(folded, 2.0 * duration - folded)
     else:
