@@ -1,3 +1,10 @@
+### 2026-11-12 — six-DOF gait GLB motion check ignores quaternion sign aliases (execution pending)
+
+- **Code:** [a0b3294](https://github.com/cordillera-labs/aitna/commit/a0b32945c8e0abb99f58d17684bd8aea16f211f4) corrects the production stacked-leg GLB regression's motion oracle: raw component differences between q and -q are not physical joint motion. The test now compares unit-quaternion orientations using abs(dot), with a small numerical tolerance. This prevents a sign-flipping constant-pose track from satisfying the required six independently moving joints.
+- **Evidence:** At inspection, PR #47 head was `877cbac`, open/draft; GitHub's commit workflow-run lookup returned no pull-request-triggered runs for that head. The test change was committed through GitHub, but Rust execution and actual Blender/Cycles frames remain **unverified**. No motion/quality success is claimed.
+- **Gates:** Strict geometry anatomy goldens, genuine six-DOF walking-leg GLB export/render, corrected/control arm renders and I0–I3/Q0–Q7 acceptance remain pending. Preserve rest-domain field and pose-corrective semantics; do not relax CI or merge PR #47.
+- **Next:** Run `cargo test -p aitna-cli --test stacked_leg_source_glb --locked` on the active branch, inspect first failing CI job and actual exporter output, then compare off-keyframe decoded orientations with authored q(t) and inspect real matched Blender renders.
+
 ### 2026-11-12 — current-head Debian compiler failure repaired (execution pending)
 
 - **Actual CI:** [run 43192709819](https://github.com/cordillera-labs/aitna/actions/runs/43192709819) on head `a0cf8f1` failed at **Test language, WASM and GLB CLI (debug)**, before geometry parity or Blender. Job 131095787261 reports Rust E0284 at `rust/aitna-cli/tests/stacked_leg_source_glb.rs:140`: `std::array::from_fn` could not infer the quaternion midpoint array length. This is the first real failure in that run, not a geometry-golden failure.
