@@ -137,7 +137,7 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
             let dot: f32 = qa.iter().zip(qb).map(|(a, b)| a * b).sum();
             let qb = if dot < 0.0 { qb.map(|v| -v) } else { qb };
             let dot = dot.abs().clamp(-1.0, 1.0);
-            let midpoint = if dot > 0.9995 {
+            let midpoint: [f32; 4] = if dot > 0.9995 {
                 std::array::from_fn(|k| 0.5 * (qa[k] + qb[k]))
             } else {
                 let theta = dot.acos();
