@@ -1,0 +1,40 @@
+"""Executable local-time trajectory semantics for the canonical Python rig sampler."""
+import math
+import unittest
+
+from aitna.rigmath import trajectory_value
+
+
+class TrajectoryValueTests(unittest.TestCase):
+    def test_physical_coordinates_and_rate(self):
+        m = {"rate": 0.5, "mode": "once", "bounds": (-2.0, 2.0)}
+        self.assertAlmostEqual(trajectory_value(m, 0.75, lambda t: t - 1.0), -0.25)
+        self.assertAlmostEqual(trajectory_value(m, 3.0, lambda t: t - 1.0), 1.0)
+
+    def test_loop_and_pingpong_local_seconds(self):
+        seen = []
+        for mode, expected in (("loop", 0.25), ("pingpong", 1.75)):
+            m = {"period": 2.0, "mode": mode, "bounds": (0.0, 2.0)}
+            seen.append(trajectory_value(m, 2.25, lambda t: t))
+            self.assertAlmostEqual(seen[-1], expected)
+
+    def test_direct_coordinate_not_range_normalized(self):
+        m = {"period": 2.0, "mode": "once", "bounds": (-10.0, 10.0)}
+        self.assertAlmostEqual(trajectory_value(m, 0.5, lambda t: 3 * t), 1.5)
+
+    def test_invalid_duration_nonfinite_and_bounds(self):
+        for meta, seconds, fn in (
+            ({"period": 0.0}, 0.0, lambda t: 0.0),
+            ({"period": math.inf}, 0.0, lambda t: 0.0),
+            ({"period": 1.0}, math.nan, lambda t: 0.0),
+            ({"period": 1.0}, 0.0, lambda t: math.inf),
+            ({"period": 1.0, "bounds": (0.0, 1.0)}, 0.5, lambda t: -1.0),
+            ({"period": 1.0, "rate": 1.0}, 0.0, lambda t: 0.0),
+        ):
+            with self.subTest(meta=meta, seconds=seconds):
+                with self.assertRaises(ValueError):
+                    trajectory_value(meta, seconds, fn)
+
+
+if __name__ == "__main__":
+    unittest.main()
