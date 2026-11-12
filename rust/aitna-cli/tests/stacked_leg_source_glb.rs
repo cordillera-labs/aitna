@@ -75,6 +75,33 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
                 doc["accessors"][output_index]["type"], "VEC4",
                 "rotation output must contain quaternions"
             );
+            // Decode real time samples too: a moving quaternion payload is not
+            // evidence of a usable clip if the input clock is malformed.
+            let time_accessor = &accessors[input_index];
+            assert_eq!(time_accessor["type"], "SCALAR", "animation time type");
+            assert_eq!(time_accessor["componentType"], 5126, "time must be f32");
+            let time_count = time_accessor["count"].as_u64().expect("time count") as usize;
+            let time_view = &views[time_accessor["bufferView"].as_u64().unwrap() as usize];
+            let time_base = time_view["byteOffset"].as_u64().unwrap_or(0) as usize
+                + time_accessor["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let time_stride = time_view["byteStride"].as_u64().unwrap_or(4) as usize;
+            assert!(time_stride >= 4, "invalid time stride");
+            let sample_time = |i: usize| -> f32 {
+                let start = time_base + i * time_stride;
+                let raw = bin.get(start..start + 4).expect("time sample bytes");
+                f32::from_le_bytes(raw.try_into().unwrap())
+            };
+            assert!(time_count >= 2, "need at least two time samples");
+            let mut previous = sample_time(0);
+            assert!(previous.is_finite() && previous >= 0.0, "invalid initial clip time");
+            for i in 1..time_count {
+                let next = sample_time(i);
+                assert!(
+                    next.is_finite() && next > previous,
+                    "node {node} has non-increasing or nonfinite GLB time at sample {i}: {previous} -> {next}"
+                );
+                previous = next;
+            }
             let accessor = &accessors[output_index];
             assert_eq!(accessor["componentType"], 5126, "quaternion must be f32");
             let count = accessor["count"].as_u64().expect("sample count") as usize;
@@ -91,6 +118,15 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
                     f32::from_le_bytes(data[k * 4..k * 4 + 4].try_into().unwrap())
                 })
             };
+            assert_eq!(count, time_count, "time/rotation sample counts disagree");
+            for i in 0..count {
+                let q = quat(i);
+                let norm2: f32 = q.iter().map(|x| x * x).sum();
+                assert!(
+                    norm2.is_finite() && (norm2 - 1.0).abs() < 2.0e-3,
+                    "node {node} has invalid or non-unit rotation at sample {i}: {q:?}"
+                );
+            }
             let first = quat(0);
             if (1..count).any(|i| {
                 quat(i).iter().zip(first).any(|(a, b)| (a - b).abs() > 1.0e-5)
