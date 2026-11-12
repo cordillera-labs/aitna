@@ -32,6 +32,20 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
     let bytes = std::fs::read(&out).expect("exported GLB");
     assert!(bytes.len() > 28 && &bytes[..4] == b"glTF");
     let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    // Validate the complete binary container before interpreting accessors.
+    // A valid JSON header alone cannot establish that Blender can read the GLB.
+    assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2, "GLB version");
+    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize,
+        bytes.len(), "GLB declared length differs from actual file");
+    assert_eq!(&bytes[16..20], b"JSON", "missing JSON chunk tag");
+    assert!(20 + json_len + 8 <= bytes.len(), "truncated GLB BIN header");
+    let bin_header = 20 + json_len;
+    assert_eq!(&bytes[bin_header + 4..bin_header + 8], b"BIN\\0",
+        "missing GLB BIN chunk tag");
+    let declared_bin_len = u32::from_le_bytes(
+        bytes[bin_header..bin_header + 4].try_into().unwrap()) as usize;
+    assert_eq!(bin_header + 8 + declared_bin_len, bytes.len(),
+        "GLB BIN chunk length differs from file length");
     let doc: serde_json::Value =
         serde_json::from_slice(&bytes[20..20 + json_len]).expect("GLB JSON");
     let skins = doc["skins"].as_array().expect("missing skin");
@@ -107,7 +121,7 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
             // Validate the actual exported endpoints, not only the source
             // function declaration: otherwise glTF repeats with a visible snap.
             // Quaternion sign is irrelevant to physical orientation.
-            let mut previous = sample_time(0);
+            let mut previous = sample_time(0);\n            let mut max_sample_gap = 0.0_f32;
             assert!(previous.is_finite() && previous >= 0.0, "invalid initial clip time");
             for i in 1..time_count {
                 let next = sample_time(i);
@@ -115,8 +129,13 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
                     next.is_finite() && next > previous,
                     "node {node} has non-increasing or nonfinite GLB time at sample {i}: {previous} -> {next}"
                 );
-                previous = next;
+                max_sample_gap = max_sample_gap.max(next - previous);\n                previous = next;
             }
+            // Dense key counts do not guarantee useful off-keyframe accuracy:
+            // a sampler can cluster 24 keys at t=0 and leave most of the gait
+            // unrepresented. Require a bounded physical-time gap everywhere.
+            assert!(max_sample_gap <= 0.11,
+                "node {node} has a {max_sample_gap}s unsampled trajectory interval");
             let accessor = &accessors[output_index];
             assert_eq!(accessor["componentType"], 5126, "quaternion must be f32");
             let count = accessor["count"].as_u64().expect("sample count") as usize;
