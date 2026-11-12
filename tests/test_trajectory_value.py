@@ -34,6 +34,27 @@ class TrajectoryValueTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "over or ease"):
                     trajectory_value(metadata, 0.5, lambda t: t)
 
+    def test_negative_local_time_rejected_for_all_playback_modes(self):
+        # Match Rust trajectory_local_time: no negative-time clamping or wrapping.
+        for mode in ("once", "loop", "pingpong"):
+            with self.subTest(mode=mode):
+                with self.assertRaisesRegex(ValueError, "nonnegative"):
+                    trajectory_value(
+                        {"period": 2.0, "mode": mode}, -0.25, lambda t: t
+                    )
+
+    def test_pingpong_period_doubling_overflow_is_rejected(self):
+        # A finite period can overflow when doubled; reject forward-only fallback.
+        huge = 1.0e308
+        self.assertAlmostEqual(
+            trajectory_value({"period": huge, "mode": "once"}, 0.25, lambda t: t),
+            0.25,
+        )
+        with self.assertRaisesRegex(ValueError, "doubled period"):
+            trajectory_value(
+                {"period": huge, "mode": "pingpong"}, 0.25, lambda t: t
+            )
+
     def test_invalid_duration_nonfinite_and_bounds(self):
         for meta, seconds, fn in (
             ({"period": 0.0}, 0.0, lambda t: 0.0),
