@@ -151,8 +151,6 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
                 "node {node} has a discontinuous loop seam: abs quaternion dot={}",
                 seam_dot.abs()
             );
-            // Require a physically meaningful off-keyframe rotation, not
-            // just a formally valid interpolant between nearly equal keys.
             // glTF LINEAR quaternion tracks use shortest-arc SLERP between
             // samples. Independently reconstruct a non-keyframe pose to
             // catch invalid signs, degenerate rotations and false motion
