@@ -42,37 +42,20 @@ jobs:
           set -euo pipefail
           for cmd in git cc pkg-config python3; do command -v "$cmd"; done
           test -s /etc/ssl/certs/ca-certificates.crt
-      - name: Check persistent runner workspace ownership
-        run: |
-          set -euo pipefail
-          # Old root-run containers can leave unmodifiable Git refs in the
-          # shared self-hosted workspace. Fail before checkout attempts to
-          # delete them; never chmod/chown another account's files in CI.
-          if [ -d "$GITHUB_WORKSPACE" ]; then
-            if [ ! -w "$GITHUB_WORKSPACE" ]; then
-              echo "::error title=Runner workspace ownership::$(id -un) cannot write $GITHUB_WORKSPACE; repair ownership on the host while runner is idle"
-              exit 1
-            fi
-            if [ -e "$GITHUB_WORKSPACE/.git" ] && [ ! -w "$GITHUB_WORKSPACE/.git" ]; then
-              echo "::error title=Runner Git ownership::$(id -un) cannot write $GITHUB_WORKSPACE/.git; repair ownership recursively on the host"
-              exit 1
-            fi
-            if [ -d "$GITHUB_WORKSPACE/.git/logs" ]; then
-              blocked=$(find "$GITHUB_WORKSPACE/.git/logs" ! -user "$(id -un)" -print -quit)
-              if [ -n "$blocked" ]; then
-                echo "::error title=Root-owned Git reflog::Found foreign-owned $blocked; repair $GITHUB_WORKSPACE on the host before rerunning"
-                exit 1
-              fi
-            fi
-          fi
+      # Checkout to a fresh run-scoped directory: stale foreign-owned refs in
+      # the runner's old workspace must not block the real export/render gate.
       - uses: actions/checkout@v4
+        with:
+          path: leg-source-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: dtolnay/rust-toolchain@stable
         env:
           RUSTUP_VERSION: '1.29.1'
       - name: Build actual Aitna CLI
-        working-directory: rust
+        working-directory: ${{ github.workspace }}/leg-source-${{ github.run_id }}-${{ github.run_attempt }}
+        working-directory: ${{ github.workspace }}/leg-source-${{ github.run_id }}-${{ github.run_attempt }}/rust
         run: cargo build --locked -p aitna-cli
       - name: Record exact CLI and source provenance
+        working-directory: ${{ github.workspace }}/leg-source-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
           mkdir -p evidence/leg
@@ -83,17 +66,19 @@ jobs:
         with:
           name: aitna-six-dof-leg-native-cli
           path: |
-            rust/target/debug/aitna
-            evidence/leg/source-commit.txt
-            evidence/leg/cli-sha256.txt
-            evidence/leg/stacked_six_dof_leg.aitna
+            leg-source-${{ github.run_id }}-${{ github.run_attempt }}/rust/target/debug/aitna
+            leg-source-${{ github.run_id }}-${{ github.run_attempt }}/evidence/leg/source-commit.txt
+            leg-source-${{ github.run_id }}-${{ github.run_attempt }}/evidence/leg/cli-sha256.txt
+            leg-source-${{ github.run_id }}-${{ github.run_attempt }}/evidence/leg/stacked_six_dof_leg.aitna
           if-no-files-found: error
           retention-days: 14
       - name: Test analytic IK/FK and fail-closed gait inputs
+        working-directory: ${{ github.workspace }}/leg-source-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
           python3 -m unittest discover -s tools/iterate -p 'test_leg_gait_ik_inputs.py' -v
       - name: Audit authored IK Fourier gait against analytical reference
+        working-directory: ${{ github.workspace }}/leg-source-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
           mkdir -p evidence/leg
@@ -121,6 +106,7 @@ jobs:
               'IK Fourier loop seam is discontinuous', report)
           PY
       - name: Export six-DOF source and matched uncorrected control
+        working-directory: ${{ github.workspace }}/leg-source-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
           mkdir -p evidence/leg
@@ -230,6 +216,7 @@ jobs:
           print('Six distinct rotation targets and two corrective morphs verified')
           PY
       - name: Package exact renderer script with exported GLBs
+        working-directory: ${{ github.workspace }}/leg-source-${{ github.run_id }}-${{ github.run_attempt }}
         if: success()
         run: |
           mkdir -p evidence/leg
@@ -239,7 +226,7 @@ jobs:
         if: success()
         with:
           name: aitna-six-dof-leg-glbs
-          path: evidence/leg/
+          path: leg-source-${{ github.run_id }}-${{ github.run_attempt }}/evidence/leg/
           if-no-files-found: warn
           retention-days: 14
   render-leg:
