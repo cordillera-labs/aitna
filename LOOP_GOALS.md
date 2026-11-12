@@ -1,3 +1,11 @@
+### 2026-11-12 — current-head Debian compiler failure repaired (execution pending)
+
+- **Actual CI:** [run 43192709819](https://github.com/cordillera-labs/aitna/actions/runs/43192709819) on head `a0cf8f1` failed at **Test language, WASM and GLB CLI (debug)**, before geometry parity or Blender. Job 131095787261 reports Rust E0284 at `rust/aitna-cli/tests/stacked_leg_source_glb.rs:140`: `std::array::from_fn` could not infer the quaternion midpoint array length. This is the first real failure in that run, not a geometry-golden failure.
+- **Fix:** [a14a0ad](https://github.com/cordillera-labs/aitna/commit/a14a0adbe6640057f04ec05c13346e4004601938) explicitly types `midpoint: [f32; 4]` in the independent off-keyframe GLB quaternion regression. No animation semantics or CI gate weakened.
+- **Verification:** Source fix committed; a fresh CI run and actual Rust test execution are still pending. Genuine six-DOF gait and corrected-arm Blender/Cycles frames remain uninspected. The six missing anatomy goldens remain an additional strict gate once compilation passes.
+- **Quality:** I0–I3 and Q0–Q7 are not visually accepted. Preserve continuous rest-domain fields, pose-only correctives, and draft PR #47.
+- **Next:** Check the push run for this fix, address its first actual failure, execute `cargo test -p aitna-cli --test stacked_leg_source_glb --locked`, restore/review geometry goldens, then inspect genuine matched Blender renders.
+
 ### 2026-11-12 — independent off-keyframe GLB quaternion reconstruction (execution pending)
 
 - **Code:** [a02f718](https://github.com/cordillera-labs/aitna/commit/a02f71893b4442382563fd59e258979266383b4b) extends the six-DOF source-to-GLB integration test with independent shortest-arc quaternion interpolation at the midpoint of the first two decoded GLB keys. Checks LINEAR sampler mode, finite strictly interior local time, and unit-length reconstructed off-keyframe rotation. This is a consumer-side interpolation sanity check, **not** proof that the interpolated motion matches authored analytic q(t) or is anatomically convincing.
