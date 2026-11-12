@@ -44,6 +44,12 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
     // reuses the local label `flex` on hip, knee and ankle joints.
     let animations = doc["animations"].as_array().expect("missing animation clips");
     let mut animated_nodes = std::collections::BTreeSet::new();
+    let mut moving_nodes = std::collections::BTreeSet::new();
+    // Decode the actual GLB quaternion payload, not only the sampler schema.
+    let bin_start = 20 + json_len + 8;
+    let bin = bytes.get(bin_start..).expect("GLB BIN chunk");
+    let views = doc["bufferViews"].as_array().expect("buffer views");
+    let accessors = doc["accessors"].as_array().expect("accessors");
     for animation in animations {
         let samplers = animation["samplers"].as_array().expect("animation samplers");
         for channel in animation["channels"].as_array().expect("animation channels") {
@@ -69,12 +75,38 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
                 doc["accessors"][output_index]["type"], "VEC4",
                 "rotation output must contain quaternions"
             );
+            let accessor = &accessors[output_index];
+            assert_eq!(accessor["componentType"], 5126, "quaternion must be f32");
+            let count = accessor["count"].as_u64().expect("sample count") as usize;
+            let view_index = accessor["bufferView"].as_u64().expect("output view") as usize;
+            let view = &views[view_index];
+            let base = view["byteOffset"].as_u64().unwrap_or(0) as usize
+                + accessor["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let stride = view["byteStride"].as_u64().unwrap_or(16) as usize;
+            assert!(stride >= 16, "invalid quaternion stride");
+            let quat = |i: usize| -> [f32; 4] {
+                let start = base + i * stride;
+                let data = bin.get(start..start + 16).expect("quaternion sample bytes");
+                std::array::from_fn(|k| {
+                    f32::from_le_bytes(data[k * 4..k * 4 + 4].try_into().unwrap())
+                })
+            };
+            let first = quat(0);
+            if (1..count).any(|i| {
+                quat(i).iter().zip(first).any(|(a, b)| (a - b).abs() > 1.0e-5)
+            }) {
+                moving_nodes.insert(node);
+            }
             animated_nodes.insert(node);
         }
     }
     assert_eq!(
         animated_nodes.len(), 6,
         "expected six distinct one-DOF joint nodes, got {animated_nodes:?}"
+    );
+    assert_eq!(
+        moving_nodes.len(), 6,
+        "all six trajectory joints must move in decoded GLB samples; moving={moving_nodes:?}"
     );
     std::fs::remove_file(out).expect("remove test GLB");
 }
