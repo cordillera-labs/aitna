@@ -103,6 +103,10 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
                 "node {node} animation does not cover authored 2.4s period: {last_time}");
             assert!(time_count >= 24,
                 "node {node} trajectory is undersampled: {time_count} keys");
+            // A looped trajectory must close in orientation as well as time.
+            // Validate the actual exported endpoints, not only the source
+            // function declaration: otherwise glTF repeats with a visible snap.
+            // Quaternion sign is irrelevant to physical orientation.
             let mut previous = sample_time(0);
             assert!(previous.is_finite() && previous >= 0.0, "invalid initial clip time");
             for i in 1..time_count {
@@ -138,6 +142,17 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
                     "node {node} has invalid or non-unit rotation at sample {i}: {q:?}"
                 );
             }
+            let loop_start = quat(0);
+            let loop_end = quat(count - 1);
+            let seam_dot: f32 = loop_start.iter().zip(loop_end)
+                .map(|(a, b)| a * b).sum();
+            assert!(
+                seam_dot.abs() > 1.0 - 1.0e-5,
+                "node {node} has a discontinuous loop seam: abs quaternion dot={}",
+                seam_dot.abs()
+            );
+            // Require a physically meaningful off-keyframe rotation, not
+            // just a formally valid interpolant between nearly equal keys.
             // glTF LINEAR quaternion tracks use shortest-arc SLERP between
             // samples. Independently reconstruct a non-keyframe pose to
             // catch invalid signs, degenerate rotations and false motion
