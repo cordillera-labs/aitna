@@ -280,3 +280,46 @@ def sweep_value(meta, phase: float, ease=None) -> float:
     if callable(ease):
         u = ease(u)
     return lo + (hi - lo) * u
+
+
+def trajectory_value(meta, seconds: float, trajectory) -> float:
+    """Evaluate a typed coordinate trajectory at local clip time in seconds.
+
+    Unlike `sweep_value`, this never normalizes to a declared range. The
+    caller supplies an already type-checked function of seconds; this pure
+    sampler enforces finite time, duration, coordinate and joint bounds.
+    The same q(t) can drive a joint transform and pose-dependent correctives.
+    """
+    if not callable(trajectory):
+        raise ValueError("trajectory must be an executable typed function")
+    period = _get(meta, "period")
+    rate = _get(meta, "rate")
+    if (period is None) == (rate is None):
+        raise ValueError("trajectory requires exactly one finite period or rate")
+    duration = float(period) if period is not None else 1.0 / float(rate)
+    if not math.isfinite(duration) or duration <= 0.0:
+        raise ValueError("trajectory duration must be positive and finite")
+    t = float(seconds)
+    if not math.isfinite(t):
+        raise ValueError("trajectory time must be finite")
+    mode = _get(meta, "mode", "once") or "once"
+    if mode == "once":
+        local = min(duration, max(0.0, t))
+    elif mode == "loop":
+        local = t % duration
+    elif mode == "pingpong":
+        folded = t % (2.0 * duration)
+        local = min(folded, 2.0 * duration - folded)
+    else:
+        raise ValueError(f"unsupported trajectory playback mode: {mode}")
+    value = float(trajectory(local))
+    if not math.isfinite(value):
+        raise ValueError("trajectory returned a nonfinite joint coordinate")
+    bounds = _get(meta, "bounds")
+    if bounds is not None:
+        lo, hi = map(float, bounds)
+        if not (math.isfinite(lo) and math.isfinite(hi) and lo <= hi):
+            raise ValueError("invalid joint coordinate bounds")
+        if not lo <= value <= hi:
+            raise ValueError(f"trajectory coordinate {value} outside [{lo}, {hi}]")
+    return value
