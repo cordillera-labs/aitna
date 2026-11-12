@@ -1,3 +1,10 @@
+### 2026-11-12 — validate full GLB container and time-grid coverage (execution pending)
+
+- **Code:** [bc821d4](https://github.com/cordillera-labs/aitna/commit/bc821d4c04ded266434e35625956679243812191) strengthens the production six-DOF leg regression. It checks GLB v2 header and declared file length, JSON and BIN chunk tags and BIN byte count, and bounds the largest consecutive timestamp gap to 0.11 seconds on each rotation channel. The previous minimum of 24 samples allowed pathological clustering that could leave most of the 2.4-second gait unrepresented. All checks use exported GLB bytes; no field semantics or CI gates were weakened.
+- **Evidence:** GitHub accepted the source commit. The new assertions have **not executed** on CI, and no Blender frames have been inspected. [Arm run 43280481425](https://github.com/cordillera-labs/aitna/actions/runs/43280481425) passed the older regression, but its artifact upload failed due to quota. [Debian run 43302368334](https://github.com/cordillera-labs/aitna/actions/runs/43302368334) was still in progress at inspection. Do not infer acceptance from earlier runs.
+- **I0–I3 / Q0–Q7:** Rest-chart displacement and pose-only correction semantics unchanged; W-DISPLACE-TOPOLOGY inversion, six missing anatomy goldens, genuine matched Cycles arm/leg frames, and independent analytic q(t) comparison remain unaccepted.
+- **Next:** Clear artifact quota without weakening uploads, execute current-head export and Blender jobs, fix first real failure, inspect corrected/control images, and quantify rest-displacement inversions at multiple tessellations. Keep PR #47 draft.
+
 ### 2026-11-12 — current CI confirms six-DOF Rust test passes; artifact quota blocks render handoff
 
 - **Actual execution:** [arm run 43280481425](https://github.com/cordillera-labs/aitna/actions/runs/43280481425), export job 131400140839, compiled the production CLI and ran `cargo test --locked -p aitna-cli --test stacked_leg_source_glb -- --nocapture`: **1 passed, 0 failed** in 18.31 s. This was head `724cf4c`, before the later loop-seam assertion; it does **not** validate that newer assertion or visual output.
