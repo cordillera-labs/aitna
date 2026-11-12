@@ -22,6 +22,18 @@ class TrajectoryValueTests(unittest.TestCase):
         m = {"period": 2.0, "mode": "once", "bounds": (-10.0, 10.0)}
         self.assertAlmostEqual(trajectory_value(m, 0.5, lambda t: 3 * t), 1.5)
 
+    def test_direct_trajectory_rejects_sweep_metadata(self):
+        # The parser also rejects these combinations, but hand-built IR and
+        # runtime callers must not silently ignore normalized sweep settings.
+        for metadata in (
+            {"period": 2.0, "over": (0.0, 1.0)},
+            {"period": 2.0, "ease": "linear"},
+            {"period": 2.0, "ease": lambda u: u},
+        ):
+            with self.subTest(metadata=metadata):
+                with self.assertRaisesRegex(ValueError, "over or ease"):
+                    trajectory_value(metadata, 0.5, lambda t: t)
+
     def test_invalid_duration_nonfinite_and_bounds(self):
         for meta, seconds, fn in (
             ({"period": 0.0}, 0.0, lambda t: 0.0),
