@@ -25,6 +25,7 @@ class TrajectoryValueTests(unittest.TestCase):
     def test_invalid_duration_nonfinite_and_bounds(self):
         for meta, seconds, fn in (
             ({"period": 0.0}, 0.0, lambda t: 0.0),
+            ({"rate": 0.0}, 0.0, lambda t: 0.0),
             ({"period": math.inf}, 0.0, lambda t: 0.0),
             ({"period": 1.0}, math.nan, lambda t: 0.0),
             ({"period": 1.0}, 0.0, lambda t: math.inf),
