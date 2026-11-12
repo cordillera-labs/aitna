@@ -296,7 +296,10 @@ def trajectory_value(meta, seconds: float, trajectory) -> float:
     rate = _get(meta, "rate")
     if (period is None) == (rate is None):
         raise ValueError("trajectory requires exactly one finite period or rate")
-    duration = float(period) if period is not None else 1.0 / float(rate)
+    raw = float(period if period is not None else rate)
+    if not math.isfinite(raw) or raw <= 0.0:
+        raise ValueError("trajectory period or rate must be positive and finite")
+    duration = raw if period is not None else 1.0 / raw
     if not math.isfinite(duration) or duration <= 0.0:
         raise ValueError("trajectory duration must be positive and finite")
     t = float(seconds)
