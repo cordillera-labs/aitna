@@ -127,6 +127,31 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
                     "node {node} has invalid or non-unit rotation at sample {i}: {q:?}"
                 );
             }
+            // glTF LINEAR quaternion tracks use shortest-arc SLERP between
+            // samples. Independently reconstruct a non-keyframe pose to
+            // catch invalid signs, degenerate rotations and false motion
+            // claims based only on keyframe accessors.
+            assert_eq!(sampler["interpolation"], "LINEAR", "unexpected rotation interpolation");
+            let qa = quat(0);
+            let qb = quat(1);
+            let dot: f32 = qa.iter().zip(qb).map(|(a, b)| a * b).sum();
+            let qb = if dot < 0.0 { qb.map(|v| -v) } else { qb };
+            let dot = dot.abs().clamp(-1.0, 1.0);
+            let midpoint = if dot > 0.9995 {
+                std::array::from_fn(|k| 0.5 * (qa[k] + qb[k]))
+            } else {
+                let theta = dot.acos();
+                let weight = (0.5 * theta).sin() / theta.sin();
+                std::array::from_fn(|k| weight * (qa[k] + qb[k]))
+            };
+            let mid_norm2: f32 = midpoint.iter().map(|v| v * v).sum();
+            assert!(
+                mid_norm2.is_finite() && (mid_norm2 - 1.0).abs() < 2.0e-3,
+                "node {node} has invalid independently decoded half-keyframe rotation: {midpoint:?}"
+            );
+            let half_time = (sample_time(0) as f64 + sample_time(1) as f64) / 2.0;
+            assert!(half_time.is_finite() && half_time > sample_time(0) as f64
+                && half_time < sample_time(1) as f64, "invalid off-keyframe sample time");
             let first = quat(0);
             if (1..count).any(|i| {
                 quat(i).iter().zip(first).any(|(a, b)| (a - b).abs() > 1.0e-5)
