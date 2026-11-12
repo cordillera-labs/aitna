@@ -92,6 +92,17 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
                 f32::from_le_bytes(raw.try_into().unwrap())
             };
             assert!(time_count >= 2, "need at least two time samples");
+            // All six authored trajectories share a 2.4-second local-time
+            // window. A normalized [0,1] clock or silently truncated export
+            // would otherwise satisfy the quaternion-only motion checks.
+            let first_time = sample_time(0);
+            let last_time = sample_time(time_count - 1);
+            assert!(first_time.abs() < 1.0e-6,
+                "node {node} animation does not begin at local t=0: {first_time}");
+            assert!((last_time - 2.4).abs() < 1.0e-4,
+                "node {node} animation does not cover authored 2.4s period: {last_time}");
+            assert!(time_count >= 24,
+                "node {node} trajectory is undersampled: {time_count} keys");
             let mut previous = sample_time(0);
             assert!(previous.is_finite() && previous >= 0.0, "invalid initial clip time");
             for i in 1..time_count {
