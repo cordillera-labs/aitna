@@ -152,9 +152,16 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
             let half_time = (sample_time(0) as f64 + sample_time(1) as f64) / 2.0;
             assert!(half_time.is_finite() && half_time > sample_time(0) as f64
                 && half_time < sample_time(1) as f64, "invalid off-keyframe sample time");
+            // q and -q encode the same orientation. A track that only flips
+            // quaternion signs is not a moving joint, even if its raw bytes
+            // differ at every keyframe. Compare rotations modulo sign.
             let first = quat(0);
             if (1..count).any(|i| {
-                quat(i).iter().zip(first).any(|(a, b)| (a - b).abs() > 1.0e-5)
+                let next = quat(i);
+                let orientation_dot: f32 = first.iter().zip(next).map(|(a, b)| a * b).sum();
+                // Unit quaternions: abs(dot) = cos(half the relative angle).
+                // This threshold rejects mere f32 rounding/sign noise.
+                orientation_dot.abs() < 1.0 - 1.0e-6
             }) {
                 moving_nodes.insert(node);
             }
