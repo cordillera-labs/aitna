@@ -1,3 +1,10 @@
+### 2026-11-12 — enforce authored seconds in six-DOF GLB clock (CI pending)
+
+- **Code:** [724cf4c](https://github.com/cordillera-labs/aitna/commit/724cf4c557ba9c446bd3114f25a073caecebd4d8) strengthens the real production GLB regression: every one of the six trajectory channels must start at local 0 seconds, finish at the authored 2.4-second period, and contain at least 24 keys. Previously normalized [0,1] or truncated animation could pass the decoded-quaternion and off-keyframe sanity tests. This checks actual decoded GLB BIN timestamps, not source syntax alone.
+- **Evidence:** The last inspected [arm workflow 43218518019](https://github.com/cordillera-labs/aitna/actions/runs/43218518019) failed during checkout before export/Blender; the commit-specific PR-run lookup for preceding 406a63a returned no runs (push runs excluded). This new assertion has **not** executed on CI; exact source q(t) versus off-keyframe decoded GLB still needs an independent numerical oracle. No Blender/Cycles images were inspected.
+- **I0–I3/Q0–Q7:** Rest-field and pose-only correction semantics unchanged. Six missing anatomy goldens and authentic matched corrected/control arm and gait rendering remain blocking; no anatomical or visual acceptance claimed. Keep PR #47 draft and strict gates.
+- **Next:** Run the updated source-to-GLB test on current head; fix its first real failure, independently compare off-keyframe q(t), and inspect real Blender contact sheets and quantitative quality evidence.
+
 ### 2026-11-12 — gait source/IK changes now trigger required real-render gate
 
 - **Code:** [c3ca364](https://github.com/cordillera-labs/aitna/commit/c3ca364283cfbc4cdf6998098c7eb73aa4b7c844) adds both `tools/research/quality_fixtures/stacked_six_dof_leg.aitna` and `tools/iterate/leg_gait_ik.py` to the push and PR path filters of the strict field-arm/leg GLB export + Blender/Cycles workflow. Previously changes to these actual gait inputs alone did **not** schedule the required rendering gate; this left a CI coverage hole despite the new leg render job. Existing Rust and arm paths remain covered, and required jobs remain fail-closed.
