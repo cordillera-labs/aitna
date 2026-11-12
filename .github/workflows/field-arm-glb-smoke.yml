@@ -39,23 +39,28 @@ jobs:
           set -euo pipefail
           for cmd in git cc pkg-config python3; do command -v "$cmd"; done
           test -s /etc/ssl/certs/ca-certificates.crt
+      # A fresh per-attempt checkout avoids persistent self-hosted worktrees
+      # containing foreign-owned .git objects; never chown or weaken gates.
       - uses: actions/checkout@v4
+        with:
+          path: checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
       - uses: dtolnay/rust-toolchain@stable
         env:
           RUSTUP_VERSION: '1.29.1'
       - name: Build native Aitna CLI for authentic source to GLB export
-        working-directory: rust
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/rust
         run: cargo build --locked -p aitna-cli
       - name: Execute six-DOF trajectory source-to-GLB regression
-        working-directory: rust
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/rust
         run: cargo test --locked -p aitna-cli --test stacked_leg_source_glb -- --nocapture
       - uses: actions/upload-artifact@v4
         with:
           name: aitna-field-arm-native-cli
-          path: rust/target/debug/aitna
+          path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/rust/target/debug/aitna
           if-no-files-found: error
           retention-days: 7
       - name: Export baseline and field-sculpted animated GLBs
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
           set -euo pipefail
           mkdir -p evidence/field-arm
@@ -109,6 +114,7 @@ jobs:
               print(name, 'export verified, animation and skin review; topology warnings:',len(folds))
           PY
       - name: Assert composed skin material channels survive native GLB export
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
           python3 - <<'PY'
           import json, struct
@@ -180,7 +186,7 @@ jobs:
         if: always()
         with:
           name: aitna-field-arm-actual-glb
-          path: evidence/field-arm/
+          path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-arm/
           if-no-files-found: warn
           retention-days: 14
 
@@ -215,12 +221,17 @@ jobs:
           fi
           blender --background --factory-startup --python-exit-code 1 --python-expr \
             "import bpy, numpy; print('Blender', bpy.app.version_string, 'numpy', numpy.__version__)"
+      # A fresh per-attempt checkout avoids persistent self-hosted worktrees
+      # containing foreign-owned .git objects; never chown or weaken gates.
       - uses: actions/checkout@v4
+        with:
+          path: checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
       - uses: actions/download-artifact@v4
         with:
           name: aitna-field-arm-actual-glb
-          path: evidence/field-arm
+          path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-arm
       - name: Render animated skinned and corrective geometry at matched poses
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
           set -euo pipefail
           python3 -m py_compile tools/iterate/render_animated_glb.py
@@ -233,6 +244,7 @@ jobs:
             2>&1 | tee evidence/field-arm/rendered/blender.log
           test -s evidence/field-arm/rendered/manifest.json
       - name: Verify actual rendered motion and publish visual contact sheet and GIF
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -310,6 +322,6 @@ jobs:
         if: always()
         with:
           name: aitna-field-arm-rendered
-          path: evidence/field-arm/rendered/
+          path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-arm/rendered/
           if-no-files-found: warn
           retention-days: 14
