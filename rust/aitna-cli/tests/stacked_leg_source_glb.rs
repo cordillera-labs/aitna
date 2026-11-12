@@ -40,7 +40,7 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
     assert_eq!(&bytes[16..20], b"JSON", "missing JSON chunk tag");
     assert!(20 + json_len + 8 <= bytes.len(), "truncated GLB BIN header");
     let bin_header = 20 + json_len;
-    assert_eq!(&bytes[bin_header + 4..bin_header + 8], b"BIN\\0",
+    assert_eq!(&bytes[bin_header + 4..bin_header + 8], b"BIN\0",
         "missing GLB BIN chunk tag");
     let declared_bin_len = u32::from_le_bytes(
         bytes[bin_header..bin_header + 4].try_into().unwrap()) as usize;
@@ -121,7 +121,8 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
             // Validate the actual exported endpoints, not only the source
             // function declaration: otherwise glTF repeats with a visible snap.
             // Quaternion sign is irrelevant to physical orientation.
-            let mut previous = sample_time(0);\n            let mut max_sample_gap = 0.0_f32;
+            let mut previous = sample_time(0);
+            let mut max_sample_gap = 0.0_f32;
             assert!(previous.is_finite() && previous >= 0.0, "invalid initial clip time");
             for i in 1..time_count {
                 let next = sample_time(i);
@@ -129,7 +130,8 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
                     next.is_finite() && next > previous,
                     "node {node} has non-increasing or nonfinite GLB time at sample {i}: {previous} -> {next}"
                 );
-                max_sample_gap = max_sample_gap.max(next - previous);\n                previous = next;
+                max_sample_gap = max_sample_gap.max(next - previous);
+                previous = next;
             }
             // Dense key counts do not guarantee useful off-keyframe accuracy:
             // a sampler can cluster 24 keys at t=0 and leave most of the gait
