@@ -1,3 +1,10 @@
+### 2026-11-12 — decode production gait GLB quaternion tracks (CI pending)
+
+- **Code:** [d67bc25](https://github.com/cordillera-labs/aitna/commit/d67bc2561dd6a85e69fa612b95b5bd4e86a8ef0e) extends the existing production six-DOF stacked-leg source-to-GLB integration test: decode real f32 quaternion samples from the GLB BIN chunk and require all six independently targeted joints to move. This catches a constant/ignored trajectory that previously passed structural-only animation assertions. Source fixture already contains six Fourier-fit time-domain trajectory functions from `tools/iterate/leg_gait_ik.py`.
+- **Verification:** GitHub accepted the test commit; no local Rust build or test execution in this run. The new assertion is **unverified**, not a claim of working exporter or anatomical quality. Run `cargo test -p aitna-cli --test stacked_leg_source_glb --locked` on the active branch. Independently decode off-keyframe joint poses and inspect genuine Blender/Cycles renders before accepting.
+- **Acceptance:** Strict geometry-reference and corrected-arm Blender gates remain required. I0–I3 and Q0–Q7 remain pending visual acceptance; no images inspected. PR #47 remains draft.
+- **Next:** Fix any first actual CI failure, verify all six decoded quaternion tracks, inspect off-keyframe interpolation and real walking-leg contact/swing; address renderer artifact availability without relaxing required gates.
+
 ### 2026-11-11 — Python/Rust trajectory time-domain parity fix (tests pending)
 
 - **Code:** [dd614d5](https://github.com/cordillera-labs/aitna/commit/dd614d53899c77595358c5fbbbf1738850dcb8d9) makes the Python canonical sampler reject negative clip time for once/loop/pingpong and reject pingpong periods whose doubled value overflows, matching the existing Rust `trajectory_local_time` contract. [d3671c0](https://github.com/cordillera-labs/aitna/commit/d3671c0d1ec408fdf2271b74ffbae79c9ff1ee79) adds explicit parity regressions, including a very large finite once period that must remain valid.
