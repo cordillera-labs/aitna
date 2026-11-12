@@ -1,3 +1,10 @@
+### 2026-11-12 — independent off-keyframe GLB quaternion reconstruction (execution pending)
+
+- **Code:** [a02f718](https://github.com/cordillera-labs/aitna/commit/a02f71893b4442382563fd59e258979266383b4b) extends the six-DOF source-to-GLB integration test with independent shortest-arc quaternion interpolation at the midpoint of the first two decoded GLB keys. Checks LINEAR sampler mode, finite strictly interior local time, and unit-length reconstructed off-keyframe rotation. This is a consumer-side interpolation sanity check, **not** proof that the interpolated motion matches authored analytic q(t) or is anatomically convincing.
+- **Execution:** GitHub accepted the source change; current-head workflow execution and Blender/Cycles frames remain **unverified**. Run `cargo test -p aitna-cli --test stacked_leg_source_glb --locked` under `rust/`; then compare decoded off-keyframe orientations to the source trajectory oracle and inspect authentic Blender stance/swing frames.
+- **Gates:** Missing six anatomy goldens, field-arm export/render and visible organic quality remain blocking. I0–I3 and Q0–Q7 are not visually accepted. No strict CI gate relaxed; PR #47 remains draft.
+- **Next:** Execute the Rust regression, repair its first real failure, then restore/review geometry goldens and inspect matched corrected/control arm plus walking-leg renders.
+
 ### 2026-11-12 — decoded gait GLB time and quaternion integrity (execution pending)
 
 - **Code:** [d481f1d](https://github.com/cordillera-labs/aitna/commit/d481f1db0fb58ecbb65fb3e684b4c0d3db068c8b) extends the production six-DOF source-to-GLB regression to decode real f32 animation input times and quaternion outputs from BIN buffer views, respecting accessor offsets and strides. It rejects nonfinite/negative/non-increasing timestamps, mismatched time/rotation counts, and nonfinite/non-unit quaternion samples; it retains the six distinct moving-joint requirement.
