@@ -61,16 +61,9 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > evidence/leg/source-commit.txt
           sha256sum rust/target/debug/aitna > evidence/leg/cli-sha256.txt
           cp tools/research/quality_fixtures/stacked_six_dof_leg.aitna evidence/leg/stacked_six_dof_leg.aitna
-      - uses: actions/upload-artifact@v4
-        with:
-          name: aitna-six-dof-leg-native-cli
-          path: |
-            leg-source-${{ github.run_id }}-${{ github.run_attempt }}/rust/target/debug/aitna
-            leg-source-${{ github.run_id }}-${{ github.run_attempt }}/evidence/leg/source-commit.txt
-            leg-source-${{ github.run_id }}-${{ github.run_attempt }}/evidence/leg/cli-sha256.txt
-            leg-source-${{ github.run_id }}-${{ github.run_attempt }}/evidence/leg/stacked_six_dof_leg.aitna
-          if-no-files-found: error
-          retention-days: 14
+      # Preserve CLI hash and exact source in the required GLB evidence bundle.
+      # A separate early CLI upload consumed quota and prevented all IK/export
+      # checks from running when artifact storage was exhausted.
       - name: Test analytic IK/FK and fail-closed gait inputs
         working-directory: ${{ github.workspace }}/leg-source-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
