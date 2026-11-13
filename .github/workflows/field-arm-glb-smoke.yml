@@ -146,12 +146,6 @@ jobs:
               assert report.get('animation_error') is None, report
               assert report.get('deformation'), report
           PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: aitna-field-leg-actual-glb
-          path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-leg/
-          if-no-files-found: error
-          retention-days: 14
       - name: Assert composed skin material channels survive native GLB export
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
@@ -221,6 +215,14 @@ jobs:
           print('verified three pose-driven morph targets, nonconstant weights and an uncorrected control')
 
           PY
+      # Run all independent arm material/morph assertions before quota-sensitive
+      # uploads. Both GLB handoffs remain required for the Blender consumer.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aitna-field-leg-actual-glb
+          path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-leg/
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
