@@ -1,3 +1,10 @@
+### 2026-11-12 — run both actual Cycles consumers before artifact-quota failure
+
+- **Code:** [b0e417a](https://github.com/cordillera-labs/aitna/commit/b0e417a108ea71cee63813f5f41c31ef34384bd9) moves the mandatory walking-leg rendered-artifact upload to after the arm's independent Blender/Cycles rendering and pixel/geometry checks. Previously a quota failure uploading leg render images prevented the arm consumer from executing even when leg rendering had completed. Both render artifact uploads remain required, use `if: always()`, and fail closed; no actual geometry, field, or trajectory semantics changed.
+- **Evidence:** GitHub accepted the workflow source commit; no current-head CI job or rendered images have yet been verified. Commit-specific PR-triggered workflow lookup for prior head `b14b766` returned no runs (push runs excluded), so no new success is inferred. The change is CI execution ordering, not completion of the typed trajectory implementation or visual gate.
+- **I0–I3 / Q0–Q7:** Continuous completed-rest displacement and pose-only additive corrections remain nonnegotiable. Artifact quota, `W-DISPLACE-TOPOLOGY` inversions, six missing anatomy goldens, independent analytic off-keyframe q(t) comparison, and genuine corrected/control arm and leg image review remain unresolved.
+- **Next:** Execute current-head exporter and both real Blender/Cycles consumers; fix first observed numerical/render failure, restore artifact storage, inspect matched frames and quantify displacement inversion at low/high tessellation. Keep PR #47 draft.
+
 ### 2026-11-12 — execute arm GLB material/morph checks before quota-sensitive handoff
 
 - **Code:** [b14b766](https://github.com/cordillera-labs/aitna/commit/b14b766513ca394416a37f1fb370751248d50423) moves the mandatory walking-leg GLB artifact upload *after* the arm material/UV, three corrective morph-target, and nonconstant baked weight checks in the same export job. Previously quota exhaustion stopped these checks despite successful native arm and leg exports. Both exporter-to-Blender artifact handoffs remain required and fail-closed; this does not bypass or solve quota exhaustion.
