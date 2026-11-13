@@ -284,16 +284,53 @@ def audit_linear_sampling(period=2.4, fps=60, probes_per_interval=4):
             "worst_time_s": dict(zip(("hip", "knee", "ankle"), worst_times))}
 
 
+def recommend_sampling_fps(period=2.4, max_error_rad=0.001,
+                           initial_fps=15, max_fps=960, probes_per_interval=8):
+    """Find a frame rate meeting the analytic off-keyframe angular error budget.
+
+    The result is a source-side recommendation, not proof of decoded GLB
+    fidelity. Double the sampling rate until all three IK coordinates meet
+    the requested tolerance. Never silently accept an inadequate max_fps.
+    """
+    if not math.isfinite(max_error_rad) or max_error_rad <= 0:
+        raise ValueError("angular error budget must be finite and positive")
+    if not isinstance(initial_fps, int) or not isinstance(max_fps, int) or (
+            initial_fps <= 0 or max_fps < initial_fps):
+        raise ValueError("invalid sampling rate bounds")
+    fps = initial_fps
+    while True:
+        audit = audit_linear_sampling(period, fps, probes_per_interval)
+        worst = max(audit["max_joint_error_rad"].values())
+        if worst <= max_error_rad:
+            return {"recommended_fps": fps, "max_error_rad": worst,
+                    "budget_rad": max_error_rad, "audit": audit}
+        if fps == max_fps:
+            raise ValueError(
+                f"angular sampling budget not met at {max_fps} fps: "
+                f"{worst:.9g} > {max_error_rad:.9g} rad")
+        fps = min(max_fps, fps * 2)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--fps", type=int, default=60)
     ap.add_argument("--period", type=float, default=2.4)
+    ap.add_argument("--max-angular-error-rad", type=float, default=None,
+                    help="fail if analytic off-keyframe IK error exceeds this budget")
     args = ap.parse_args()
     if args.fps <= 0 or args.period <= 0:
         ap.error("fps and period must be positive")
     print(f"validation: {validate(period=args.period)}", file=sys.stderr)
     print(f"period invariance: {validate_period_invariance()}", file=sys.stderr)
     print(f"analytic off-keyframe interpolation audit: {audit_linear_sampling(period=args.period, fps=args.fps)}", file=sys.stderr)
+    if args.max_angular_error_rad is not None:
+        if not math.isfinite(args.max_angular_error_rad) or args.max_angular_error_rad <= 0:
+            ap.error("angular error budget must be finite and positive")
+        audit = audit_linear_sampling(period=args.period, fps=args.fps)
+        worst = max(audit["max_joint_error_rad"].values())
+        if worst > args.max_angular_error_rad:
+            ap.error(f"analytic interpolation error {worst:.9g} rad exceeds "
+                     f"budget {args.max_angular_error_rad:.9g} rad")
     writer = csv.writer(sys.stdout)
     writer.writerow(("time_s","hip_flex_rad","knee_flex_rad","ankle_pitch_rad",
                      "foot_x_world","foot_z_world","stance_contact"))
