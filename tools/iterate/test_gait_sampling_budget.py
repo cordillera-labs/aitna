@@ -84,6 +84,87 @@ class GaitSamplingBudgetTests(unittest.TestCase):
         for phase in (0.0, 0.2, 0.59):
             self.assertEqual(foot_kinematics(2.4*phase), (0.0,)*4)
 
+
+    def test_authored_trajectory_functions_match_analytic_ik_off_grid(self):
+        """Check the actual .aitna Fourier drivers, not only the CSV oracle.
+
+        This is a source-side numerical gate; GLB consumer decoding remains
+        a separate required acceptance test.
+        """
+        import ast
+        import re
+        from pathlib import Path
+
+        source = Path(
+            "tools/research/quality_fixtures/stacked_six_dof_leg.aitna"
+        ).read_text()
+        expected_channels = {
+            "hip_flex": "hip_ik",
+            "knee_flex": "knee_ik",
+            "ankle_flex": "ankle_ik",
+            "hip_abduct": "hip_abduction",
+            "hip_rotate": "hip_axial",
+            "ankle_invert": "ankle_inversion",
+        }
+        for joint, fn in expected_channels.items():
+            self.assertRegex(
+                source,
+                rf"(?m)^\\s*animate {joint} loop period:2\\.4 trajectory:{fn}\\s*$",
+            )
+        self.assertEqual(
+            len(re.findall(r"(?m)^\\s*animate \\w+ ", source)), 6
+        )
+
+        def evaluate_function(name, t):
+            match = re.search(
+                rf"(?m)^\\s*fn {name}\\(t: Number\\): Number = (.+)$",
+                source,
+            )
+            self.assertIsNotNone(match, f"missing authored {name}")
+            tree = ast.parse(match.group(1), mode="eval")
+
+            def walk(node):
+                if isinstance(node, ast.Expression):
+                    return walk(node.body)
+                if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+                    return float(node.value)
+                if isinstance(node, ast.Name) and node.id == "t":
+                    return t
+                if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+                    return -walk(node.operand)
+                if isinstance(node, ast.BinOp):
+                    a, b = walk(node.left), walk(node.right)
+                    if isinstance(node.op, ast.Add):
+                        return a + b
+                    if isinstance(node.op, ast.Sub):
+                        return a - b
+                    if isinstance(node.op, ast.Mult):
+                        return a * b
+                    if isinstance(node.op, ast.Div):
+                        return a / b
+                if (isinstance(node, ast.Call) and len(node.args) == 1
+                        and not node.keywords and isinstance(node.func, ast.Name)
+                        and node.func.id in ("sin", "cos")):
+                    return getattr(math, node.func.id)(walk(node.args[0]))
+                raise AssertionError(f"unsupported trajectory expression: {ast.dump(node)}")
+
+            return walk(tree)
+
+        # Irrational-offset probes avoid coinciding with the Fourier fit grid,
+        # the 60 fps export grid, or the gait's stance/swing transition.
+        worst = [0.0, 0.0, 0.0]
+        for i in range(173):
+            t = 2.4 * ((i + 0.317) / 173)
+            oracle = gait(t)[:3]
+            actual = tuple(evaluate_function(name, t) for name in
+                           ("hip_ik", "knee_ik", "ankle_ik"))
+            for axis, (a, b) in enumerate(zip(actual, oracle)):
+                self.assertTrue(math.isfinite(a))
+                worst[axis] = max(worst[axis], abs(a - b))
+        for axis, error in enumerate(worst):
+            self.assertLess(error, 0.04,
+                            f"source trajectory axis {axis} deviates from IK by {error} rad")
+
     def test_invalid_budgets_and_rates_rejected(self):
         for value in (0, -1, math.inf, math.nan):
             with self.subTest(value=value), self.assertRaises(ValueError):
