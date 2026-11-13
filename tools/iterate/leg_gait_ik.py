@@ -243,12 +243,19 @@ def sample_times(period, fps):
     if whole_frames > 10_000_000:
         raise ValueError("sampling exceeds ten million frames")
     times = [i / fps for i in range(whole_frames + 1)]
+    # Even a clip shorter than one frame needs two distinct keys: time zero
+    # and the authored endpoint. Keep the partial interval for interpolation
+    # and off-keyframe error audits rather than returning a single key.
     # A frame-grid point can round to the same float as the terminal time;
     # do not duplicate it, but always retain the exact authored endpoint.
     if times[-1] < period:
         times.append(period)
     else:
         times[-1] = period
+    # Extremely short positive clips may have an endpoint that rounds to
+    # zero at the requested sampling precision; never emit duplicate keys.
+    if len(times) < 2 or not times[1] > times[0]:
+        raise ValueError("animation duration is too short for distinct keys")
     return times
 
 
