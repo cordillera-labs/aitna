@@ -255,9 +255,12 @@ impl BuildSession {
         if let Err(msg) = self.compiled() {
             return Err(fail(msg.clone()));
         }
-        let (Some(Ok(prog)), Some(Ok(ir)), Ok((resolver, base_dir)), Ok(params)) =
-            (self.prog.as_ref(), self.ir.as_ref(), &self.workspace, &self.params)
-        else {
+        let (Some(Ok(prog)), Some(Ok(ir)), Ok((resolver, base_dir)), Ok(params)) = (
+            self.prog.as_ref(),
+            self.ir.as_ref(),
+            &self.workspace,
+            &self.params,
+        ) else {
             unreachable!("checked above")
         };
         let entry = entry_index(prog, &self.path).expect("checked above");
@@ -386,7 +389,9 @@ impl BuildSession {
                 return Ok(serde_json::json!({ "error": msg }));
             }
             self.compiled();
-            let Ok(params) = &self.params else { unreachable!("checked above") };
+            let Ok(params) = &self.params else {
+                unreachable!("checked above")
+            };
             let (Some(Ok(prog)), Ok((resolver, base_dir))) = (self.prog.as_ref(), &self.workspace)
             else {
                 unreachable!("checked above")
@@ -493,7 +498,6 @@ impl BuildSession {
             }
         })
     }
-
 
     /// Experimental direct Three.js snapshot, using the cached realized parts
     /// of this session. No GLB bytes or glTF material/pipeline lowering is run.
