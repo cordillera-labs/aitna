@@ -4,6 +4,7 @@ import unittest
 
 from tools.iterate.leg_gait_ik import (
     audit_linear_sampling, recommend_sampling_fps, sample_times,
+    gait, forward_leg, joint_kinematics, foot_kinematics,
 )
 
 
@@ -55,6 +56,33 @@ class GaitSamplingBudgetTests(unittest.TestCase):
         self.assertEqual(len(times), 49)
         self.assertEqual(times[-1], 2.0)
         self.assertTrue(all(b > a for a, b in zip(times, times[1:])))
+
+    def test_analytic_joint_rates_match_off_keyframe_derivatives(self):
+        # The Jacobian oracle must differentiate q(t), not sampled keys.
+        period = 2.4
+        h = 1e-5
+        for phase in (0.10, 0.35, 0.58, 0.63, 0.78, 0.95):
+            t = period * phase
+            rates = joint_kinematics(t, period=period)
+            before = gait(t-h, period=period)[:3]
+            after = gait(t+h, period=period)[:3]
+            for axis, (rate, a, b) in enumerate(zip(rates, before, after)):
+                self.assertAlmostEqual(rate, (b-a)/(2*h), delta=2e-4,
+                                       msg=f"axis {axis}, phase {phase}")
+
+    def test_fk_reconstructs_world_foot_at_off_keyframe_times(self):
+        period = 2.4
+        stride = 0.46
+        for phase in (0.013, 0.217, 0.599, 0.601, 0.737, 0.983):
+            t = period * phase
+            hip, knee, _, world_x, world_z, _ = gait(t, period=period)
+            x, z = forward_leg(hip, knee)
+            self.assertAlmostEqual(x + stride*phase, world_x, delta=1e-9)
+            self.assertAlmostEqual(z + 1.52, world_z, delta=1e-9)
+
+    def test_stance_foot_velocity_and_acceleration_are_zero(self):
+        for phase in (0.0, 0.2, 0.59):
+            self.assertEqual(foot_kinematics(2.4*phase), (0.0,)*4)
 
     def test_invalid_budgets_and_rates_rejected(self):
         for value in (0, -1, math.inf, math.nan):
