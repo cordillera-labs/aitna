@@ -410,12 +410,12 @@ impl Table {
         // The GLB writer now converts that height field into a tangent-space
         // normal map, retaining the authored texture record as metadata.
         let tex: Vec<(String, Value)> =
-            ["base_colour", "metallic", "roughness", "emission", "normal"]
+            ["base_colour", "metallic", "roughness", "emission", "bump"]
                 .iter()
                 .filter_map(|k| {
                     let v = mdef.get(*k)?;
                     (is_texture(v) || crate::texbake::is_tree(v))
-                        .then(|| ((*k).to_string(), v.clone()))
+                        .then(|| ((if *k == "bump" { "normal" } else { *k }).to_string(), v.clone()))
                 })
                 .collect();
         let flow = mdef.get("flow").and_then(Value::as_f64).map(|f| {
