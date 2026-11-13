@@ -1,3 +1,10 @@
+### 2026-11-13 — regression guard for authored bump-to-normal material path
+
+- **Code:** [159d729](https://github.com/cordillera-labs/aitna/commit/159d729d9ccdce75229c64dc2ba429acb4c52fd7) adds a focused Rust unit regression in `aitna_core::finish`: a source-style `MaterialDef.bump` scalar noise height field must survive the material table as exactly one internal `normal` raster slot with unchanged field data and stable material identity. This guards the production repair from [1c10a58](https://github.com/cordillera-labs/aitna/commit/1c10a58ea6bff3dbda0475a1aa993ca7484ea188) against regression; it is not an independent GLB image decoder or a rendered result.
+- **Verification:** GitHub accepted the test commit; no fresh Rust execution or Blender/Cycles render is claimed. The first previously observed failure was missing pore `normalTexture` in [arm run #43386947273](https://github.com/cordillera-labs/aitna/actions/runs/43386947273). Re-run the current head before accepting the fix.
+- **I0–I3 / Q0–Q7:** Rest-field displacement, pose-only additive correctives, and strict renderer gates remain unchanged. Displaced-rest triangle inversions, six anatomy goldens, independent off-keyframe GLB trajectory decoding, artifact quota, and matched corrected/control render inspection remain open.
+- **Next:** Execute `cargo test --locked -p aitna-core authored_bump_height_reaches_normal_raster_slot`, then run strict GLB material assertion and both authentic Blender/Cycles consumers. Keep PR #47 draft.
+
 ### 2026-11-13 — repair authored bump-to-normal GLB material path (CI pending)
 
 - **Observed first failure:** [arm workflow #43386947273](https://github.com/cordillera-labs/aitna/actions/runs/43386947273), export-arm job 131757531302, built Rust, passed the six-DOF source-to-GLB test, exported corrected/control arm and walking-leg GLBs, then failed the strict `normalTexture` assertion. The same job subsequently hit the GitHub Actions artifact quota; Blender was skipped.
