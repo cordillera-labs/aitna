@@ -288,13 +288,6 @@ jobs:
             --size 512 --samples 20 --motion-frames 24 \
             2>&1 | tee evidence/field-leg/rendered/blender.log
           test -s evidence/field-leg/rendered/manifest.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: aitna-field-leg-rendered
-          path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-leg/rendered/
-          if-no-files-found: warn
-          retention-days: 14
       - name: Render animated skinned and corrective geometry at matched poses
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
@@ -383,6 +376,16 @@ jobs:
           PY
           echo "### Aitna animated arm render gate" >> "$GITHUB_STEP_SUMMARY"
           echo "Blender CPU/Cycles: matched diagnostic PNGs, 24 motion PNGs, corrected-motion.mp4, corrected-motion.gif, contact-sheet.png, and manifest.json in the **aitna-field-arm-rendered** artifact." >> "$GITHUB_STEP_SUMMARY"
+      # Upload both genuine render bundles only after all arm and leg render checks.
+      # A quota failure still fails this required job; it cannot suppress
+      # execution of the other model's Blender/Cycles verification.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aitna-field-leg-rendered
+          path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-leg/rendered/
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
