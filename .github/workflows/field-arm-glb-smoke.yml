@@ -57,12 +57,8 @@ jobs:
       - name: Execute six-DOF trajectory source-to-GLB regression
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/rust
         run: cargo test --locked -p aitna-cli --test stacked_leg_source_glb -- --nocapture
-      - uses: actions/upload-artifact@v4
-        with:
-          name: aitna-field-arm-native-cli
-          path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/rust/target/debug/aitna
-          if-no-files-found: error
-          retention-days: 7
+      # Run source exports and GLB checks before the mandatory evidence upload.
+      # Quota exhaustion must still fail the exporter-to-Blender handoff.
       - name: Export baseline and field-sculpted animated GLBs
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
