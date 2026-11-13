@@ -169,7 +169,7 @@ jobs:
               pbr = mat['pbrMetallicRoughness']
               assert 'baseColorTexture' in pbr, 'composed pigment was not baked'
               assert 'metallicRoughnessTexture' in pbr, 'scalar roughness was not baked'
-              assert 'normalTexture' in mat, 'pore normal map was not baked'
+              assert 'normalTexture' in mat, (\n        f'pore normal map was not baked in {model}; '\n        f'material={json.dumps(mat, sort_keys=True)}; '\n        f'primitive_material={primitive.get("material")}; '\n        f'images={len(doc.get("images", []))}; '\n        f'textures={len(doc.get("textures", []))}'\n    )
               assert len(doc.get('images', [])) >= 3, 'missing embedded skin rasters'
               print(model, 'validated colour, roughness, pore normals, UV and skin')
           # The actual source corrective must produce two morph targets
