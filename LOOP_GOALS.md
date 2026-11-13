@@ -1,3 +1,10 @@
+### 2026-11-13 — repair malformed strict GLB diagnostic Python before exporter recheck
+
+- **Actual code fix:** [d36bd51](https://github.com/cordillera-labs/aitna/commit/d36bd51f6bfde84c145244fa6e506f84b2378cb7) replaces literal escaped `\\n` tokens introduced in the embedded Python `normalTexture` assertion of `.github/workflows/field-arm-glb-smoke.yml` with real source newlines and indentation. Previously this made the Python heredoc syntactically invalid, preventing the diagnostic payload from executing at all. The strict assertion and required artifact/Blender gates remain unchanged.
+- **Evidence:** Inspected current branch workflow text and confirmed the malformed exact string before replacement. GitHub accepted the workflow repair. No fresh Actions run, exporter material JSON, Rust test, or genuine Cycles render has been observed after this commit. This repairs a CI-script syntax blocker, **not** the underlying normal-map exporter defect.
+- **I0–I3 / Q0–Q7:** No change to analytic rest-domain fields, displace, additive pose-only correctives, relief Booleans or model quality. Displaced-rest inversions, six anatomy goldens, independent off-keyframe q(t) decoding, artifact quota and matched corrected/control Cycles evidence remain open.
+- **Next:** Check new-head push workflow and first failing job; use the now-executable strict GLB diagnostic to fix missing normalTexture if still absent. Restore mandatory artifact uploads and inspect genuine arm and gait renders. Keep PR #47 draft.
+
 ### 2026-11-13 — pore normal height-to-raster regression (new-head execution pending)
 
 - **First inspected failure:** [arm #43434398858](https://github.com/cordillera-labs/aitna/actions/runs/43434398858) exported arm and leg GLBs, then failed the strict tissue `normalTexture` assertion; mandatory artifact upload failed GitHub quota. The new diagnostic payload in commit 24e917b had not yet run in this inspected log. Independent Blender/Cycles consumers were skipped.
