@@ -1541,6 +1541,28 @@ pub fn slot_areas(mesh: &Mesh, pm: &PartMaterials) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn authored_bump_height_reaches_normal_raster_slot() {
+        // Regression for the strict field-arm GLB normalTexture gate:
+        // authored bump is a scalar height texture, not a source normal field.
+        let height = json!({"$": "TextureDef", "pattern": "noise",
+                            "scale": 72.0, "range": [0.0, 0.025]});
+        let material = json!({"$": "MaterialDef", "bump": height.clone(),
+                              "roughness": 0.62});
+        let mut table = Table {
+            names: Names::default(),
+            mats: Vec::new(),
+            cache: std::collections::HashMap::new(),
+            base_dir: None,
+        };
+        let index = table.get(&material, "box");
+        let slot = &table.mats[index];
+        assert_eq!(slot.tex.len(), 1, "height field must reach rasterization");
+        assert_eq!(slot.tex[0].0, "normal", "GLB consumes the normal slot");
+        assert_eq!(slot.tex[0].1, height, "preserve authored height field");
+        assert_eq!(table.get(&material, "box"), index, "stable material identity");
+    }
+
+    #[test]
     fn only_an_image_material_splits_by_projection() {
         use super::projection_mode;
         let img = serde_json::json!({"$": "MaterialDef",
