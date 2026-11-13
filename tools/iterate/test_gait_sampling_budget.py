@@ -32,6 +32,30 @@ class GaitSamplingBudgetTests(unittest.TestCase):
             recommend_sampling_fps(
                 max_error_rad=1e-14, initial_fps=15, max_fps=15)
 
+    def test_partial_final_frame_retained(self):
+        # The authored endpoint is not necessarily on the FPS grid.
+        times = sample_times(1.05, 10)
+        self.assertEqual(times[0], 0.0)
+        self.assertEqual(times[-1], 1.05)
+        self.assertEqual(len(times), 12)
+        self.assertTrue(all(b > a for a, b in zip(times, times[1:])))
+        self.assertAlmostEqual(times[-2], 1.0)
+
+    def test_subframe_clip_has_two_keys_and_can_be_audited(self):
+        # A clip shorter than one frame still has a nonempty interval.
+        times = sample_times(0.001, 24)
+        self.assertEqual(times, [0.0, 0.001])
+        audit = audit_linear_sampling(period=0.001, fps=24)
+        self.assertEqual(audit["key_count"], 2)
+        self.assertTrue(all(math.isfinite(v) for v in
+                            audit["max_joint_error_rad"].values()))
+
+    def test_exact_frame_endpoint_not_duplicated(self):
+        times = sample_times(2.0, 24)
+        self.assertEqual(len(times), 49)
+        self.assertEqual(times[-1], 2.0)
+        self.assertTrue(all(b > a for a, b in zip(times, times[1:])))
+
     def test_invalid_budgets_and_rates_rejected(self):
         for value in (0, -1, math.inf, math.nan):
             with self.subTest(value=value), self.assertRaises(ValueError):
