@@ -184,6 +184,7 @@ fn cs(s: &Stmt) -> Value {
             period,
             rate,
             ease,
+            trajectory,
         } => json!([
             "animate",
             name,
@@ -191,7 +192,8 @@ fn cs(s: &Stmt) -> Value {
             ostr(mode),
             opt(period),
             opt(rate),
-            opt(ease)
+            opt(ease),
+            opt(trajectory)
         ]),
         StmtKind::Import { path, alias } => json!(["import", path, ostr(alias)]),
         StmtKind::Shape { name, body } => {
