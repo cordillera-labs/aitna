@@ -1584,7 +1584,8 @@ mod tests {
         let arm_height = json!({"$": "TextureDef", "pattern": "noise",
                                 "scale": 145.0, "range": [0.0, 0.12]});
         let arm_material = json!({"$": "MaterialDef", "normal": arm_height.clone()});
-        let arm_slot = &table.mats[table.get(&arm_material, "box")];
+        let arm_index = table.get(&arm_material, "box");
+        let arm_slot = &table.mats[arm_index];
         let normal_def = arm_slot.tex.iter()
             .find(|(channel, _)| channel == "normal")
             .map(|(_, value)| value)
