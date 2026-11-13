@@ -1577,6 +1577,26 @@ mod tests {
         let roundtrip: crate::geo::Geo = serde_json::from_value(normalized).unwrap();
         let wire = serde_json::to_value(roundtrip).unwrap();
         assert_eq!(wire["normal"], height, "typed IR must retain the height channel");
+
+        // Exercise the real procedural height-to-normal bake used by the GLB
+        // writer, not only the material-slot routing. The authored arm uses a
+        // noise field with a scalar range; this must yield a non-flat raster.
+        let arm_height = json!({"$": "TextureDef", "pattern": "noise",
+                                "scale": 145.0, "range": [0.0, 0.12]});
+        let arm_material = json!({"$": "MaterialDef", "normal": arm_height.clone()});
+        let arm_slot = &table.mats[table.get(&arm_material, "box")];
+        let normal_def = arm_slot.tex.iter()
+            .find(|(channel, _)| channel == "normal")
+            .map(|(_, value)| value)
+            .expect("authored pore field must reach the normal channel");
+        let spec = crate::texbake::spec_from_def(normal_def, false)
+            .expect("authored pore field must be a bakeable height texture");
+        let raster = crate::texbake::bake_normal_tile(&spec, 32, 0.24);
+        assert_eq!(raster.rgb.len(), 32 * 32 * 3);
+        assert!(raster.rgb.chunks_exact(3).any(|pixel| {
+            pixel[0].abs_diff(128) > 1 || pixel[1].abs_diff(128) > 1
+        }), "pore height field must produce non-flat tangent-space normals");
+
     }
 
     #[test]
