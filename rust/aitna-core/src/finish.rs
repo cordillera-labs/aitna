@@ -409,13 +409,21 @@ impl Table {
         // `bump:` as scalar HEIGHT, not a ready tangent-space normal image.
         // The GLB writer now converts that height field into a tangent-space
         // normal map, retaining the authored texture record as metadata.
+        // Source `bump:` is normalized into `MaterialDef.normal` by the
+        // typed geometry IR. Accept the source spelling as well for legacy
+        // raw records, but prefer the normalized channel when both exist.
         let tex: Vec<(String, Value)> =
-            ["base_colour", "metallic", "roughness", "emission", "bump"]
+            ["base_colour", "metallic", "roughness", "emission", "normal"]
                 .iter()
                 .filter_map(|k| {
-                    let v = mdef.get(*k)?;
+                    let v = if *k == "normal" {
+                        mdef.get("normal").filter(|v| is_texture(v) || crate::texbake::is_tree(v))
+                            .or_else(|| mdef.get("bump"))
+                    } else {
+                        mdef.get(*k)
+                    }?;
                     (is_texture(v) || crate::texbake::is_tree(v))
-                        .then(|| ((if *k == "bump" { "normal" } else { *k }).to_string(), v.clone()))
+                        .then(|| ((*k).to_string(), v.clone()))
                 })
                 .collect();
         let flow = mdef.get("flow").and_then(Value::as_f64).map(|f| {
@@ -1560,6 +1568,15 @@ mod tests {
         assert_eq!(slot.tex[0].0, "normal", "GLB consumes the normal slot");
         assert_eq!(slot.tex[0].1, height, "preserve authored height field");
         assert_eq!(table.get(&material, "box"), index, "stable material identity");
+        // The real Rust Geo::MaterialDef wire field is `normal`, even
+        // though the source language spells the height channel `bump:`.
+        let normalized = json!({"$": "MaterialDef", "normal": height.clone()});
+        let normalized_index = table.get(&normalized, "box");
+        assert_eq!(table.mats[normalized_index].tex[0].0, "normal");
+        assert_eq!(table.mats[normalized_index].tex[0].1, height);
+        let roundtrip: crate::geo::Geo = serde_json::from_value(normalized).unwrap();
+        let wire = serde_json::to_value(roundtrip).unwrap();
+        assert_eq!(wire["normal"], height, "typed IR must retain the height channel");
     }
 
     #[test]
