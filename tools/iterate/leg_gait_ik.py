@@ -252,6 +252,38 @@ def sample_times(period, fps):
     return times
 
 
+
+def audit_linear_sampling(period=2.4, fps=60, probes_per_interval=4):
+    """Compare actual analytic IK q(t) against GLB-style linear coordinate keys.
+
+    This is an independent authoring-side error budget; it does not prove
+    the Rust exporter emits these keys or Blender decodes them faithfully.
+    """
+    if not isinstance(probes_per_interval, int) or probes_per_interval < 1:
+        raise ValueError("probes_per_interval must be a positive integer")
+    times = sample_times(period, fps)
+    if len(times) < 2:
+        raise ValueError("animation must contain at least two distinct keys")
+    max_errors = [0.0, 0.0, 0.0]
+    worst_times = [0.0, 0.0, 0.0]
+    for left, right in zip(times, times[1:]):
+        if not right > left:
+            raise ValueError("non-increasing animation sample timestamps")
+        q0, q1 = gait(left, period=period)[:3], gait(right, period=period)[:3]
+        for j in range(1, probes_per_interval + 1):
+            u = j / (probes_per_interval + 1)
+            t = left + (right - left) * u
+            expected = gait(t, period=period)[:3]
+            for k in range(3):
+                interpolated = q0[k] + (q1[k] - q0[k]) * u
+                error = abs(expected[k] - interpolated)
+                if error > max_errors[k]:
+                    max_errors[k], worst_times[k] = error, t
+    return {"fps": fps, "period_s": period, "key_count": len(times),
+            "max_joint_error_rad": dict(zip(("hip", "knee", "ankle"), max_errors)),
+            "worst_time_s": dict(zip(("hip", "knee", "ankle"), worst_times))}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--fps", type=int, default=60)
@@ -261,6 +293,7 @@ def main():
         ap.error("fps and period must be positive")
     print(f"validation: {validate(period=args.period)}", file=sys.stderr)
     print(f"period invariance: {validate_period_invariance()}", file=sys.stderr)
+    print(f"analytic off-keyframe interpolation audit: {audit_linear_sampling(period=args.period, fps=args.fps)}", file=sys.stderr)
     writer = csv.writer(sys.stdout)
     writer.writerow(("time_s","hip_flex_rad","knee_flex_rad","ankle_pitch_rad",
                      "foot_x_world","foot_z_world","stance_contact"))
