@@ -54,6 +54,9 @@ jobs:
       - name: Build native Aitna CLI for authentic source to GLB export
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/rust
         run: cargo build --locked -p aitna-cli
+      - name: Exercise authored pore-height material lowering regression
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/rust
+        run: cargo test --locked -p aitna-core authored_bump_height_reaches_normal_raster_slot -- --nocapture
       - name: Execute six-DOF trajectory source-to-GLB regression
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/rust
         run: cargo test --locked -p aitna-cli --test stacked_leg_source_glb -- --nocapture
