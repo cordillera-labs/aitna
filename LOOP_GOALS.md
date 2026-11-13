@@ -1,3 +1,10 @@
+### 2026-11-12 — independent analytic gait off-keyframe sampling audit (execution pending)
+
+- **Code:** [809de18](https://github.com/cordillera-labs/aitna/commit/809de18027895f00dbd5a457e0fb1c7c77eb4d99) adds `audit_linear_sampling` to `tools/iterate/leg_gait_ik.py`. For each authored frame interval it evaluates analytic IK at interior times, compares all three typed sagittal coordinates to linear interpolation between frame keys, and reports worst angular errors and times. The command-line gait CSV now prints this diagnostic to stderr without changing CSV data. This directly exposes a source-side off-keyframe approximation budget; it is **not** independent Rust GLB decoding or proof of visual quality.
+- **Verification:** GitHub accepted the source change; the Python audit and Rust/Blender consumers have **not** executed in this iteration. Current-head workflow results and real Cycles images remain unverified. No thresholds or strict CI gates were relaxed.
+- **I0–I3/Q0–Q7:** Continuous rest-domain field semantics unchanged. Artifact storage quota, `W-DISPLACE-TOPOLOGY` inversions, six missing anatomy goldens, actual source-vs-decoded-GLB off-keyframe comparison, and matched corrected/control Cycles image inspection remain unresolved.
+- **Next:** Execute `python3 tools/iterate/leg_gait_ik.py --fps 60 --period 2.4` and inspect reported angular errors; connect decoded GLB quaternion midpoints to this oracle, then address first current-head CI/export/render failure and review actual frames. PR #47 stays draft.
+
 ### 2026-11-12 — run both actual Cycles consumers before artifact-quota failure
 
 - **Code:** [b0e417a](https://github.com/cordillera-labs/aitna/commit/b0e417a108ea71cee63813f5f41c31ef34384bd9) moves the mandatory walking-leg rendered-artifact upload to after the arm's independent Blender/Cycles rendering and pixel/geometry checks. Previously a quota failure uploading leg render images prevented the arm consumer from executing even when leg rendering had completed. Both render artifact uploads remain required, use `if: always()`, and fail closed; no actual geometry, field, or trajectory semantics changed.
