@@ -83,8 +83,9 @@ jobs:
           assert Path('evidence/contact-sheet.png').stat().st_size > 1000
           print('Validated four camera views and contact sheet')
           PY
+      # Keep diagnostic artifacts for manual runs without filling quota on PRs.
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         with:
           name: aitna-iteration-smoke
           path: evidence/
