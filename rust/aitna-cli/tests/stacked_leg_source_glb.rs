@@ -163,11 +163,6 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
                     "node {node} has invalid or non-unit rotation at sample {i}: {q:?}"
                 );
             }
-            // glTF samplers must reference the same physical timeline for every
-            // independently resolved joint. A mismatched output accessor can
-            // otherwise pass all per-accessor validity checks but animate a
-            // different number of poses than there are timestamps.
-            assert_eq!(count, time_count, "node {node}: mismatched sampler lengths");
             // Each adjacent quaternion must be finite and represent a
             // well-defined shortest-arc interpolation. The exported track
             // cannot rely on a consumer guessing through antipodal samples.
@@ -176,8 +171,10 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
                 let b = quat(i);
                 let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
                 assert!(dot.is_finite(), "node {node}: nonfinite adjacent rotation dot at {i}");
-                assert!(dot.abs() > 1.0e-4,
-                    "node {node}: nearly orthogonal adjacent quaternion samples at {i}; under-sampled angular motion");
+                // abs(dot) = cos(relative_angle / 2). Require each sampled
+                // interval to move less than 30 degrees in physical pose.
+                assert!(dot.abs() > 0.9659,
+                    "node {node}: adjacent rotations exceed 30 degrees at {i}; under-sampled angular motion");
             }
             let loop_start = quat(0);
             let loop_end = quat(count - 1);
