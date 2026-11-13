@@ -1,3 +1,10 @@
+### 2026-11-12 — arm exporter executes before quota-sensitive artifact handoff
+
+- **Code:** [0251af5](https://github.com/cordillera-labs/aitna/commit/0251af5f3578f353462abed9bb42b6231a9403f6) removes the redundant *early* arm CLI upload from `.github/workflows/field-arm-glb-smoke.yml`. The arm Rust regression, source-to-GLB exports, morphology/texture assertions, and the leg export can now run before the required arm/leg GLB artifact handoffs. This mirrors the earlier leg-gate ordering repair; no exporter, source-field, corrective, or animation semantics changed.
+- **Verification:** Source update accepted by GitHub; the new head has not yet run. The mandatory GLB artifact uploads and independent Blender/Cycles consumer remain fail-closed. GitHub artifact quota exhaustion remains unresolved, and there are no new genuine render images to inspect.
+- **I0–I3 / Q0–Q7:** Acceptance unchanged: displaced-rest triangle inversions, six missing anatomy goldens, independent off-keyframe analytic q(t) parity, and corrected/control leg and arm quality still require evidence. PR #47 remains draft.
+- **Next:** Inspect first current-head numerical/export failure, restore artifact quota, then independently inspect actual matched Cycles renders and repair continuous displacement topology.
+
 ### 2026-11-12 — remove redundant pre-test artifact upload from strict leg gate
 
 - **Observed:** [leg run 43329470201](https://github.com/cordillera-labs/aitna/actions/runs/43329470201) built the production CLI and recorded SHA/source provenance, but failed at the *first* `upload-artifact` (CLI bundle) before any IK/FK tests, Fourier gait audit, GLB export, or independent render could execute. The quota error is real; no exporter pass can be inferred from this run.
