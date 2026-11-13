@@ -1,3 +1,10 @@
+### 2026-11-13 — topology diagnostic JSON newline repair (current-head CI pending)
+
+- **Code:** [ba5142e](https://github.com/cordillera-labs/aitna/commit/ba5142e1f1942dbabbe2122aa02ac9eb101145ae) fixes the export-arm workflow's Python heredoc writing a literal backslash-n after its topology JSON payload. The previous `'\\\\n'` emitted non-JSON trailing bytes, making the diagnostics unreadable by a strict JSON consumer. The new `'\\n'` emits a real newline. This does not relax topology checks or Blender acceptance.
+- **Verification:** Inspected the exact branch workflow before editing; GitHub accepted the fix. No current-head workflow result, normalTexture payload, artifact upload, or authentic Cycles frame was verified in this iteration. The missing pore normal map, artifact quota, displaced-rest inversions, six anatomy goldens and off-keyframe GLB q(t) comparison remain unresolved.
+- **I0–I3 / Q0–Q7:** No change to continuous rest fields, pose-only additive correctives, Boolean relief or anatomical geometry. Paired quality renders remain pending.
+- **Next:** Inspect current-head export-arm diagnostics and repair the first actual exporter failure, then restore artifact uploads and review real arm/leg Cycles evidence. Keep PR #47 draft.
+
 ### 2026-11-13 — repair malformed strict GLB diagnostic Python before exporter recheck
 
 - **Actual code fix:** [d36bd51](https://github.com/cordillera-labs/aitna/commit/d36bd51f6bfde84c145244fa6e506f84b2378cb7) replaces literal escaped `\\n` tokens introduced in the embedded Python `normalTexture` assertion of `.github/workflows/field-arm-glb-smoke.yml` with real source newlines and indentation. Previously this made the Python heredoc syntactically invalid, preventing the diagnostic payload from executing at all. The strict assertion and required artifact/Blender gates remain unchanged.
