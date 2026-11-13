@@ -1,3 +1,10 @@
+### 2026-11-12 — remove redundant pre-test artifact upload from strict leg gate
+
+- **Observed:** [leg run 43329470201](https://github.com/cordillera-labs/aitna/actions/runs/43329470201) built the production CLI and recorded SHA/source provenance, but failed at the *first* `upload-artifact` (CLI bundle) before any IK/FK tests, Fourier gait audit, GLB export, or independent render could execute. The quota error is real; no exporter pass can be inferred from this run.
+- **Change:** [65cc320](https://github.com/cordillera-labs/aitna/commit/65cc320c26b2cb6c121177b1e01feb41493ffb29) removes only the redundant early CLI artifact upload. The exact CLI SHA256, source SHA and fixture are still written into the final required GLB evidence bundle. Tests, numerical gait audit, native GLB export and checks now run before the **single mandatory exporter-to-Blender artifact handoff**. The required upload and independent Blender/Cycles job remain fail-closed; quota exhaustion will still fail acceptance, not be hidden.
+- **Verification:** GitHub accepted workflow source; no new CI execution or authentic Cycles images inspected. Current-head exporter/Blender success, off-keyframe q(t), I0–I3 and Q0–Q7 visual quality, W-DISPLACE-TOPOLOGY inversion and six anatomy goldens remain unaccepted. PR #47 stays draft.
+- **Next:** Inspect next actual leg run for first failing numerical/export step, restore Actions artifact quota, then inspect real corrected/control leg and arm renders and fix continuous rest displacement inversions.
+
 ### 2026-11-12 — isolated six-DOF checkout executes; quota is first actual render blocker
 
 - **Current execution:** [six-DOF run 43329470201](https://github.com/cordillera-labs/aitna/actions/runs/43329470201) at head `86cd6e0` successfully checked out in the isolated workspace, built the production Rust CLI, and prepared the source/CLI provenance evidence. The first failing step was `actions/upload-artifact@v4`: `Failed to CreateArtifact: Artifact storage quota has been hit`. Independent Blender/Cycles render was skipped. The checkout ownership repair is therefore exercised, but the render gate remains **failed**, not accepted.
