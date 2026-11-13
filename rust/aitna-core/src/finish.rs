@@ -46,7 +46,7 @@ use crate::select;
 /// only an image material splits by mode. An image leaf inside a composed
 /// texture (a `TexOp` tree) counts as an image the material reads.
 pub fn projection_mode(mdef: &Value, uv: Option<&str>) -> &'static str {
-    let reads_image = ["base_colour", "metallic", "roughness", "emission", "bump"]
+    let reads_image = ["base_colour", "metallic", "roughness", "emission", "normal", "bump"]
         .iter()
         .filter_map(|k| mdef.get(*k))
         .flat_map(crate::texbake::tree_leaves)
@@ -1586,6 +1586,16 @@ mod tests {
             "roughness": {"$": "TextureDef", "image": "a.png", "pattern": null}});
         let pat = serde_json::json!({"$": "MaterialDef",
             "base_colour": {"$": "TextureDef", "image": null, "pattern": "noise"}});
+        // Source bump: is serialized as normal in the typed Geo material.
+        // Image-backed height maps must preserve authored projection mode.
+        let typed_bump_image = serde_json::json!({"$": "MaterialDef",
+            "normal": {"$": "TextureDef", "image": "pores.png", "pattern": null}});
+        let typed_bump_pattern = serde_json::json!({"$": "MaterialDef",
+            "normal": {"$": "TextureDef", "image": null, "pattern": "noise"}});
+        assert_eq!(projection_mode(&typed_bump_image, Some("generated")), "generated");
+        assert_eq!(projection_mode(&typed_bump_image, Some("triplanar")), "triplanar");
+        assert_eq!(projection_mode(&typed_bump_pattern, Some("generated")), "box");
+        assert_eq!(projection_mode(&typed_bump_pattern, Some("triplanar")), "box");
         assert_eq!(projection_mode(&img, Some("generated")), "generated");
         assert_eq!(projection_mode(&img, Some("triplanar")), "triplanar");
         assert_eq!(projection_mode(&img, Some("box")), "box");
