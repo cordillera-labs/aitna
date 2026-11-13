@@ -1,3 +1,10 @@
+### 2026-11-13 — repair authored bump-to-normal GLB material path (CI pending)
+
+- **Observed first failure:** [arm workflow #43386947273](https://github.com/cordillera-labs/aitna/actions/runs/43386947273), export-arm job 131757531302, built Rust, passed the six-DOF source-to-GLB test, exported corrected/control arm and walking-leg GLBs, then failed the strict `normalTexture` assertion. The same job subsequently hit the GitHub Actions artifact quota; Blender was skipped.
+- **Root cause and production fix:** [1c10a58](https://github.com/cordillera-labs/aitna/commit/1c10a58ea6bff3dbda0475a1aa993ca7484ea188) fixes `aitna_core::finish::slot_for` collecting `normal` from authored material records even though Aitna authors `bump:`. It now reads the authored `bump` height texture and stores it under the established internal `normal` slot key, which `aitna-wasm::realize::gltf_material` converts into a tangent-space glTF `normalTexture`. The source fixture uses `bump:texture(pattern:noise,...)`. This fixes the production data path rather than dropping the assertion or fabricating a normal image.
+- **Verification limitations:** Connector accepted source commit; new Rust build/export and strict GLB material check **have not yet executed** on this head. Artifact quota still prevents mandatory GLB handoff; no real Cycles images inspected. No change to continuous rest fields, additive pose corrections, relief Booleans, or strict CI acceptance.
+- **I0–I3 / Q0–Q7:** Material channel integration advanced; displaced-rest inversions, six anatomy goldens, independent off-keyframe decoded-GLB q(t) comparison, and corrected/control visual inspection remain open. **Next:** execute current-head arm exporter, confirm normalTexture and three embedded rasters, restore artifact capacity, run both independent Blender consumers, and inspect genuine frames. Keep PR #47 draft.
+
 ### 2026-11-13 — enforce analytic gait interpolation error budget (execution pending)
 
 ### 2026-11-13 — refit authored six-DOF gait to the current IK oracle (CI quality gate)
