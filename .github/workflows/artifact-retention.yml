@@ -1,0 +1,106 @@
+name: Retain recent Aitna CI artifacts
+
+# The deformation work creates new GLB/Blender evidence every iteration.
+# Prune on each push to the active branch, and on the default branch's schedule
+# after this workflow is merged. A manual dispatch is available for recovery.
+on:
+  push:
+    branches:
+      - feat/skinned-deformation-phase1
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: aitna-artifact-retention
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Keep five renders and one binary per branch
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 30
+    steps:
+      - name: Prune completed-run artifacts only
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const {owner, repo} = context.repo;
+            // Explicit, conservative matching: unknown artifacts remain untouched.
+            // A GLB is an iterative visual/source snapshot; keep its five newest
+            // copies alongside the Blender/Cycles and texture-render evidence.
+            function copiesToKeep(name) {
+              if (/native-cli|texture-cli|debian-package|(?:^|-)binary(?:-|$)/i.test(name)) return 1;
+              if (/render|glb|evidence|iteration-smoke|preview|screenshot|frames|diagnostic/i.test(name)) return 5;
+              return null;
+            }
+
+            const artifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              {owner, repo, per_page: 100}
+            );
+            const groups = new Map();
+            let ignored = 0;
+            for (const artifact of artifacts) {
+              if (artifact.expired) continue;
+              const keep = copiesToKeep(artifact.name);
+              // Preserve artifacts lacking branch/run provenance rather than
+              // risk deleting a live handoff or unrelated upload.
+              const sourceRun = artifact.workflow_run;
+              if (keep === null || !sourceRun?.head_branch || !sourceRun.id) {
+                ignored++;
+                continue;
+              }
+              // Branch isolation matters: PR #47's iterations must not retire
+              // an unrelated PR's last useful render or its release binaries.
+              const key = JSON.stringify([sourceRun.head_branch, artifact.name]);
+              if (!groups.has(key)) groups.set(key, {keep, artifacts: []});
+              groups.get(key).artifacts.push(artifact);
+            }
+
+            const runStates = new Map();
+            let deleted = 0;
+            let bytes = 0;
+            let activeSkipped = 0;
+            for (const [key, group] of groups) {
+              group.artifacts.sort((a, b) =>
+                Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id
+              );
+              for (const artifact of group.artifacts.slice(group.keep)) {
+                const runId = artifact.workflow_run.id;
+                if (!runStates.has(runId)) {
+                  const {data: run} = await github.rest.actions.getWorkflowRun({
+                    owner, repo, run_id: runId
+                  });
+                  runStates.set(runId, run.status);
+                }
+                // Some artifacts are required by a later job in their own run.
+                if (runStates.get(runId) !== 'completed') {
+                  activeSkipped++;
+                  continue;
+                }
+                try {
+                  await github.rest.actions.deleteArtifact({
+                    owner, repo, artifact_id: artifact.id
+                  });
+                } catch (error) {
+                  // Another pruning run or manual cleanup may have removed it.
+                  if (error.status === 404) continue;
+                  throw error;
+                }
+                deleted++;
+                bytes += artifact.size_in_bytes || 0;
+              }
+            }
+            const mb = (bytes / 1048576).toFixed(1);
+            core.info(`Deleted ${deleted} superseded artifacts (${mb} MiB); protected ${activeSkipped} active-run artifacts; left ${ignored} unclassified artifacts untouched.`);
+            await core.summary
+              .addHeading('Aitna artifact retention')
+              .addRaw(`Deleted ${deleted} artifacts / ${mb} MiB. Protected ${activeSkipped} in-progress run artifacts. Unknown artifacts untouched: ${ignored}.`)
+              .addBreak()
+              .addRaw('Per branch and artifact name: keep the five latest renders/GLB evidence, or the latest CLI/package binary.')
+              .write();
