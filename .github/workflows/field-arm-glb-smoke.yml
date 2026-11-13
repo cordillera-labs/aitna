@@ -116,6 +116,30 @@ jobs:
                   json.dumps(folds,indent=2)+'\n')
               print(name, 'export verified, animation and skin review; topology warnings:',len(folds))
           PY
+      - name: Validate analytic IK gait and preserve sampled trajectory evidence
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/field-leg
+          python3 tools/iterate/leg_gait_ik.py --fps 60 --period 2.4 \
+            > evidence/field-leg/analytic_ik_gait_60fps.csv \
+            2> evidence/field-leg/analytic_ik_validation.log
+          python3 - <<'PY'
+          import csv
+          import math
+          from pathlib import Path
+          p = Path('evidence/field-leg/analytic_ik_gait_60fps.csv')
+          rows = list(csv.DictReader(p.open()))
+          assert len(rows) >= 2, 'IK gait produced fewer than two animation keys'
+          times = [float(row['time_s']) for row in rows]
+          assert times[0] == 0 and times[-1] == 2.4, times[-2:]
+          assert all(b > a for a, b in zip(times, times[1:])), 'non-monotonic IK key times'
+          assert all(math.isfinite(float(value)) for row in rows
+                     for key, value in row.items() if key != 'stance_contact')
+          assert any(row['stance_contact'] == '1' for row in rows)
+          assert any(row['stance_contact'] == '0' for row in rows)
+          print('analytic IK CSV validated:', len(rows), 'keys')
+          PY
       - name: Export IK trajectory walking leg and matched uncorrected control
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
