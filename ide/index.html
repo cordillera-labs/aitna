@@ -42,6 +42,18 @@
       </div>
     </details>
     <button id="share-btn" title="get a link to this design">share</button>
+    <details id="settings-menu">
+      <summary>settings</summary>
+      <div class="settings-popover">
+        <label for="renderer-select">Viewport renderer</label>
+        <select id="renderer-select" aria-label="viewport renderer">
+          <option value="glb">GLB → Three.js (stable)</option>
+          <option value="three">Direct Three.js (experimental)</option>
+        </select>
+        <p class="settings-note">Changes the live model preview, not the GLB export target.
+          Direct Three.js requires a current browser Wasm bundle.</p>
+      </div>
+    </details>
     <div id="build-health" aria-label="design status">
       <span id="pill-check" class="pill">—</span>
       <span id="pill-build" class="pill">—</span>
@@ -78,6 +90,12 @@
     <button id="mobile-new-btn" type="button">new design</button>
     <button id="mobile-import-btn" type="button">open .aitna</button>
     <button id="mobile-delete-btn" type="button">delete design</button>
+    <label class="mobile-target-label">Viewport renderer
+      <select id="mobile-renderer-select" aria-label="viewport renderer">
+        <option value="glb">GLB (stable)</option>
+        <option value="three">Direct Three.js (experimental)</option>
+      </select>
+    </label>
     <button id="mobile-export-source-btn" type="button">export .aitna</button>
     <label class="mobile-target-label">GLB target
       <select id="mobile-target-select" title="target consumer profile"></select>

@@ -182,6 +182,36 @@ check-examples` fails when a copy has drifted from the corpus.
 The set is PROVISIONAL — plan Q4 in
 `agent-plans/2026-08-08-static-serverless-ide.md` is unruled.
 
+## Experimental direct Three.js target
+
+The work viewport uses the GLB-backed renderer by default. To switch to the
+experimental **direct Three.js** backend, open **Settings → Viewport renderer**
+and select **Direct Three.js (experimental)**. The choice persists in this
+browser and can be changed at any time without reloading or editing the URL.
+On mobile, open **Menu → Viewport renderer**. The legacy `?direct-three` URL
+parameter remains a default only if no saved renderer preference exists.
+The direct backend requires a current Rust/Wasm bundle with
+`BuildSession.realize_three`:
+
+1. Compile/check using the normal browser Wasm session.
+2. Realize the same Rust meshes as the GLB exporter.
+3. Transfer native Z-up positions/indices and a versioned part/material manifest
+   to Three.js; bypass GLB assembly and `GLTFLoader.parse`.
+4. Keep the existing pose, selection and camera controls.
+
+Direct Three.js now accepts baked procedural/image material channels where the
+existing GLB material rasterizer can lower them, including surface atlases,
+per-corner UVs, generated/chart projections, packed metallic/roughness,
+normal maps and emissive maps. The images are decoded and uploaded through
+Three.js without GLB serialization. **Still experimental:** transmission and
+unrepresentable material expressions are refused, full-scene snapshot replacement
+is still used instead of incremental GPU patches, and WebGPU compute is not yet
+enabled. Use the
+default viewport for those assets. GLB export, its consumer-profile setting
+(including `--target three`), Blender output and the staged actual-GLB preview
+remain unchanged. CI runs `ide/test/unit/direct-three-target.test.mjs`; the
+Rust native snapshot test covers coordinates, buffer offsets and refusal.
+
 ## How the loop works
 
 - **Edit** → debounced wasm `check_module` → lint markers (full checker

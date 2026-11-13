@@ -153,6 +153,52 @@ function realizeReply(out) {
   };
 }
 
+
+// A direct Three.js scene has two transferable typed arrays plus a small
+// versioned manifest. No GLB encoding or GLTFLoader parsing occurs.
+function threeReply(out) {
+  const manifest = JSON.parse(out.manifest());
+  const positions = out.positions();
+  const indices = out.indices();
+  const uvs = out.uvs();
+  const textureBytes = out.texture_bytes();
+  out.free();
+  if (manifest.aitna_three !== 2) {
+    return { ok: false, error: "unsupported Three.js scene protocol version" };
+  }
+  const advisories = (manifest.review_parts || [])
+    .filter((part) => part.error)
+    .map((part) => ({ code: "B-SKIP", msg: part.error, parts: [part.name] }));
+  for (const note of manifest.finish_notes || []) {
+    advisories.push({
+      code: note.code || "W-FINISH-DROPPED",
+      msg: note.message || note.msg || "",
+      parts: note.parts || [],
+    });
+  }
+  for (const [slot, message] of manifest.advisories?.tree || []) {
+    advisories.push({ code: "W-TEX-TREE", msg: message, parts: [slot] });
+  }
+  for (const name of manifest.advisories?.decode || []) {
+    advisories.push({ code: "W-TEX-DECODE", msg: "texture decode differs from material slot",
+      parts: [name] });
+  }
+  for (const name of manifest.advisories?.mixed_space || []) {
+    advisories.push({ code: "W-TEX-SPACE", msg: "mixed metallic/roughness UV spaces",
+      parts: [name] });
+  }
+  for (const name of manifest.advisories?.units || []) {
+    advisories.push({ code: "W-TEX-UNITS", msg: "composed texture pitch requires a fallback",
+      parts: [name] });
+  }
+  return {
+    ok: true,
+    three: { manifest, positions, indices, uvs, textureBytes },
+    review: { parts: (manifest.review_parts || []).length, advisories },
+    transfer: [positions.buffer, indices.buffer, uvs.buffer, textureBytes.buffer],
+  };
+}
+
 // ---- the build session (live-edit plan, step 2) -----------------------------
 // ONE `BuildSession` (rust/aitna-wasm/src/realize/session.rs) per build: it
 // compiles the source once, and the IR, the tracks and every realize stage
@@ -230,6 +276,7 @@ function sessionOp(mod, msg) {
   }
   if (!s) return STALE;
   if (op === "session_tracks") return { json: s.channel_tracks(msg.samples || 0) };
+  if (op === "session_three") return threeReply(s.realize_three());
   // The STAGED full bake (live-edit plan, step 2 follow-up): `begin` plans it
   // and returns the stage count, each `step` bakes ONE material, and `finish`
   // writes the GLB, whose bytes equal those of `session_realize` "full". Each
@@ -262,7 +309,7 @@ function sessionOp(mod, msg) {
 }
 
 const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_tracks",
-  "session_realize", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
+  "session_realize", "session_three", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
 
 self.onmessage = async (ev) => {
   const msg = ev.data || {};
@@ -319,7 +366,8 @@ self.onmessage = async (ev) => {
     } else if (op === "version") {
       self.postMessage({ id, ok: true, value: { version: mod.version(),
         realize_arity: mod.realize_glb_with_overlays.length,
-        session: typeof mod.BuildSession === "function" } });
+        session: typeof mod.BuildSession === "function",
+        three: typeof mod.BuildSession?.prototype?.realize_three === "function" } });
       return;
     } else {
       self.postMessage({ id, ok: false, error: `unknown op ${op}` });

@@ -255,9 +255,12 @@ impl BuildSession {
         if let Err(msg) = self.compiled() {
             return Err(fail(msg.clone()));
         }
-        let (Some(Ok(prog)), Some(Ok(ir)), Ok((resolver, base_dir)), Ok(params)) =
-            (self.prog.as_ref(), self.ir.as_ref(), &self.workspace, &self.params)
-        else {
+        let (Some(Ok(prog)), Some(Ok(ir)), Ok((resolver, base_dir)), Ok(params)) = (
+            self.prog.as_ref(),
+            self.ir.as_ref(),
+            &self.workspace,
+            &self.params,
+        ) else {
             unreachable!("checked above")
         };
         let entry = entry_index(prog, &self.path).expect("checked above");
@@ -386,7 +389,9 @@ impl BuildSession {
                 return Ok(serde_json::json!({ "error": msg }));
             }
             self.compiled();
-            let Ok(params) = &self.params else { unreachable!("checked above") };
+            let Ok(params) = &self.params else {
+                unreachable!("checked above")
+            };
             let (Some(Ok(prog)), Ok((resolver, base_dir))) = (self.prog.as_ref(), &self.workspace)
             else {
                 unreachable!("checked above")
@@ -492,6 +497,25 @@ impl BuildSession {
                 self.write(prof, None, warm)
             }
         })
+    }
+
+    /// Experimental direct Three.js snapshot, using the cached realized parts
+    /// of this session. No GLB bytes or glTF material/pipeline lowering is run.
+    pub fn realize_three(&mut self) -> Result<super::ThreeSceneOut, JsError> {
+        if let Err(out) = self.prepare(None) {
+            return Err(JsError::new(&out.review));
+        }
+        let Some(Ok(ir)) = self.ir.as_ref() else {
+            return Err(JsError::new("three: missing compiled IR"));
+        };
+        let Some(real) = self.realized.as_ref() else {
+            return Err(JsError::new("three: missing realized parts"));
+        };
+        let Ok((_, base_dir)) = &self.workspace else {
+            unreachable!("prepared session has a workspace")
+        };
+        super::build_three_scene(&ir.shape, real, Some(base_dir.as_path()))
+            .map_err(|e| JsError::new(&e))
     }
 
     /// The first PREVIEW: the GLB with every texture channel left out, so a

@@ -1,0 +1,218 @@
+# Direct Three.js realization target — live browser scenes without the GLB round-trip
+
+**Date:** 2026-11-10  
+**Status:** PROPOSED / UNRATIFIED — engineering design and phased implementation plan, no implementation in this branch.  
+**Scope:** Add a first-class `three` realization target alongside `bpy` and configurable `glb` export, initially for the static browser IDE. Preserve the Typed IR contract, existing GLB exporter, and Blender backend.  
+**Retirement:** Ratify actual choices in `DECISIONS.md`; park deliberate omissions in `DEFERRED.md`; move this plan to `agent-plans/completed/` after the accepted phases ship.
+
+## 0. Objective and user experience
+
+The browser link is the product. A person opens an Aitna design in a browser and immediately edits, poses, and explores it together with AI agents, without waiting for an asset export or shader recompilation cycle. Independent human and agent branches should eventually render simultaneously and share unchanged GPU resources. Native execution can be a higher-capability route later, but must not become a prerequisite for working in the browser.
+
+The first enabling step is smaller and measurable: **make Three.js a real-time realization target of Aitna's typed IR, not a consumer of a freshly serialized GLB on every geometry change**.
+
+Aitna still supports three different consumers of the same denotation:
+
+| Target | Purpose | Output and execution |
+| --- | --- | --- |
+| `bpy` | Blender authoring, offline rendering, interchange and reference parity | Blender Python objects / scene operations via the existing Python backend |
+| `glb` | Portable, self-contained export to downstream consumers | GLB bytes; consumer capabilities selected by the **existing** export profile and independent quality knobs |
+| `three` | Interactive browser modeling / preview / GPU computation | Versioned live-scene snapshots and deltas consumed by a persistent Three.js scene adapter; no GLB intermediary |
+
+**Naming rule:** `three` as a *realization target* is NOT `--target three` for `aitna export glb`. The latter already means a **GLB consumer profile** in `rust/aitna-core/src/profile.rs`. Do not overload, silently rename, or remove that option. When adding a general target selector, represent format/backend and GLB consumer profile as separate dimensions; keep CLI/API compatibility and decide the exact public spelling in a separate review.
+
+The direct target is not another source language, a GLB replacement for exports, a second geometry semantics implementation, or a promise that arbitrary Aitna field algebra already runs on WebGPU.
+
+## 1. Current implementation audit (main, 2026-11-10)
+
+Verified entry points:
+
+- `DECISIONS.md`, Architecture: typed IR is the backend-neutral denotational contract; backends are mechanical lowerings. Preserve this invariant.
+- `ide/src/main.js`: `THREE.WebGLRenderer` and `GLTFLoader`; `showModel()` calls `loader.parse(buf,...)`, re-roots GLB meshes, converts their Y-up positions back to Aitna Z-up, removes and disposes the old group. This creates churn even when many parts are unchanged. A separate staged preview deliberately reopens **actual exported GLB bytes** to validate consumer fidelity; preserve it.
+- `ide/src/core-worker.js`: dedicated compile/build workers, generation cancellation, a `BuildSession`, progressive `mesh` / `preview` / `full` stages. The interactive geometry path currently returns GLB bytes.
+- `rust/aitna-wasm/src/realize/session.rs`: `BuildSession` already holds parsed program, compiled `AssetIR`, `Realized` parts, animation and staged bakes. This is the best initial **reuse point**, not a reason to add another realization engine.
+- `rust/aitna-wasm/src/realize.rs`: `realize_parts()` evaluates each `PartNode.geo` using `aitna_core::realize::realize_value`, resolves finishes and rig data; `build_glb()` then performs glTF-specific packing/material and animation lowering. Split the common realized scene from the GLB writer, without changing either one's behavior.
+- `rust/aitna-core/src/realize.rs`: deterministic triangle `Mesh` with position, triangle, provenance and texture-space metadata; the Rust pure-math realizer explicitly declines unsupported geometry. Do not invent support or silently drop parts in the direct target.
+- `rust/aitna-core/src/ir.rs`: `AssetIR` has named parts, joints, anchors, instances, finishes and source provenance. Part IDs are useful but not sufficient alone as a future universal resource identity.
+- `ide/src/agent/tools.js`: agents already have `outline`, source editing, checker-gated edits and span-exact rewrites. `outline` is a **parse-only authored tree**, not yet a validated mutable Typed IR.
+- `ide/package-lock.json` pins Three.js **0.169.0**; WebGPU/TSL work needs a separate, tested upgrade. No requirement for the first direct-scene slice to block on that upgrade.
+- `agent-plans/2026-10-22-live-edit-pipeline.md`: established performance metrics, staged preview and cancel/stale-build behavior. Extend its measurements; do not discard its good existing work.
+- `agent-plans/2026-08-06-target-consumer-profiles.md`: GLB profiles are capability policies, distinct from render targets and texture-quality knobs.
+- `agent-plans/2026-11-04-domain-field-algebra-and-specialized-consumers.md`: complementary longer-term field-consumer design; still unratified, not a prerequisite.
+
+A first direct target should eliminate GLB construction/parsing **for interactive work**, while retaining existing CPU mesh realization until we have evidence that particular field or deformation stages benefit from GPU computation.
+
+## 2. Core invariants
+
+1. **One semantics:** `AssetIR` remains backend-neutral and versioned. A Three.js target must not interpret missing geometry meaning or redefine CSG, normals, UV charts, material field mathematics, rig frames, or coordinate transforms.
+2. **Three realizers, no format conflation:** Blender, portable GLB with consumer profile/quality knobs, and direct Three.js are independent target choices. All emit explicit capability/refusal diagnostics. The GLB profile `three` still means a GLB consumed by Three.js.
+3. **Source remains portable:** direct IR edits and future agent edits may have a fast preview path, but committed/exported models must have an equivalent validated Aitna source representation. The initial target does not require changing this authoring contract.
+4. **No invalid scenes:** errors or unsupported features keep the last valid displayed revision; never silently fall back to a visually wrong model or claim successful complete realization of a partially dropped model.
+5. **Revision-aware:** every scene snapshot/delta has a base and result revision/generation, schema version and enough identity to reject out-of-order writes. No old async result may clobber a new one.
+6. **Correct resource lifetime:** shared geometry, textures and materials are not disposed while any visible branch uses them. Identity and refcounts/liveness must be explicit.
+7. **Browser first:** works statically with Wasm and browser APIs, without accounts, a remote modeling backend, Blender, a GPU-specific binary extension or mandatory isolation headers. WebGPU capability is detected at runtime.
+8. **Performance is measured, not presumed:** the direct target is allowed to reuse CPU meshes; no mandatory GPU-native compiler or full shader compiler in this initial feature.
+
+## 3. Backend boundaries and contract
+
+### 3.1 Separate realized scene data from GLB packing
+
+Extract a Rust-side internal, typed `RealizedScene` (name provisional) that is produced from `AssetIR` and the existing realizer/finish/rig logic. It should be usable both by the unchanged GLB writer and the new `three` scene serializer. Prefer factoring the existing `Realized`/`PartOut` flow over a parallel implementation. Review whether material sampling and rig transform calculations currently hidden inside `build_glb` need pure target-neutral helpers; extract only with tests.
+
+The scene description should capture, as applicable:
+- stable authored/instance part identity and parentage; rig nodes, attachment and rest transforms;
+- geometry/index buffers, normals, UV/texture-space mapping, provenance for picking, material primitive/slot assignments, bounds;
+- material definitions and image/raster/flow inputs with explicit color-space and sampler semantics;
+- animation channels, resolved joint/DOF identity and visible parameters;
+- capability/refusal and timing reports, with per-part error visibility.
+
+The first backend may expose CPU-realized mesh data and baked textures. A future field-graph/GPU-compute representation should be an **additional representation of a semantic node**, not a change to the meaning of `AssetIR`.
+
+### 3.2 Transport as data, not generated JavaScript
+
+Define a small versioned `ThreeSceneSnapshot` and `ThreeSceneDelta` protocol consumed by `ide/src/three-target/` (proposed directory). Prefer transferable binary `ArrayBuffer` payloads and small metadata, rather than encoding float arrays as JSON. Do not generate JS source with arbitrary executable snippets.
+
+Minimum delta operations, to be refined with the spike:
+- add/remove/reparent a stable scene node;
+- bind/rebind a shared geometry/material/texture resource by content identity;
+- replace an allocation when topology/layout changes;
+- update a contiguous attribute-buffer range for unchanged layout;
+- update parameter, transform, material scalar, pose or animation bindings;
+- update diagnostics/bounds/picking metadata for the affected node.
+
+Provide a whole-snapshot bootstrap first. Add deltas incrementally, based on measured edits. Do not overbuild an open-ended generic scene-protocol framework before direct mesh display works.
+
+### 3.3 Identity, invalidation and transaction application
+
+Use two distinct keys:
+- **Scene node identity:** qualified shape/instance/part/primitive ID stable across revisions where semantics permit. Verify that replicated/instanced parts are not aliased accidentally.
+- **Resource identity:** digest of canonical resource inputs **including** geometry layout, UV splits/material slot requirements, bake configuration and relevant precision/coordinate policies, not just a string part name.
+
+Maintain a revisioned dependency/cache table, noting whether each update changes only transforms/parameters, attribute values, topology, finish/texture data, rig structure or export-only metadata. The existing geometry hash can bootstrap this, but a single whole-scene hash does not deliver per-part incrementality.
+
+Snapshots apply transactionally. Validate protocol/schema/resource sizes and base revision before modifying the displayed scene. Stage newly allocated objects, then activate a coherent revision; free replaced resources only after references have been retired. A stale build is discarded. The current last-good renderer/diagnostics behavior is retained.
+
+### 3.4 Coordinate, material and rig correctness
+
+Aitna is Z-up; glTF is Y-up. The current viewer undoes the GLB conversion after loading. Direct Three.js must use an **explicit single Aitna-to-Three coordinate convention**, not apply the old GLB undo to already Z-up data. Preserve winding, negative-scale handling, per-primitive bounding boxes, correct normal transforms and picking provenance.
+
+The existing GLB writer splits vertex/corner UVs and material primitives as needed. The direct target must match the **semantic appearance**, not share an inadequate vertex layout just to save transfers. Test multi-material meshes, triplanar/surface-chart texture sources, normal/bump conventions, color spaces, tiling, animation and mirrored instances. Preserve rigs and per-part world matrices without the detour through GLB node names.
+
+Where browser live capabilities are not equivalent to a glTF profile, make the differences explicit rather than silently downgrading. The staged GLB preview remains a consumer-parity test, not necessarily the same render implementation.
+
+## 4. Three.js GPU model and escape hatches
+
+### First shipping stage: WebGL-friendly direct meshes
+
+Keep `WebGLRenderer` during the initial direct-mesh spike. Use `THREE.BufferGeometry`, `BufferAttribute`, `Mesh`, `Group`, and material/texture objects directly; retain mesh objects with stable identities; use `addUpdateRange()` plus `needsUpdate` where the attribute layout supports partial uploads. Replace a geometry allocation, not the entire scene, when topology or attribute sizes change. This immediately removes the GLB round trip without depending on WebGPU support.
+
+### WebGPU capability spike: latest supported Three.js + TSL
+
+Independently update Three.js in a bounded migration branch/commit (the lockfile currently uses 0.169.0). Test `WebGPURenderer`, TSL, compute, storage-buffer update/copy paths, and resource interop on supported browsers. Ensure a correct WebGL fallback for unsupported browser/device combinations. Do not assume compute code can transparently run under WebGL.
+
+Experimental GPU workloads, each separately benchmarked against CPU/Wasm:
+- changing vertices/deformations through WebGPU compute without GPU readback;
+- evaluating a bounded Aitna scalar/vector field representation held in GPU buffers;
+- pose correction/skinning and independent branch evaluation;
+- procedural appearance without raster re-baking where semantically equivalent.
+
+A GPU field interpreter (data-driven, precompiled shader) is a possible fast path; generating a specialized shader is **optional async optimization**. Shader/pipeline compilation is a host-side browser/driver operation. Never require a new shader to be compiled for each parameter change or agent edit.
+
+Do not claim Three.js exposes every WebGPU primitive or that arbitrary private Three.js-owned GPU buffers can safely be handed to raw `GPUDevice` code. A low-level WebGPU escape hatch, with explicit resource ownership, is a **measured, reviewed fallback**, not the design's starting assumption.
+
+## 5. Phased implementation and acceptance gates
+
+### Phase 0 — Baselines, capability audit, and fidelity fixtures (no behavior change)
+
+1. Instrument existing live path in `ide/src/main.js`, `core-worker.js` and Rust stage timers: check/compile, part realization, GLB write, transfer, GLTFLoader parse, scene swap, texture bake and first visible frame.
+2. Record size, p50/p95 latency, memory allocations and object/resource churn for representative small, medium and heavy corpus models; also identify cold/Wasm initialization and shader warmup separately.
+3. Select fixtures covering primitive geometry, CSG or explicit refusal, multi-finish textures, rigged/posed models, instances, mirrored geometry, animations, and changes isolated to one part/material.
+4. Establish screenshot and semantic parity against current work viewport, GLB staged preview and existing Blender/golden suites with explicit tolerances. A Three.js renderer screenshot is not proof that a GLB export is correct.
+
+**Gate:** reproducible before-state telemetry and a stable fixture set; failures are visible, not silently excluded.
+
+### Phase 1 — Direct scene snapshot target (first functional milestone)
+
+1. Factor reusable `RealizedScene` output from the existing `BuildSession` path. Avoid duplicated mesh/finish algorithms or a second compilation.
+2. Export a new Wasm/session operation to return a direct scene snapshot plus transferables and diagnostic review.
+3. Add a Three.js adapter module that creates geometries, finishes and rig nodes directly from the snapshot; preserve picking, selection, camera, controls, pose and progressive display.
+4. Put the work viewport behind a development selector/feature flag: `direct three` versus `legacy GLB`. Do not silently switch all users before parity tests pass.
+5. Keep `aitna export glb`, the profile table, and the staged export-fidelity view untouched except for pure shared-code extraction.
+
+**Gate:** same fixture models render directly in the static browser IDE; the interactive work-viewport request makes **zero GLB writer / GLTFLoader.parse calls**; staged/export views still consume actual GLB bytes and pass existing export tests. If the realizer refuses, the direct target refuses with an actionable diagnostic.
+
+### Phase 2 — Incremental resource updates
+
+1. Introduce stable node and resource identities and a per-part/material dependency map.
+2. Emit deltas for transforms/poses/material parameters first; then localized geometry replacements; then partial attribute ranges for layout-stable changes.
+3. Use transferable buffers, sparse changes, structural sharing, and resource lifetime accounting; no unnecessary full-scene disposal.
+4. Preserve generation cancellation and last-good preview semantics across worker messages; quantify buffer copying between Wasm, workers, JS and GPU.
+5. Diff semantic/realized inputs, not old/new GLB bytes. If a change is unsupported by a delta operation, use a **valid direct snapshot fallback**, not GLB.
+
+**Gate:** editing one part preserves unaffected mesh and material object identities; modifying a parameter does not run mesh realization; stale deltas cannot win; memory does not grow after repeated edits/branch closures.
+
+### Phase 3 — WebGPU/TSL experiment behind a capability gate
+
+1. Upgrade Three.js and test the WebGPU renderer on a small fixed support matrix, retaining WebGL for ordinary direct meshes.
+2. Implement and benchmark one simple GPU-native deformation or bounded field evaluator sourced from the SAME Aitna semantic representation, with CPU/Wasm fallback.
+3. Prove correct GPU-resident updates and resource lifetime without frame-blocking shader recompilation, and compare quality/runtime to existing CPU realization.
+4. If measured wins justify it, add typed GPU-field instructions or a TSL lowering for a **documented subset**. Unsupported fields fall back or report explicit capability loss; never reinterpret them.
+
+**Gate:** interactive edits show measurable improvement on supported devices without breaking browser-only availability or introducing shader compilation into every edit.
+
+### Phase 4 — Revisioned agent/human variants (follow-up integration, not a Phase-1 blocker)
+
+1. Connect the structure drawer and agent tools to a shared **validated semantic edit transaction** API; do not give agents arbitrary unchecked access to the lowered GPU IR. The current outline is parse-only and is not a ready mutable typed model.
+2. Each transaction branches from a known revision, commits a checked semantic edit, updates its direct Three.js preview and schedules source rewriting asynchronously on a separate worker. Export/save require equivalent validated source for the committed revision.
+3. Apply branching structural sharing to CPU scene/resource graph and GPU allocations. Keep independently active branch previews, with adaptive rendering under memory/frame budgets.
+4. Add graph equivalence/reparse round-trip tests and concurrent conflicting-edit tests. Do not make Phase 1 depend on inventing a complete CRDT, DAG history editor or GPU-resident parser.
+
+**Gate:** two or more branches can be modified and previewed without cross-branch state corruption, source/scene revision skew or premature GPU resource disposal. Scale to more branches only after memory and frame scheduling have measured budgets.
+
+## 6. Verification matrix
+
+Tests must exercise actual static-browser Wasm builds, not only JS mocks.
+
+| Test | Required evidence |
+| --- | --- |
+| Target separation | `three` direct scene does not emit GLB; `glb --target three` still uses consumer profile; `bpy` unchanged |
+| Semantic parity | same sourced geometry/rig/materials within established numeric/visual tolerances; unsupported coverage reported |
+| Multi-material / texture | same per-corner UV and slot attribution without shared-buffer double transforms |
+| Transform conventions | world/local positions, Z-up, rotation, normal orientation, mirrors and bounding boxes |
+| Dynamic update | parameter / material / pose without full realization; one changed part leaves others' identity intact |
+| Topology change | correct reallocation and stale-resource release, no partial invalid geometry |
+| Async generations | out-of-order replies and successive edits cannot resurrect superseded scenes |
+| Agent edits | validated direct semantic mutations; revision-tagged worker source output; round-trip source equivalence |
+| Branch sharing | reference counts, stable resource sharing, independently animated states and correct disposal |
+| Browser fallback | static hosting works with WebGL; WebGPU feature detection/refusal is accurate |
+| Export regression | `emit_glb` golden/profile, staged GLB preview and Blender tests remain valid |
+| Performance | latency including first visible frame, CPU/GPU memory and transfers reported on explicit hardware/browser |
+
+Instrument per-stage percentiles and representative object/resource counts. Treat **same-frame parameter response**, **sub-100 ms ordinary localized edits**, and **several simultaneous responsive branch previews** as *aspirational experience targets* requiring baselines, budgets and device stratification—not promises or automatic merge gates. Avoid making full-corpus geometry re-realization part of every mouse movement.
+
+## 7. Risks and containment
+
+- **Hidden GLB writer semantics:** some UV splitting, rest rig nodes, material animation or color-space logic currently lives inside `build_glb`. Survey and factor pure semantic helpers before direct lowering. Do not clone subtly divergent code.
+- **IR versus authored outline:** the structure drawer is parse-only; a validated editable semantic graph and source rewrite transaction are separate future milestones. Do not expose arbitrary mutable IR because a source span exists.
+- **Unsupported Rust geometry:** current Rust realizer returns `unsupported` for some Geo nodes. Keep refusals and parity records; adding `three` must not silently invent substitute meshes.
+- **Three.js upgrade:** `WebGPURenderer`/TSL API and behavior have evolved from 0.169.0. Pin a tested version; stage upgrade independently from the direct-snapshot migration for blameability and rollback.
+- **GPU execution model:** compute, storage buffer semantics and shader compilation have practical backend constraints. Test capabilities rather than assuming portability.
+- **GPU/JS memory:** shared resources, transferables and variant previews can leak or overallocate without explicit retention and budgets. Track resource counts and GPU-device loss recovery.
+- **Different renderers have different pixels:** physical-lighting and material fidelity depend on renderer settings and extensions; test geometry/semantics separately from screenshot tolerance.
+- **Performance regressions:** a faster path to the same expensive CPU mesh does not make that mesh instant. Prioritize invalidation and latency instrumentation, then GPU specialization for measured bottlenecks.
+
+## 8. Concrete implementation handoff
+
+Suggested starting sequence for the implementing agent:
+
+1. Read `CLAUDE.md`, `DECISIONS.md`, `RESEARCH.md`, this plan, `agent-plans/2026-10-22-live-edit-pipeline.md`, `agent-plans/2026-08-06-target-consumer-profiles.md`, and the domain-field plan. Do not treat the field plan's unratified source/IR changes as approved.
+2. Reproduce the current `showModel` GLB path and record the baseline from existing pipeline timings.
+3. Trace `BuildSession::prepare` / `realize_parts` / `assemble` / `build_glb` to identify the minimal typed common scene contract. Write an extraction seam with parity tests before adding JS behavior.
+4. Land Phase 1 as the smallest reviewable working slice; test with `ide/test/browser`, `ide/test/wasm-smoke.mjs`, Rust realizer/export tests and the applicable repo conformance gates.
+5. Keep direct work viewport behind a switch until real browser screenshots and export parity pass.
+6. Add Phase 2 in small changes (pose/material first, part reuse second, attribute ranges third), each accompanied by a test that proves no unrelated resource recreation.
+7. Run Phase 3 as an independently measured WebGPU capability spike; stop or defer when unsupported rather than delaying Phase 1.
+
+**Questions for review, not assumed decisions:** (a) should the direct adapter transport be an owned binary schema from day one or a JSON-metadata + transferable-buffer envelope first? (b) what is the right public target-selection CLI spelling that avoids the existing GLB profile `--target`? (c) which exact first GPU-native field/deformation fixture demonstrates an advantage without altering Aitna semantics? (d) how much cross-branch GPU resource identity should be designed into Phase 1 versus added in Phase 2/4?
+
+This plan seeks a fast, testable path to direct Three.js today while preserving the option of fully GPU-resident procedural scenes and native rendering tomorrow.

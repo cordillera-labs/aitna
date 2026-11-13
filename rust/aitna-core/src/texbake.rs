@@ -2052,7 +2052,10 @@ pub fn strip_dir(n: [f64; 3]) -> [f64; 3] {
 /// the `v` direction `dir` ([`strip_dir`]), for the repeat count `scale`.
 pub fn strip_uv(p: [f64; 3], dir: [f64; 3], scale: f64) -> [f64; 2] {
     let k = scale * WAVE_CYCLES;
-    [p[0] * k, (p[0] * dir[0] + p[1] * dir[1] + p[2] * dir[2]) * k]
+    [
+        p[0] * k,
+        (p[0] * dir[0] + p[1] * dir[1] + p[2] * dir[2]) * k,
+    ]
 }
 
 // ---------------------------------------------------------------------------
@@ -2144,7 +2147,10 @@ mod tests {
             let (a, i) = seam(&raw.for_chart());
             assert!(a <= 4.0 * i + 1e-9, "{pat} {scale}: across {a}, inside {i}");
         }
-        assert!(raw_seams >= 6, "the test must see the raw seams: {raw_seams}");
+        assert!(
+            raw_seams >= 6,
+            "the test must see the raw seams: {raw_seams}"
+        );
     }
 
     #[test]
@@ -2211,7 +2217,10 @@ mod tests {
             let t = uv[0].rem_euclid(1.0);
             let i = ((t * f64::from(STRIP_PX)) as usize).min(STRIP_PX as usize - 1);
             let got = f64::from(img.rgb[i * 3 + 1]) / 255.0;
-            assert!((got - want).abs() < 0.03, "x {x}: strip {got}, solid {want}");
+            assert!(
+                (got - want).abs() < 0.03,
+                "x {x}: strip {got}, solid {want}"
+            );
         }
     }
 

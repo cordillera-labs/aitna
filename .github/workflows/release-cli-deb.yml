@@ -78,9 +78,14 @@ jobs:
           # every checkout on the runner.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
-          git worktree add --detach "$RUNNER_TEMP/aitna-ir-base" refs/remotes/origin/main
-          cargo build --locked --manifest-path "$RUNNER_TEMP/aitna-ir-base/rust/Cargo.toml" -p aitna-cli
-          base="$RUNNER_TEMP/aitna-ir-base"
+          # Self-hosted runner temp directories can survive failed or cancelled
+          # jobs. Use a unique checkout for this run and retire its worktree
+          # metadata even if a later parity gate fails.
+          base_tmp="$(mktemp -d "$RUNNER_TEMP/aitna-ir-base.XXXXXXXX")"
+          base="$base_tmp/source"
+          trap 'git worktree remove --force "$base" >/dev/null 2>&1 || true; rm -rf "$base_tmp"' EXIT
+          git worktree add --detach "$base" refs/remotes/origin/main
+          cargo build --locked --manifest-path "$base/rust/Cargo.toml" -p aitna-cli
           (cd "$base"; PYTHONPATH="$base" AITNA_RUST_BIN="$base/rust/target/debug/aitna" \
              python3 -m grammar_freeze.ir_equiv --gate > "$GITHUB_WORKSPACE/evidence/ir-base.txt" 2>&1) || true
           (PYTHONPATH="$GITHUB_WORKSPACE" AITNA_RUST_BIN="$GITHUB_WORKSPACE/rust/target/debug/aitna" \
