@@ -110,7 +110,7 @@ jobs:
                         f"{name}: {count}/{fold['total_triangles']} folded/collapsed "
                         f"triangles in {fold['channel']} (see JSON diagnostics)")
               Path(f'evidence/field-arm/{name}_topology_diagnostics.json').write_text(
-                  json.dumps(folds,indent=2)+'\\n')
+                  json.dumps(folds,indent=2)+'\n')
               print(name, 'export verified, animation and skin review; topology warnings:',len(folds))
           PY
       - name: Export IK trajectory walking leg and matched uncorrected control
