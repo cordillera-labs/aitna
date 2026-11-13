@@ -121,6 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence/field-leg
+          python3 -m unittest tools.iterate.test_gait_sampling_budget -v
           python3 tools/iterate/leg_gait_ik.py --fps 60 --period 2.4 \
             > evidence/field-leg/analytic_ik_gait_60fps.csv \
             2> evidence/field-leg/analytic_ik_validation.log
