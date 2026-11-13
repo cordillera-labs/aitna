@@ -96,14 +96,18 @@ jobs:
       - name: Build optimized CLI for real local material comparison
         working-directory: rust
         run: cargo build --release --locked -p aitna-cli
+      # PR checks validate the build without consuming repository artifact quota.
+      # Keep downloadable binaries for manually dispatched diagnostic runs.
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           name: aitna-texture-cli-linux-amd64
           path: rust/target/release/aitna
           if-no-files-found: error
           retention-days: 7
+      # Evidence is optional on routine PRs; tests and smoke checks still run.
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         with:
           name: aitna-texture-export-evidence
           path: evidence/
