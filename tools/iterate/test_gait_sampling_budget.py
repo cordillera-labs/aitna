@@ -241,16 +241,39 @@ class GaitSamplingBudgetTests(unittest.TestCase):
                 source,
             )
             self.assertIsNotNone(match, name)
-            expressions[name] = compile(
-                ast.parse(match.group(1), mode="eval"),
-                f"<authored trajectory {name}>", "eval",
-            )
+            expressions[name] = ast.parse(match.group(1), mode="eval")
 
         def value(name, t):
-            # The fixture's functions are limited to arithmetic, sin/cos and
-            # the local time variable. Never expose Python builtins.
-            result = eval(expressions[name], {"__builtins__": {}},
-                          {"t": t, "sin": math.sin, "cos": math.cos})
+            # Interpret only the arithmetic subset supported by the authored
+            # fixture. Reject unknown syntax instead of executing Python code.
+            def walk(node):
+                if isinstance(node, ast.Expression):
+                    return walk(node.body)
+                if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+                    return float(node.value)
+                if isinstance(node, ast.Name) and node.id == "t":
+                    return t
+                if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+                    return -walk(node.operand)
+                if isinstance(node, ast.BinOp):
+                    a, b = walk(node.left), walk(node.right)
+                    if isinstance(node.op, ast.Add):
+                        return a + b
+                    if isinstance(node.op, ast.Sub):
+                        return a - b
+                    if isinstance(node.op, ast.Mult):
+                        return a * b
+                    if isinstance(node.op, ast.Div):
+                        return a / b
+                if (isinstance(node, ast.Call) and len(node.args) == 1
+                        and not node.keywords and isinstance(node.func, ast.Name)
+                        and node.func.id in ("sin", "cos")):
+                    return getattr(math, node.func.id)(walk(node.args[0]))
+                raise AssertionError(
+                    f"unsupported authored trajectory syntax: {ast.dump(node)}"
+                )
+
+            result = walk(expressions[name])
             self.assertTrue(math.isfinite(result), (name, t))
             return result
 
