@@ -326,6 +326,33 @@ jobs:
             --size 512 --samples 20 --motion-frames 24 \
             2>&1 | tee evidence/field-leg/rendered/blender.log
           test -s evidence/field-leg/rendered/manifest.json
+      - name: Independently verify walking-leg rendered pixels and motion
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from PIL import Image, ImageChops, ImageStat
+          out = Path('evidence/field-leg/rendered')
+          report = json.loads((out / 'manifest.json').read_text())
+          assert len(report['poses']) == 5, 'walking leg must have five evaluated poses'
+          assert len(report['motion_frames']) == 24, 'walking leg must have 24 real motion frames'
+          for view in ('side', 'oblique'):
+              for t in (0, 25, 50, 75, 100):
+                  for model in ('corrected', 'control'):
+                      p = out / f'{model}-{view}-{t:03d}.png'
+                      with Image.open(p) as img:
+                          assert img.size == (512, 512), p
+                          assert max(ImageStat.Stat(img.convert('RGB')).stddev) > 2, f'blank render: {p}'
+          with Image.open(out / 'corrected-side-000.png') as first, Image.open(out / 'corrected-side-050.png') as middle:
+              assert ImageChops.difference(first.convert('RGB'), middle.convert('RGB')).getbbox(), 'walking-leg poses are visually static'
+          for i in range(24):
+              p = out / f'motion-{i:03d}.png'
+              with Image.open(p) as img:
+                  assert img.size == (512, 512), p
+          print('Walking-leg independent Cycles evidence: 20 diagnostic PNGs, 24 motion PNGs, visible pose change')
+          PY
       - name: Render animated skinned and corrective geometry at matched poses
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
