@@ -166,7 +166,28 @@ class GaitSamplingBudgetTests(unittest.TestCase):
         # joint coordinates and have matching one-sided angular velocities.
         # A visually small position jump can still create a severe impulse.
         h = 1e-4
-        for name in ("hip_ik", "knee_ik", "ankle_ik"):
+        # Every exported channel, including auxiliary balance axes, must
+        # respect its physical joint bounds between keys. The source-side
+        # gate complements (but does not replace) independent GLB decoding.
+        bounds = {
+            "hip_ik": (-0.9, 1.1),
+            "knee_ik": (0.0, 2.1),
+            "ankle_ik": (-0.4, 0.5),
+            "hip_abduction": (-0.5, 0.5),
+            "hip_axial": (-0.5, 0.5),
+            "ankle_inversion": (-0.25, 0.25),
+        }
+        for name, (lower, upper) in bounds.items():
+            for i in range(997):
+                t = 2.4 * ((i + 0.271828) / 997)
+                value = evaluate_function(name, t)
+                self.assertTrue(math.isfinite(value), f"{name} nonfinite at {t}")
+                self.assertGreaterEqual(value, lower,
+                                        f"{name} below joint bound at {t}")
+                self.assertLessEqual(value, upper,
+                                     f"{name} above joint bound at {t}")
+
+        for name in bounds:
             start = evaluate_function(name, 0.0)
             end = evaluate_function(name, 2.4)
             self.assertAlmostEqual(start, end, delta=1e-3,
