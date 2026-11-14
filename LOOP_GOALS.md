@@ -1,3 +1,10 @@
+### 2026-11-14 — repair newly added periodicity test before first execution
+
+- **Code:** [c7c4617](https://github.com/cordillera-labs/aitna/commit/c7c461750a584644c5b556d30a6abb538cd4b9d4) fixes doubled backslash escapes in the newly added periodicity test's raw regex. The old matcher searched for literal backslashes rather than the six `fn name(t: Number): Number` declarations, guaranteeing an assertion failure before any numerical period checks. This is a test repair, not a new trajectory engine capability.
+- **Evidence:** Direct source inspection found the mismatch against the adjacent working fixture matchers. GitHub accepted the fix; the test has **not** executed on the new head, and no periodicity tolerance is claimed as passed. Previously inspected [run #43595745653](https://github.com/cordillera-labs/aitna/actions/runs/43595745653) passed export and gait checks on an older head but failed both artifact uploads; Blender skipped.
+- **I0–I3 / Q0–Q7:** No changes to canonical continuous rest fields, displaced-rest seating, additive pose-only correctives or Boolean relief. Q7 numerical periodicity gate now reaches its intended expression parser. Q0–Q6 paired renders, six anatomy goldens, topology inversions and real Cycles visual acceptance remain open.
+- **Next:** Execute the current-head periodicity test and independent GLB decoder; fix any actual measured drift. Recover mandatory exporter-to-Blender artifact handoff and inspect authentic matched corrected/control arm and walking-leg renders. Keep PR #47 draft.
+
 ### 2026-11-14 — repeat-period physical trajectory regression
 
 - **Code:** [1466129](https://github.com/cordillera-labs/aitna/commit/1466129fc21a3d3ae1ea0e357c66079ef793fdeb) adds off-grid periodicity probes for all six authored walking-leg physical-coordinate functions, comparing local t against t−2.4, t+2.4 and t+4.8 seconds. This catches periodic drift that endpoint-only seam checks cannot detect. It is a source-side oracle, not GLB playback wrapping or Cycles visual acceptance.
