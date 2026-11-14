@@ -1,3 +1,10 @@
+### 2026-11-14 — consolidate authored trajectory test interpreter and negative coverage
+
+- **Code:** [8f2a1f3](https://github.com/cordillera-labs/aitna/commit/8f2a1f379b5828e9e976367279d1dcb2a444b217) replaces two duplicated restricted Python AST walkers in the six-channel gait regression with one shared helper. Adds explicit negative tests for import/call abuse, attribute access, lists, exponentiation, wrong function arity, boolean literals and nonfinite constants; retains the existing physical-bound, IK and off-keyframe interpolation thresholds. This is a test oracle, not a replacement for the production Python/Rust animation expression evaluator.
+- **CI evidence:** Inspected [arm run #43595745653](https://github.com/cordillera-labs/aitna/actions/runs/43595745653) on cde8a24: export-arm failed only at both artifact uploads, and Blender was skipped. Latest inspected Debian run #43595755438 failed; its first failing job was not yet decoded. New code commit accepted, but its test has **not** run and no Blender/Cycles image was inspected.
+- **I0–I3 / Q0–Q7:** No canonical field, displaced-rest, additive pose-correction, Boolean relief or Q0–Q6 changes. Q7 test-oracle consistency improved; actual GLB accessor decoding, matched real arm/leg renders, artifact capacity, six anatomy goldens and displaced-rest inversions remain open.
+- **Next:** Execute new-head gait tests and repair measured failures; recover artifact handoff without weakening Blender, independently decode off-keyframe GLB motion, then inspect real corrected/control renders. Keep PR #47 draft.
+
 ### 2026-11-14 — restrict off-keyframe gait interpreter to authored expression subset
 
 - **Code:** [cde8a24](https://github.com/cordillera-labs/aitna/commit/cde8a242aec3b69cf19457269991b48f9464af5e) replaces Python `eval` in the six-channel 60-fps off-keyframe interpolation audit with explicit arithmetic/sin/cos AST interpretation. The audit now rejects unsupported syntax rather than executing Python code; its four probes per key interval and 0.01-radian threshold are unchanged.
