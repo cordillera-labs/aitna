@@ -1,3 +1,10 @@
+### 2026-11-14 — repair sagittal IK velocity fidelity fixture matcher
+
+- **Code:** [643630f](https://github.com/cordillera-labs/aitna/commit/643630fb1475de70bc0ea9169496c741f8a6fc1d) fixes the doubled raw-regex backslashes in the new nine-phase sagittal velocity test. The previous matcher searched for literal backslashes instead of the authored `fn name(t: Number): Number` declarations, failing before any Jacobian comparison. No velocity budget, numerical gate, field semantics, or CI render requirement changed.
+- **Evidence:** Inspected the exact branch test source and corrected only this test's expression matcher; GitHub accepted the code commit. The numerical comparison has not yet executed and its provisional 0.5 rad/s threshold is **not verified**. The last inspected arm workflow #43595745653 failed artifact uploads and skipped Blender on an older head. No genuine Blender image was inspected.
+- **I0–I3 / Q0–Q7:** No change to continuous rest-domain fields, additive pose-only correction, displaced-rest seating or Boolean relief. Q7 velocity-fidelity test can now reach the authored expressions. Q0–Q6 matched Cycles evidence, displaced-rest topology inversions, six anatomy goldens and visual acceptance remain pending.
+- **Next:** Execute current-head gait tests, fix measured velocity errors, restore artifact quota and mandatory Blender handoff, inspect real corrected/control arm and walking-leg renders. Keep PR #47 draft.
+
 ### 2026-11-14 — authored sagittal velocity versus independent IK Jacobian
 
 - **Code:** [dc720f0](https://github.com/cordillera-labs/aitna/commit/dc720f0015c659a37b5ac6a788f44cdbfc272303) adds a source-authored Fourier trajectory velocity comparison against the independent analytic gait Jacobian at nine off-keyframe phases across stance and swing. It checks hip, knee and ankle angular rates with a provisional 0.5 rad/s quality budget; unlike the existing periodicity regression, this measures fidelity to the target gait's actual velocity. This is a source-side quality test, not exported GLB or Blender evidence.
