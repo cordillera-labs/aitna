@@ -1,3 +1,10 @@
+### 2026-11-14 — repair velocity-periodicity test fixture matching
+
+- **Code:** [cf478a1](https://github.com/cordillera-labs/aitna/commit/cf478a1efff65fa4b0d794c8d6ad058b3c5a716f) fixes doubled backslashes in the six-channel off-grid angular-velocity test's raw Python regex. The prior matcher searched for literal backslashes, so it could not find the authored `fn ... (t: Number): Number` declarations and failed before checking derivatives. The replacement matches the adjacent source-side position and interpolation tests. No thresholds or mandatory gates changed.
+- **Evidence:** Directly inspected the active test file and authored-function matcher; GitHub accepted the code commit. Commit-specific PR Actions lookup returned no runs; numerical velocity periodicity, independent off-keyframe GLB playback, and Blender/Cycles visuals remain **unverified on this head**. Earlier [arm run #43595745653](https://github.com/cordillera-labs/aitna/actions/runs/43595745653) passed exporter and gait tests but failed artifact uploads, skipping Blender; that is older-head evidence.
+- **I0–I3 / Q0–Q7:** No changes to canonical continuous fields, additive pose responses, displaced-rest seating, or Boolean relief. Q7 test is now able to reach its numerical comparisons. Q0–Q6 paired authentic renders, six anatomy goldens, topology inversions, artifact quota and real arm/leg visual acceptance remain open.
+- **Next:** Execute the current-head gait regression, fix measured numerical failures, restore artifact handoff, and inspect matched real Cycles arm and walking-leg renders. Keep PR #47 draft.
+
 ### 2026-11-14 — off-grid six-channel loop velocity periodicity gate
 
 - **Code:** [51347ef](https://github.com/cordillera-labs/aitna/commit/51347efdeb34e5c8375e92ccb8fdd72fbfd13e5b) adds centered finite-difference velocity comparisons at 31 irrational-offset times for all six authored walking-leg trajectory functions, against ±1 and ±2 periods. This detects velocity drift even when position repeats. The tolerance is 0.002 radians/second; this is a source-side oracle, not independent GLB decoding or visual acceptance.
