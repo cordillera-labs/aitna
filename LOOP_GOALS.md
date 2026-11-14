@@ -1,3 +1,10 @@
+### 2026-11-14 — repeat-period physical trajectory regression
+
+- **Code:** [1466129](https://github.com/cordillera-labs/aitna/commit/1466129fc21a3d3ae1ea0e357c66079ef793fdeb) adds off-grid periodicity probes for all six authored walking-leg physical-coordinate functions, comparing local t against t−2.4, t+2.4 and t+4.8 seconds. This catches periodic drift that endpoint-only seam checks cannot detect. It is a source-side oracle, not GLB playback wrapping or Cycles visual acceptance.
+- **Evidence:** GitHub accepted the code commit; current-head numerical execution and independent Blender renders are **not verified**. Prior arm run #43595745653 passed exporter/gait checks but failed artifact uploads, skipping Blender; this is older-head evidence. The new 1e-3-radian period tolerance must be tested on the current head.
+- **I0–I3 / Q0–Q7:** Continuous rest-domain field semantics, additive pose-only correctives, displaced-rest seating and Boolean relief unchanged. Q7 loop temporal regression strengthened; six anatomy goldens, displaced-rest inversions, authentic paired arm/leg renders and artifact-quota recovery remain open.
+- **Next:** Run current-head gait/GLB checks, repair any measured period drift, restore mandatory artifact handoff and inspect real matched Cycles renders. Keep PR #47 draft.
+
 ### 2026-11-14 — fail-closed authored gait oracle arithmetic and local time
 
 - **Code:** [2404d75](https://github.com/cordillera-labs/aitna/commit/2404d75fb521e69ba293b0f106c89fda90ec8817) strengthens the restricted source-side Fourier AST oracle: nonfinite local seconds, overflowing intermediate arithmetic, division by zero, and nonfinite function inputs now fail explicitly with ValueError. Added negative regressions for each failure mode; physical bounds and sampling thresholds are unchanged. This is not the production Rust/Python expression evaluator.
