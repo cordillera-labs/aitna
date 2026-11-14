@@ -181,6 +181,18 @@ class GaitSamplingBudgetTests(unittest.TestCase):
             "hip_axial": (-0.5, 0.5),
             "ankle_inversion": (-0.25, 0.25),
         }
+        # Bind the numerical oracle to the actual source declarations. A
+        # fixture edit must not silently invalidate hard-coded test limits.
+        for joint, fn in expected_channels.items():
+            match = re.search(
+                rf"(?m)^\\s*joint {joint} = hinge .*? -> \\w+: angle in "
+                rf"(-?\\d+(?:\\.\\d+)?)\\.\\.(-?\\d+(?:\\.\\d+)?) rest:",
+                source,
+            )
+            self.assertIsNotNone(match, f"missing typed joint bounds: {joint}")
+            declared = tuple(float(v) for v in match.groups())
+            self.assertEqual(declared, bounds[fn],
+                             f"{joint} trajectory test bounds drifted from source")
         for name, (lower, upper) in bounds.items():
             for i in range(997):
                 t = 2.4 * ((i + 0.271828) / 997)
