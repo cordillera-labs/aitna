@@ -185,8 +185,8 @@ class GaitSamplingBudgetTests(unittest.TestCase):
         # fixture edit must not silently invalidate hard-coded test limits.
         for joint, fn in expected_channels.items():
             match = re.search(
-                rf"(?m)^\\s*joint {joint} = hinge .*? -> \\w+: angle in "
-                rf"(-?\\d+(?:\\.\\d+)?)\\.\\.(-?\\d+(?:\\.\\d+)?) rest:",
+                rf"(?m)^\s*joint {joint} = hinge .*? -> \w+: angle in "
+                rf"(-?\d+(?:\.\d+)?)\.\.(-?\d+(?:\.\d+)?) rest:",
                 source,
             )
             self.assertIsNotNone(match, f"missing typed joint bounds: {joint}")
