@@ -1,3 +1,10 @@
+### 2026-11-14 — repair typed joint-bound regression before numerical gait checks
+
+- **Code:** [849e13b](https://github.com/cordillera-labs/aitna/commit/849e13b5bc89fbac8dcecb2009526049d9fd65ac) fixes a newly introduced overescaped raw regex in `tools/iterate/test_gait_sampling_budget.py`. The typed-bound check introduced in 56d2b08 used `\\s`, `\\w`, and `\\d` inside raw strings, matching literal backslashes rather than the actual `joint ... angle in lo..hi rest:` declarations. It therefore failed before any 997-point trajectory bounds or seam checks could run. The corrected pattern uses regex whitespace, identifier, numeric and literal-dot escapes and retains strict source-bound equality.
+- **Evidence:** Inspected the current branch test and all six authored joint declarations in `stacked_six_dof_leg.aitna`; GitHub accepted the code fix. No Python execution, current-head CI result, independent GLB off-keyframe decode, or authentic Blender/Cycles render is claimed.
+- **I0–I3 / Q0–Q7:** No change to continuous rest-domain fields, pose-only additive corrections, displaced-rest seating, Boolean relief or anatomical geometry. Q7 source gait acceptance is unblocked structurally; Q0–Q6 paired quality evidence, displaced-rest inversions, six anatomy goldens, artifact quota and genuine matched arm/leg renders remain pending.
+- **Next:** Execute the mandatory gait suite on current head, fix measured numerical failures rather than weakening thresholds, recover mandatory artifact handoff and inspect genuine Blender renders. PR #47 stays draft.
+
 ### 2026-11-14 — guard authored joint bounds against trajectory test drift
 
 - **Code:** [56d2b08](https://github.com/cordillera-labs/aitna/commit/56d2b08c7b07bc1d72e3a738ac28eefacbf60dd9) binds the existing six-channel dense trajectory bound checks to the actual typed `joint ... angle in ... rest:` declarations in `stacked_six_dof_leg.aitna`. A changed authored joint limit now fails explicitly rather than silently testing a stale hard-coded interval. Source is read in the same regression; no canonical vertex arrays or pose semantics changed.
