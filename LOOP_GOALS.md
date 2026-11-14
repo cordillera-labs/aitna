@@ -1,3 +1,10 @@
+### 2026-11-14 — avoid repeated AST parsing in dense authored gait validation
+
+- **Code:** [4a3450b](https://github.com/cordillera-labs/aitna/commit/4a3450bf22df8c5cf1421358e7904d02f80d550a) parses the six authored Fourier trajectory expressions once, then reuses their ASTs across the 173 IK comparison probes and 997 off-grid bound probes per channel. This keeps the same restricted evaluator and strict numerical/seam gates while avoiding thousands of redundant parser invocations.
+- **Evidence:** GitHub accepted the test change; no current-head execution or timing measurement is claimed. Previously inspected [arm run #43562529655](https://github.com/cordillera-labs/aitna/actions/runs/43562529655) passed native Rust build, pore material regression, six-DOF source-to-GLB regression, all three GLB exports and material checks, but failed both artifact uploads due to quota; Blender was skipped. This is an older head, not proof of this commit.
+- **I0–I3 / Q0–Q7:** No alteration to canonical continuous rest-domain fields, additive pose-only corrections, displaced-rest seating or Boolean relief. Q7 authored trajectory checks remain strict. Q0–Q6 anatomical quality, displaced-rest inversions, six missing anatomy goldens, independent off-keyframe GLB decoding and paired real Cycles renders remain pending.
+- **Next:** Recover GitHub artifact capacity or a verified independent export-to-render handoff without bypassing the required Blender gate; run current-head gait tests and inspect actual corrected/control arm and walking-leg renders. PR #47 stays draft.
+
 ### 2026-11-13 — fix missing pore normalTexture in actual GLB export
 
 - **Observed:** [current arm run #43557170940](https://github.com/cordillera-labs/aitna/actions/runs/43557170940) built/exported the arm and passed prior Rust test compilation, then failed the strict material assertion: `sculpted_arm.glb` contained two raster textures (base colour, metallic-roughness), but no `normalTexture`. The serialized `aitna_texture` extras had no normal field. Upload also failed with GitHub's artifact storage quota error; Blender render was skipped.
