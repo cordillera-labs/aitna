@@ -1,3 +1,10 @@
+### 2026-11-14 — restrict off-keyframe gait interpreter to authored expression subset
+
+- **Code:** [cde8a24](https://github.com/cordillera-labs/aitna/commit/cde8a242aec3b69cf19457269991b48f9464af5e) replaces Python `eval` in the six-channel 60-fps off-keyframe interpolation audit with explicit arithmetic/sin/cos AST interpretation. The audit now rejects unsupported syntax rather than executing Python code; its four probes per key interval and 0.01-radian threshold are unchanged.
+- **Evidence:** GitHub accepted the code commit. A commit-specific Actions query for predecessor 8c8eb07 returned no PR-triggered runs. This interpreter change has **not** executed on a runner; no numeric pass, independent GLB accessor decode or authentic Blender/Cycles image is claimed.
+- **I0–I3 / Q0–Q7:** No changes to canonical continuous rest-domain fields, additive pose-only corrections, displaced-rest seating, Boolean relief or Q0–Q6 anatomical quality. Q7 source interpolation test is safer, but genuine matched render evidence, six anatomy goldens, displaced-rest inversions and artifact-quota recovery remain outstanding.
+- **Next:** Execute the required gait test on the active head and repair any measured failure. Restore mandatory export-to-Blender artifact handoff, decode actual off-keyframe GLB samples, and inspect matched real arm/leg renders. Keep PR #47 draft.
+
 ### 2026-11-14 — six-channel off-keyframe interpolation budget
 
 - **Code:** [8c8eb07](https://github.com/cordillera-labs/aitna/commit/8c8eb07b9055db3e811837d7b51b0048fb1fd9b6) adds a 60-fps linear-key interpolation audit over all six authored trajectory expressions, using four non-key probes per interval and a strict 0.01-radian budget. [59cc98d](https://github.com/cordillera-labs/aitna/commit/59cc98df7763d586b938844c1f6926a5ca78b07c) corrects regex escaping in the new test before execution. The existing required arm workflow runs this test module.
