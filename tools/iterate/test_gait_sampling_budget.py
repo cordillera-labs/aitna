@@ -17,29 +17,39 @@ def evaluate_authored_trajectory(expression, t):
     """
     import ast
 
+    if not math.isfinite(t):
+        raise ValueError("nonfinite local trajectory time")
+
+    def finite(value):
+        if not math.isfinite(value):
+            raise ValueError("nonfinite intermediate trajectory value")
+        return value
+
     def walk(node):
         if isinstance(node, ast.Expression):
             return walk(node.body)
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-            return float(node.value)
+            return finite(float(node.value))
         if isinstance(node, ast.Name) and node.id == "t":
             return t
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
             operand = walk(node.operand)
-            return -operand if isinstance(node.op, ast.USub) else operand
+            return finite(-operand if isinstance(node.op, ast.USub) else operand)
         if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
             a, b = walk(node.left), walk(node.right)
             if isinstance(node.op, ast.Add):
-                return a + b
+                return finite(a + b)
             if isinstance(node.op, ast.Sub):
-                return a - b
+                return finite(a - b)
             if isinstance(node.op, ast.Mult):
-                return a * b
-            return a / b
+                return finite(a * b)
+            if b == 0:
+                raise ValueError("division by zero in authored trajectory")
+            return finite(a / b)
         if (isinstance(node, ast.Call) and len(node.args) == 1
                 and not node.keywords and isinstance(node.func, ast.Name)
                 and node.func.id in ("sin", "cos")):
-            return getattr(math, node.func.id)(walk(node.args[0]))
+            return finite(getattr(math, node.func.id)(walk(node.args[0])))
         raise ValueError(f"unsupported trajectory expression: {ast.dump(node)}")
 
     result = walk(expression)
@@ -51,9 +61,13 @@ class GaitSamplingBudgetTests(unittest.TestCase):
     def test_authored_expression_oracle_rejects_unsafe_and_nonfinite(self):
         import ast
         for expression in ("__import__('os').system('true')", "t.__class__",
-                           "[t]", "t ** 2", "sin(t, t)", "True", "1e309"):
+                           "[t]", "t ** 2", "sin(t, t)", "True", "1e309", "1/0", "1e308*1e308", "sin(1e309)"):
             with self.subTest(expression=expression), self.assertRaises((ValueError, OverflowError)):
                 evaluate_authored_trajectory(ast.parse(expression, mode="eval"), 0.3)
+        import ast
+        for time in (math.nan, math.inf, -math.inf):
+            with self.subTest(time=time), self.assertRaises(ValueError):
+                evaluate_authored_trajectory(ast.parse("t", mode="eval"), time)
         self.assertAlmostEqual(
             evaluate_authored_trajectory(ast.parse("sin(t) + 2*cos(-t)", mode="eval"), 0.3),
             math.sin(0.3) + 2*math.cos(-0.3),
