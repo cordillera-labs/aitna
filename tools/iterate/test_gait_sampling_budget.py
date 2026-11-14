@@ -115,14 +115,18 @@ class GaitSamplingBudgetTests(unittest.TestCase):
             len(re.findall(r"(?m)^\s*animate \w+ ", source)), 6
         )
 
-        def evaluate_function(name, t):
+        # Parse each authored expression once; the 997 off-grid probes per
+        # channel must measure the expression, not repeated AST parsing.
+        parsed_functions = {}
+        for name in expected_channels.values():
             match = re.search(
                 rf"(?m)^\s*fn {name}\(t: Number\): Number = (.+)$",
                 source,
             )
             self.assertIsNotNone(match, f"missing authored {name}")
-            tree = ast.parse(match.group(1), mode="eval")
+            parsed_functions[name] = ast.parse(match.group(1), mode="eval")
 
+        def evaluate_function(name, t):
             def walk(node):
                 if isinstance(node, ast.Expression):
                     return walk(node.body)
@@ -148,7 +152,7 @@ class GaitSamplingBudgetTests(unittest.TestCase):
                     return getattr(math, node.func.id)(walk(node.args[0]))
                 raise AssertionError(f"unsupported trajectory expression: {ast.dump(node)}")
 
-            return walk(tree)
+            return walk(parsed_functions[name])
 
         # Irrational-offset probes avoid coinciding with the Fourier fit grid,
         # the 60 fps export grid, or the gait's stance/swing transition.
