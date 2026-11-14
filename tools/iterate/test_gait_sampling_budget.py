@@ -109,15 +109,15 @@ class GaitSamplingBudgetTests(unittest.TestCase):
         for joint, fn in expected_channels.items():
             self.assertRegex(
                 source,
-                rf"(?m)^\\s*animate {joint} loop period:2\\.4 trajectory:{fn}\\s*$",
+                rf"(?m)^\s*animate {joint} loop period:2\.4 trajectory:{fn}\s*$",
             )
         self.assertEqual(
-            len(re.findall(r"(?m)^\\s*animate \\w+ ", source)), 6
+            len(re.findall(r"(?m)^\s*animate \w+ ", source)), 6
         )
 
         def evaluate_function(name, t):
             match = re.search(
-                rf"(?m)^\\s*fn {name}\\(t: Number\\): Number = (.+)$",
+                rf"(?m)^\s*fn {name}\(t: Number\): Number = (.+)$",
                 source,
             )
             self.assertIsNotNone(match, f"missing authored {name}")
