@@ -272,7 +272,7 @@ class GaitSamplingBudgetTests(unittest.TestCase):
         functions = {}
         for name in ("hip_ik", "knee_ik", "ankle_ik"):
             match = re.search(
-                rf"(?m)^\\s*fn {name}\\(t: Number\\): Number = (.+)$",
+                rf"(?m)^\s*fn {name}\(t: Number\): Number = (.+)$",
                 source,
             )
             self.assertIsNotNone(match, name)
