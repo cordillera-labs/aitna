@@ -360,7 +360,7 @@ class GaitSamplingBudgetTests(unittest.TestCase):
         h = 1e-4
         for name in channels:
             match = re.search(
-                rf"(?m)^\\s*fn {name}\\(t: Number\\): Number = (.+)$",
+                rf"(?m)^\s*fn {name}\(t: Number\): Number = (.+)$",
                 source,
             )
             self.assertIsNotNone(match, name)
