@@ -217,6 +217,61 @@ class GaitSamplingBudgetTests(unittest.TestCase):
             self.assertLess(error, 0.04,
                             f"source trajectory axis {axis} deviates from IK by {error} rad")
 
+    def test_authored_six_channel_linear_sampling_between_glb_keys(self):
+        """Audit the authored Fourier drivers at times absent from 60 fps keys.
+
+        This is a source-side interpolation budget, NOT independent GLB
+        decoding. The consumer-side Blender gate remains mandatory.
+        """
+        import ast
+        import re
+        from pathlib import Path
+
+        source = Path(
+            "tools/research/quality_fixtures/stacked_six_dof_leg.aitna"
+        ).read_text()
+        channels = (
+            "hip_ik", "knee_ik", "ankle_ik",
+            "hip_abduction", "hip_axial", "ankle_inversion",
+        )
+        expressions = {}
+        for name in channels:
+            match = re.search(
+                rf"(?m)^\\s*fn {name}\\(t: Number\\): Number = (.+)$",
+                source,
+            )
+            self.assertIsNotNone(match, name)
+            expressions[name] = compile(
+                ast.parse(match.group(1), mode="eval"),
+                f"<authored trajectory {name}>", "eval",
+            )
+
+        def value(name, t):
+            # The fixture's functions are limited to arithmetic, sin/cos and
+            # the local time variable. Never expose Python builtins.
+            result = eval(expressions[name], {"__builtins__": {}},
+                          {"t": t, "sin": math.sin, "cos": math.cos})
+            self.assertTrue(math.isfinite(result), (name, t))
+            return result
+
+        times = sample_times(2.4, 60)
+        for name in channels:
+            maximum = 0.0
+            worst_time = 0.0
+            for left, right in zip(times, times[1:]):
+                a, b = value(name, left), value(name, right)
+                for fraction in (0.173, 0.391, 0.617, 0.829):
+                    t = left + fraction * (right - left)
+                    error = abs(value(name, t) -
+                                (a + fraction * (b - a)))
+                    if error > maximum:
+                        maximum, worst_time = error, t
+            self.assertLess(
+                maximum, 0.01,
+                f"{name}: 60 fps linear sampling deviates by "
+                f"{maximum:.6g} rad at {worst_time:.6g} s",
+            )
+
     def test_invalid_budgets_and_rates_rejected(self):
         for value in (0, -1, math.inf, math.nan):
             with self.subTest(value=value), self.assertRaises(ValueError):
