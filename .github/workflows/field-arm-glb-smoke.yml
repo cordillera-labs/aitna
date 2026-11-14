@@ -7,6 +7,8 @@ on:
       - 'tools/research/quality_fixtures/field_sculpted_arm.aitna'
       - 'tools/research/quality_fixtures/stacked_six_dof_leg.aitna'
       - 'tools/iterate/leg_gait_ik.py'
+      - 'tools/iterate/test_gait_sampling_budget.py'
+      - 'python/**'
       - 'tools/iterate/render_animated_glb.py'
       - 'rust/**'
   pull_request:
@@ -16,6 +18,8 @@ on:
       - 'tools/research/quality_fixtures/field_sculpted_arm.aitna'
       - 'tools/research/quality_fixtures/stacked_six_dof_leg.aitna'
       - 'tools/iterate/leg_gait_ik.py'
+      - 'tools/iterate/test_gait_sampling_budget.py'
+      - 'python/**'
       - 'tools/iterate/render_animated_glb.py'
       - 'rust/**'
   workflow_dispatch:
