@@ -303,6 +303,41 @@ class GaitSamplingBudgetTests(unittest.TestCase):
                 f"{maximum:.6g} rad at {worst_time:.6g} s",
             )
 
+    def test_authored_loop_trajectories_are_periodic_at_off_grid_times(self):
+        """A looping physical-coordinate driver must repeat after its period.
+
+        Probe the authored functions outside the exported clip as well as
+        inside it; matching only the two seam endpoints misses drift.
+        This tests the source functions, not glTF playback wrapping.
+        """
+        import ast
+        import re
+        from pathlib import Path
+
+        source = Path(
+            "tools/research/quality_fixtures/stacked_six_dof_leg.aitna"
+        ).read_text()
+        channels = (
+            "hip_ik", "knee_ik", "ankle_ik",
+            "hip_abduction", "hip_axial", "ankle_inversion",
+        )
+        for name in channels:
+            match = re.search(
+                rf"(?m)^\\s*fn {name}\\(t: Number\\): Number = (.+)$",
+                source,
+            )
+            self.assertIsNotNone(match, name)
+            expression = ast.parse(match.group(1), mode="eval")
+            for i in range(31):
+                t = 2.4 * (i + 0.41421356237) / 31
+                baseline = evaluate_authored_trajectory(expression, t)
+                for offset in (-2.4, 2.4, 4.8):
+                    shifted = evaluate_authored_trajectory(expression, t + offset)
+                    self.assertAlmostEqual(
+                        baseline, shifted, delta=1e-3,
+                        msg=f"{name}: period drift at {t:.6g}s + {offset}s",
+                    )
+
     def test_invalid_budgets_and_rates_rejected(self):
         for value in (0, -1, math.inf, math.nan):
             with self.subTest(value=value), self.assertRaises(ValueError):
