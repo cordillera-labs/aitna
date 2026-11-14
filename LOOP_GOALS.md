@@ -1,3 +1,10 @@
+### 2026-11-14 — guard authored joint bounds against trajectory test drift
+
+- **Code:** [56d2b08](https://github.com/cordillera-labs/aitna/commit/56d2b08c7b07bc1d72e3a738ac28eefacbf60dd9) binds the existing six-channel dense trajectory bound checks to the actual typed `joint ... angle in ... rest:` declarations in `stacked_six_dof_leg.aitna`. A changed authored joint limit now fails explicitly rather than silently testing a stale hard-coded interval. Source is read in the same regression; no canonical vertex arrays or pose semantics changed.
+- **Evidence:** Inspected PR #47 (open/draft), the trajectory plan, fixture, workflow and prior log. GitHub accepted the code commit. No new-head CI execution or actual Blender image was verified; the commit-specific PR-run lookup returned no runs. Older #43562529655 export evidence is not current-head acceptance.
+- **I0–I3 / Q0–Q7:** No change to continuous rest-domain fields, displaced-rest seating, pose-only additive corrections or Boolean relief. Q7 authored gait test strengthened. Q0–Q6 quality, off-keyframe independent GLB decoding, displaced-rest inversions, six anatomy goldens and matched real Cycles evidence remain outstanding.
+- **Next:** Execute current-head gait suite and strict exporter/render workflow; recover artifact quota without bypassing the required Blender consumer, then inspect matched corrected/control arm and walking-leg images. PR #47 remains draft.
+
 ### 2026-11-14 — avoid repeated AST parsing in dense authored gait validation
 
 - **Code:** [4a3450b](https://github.com/cordillera-labs/aitna/commit/4a3450bf22df8c5cf1421358e7904d02f80d550a) parses the six authored Fourier trajectory expressions once, then reuses their ASTs across the 173 IK comparison probes and 997 off-grid bound probes per channel. This keeps the same restricted evaluator and strict numerical/seam gates while avoiding thousands of redundant parser invocations.
