@@ -190,26 +190,42 @@ fn six_dof_stacked_leg_exports_skin_and_animation() {
             // catch invalid signs, degenerate rotations and false motion
             // claims based only on keyframe accessors.
             assert_eq!(sampler["interpolation"], "LINEAR", "unexpected rotation interpolation");
-            let qa = quat(0);
-            let qb = quat(1);
-            let dot: f32 = qa.iter().zip(qb).map(|(a, b)| a * b).sum();
-            let qb = if dot < 0.0 { qb.map(|v| -v) } else { qb };
-            let dot = dot.abs().clamp(-1.0, 1.0);
-            let midpoint: [f32; 4] = if dot > 0.9995 {
-                std::array::from_fn(|k| 0.5 * (qa[k] + qb[k]))
-            } else {
-                let theta = dot.acos();
-                let weight = (0.5 * theta).sin() / theta.sin();
-                std::array::from_fn(|k| weight * (qa[k] + qb[k]))
-            };
-            let mid_norm2: f32 = midpoint.iter().map(|v| v * v).sum();
-            assert!(
-                mid_norm2.is_finite() && (mid_norm2 - 1.0).abs() < 2.0e-3,
-                "node {node} has invalid independently decoded half-keyframe rotation: {midpoint:?}"
-            );
-            let half_time = (sample_time(0) as f64 + sample_time(1) as f64) / 2.0;
-            assert!(half_time.is_finite() && half_time > sample_time(0) as f64
-                && half_time < sample_time(1) as f64, "invalid off-keyframe sample time");
+            // Audit the entire clip, not just the first key interval. A
+            // later corrupted quaternion or timestamp must fail even if the
+            // first midpoint is valid. Probe four non-keyframe times per span.
+            let mut off_keyframe_probes = 0usize;
+            for i in 0..count - 1 {
+                let qa = quat(i);
+                let qb = quat(i + 1);
+                let dot: f32 = qa.iter().zip(qb).map(|(a, b)| a * b).sum();
+                let qb = if dot < 0.0 { qb.map(|v| -v) } else { qb };
+                let dot = dot.abs().clamp(-1.0, 1.0);
+                let left = sample_time(i) as f64;
+                let right = sample_time(i + 1) as f64;
+                for fraction in [0.173_f32, 0.391, 0.617, 0.829] {
+                    let q: [f32; 4] = if dot > 0.9995 {
+                        std::array::from_fn(|k| {
+                            (1.0 - fraction) * qa[k] + fraction * qb[k]
+                        })
+                    } else {
+                        let theta = dot.acos();
+                        let denominator = theta.sin();
+                        let wa = ((1.0 - fraction) * theta).sin() / denominator;
+                        let wb = (fraction * theta).sin() / denominator;
+                        std::array::from_fn(|k| wa * qa[k] + wb * qb[k])
+                    };
+                    let norm2: f32 = q.iter().map(|v| v * v).sum();
+                    assert!(
+                        norm2.is_finite() && (norm2 - 1.0).abs() < 2.0e-3,
+                        "node {node} invalid off-keyframe rotation in interval {i}, fraction {fraction}: {q:?}"
+                    );
+                    let t = left + (right - left) * fraction as f64;
+                    assert!(t.is_finite() && t > left && t < right,
+                        "node {node} invalid off-keyframe time in interval {i}: {t}");
+                    off_keyframe_probes += 1;
+                }
+            }
+            assert_eq!(off_keyframe_probes, 4 * (count - 1));
             // q and -q encode the same orientation. A track that only flips
             // quaternion signs is not a moving joint, even if its raw bytes
             // differ at every keyframe. Compare rotations modulo sign.
