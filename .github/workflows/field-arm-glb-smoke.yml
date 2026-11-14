@@ -61,6 +61,9 @@ jobs:
       - name: Exercise authored pore-height material lowering regression
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/rust
         run: cargo test --locked -p aitna-core authored_bump_height_reaches_normal_raster_slot -- --nocapture
+      - name: Validate authored six-DOF gait against analytic IK and joint bounds
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        run: python3 -m unittest tools.iterate.test_gait_sampling_budget -v
       - name: Execute six-DOF trajectory source-to-GLB regression
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/rust
         run: cargo test --locked -p aitna-cli --test stacked_leg_source_glb -- --nocapture
