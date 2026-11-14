@@ -161,6 +161,21 @@ class GaitSamplingBudgetTests(unittest.TestCase):
             for axis, (a, b) in enumerate(zip(actual, oracle)):
                 self.assertTrue(math.isfinite(a))
                 worst[axis] = max(worst[axis], abs(a - b))
+        # Looping GLB clips must not jump at the seam. The fitted source
+        # functions, not just the analytic IK oracle, must close in physical
+        # joint coordinates and have matching one-sided angular velocities.
+        # A visually small position jump can still create a severe impulse.
+        h = 1e-4
+        for name in ("hip_ik", "knee_ik", "ankle_ik"):
+            start = evaluate_function(name, 0.0)
+            end = evaluate_function(name, 2.4)
+            self.assertAlmostEqual(start, end, delta=1e-3,
+                                   msg=f"{name} position loop seam")
+            left_rate = (end - evaluate_function(name, 2.4-h)) / h
+            right_rate = (evaluate_function(name, h) - start) / h
+            self.assertAlmostEqual(left_rate, right_rate, delta=0.02,
+                                   msg=f"{name} velocity loop seam")
+
         for axis, error in enumerate(worst):
             self.assertLess(error, 0.04,
                             f"source trajectory axis {axis} deviates from IK by {error} rad")
