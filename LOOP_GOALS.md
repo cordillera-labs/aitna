@@ -1,3 +1,10 @@
+### 2026-11-14 — authored sagittal velocity versus independent IK Jacobian
+
+- **Code:** [dc720f0](https://github.com/cordillera-labs/aitna/commit/dc720f0015c659a37b5ac6a788f44cdbfc272303) adds a source-authored Fourier trajectory velocity comparison against the independent analytic gait Jacobian at nine off-keyframe phases across stance and swing. It checks hip, knee and ankle angular rates with a provisional 0.5 rad/s quality budget; unlike the existing periodicity regression, this measures fidelity to the target gait's actual velocity. This is a source-side quality test, not exported GLB or Blender evidence.
+- **Verification:** GitHub accepted the test commit. Numerical execution and the provisional velocity threshold remain **unverified**; no render was inspected. The previous confirmed mandatory arm run #43595745653 failed both artifact uploads due to storage quota and skipped Blender. Do not infer current-head results from that older run.
+- **I0–I3 / Q0–Q7:** Canonical rest-domain field, additive pose response, displaced-rest seating and Boolean relief semantics unchanged. Q7 velocity-fidelity coverage improved; Q0–Q6 paired Cycles renders, six anatomy goldens, topology inversions and genuine visual acceptance remain outstanding.
+- **Next:** Run this regression and adjust only against measured velocity error; recover artifact quota, rerun mandatory arm/leg Blender evidence and inspect images. Keep PR #47 draft.
+
 ### 2026-11-14 — repair velocity-periodicity test fixture matching
 
 - **Code:** [cf478a1](https://github.com/cordillera-labs/aitna/commit/cf478a1efff65fa4b0d794c8d6ad058b3c5a716f) fixes doubled backslashes in the six-channel off-grid angular-velocity test's raw Python regex. The prior matcher searched for literal backslashes, so it could not find the authored `fn ... (t: Number): Number` declarations and failed before checking derivatives. The replacement matches the adjacent source-side position and interpolation tests. No thresholds or mandatory gates changed.
