@@ -8,7 +8,57 @@ from tools.iterate.leg_gait_ik import (
 )
 
 
+
+def evaluate_authored_trajectory(expression, t):
+    """Evaluate the restricted authored Fourier subset without Python eval.
+
+    This is a source-test oracle, not the production Aitna evaluator.
+    Unsupported syntax and nonfinite results fail closed.
+    """
+    import ast
+
+    def walk(node):
+        if isinstance(node, ast.Expression):
+            return walk(node.body)
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return float(node.value)
+        if isinstance(node, ast.Name) and node.id == "t":
+            return t
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            operand = walk(node.operand)
+            return -operand if isinstance(node.op, ast.USub) else operand
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+            a, b = walk(node.left), walk(node.right)
+            if isinstance(node.op, ast.Add):
+                return a + b
+            if isinstance(node.op, ast.Sub):
+                return a - b
+            if isinstance(node.op, ast.Mult):
+                return a * b
+            return a / b
+        if (isinstance(node, ast.Call) and len(node.args) == 1
+                and not node.keywords and isinstance(node.func, ast.Name)
+                and node.func.id in ("sin", "cos")):
+            return getattr(math, node.func.id)(walk(node.args[0]))
+        raise ValueError(f"unsupported trajectory expression: {ast.dump(node)}")
+
+    result = walk(expression)
+    if not math.isfinite(result):
+        raise ValueError("nonfinite authored trajectory coordinate")
+    return result
+
 class GaitSamplingBudgetTests(unittest.TestCase):
+    def test_authored_expression_oracle_rejects_unsafe_and_nonfinite(self):
+        import ast
+        for expression in ("__import__('os').system('true')", "t.__class__",
+                           "[t]", "t ** 2", "sin(t, t)", "True", "1e309"):
+            with self.subTest(expression=expression), self.assertRaises((ValueError, OverflowError)):
+                evaluate_authored_trajectory(ast.parse(expression, mode="eval"), 0.3)
+        self.assertAlmostEqual(
+            evaluate_authored_trajectory(ast.parse("sin(t) + 2*cos(-t)", mode="eval"), 0.3),
+            math.sin(0.3) + 2*math.cos(-0.3),
+        )
+
     def test_higher_rate_reduces_error(self):
         coarse = audit_linear_sampling(fps=15, probes_per_interval=8)
         fine = audit_linear_sampling(fps=120, probes_per_interval=8)
@@ -127,32 +177,7 @@ class GaitSamplingBudgetTests(unittest.TestCase):
             parsed_functions[name] = ast.parse(match.group(1), mode="eval")
 
         def evaluate_function(name, t):
-            def walk(node):
-                if isinstance(node, ast.Expression):
-                    return walk(node.body)
-                if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-                    return float(node.value)
-                if isinstance(node, ast.Name) and node.id == "t":
-                    return t
-                if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-                    return -walk(node.operand)
-                if isinstance(node, ast.BinOp):
-                    a, b = walk(node.left), walk(node.right)
-                    if isinstance(node.op, ast.Add):
-                        return a + b
-                    if isinstance(node.op, ast.Sub):
-                        return a - b
-                    if isinstance(node.op, ast.Mult):
-                        return a * b
-                    if isinstance(node.op, ast.Div):
-                        return a / b
-                if (isinstance(node, ast.Call) and len(node.args) == 1
-                        and not node.keywords and isinstance(node.func, ast.Name)
-                        and node.func.id in ("sin", "cos")):
-                    return getattr(math, node.func.id)(walk(node.args[0]))
-                raise AssertionError(f"unsupported trajectory expression: {ast.dump(node)}")
-
-            return walk(parsed_functions[name])
+            return evaluate_authored_trajectory(parsed_functions[name], t)
 
         # Irrational-offset probes avoid coinciding with the Fourier fit grid,
         # the 60 fps export grid, or the gait's stance/swing transition.
@@ -244,38 +269,7 @@ class GaitSamplingBudgetTests(unittest.TestCase):
             expressions[name] = ast.parse(match.group(1), mode="eval")
 
         def value(name, t):
-            # Interpret only the arithmetic subset supported by the authored
-            # fixture. Reject unknown syntax instead of executing Python code.
-            def walk(node):
-                if isinstance(node, ast.Expression):
-                    return walk(node.body)
-                if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-                    return float(node.value)
-                if isinstance(node, ast.Name) and node.id == "t":
-                    return t
-                if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-                    return -walk(node.operand)
-                if isinstance(node, ast.BinOp):
-                    a, b = walk(node.left), walk(node.right)
-                    if isinstance(node.op, ast.Add):
-                        return a + b
-                    if isinstance(node.op, ast.Sub):
-                        return a - b
-                    if isinstance(node.op, ast.Mult):
-                        return a * b
-                    if isinstance(node.op, ast.Div):
-                        return a / b
-                if (isinstance(node, ast.Call) and len(node.args) == 1
-                        and not node.keywords and isinstance(node.func, ast.Name)
-                        and node.func.id in ("sin", "cos")):
-                    return getattr(math, node.func.id)(walk(node.args[0]))
-                raise AssertionError(
-                    f"unsupported authored trajectory syntax: {ast.dump(node)}"
-                )
-
-            result = walk(expressions[name])
-            self.assertTrue(math.isfinite(result), (name, t))
-            return result
+            return evaluate_authored_trajectory(expressions[name], t)
 
         times = sample_times(2.4, 60)
         for name in channels:
