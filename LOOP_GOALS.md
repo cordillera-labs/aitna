@@ -1,3 +1,10 @@
+### 2026-11-14 — off-grid six-channel loop velocity periodicity gate
+
+- **Code:** [51347ef](https://github.com/cordillera-labs/aitna/commit/51347efdeb34e5c8375e92ccb8fdd72fbfd13e5b) adds centered finite-difference velocity comparisons at 31 irrational-offset times for all six authored walking-leg trajectory functions, against ±1 and ±2 periods. This detects velocity drift even when position repeats. The tolerance is 0.002 radians/second; this is a source-side oracle, not independent GLB decoding or visual acceptance.
+- **Evidence:** GitHub accepted the code commit. The commit-specific PR-run lookup returned no runs; the new regression is **not executed or numerically verified**. Rechecked [older arm run #43595745653](https://github.com/cordillera-labs/aitna/actions/runs/43595745653): build, gait tests, Rust GLB test and exports passed, both artifact uploads failed, and Blender skipped. These results are not current-head evidence.
+- **I0–I3 / Q0–Q7:** No changes to continuous rest-domain fields, displaced-rest seating, pose-only additive correctives, or Boolean relief. Q7 source loop-velocity coverage improved. Q0–Q6 paired renders, six anatomy goldens, displaced-rest topology inversions, authentic corrected/control Cycles renders and artifact delivery remain outstanding.
+- **Next:** Run the new velocity regression on current head, fix measured numerical failures, recover mandatory artifact handoff, inspect real matched arm and walking-leg renders. Keep PR #47 draft.
+
 ### 2026-11-14 — repair newly added periodicity test before first execution
 
 - **Code:** [c7c4617](https://github.com/cordillera-labs/aitna/commit/c7c461750a584644c5b556d30a6abb538cd4b9d4) fixes doubled backslash escapes in the newly added periodicity test's raw regex. The old matcher searched for literal backslashes rather than the six `fn name(t: Number): Number` declarations, guaranteeing an assertion failure before any numerical period checks. This is a test repair, not a new trajectory engine capability.
