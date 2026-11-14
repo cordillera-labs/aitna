@@ -1,3 +1,10 @@
+### 2026-11-14 — six-channel off-keyframe interpolation budget
+
+- **Code:** [8c8eb07](https://github.com/cordillera-labs/aitna/commit/8c8eb07b9055db3e811837d7b51b0048fb1fd9b6) adds a 60-fps linear-key interpolation audit over all six authored trajectory expressions, using four non-key probes per interval and a strict 0.01-radian budget. [59cc98d](https://github.com/cordillera-labs/aitna/commit/59cc98df7763d586b938844c1f6926a5ca78b07c) corrects regex escaping in the new test before execution. The existing required arm workflow runs this test module.
+- **Evidence:** PR #47 remains open/draft at the inspected head; commit-specific PR workflow lookup on prior head 74c115a returned no runs. GitHub accepted both code commits. This new test has **not** executed and its numeric threshold is **not yet verified**. It is a source-side proxy for GLB LINEAR interpolation, not independent decoding of actual exported accessors.
+- **I0–I3 / Q0–Q7:** No changes to continuous rest fields, additive pose responses, displaced-rest seating or Boolean relief. Q7 off-keyframe source sampling coverage strengthened. Q0–Q6 paired quality evidence, topology inversions, six anatomy goldens, artifact quota and genuine Blender/Cycles arm/leg inspection remain outstanding.
+- **Next:** Execute the new required gait test and fix measured failures, then restore exporter-to-Blender artifact handoff and inspect actual rendered images. Keep strict CI gates and PR #47 draft.
+
 ### 2026-11-14 — execute authored gait numerical acceptance in required arm workflow
 
 - **Code:** [ac83bc4](https://github.com/cordillera-labs/aitna/commit/ac83bc4fe98f77c32aa1d950bb2fd0c68f8ebf00) adds `python3 -m unittest tools.iterate.test_gait_sampling_budget -v` to the required `export-arm` job before native GLB export and artifact upload. Previously this regression was covered by path triggers but never actually executed in this workflow. It now gates the existing 173 off-grid IK comparisons, 997 six-channel physical-bound probes, loop seam continuity, and sampling-budget tests on a real CI runner, independent of the later artifact-quota failure.
