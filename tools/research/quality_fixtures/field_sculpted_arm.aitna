@@ -2,6 +2,8 @@
 # Low-frequency tone variation, small flushed patches and sparse pigment spots
 # share an object-space field. Separate patterns drive roughness and pore bump.
 # Texture composition is baked to three standard glTF PBR image channels.
+# `normal:` is the authored height channel converted to glTF normalTexture;
+# `bump:` is not a recognized PBR channel and was silently omitted.
 let epidermis: Texture = mix((0.59,0.345,0.255), (0.79,0.485,0.375), mask:clamp(5.0 * pattern(noise, scale:6) - 2.0, 0, 1))
 let flush: Texture = smoothstep(pattern(noise, scale:14), 0.53, 0.61)
 let blotched: Texture = mix(epidermis, (0.82,0.405,0.32), mask:(0.18 * flush))
@@ -12,7 +14,7 @@ let skin_finish: Material = material(
   base_colour:living_skin,
   metallic:0.0,
   roughness:skin_roughness,
-  bump:texture(pattern:noise, scale:145, range:(0,0.12)))
+  normal:texture(pattern:noise, scale:145, range:(0,0.12)))
 
 # SOURCE I1: animated skinned arm with twelve additive continuous rest fields.
 # Twenty axial intervals resolve muscle bellies, an elbow crease, forearm ridges,
