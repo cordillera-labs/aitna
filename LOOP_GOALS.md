@@ -1,3 +1,10 @@
+### 2026-11-13 — require real walking-leg pixel and motion evidence
+
+- **Code:** [7a4c5ca](https://github.com/cordillera-labs/aitna/commit/7a4c5ca7212e4717fa998404bc616e7a4b1a1cbe) adds a mandatory independent Blender/Cycles walking-leg evidence check between leg rendering and arm rendering. It verifies all 20 matched corrected/control leg PNGs at 512×512 are nonblank, all 24 actual motion frames exist at expected dimensions, five evaluated poses exist, and the leg visibly changes between 0% and 50% clip time. This closes the gap where the leg render job only required a nonempty manifest, not actual leg pixel/motion evidence. No gate was relaxed.
+- **Evidence:** Workflow commit accepted. New step has not yet executed; no real leg or arm image was inspected in this iteration. Previous inspected run #43534598597 failed at Rust test compilation before export. CI/artifact success remains unverified.
+- **I0–I3 / Q0–Q7:** Q7 consumer-side walking-leg visual gate strengthened; canonical continuous fields, pose-only additive correction, displaced-rest seating, Boolean relief and Q0–Q6 unchanged. Pore normalTexture, independent off-keyframe GLB decode, anatomy goldens and artifact quota remain open.
+- **Next:** Inspect the first failing new-head export job, fix production export/material failures, and inspect uploaded genuine Cycles arm and leg images. Keep PR #47 draft.
+
 ### 2026-11-13 — six-channel physical trajectory bounds and seam regression
 
 - **Code:** [2c6db8a](https://github.com/cordillera-labs/aitna/commit/2c6db8a0a2c3f5ea07806252121dc382321b247e) extends the mandatory authored-gait regression from three sagittal channels to all six physical joint trajectories. It samples 997 off-grid local times per channel, checks finite values and the declared typed joint bounds, and checks positional and one-sided velocity closure for auxiliary hip abduction, hip axial rotation and ankle inversion as well as hip/knee/ankle flexion. This remains a source-side test, not GLB consumer proof.
