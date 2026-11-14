@@ -1,3 +1,10 @@
+### 2026-11-13 — six-channel physical trajectory bounds and seam regression
+
+- **Code:** [2c6db8a](https://github.com/cordillera-labs/aitna/commit/2c6db8a0a2c3f5ea07806252121dc382321b247e) extends the mandatory authored-gait regression from three sagittal channels to all six physical joint trajectories. It samples 997 off-grid local times per channel, checks finite values and the declared typed joint bounds, and checks positional and one-sided velocity closure for auxiliary hip abduction, hip axial rotation and ankle inversion as well as hip/knee/ankle flexion. This remains a source-side test, not GLB consumer proof.
+- **Evidence:** GitHub accepted the test commit. The regression was not executed in this iteration; no numerical pass, fresh current-head workflow result, decoded off-keyframe GLB, artifact upload or genuine Blender/Cycles image is claimed. The latest inspected export-arm run #43534598597 failed in Rust test compilation before the previously committed AST parity repair.
+- **I0–I3 / Q0–Q7:** Q7 source trajectory coverage expanded. No changes to continuous rest-domain displacement, pose-only additive correction, seating, Boolean relief or Q0–Q6 anatomy. Pore normalTexture, artifact quota, displaced-rest inversions, six anatomy goldens, and matched arm/leg render inspection remain open.
+- **Next:** Execute the new mandatory six-channel gait test and current-head Rust parity/pore-height regressions, fix the first actual failing job, then restore required Blender artifact delivery and inspect authentic corrected/control renders. Keep PR #47 draft.
+
 ### 2026-11-13 — source-authored gait loop seam regression
 
 - **Code:** [bd0f885](https://github.com/cordillera-labs/aitna/commit/bd0f885cd9d211a321189ff746d073a8f7b1f6a7) adds explicit source-authored Fourier trajectory seam checks for all three sagittal joints: physical coordinate closure at t=0/2.4 s (1e-3 rad) and one-sided finite-difference angular velocity continuity (0.02 rad/s). This extends the existing 173 off-grid source-versus-IK probes and detects looping GLB discontinuities that a mean fit error could miss.
