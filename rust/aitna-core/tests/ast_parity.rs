@@ -127,6 +127,11 @@ fn cs(s: &Stmt) -> Value {
         StmtKind::Named { tag, name, value } => json!([tag_str(*tag), name, cx(value)]),
         StmtKind::Def { name, value } => json!(["def", name, cx(value)]),
         StmtKind::Emit(e) => json!(["emit", cx(e)]),
+        StmtKind::Deform { subject, weights } => json!(["deform", cx(subject), cx(weights)]),
+        StmtKind::Displace { subject, field } => json!(["displace", cx(subject), cx(field)]),
+        StmtKind::Correct { name, subject, field, response } => {
+            json!(["correct", name, cx(subject), cx(field), cx(response)])
+        },
         StmtKind::Finish {
             subject,
             material,
