@@ -256,6 +256,54 @@ class GaitSamplingBudgetTests(unittest.TestCase):
             self.assertLess(error, 0.04,
                             f"source trajectory axis {axis} deviates from IK by {error} rad")
 
+    def test_authored_sagittal_velocity_tracks_analytic_ik(self):
+        """Measure authored gait velocity against independent IK Jacobian.
+
+        This checks actual source functions at off-keyframe times, not only
+        their periodicity or their position fit. Rendering remains mandatory.
+        """
+        import ast
+        import re
+        from pathlib import Path
+
+        source = Path(
+            "tools/research/quality_fixtures/stacked_six_dof_leg.aitna"
+        ).read_text()
+        functions = {}
+        for name in ("hip_ik", "knee_ik", "ankle_ik"):
+            match = re.search(
+                rf"(?m)^\\s*fn {name}\\(t: Number\\): Number = (.+)$",
+                source,
+            )
+            self.assertIsNotNone(match, name)
+            functions[name] = ast.parse(match.group(1), mode="eval")
+
+        period = 2.4
+        h = 1e-4
+        maximum = [0.0, 0.0, 0.0]
+        # Avoid the stance/swing boundary, where the reference's acceleration
+        # can change sharply; compare physical angular velocities in rad/s.
+        for phase in (0.071, 0.193, 0.327, 0.471, 0.573,
+                      0.629, 0.703, 0.817, 0.937):
+            t = period * phase
+            expected = joint_kinematics(t, period=period)
+            for axis, name in enumerate(("hip_ik", "knee_ik", "ankle_ik")):
+                expr = functions[name]
+                actual = (
+                    evaluate_authored_trajectory(expr, t + h)
+                    - evaluate_authored_trajectory(expr, t - h)
+                ) / (2 * h)
+                self.assertTrue(math.isfinite(actual), (name, t))
+                maximum[axis] = max(maximum[axis], abs(actual - expected[axis]))
+        # Fourier approximations need not reproduce every high-frequency IK
+        # derivative exactly; this is a measured quality budget, not a claim
+        # that sampled GLB animation meets it.
+        for axis, error in enumerate(maximum):
+            self.assertLess(
+                error, 0.5,
+                f"sagittal axis {axis} authored velocity error {error:.6g} rad/s",
+            )
+
     def test_authored_six_channel_linear_sampling_between_glb_keys(self):
         """Audit the authored Fourier drivers at times absent from 60 fps keys.
 
