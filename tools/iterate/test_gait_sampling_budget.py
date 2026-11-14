@@ -338,6 +338,50 @@ class GaitSamplingBudgetTests(unittest.TestCase):
                         msg=f"{name}: period drift at {t:.6g}s + {offset}s",
                     )
 
+    def test_authored_periodic_joint_velocities_repeat_off_grid(self):
+        """Looped physical trajectories must repeat velocity, not just pose.
+
+        This probes the source-authored continuous functions at shifted
+        local times. It is not a substitute for exported GLB decoding or
+        independent Blender playback.
+        """
+        import ast
+        import re
+        from pathlib import Path
+
+        source = Path(
+            "tools/research/quality_fixtures/stacked_six_dof_leg.aitna"
+        ).read_text()
+        channels = (
+            "hip_ik", "knee_ik", "ankle_ik",
+            "hip_abduction", "hip_axial", "ankle_inversion",
+        )
+        period = 2.4
+        h = 1e-4
+        for name in channels:
+            match = re.search(
+                rf"(?m)^\\s*fn {name}\\(t: Number\\): Number = (.+)$",
+                source,
+            )
+            self.assertIsNotNone(match, name)
+            expression = ast.parse(match.group(1), mode="eval")
+
+            def rate(t):
+                before = evaluate_authored_trajectory(expression, t - h)
+                after = evaluate_authored_trajectory(expression, t + h)
+                return (after - before) / (2 * h)
+
+            for i in range(31):
+                t = period * (i + 0.61803398875) / 31
+                baseline = rate(t)
+                for cycles in (-2, -1, 1, 2):
+                    shifted = rate(t + cycles * period)
+                    self.assertAlmostEqual(
+                        baseline, shifted, delta=0.002,
+                        msg=f"{name}: velocity period drift at {t:.6g}s, "
+                            f"cycle {cycles}",
+                    )
+
     def test_invalid_budgets_and_rates_rejected(self):
         for value in (0, -1, math.inf, math.nan):
             with self.subTest(value=value), self.assertRaises(ValueError):
