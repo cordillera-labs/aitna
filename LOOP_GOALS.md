@@ -1,3 +1,10 @@
+### 2026-11-13 — source-authored gait loop seam regression
+
+- **Code:** [bd0f885](https://github.com/cordillera-labs/aitna/commit/bd0f885cd9d211a321189ff746d073a8f7b1f6a7) adds explicit source-authored Fourier trajectory seam checks for all three sagittal joints: physical coordinate closure at t=0/2.4 s (1e-3 rad) and one-sided finite-difference angular velocity continuity (0.02 rad/s). This extends the existing 173 off-grid source-versus-IK probes and detects looping GLB discontinuities that a mean fit error could miss.
+- **Evidence:** The GitHub code commit was accepted; the new test was not executed on a runner in this iteration. This is source-function evidence only, **not** independently decoded GLB interpolation or Blender visual acceptance. If the fit fails the new seam bounds, repair the authored trajectory rather than relax the gate.
+- **I0–I3 / Q0–Q7:** Q7 authored-gait numerical acceptance strengthened. Continuous rest-domain displacement, pose-only additive correctives, seating, Boolean relief and Q0–Q6 quality work are unchanged. The pore normalTexture, artifact handoff, displaced-rest inversions, six anatomy goldens, independent off-keyframe GLB decoding and matched real Cycles images remain unverified.
+- **Next:** Run the required gait suite and Rust parity/pore-height regressions on the new head; fix first actual current-head failure, then restore and inspect genuine Blender artifacts. Keep PR #47 draft.
+
 ### 2026-11-13 — repair first actual current-head arm export CI compiler failure
 
 - **Observed:** [arm run #43534598597](https://github.com/cordillera-labs/aitna/actions/runs/43534598597), export-arm job 132260422320, compiled the Rust CLI but failed the mandatory pore-height regression during test compilation: E0004 in `aitna-core/tests/ast_parity.rs:117`. The AST parity canonicalizer omitted the now-existing `Deform`, `Displace`, and `Correct` variants. Blender consumer was skipped; no export or image was produced. This is the first actual failure, not a material-raster failure.
