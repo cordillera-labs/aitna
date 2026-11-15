@@ -1,3 +1,10 @@
+### 2026-11-15 — configurable GLB-style planted-foot slip acceptance
+
+- **Code:** [dc10231](https://github.com/cordillera-labs/aitna/commit/dc10231fd317d7fc50d80280c9a03fc300a62bf6) fixes the interpolation audit's inconsistent parameter handling: it now forwards stance fraction, stride, segment lengths and hip height into both endpoint IK evaluations, rather than silently evaluating default geometry while reporting caller-supplied parameters. It also replaces the hardcoded FK hip height with the requested height and adds optional strict CLI `--max-stance-slip-m` failure on measured off-keyframe stance drift. Existing default behavior and analytic field semantics are preserved.
+- **Verification:** GitHub accepted the code commit; the updated Python script and actual GLB consumer have not been executed in this run. The slip budget is opt-in until a measured acceptable bound is established. No Blender/Cycles render or visual acceptance is claimed.
+- **I0–I3/Q0–Q7:** No change to continuous rest domains, displaced-rest seating, additive pose responses or Boolean relief. Q7 sampling-quality tooling is more internally consistent; Q0–Q6 anatomical renders remain pending.
+- **Blockers/next:** Run the gait script with an explicit stance-slip budget and verify against independently decoded GLB off-keyframe FK, then restore artifact upload capacity and inspect real corrected/control Blender arm and leg frames. Keep PR #47 draft.
+
 ### 2026-11-15 — independent interpolated planted-foot slip audit
 
 - **Code:** [5b25022](https://github.com/cordillera-labs/aitna/commit/5b25022460057834dceb049ef5d008b6c312eff3) adds `audit_interpolated_stance_slip` to the real gait reference. Unlike exact analytic IK/FK stance checks, it linearly interpolates exported-style hip/knee keys at off-grid times, reconstructs the planted foot with independent FK and moving root, and reports maximum world-space slip, worst time, and probe count. The CLI prints the result at its requested FPS. This is an authoring-side sampling quality diagnostic, **not** independent decoded-GLB or Blender evidence.
