@@ -164,6 +164,11 @@ def setup_scene(size, samples, center, span):
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.samples = samples
+    # Matched corrected/control pixel differences must not be caused by
+    # independent Monte Carlo noise. Reuse the same fixed Cycles sample
+    # sequence for every model, camera and frame in this evidence run.
+    scene.cycles.seed = 0
+    scene.cycles.use_animated_seed = False
     # Ubuntu distribution Blender may lack OpenImageDenoise entirely. Cycles
     # still renders without it; disable both render and viewport denoising.
     for layer in scene.view_layers:
