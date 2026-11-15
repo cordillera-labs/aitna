@@ -294,7 +294,7 @@ def audit_linear_sampling(period=2.4, fps=60, probes_per_interval=4):
 
 def audit_interpolated_stance_slip(period=2.4, fps=60, probes_per_interval=8,
                                    stance_fraction=0.60, stride=0.46,
-                                   thigh=0.88, shin=0.84):
+                                   thigh=0.88, shin=0.84, hip_height=1.52):
     """Measure planted-foot sliding after GLB-style LINEAR joint interpolation.
 
     Unlike the exact analytic IK stance invariant, this reconstructs world
@@ -306,6 +306,8 @@ def audit_interpolated_stance_slip(period=2.4, fps=60, probes_per_interval=8,
         raise ValueError("stance probes must be a positive integer")
     if not 0 < stance_fraction < 1 or not math.isfinite(stance_fraction):
         raise ValueError("stance fraction must lie strictly between zero and one")
+    if not math.isfinite(hip_height) or hip_height <= 0:
+        raise ValueError("hip height must be finite and positive")
     times = sample_times(period, fps)
     max_slip = 0.0
     worst_time = 0.0
@@ -313,8 +315,10 @@ def audit_interpolated_stance_slip(period=2.4, fps=60, probes_per_interval=8,
     for left, right in zip(times, times[1:]):
         if not right > left:
             raise ValueError("non-increasing animation sample timestamps")
-        q0 = gait(left, period=period)[:2]
-        q1 = gait(right, period=period)[:2]
+        q0 = gait(left, period=period, stance_fraction=stance_fraction,
+                  stride=stride, hip_height=hip_height, thigh=thigh, shin=shin)[:2]
+        q1 = gait(right, period=period, stance_fraction=stance_fraction,
+                  stride=stride, hip_height=hip_height, thigh=thigh, shin=shin)[:2]
         for j in range(probes_per_interval + 1):
             u = j / (probes_per_interval + 1)
             t = left + (right - left) * u
@@ -326,7 +330,7 @@ def audit_interpolated_stance_slip(period=2.4, fps=60, probes_per_interval=8,
             foot_x, foot_z = forward_leg(hip, knee, thigh=thigh, shin=shin)
             # The analytic planted foot is at stride/2, ground z=0.
             foot_x += stride * phase
-            foot_z += 1.52
+            foot_z += hip_height
             slip = math.hypot(foot_x - stride/2, foot_z)
             stance_probes += 1
             if slip > max_slip:
@@ -369,6 +373,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--fps", type=int, default=60)
     ap.add_argument("--period", type=float, default=2.4)
+    ap.add_argument("--max-stance-slip-m", type=float, default=None,
+                    help="fail when GLB-style interpolated stance drift exceeds this distance")
     ap.add_argument("--max-angular-error-rad", type=float, default=None,
                     help="fail if analytic off-keyframe IK error exceeds this budget")
     args = ap.parse_args()
@@ -377,7 +383,14 @@ def main():
     print(f"validation: {validate(period=args.period)}", file=sys.stderr)
     print(f"period invariance: {validate_period_invariance()}", file=sys.stderr)
     print(f"analytic off-keyframe interpolation audit: {audit_linear_sampling(period=args.period, fps=args.fps)}", file=sys.stderr)
-    print(f"interpolated planted-foot slip: {audit_interpolated_stance_slip(period=args.period, fps=args.fps)}", file=sys.stderr)
+    slip_audit = audit_interpolated_stance_slip(period=args.period, fps=args.fps)
+    print(f"interpolated planted-foot slip: {slip_audit}", file=sys.stderr)
+    if args.max_stance_slip_m is not None:
+        if not math.isfinite(args.max_stance_slip_m) or args.max_stance_slip_m <= 0:
+            ap.error("stance slip budget must be finite and positive")
+        if slip_audit["max_interpolated_stance_slip_m"] > args.max_stance_slip_m:
+            ap.error(f"interpolated stance slip {slip_audit['max_interpolated_stance_slip_m']:.9g} m exceeds "
+                     f"budget {args.max_stance_slip_m:.9g} m")
     if args.max_angular_error_rad is not None:
         if not math.isfinite(args.max_angular_error_rad) or args.max_angular_error_rad <= 0:
             ap.error("angular error budget must be finite and positive")
