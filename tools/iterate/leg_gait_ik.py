@@ -404,6 +404,60 @@ def audit_interpolated_stance_slip(period=2.4, fps=60, probes_per_interval=8,
             "worst_time_s": worst_time}
 
 
+
+def audit_unwrapped_root_seam(period=2.4, fps=60, probes_per_interval=8,
+                              stance_fraction=0.60, stride=0.46,
+                              thigh=0.88, shin=0.84, hip_height=1.52):
+    """Compare wrapped versus continuous root translation at the final GLB key.
+
+    The gait is a *traveling* cycle: its joint angles repeat, but its world
+    root must advance by a stride. A GLB LINEAR root channel with a wrapped
+    terminal key interpolates backwards across the final interval. This
+    diagnostic holds the same authored IK joint keys and tests both root
+    policies against the physically unwrapped source foot. It does not
+    modify the source gait or pretend the GLB exporter already uses this.
+    """
+    if not isinstance(probes_per_interval, int) or probes_per_interval < 1:
+        raise ValueError("seam probes must be a positive integer")
+    if not math.isfinite(stride) or stride <= 0:
+        raise ValueError("stride must be finite and positive")
+    if not math.isfinite(stance_fraction) or not 0 < stance_fraction < 1:
+        raise ValueError("stance fraction must lie strictly between zero and one")
+    if not math.isfinite(hip_height) or hip_height <= 0:
+        raise ValueError("hip height must be finite and positive")
+    times = sample_times(period, fps)
+    left, right = times[-2:]
+    def joint(t):
+        return gait(t, period=period, stance_fraction=stance_fraction,
+                    stride=stride, thigh=thigh, shin=shin,
+                    hip_height=hip_height)[:2]
+    q0, q1 = joint(left), joint(right)
+    max_wrapped = max_unwrapped = 0.0
+    for j in range(1, probes_per_interval + 1):
+        u = j / (probes_per_interval + 1)
+        t = left + (right-left)*u
+        hip, knee = (a + (b-a)*u for a, b in zip(q0, q1))
+        x, z = forward_leg(hip, knee, thigh=thigh, shin=shin)
+        # Source foot is expressed in the continuous world frame, with the
+        # cycle index added before comparing to a root-motion GLB channel.
+        expected = gait(t, period=period, stance_fraction=stance_fraction,
+                        stride=stride, thigh=thigh, shin=shin,
+                        hip_height=hip_height)
+        expected_x = expected[3] + stride * math.floor(t/period)
+        wrapped_root = stride * ((left/period) % 1.0) * (1-u)
+        continuous_root = stride * t/period
+        max_wrapped = max(max_wrapped, math.hypot(
+            x + wrapped_root - expected_x, z + hip_height - expected[4]))
+        max_unwrapped = max(max_unwrapped, math.hypot(
+            x + continuous_root - expected_x, z + hip_height - expected[4]))
+    return {"fps": fps, "period_s": period,
+            "wrapped_terminal_foot_error_m": max_wrapped,
+            "unwrapped_terminal_foot_error_m": max_unwrapped,
+            "root_endpoint_wrapped_m": 0.0,
+            "root_endpoint_unwrapped_m": stride,
+            "probes": probes_per_interval}
+
+
 def recommend_sampling_fps(period=2.4, max_error_rad=0.001,
                            initial_fps=15, max_fps=960, probes_per_interval=8):
     """Find a frame rate meeting the analytic off-keyframe angular error budget.
