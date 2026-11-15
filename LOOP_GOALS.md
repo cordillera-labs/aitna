@@ -1,3 +1,10 @@
+### 2026-11-15 — independent interpolated planted-foot slip audit
+
+- **Code:** [5b25022](https://github.com/cordillera-labs/aitna/commit/5b25022460057834dceb049ef5d008b6c312eff3) adds `audit_interpolated_stance_slip` to the real gait reference. Unlike exact analytic IK/FK stance checks, it linearly interpolates exported-style hip/knee keys at off-grid times, reconstructs the planted foot with independent FK and moving root, and reports maximum world-space slip, worst time, and probe count. The CLI prints the result at its requested FPS. This is an authoring-side sampling quality diagnostic, **not** independent decoded-GLB or Blender evidence.
+- **Verification:** Source change committed on the existing branch. The runtime here cannot clone GitHub (DNS resolution fails); no Python execution, measured slip value, or new Cycles render is claimed. The existing 5 cm source-Fourier stance gate and strict GLB/Blender checks remain unchanged.
+- **I0–I3 / Q0–Q7:** No change to canonical rest fields, displaced-rest seating, additive pose-only correction or Boolean emboss/engrave. Q7 gains a diagnostic for interpolation-induced contact drift; Q0–Q6 visual anatomy evidence remains pending.
+- **Next:** Execute the gait script and regression on current head; compare source Fourier, analytic IK and decoded GLB stance drift at identical off-keyframe times. Restore artifact quota and runner Node 24 mount; run required Blender/Cycles matched corrected/control renders and inspect images. PR #47 stays draft.
+
 ### 2026-11-15 — source-authored stance-foot drift quality gate
 
 - **Code:** [16d22e3](https://github.com/cordillera-labs/aitna/commit/16d22e3a505f00ddfd56fb89a78447a794a0eba2) adds an off-grid planted-foot test that evaluates the actual authored hip/knee Fourier expressions, reconstructs the foot by forward kinematics, adds root stride motion, and rejects >5 cm of world-space stance sliding. This complements the existing analytic-IK stance test and samples 121 non-keyframe times. The threshold is prospective; no passing measurement or Blender render is claimed.
