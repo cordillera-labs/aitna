@@ -1,3 +1,9 @@
+### 2026-11-15 — source-authored stance-foot drift quality gate
+
+- **Code:** [16d22e3](https://github.com/cordillera-labs/aitna/commit/16d22e3a505f00ddfd56fb89a78447a794a0eba2) adds an off-grid planted-foot test that evaluates the actual authored hip/knee Fourier expressions, reconstructs the foot by forward kinematics, adds root stride motion, and rejects >5 cm of world-space stance sliding. This complements the existing analytic-IK stance test and samples 121 non-keyframe times. The threshold is prospective; no passing measurement or Blender render is claimed.
+- **I0–I3/Q0–Q7:** No canonical continuous-field, displaced-rest seating, additive pose-response or Boolean relief changes. Q7 now has an additional source-side physical gait quality constraint; actual GLB/Cycles matched evidence remains mandatory and unverified.
+- **Blockers/next:** Run the Python gait test on current head, adjust only from measured failure, restore artifact upload quota and runner Node 24 mount, inspect real corrected/control arm and leg Blender frames. Keep PR #47 draft.
+
 ### 2026-11-15 — container Node 24 runtime preflight, host repair still required
 
 - **CI change:** [6aa8c16](https://github.com/cordillera-labs/aitna/commit/6aa8c16ac2d501b37b70a405245b71df740a429c) adds a mandatory early shell preflight to the Ubuntu 22.04 release job. The real [run #43699912328](https://github.com/cordillera-labs/aitna/actions/runs/43699912328) installed its build prerequisites, then `actions/checkout@v4` and the failure-diagnostics upload both failed at OCI exec: `/__e/node24/bin/node: no such file or directory`. This is a missing runner-provided JavaScript runtime mount, **not a Rust/geometry failure**. The preflight reports the exact host repair and remains strict. It is diagnostic instrumentation, not a claim to have repaired the runner; host runner update/reinstallation and mount verification remain necessary.
