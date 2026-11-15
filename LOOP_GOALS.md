@@ -1,3 +1,10 @@
+### 2026-11-15 — interpolated stance contact regression coverage
+
+- **Code:** [b7a3f51](https://github.com/cordillera-labs/aitna/commit/b7a3f51d1541b6e910759d7e84e49178dcb4125d) adds executable Python tests for the GLB-style interpolated planted-foot audit: finite/nonnegative contact error, 15-versus-120 fps improvement, nondefault stride/stance fraction/segment lengths/hip height propagation, and invalid-input rejection. The checks exercise independent FK against the sampled IK coordinates; they do not replace actual GLB decoding.
+- **Verification:** GitHub accepted the test change; tests have **not been executed** in this run and no slip measurements are claimed. The previous 5 cm source-Fourier gate and mandatory native export/Blender visual gates remain unchanged.
+- **I0–I3/Q0–Q7:** Continuous rest fields, displaced-rest seating, pose-only additive correctives, Boolean relief and trajectory semantics unchanged. Q7 has stronger sampling/contact regression coverage; Q0–Q6 paired anatomical visual evidence remains pending.
+- **Blockers/next:** Execute the new test on the current branch and correct any actual failure, compare sampled source FK with independently decoded GLB at off-grid times, repair runner Node 24 mount and artifact quota, then inspect authentic corrected/control Cycles arm and leg images. PR #47 remains draft.
+
 ### 2026-11-15 — configurable GLB-style planted-foot slip acceptance
 
 - **Code:** [dc10231](https://github.com/cordillera-labs/aitna/commit/dc10231fd317d7fc50d80280c9a03fc300a62bf6) fixes the interpolation audit's inconsistent parameter handling: it now forwards stance fraction, stride, segment lengths and hip height into both endpoint IK evaluations, rather than silently evaluating default geometry while reporting caller-supplied parameters. It also replaces the hardcoded FK hip height with the requested height and adds optional strict CLI `--max-stance-slip-m` failure on measured off-keyframe stance drift. Existing default behavior and analytic field semantics are preserved.
