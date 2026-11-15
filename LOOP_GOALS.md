@@ -1,3 +1,10 @@
+### 2026-11-15 — traveling-root contact and linear-channel regression
+
+- **Code:** [93a3a9f](https://github.com/cordillera-labs/aitna/commit/93a3a9f2a61a33dca0a8765d8a36486fff53eb6d) extends the source traveling-gait regression to check independent FK and planted-foot world position at five stance fractions across three consecutive cycles, for two period/stride configurations. It also checks that off-keyframe linear interpolation of the root channel exactly matches the analytic unwrapped translation at 15/60/120 FPS. This establishes a source-side contract for GLB root lowering; **it does not implement or validate Rust exporter channels**.
+- **Verification:** GitHub accepted the test commit. Container GitHub DNS resolution failed, so the tests were not executed and no numerical pass is claimed. Run `python -m unittest discover -s tools/iterate -p 'test_gait_traveling_root.py'`. No current-head Blender/Cycles artifact has been inspected.
+- **I0–I3 / Q0–Q7:** Canonical continuous rest fields, displaced-rest seating, pose-only additive corrections and Boolean relief remain unchanged. Q7 now explicitly checks multi-cycle world contact and exact representability of root translation; Q0–Q6 paired real anatomy renders remain pending.
+- **Next:** Run the regression on an accessible runner, implement the root translation channel in the real Rust source-to-GLB path, decode off-grid GLB root/joint channels independently, then execute and inspect mandatory matched Cycles arm and leg renders. Keep PR #47 draft.
+
 ### 2026-11-15 — traveling-root gait source export convention
 
 - **Code:** [3c609ff](https://github.com/cordillera-labs/aitna/commit/3c609ffa5c10ca376aafb025943e08b774c017ac) adds `traveling_gait` and opt-in `--traveling-root` CSV output to the existing IK authoring script. The root coordinate now advances as `stride*t/period`, including a terminal root key at +stride; world foot positions include cycle translation while hip/knee/ankle remain periodic. Default CSV remains backward compatible. This is a substantive source-side sampling convention, **not yet Rust GLB exporter wiring**.
