@@ -52,7 +52,12 @@ jobs:
           RUSTUP_VERSION: '1.29.1'
       - name: Build actual Aitna CLI
         working-directory: ${{ github.workspace }}/leg-source-${{ github.run_id }}-${{ github.run_attempt }}/rust
-        run: cargo build --locked -p aitna-cli
+        run: |
+          set -euo pipefail
+          # Cargo probes rustc with "-" (source on stdin). A runner's inherited
+          # stdin carried a cc diagnostic into that probe on run 43695091843,
+          # producing a spurious Rust lexer error. Give builds clean EOF.
+          cargo build --locked -p aitna-cli </dev/null
       - name: Record exact CLI and source provenance
         working-directory: ${{ github.workspace }}/leg-source-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
