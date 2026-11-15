@@ -50,6 +50,34 @@ class GlbRootChannelTests(unittest.TestCase):
             self.assertGreater(audit_root(times, positions, 2.4, 0.46)
                                ["max_root_x_error_m"], 0.4)
 
+
+    def test_accessor_cannot_read_into_adjacent_buffer_view(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cross-view.glb"
+            fixture(path)
+            doc, binary = read_glb(path)
+            # The BIN chunk contains enough bytes, but the declared time
+            # bufferView is shorter than the accessor's three float samples.
+            doc["bufferViews"][0]["byteLength"] = 8
+            js = json.dumps(doc).encode()
+            js += b" " * ((-len(js)) % 4)
+            total = 12 + 8 + len(js) + 8 + len(binary)
+            path.write_bytes(struct.pack("<III", 0x46546c67, 2, total)
+                             + struct.pack("<I4s", len(js), b"JSON") + js
+                             + struct.pack("<I4s", len(binary), b"BIN\\x00") + binary)
+            parsed, payload = read_glb(path)
+            with self.assertRaisesRegex(ValueError, "layout"):
+                translation_keys(parsed, payload, "Root")
+
+    def test_accessor_rejects_invalid_buffer_reference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wrong-buffer.glb"
+            fixture(path)
+            doc, binary = read_glb(path)
+            doc["bufferViews"][0]["buffer"] = 1
+            with self.assertRaisesRegex(ValueError, "BIN buffer"):
+                translation_keys(doc, binary, "Root")
+
     def test_truncated_binary_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "truncated.glb"
