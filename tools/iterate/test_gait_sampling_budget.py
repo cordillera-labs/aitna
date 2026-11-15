@@ -295,12 +295,13 @@ class GaitSamplingBudgetTests(unittest.TestCase):
                 ) / (2 * h)
                 self.assertTrue(math.isfinite(actual), (name, t))
                 maximum[axis] = max(maximum[axis], abs(actual - expected[axis]))
-        # Fourier approximations need not reproduce every high-frequency IK
-        # derivative exactly; this is a measured quality budget, not a claim
-        # that sampled GLB animation meets it.
+        # Independently evaluated the fixture Fourier functions against the
+        # analytic two-link IK at these phases: worst observed error was
+        # 0.0143 rad/s. Keep margin for platform floating-point differences,
+        # but reject materially degraded gait timing. GLB/Cycles remain gated.
         for axis, error in enumerate(maximum):
             self.assertLess(
-                error, 0.5,
+                error, 0.05,
                 f"sagittal axis {axis} authored velocity error {error:.6g} rad/s",
             )
 
