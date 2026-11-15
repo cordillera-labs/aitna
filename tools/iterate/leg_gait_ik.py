@@ -54,6 +54,25 @@ def gait(t, period=2.4, stance_fraction=0.60, stride=0.46,
 
 
 
+
+def traveling_gait(t, period=2.4, stride=0.46, **kwargs):
+    """Export-ready traveling cycle: periodic joint pose, continuous world root.
+
+    The authored gait's foot coordinates are cycle-local. Preserve its joint
+    trajectories, but add cycle displacement to the world foot and emit an
+    unwrapped root channel. The terminal key at t=period MUST carry root=stride,
+    not zero; subsequent cycles continue advancing rather than teleporting.
+    """
+    if not math.isfinite(t) or t < 0 or not math.isfinite(period) or period <= 0:
+        raise ValueError("traveling gait requires finite nonnegative time and positive period")
+    if not math.isfinite(stride) or stride <= 0:
+        raise ValueError("traveling gait requires a finite positive stride")
+    q = gait(t, period=period, stride=stride, **kwargs)
+    root_x = stride * (t / period)
+    cycle = math.floor(t / period)
+    return (*q[:3], q[3] + cycle * stride, q[4], q[5], root_x)
+
+
 def foot_kinematics(t, period=2.4, stance_fraction=0.60,
                     stride=0.46, clearance=0.16):
     """Analytic world-foot velocity and acceleration (m/s, m/s²).
@@ -489,6 +508,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--fps", type=int, default=60)
     ap.add_argument("--period", type=float, default=2.4)
+    ap.add_argument("--traveling-root", action="store_true",
+                    help="emit continuous root_x_m and unwrapped world foot positions")
     ap.add_argument("--max-stance-slip-m", type=float, default=None,
                     help="fail when GLB-style interpolated stance drift exceeds this distance")
     ap.add_argument("--max-angular-error-rad", type=float, default=None,
@@ -516,12 +537,15 @@ def main():
             ap.error(f"analytic interpolation error {worst:.9g} rad exceeds "
                      f"budget {args.max_angular_error_rad:.9g} rad")
     writer = csv.writer(sys.stdout)
-    writer.writerow(("time_s","hip_flex_rad","knee_flex_rad","ankle_pitch_rad",
-                     "foot_x_world","foot_z_world","stance_contact"))
+    columns = ("time_s","hip_flex_rad","knee_flex_rad","ankle_pitch_rad",
+               "foot_x_world","foot_z_world","stance_contact")
+    writer.writerow(columns + (("root_x_m",) if args.traveling_root else ()))
     for t in sample_times(args.period, args.fps):
         # Preserve binary64 coordinates and timestamps for downstream fitting.
         # Nine decimal places quantize short clips and high-rate exports.
-        writer.writerow((format(t, ".17g"), *(format(v, ".17g") for v in gait(t, period=args.period))))
+        values = (traveling_gait(t, period=args.period) if args.traveling_root
+                  else gait(t, period=args.period))
+        writer.writerow((format(t, ".17g"), *(format(v, ".17g") for v in values)))
 
 
 if __name__ == "__main__":
