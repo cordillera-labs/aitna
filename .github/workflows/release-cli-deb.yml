@@ -64,6 +64,19 @@ jobs:
             echo "::warning::APT mirror/index inconsistency; refreshing and retrying ($attempt/3)"
             sleep $((attempt * 5))
           done
+      # Runner-managed JavaScript actions execute the Node runtime from the
+      # runner's /__e mount, not from apt's container packages. Fail before
+      # checkout with a specific host repair instruction if that mount is
+      # missing (observed in run 43699912328). Never skip parity gates.
+      - name: Verify container action runtime mount
+        run: |
+          set -euo pipefail
+          node_path="/__e/node24/bin/node"
+          if [[ ! -x "$node_path" ]]; then
+            echo "::error title=Self-hosted runner Node 24 mount missing::$node_path is absent inside the Ubuntu job container. Update/reinstall the host Actions runner and verify its externals/node24 bind mount; installing Node inside Ubuntu does not repair the runner action runtime."
+            exit 1
+          fi
+          "$node_path" --version
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         # Shared older x64 runners need the non-SSE4.1 rustup bootstrap.
