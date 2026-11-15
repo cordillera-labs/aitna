@@ -312,6 +312,13 @@ def audit_interpolated_stance_slip(period=2.4, fps=60, probes_per_interval=8,
     max_slip = 0.0
     worst_time = 0.0
     stance_probes = 0
+    # The source resets its local root and joint coordinates at t=period.
+    # A LINEAR GLB clip cannot interpolate that discontinuity faithfully.
+    # Report seam contamination separately rather than mistaking it for
+    # ordinary between-key IK interpolation error.
+    max_seam_slip = 0.0
+    max_interior_slip = 0.0
+    seam_probe_count = 0
     for left, right in zip(times, times[1:]):
         if not right > left:
             raise ValueError("non-increasing animation sample timestamps")
@@ -333,12 +340,23 @@ def audit_interpolated_stance_slip(period=2.4, fps=60, probes_per_interval=8,
             foot_z += hip_height
             slip = math.hypot(foot_x - stride/2, foot_z)
             stance_probes += 1
+            # Only the terminal interval ends at the wrapped phase-zero key.
+            # This is a real exported interpolation defect, not a reason to
+            # discard the interval from the acceptance metric.
+            if right == period:
+                seam_probe_count += 1
+                max_seam_slip = max(max_seam_slip, slip)
+            else:
+                max_interior_slip = max(max_interior_slip, slip)
             if slip > max_slip:
                 max_slip, worst_time = slip, t
     if stance_probes == 0:
         raise ValueError("no planted-foot samples evaluated")
     return {"fps": fps, "period_s": period, "stance_probes": stance_probes,
             "max_interpolated_stance_slip_m": max_slip,
+            "max_interior_stance_slip_m": max_interior_slip,
+            "max_terminal_seam_slip_m": max_seam_slip,
+            "terminal_seam_probes": seam_probe_count,
             "worst_time_s": worst_time}
 
 
