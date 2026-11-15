@@ -1,3 +1,10 @@
+### 2026-11-14 — tighten measured sagittal velocity fidelity gate
+
+- **Code:** [508b36e](https://github.com/cordillera-labs/aitna/commit/508b36e87d30be17f902f3cff5df1d76295583a4) tightens the nine-phase source-authored sagittal angular-velocity comparison from 0.5 to 0.05 rad/s, without changing production trajectory evaluation, GLB export, rest fields or Blender requirements.
+- **Evidence:** Independently evaluated the actual fixture Fourier expressions at all nine test phases against a separate two-link IK finite-difference reference (h=0.0001 s). Worst absolute errors: hip 0.00974, knee 0.01421, ankle 0.00913 rad/s. This is an auxiliary JavaScript calculation of source equations, **not** an executed Python unittest or native Rust/GLB consumer test; the new 0.05 rad/s threshold still needs CI execution. The previous 0.5 budget was much looser than measured source fidelity.
+- **I0–I3 / Q0–Q7:** Continuous rest-domain displacement, pose-only additive correctives, displaced-rest seating and Boolean relief remain unchanged. Q7 velocity-quality regression now has a measured numerical basis. Q0–Q6 matched Cycles comparisons, six anatomy goldens, topology inversion measurements and real visual acceptance remain pending.
+- **Blocker/next:** Check current-head CI, fix the first actual failure, restore artifact upload capacity, run independent Blender/Cycles arm and gait renders and inspect matched corrected/control images. Do not merge PR #47 before the mandatory gates pass.
+
 ### 2026-11-14 — repair sagittal IK velocity fidelity fixture matcher
 
 - **Code:** [643630f](https://github.com/cordillera-labs/aitna/commit/643630fb1475de70bc0ea9169496c741f8a6fc1d) fixes the doubled raw-regex backslashes in the new nine-phase sagittal velocity test. The previous matcher searched for literal backslashes instead of the authored `fn name(t: Number): Number` declarations, failing before any Jacobian comparison. No velocity budget, numerical gate, field semantics, or CI render requirement changed.
