@@ -40,14 +40,24 @@ def accessor(doc, binary, index, expected_type):
     if spec.get("sparse"):
         raise ValueError("sparse animation accessor unsupported")
     view = doc["bufferViews"][spec["bufferView"]]
+    if view.get("buffer") != 0:
+        raise ValueError("animation accessor must reference GLB BIN buffer")
     count = spec["count"]
     width = {"SCALAR": 1, "VEC3": 3}[expected_type]
     stride = view.get("byteStride", width * 4)
-    start = view.get("byteOffset", 0) + spec.get("byteOffset", 0)
-    if stride < width * 4 or start < 0 or count < 1:
+    view_start = view.get("byteOffset", 0)
+    view_length = view["byteLength"]
+    accessor_offset = spec.get("byteOffset", 0)
+    start = view_start + accessor_offset
+    end_in_view = accessor_offset + (count - 1) * stride + width * 4
+    # An accessor may not borrow bytes from the next bufferView even when
+    # the complete BIN chunk is long enough to satisfy the read.
+    if (stride < width * 4 or stride % 4 or view_start < 0
+            or view_length < 0 or accessor_offset < 0 or count < 1
+            or start % 4 or end_in_view > view_length):
         raise ValueError("invalid animation accessor layout")
-    if start + (count - 1) * stride + width * 4 > len(binary):
-        raise ValueError("animation accessor exceeds binary buffer")
+    if view_start + view_length > len(binary):
+        raise ValueError("animation bufferView exceeds binary buffer")
     return [struct.unpack_from("<" + "f" * width, binary, start + i * stride)
             for i in range(count)]
 
