@@ -1,3 +1,10 @@
+### 2026-11-15 — require visible walking-leg corrective differences in independent Cycles consumer
+
+- **Code:** [8933ff3](https://github.com/cordillera-labs/aitna/commit/8933ff36c267b57c46ec8ad0b0e8199e863989a2) strengthens the required Blender walking-leg job: compare corrected/control PNGs at four matched non-rest times and two camera views, count RGB-different pixels (threshold >=8/channel), require at least 10 changed pixels, and retain `paired-pixel-differences.json` with the render artifacts. This closes a real acceptance gap: the previous leg gate verified nonblank moving frames but did not require the pose corrective to change visible pixels. The arm's existing matched-pixel gate is unchanged.
+- **Evidence:** GitHub accepted the workflow code commit and the resulting YAML/Python block was read back and inspected. **No current-head CI execution, real Cycles frames, or passing changed-pixel count has been observed**; the 10-pixel criterion is a strict prospective gate, not an asserted result. Older run #43595745653 failed artifact uploads and skipped Blender; it is not current-head evidence.
+- **I0–I3 / Q0–Q7:** Source-authored rest displacement, pose-only additive correction, displaced-rest seating and Boolean relief unchanged. Q7 leg visual acceptance now requires actual corrective/control separation, not just movement. Q0–Q6 paired image quality, six anatomy goldens, topology inversions and actual visual review remain pending.
+- **Next:** Inspect the run triggered by workflow commit 8933ff3, fix the first actual failing export/render step, restore artifact handoff if quota still blocks it, and inspect real paired arm/leg frames. Keep PR #47 draft.
+
 ### 2026-11-14 — tighten measured sagittal velocity fidelity gate
 
 - **Code:** [508b36e](https://github.com/cordillera-labs/aitna/commit/508b36e87d30be17f902f3cff5df1d76295583a4) tightens the nine-phase source-authored sagittal angular-velocity comparison from 0.5 to 0.05 rad/s, without changing production trajectory evaluation, GLB export, rest fields or Blender requirements.
