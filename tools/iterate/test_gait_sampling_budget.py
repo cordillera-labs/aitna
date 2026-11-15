@@ -486,6 +486,21 @@ class GaitSamplingBudgetTests(unittest.TestCase):
         self.assertLess(fine["max_interpolated_stance_slip_m"],
                         coarse["max_interpolated_stance_slip_m"])
 
+    def test_terminal_wrap_slip_is_not_hidden_from_acceptance(self):
+        """Separate the discontinuous final GLB interval without discarding it."""
+        from tools.iterate.leg_gait_ik import audit_interpolated_stance_slip
+        for fps in (15, 60, 120):
+            result = audit_interpolated_stance_slip(fps=fps)
+            self.assertGreater(result["terminal_seam_probes"], 0)
+            self.assertTrue(math.isfinite(result["max_terminal_seam_slip_m"]))
+            self.assertTrue(math.isfinite(result["max_interior_stance_slip_m"]))
+            self.assertAlmostEqual(
+                result["max_interpolated_stance_slip_m"],
+                max(result["max_terminal_seam_slip_m"],
+                    result["max_interior_stance_slip_m"]),
+                delta=1e-12,
+            )
+
     def test_interpolated_stance_slip_honors_custom_geometry(self):
         """A changed leg length or stride must reach both IK keys and FK."""
         from tools.iterate.leg_gait_ik import audit_interpolated_stance_slip
