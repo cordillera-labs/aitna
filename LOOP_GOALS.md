@@ -1,3 +1,10 @@
+### 2026-11-15 — quantify wrapped-seam foot distortion across swing
+
+- **Code:** [3b20fe5](https://github.com/cordillera-labs/aitna/commit/3b20fe56cf7153640e7017a7e07a5d9d6f28e273) extends the actual gait interpolation audit beyond stance-only probes. It now linearly interpolates both wrapped root and hip/knee channels in the final key interval, reconstructs the foot using independent FK, and compares it with the analytic source foot at off-grid swing times. Reports `terminal_max_foot_error_m` and `terminal_worst_time_s` separately from nominal root reset and stance drift; no seam samples are excluded from existing acceptance gates.
+- **Verification:** GitHub accepted the code commit; this run did not execute the Python audit or inspect a new GLB/Cycles render. No numeric seam error or visual quality result is claimed. Existing Node 24 runner-mount and artifact-quota failures remain the latest established blockers, not newly reverified.
+- **I0–I3 / Q0–Q7:** No changes to typed trajectory semantics, continuous rest fields, displaced-rest seating, additive pose correctives, or Boolean relief. Q7 now measures swing-seam FK distortion rather than inferring it from a nominal stride reset; Q0–Q6 visual anatomy evidence remains pending.
+- **Next:** Execute the new audit, use measured terminal error to select and implement a physically continuous root/export convention, independently decode off-grid GLB, and inspect mandatory real matched Blender/Cycles arm and leg renders. PR #47 remains draft.
+
 ### 2026-11-15 — distinguish wrapped-root reset from planted-foot interpolation drift
 
 - **Code:** [9c71aae](https://github.com/cordillera-labs/aitna/commit/9c71aaee8ced95a12dc60a2280094182afed9692) adds explicit terminal root-reset distance and final joint-key delta to the gait interpolation audit. The terminal interval normally lies in swing, so its planted-foot probe count can be zero even though the root jumps by one stride at the wrapped key. These metrics prevent a zero seam stance-slip value from being misread as continuous root motion. The script has not been executed in this run.
