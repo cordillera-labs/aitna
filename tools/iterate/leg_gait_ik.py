@@ -353,6 +353,35 @@ def audit_interpolated_stance_slip(period=2.4, fps=60, probes_per_interval=8,
     # A seam in the final swing interval has no stance probes at all. Report
     # the wrapped root discontinuity independently; a zero stance-slip
     # measurement must not be interpreted as a continuous GLB root channel.
+    # Quantify the entire terminal interval, including swing where the
+    # planted-foot-only metric has no probes. Interpolate BOTH the wrapped
+    # root channel and joint channels, then compare against the analytic
+    # local-cycle foot. This measures the actual GLB-style seam distortion
+    # rather than reporting the nominal stride as if it were an error sample.
+    terminal_left, terminal_right = times[-2:]
+    terminal_q0 = gait(terminal_left, period=period,
+                       stance_fraction=stance_fraction, stride=stride,
+                       hip_height=hip_height, thigh=thigh, shin=shin)[:2]
+    terminal_q1 = gait(terminal_right, period=period,
+                       stance_fraction=stance_fraction, stride=stride,
+                       hip_height=hip_height, thigh=thigh, shin=shin)[:2]
+    terminal_phase0 = (terminal_left / period) % 1.0
+    terminal_max_foot_error_m = 0.0
+    terminal_worst_time_s = terminal_left
+    for j in range(1, probes_per_interval + 1):
+        u = j / (probes_per_interval + 1)
+        t = terminal_left + (terminal_right - terminal_left) * u
+        phase = (t / period) % 1.0
+        q = tuple(a + (b-a)*u for a, b in zip(terminal_q0, terminal_q1))
+        x, z = forward_leg(*q, thigh=thigh, shin=shin)
+        interpolated_root_x = stride * terminal_phase0 * (1.0-u)
+        actual_x, actual_z = x + interpolated_root_x, z + hip_height
+        expected = gait(t, period=period, stance_fraction=stance_fraction,
+                        stride=stride, hip_height=hip_height,
+                        thigh=thigh, shin=shin)
+        error = math.hypot(actual_x - expected[3], actual_z - expected[4])
+        if error > terminal_max_foot_error_m:
+            terminal_max_foot_error_m, terminal_worst_time_s = error, t
     terminal_root_jump_m = stride
     last_key = times[-2]
     terminal_joint_key_jump_rad = max(
@@ -369,6 +398,8 @@ def audit_interpolated_stance_slip(period=2.4, fps=60, probes_per_interval=8,
             "max_terminal_seam_slip_m": max_seam_slip,
             "terminal_seam_probes": seam_probe_count,
             "terminal_root_reset_m": terminal_root_jump_m,
+            "terminal_max_foot_error_m": terminal_max_foot_error_m,
+            "terminal_worst_time_s": terminal_worst_time_s,
             "terminal_joint_key_delta_rad": terminal_joint_key_jump_rad,
             "worst_time_s": worst_time}
 
