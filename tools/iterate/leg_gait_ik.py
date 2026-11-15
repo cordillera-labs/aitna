@@ -350,6 +350,17 @@ def audit_interpolated_stance_slip(period=2.4, fps=60, probes_per_interval=8,
                 max_interior_slip = max(max_interior_slip, slip)
             if slip > max_slip:
                 max_slip, worst_time = slip, t
+    # A seam in the final swing interval has no stance probes at all. Report
+    # the wrapped root discontinuity independently; a zero stance-slip
+    # measurement must not be interpreted as a continuous GLB root channel.
+    terminal_root_jump_m = stride
+    last_key = times[-2]
+    terminal_joint_key_jump_rad = max(
+        abs(a - b) for a, b in zip(
+            gait(last_key, period=period, stance_fraction=stance_fraction,
+                 stride=stride, hip_height=hip_height, thigh=thigh, shin=shin)[:2],
+            gait(period, period=period, stance_fraction=stance_fraction,
+                 stride=stride, hip_height=hip_height, thigh=thigh, shin=shin)[:2]))
     if stance_probes == 0:
         raise ValueError("no planted-foot samples evaluated")
     return {"fps": fps, "period_s": period, "stance_probes": stance_probes,
@@ -357,6 +368,8 @@ def audit_interpolated_stance_slip(period=2.4, fps=60, probes_per_interval=8,
             "max_interior_stance_slip_m": max_interior_slip,
             "max_terminal_seam_slip_m": max_seam_slip,
             "terminal_seam_probes": seam_probe_count,
+            "terminal_root_reset_m": terminal_root_jump_m,
+            "terminal_joint_key_delta_rad": terminal_joint_key_jump_rad,
             "worst_time_s": worst_time}
 
 
