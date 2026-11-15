@@ -29,6 +29,38 @@ class TravelingRootTests(unittest.TestCase):
             self.assertAlmostEqual(samples[-1], 0.46)
             self.assertTrue(all(b > a for a, b in zip(samples, samples[1:])))
 
+    def test_planted_foot_remains_world_fixed_across_multiple_cycles(self):
+        # A traveling root must not make the planted foot slide during stance.
+        # The stance contact point advances exactly one stride per cycle.
+        for period, stride in ((2.4, 0.46), (1.2, 0.35)):
+            for cycle in range(3):
+                expected_x = (cycle + 0.5) * stride
+                for fraction in (0.0, 0.11, 0.27, 0.43, 0.59):
+                    t = period * (cycle + fraction)
+                    hip, knee, _, foot_x, foot_z, contact, root = traveling_gait(
+                        t, period=period, stride=stride)
+                    with self.subTest(period=period, cycle=cycle, fraction=fraction):
+                        self.assertEqual(contact, 1)
+                        self.assertAlmostEqual(foot_x, expected_x, places=10)
+                        self.assertAlmostEqual(foot_z, 0.0, places=10)
+                        local_x, local_z = forward_leg(hip, knee)
+                        self.assertLess(
+                            math.hypot(local_x + root - expected_x,
+                                       local_z + 1.52), 1e-9)
+
+    def test_root_translation_is_linear_at_off_keyframe_times(self):
+        # This root channel can be represented exactly by glTF LINEAR keys.
+        for fps in (15, 60, 120):
+            times = sample_times(2.4, fps)
+            for left, right in zip(times, times[1:]):
+                root0 = traveling_gait(left)[-1]
+                root1 = traveling_gait(right)[-1]
+                for fraction in (0.125, 0.375, 0.625, 0.875):
+                    t = left + (right - left) * fraction
+                    interpolated = root0 + (root1 - root0) * fraction
+                    self.assertAlmostEqual(interpolated, traveling_gait(t)[-1],
+                                           places=12)
+
     def test_invalid_inputs(self):
         for kwargs in ({"t": -1}, {"t": float("nan")},
                        {"t": 0, "period": 0}, {"t": 0, "stride": float("inf")}):
