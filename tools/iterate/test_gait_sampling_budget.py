@@ -472,6 +472,47 @@ class GaitSamplingBudgetTests(unittest.TestCase):
                             f"cycle {cycles}",
                     )
 
+    def test_interpolated_stance_slip_is_finite_and_reduces_with_sampling(self):
+        """Measure the actual interpolated FK contact error, not analytic IK."""
+        from tools.iterate.leg_gait_ik import audit_interpolated_stance_slip
+        coarse = audit_interpolated_stance_slip(fps=15, probes_per_interval=8)
+        fine = audit_interpolated_stance_slip(fps=120, probes_per_interval=8)
+        for result in (coarse, fine):
+            self.assertGreater(result["stance_probes"], 0)
+            self.assertTrue(math.isfinite(result["max_interpolated_stance_slip_m"]))
+            self.assertGreaterEqual(result["max_interpolated_stance_slip_m"], 0)
+            self.assertGreaterEqual(result["worst_time_s"], 0)
+            self.assertLess(result["worst_time_s"], 2.4)
+        self.assertLess(fine["max_interpolated_stance_slip_m"],
+                        coarse["max_interpolated_stance_slip_m"])
+
+    def test_interpolated_stance_slip_honors_custom_geometry(self):
+        """A changed leg length or stride must reach both IK keys and FK."""
+        from tools.iterate.leg_gait_ik import audit_interpolated_stance_slip
+        custom = dict(period=2.4, fps=30, probes_per_interval=6,
+                      stance_fraction=0.55, stride=0.32,
+                      thigh=0.91, shin=0.82, hip_height=1.48)
+        result = audit_interpolated_stance_slip(**custom)
+        self.assertGreater(result["stance_probes"], 0)
+        self.assertTrue(math.isfinite(result["max_interpolated_stance_slip_m"]))
+        # The same model at a finer key rate should reduce contact drift.
+        finer = audit_interpolated_stance_slip(**{**custom, "fps": 120})
+        self.assertLess(finer["max_interpolated_stance_slip_m"],
+                        result["max_interpolated_stance_slip_m"])
+
+    def test_interpolated_stance_slip_rejects_invalid_inputs(self):
+        from tools.iterate.leg_gait_ik import audit_interpolated_stance_slip
+        for kwargs in ({"probes_per_interval": 0},
+                       {"stance_fraction": 0},
+                       {"stance_fraction": 1},
+                       {"stance_fraction": math.nan},
+                       {"hip_height": 0},
+                       {"hip_height": math.inf},
+                       {"fps": 0},
+                       {"period": 0}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                audit_interpolated_stance_slip(**kwargs)
+
     def test_invalid_budgets_and_rates_rejected(self):
         for value in (0, -1, math.inf, math.nan):
             with self.subTest(value=value), self.assertRaises(ValueError):
