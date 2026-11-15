@@ -256,6 +256,47 @@ class GaitSamplingBudgetTests(unittest.TestCase):
             self.assertLess(error, 0.04,
                             f"source trajectory axis {axis} deviates from IK by {error} rad")
 
+    def test_authored_stance_foot_is_planted_off_export_grid(self):
+        """Reconstruct the authored foot in world space during planted stance.
+
+        Unlike an IK-only test, this consumes the actual .aitna hip/knee
+        functions. It is a source-side anatomical gate, not a GLB render.
+        """
+        import ast
+        import re
+        from pathlib import Path
+
+        source = Path(
+            "tools/research/quality_fixtures/stacked_six_dof_leg.aitna"
+        ).read_text()
+        expressions = {}
+        for name in ("hip_ik", "knee_ik"):
+            match = re.search(
+                rf"(?m)^\\s*fn {name}\\(t: Number\\): Number = (.+)$",
+                source,
+            )
+            self.assertIsNotNone(match, name)
+            expressions[name] = ast.parse(match.group(1), mode="eval")
+
+        period = 2.4
+        stride = 0.46
+        world_feet = []
+        for i in range(121):
+            # Irrational offset avoids matching the export sampling grid.
+            phase = 0.60 * (i + 0.41421356237) / 122
+            t = period * phase
+            hip = evaluate_authored_trajectory(expressions["hip_ik"], t)
+            knee = evaluate_authored_trajectory(expressions["knee_ik"], t)
+            x, z = forward_leg(hip, knee)
+            world_feet.append((x + stride * phase, z + 1.52))
+        reference = world_feet[0]
+        maximum = max(math.hypot(x - reference[0], z - reference[1])
+                      for x, z in world_feet)
+        # Fourier-fit approximation can move the planted foot slightly,
+        # but visible sliding larger than 5 cm is unacceptable.
+        self.assertLess(maximum, 0.05,
+                        f"authored stance foot drift {maximum:.6g} m")
+
     def test_authored_sagittal_velocity_tracks_analytic_ik(self):
         """Measure authored gait velocity against independent IK Jacobian.
 
