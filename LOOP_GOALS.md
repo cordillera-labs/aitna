@@ -1,3 +1,11 @@
+### 2026-11-15 — reject overflowing eased coordinates in production animation driver
+
+- **Code:** [5608e2f](https://github.com/cordillera-labs/aitna/commit/5608e2fd36c519221d5d17148aad5bc89a4aba86) hardens `evaluate_animation_driver`: finite ease progress and finite authored range endpoints can still produce infinite physical coordinates via range subtraction or intentional overshoot. The shared Rust driver now fails closed before those values enter GLB lowering. Regression covers both wide finite ranges and finite overshoot.
+- **Verification:** Code commit accepted by GitHub; new Rust test has **not yet executed**. Reproduce from `rust/`: `cargo test -p aitna-core eased_sweep_rejects_finite_inputs_that_overflow_the_coordinate`. No authentic Blender/Cycles render inspected.
+- **Actual current-head CI evidence:** [CLI run #43799269554](https://github.com/cordillera-labs/aitna/actions/runs/43799269554) reached tests and failed strict `geo_review_equiv_gate` standard/animation baseline: six `anatomy_deform` fixtures have **NO GOLDEN** (`no_golden` 0→6). This is not a Node mount failure. Do not disable the gate or blindly re-pin; generate/review the missing golden evidence and determine whether it is a legitimate baseline expansion.
+- **I0–I3 / Q0–Q7:** Continuous rest fields, additive pose-only corrections, displaced-rest seating and Boolean relief unchanged. Q7 still requires production traveling-root GLB channel, independent real off-grid decode and paired genuine Cycles visual review; Q0–Q6 anatomical evidence remains pending.
+- **Next:** Resolve the six missing geometry review goldens with independent comparison; execute Rust regression and current-head render jobs; implement real traveling-root export. Keep PR #47 draft.
+
 ### 2026-11-15 — reject overflowing native animation clip/key timebases
 
 - **Code:** [e1f7af0](https://github.com/cordillera-labs/aitna/commit/e1f7af0f3f20e406ef9c0562aed6ca19b1d2fbcd) hardens the production Rust `sample_channel_with_env` path: checked terminal key-count addition and finite positive total clip duration are required before legacy, custom-ease or direct-trajectory sampling. Added regression cases for `usize::MAX` closed-key overflow and finite per-cycle period multiplied by excessive cycles. This prevents panic/nonfinite GLB animation timebases; it does **not** add a traveling-root GLB channel.
