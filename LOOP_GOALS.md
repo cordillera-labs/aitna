@@ -1,3 +1,10 @@
+### 2026-11-15 — fail-closed production animation sampler timebase validation
+
+- **Code:** [6db1a13](https://github.com/cordillera-labs/aitna/commit/6db1a135c0c0859e6b833258dc62ef90ad0653be) updates the actual Rust `sample_channel_with_env` export sampler to reject zero keys, nonpositive cycles, nonfinite/nonpositive periods, pingpong doubled-period overflow, and simultaneous custom-ease/direct-trajectory drivers before evaluation. Adds an in-module regression for these invalid export inputs. This addresses production export safety rather than extending the independent GLB decoder.
+- **Verification:** Source update accepted by GitHub; Rust tests **not run** here because the working container cannot resolve github.com for checkout. Run `cargo test -p aitna-core production_sampler_rejects_invalid_timebases_and_conflicting_drivers` from `rust/`. No Blender/Cycles image or actual walking-leg GLB was inspected; render gate remains pending.
+- **I0–I3 / Q0–Q7:** Continuous rest fields, additive pose-only correctives, displaced-rest seating, Boolean relief and authored trajectory semantics unchanged. Q7 production sampler rejects invalid requests; paired Q0–Q6 anatomical renders and source-authored traveling-root GLB remain unverified.
+- **Next:** Execute Rust test and current-head CI, integrate real root translation into source-to-GLB channels, independently decode root/joint off-keyframe motion, and inspect matched Cycles artifacts. PR #47 remains draft.
+
 ### 2026-11-15 — independently decode joint rotations as well as traveling root
 
 - **Code:** [7e9db36](https://github.com/cordillera-labs/aitna/commit/7e9db36fc7fb7fad90836907994cc7c26a2c98ad) adds real binary GLB VEC4 quaternion channel decoding, strict finite/unit checks and independent shortest-arc off-keyframe slerp to the existing root-channel decoder. [7b3a855](https://github.com/cordillera-labs/aitna/commit/7b3a855c9a36eba8796b643edff50f4bc126f971) adds synthetic binary joint-channel, nonunit quaternion and antipodal/off-keyframe tests. This supports independent root-plus-joint acceptance but does **not** itself integrate the Rust exporter.
