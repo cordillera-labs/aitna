@@ -61,6 +61,43 @@ class TravelingRootTests(unittest.TestCase):
                     self.assertAlmostEqual(interpolated, traveling_gait(t)[-1],
                                            places=12)
 
+    def test_multicycle_csv_export_preserves_unwrapped_root(self):
+        import csv
+        import io
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        script = Path(__file__).with_name("leg_gait_ik.py")
+        result = subprocess.run(
+            [sys.executable, str(script), "--traveling-root",
+             "--cycles", "3", "--period", "2.4", "--fps", "15"],
+            capture_output=True, text=True, check=True)
+        rows = list(csv.DictReader(io.StringIO(result.stdout)))
+        self.assertEqual(len(rows), len(sample_times(7.2, 15)))
+        self.assertAlmostEqual(float(rows[0]["root_x_m"]), 0.0)
+        self.assertAlmostEqual(float(rows[-1]["root_x_m"]), 3 * 0.46)
+        for row in rows:
+            t = float(row["time_s"])
+            self.assertAlmostEqual(float(row["root_x_m"]), 0.46 * t / 2.4,
+                                   places=12)
+            q = traveling_gait(t)
+            self.assertAlmostEqual(float(row["foot_x_world"]), q[3], places=12)
+        self.assertTrue(all(float(b["root_x_m"]) > float(a["root_x_m"])
+                            for a, b in zip(rows, rows[1:])))
+
+    def test_multicycle_cli_rejects_invalid_count(self):
+        import subprocess
+        import sys
+        from pathlib import Path
+        script = Path(__file__).with_name("leg_gait_ik.py")
+        for count in ("0", "-1"):
+            result = subprocess.run(
+                [sys.executable, str(script), "--cycles", count],
+                capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("cycles must be a positive integer", result.stderr)
+
     def test_invalid_inputs(self):
         for kwargs in ({"t": -1}, {"t": float("nan")},
                        {"t": 0, "period": 0}, {"t": 0, "stride": float("inf")}):
