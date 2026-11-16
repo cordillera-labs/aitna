@@ -64,7 +64,7 @@ class GlbRootChannelTests(unittest.TestCase):
             total = 12 + 8 + len(js) + 8 + len(binary)
             path.write_bytes(struct.pack("<III", 0x46546c67, 2, total)
                              + struct.pack("<I4s", len(js), b"JSON") + js
-                             + struct.pack("<I4s", len(binary), b"BIN\\x00") + binary)
+                             + struct.pack("<I4s", len(binary), b"BIN\x00") + binary)
             parsed, payload = read_glb(path)
             with self.assertRaisesRegex(ValueError, "layout"):
                 translation_keys(parsed, payload, "Root")
