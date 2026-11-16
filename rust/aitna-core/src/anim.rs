@@ -701,13 +701,52 @@ pub fn trajectory_samples(
     domain: (f64, f64),
     mut eval: impl FnMut(f64) -> Result<f64, String>,
 ) -> Result<Vec<f64>, String> {
-    if key_times.windows(2).any(|w| w[0] >= w[1]) {
-        return Err("trajectory key times must be strictly increasing".into());
+    // glTF input accessors require a nonempty, finite, monotonic timebase.
+    // A NaN bypasses the adjacent comparison (NaN >= x is false), so check
+    // every key before invoking the user-authored trajectory evaluator.
+    if key_times.is_empty()
+        || key_times.iter().any(|t| !t.is_finite() || *t < 0.0)
+        || key_times.windows(2).any(|w| w[0] >= w[1])
+    {
+        return Err("trajectory key times must be nonempty, finite, nonnegative and strictly increasing".into());
     }
     key_times
         .iter()
         .map(|&t| trajectory_coordinate(t, period_secs, mode, domain, &mut eval))
         .collect()
+}
+
+
+/// Regression for the GLB sampler's input accessor timebase: malformed key
+/// times must fail before calling an authored function (which may have effects
+/// in the shared evaluator), not silently produce an empty animation.
+#[cfg(test)]
+mod trajectory_key_time_tests {
+    use super::trajectory_samples;
+
+    #[test]
+    fn malformed_key_times_fail_before_evaluation() {
+        for times in [
+            vec![],
+            vec![f64::NAN],
+            vec![0.0, f64::NAN],
+            vec![0.0, f64::INFINITY],
+            vec![-0.1, 0.1],
+            vec![0.0, 0.0],
+            vec![1.0, 0.5],
+        ] {
+            let mut calls = 0;
+            let result = trajectory_samples(&times, 2.0, "once", (-10.0, 10.0), |_| {
+                calls += 1;
+                Ok(0.0)
+            });
+            assert!(result.is_err(), "accepted malformed timebase: {times:?}");
+            assert_eq!(calls, 0, "evaluated an invalid timebase: {times:?}");
+        }
+        let valid = trajectory_samples(&[0.0, 0.5, 2.0], 2.0, "once",
+            (-10.0, 10.0), |t| Ok(t)).unwrap();
+        assert_eq!(valid, vec![0.0, 0.5, 2.0]);
+    }
 }
 
 /// Measure the largest midpoint error introduced by glTF's linear interpolation
