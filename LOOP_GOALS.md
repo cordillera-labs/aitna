@@ -1,3 +1,10 @@
+### 2026-11-15 — repair GLB malformed-accessor regression fixture
+
+- **Code:** [de05b8b](https://github.com/cordillera-labs/aitna/commit/de05b8bd4efbe0035d7a625671777e1f924ead17) corrects the synthetic cross-bufferView test's GLB BIN chunk identifier from a literal backslash sequence to the required four-byte `BIN\\x00` tag. The previous malformed fixture failed GLB chunk recognition before reaching the intended accessor-boundary assertion; the corrected fixture can exercise the actual regression. A follow-up content normalization commit [6bdb171](https://github.com/cordillera-labs/aitna/commit/6bdb171aee7e0ad5cda0505372d3954acd7462de) leaves the same corrected blob.
+- **Verification:** Inspected the exact corrected source line from the active branch. Execution remains **pending** because this container cannot resolve github.com for checkout; run `python -m unittest discover -s tools/iterate -p 'test_gait_glb_root_channels.py'`. No exporter, off-grid gait GLB, or real Cycles render acceptance is claimed.
+- **I0–I3 / Q0–Q7:** No change to continuous rest fields, pose-only corrections, displaced seating, or Boolean relief. Q7's independent GLB decoder regression is now able to reach its intended check; Q0–Q6 matched anatomical visual evidence remains pending. Keep PR #47 draft.
+- **Next:** Run the repaired test on a checkout, then implement production typed trajectory/root export and inspect required Blender/Cycles artifacts.
+
 ### 2026-11-15 — GLB decoder bufferView isolation regression
 
 - **Code:** [18f8605](https://github.com/cordillera-labs/aitna/commit/18f86058388a6bf7e45e95df5f42362830f9f69d) corrects the independent binary animation decoder to enforce the accessor's declared bufferView byte length, buffer identity and float alignment, rather than allowing an accessor to consume adjacent BIN bytes. [d8cf0e1](https://github.com/cordillera-labs/aitna/commit/d8cf0e1153fc37c9d4615611208b5e36fb915b7c) adds synthetic malformed-GLB regressions for cross-view reads and wrong buffer references.
