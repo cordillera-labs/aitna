@@ -773,10 +773,22 @@ pub fn trajectory_linear_midpoint_error(
     }
     let mut worst = 0.0_f64;
     for (times, values) in key_times.windows(2).zip(samples.windows(2)) {
-        let midpoint = times[0] + (times[1] - times[0]) * 0.5;
-        let actual = trajectory_coordinate(midpoint, period_secs, mode, domain, &mut eval)?;
-        let interpolated = values[0] + (values[1] - values[0]) * 0.5;
-        worst = worst.max((actual - interpolated).abs());
+        // A complete oscillation has identical endpoint and midpoint values.
+        // Checking only the midpoint incorrectly certifies that motionless
+        // LINEAR keys reproduce it. Use the same quarter probes as the
+        // adaptive sampler, while retaining this function's scalar result.
+        for fraction in [0.25, 0.5, 0.75] {
+            let time = times[0] + (times[1] - times[0]) * fraction;
+            if time <= times[0] || time >= times[1] {
+                return Err("trajectory fidelity interval cannot resolve probes".into());
+            }
+            let actual = trajectory_coordinate(time, period_secs, mode, domain, &mut eval)?;
+            let interpolated = values[0] + (values[1] - values[0]) * fraction;
+            if !interpolated.is_finite() {
+                return Err("trajectory fidelity interpolation is nonfinite".into());
+            }
+            worst = worst.max((actual - interpolated).abs());
+        }
     }
     Ok(worst)
 }
@@ -928,6 +940,22 @@ mod trajectory_sampling_tests {
         assert_eq!(times.first(), Some(&0.0));
         assert_eq!(times.last(), Some(&2.0));
         assert!(values.last().unwrap().abs() < 1e-12);
+    }
+
+    #[test]
+    fn fidelity_audit_detects_full_cycle_midpoint_aliasing() {
+        use super::trajectory_linear_midpoint_error;
+        let periodic = |t: f64| Ok((2.0 * std::f64::consts::PI * t).sin());
+        let error = trajectory_linear_midpoint_error(
+            &[0.0, 1.0], &[0.0, 0.0], 1.0, "loop",
+            (-1.0, 1.0), periodic,
+        ).unwrap();
+        assert!(error > 0.99, "quarter-cycle motion hidden: {error}");
+        let linear = trajectory_linear_midpoint_error(
+            &[0.0, 1.0], &[0.0, 1.0], 1.0, "once",
+            (0.0, 1.0), |t| Ok(t),
+        ).unwrap();
+        assert!(linear < 1e-12, "linear motion should be exact: {linear}");
     }
 
     #[test]
