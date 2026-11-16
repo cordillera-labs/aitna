@@ -61,6 +61,36 @@ class TravelingRootTests(unittest.TestCase):
                     self.assertAlmostEqual(interpolated, traveling_gait(t)[-1],
                                            places=12)
 
+    def test_three_cycle_off_grid_root_interpolation_and_seams(self):
+        # Independent LINEAR-channel oracle over the full export timebase,
+        # including the two internal cycle boundaries and the terminal key.
+        # This does not replace decoding the actual production GLB.
+        for fps in (15, 60):
+            period, stride, cycles = 2.4, 0.46, 3
+            times = sample_times(period * cycles, fps)
+            roots = [traveling_gait(t, period=period, stride=stride)[-1]
+                     for t in times]
+            self.assertAlmostEqual(roots[-1], cycles * stride, places=12)
+            self.assertTrue(all(b > a for a, b in zip(roots, roots[1:])))
+            for cycle in range(1, cycles):
+                seam = cycle * period
+                left = traveling_gait(seam - 1e-7, period=period,
+                                      stride=stride)
+                right = traveling_gait(seam, period=period, stride=stride)
+                self.assertAlmostEqual(left[-1], right[-1], delta=1e-7)
+                self.assertAlmostEqual(left[3], right[3], delta=1e-7)
+                self.assertEqual(left[5], 0)
+                self.assertEqual(right[5], 1)
+            for t0, t1, root0, root1 in zip(times, times[1:],
+                                             roots, roots[1:]):
+                for fraction in (0.13, 0.37, 0.73):
+                    t = t0 + fraction * (t1 - t0)
+                    decoded = root0 + fraction * (root1 - root0)
+                    self.assertAlmostEqual(
+                        decoded,
+                        traveling_gait(t, period=period, stride=stride)[-1],
+                        places=12)
+
     def test_multicycle_csv_export_preserves_unwrapped_root(self):
         import csv
         import io
