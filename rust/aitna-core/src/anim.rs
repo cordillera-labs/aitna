@@ -639,7 +639,15 @@ pub fn evaluate_animation_driver(
             if !progress.is_finite() {
                 return Err("easing returned nonfinite progress".into());
             }
-            Ok(domain.0 + (domain.1 - domain.0) * progress)
+            // Finite endpoints do not guarantee finite interpolation: the
+            // subtraction may overflow for very wide physical ranges, and
+            // intentionally overshooting easing functions may overflow the
+            // final coordinate. Never serialize infinities into GLB channels.
+            let coordinate = domain.0 + (domain.1 - domain.0) * progress;
+            if !coordinate.is_finite() {
+                return Err("eased sweep produced a nonfinite coordinate".into());
+            }
+            Ok(coordinate)
         }
     }
 }
@@ -647,6 +655,20 @@ pub fn evaluate_animation_driver(
 #[cfg(test)]
 mod animation_driver_contract_tests {
     use super::{evaluate_animation_driver, AnimationDriver};
+
+    #[test]
+    fn eased_sweep_rejects_finite_inputs_that_overflow_the_coordinate() {
+        let wide = AnimationDriver::EasedSweep {
+            domain: (-f64::MAX, f64::MAX),
+        };
+        assert!(evaluate_animation_driver(wide, 0.5, 1.0, "once", |_| Ok(0.5))
+            .unwrap_err().contains("nonfinite coordinate"));
+        let overshoot = AnimationDriver::EasedSweep {
+            domain: (0.0, f64::MAX),
+        };
+        assert!(evaluate_animation_driver(overshoot, 0.5, 1.0, "once", |_| Ok(2.0))
+            .unwrap_err().contains("nonfinite coordinate"));
+    }
 
     #[test]
     fn normalized_sweep_and_physical_trajectory_are_distinct() {
