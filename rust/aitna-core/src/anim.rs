@@ -771,6 +771,20 @@ pub fn trajectory_linear_midpoint_error(
     {
         return Err("trajectory fidelity keys must be ordered, finite and within joint bounds".into());
     }
+    // An off-keyframe interpolation audit is meaningless if the serialized
+    // endpoints already disagree with the authored trajectory. A constant
+    // offset applied to every GLB key would otherwise report zero error for
+    // an exactly linear trajectory. Validate every key, including the last.
+    for (&time, &sample) in key_times.iter().zip(samples.iter()) {
+        let authored = trajectory_coordinate(time, period_secs, mode, domain, &mut eval)?;
+        let discrepancy = (authored - sample).abs();
+        if !discrepancy.is_finite() || discrepancy > 1e-6 {
+            return Err(format!(
+                "trajectory fidelity key at {time}s disagrees with authored coordinate: \
+                 GLB={sample}, authored={authored}"
+            ));
+        }
+    }
     let mut worst = 0.0_f64;
     for (times, values) in key_times.windows(2).zip(samples.windows(2)) {
         // A complete oscillation has identical endpoint and midpoint values.
@@ -791,6 +805,28 @@ pub fn trajectory_linear_midpoint_error(
         }
     }
     Ok(worst)
+}
+
+
+
+#[cfg(test)]
+mod trajectory_fidelity_key_agreement_tests {
+    use super::trajectory_linear_midpoint_error;
+
+    #[test]
+    fn off_keyframe_audit_rejects_wrong_glb_key_values() {
+        let times = [0.0, 0.5, 1.0];
+        let domain = (-10.0, 10.0);
+        let error = trajectory_linear_midpoint_error(
+            &times, &[1.0, 1.5, 2.0], 1.0, "once", domain, |t| Ok(t),
+        ).unwrap_err();
+        assert!(error.contains("disagrees with authored coordinate"), "{error}");
+
+        let valid = trajectory_linear_midpoint_error(
+            &times, &[0.0, 0.5, 1.0], 1.0, "once", domain, |t| Ok(t),
+        ).unwrap();
+        assert!(valid < 1e-12, "{valid}");
+    }
 }
 
 /// Adaptively sample a direct typed trajectory for glTF LINEAR channels.
