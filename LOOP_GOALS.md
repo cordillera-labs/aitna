@@ -1,3 +1,11 @@
+### 2026-11-15 — multi-cycle traveling-root gait CSV for production trajectory handoff
+
+- **Code:** [1fec985](https://github.com/cordillera-labs/aitna/commit/1fec9853581af0949611a14ea8f9fb6295b43533) extends `tools/iterate/leg_gait_ik.py` with `--cycles N`, exporting all cycles on one absolute timebase without wrapping the root or dropping the final key. [9603e01](https://github.com/cordillera-labs/aitna/commit/9603e019100efb082aac5b3f3c2e562541ff4d38) adds subprocess CSV checks for three-cycle root monotonicity, analytic world-foot positions, terminal displacement and invalid counts. Default one-cycle output is unchanged.
+- **Reproduce:** `python tools/iterate/leg_gait_ik.py --traveling-root --cycles 3 --fps 15 > /tmp/gait-three-cycles.csv`; `python -m unittest discover -s tools/iterate -p 'test_gait_traveling_root.py'`. **Tests not executed in this run**; GitHub accepted both commits.
+- **Limits:** This is source-side trajectory data generation, **not** Rust GLB root-channel integration. No new Blender/Cycles render or independently decoded real walking-leg GLB has been inspected. CI geometry-review missing-golden gate and strict render acceptance remain unresolved.
+- **I0–I3 / Q0–Q7:** No changes to continuous rest fields, pose-only additive correctives, displaced-rest seating or Boolean emboss/engrave. Q7 now has multi-cycle CSV input for production handoff; Q0–Q6 matched anatomical quality experiments and Q7 visual evidence remain pending.
+- **Next:** Wire the unwrapped root and typed joint trajectories into the actual source-to-GLB lowering, decode off-keyframe motion from that GLB, and review authentic Cycles arm and leg renders. Keep PR #47 draft.
+
 ### 2026-11-15 — explicit trajectory GLB key-time validation
 
 - **Code:** [6d1c1f9](https://github.com/cordillera-labs/aitna/commit/6d1c1f9d03ed26aa682b696c84b622f59f99c635) rejects empty, NaN/infinite, negative, duplicate and descending key-time arrays before invoking user-authored functions in the production Rust `trajectory_samples` path. The previous adjacent-only check allowed NaN to bypass ordering and allowed empty input to silently succeed. Regression asserts zero evaluator invocations on invalid timebases and validates a legal once-mode physical-coordinate trajectory.
