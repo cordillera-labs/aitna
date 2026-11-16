@@ -43,7 +43,7 @@ def accessor(doc, binary, index, expected_type):
     if view.get("buffer") != 0:
         raise ValueError("animation accessor must reference GLB BIN buffer")
     count = spec["count"]
-    width = {"SCALAR": 1, "VEC3": 3}[expected_type]
+    width = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}[expected_type]
     stride = view.get("byteStride", width * 4)
     view_start = view.get("byteOffset", 0)
     view_length = view["byteLength"]
@@ -88,6 +88,64 @@ def translation_keys(doc, binary, node_name):
     if len(result) != 1:
         raise ValueError("expected exactly one animated root translation channel")
     return result[0]
+
+
+
+def rotation_keys(doc, binary, node_name):
+    """Decode a uniquely named joint's quaternion rotation channel from a real GLB.
+
+    glTF quaternion components are (x,y,z,w), and are normalized before
+    interpolation. This decoder deliberately does not depend on Aitna's IR.
+    """
+    matches = [i for i, node in enumerate(doc["nodes"])
+               if node.get("name") == node_name]
+    if len(matches) != 1:
+        raise ValueError("joint node name must identify exactly one node")
+    result = []
+    for animation in doc.get("animations", []):
+        for channel in animation.get("channels", []):
+            target = channel["target"]
+            if target.get("node") != matches[0] or target.get("path") != "rotation":
+                continue
+            sampler = animation["samplers"][channel["sampler"]]
+            if sampler.get("interpolation", "LINEAR") != "LINEAR":
+                raise ValueError("joint rotation requires LINEAR interpolation")
+            times = [row[0] for row in accessor(doc, binary, sampler["input"], "SCALAR")]
+            quaternions = accessor(doc, binary, sampler["output"], "VEC4")
+            if len(times) != len(quaternions) or len(times) < 2:
+                raise ValueError("invalid joint rotation sample count")
+            if not all(math.isfinite(t) for t in times) or any(
+                    b <= a for a, b in zip(times, times[1:])):
+                raise ValueError("joint rotation times must be finite and increasing")
+            for q in quaternions:
+                norm = math.sqrt(sum(v*v for v in q))
+                if not math.isfinite(norm) or abs(norm - 1) > 1e-3:
+                    raise ValueError("joint rotation quaternion must be finite and unit length")
+            result.append((times, quaternions))
+    if len(result) != 1:
+        raise ValueError("expected exactly one animated joint rotation channel")
+    return result[0]
+
+
+def interpolate_rotation(a, b, fraction):
+    """Independent glTF LINEAR quaternion interpolation (shortest-arc slerp)."""
+    if not math.isfinite(fraction) or not 0 <= fraction <= 1:
+        raise ValueError("interpolation fraction must be in [0,1]")
+    dot = sum(x*y for x, y in zip(a, b))
+    if dot < 0:
+        b = tuple(-v for v in b)
+        dot = -dot
+    dot = min(1.0, max(-1.0, dot))
+    if dot > 0.9995:
+        q = tuple(x + fraction*(y-x) for x, y in zip(a, b))
+    else:
+        angle = math.acos(dot)
+        denom = math.sin(angle)
+        wa = math.sin((1-fraction)*angle)/denom
+        wb = math.sin(fraction*angle)/denom
+        q = tuple(wa*x + wb*y for x, y in zip(a, b))
+    length = math.sqrt(sum(v*v for v in q))
+    return tuple(v/length for v in q)
 
 
 def audit_root(times, positions, period, stride):
