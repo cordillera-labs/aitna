@@ -445,12 +445,21 @@ fn sample_channel_with_env(
     if ch.effective_period().is_some_and(|p| !p.is_finite()) {
         return Err("animation effective period must be finite".into());
     }
+    // The native GLB path must not wrap the terminal-key count or silently
+    // evaluate a nonfinite clip duration when cycles and period are large.
+    let count = n.checked_add(usize::from(closed))
+        .ok_or("animation terminal key count overflows usize")?;
+    let period = ch.effective_period().unwrap_or(DEFAULT_PERIOD);
+    if !period.is_finite() || period <= 0.0
+        || !(period * cycles as f64).is_finite()
+    {
+        return Err("animation clip duration must be finite and positive".into());
+    }
     if ch.trajectory.is_none() && ch.ease_fn.is_none() {
         return Ok(if closed { sample_channel_closed(ch, cycles, n) }
             else { sample_channel(ch, cycles, n) });
     }
     if let Some(name) = &ch.ease_fn {
-        let count = n + usize::from(closed);
         let shaped = &ch.meta;
         return (0..count).map(|i| {
             let phase = (i as f64 / n as f64) * cycles as f64;
@@ -474,7 +483,6 @@ fn sample_channel_with_env(
         Some(mode) => mode,
     };
     trajectory_seam(period, mode, bounds, 1e-6, |t| env.eval_animation_fn(name, t))?;
-    let count = n + usize::from(closed);
     (0..count).map(|i| {
         let clip_time = (i as f64 / n as f64) * cycles as f64 * ch.effective_period().unwrap_or(period);
         evaluate_animation_driver(
@@ -2820,6 +2828,13 @@ mod tests {
         channel.period = Some(2.0);
         channel.ease_fn = Some("other".into());
         assert!(sample_channel_with_env(&channel, 1, 4, true, &mut env).is_err());
+        channel.ease_fn = None;
+        channel.trajectory = None;
+        channel.meta.mode = Some("once".into());
+        channel.period = Some(f64::MAX);
+        assert!(sample_channel_with_env(&channel, 2, 4, true, &mut env).is_err());
+        channel.period = Some(2.0);
+        assert!(sample_channel_with_env(&channel, 1, usize::MAX, true, &mut env).is_err());
     }
 
     #[test]
