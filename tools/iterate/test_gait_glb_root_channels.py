@@ -4,7 +4,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
-from gait_glb_root_channels import read_glb, translation_keys, audit_root
+from gait_glb_root_channels import read_glb, translation_keys, audit_root, rotation_keys, interpolate_rotation
 
 
 def fixture(path, terminal=0.46):
@@ -85,6 +85,50 @@ class GlbRootChannelTests(unittest.TestCase):
             path.write_bytes(path.read_bytes()[:-4])
             with self.assertRaises(ValueError):
                 read_glb(path)
+
+
+    def test_quaternion_off_keyframe_slerp(self):
+        import math
+        q0 = (0.0, 0.0, 0.0, 1.0)
+        q1 = (0.0, 0.0, 1.0, 0.0)
+        mid = interpolate_rotation(q0, q1, 0.5)
+        self.assertAlmostEqual(mid[2], math.sqrt(0.5), places=6)
+        self.assertAlmostEqual(mid[3], math.sqrt(0.5), places=6)
+        # Antipodal quaternions represent the same orientation.
+        self.assertAlmostEqual(interpolate_rotation(q0, tuple(-v for v in q0), 0.5)[3], 1.0)
+        with self.assertRaises(ValueError):
+            interpolate_rotation(q0, q1, float("nan"))
+
+    def test_binary_joint_rotation_channel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "joint.glb"
+            fixture(path)
+            doc, binary = read_glb(path)
+            times = struct.pack("<2f", 0.0, 2.4)
+            rotations = struct.pack("<8f", 0, 0, 0, 1, 0, 0, 1, 0)
+            start = len(binary)
+            binary += times + rotations
+            doc["bufferViews"].extend([
+                {"buffer": 0, "byteOffset": start, "byteLength": len(times)},
+                {"buffer": 0, "byteOffset": start + len(times), "byteLength": len(rotations)}
+            ])
+            doc["accessors"].extend([
+                {"bufferView": 2, "componentType": 5126, "count": 2, "type": "SCALAR"},
+                {"bufferView": 3, "componentType": 5126, "count": 2, "type": "VEC4"}
+            ])
+            doc["nodes"].append({"name": "Knee"})
+            doc["animations"][0]["samplers"].append(
+                {"input": 2, "output": 3, "interpolation": "LINEAR"})
+            doc["animations"][0]["channels"].append(
+                {"sampler": 1, "target": {"node": 1, "path": "rotation"}})
+            ts, qs = rotation_keys(doc, binary, "Knee")
+            self.assertEqual(len(ts), 2)
+            self.assertAlmostEqual(interpolate_rotation(qs[0], qs[1], 0.5)[2],
+                                   2**-0.5, places=6)
+            # Reject malformed/nonunit quaternion output independently of exporter.
+            bad = binary[:-4] + struct.pack("<f", 2.0)
+            with self.assertRaisesRegex(ValueError, "unit length"):
+                rotation_keys(doc, bad, "Knee")
 
 
 if __name__ == "__main__":
