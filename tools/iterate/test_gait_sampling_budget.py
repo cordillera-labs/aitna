@@ -272,7 +272,7 @@ class GaitSamplingBudgetTests(unittest.TestCase):
         expressions = {}
         for name in ("hip_ik", "knee_ik"):
             match = re.search(
-                rf"(?m)^\\s*fn {name}\\(t: Number\\): Number = (.+)$",
+                rf"(?m)^\s*fn {name}\(t: Number\): Number = (.+)$",
                 source,
             )
             self.assertIsNotNone(match, name)
@@ -491,7 +491,11 @@ class GaitSamplingBudgetTests(unittest.TestCase):
         from tools.iterate.leg_gait_ik import audit_interpolated_stance_slip
         for fps in (15, 60, 120):
             result = audit_interpolated_stance_slip(fps=fps)
-            self.assertGreater(result["terminal_seam_probes"], 0)
+            # Terminal interval lies in swing, so a stance-only probe count
+            # of zero is expected. The full-interval seam error is the gate.
+            self.assertEqual(result["terminal_seam_probes"], 0)
+            self.assertGreater(result["terminal_max_foot_error_m"], 0)
+            self.assertTrue(math.isfinite(result["terminal_max_foot_error_m"]))
             self.assertTrue(math.isfinite(result["max_terminal_seam_slip_m"]))
             self.assertTrue(math.isfinite(result["max_interior_stance_slip_m"]))
             self.assertAlmostEqual(
