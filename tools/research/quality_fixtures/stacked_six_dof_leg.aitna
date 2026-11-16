@@ -62,6 +62,13 @@ stacked_six_dof_leg = shape {
   # These are rest-chart fields, not vertex offsets; preserve skin/material charts.
   displace tissue with:displacement(vector:(0,0.032,0.016), mask:(ramp(along:(-1,0,0), over:0.08..0.24) * complement(ramp(along:(-1,0,0), over:0.55..0.83)) * ramp(along:(0,1,0), over:-0.03..0.08)))
   displace tissue with:displacement(vector:(0,0.026,-0.012), mask:(ramp(along:(-1,0,0), over:0.99..1.18) * complement(ramp(along:(-1,0,0), over:1.43..1.68)) * ramp(along:(0,1,0), over:-0.03..0.08)))
+  # Q0: bilateral rest-domain breadth fields, tapered at each segment end.
+  # Paired signed offsets expand the elliptical cross-section without shifting
+  # the centerline; both remain analytic masks on the same stable rest chart.
+  displace tissue with:displacement(vector:(0,0.022,0), mask:(ramp(along:(-1,0,0), over:0.14..0.33) * complement(ramp(along:(-1,0,0), over:0.57..0.81)) * ramp(along:(0,1,0), over:0.0..0.08)))
+  displace tissue with:displacement(vector:(0,-0.022,0), mask:(ramp(along:(-1,0,0), over:0.14..0.33) * complement(ramp(along:(-1,0,0), over:0.57..0.81)) * complement(ramp(along:(0,1,0), over:-0.08..0.0))))
+  displace tissue with:displacement(vector:(0,0.016,0), mask:(ramp(along:(-1,0,0), over:1.02..1.23) * complement(ramp(along:(-1,0,0), over:1.44..1.67)) * ramp(along:(0,1,0), over:0.0..0.08)))
+  displace tissue with:displacement(vector:(0,-0.016,0), mask:(ramp(along:(-1,0,0), over:1.02..1.23) * complement(ramp(along:(-1,0,0), over:1.44..1.67)) * complement(ramp(along:(0,1,0), over:-0.08..0.0))))
   correct knee_volume on:tissue with:displacement(vector:(0,0.060,0), mask:(ramp(along:(-1,0,0), over:0.72..0.83) * complement(ramp(along:(-1,0,0), over:0.98..1.12)))) when:activate(knee_flex, over:0.3..1.8)
   correct ankle_fold on:tissue with:displacement(vector:(0,0.018,0.015), mask:(ramp(along:(-1,0,0), over:1.55..1.66) * complement(ramp(along:(-1,0,0), over:1.76..1.82)))) when:activate(ankle_flex, over:0.05..0.45)
 
