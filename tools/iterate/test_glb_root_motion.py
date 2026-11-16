@@ -83,6 +83,24 @@ class RootBinaryAcceptanceTests(unittest.TestCase):
             audit_root(*translation_tracks(doc, binary, "root")[0],
                        stride=.46, period=2.4, cycles=3)
 
+    def test_reject_scalar_translation_output(self):
+        doc, binary = self.decode(glb_fixture())
+        doc["accessors"][1]["type"] = "SCALAR"
+        with self.assertRaisesRegex(ValueError, "positions must be VEC3"):
+            translation_tracks(doc, binary, "root")
+
+    def test_reject_vector_time_input(self):
+        doc, binary = self.decode(glb_fixture())
+        doc["accessors"][0]["type"] = "VEC3"
+        with self.assertRaisesRegex(ValueError, "times must be SCALAR"):
+            translation_tracks(doc, binary, "root")
+
+    def test_reject_negative_buffer_offset(self):
+        doc, binary = self.decode(glb_fixture())
+        doc["bufferViews"][0]["byteOffset"] = -4
+        with self.assertRaisesRegex(ValueError, "exceeds GLB binary"):
+            accessor(doc, binary, 0)
+
     def test_truncated_binary_accessor_fails_closed(self):
         doc, binary = self.decode(glb_fixture())
         doc["bufferViews"][1]["byteLength"] -= 4
