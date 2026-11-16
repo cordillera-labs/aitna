@@ -1,3 +1,10 @@
+### 2026-11-15 — reject overflowing native animation clip/key timebases
+
+- **Code:** [e1f7af0](https://github.com/cordillera-labs/aitna/commit/e1f7af0f3f20e406ef9c0562aed6ca19b1d2fbcd) hardens the production Rust `sample_channel_with_env` path: checked terminal key-count addition and finite positive total clip duration are required before legacy, custom-ease or direct-trajectory sampling. Added regression cases for `usize::MAX` closed-key overflow and finite per-cycle period multiplied by excessive cycles. This prevents panic/nonfinite GLB animation timebases; it does **not** add a traveling-root GLB channel.
+- **Verification:** GitHub accepted the code commit. Rust test and current-head render CI are **not yet executed/verified** in this run. Reproduce: `cd rust && cargo test -p aitna-core production_sampler_rejects_invalid_timebases_and_conflicting_drivers`. No Blender/Cycles artifacts inspected.
+- **I0–I3 / Q0–Q7:** Stable continuous rest domains, physical `displace`, pose-only additive `correct`, displaced-rest seating and Boolean emboss/engrave remain unchanged. Q7 remains blocked on production traveling-root channel, independent real-GLB off-grid decoding, and paired genuine Blender renders; Q0–Q6 quality evidence still pending.
+- **Next:** Run Rust tests and inspect current-head CI logs; implement a source-authored `once` traveling-root trajectory alongside periodic joint channels in actual GLB lowering, then decode and render. PR #47 stays draft.
+
 ### 2026-11-15 — fail-closed production animation sampler timebase validation
 
 - **Code:** [6db1a13](https://github.com/cordillera-labs/aitna/commit/6db1a135c0c0859e6b833258dc62ef90ad0653be) updates the actual Rust `sample_channel_with_env` export sampler to reject zero keys, nonpositive cycles, nonfinite/nonpositive periods, pingpong doubled-period overflow, and simultaneous custom-ease/direct-trajectory drivers before evaluation. Adds an in-module regression for these invalid export inputs. This addresses production export safety rather than extending the independent GLB decoder.
