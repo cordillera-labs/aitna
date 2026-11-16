@@ -49,13 +49,15 @@ def accessor(doc, binary, index):
     view = doc["bufferViews"][spec["bufferView"]]
     if view.get("buffer", 0) != 0:
         raise ValueError("animation accessor references external buffer")
+    if spec.get("count", 0) < 1:
+        raise ValueError("animation accessor must contain samples")
     stride = view.get("byteStride", components * 4)
     if stride < components * 4 or stride % 4:
         raise ValueError("invalid accessor stride")
     start = view.get("byteOffset", 0) + spec.get("byteOffset", 0)
     view_start = view.get("byteOffset", 0)
     view_end = view_start + view["byteLength"]
-    if view_end > len(binary):
+    if start < 0 or view_start < 0 or view["byteLength"] < 0 or view_end > len(binary):
         raise ValueError("buffer view exceeds GLB binary")
     values = []
     for i in range(spec["count"]):
@@ -83,6 +85,10 @@ def translation_tracks(doc, binary, node_name):
             sampler = animation["samplers"][channel["sampler"]]
             if sampler.get("interpolation", "LINEAR") != "LINEAR":
                 raise ValueError("root translation must use LINEAR interpolation")
+            if doc["accessors"][sampler["input"]]["type"] != "SCALAR":
+                raise ValueError("root channel times must be SCALAR")
+            if doc["accessors"][sampler["output"]]["type"] != "VEC3":
+                raise ValueError("root channel positions must be VEC3")
             times = accessor(doc, binary, sampler["input"])
             positions = accessor(doc, binary, sampler["output"])
             if len(times) != len(positions) or len(times) < 2:
@@ -104,12 +110,12 @@ def audit_root(times, positions, stride, period, cycles, tolerance=1e-5):
     duration = period * cycles
     if abs(times[0]) > tolerance or abs(times[-1] - duration) > tolerance:
         raise ValueError("root channel does not cover the authored duration")
+    if not positions or any(not isinstance(pos, (tuple, list)) or len(pos) != 3 for pos in positions):
+        raise ValueError("root translation must be VEC3")
     if abs(positions[0][0]) > tolerance:
         raise ValueError("root translation must start at zero")
     maximum = 0.0
     for i, (t, pos) in enumerate(zip(times, positions)):
-        if len(pos) != 3:
-            raise ValueError("root translation must be VEC3")
         maximum = max(maximum, abs(pos[0] - stride * t / period))
         if i and pos[0] <= positions[i - 1][0]:
             raise ValueError("root x position wraps or moves backwards")
