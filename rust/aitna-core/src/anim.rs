@@ -431,6 +431,20 @@ pub fn sample_channel(ch: &Channel, cycles: i64, n: usize) -> Vec<f64> {
 fn sample_channel_with_env(
     ch: &Channel, cycles: i64, n: usize, closed: bool, env: &mut Env,
 ) -> Result<Vec<f64>, String> {
+    // A zero key count previously divided by zero while constructing times;
+    // reject invalid export requests before evaluating any authored function.
+    if n == 0 || cycles <= 0 {
+        return Err("animation sampling requires positive key count and cycle count".into());
+    }
+    if ch.trajectory.is_some() && ch.ease_fn.is_some() {
+        return Err("animation cannot combine trajectory and custom ease drivers".into());
+    }
+    if ch.period.is_some_and(|p| !p.is_finite() || p <= 0.0) {
+        return Err("animation period must be finite and positive".into());
+    }
+    if ch.effective_period().is_some_and(|p| !p.is_finite()) {
+        return Err("animation effective period must be finite".into());
+    }
     if ch.trajectory.is_none() && ch.ease_fn.is_none() {
         return Ok(if closed { sample_channel_closed(ch, cycles, n) }
             else { sample_channel(ch, cycles, n) });
@@ -2788,6 +2802,24 @@ mod tests {
         assert!((a[1] - 0.75).abs() < 1e-12, "trajectory at 0.5 seconds");
         assert!((b[1] - 0.4375).abs() < 1e-12, "ease at normalized 0.25");
         assert_eq!(a[4], 0.0); // overridden below
+    }
+
+    #[test]
+    fn production_sampler_rejects_invalid_timebases_and_conflicting_drivers() {
+        let mut channel = chan("a", 0.0, 2.0);
+        let mut env = Env::from_body(&[]);
+        assert!(sample_channel_with_env(&channel, 1, 0, true, &mut env).is_err());
+        assert!(sample_channel_with_env(&channel, 0, 4, true, &mut env).is_err());
+        assert!(sample_channel_with_env(&channel, -1, 4, false, &mut env).is_err());
+        channel.period = Some(f64::NAN);
+        assert!(sample_channel_with_env(&channel, 1, 4, true, &mut env).is_err());
+        channel.period = Some(f64::MAX);
+        channel.meta.mode = Some("pingpong".into());
+        channel.trajectory = Some("motion".into());
+        assert!(sample_channel_with_env(&channel, 1, 4, true, &mut env).is_err());
+        channel.period = Some(2.0);
+        channel.ease_fn = Some("other".into());
+        assert!(sample_channel_with_env(&channel, 1, 4, true, &mut env).is_err());
     }
 
     #[test]
