@@ -510,13 +510,20 @@ def main():
     ap.add_argument("--period", type=float, default=2.4)
     ap.add_argument("--traveling-root", action="store_true",
                     help="emit continuous root_x_m and unwrapped world foot positions")
+    ap.add_argument("--cycles", type=int, default=1,
+                    help="number of complete gait cycles to export (default: 1)")
     ap.add_argument("--max-stance-slip-m", type=float, default=None,
                     help="fail when GLB-style interpolated stance drift exceeds this distance")
     ap.add_argument("--max-angular-error-rad", type=float, default=None,
                     help="fail if analytic off-keyframe IK error exceeds this budget")
     args = ap.parse_args()
-    if args.fps <= 0 or args.period <= 0:
-        ap.error("fps and period must be positive")
+    if args.fps <= 0 or not math.isfinite(args.period) or args.period <= 0:
+        ap.error("fps and period must be finite and positive")
+    if args.cycles <= 0:
+        ap.error("cycles must be a positive integer")
+    duration = args.period * args.cycles
+    if not math.isfinite(duration):
+        ap.error("total duration must be finite")
     print(f"validation: {validate(period=args.period)}", file=sys.stderr)
     print(f"period invariance: {validate_period_invariance()}", file=sys.stderr)
     print(f"analytic off-keyframe interpolation audit: {audit_linear_sampling(period=args.period, fps=args.fps)}", file=sys.stderr)
@@ -540,7 +547,7 @@ def main():
     columns = ("time_s","hip_flex_rad","knee_flex_rad","ankle_pitch_rad",
                "foot_x_world","foot_z_world","stance_contact")
     writer.writerow(columns + (("root_x_m",) if args.traveling_root else ()))
-    for t in sample_times(args.period, args.fps):
+    for t in sample_times(duration, args.fps):
         # Preserve binary64 coordinates and timestamps for downstream fitting.
         # Nine decimal places quantize short clips and high-rate exports.
         values = (traveling_gait(t, period=args.period) if args.traveling_root
