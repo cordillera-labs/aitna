@@ -1,3 +1,10 @@
+### 2026-11-16 — harden independent GLB root-motion binary acceptance
+
+- **Code:** [e48e41b](https://github.com/cordillera-labs/aitna/commit/e48e41b48aa11d1bf70b42147f53311deeccff08) requires actual SCALAR key-time and VEC3 translation-output accessors, rejects empty samples and negative buffer offsets before unpacking. Previously a malformed SCALAR translation channel could be interpreted as triples and falsely audited, while negative offsets could reach Python's binary unpack behavior.
+- **Tests:** [a9967f4](https://github.com/cordillera-labs/aitna/commit/a9967f495f8e789378c48fd2bf7b081f32d834f5) adds malformed scalar translation, vector time and negative-offset regressions. Run `python -m unittest tools.iterate.test_glb_root_motion -v`. These tests are committed but **not executed** in this iteration; no production GLB accepted yet.
+- **I0–I3 / Q0–Q7:** I0–I2 unchanged, I3 independent binary audit hardened. Q0 breadth unmeasured; Q1–Q6 paired metrics and Q7 actual traveling-root export/Cycles rendering still pending. Existing strict render gates remain required; PR #47 stays draft.
+- **Next:** Implement the actual source-authored unwrapped root channel in Rust GLB lowering, run the binary decoder on the emitted GLB, and recover artifact upload capacity for independent Cycles review.
+
 ### 2026-11-16 — independent binary root-motion acceptance regressions
 
 - **Code:** [65ef4c1](https://github.com/cordillera-labs/aitna/commit/65ef4c16787e1d6edeca7d0f044ae8fd9edd015c) adds `tools/iterate/test_glb_root_motion.py`, building GLB 2.0 bytes with real FLOAT SCALAR/VEC3 accessors, JSON/BIN chunks and animation samplers. Tests check three-cycle off-grid root travel, missing node, STEP interpolation, root wrapping, incorrect physical stride and truncated accessor bounds. This tests the independent binary decoder, **not** the production Rust exporter.
