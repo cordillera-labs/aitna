@@ -1,3 +1,11 @@
+### 2026-11-16 — multi-cycle off-grid root-channel oracle
+
+- **Code:** [34667a0](https://github.com/cordillera-labs/aitna/commit/34667a0f80be4dff64d10d31b1c12cdaaad8d545) extends the actual gait regression to three continuous cycles at 15/60 fps, independently checking the unwrapped terminal root, monotonicity, internal cycle seams, world-foot continuity and off-keyframe LINEAR root interpolation. The source oracle remains distinct from real GLB decoding.
+- **Reproduce:** `cd tools/iterate && python -m unittest test_gait_traveling_root.TravelingRootTests.test_three_cycle_off_grid_root_interpolation_and_seams -v`.
+- **Verification:** GitHub accepted the test commit; the test has **not executed** here. The last inspected arm render workflow [#43817282806](https://github.com/cordillera-labs/aitna/actions/runs/43817282806) failed at artifact quota; no Blender frames were inspected. Current head's workflow query yielded no runs.
+- **I0–I3 / Q0–Q7:** No changes to continuous rest fields, additive pose-only corrections, displaced-rest seating or Boolean relief. Q0 source breadth fields remain unmeasured; Q1–Q6 numeric/paired-render evidence and Q7 authentic gait visual acceptance remain pending. This strengthens the source-side root oracle but **does not** implement the missing production root translation GLB channel.
+- **Next:** Implement source-authored root translation in production Rust lowering, independently decode off-keyframe real GLB root and joint tracks, restore artifact capacity and inspect genuine matched Cycles renders. Keep PR #47 draft.
+
 ### 2026-11-16 — Q0 bilateral tapered leg breadth authored on stable rest charts
 
 - **Code:** [8a3eeb7](https://github.com/cordillera-labs/aitna/commit/8a3eeb77c20cde08907ff1a8ca1698410dc360e0) adds four continuous signed-vector rest displacement fields to the production six-DOF leg fixture: symmetric ±Y breadth at thigh (0.022 m) and calf (0.016 m), each tapered by existing axial ramp/complement masks. No per-vertex canonical offsets, new grammar, or changed joint trajectories; existing deform weight masks and pose-only correct responses remain separate.
