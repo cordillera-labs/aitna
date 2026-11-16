@@ -1,3 +1,11 @@
+### 2026-11-15 — fix actual arm-render CI preflight gait failures
+
+- **Actual evidence:** [arm workflow #43810853327](https://github.com/cordillera-labs/aitna/actions/runs/43810853327), export-arm job 133111963204, failed before GLB export at `Validate authored six-DOF gait against analytic IK and joint bounds`: `test_authored_stance_foot_is_planted_off_export_grid` could not find `hip_ik`, and `test_terminal_wrap_slip_is_not_hidden_from_acceptance` expected stance probes in the terminal swing interval. The Blender job was skipped; no render evidence.
+- **Fix:** [8f98dbb](https://github.com/cordillera-labs/aitna/commit/8f98dbb69d06a4d39c6e24f0267bcb70bf0c4d7e) removes accidental double escaping in the regex that extracts actual nested source-authored `fn hip_ik(t: Number)` / `fn knee_ik(t: Number)` and makes the seam test check the already-computed **full terminal swing interval foot error** rather than demand nonexistent planted-stance probes. Neither change weakens the geometric or rendering gate.
+- **Verification:** Source and actual CI traceback inspected; the new commit's tests have not yet run. Reproduce `python -m unittest tools.iterate.test_gait_sampling_budget -v`. New render jobs are queued; no visual success claimed.
+- **I0–I3 / Q0–Q7:** Continuous rest-field and pose-response semantics unchanged. Q7 export preflight regression repaired, but actual GLB, off-keyframe independent decode and paired Cycles evidence remain pending. Q0–Q6 anatomical quality experiments remain pending.
+- **Next:** Confirm current-head arm/leg jobs execute, fix the next actual export/render failure, and continue source-authored root-channel lowering. Keep PR #47 draft.
+
 ### 2026-11-15 — multi-cycle traveling-root gait CSV for production trajectory handoff
 
 - **Code:** [1fec985](https://github.com/cordillera-labs/aitna/commit/1fec9853581af0949611a14ea8f9fb6295b43533) extends `tools/iterate/leg_gait_ik.py` with `--cycles N`, exporting all cycles on one absolute timebase without wrapping the root or dropping the final key. [9603e01](https://github.com/cordillera-labs/aitna/commit/9603e019100efb082aac5b3f3c2e562541ff4d38) adds subprocess CSV checks for three-cycle root monotonicity, analytic world-foot positions, terminal displacement and invalid counts. Default one-cycle output is unchanged.
