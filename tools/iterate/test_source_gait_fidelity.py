@@ -55,6 +55,10 @@ class SourceGaitFidelity(unittest.TestCase):
         source = SOURCE.read_text()
         hip_fn = authored_function(source, "hip_ik")
         knee_fn = authored_function(source, "knee_ik")
+        root_fn = authored_function(source, "root_progress")
+        # Reconstruct the actual authored root coordinate, not an independent
+        # hard-coded ideal translation that could mask a broken source channel.
+        root_span_m = 1.38
         max_target_error = 0.0
         planted_x = []
         planted_z = []
@@ -64,7 +68,7 @@ class SourceGaitFidelity(unittest.TestCase):
             hip = evaluate(hip_fn, phase)
             knee = evaluate(knee_fn, phase)
             local_x, local_z = forward_leg(hip, knee)
-            world_x = 0.46 * t / 2.4 + local_x
+            world_x = root_span_m * evaluate(root_fn, t) + local_x
             world_z = 1.52 + local_z
             reference = gait(phase)
             cycle = i // 2400
