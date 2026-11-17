@@ -83,6 +83,22 @@ class RootBinaryAcceptanceTests(unittest.TestCase):
             audit_root(*translation_tracks(doc, binary, "root")[0],
                        stride=.46, period=2.4, cycles=3)
 
+    def test_off_axis_drift_fails_even_when_x_is_exact(self):
+        doc, binary = self.decode(glb_fixture())
+        times, positions = translation_tracks(doc, binary, "root")[0]
+        drifting = list(positions)
+        drifting[3] = (drifting[3][0], 0.025, -0.01)
+        with self.assertRaisesRegex(ValueError, "lateral or vertical drift"):
+            audit_root(times, drifting, stride=.46, period=2.4, cycles=3)
+
+    def test_nonfinite_secondary_axis_fails_closed(self):
+        doc, binary = self.decode(glb_fixture())
+        times, positions = translation_tracks(doc, binary, "root")[0]
+        invalid = list(positions)
+        invalid[2] = (invalid[2][0], float("nan"), 0.0)
+        with self.assertRaisesRegex(ValueError, "nonfinite coordinates"):
+            audit_root(times, invalid, stride=.46, period=2.4, cycles=3)
+
     def test_reject_scalar_translation_output(self):
         doc, binary = self.decode(glb_fixture())
         doc["accessors"][1]["type"] = "SCALAR"
