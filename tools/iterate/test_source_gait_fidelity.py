@@ -8,7 +8,7 @@ import re
 import unittest
 from pathlib import Path
 
-from tools.iterate.leg_gait_ik import gait
+from tools.iterate.leg_gait_ik import gait, forward_leg
 
 SOURCE = Path(__file__).resolve().parents[1] / "research/quality_fixtures/stacked_six_dof_leg_traveling_root.aitna"
 
@@ -45,6 +45,40 @@ class SourceGaitFidelity(unittest.TestCase):
         # Fourier truncation is approximate, not an exact IK solution.
         # This budget is intentionally loose until calibrated with real Cycles evidence.
         self.assertLess(max(errors), 0.05, f"source Fourier/IK max errors (rad): {errors}")
+
+    def test_fourier_gait_reconstructs_world_foot_and_planted_stance(self):
+        """Measure the foot, not just individual joint-angle approximation.
+
+        This is a source-side FK oracle; the GLB decoder and Cycles render
+        remain independent mandatory acceptance gates.
+        """
+        source = SOURCE.read_text()
+        hip_fn = authored_function(source, "hip_ik")
+        knee_fn = authored_function(source, "knee_ik")
+        max_target_error = 0.0
+        planted_x = []
+        planted_z = []
+        for i in range(2401):
+            t = 2.4 * i / 2400
+            hip = evaluate(hip_fn, t)
+            knee = evaluate(knee_fn, t)
+            local_x, local_z = forward_leg(hip, knee)
+            world_x = 0.46 * t / 2.4 + local_x
+            world_z = 1.52 + local_z
+            reference = gait(t)
+            error = math.hypot(world_x - reference[3], world_z - reference[4])
+            max_target_error = max(max_target_error, error)
+            if reference[5] == 1:
+                planted_x.append(world_x)
+                planted_z.append(world_z)
+        # The Fourier fit is approximate; constrain the physically meaningful
+        # FK residual as well as the separate per-joint angular residual.
+        self.assertLess(max_target_error, 0.10,
+                        f"source Fourier FK target residual: {max_target_error} m")
+        self.assertLess(max(planted_x) - min(planted_x), 0.10,
+                        "source Fourier planted-foot horizontal sliding")
+        self.assertLess(max(planted_z) - min(planted_z), 0.10,
+                        "source Fourier planted-foot vertical sliding")
 
     def test_root_progress_is_unwrapped_and_physical(self):
         source = SOURCE.read_text()
