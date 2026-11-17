@@ -1,0 +1,92 @@
+# Experimental traveling-root variant: six rotational DOFs plus a root slide.
+# The root moves 1.38 m over 7.2 s while the gait repeats every 2.4 s.
+# Source integration fixture, not an anatomically validated asset.
+# Coordinates: hip at x=0; knee at x=-0.88; ankle at x=-1.72.
+# All stacked axes are explicit; the child joint rides its parent via 'on'.
+let bone_paint: Material = material(base_colour:(0.72,0.49,0.37), roughness:0.66)
+# Layered, source-authored concrete. Metric pitch keeps grain independent of slab size.
+# Large noise supplies mottling, finer noise supplies pores and aggregate.
+let concrete_paint: Material = material(
+  base_colour:(texture(pattern:noise, pitch:0.42, colours:[(0.31,0.32,0.33),(0.43,0.44,0.45)])),
+  roughness:(texture(pattern:noise, pitch:0.035, range:(0.79,0.96))),
+  bump:(texture(pattern:noise, pitch:0.012, range:(0,0.18))))
+
+stacked_six_dof_leg = shape {
+  param gait: angle in -0.5..0.5 = 0.0
+  param knee_bend: angle in 0..2.1 = 0.0
+  param ankle_pitch: angle in -0.4..0.5 = 0.0
+  param ankle_roll: angle in -0.25..0.25 = 0.0
+
+  # Static, source-authored ground reference. Z is up in this fixture.
+  # This is a witness, not a claim that the current IK/rig contact is calibrated.
+  part concrete_ground = box((-2.55,-1.15,-0.16),(0.85,1.15,-0.14))
+  part tissue = sweep(disc(0.115) |> scale((1.0,0.84,1.0))) along polyline([(0,0,0),(-0.15,0,0),(-0.30,0,0),(-0.45,0,0),(-0.60,0,0),(-0.75,0,0),(-0.90,0,0),(-1.05,0,0),(-1.20,0,0),(-1.35,0,0),(-1.50,0,0),(-1.65,0,0),(-1.80,0,0)])
+  part root_guide = box((-0.04,-0.04,-0.04),(0.04,0.04,0.04))
+  part hip_guide = box((-0.06,-0.028,-0.028),(0.06,0.028,0.028))
+  part knee_guide = box((-0.93,-0.025,-0.025),(-0.83,0.025,0.025))
+  part ankle_guide = box((-1.77,-0.023,-0.023),(-1.67,0.023,0.023))
+
+  anchor root_track = segment((0,0,0),(1.38,0,0))
+  anchor hip_pitch_axis = axis(segment((0,0,-0.08),(0,0,0.08)))
+  anchor hip_roll_axis = axis(segment((0,-0.08,0),(0,0.08,0)))
+  anchor hip_twist_axis = axis(segment((-0.08,0,0),(0.08,0,0)))
+  anchor knee_axis = axis(segment((-0.88,0,-0.08),(-0.88,0,0.08)))
+  anchor ankle_pitch_axis = axis(segment((-1.72,0,-0.08),(-1.72,0,0.08)))
+  anchor ankle_roll_axis = axis(segment((-1.72,-0.08,0),(-1.72,0.08,0)))
+
+  joint root_travel = slide root_guide to:root_track -> progress: ratio in 0..1 rest:0
+  joint hip_flex = hinge hip_guide on root_travel to:hip_pitch_axis -> flex: angle in -0.9..1.1 rest:0
+  joint hip_abduct = hinge hip_guide on hip_flex to:hip_roll_axis -> abduct: angle in -0.5..0.5 rest:0
+  joint hip_rotate = hinge hip_guide on hip_abduct to:hip_twist_axis -> rotate: angle in -0.5..0.5 rest:0
+  joint knee_flex = hinge knee_guide on hip_rotate to:knee_axis -> flex: angle in 0..2.1 rest:0
+  joint ankle_flex = hinge ankle_guide on knee_flex to:ankle_pitch_axis -> flex: angle in -0.4..0.5 rest:0
+  joint ankle_invert = hinge ankle_guide on ankle_flex to:ankle_roll_axis -> invert: angle in -0.25..0.25 rest:0
+
+  # Time->physical-coordinate IK-derived trajectories (seconds -> radians).
+  # Periodic Fourier fit of tools/iterate/leg_gait_ik.py at period 2.4 s.
+  # 4096 evenly spaced IK samples, eight harmonics; joint angles in radians.
+  # Auxiliary frontal/transverse axes are small periodic balance motions.
+  fn root_progress(t: Number): Number = t / 7.2
+  fn hip_ik(t: Number): Number = -0.432399304873 + (0.077198182007 * cos(t * 2.617993877991)) + (0.071620818897 * sin(t * 2.617993877991)) + (0.052688427704 * cos(t * 5.235987755983)) + (-0.003550593499 * sin(t * 5.235987755983)) + (0.016252104864 * cos(t * 7.853981633974)) + (-0.026567914775 * sin(t * 7.853981633974)) + (-0.007946505821 * cos(t * 10.471975511966)) + (-0.014943131047 * sin(t * 10.471975511966)) + (-0.007362287040 * cos(t * 13.089969389957)) + (0.000080453620 * sin(t * 13.089969389957)) + (-0.000748648233 * cos(t * 15.707963267949)) + (0.001734352501 * sin(t * 15.707963267949)) + (-0.000188920847 * cos(t * 18.325957145940)) + (-0.000331425273 * sin(t * 18.325957145940)) + (-0.000693892919 * cos(t * 20.943951023932)) + (0.000164852400 * sin(t * 20.943951023932))
+  fn knee_ik(t: Number): Number = 1.013163653994 + (0.010696779757 * cos(t * 2.617993877991)) + (-0.096503676843 * sin(t * 2.617993877991)) + (-0.074570885891 * cos(t * 5.235987755983)) + (-0.046089222857 * sin(t * 5.235987755983)) + (-0.049245794966 * cos(t * 7.853981633974)) + (0.038004666134 * sin(t * 7.853981633974)) + (0.011152947532 * cos(t * 10.471975511966)) + (0.034424686586 * sin(t * 10.471975511966)) + (0.016150193277 * cos(t * 13.089969389957)) + (0.000443859525 * sin(t * 13.089969389957)) + (0.001599220154 * cos(t * 15.707963267949)) + (-0.004001552715 * sin(t * 15.707963267949)) + (0.000492708739 * cos(t * 18.325957145940)) + (0.000294921667 * sin(t * 18.325957145940)) + (0.001098937992 * cos(t * 20.943951023932)) + (-0.000724400688 * sin(t * 20.943951023932))
+  fn ankle_ik(t: Number): Number = -0.030764349121 + (-0.087894961764 * cos(t * 2.617993877991)) + (0.024882857946 * sin(t * 2.617993877991)) + (0.021882458187 * cos(t * 5.235987755983)) + (0.049639816356 * sin(t * 5.235987755983)) + (0.032993690102 * cos(t * 7.853981633974)) + (-0.011436751360 * sin(t * 7.853981633974)) + (-0.003206441711 * cos(t * 10.471975511966)) + (-0.019481555540 * sin(t * 10.471975511966)) + (-0.008787906236 * cos(t * 13.089969389957)) + (-0.000524313145 * sin(t * 13.089969389957)) + (-0.000850571922 * cos(t * 15.707963267949)) + (0.002267200214 * sin(t * 15.707963267949)) + (-0.000303787892 * cos(t * 18.325957145940)) + (0.000036503606 * sin(t * 18.325957145940)) + (-0.000405045074 * cos(t * 20.943951023932)) + (0.000559548288 * sin(t * 20.943951023932))
+  fn hip_abduction(t: Number): Number = 0.09 * sin(t * 2.617993877991)
+  fn hip_axial(t: Number): Number = 0.065 * sin(t * 2.617993877991 + 0.8)
+  fn ankle_inversion(t: Number): Number = 0.075 * sin(t * 2.617993877991 + 1.5)
+
+  # Continuous masks: no vertex-indexed authoring. Adjacent fields overlap.
+  deform tissue with:weights(
+    hip_rotate:complement(ramp(along:(-1,0,0), over:0.45..0.95)),
+    knee_flex:(ramp(along:(-1,0,0), over:0.45..0.95) * complement(ramp(along:(-1,0,0), over:1.35..1.75))),
+    ankle_invert:ramp(along:(-1,0,0), over:1.35..1.75)
+  )
+  # Rest sculpt and two independent pose-dependent corrections.
+  displace tissue with:displacement(vector:(0,0.045,0.012), mask:(ramp(along:(-1,0,0), over:0.12..0.32) * complement(ramp(along:(-1,0,0), over:0.58..0.78)) * ramp(along:(0,1,0), over:0.0..0.08)))
+  displace tissue with:displacement(vector:(0,0.03,-0.014), mask:(ramp(along:(-1,0,0), over:1.05..1.20) * complement(ramp(along:(-1,0,0), over:1.48..1.62)) * ramp(along:(0,1,0), over:0.0..0.08)))
+  # Q0: asymmetric thigh and calf volume, tapered by continuous axial windows.
+  # These are rest-chart fields, not vertex offsets; preserve skin/material charts.
+  displace tissue with:displacement(vector:(0,0.032,0.016), mask:(ramp(along:(-1,0,0), over:0.08..0.24) * complement(ramp(along:(-1,0,0), over:0.55..0.83)) * ramp(along:(0,1,0), over:-0.03..0.08)))
+  displace tissue with:displacement(vector:(0,0.026,-0.012), mask:(ramp(along:(-1,0,0), over:0.99..1.18) * complement(ramp(along:(-1,0,0), over:1.43..1.68)) * ramp(along:(0,1,0), over:-0.03..0.08)))
+  # Q0: bilateral rest-domain breadth fields, tapered at each segment end.
+  # Paired signed offsets expand the elliptical cross-section without shifting
+  # the centerline; both remain analytic masks on the same stable rest chart.
+  displace tissue with:displacement(vector:(0,0.022,0), mask:(ramp(along:(-1,0,0), over:0.14..0.33) * complement(ramp(along:(-1,0,0), over:0.57..0.81)) * ramp(along:(0,1,0), over:0.0..0.08)))
+  displace tissue with:displacement(vector:(0,-0.022,0), mask:(ramp(along:(-1,0,0), over:0.14..0.33) * complement(ramp(along:(-1,0,0), over:0.57..0.81)) * complement(ramp(along:(0,1,0), over:-0.08..0.0))))
+  displace tissue with:displacement(vector:(0,0.016,0), mask:(ramp(along:(-1,0,0), over:1.02..1.23) * complement(ramp(along:(-1,0,0), over:1.44..1.67)) * ramp(along:(0,1,0), over:0.0..0.08)))
+  displace tissue with:displacement(vector:(0,-0.016,0), mask:(ramp(along:(-1,0,0), over:1.02..1.23) * complement(ramp(along:(-1,0,0), over:1.44..1.67)) * complement(ramp(along:(0,1,0), over:-0.08..0.0))))
+  correct knee_volume on:tissue with:displacement(vector:(0,0.060,0), mask:(ramp(along:(-1,0,0), over:0.72..0.83) * complement(ramp(along:(-1,0,0), over:0.98..1.12)))) when:activate(knee_flex, over:0.3..1.8)
+  correct ankle_fold on:tissue with:displacement(vector:(0,0.018,0.015), mask:(ramp(along:(-1,0,0), over:1.55..1.66) * complement(ramp(along:(-1,0,0), over:1.76..1.82)))) when:activate(ankle_flex, over:0.05..0.45)
+
+  finish concrete_ground with:concrete_paint
+  finish tissue with:bone_paint
+  # IK-derived sagittal channels and small auxiliary axes sample local seconds.
+  # All six repeat on the same 2.4-second seam for a coherent GLB clip.
+  # Unwrapped once-only travel; the root must not snap back at gait seams.
+  animate root_travel once period:7.2 trajectory:root_progress
+  animate hip_flex loop period:2.4 trajectory:hip_ik
+  animate hip_abduct loop period:2.4 trajectory:hip_abduction
+  animate hip_rotate loop period:2.4 trajectory:hip_axial
+  animate knee_flex loop period:2.4 trajectory:knee_ik
+  animate ankle_flex loop period:2.4 trajectory:ankle_ik
+  animate ankle_invert loop period:2.4 trajectory:ankle_inversion
+}
