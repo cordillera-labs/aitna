@@ -71,14 +71,14 @@ class SourceGaitFidelity(unittest.TestCase):
                                world_z - reference[4])
             max_target_error = max(max_target_error, error)
             if reference[5] == 1:
-                planted_x.append(world_x)
+                planted_x.append(world_x - cycle * 0.46)
                 planted_z.append(world_z)
         # The Fourier fit is approximate; constrain the physically meaningful
         # FK residual as well as the separate per-joint angular residual.
         self.assertLess(max_target_error, 0.10,
                         f"source Fourier FK target residual: {max_target_error} m")
         self.assertLess(max(planted_x) - min(planted_x), 0.10,
-                        "source Fourier planted-foot horizontal sliding")
+                        "source Fourier cycle-local planted-foot horizontal sliding")
         self.assertLess(max(planted_z) - min(planted_z), 0.10,
                         "source Fourier planted-foot vertical sliding")
 
