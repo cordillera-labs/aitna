@@ -60,7 +60,7 @@ class SourceGaitFidelity(unittest.TestCase):
         planted_z = []
         for i in range(7201):
             t = 7.2 * i / 7200
-            phase = t % 2.4
+            phase = 2.4 * (i % 2400) / 2400
             hip = evaluate(hip_fn, phase)
             knee = evaluate(knee_fn, phase)
             local_x, local_z = forward_leg(hip, knee)
