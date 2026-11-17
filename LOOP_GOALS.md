@@ -1,3 +1,10 @@
+### 2026-11-16 — mandatory production traveling-root export and binary acceptance
+
+- **CI implementation:** [2bee662](https://github.com/cordillera-labs/aitna/commit/2bee6625736230750e3332ce1f1d02fa0f2468b3) wires the experimental seven-joint fixture into the required field-arm export job. The job now exports its **actual Rust-produced GLB**, validates it, identifies the root node from the emitted glTF node table, and runs the independent SCALAR/VEC3 binary decoder against three unwrapped 2.4-second cycles / 1.38 m travel. The workflow watches fixture and decoder changes; it preserves mandatory upload and Blender render dependencies. Failure is fatal, not continue-on-error.
+- **Evidence/limits:** GitHub accepted the workflow commit. This new CI step has **not yet executed**, and the real root node naming, mixed once/loop duration, physical slide lowering and off-grid motion are therefore unverified. The new export is included in the existing leg evidence upload when artifact capacity permits. No real Cycles image was inspected, no quality metric claimed.
+- **I0–I3 / Q0–Q7:** I0–I2 semantics unchanged. I3/Q7 now has a required integration acceptance path rather than only standalone source/decoder fixtures; Q0–Q6 paired visual/numeric evidence remains pending.
+- **Next:** Inspect the first current-head export job failure, fix the actual parser/GLB lowering or node-identity issue without weakening this check; then restore required artifact handoff and inspect matched Cycles renders. Keep PR #47 draft.
+
 ### 2026-11-16 — experimental source-authored traveling-root gait fixture
 
 - **Source commit:** [f30a875](https://github.com/cordillera-labs/aitna/commit/f30a8758a5d76c3ecdab740f7eb72974cc37128c) adds `tools/research/quality_fixtures/stacked_six_dof_leg_traveling_root.aitna` without changing the established six-DOF acceptance fixture. A root slide on a 1.38 m segment drives a once-only 7.2 s ratio trajectory (`t/7.2`), with the hip chain parented to the traveling root and six periodic 2.4 s IK channels retained. This tests source-authored root hierarchy and existing translation lowering, not a new exporter implementation.
