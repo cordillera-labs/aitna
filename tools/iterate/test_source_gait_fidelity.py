@@ -74,14 +74,14 @@ class SourceGaitFidelity(unittest.TestCase):
             if reference[5] == 1:
                 planted_x.append(world_x - cycle * 0.46)
                 planted_z.append(world_z)
-        # Three consecutive periods catch unintended root wrapping and gait drift.
+        # Three consecutive periods catch unintended root wrapping and gait drift.\n        # Five-millimetre budgets discriminate real stance drift from the\n        # sub-millimetre Fourier truncation measured against independent IK.
         # The Fourier fit is approximate; constrain the physically meaningful
         # FK residual as well as the separate per-joint angular residual.
-        self.assertLess(max_target_error, 0.10,
+        self.assertLess(max_target_error, 0.005,
                         f"source Fourier FK target residual: {max_target_error} m")
-        self.assertLess(max(planted_x) - min(planted_x), 0.10,
+        self.assertLess(max(planted_x) - min(planted_x), 0.005,
                         "source Fourier cycle-local planted-foot horizontal sliding")
-        self.assertLess(max(planted_z) - min(planted_z), 0.10,
+        self.assertLess(max(planted_z) - min(planted_z), 0.005,
                         "source Fourier planted-foot vertical sliding")
 
     def test_all_seven_authored_channels_obey_bounds_and_loop_seams(self):
