@@ -1,3 +1,11 @@
+### 2026-11-16 — execute independent binary acceptance regressions in required export job
+
+- **Commit:** [8f70d6d](https://github.com/cordillera-labs/aitna/commit/8f70d6d9e2524bae62b93a0d11bf5f693ae8c3e7) wires the existing synthetic GLB 2.0 decoder regression suite into the mandatory export-arm job, before real Rust export. Both push and PR path filters now include the regression file. This closes the gap where root-motion tests were committed but never exercised by required CI.
+- **Reproduce:** `python3 -m unittest tools.iterate.test_glb_root_motion -v`. This iteration did not run the suite locally: the container cannot resolve GitHub for a checkout. CI execution of this new step is pending.
+- **Observed evidence:** Historical [run #43941054251](https://github.com/cordillera-labs/aitna/actions/runs/43941054251) built Rust and passed all existing source-to-GLB tests and exports, then failed both required artifact uploads; Blender was skipped. That run predates the traveling-root export step and is **not** evidence that the new fixture works. Current-head PR workflow lookup yielded no runs.
+- **I0–I3 / Q0–Q7:** I0–I2 unchanged; I3 gains executable binary regression coverage but no successful production traveling-root decode. Q0–Q6 matched quality measurements remain pending, Q7 actual traveling-root export and Cycles review remain pending. No real image inspected, no quality claim. Keep PR #47 draft and required render gate intact.
+- **Next:** Get actual current-head export job logs; fix the first source parsing/root hierarchy/physical translation failure, then inspect independent binary decode and genuine Blender/Cycles evidence. Do not spend another iteration extending the oracle instead of production export.
+
 ### 2026-11-16 — binary traveling-root audit rejects off-axis drift
 
 - **Code:** [bc3c32f](https://github.com/cordillera-labs/aitna/commit/bc3c32fd71fda580f0ceff90df847e1deaaef527) rejects lateral/vertical root drift and nonfinite secondary coordinates even when all physical x-travel keys are correct. The previous acceptance oracle checked only x, so a GLB with unwanted y/z travel could falsely pass.
