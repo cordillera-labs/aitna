@@ -114,26 +114,28 @@ def audit_root(times, positions, stride, period, cycles, tolerance=1e-5):
         raise ValueError("root translation must be VEC3")
     if any(not all(math.isfinite(v) for v in pos) for pos in positions):
         raise ValueError("root translation contains nonfinite coordinates")
-    if abs(positions[0][0]) > tolerance:
-        raise ValueError("root translation must start at zero")
+    # glTF translation keys may include the authored bind/rest translation.
+    # Audit displacement relative to the first key, not an arbitrary origin.
+    origin = positions[0]
     # A correct x track is insufficient: accidental lateral/vertical drift
     # changes the world-space gait even when every x key is exact.
-    if any(abs(pos[1]) > tolerance or abs(pos[2]) > tolerance for pos in positions):
+    if any(abs(pos[1] - origin[1]) > tolerance or
+           abs(pos[2] - origin[2]) > tolerance for pos in positions):
         raise ValueError("root translation has unexpected lateral or vertical drift")
     maximum = 0.0
     for i, (t, pos) in enumerate(zip(times, positions)):
-        maximum = max(maximum, abs(pos[0] - stride * t / period))
+        maximum = max(maximum, abs((pos[0] - origin[0]) - stride * t / period))
         if i and pos[0] <= positions[i - 1][0]:
             raise ValueError("root x position wraps or moves backwards")
     for t0, t1, p0, p1 in zip(times, times[1:], positions, positions[1:]):
         for fraction in (0.13, 0.37, 0.73):
             t = t0 + fraction * (t1 - t0)
             decoded = p0[0] + fraction * (p1[0] - p0[0])
-            maximum = max(maximum, abs(decoded - stride * t / period))
+            maximum = max(maximum, abs((decoded - origin[0]) - stride * t / period))
     if maximum > tolerance:
         raise ValueError(f"binary root translation error {maximum:.9g} m exceeds {tolerance:.9g} m")
     return {"keys": len(times), "duration_s": times[-1],
-            "terminal_root_x_m": positions[-1][0],
+            "terminal_root_x_m": positions[-1][0] - origin[0],
             "max_root_error_m": maximum}
 
 
