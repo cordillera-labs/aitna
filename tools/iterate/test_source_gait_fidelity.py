@@ -67,7 +67,7 @@ class SourceGaitFidelity(unittest.TestCase):
             world_x = 0.46 * t / 2.4 + local_x
             world_z = 1.52 + local_z
             reference = gait(phase)
-            cycle = min(i // 2400, 2)
+            cycle = i // 2400
             error = math.hypot(world_x - (reference[3] + cycle * 0.46),
                                world_z - reference[4])
             max_target_error = max(max_target_error, error)
