@@ -14,14 +14,14 @@ SOURCE = Path(__file__).resolve().parents[1] / "research/quality_fixtures/stacke
 
 
 def authored_function(source, name):
-    match = re.search(r"^\\s*fn\\s+" + re.escape(name) +
-                      r"\\(t:\\s*Number\\):\\s*Number\\s*=\\s*(.+)$",
+    match = re.search(r"^\s*fn\s+" + re.escape(name) +
+                      r"\(t:\s*Number\):\s*Number\s*=\s*(.+)$",
                       source, re.MULTILINE)
     if not match:
         raise AssertionError(f"missing source trajectory {name}")
     expression = match.group(1)
     # Explicitly restrict this numerical audit to arithmetic and sin/cos.
-    if not re.fullmatch(r"[0-9.t +*()/\\-sincos]+", expression):
+    if not re.fullmatch(r"[0-9.t +*()/\-sincos]+", expression):
         raise AssertionError(f"unexpected expression in {name}")
     return compile(expression, f"<{name}>", "eval")
 
