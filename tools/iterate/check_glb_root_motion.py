@@ -112,8 +112,14 @@ def audit_root(times, positions, stride, period, cycles, tolerance=1e-5):
         raise ValueError("root channel does not cover the authored duration")
     if not positions or any(not isinstance(pos, (tuple, list)) or len(pos) != 3 for pos in positions):
         raise ValueError("root translation must be VEC3")
+    if any(not all(math.isfinite(v) for v in pos) for pos in positions):
+        raise ValueError("root translation contains nonfinite coordinates")
     if abs(positions[0][0]) > tolerance:
         raise ValueError("root translation must start at zero")
+    # A correct x track is insufficient: accidental lateral/vertical drift
+    # changes the world-space gait even when every x key is exact.
+    if any(abs(pos[1]) > tolerance or abs(pos[2]) > tolerance for pos in positions):
+        raise ValueError("root translation has unexpected lateral or vertical drift")
     maximum = 0.0
     for i, (t, pos) in enumerate(zip(times, positions)):
         maximum = max(maximum, abs(pos[0] - stride * t / period))
