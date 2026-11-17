@@ -84,6 +84,49 @@ class SourceGaitFidelity(unittest.TestCase):
         self.assertLess(max(planted_z) - min(planted_z), 0.10,
                         "source Fourier planted-foot vertical sliding")
 
+    def test_all_seven_authored_channels_obey_bounds_and_loop_seams(self):
+        """Audit physical q(t), including auxiliary axes omitted by sagittal IK.
+
+        A periodic channel must not jump at its seam; root travel is once-only
+        and must not be confused with the six looped joint coordinates.
+        """
+        source = SOURCE.read_text()
+        channels = (
+            ("hip_flex", "hip_ik", -0.9, 1.1),
+            ("hip_abduct", "hip_abduction", -0.5, 0.5),
+            ("hip_rotate", "hip_axial", -0.5, 0.5),
+            ("knee_flex", "knee_ik", 0.0, 2.1),
+            ("ankle_flex", "ankle_ik", -0.4, 0.5),
+            ("ankle_invert", "ankle_inversion", -0.25, 0.25),
+        )
+        self.assertEqual(source.count("animate "), 7)
+        for joint, function, lower, upper in channels:
+            with self.subTest(joint=joint):
+                self.assertIn(
+                    f"animate {joint} loop period:2.4 trajectory:{function}",
+                    source,
+                )
+                expression = authored_function(source, function)
+                values = [evaluate(expression, 2.4 * i / 2400)
+                          for i in range(2401)]
+                self.assertTrue(all(math.isfinite(value) for value in values))
+                self.assertGreaterEqual(min(values), lower - 1e-9)
+                self.assertLessEqual(max(values), upper + 1e-9)
+                self.assertLess(abs(values[0] - values[-1]), 1e-6,
+                                f"{joint} loop seam discontinuity")
+        self.assertIn(
+            "animate root_travel once period:7.2 trajectory:root_progress",
+            source,
+        )
+        root = authored_function(source, "root_progress")
+        samples = [evaluate(root, 7.2 * i / 7200)
+                   for i in range(7201)]
+        self.assertTrue(all(math.isfinite(value) for value in samples))
+        self.assertAlmostEqual(samples[0], 0.0)
+        self.assertAlmostEqual(samples[-1], 1.0)
+        self.assertTrue(all(b > a for a, b in zip(samples, samples[1:])),
+                        "once-only traveling root must advance monotonically")
+
     def test_root_progress_is_unwrapped_and_physical(self):
         source = SOURCE.read_text()
         progress = authored_function(source, "root_progress")
