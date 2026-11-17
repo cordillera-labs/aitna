@@ -58,7 +58,7 @@ class SourceGaitFidelity(unittest.TestCase):
         root_fn = authored_function(source, "root_progress")
         # Reconstruct the actual authored root coordinate, not an independent
         # hard-coded ideal translation that could mask a broken source channel.
-        root_span_m = 1.38
+        root_span_m = 1.0  # root_progress now returns metres, not a unitless ratio
         max_target_error = 0.0
         planted_x = []
         planted_z = []
@@ -129,7 +129,7 @@ class SourceGaitFidelity(unittest.TestCase):
                    for i in range(7201)]
         self.assertTrue(all(math.isfinite(value) for value in samples))
         self.assertAlmostEqual(samples[0], 0.0)
-        self.assertAlmostEqual(samples[-1], 1.0)
+        self.assertAlmostEqual(samples[-1], 1.38)
         self.assertTrue(all(b > a for a, b in zip(samples, samples[1:])),
                         "once-only traveling root must advance monotonically")
 
@@ -162,7 +162,7 @@ class SourceGaitFidelity(unittest.TestCase):
                 local_x, local_z = forward_leg(hip, knee)
                 root_a = evaluate(root_fn, left)
                 root_b = evaluate(root_fn, right)
-                root_x = 1.38 * (root_a + fraction * (root_b - root_a))
+                root_x = root_a + fraction * (root_b - root_a)
                 reference = gait(t % 2.4)
                 cycle = int(t // 2.4)
                 maximum = max(maximum, math.hypot(
@@ -175,9 +175,10 @@ class SourceGaitFidelity(unittest.TestCase):
         source = SOURCE.read_text()
         progress = authored_function(source, "root_progress")
         for t in (0, 0.31, 2.4, 3.77, 4.8, 7.2):
-            self.assertAlmostEqual(1.38 * evaluate(progress, t),
+            self.assertAlmostEqual(evaluate(progress, t),
                                    0.46 * t / 2.4, places=10)
         self.assertIn("animate root_travel once period:7.2 trajectory:root_progress", source)
+        self.assertIn("progress: distance in 0..1.38 rest:0", source)
 
 
 if __name__ == "__main__":
