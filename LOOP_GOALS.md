@@ -1,3 +1,11 @@
+### 2026-11-16 — binary traveling-root audit rejects off-axis drift
+
+- **Code:** [bc3c32f](https://github.com/cordillera-labs/aitna/commit/bc3c32fd71fda580f0ceff90df847e1deaaef527) rejects lateral/vertical root drift and nonfinite secondary coordinates even when all physical x-travel keys are correct. The previous acceptance oracle checked only x, so a GLB with unwanted y/z travel could falsely pass.
+- **Tests:** [145e80a](https://github.com/cordillera-labs/aitna/commit/145e80a8eb962ec543a3ea05a6faa8bceb16ef67) adds off-axis and nonfinite-axis regressions. Reproduce with `python3 -m unittest tools.iterate.test_glb_root_motion -v`. GitHub accepted both commits, but these tests have **not executed** in this iteration.
+- **Current evidence:** PR #47 remained open/draft at inspected head `e463c6e` before these commits. The inspected retention workflow [#43971830594](https://github.com/cordillera-labs/aitna/actions/runs/43971830594) passed; it does not establish that actual export, artifact upload or Cycles render gates passed. No genuine exported GLB or matched Cycles frames were inspected.
+- **I0–I3 / Q0–Q7:** I0–I2 semantics unchanged. I3/Q7 binary root acceptance is stricter, but production root export and rendered quality are still unverified; Q0–Q6 paired anatomy measurements/renders remain pending. Keep PR #47 draft.
+- **Next:** Inspect first current-head mandatory export job and its actual logs, repair any production mixed-duration/root-lowering failure, decode real GLB motion, restore required artifact upload, and inspect authentic matched Cycles evidence.
+
 ### 2026-11-16 — mandatory production traveling-root export and binary acceptance
 
 - **CI implementation:** [2bee662](https://github.com/cordillera-labs/aitna/commit/2bee6625736230750e3332ce1f1d02fa0f2468b3) wires the experimental seven-joint fixture into the required field-arm export job. The job now exports its **actual Rust-produced GLB**, validates it, identifies the root node from the emitted glTF node table, and runs the independent SCALAR/VEC3 binary decoder against three unwrapped 2.4-second cycles / 1.38 m travel. The workflow watches fixture and decoder changes; it preserves mandatory upload and Blender render dependencies. Failure is fatal, not continue-on-error.
