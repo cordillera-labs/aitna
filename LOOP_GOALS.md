@@ -1,3 +1,10 @@
+### 2026-11-17 — off-keyframe source gait interpolation regression (execution pending)
+
+- **Code:** [2159019](https://github.com/cordillera-labs/aitna/commit/2159019d67a09937f9ef4509423d8f9eebe362ee) adds a 60 Hz, three-cycle, off-keyframe (13%, 37%, 73% of every frame interval) FK foot-placement regression. It linearly interpolates authored Fourier hip/knee and once-only root trajectories as glTF LINEAR channels would, and compares world-space foot placement against the independent analytic IK target with the existing 5 mm budget. This is **source-side interpolation simulation**, not a binary GLB decoder or verified engine render.
+- **Reproduce:** `python3 -m unittest tools.iterate.test_source_gait_fidelity -v`. The new assertion was committed but **not executed** in this iteration. The required export workflow already runs this module; current-head CI logs, binary GLB acceptance, artifact delivery and genuine Cycles images remain unverified.
+- **I0–I3 / Q0–Q7:** I0–I2 unchanged. I3 adds off-keyframe linear interpolation fidelity coverage, pending execution. Q0–Q6 anatomical matched render/strain evidence pending; Q7 authentic traveling-root Blender/Cycles visual inspection pending. Keep PR #47 draft and strict export/render/upload gates.
+- **Next:** Execute source unittest and current-head CI, fix the first actual failure, decode the exported joint/root channels independently, then restore artifact delivery and inspect real corrected/control renders.
+
 ### 2026-11-17 — bind physical foot-placement audit to actual authored root trajectory (execution pending)
 
 - **Code:** [4b52675](https://github.com/cordillera-labs/aitna/commit/4b526759e8391b3f9541a2f275d73e1713c8b7e7) replaces the independent idealized root position in the three-cycle FK/stance audit with the evaluated source `root_progress(t)` multiplied by the authored 1.38 m track length. Previously the foot audit could pass even if the source root trajectory changed incorrectly; the separate root test only probed six times. The 7,201-sample FK test now couples actual authored root motion to the source joint trajectories without weakening the 5 mm thresholds.
