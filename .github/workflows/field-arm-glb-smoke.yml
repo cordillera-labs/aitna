@@ -6,6 +6,8 @@ on:
       - '.github/workflows/field-arm-glb-smoke.yml'
       - 'tools/research/quality_fixtures/field_sculpted_arm.aitna'
       - 'tools/research/quality_fixtures/stacked_six_dof_leg.aitna'
+      - 'tools/research/quality_fixtures/stacked_six_dof_leg_traveling_root.aitna'
+      - 'tools/iterate/check_glb_root_motion.py'
       - 'tools/iterate/leg_gait_ik.py'
       - 'tools/iterate/test_gait_sampling_budget.py'
       - 'python/**'
@@ -17,6 +19,8 @@ on:
       - '.github/workflows/field-arm-glb-smoke.yml'
       - 'tools/research/quality_fixtures/field_sculpted_arm.aitna'
       - 'tools/research/quality_fixtures/stacked_six_dof_leg.aitna'
+      - 'tools/research/quality_fixtures/stacked_six_dof_leg_traveling_root.aitna'
+      - 'tools/iterate/check_glb_root_motion.py'
       - 'tools/iterate/leg_gait_ik.py'
       - 'tools/iterate/test_gait_sampling_budget.py'
       - 'python/**'
@@ -180,6 +184,32 @@ jobs:
               report = json.loads(Path(f'evidence/field-leg/{name}_review.json').read_text())
               assert report.get('animation_error') is None, report
               assert report.get('deformation'), report
+          PY
+      - name: Export source-authored traveling root and independently decode actual GLB motion
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        run: |
+          set -euo pipefail
+          rust/target/debug/aitna export glb \
+            tools/research/quality_fixtures/stacked_six_dof_leg_traveling_root.aitna \
+            -o evidence/field-leg/leg_traveling_root.glb --json \
+            > evidence/field-leg/traveling_root_review.json
+          python3 packaging/validate-glb.py evidence/field-leg/leg_traveling_root.glb
+          python3 - <<'PY'
+          import json, struct, subprocess, sys
+          from pathlib import Path
+          path = Path('evidence/field-leg/leg_traveling_root.glb')
+          data = path.read_bytes()
+          length, kind = struct.unpack_from('<I4s', data, 12)
+          assert kind == b'JSON'
+          doc = json.loads(data[20:20+length])
+          candidates = [node['name'] for node in doc.get('nodes', [])
+                        if 'root_travel' in node.get('name', '').lower()]
+          assert len(candidates) == 1, f'root travel node identity ambiguous: {candidates}'
+          subprocess.run([sys.executable, 'tools/iterate/check_glb_root_motion.py',
+                          str(path), '--node', candidates[0],
+                          '--stride', '0.46', '--period', '2.4', '--cycles', '3'],
+                         check=True)
+          print('Independent production GLB root travel verified:', candidates[0])
           PY
       - name: Assert composed skin material channels survive native GLB export
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
