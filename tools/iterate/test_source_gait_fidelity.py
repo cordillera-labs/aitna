@@ -133,6 +133,44 @@ class SourceGaitFidelity(unittest.TestCase):
         self.assertTrue(all(b > a for a, b in zip(samples, samples[1:])),
                         "once-only traveling root must advance monotonically")
 
+    def test_off_keyframe_linear_glb_sampling_preserves_foot_placement(self):
+        """Bound the error introduced by 60 Hz GLB LINEAR joint sampling.
+
+        Source Fourier accuracy alone cannot establish that interpolated
+        exported motion remains faithful between sample times. This is an
+        independent source-side interpolation budget; binary GLB decoding and
+        Blender rendering remain separate mandatory checks.
+        """
+        source = SOURCE.read_text()
+        hip_fn = authored_function(source, "hip_ik")
+        knee_fn = authored_function(source, "knee_ik")
+        root_fn = authored_function(source, "root_progress")
+        maximum = 0.0
+        for frame in range(432):
+            left = frame / 60
+            right = (frame + 1) / 60
+            for fraction in (0.13, 0.37, 0.73):
+                t = left + fraction * (right - left)
+                # Looping channels are evaluated in their local period; root
+                # progress is once-only across the full three-cycle clip.
+                def sampled(expression, time):
+                    a = evaluate(expression, left % 2.4)
+                    b = evaluate(expression, right % 2.4)
+                    return a + fraction * (b - a)
+                hip = sampled(hip_fn, t)
+                knee = sampled(knee_fn, t)
+                local_x, local_z = forward_leg(hip, knee)
+                root_a = evaluate(root_fn, left)
+                root_b = evaluate(root_fn, right)
+                root_x = 1.38 * (root_a + fraction * (root_b - root_a))
+                reference = gait(t % 2.4)
+                cycle = int(t // 2.4)
+                maximum = max(maximum, math.hypot(
+                    root_x + local_x - (reference[3] + cycle * 0.46),
+                    1.52 + local_z - reference[4]))
+        self.assertLess(maximum, 0.005,
+                        f"60 Hz interpolated gait foot error: {maximum} m")
+
     def test_root_progress_is_unwrapped_and_physical(self):
         source = SOURCE.read_text()
         progress = authored_function(source, "root_progress")
