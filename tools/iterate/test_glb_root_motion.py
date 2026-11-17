@@ -61,6 +61,22 @@ class RootBinaryAcceptanceTests(unittest.TestCase):
         self.assertAlmostEqual(report["terminal_root_x_m"], 1.38, places=6)
         self.assertLess(report["max_root_error_m"], 1e-6)
 
+    def test_nonzero_authored_rest_translation_preserves_physical_displacement(self):
+        doc, binary = self.decode(glb_fixture())
+        times, positions = translation_tracks(doc, binary, "root")[0]
+        translated = [(x + 2.5, y - 0.8, z + 0.4) for x, y, z in positions]
+        report = audit_root(times, translated, stride=.46, period=2.4, cycles=3)
+        self.assertAlmostEqual(report["terminal_root_x_m"], 1.38, places=6)
+        self.assertLess(report["max_root_error_m"], 1e-6)
+
+    def test_nonzero_rest_translation_still_rejects_secondary_axis_drift(self):
+        doc, binary = self.decode(glb_fixture())
+        times, positions = translation_tracks(doc, binary, "root")[0]
+        translated = [(x + 2.5, y - 0.8, z + 0.4) for x, y, z in positions]
+        translated[4] = (translated[4][0], translated[4][1] + .02, translated[4][2])
+        with self.assertRaisesRegex(ValueError, "lateral or vertical drift"):
+            audit_root(times, translated, stride=.46, period=2.4, cycles=3)
+
     def test_missing_root_channel_fails_closed(self):
         doc, binary = self.decode(glb_fixture(node="other"))
         with self.assertRaisesRegex(ValueError, "exactly one node"):
