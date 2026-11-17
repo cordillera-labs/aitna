@@ -58,21 +58,23 @@ class SourceGaitFidelity(unittest.TestCase):
         max_target_error = 0.0
         planted_x = []
         planted_z = []
-        for i in range(2401):
-            t = 2.4 * i / 2400
-            hip = evaluate(hip_fn, t)
-            knee = evaluate(knee_fn, t)
+        for i in range(7201):
+            t = 7.2 * i / 7200
+            phase = t % 2.4
+            hip = evaluate(hip_fn, phase)
+            knee = evaluate(knee_fn, phase)
             local_x, local_z = forward_leg(hip, knee)
             world_x = 0.46 * t / 2.4 + local_x
             world_z = 1.52 + local_z
-            reference = gait(t)
-            cycle = math.floor(t / 2.4)
+            reference = gait(phase)
+            cycle = min(i // 2400, 2)
             error = math.hypot(world_x - (reference[3] + cycle * 0.46),
                                world_z - reference[4])
             max_target_error = max(max_target_error, error)
             if reference[5] == 1:
                 planted_x.append(world_x - cycle * 0.46)
                 planted_z.append(world_z)
+        # Three consecutive periods catch unintended root wrapping and gait drift.
         # The Fourier fit is approximate; constrain the physically meaningful
         # FK residual as well as the separate per-joint angular residual.
         self.assertLess(max_target_error, 0.10,
