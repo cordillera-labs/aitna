@@ -171,6 +171,45 @@ class SourceGaitFidelity(unittest.TestCase):
         self.assertLess(maximum, 0.005,
                         f"60 Hz interpolated gait foot error: {maximum} m")
 
+    def test_root_rail_metric_matches_distance_typed_trajectory(self):
+        """Reject a source/rail metric mismatch before exporting a binary GLB.
+
+        A distance-typed slide must traverse the physical segment in metres.
+        This is deliberately independent of the exporter and does not replace
+        its mandatory binary-motion audit.
+        """
+        source = SOURCE.read_text()
+        match = re.search(
+            r"anchor\\s+root_track\\s*=\\s*segment\\(\\(([^)]+)\\),\\(([^)]+)\\)\\)",
+            source,
+        )
+        self.assertIsNotNone(match, "missing physical root rail")
+        start = tuple(float(v.strip()) for v in match.group(1).split(","))
+        end = tuple(float(v.strip()) for v in match.group(2).split(","))
+        self.assertEqual(len(start), 3)
+        self.assertEqual(len(end), 3)
+        rail_length = math.dist(start, end)
+        self.assertGreater(rail_length, 0.0)
+        joint = re.search(
+            r"joint\\s+root_travel\\s*=\\s*slide\\s+\\w+\\s+to:root_track"
+            r"\\s*->\\s*progress:\\s*distance\\s+in\\s+"
+            r"([0-9.]+)\\.\\.([0-9.]+)\\s+rest:([0-9.]+)",
+            source,
+        )
+        self.assertIsNotNone(joint, "root slide must use a distance coordinate")
+        lower, upper, rest = map(float, joint.groups())
+        self.assertAlmostEqual(lower, 0.0)
+        self.assertAlmostEqual(rest, lower)
+        self.assertAlmostEqual(upper - lower, rail_length, places=10)
+        trajectory = authored_function(source, "root_progress")
+        self.assertAlmostEqual(evaluate(trajectory, 0.0), lower, places=10)
+        self.assertAlmostEqual(evaluate(trajectory, 7.2), upper, places=10)
+        for i in range(721):
+            value = evaluate(trajectory, 7.2 * i / 720)
+            self.assertTrue(math.isfinite(value))
+            self.assertGreaterEqual(value, lower - 1e-10)
+            self.assertLessEqual(value, upper + 1e-10)
+
     def test_root_progress_is_unwrapped_and_physical(self):
         source = SOURCE.read_text()
         progress = authored_function(source, "root_progress")
