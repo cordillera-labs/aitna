@@ -171,6 +171,37 @@ class SourceGaitFidelity(unittest.TestCase):
         self.assertLess(maximum, 0.005,
                         f"60 Hz interpolated gait foot error: {maximum} m")
 
+    def test_all_six_off_keyframe_channels_match_analytic_trajectories(self):
+        """Check actual six-axis LINEAR sampling, not just sagittal FK.
+
+        The source-side interpolation audit catches a poorly sampled auxiliary
+        joint even when hip/knee foot placement remains within tolerance.
+        Binary GLB decoding and Blender inspection are separate gates.
+        """
+        source = SOURCE.read_text()
+        functions = (
+            "hip_ik", "hip_abduction", "hip_axial",
+            "knee_ik", "ankle_ik", "ankle_inversion",
+        )
+        for name in functions:
+            with self.subTest(trajectory=name):
+                expression = authored_function(source, name)
+                maximum = 0.0
+                for frame in range(144):
+                    left = frame / 60
+                    right = (frame + 1) / 60
+                    a = evaluate(expression, left)
+                    b = evaluate(expression, right)
+                    for fraction in (0.13, 0.37, 0.73):
+                        t = left + fraction * (right - left)
+                        interpolated = a + fraction * (b - a)
+                        actual = evaluate(expression, t)
+                        self.assertTrue(math.isfinite(interpolated))
+                        self.assertTrue(math.isfinite(actual))
+                        maximum = max(maximum, abs(interpolated - actual))
+                self.assertLess(maximum, 0.001,
+                                f"{name} 60 Hz angular interpolation error: {maximum} rad")
+
     def test_root_rail_metric_matches_distance_typed_trajectory(self):
         """Reject a source/rail metric mismatch before exporting a binary GLB.
 
