@@ -180,7 +180,7 @@ class SourceGaitFidelity(unittest.TestCase):
         """
         source = SOURCE.read_text()
         match = re.search(
-            r"anchor\\s+root_track\\s*=\\s*segment\\(\\(([^)]+)\\),\\(([^)]+)\\)\\)",
+            r"anchor\s+root_track\s*=\s*segment\(\(([^)]+)\),\(([^)]+)\)\)",
             source,
         )
         self.assertIsNotNone(match, "missing physical root rail")
@@ -191,9 +191,9 @@ class SourceGaitFidelity(unittest.TestCase):
         rail_length = math.dist(start, end)
         self.assertGreater(rail_length, 0.0)
         joint = re.search(
-            r"joint\\s+root_travel\\s*=\\s*slide\\s+\\w+\\s+to:root_track"
-            r"\\s*->\\s*progress:\\s*distance\\s+in\\s+"
-            r"([0-9.]+)\\.\\.([0-9.]+)\\s+rest:([0-9.]+)",
+            r"joint\s+root_travel\s*=\s*slide\s+\w+\s+to:root_track"
+            r"\s*->\s*progress:\s*distance\s+in\s+"
+            r"([0-9.]+)\.\.([0-9.]+)\s+rest:([0-9.]+)",
             source,
         )
         self.assertIsNotNone(joint, "root slide must use a distance coordinate")
