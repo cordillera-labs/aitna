@@ -1,3 +1,10 @@
+### 2026-11-17 — repair newly introduced physical rail test regex (execution pending)
+
+- **Code:** [745c83b](https://github.com/cordillera-labs/aitna/commit/745c83bfd78718668e7a19da0681021669a2a65b) replaces doubly escaped raw-regex tokens (such as `\\\\s`) with actual regex escapes (`\\s`) in the root rail and distance-typed slide matcher of `tools/iterate/test_source_gait_fidelity.py`. Previously these matchers looked for literal backslashes and would fail to locate valid declarations, making the newly added mandatory source metric regression fail before testing physical units. A preceding no-op content update [d3b3a38](https://github.com/cordillera-labs/aitna/commit/d3b3a385fd050b47d19a6dd45e310475381204f9) did not alter the file.
+- **Evidence:** GitHub accepted the corrected source test. No Python or Rust test execution, current-head GLB decoding, or genuine Blender/Cycles render has been observed for this change. Run `python3 -m unittest tools.iterate.test_source_gait_fidelity -v` and inspect the first current-head failure. The last inspected binary root-motion failure was run #44149915960, before the distance-typed fixture update; artifact quota had separately blocked render delivery.
+- **I0–I3 / Q0–Q7:** I0–I2 unchanged; I3 root rail metric regression repaired but unexecuted. Q0–Q6 paired quality evidence and Q7 real Cycles corrected/control visual acceptance remain pending. PR #47 stays draft.
+- **Next:** Execute mandatory source regression and independent GLB audit, address any first failure, then restore artifact delivery and inspect authentic Cycles images.
+
 ### 2026-11-17 — physical slide rail/source metric regression (execution pending)
 
 - **Code:** [a58d6af](https://github.com/cordillera-labs/aitna/commit/a58d6af012f311de8364df7651630d846c33f806) adds a source-level regression tying the actual `root_track` segment metric to the distance-typed `root_travel` DOF bounds and the trajectory's endpoints, with 721 finite in-bounds trajectory probes. This specifically guards against reintroducing the 1.0 m versus 1.38 m source/rail mismatch. It does **not** establish generic ratio-slide lowering or binary GLB correctness.
