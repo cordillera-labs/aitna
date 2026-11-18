@@ -1,3 +1,10 @@
+### 2026-11-17 — physical root interpolation across three cycle seams (execution pending)
+
+- **Code:** [30ac280](https://github.com/cordillera-labs/aitna/commit/30ac2809a4cda87aaa0b948aed81077f20ab66a7) adds a source-side 60 Hz LINEAR interpolation audit of the distance-typed root trajectory across all 7.2 seconds, including 2.4 s and 4.8 s seams. It checks strictly forward metre travel, finite bounded off-keyframe values and analytic interpolation error below 1e-8 m. This specifically rejects accidental root loop wrapping; it does not replace the independent production GLB binary-motion gate.
+- **Reproduce:** `python3 -m unittest tools.iterate.test_source_gait_fidelity -v`. GitHub accepted the code commit; this new test was **not executed** here. The previously inspected [render workflow #44216225169](https://github.com/cordillera-labs/aitna/actions/runs/44216225169) verified binary root translation error 0.0000000914 m but failed artifact uploads due to storage quota, skipping Blender/Cycles.
+- **I0–I3 / Q0–Q7:** I0–I2 unchanged; I3 adds unexecuted physical root interpolation coverage. Q0–Q6 matched anatomical experiments and Q7 actual corrected/control Cycles visual inspection remain pending. [Debian #44216243439](https://github.com/cordillera-labs/aitna/actions/runs/44216243439) remains the last inspected geometry parity failure, with six missing anatomy goldens.
+- **Next:** Execute new source test and current-head mandatory CI; review and generate missing goldens without weakening parity, restore Actions artifact capacity, inspect genuine Blender frames and resume Q0/Q1 organic quality. PR #47 stays draft.
+
 ### 2026-11-17 — three-cycle trajectory seam regression and current CI blocker
 
 - **Code:** [1975009](https://github.com/cordillera-labs/aitna/commit/1975009ac7d1de6a0d6215ac8291580c9b7e96b1) adds a six-axis source-side GLB LINEAR interpolation regression at both 2.4 s and 4.8 s loop boundaries, checking seam continuity and sub-0.001 rad off-keyframe error. Execution pending; this is not independent GLB or rendered evidence.
