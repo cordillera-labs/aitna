@@ -1,3 +1,10 @@
+### 2026-11-18 — reject malformed GLB animation timestamp views (execution pending)
+
+- **Code:** [685fbde](https://github.com/cordillera-labs/aitna/commit/685fbde711562e5a01ae71291f8882cd3fa89f39) strengthens the independent Blender GLB duration reader. Timestamp accessors must fit their declared bufferView (not merely the containing BIN chunk), reference the GLB binary buffer, contain finite nonnegative values and be strictly increasing per sampler. This prevents silently reading adjacent data or accepting invalid animation timing during independent pose/render acceptance.
+- **Evidence:** Source change committed on the active branch. The new checks have **not executed in Blender**; no new images or quality metrics are claimed. Last confirmed CI blockers are mandatory artifact storage quota and six anatomy reference goldens, not reconfirmed on current head. PR #47 remains draft.
+- **I0–I3 / Q0–Q7:** Typed trajectories and rest-field semantics unchanged. Q0–Q6 anatomical shape experiments still need substantive paired render evidence; Q7 real Cycles visual gate pending. This iteration is a decoder correctness repair, not organic geometry progress.
+- **Next:** execute mandatory current-head GLB export and Blender/Cycles checks, inspect actual paired renders, repair artifact delivery, and prioritize Q0 tapered organic profiles over further consumer-side instrumentation.
+
 ### 2026-11-18 — GLB animation-time accessor stride fix (render pending)
 
 - **Code:** [c482cb5](https://github.com/cordillera-labs/aitna/commit/c482cb5a040c060d6e783633746701c152a0e30e) fixes the independent Blender witness's GLB animation duration reader to respect `bufferView.byteStride` instead of assuming tightly packed float timestamps. Rejects invalid stride, empty accessors and out-of-bounds reads. This avoids misinterpreting interleaved glTF animation-time accessors and selecting incorrect evaluation frames. It does not alter source trajectories or exported geometry.
