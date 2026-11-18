@@ -202,6 +202,33 @@ class SourceGaitFidelity(unittest.TestCase):
                 self.assertLess(maximum, 0.001,
                                 f"{name} 60 Hz angular interpolation error: {maximum} rad")
 
+    def test_looped_gait_channels_interpolate_across_three_cycle_seams(self):
+        """Exercise the actual three-cycle GLB timeline around loop boundaries.
+
+        Interpolating a wrapped function at the seam must not introduce a
+        discontinuity or a frame-sized angular excursion.
+        """
+        source = SOURCE.read_text()
+        for name in ("hip_ik", "hip_abduction", "hip_axial",
+                     "knee_ik", "ankle_ik", "ankle_inversion"):
+            expression = authored_function(source, name)
+            with self.subTest(trajectory=name):
+                for seam in (2.4, 4.8):
+                    left = seam - 1 / 60
+                    right = seam
+                    a = evaluate(expression, left % 2.4)
+                    b = evaluate(expression, 2.4)
+                    self.assertAlmostEqual(
+                        b, evaluate(expression, 0.0), delta=1e-6,
+                        msg=f"{name} source loop seam")
+                    for fraction in (0.13, 0.37, 0.73):
+                        t = left + fraction / 60
+                        linear = a + fraction * (b - a)
+                        analytic = evaluate(expression, t % 2.4)
+                        self.assertLess(
+                            abs(linear - analytic), 0.001,
+                            f"{name} three-cycle seam interpolation at {t}s")
+
     def test_root_rail_metric_matches_distance_typed_trajectory(self):
         """Reject a source/rail metric mismatch before exporting a binary GLB.
 
