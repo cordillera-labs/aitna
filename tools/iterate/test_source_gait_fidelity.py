@@ -31,6 +31,30 @@ def evaluate(expression, t):
 
 
 class SourceGaitFidelity(unittest.TestCase):
+    def test_analytic_joint_rates_match_independent_finite_differences(self):
+        """Catch IK Jacobian sign/axis errors before trusting gait sampling budgets.
+
+        The analytic velocity oracle is differentiated independently from the
+        position-level IK, away from the stance/swing and periodic seams.
+        This is a source-level numeric check, not GLB/Cycles acceptance.
+        """
+        from tools.iterate.leg_gait_ik import joint_kinematics
+
+        period = 2.4
+        h = 1e-5
+        for i in range(1, 240):
+            t = period * i / 240
+            if min(abs(t - 0.60 * period), t, period - t) < 0.005:
+                continue
+            before = gait(t - h)[:3]
+            after = gait(t + h)[:3]
+            rates = joint_kinematics(t)
+            for axis, (left, right, rate) in enumerate(zip(before, after, rates)):
+                with self.subTest(t=t, axis=axis):
+                    self.assertTrue(math.isfinite(rate))
+                    numerical = (right - left) / (2 * h)
+                    self.assertAlmostEqual(rate, numerical, delta=2e-5)
+
     def test_stance_to_swing_foot_velocity_and_acceleration_are_continuous(self):
         """Q1 motion-quality oracle: no impulsive foot motion at contact transitions.
 
