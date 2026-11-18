@@ -1,3 +1,11 @@
+### 2026-11-18 — current-head source and binary tests pass; artifact quota blocks mandatory Cycles
+
+- **Actual logs:** [render #44245499616](https://github.com/cordillera-labs/aitna/actions/runs/44245499616) at 4393cc9 executed the previously pending gait source regressions, including six-axis C1 seam, physical root interpolation, and rail metric: **10/10 passed**. Independent GLB root decoder unit tests **13/13 passed**, gait sampling budget **21/21 passed**, and Rust six-DOF skinned leg export test passed. Real exported GLB audit measured root error **9.139378875921977e-08 m**, below the strict 1e-5 m threshold. These are real job-log observations, not Cycles visual acceptance.
+- **First failing step:** both mandatory `actions/upload-artifact@v4` calls failed with `Failed to CreateArtifact: Artifact storage quota has been hit`. Consequently Blender/Cycles corrected/control rendering was **skipped**, not passed. Do not make upload optional, suppress the gate, or claim visual quality. Retention run #44245514046 succeeded but did not unblock the quota.
+- **Other CI:** Debian run [#44245514101](https://github.com/cordillera-labs/aitna/actions/runs/44245514101) was in progress at inspection. Six missing `anatomy_deform` goldens remain the last confirmed parity blocker until current logs show otherwise.
+- **I0–I3 / Q0–Q7:** I0–I2 unchanged; I3 source seam, gait, and binary root-motion checks now verified in CI at 4393cc9. Q0–Q6 matched quality experiments remain pending; Q7 genuine Cycles images still unavailable. PR #47 remains draft.
+- **Next:** restore actual artifact capacity (quota recalculation or account-level capacity), rerun mandatory upload/render, inspect paired Cycles frames, and review six anatomy goldens before accepting parity. No source/exporter code change was needed to make the new gait regressions pass.
+
 ### 2026-11-17 — loop-seam C1 motion-quality regression (execution pending)
 
 - **Code:** [4393cc9](https://github.com/cordillera-labs/aitna/commit/4393cc99887068c1e26259546305625a05a07bc0) adds a source-side one-sided finite-difference velocity continuity check at the 2.4-second seam for all six rotational gait trajectories. A position-continuous loop may still visibly jerk at repetition; this guards against that failure with a 0.05 rad/s velocity-jump budget. This is not a GLB binary or Cycles visual result.
