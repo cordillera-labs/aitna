@@ -1,3 +1,11 @@
+### 2026-11-17 — three-cycle trajectory seam regression and current CI blocker
+
+- **Code:** [1975009](https://github.com/cordillera-labs/aitna/commit/1975009ac7d1de6a0d6215ac8291580c9b7e96b1) adds a six-axis source-side GLB LINEAR interpolation regression at both 2.4 s and 4.8 s loop boundaries, checking seam continuity and sub-0.001 rad off-keyframe error. Execution pending; this is not independent GLB or rendered evidence.
+- **Current-head evidence:** [Debian workflow #44216243439](https://github.com/cordillera-labs/aitna/actions/runs/44216243439) on d808001 failed the mandatory geometry-review parity test: `no_golden` rose from 0 to 6 for the six `anatomy_deform` fixtures. Other graded parity categories showed no new failure. Do not silently re-pin or remove the strict gate; regenerate and inspect the six reference goldens through the established review process.
+- **Render evidence:** [render workflow #44216225169](https://github.com/cordillera-labs/aitna/actions/runs/44216225169) passed real binary root translation (error 0.0000000914 m), but artifact quota prevented GLB delivery and Blender/Cycles inspection. Q7 and all real visual acceptance remain pending.
+- **I0–I3 / Q0–Q7:** I0–I2 unchanged; I3 adds unexecuted multi-cycle seam regression. Q0–Q6 paired organic-shape metrics/renders pending; Q7 real matched Cycles frames pending. PR #47 remains draft.
+- **Next:** Validate the new source regression, generate/review missing anatomy goldens without relaxing parity, restore artifact upload capacity, and inspect corrected/control Cycles frames before accepting quality.
+
 ### 2026-11-17 — all six gait channels receive off-keyframe interpolation audit (execution pending)
 
 - **Code:** [b91c7cb](https://github.com/cordillera-labs/aitna/commit/b91c7cb03d50c8cfdbd0989a93afb2e4307490c6) extends the 60 Hz source interpolation audit beyond hip/knee FK to all six rotational trajectories (including hip abduction, axial rotation, ankle pitch and inversion). At 13%, 37%, and 73% of each frame over the 2.4 s cycle, it compares LINEAR interpolation with the authored analytic q(t), requiring <0.001 rad channel error. This is a new independent source-side angular-fidelity assertion, not a claim that the GLB has been decoded or rendered.
