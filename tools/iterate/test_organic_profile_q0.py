@@ -31,11 +31,13 @@ def section_area(s, major=0.19, minor=0.14):
 
 
 
-def sample_closed_surface(longitudinal=32, radial=24):
+def sample_closed_surface(longitudinal=32, radial=24, *, length=1.0, major=0.19, minor=0.14):
     """Disposable watertight consumer mesh; canonical shape remains profile(s,theta)."""
-    if longitudinal < 2 or radial < 3:
+    if not isinstance(longitudinal, int) or not isinstance(radial, int) or longitudinal < 2 or radial < 3:
         raise ValueError("insufficient tessellation")
-    vertices = [profile(i / longitudinal, 2 * math.pi * j / radial)
+    # Validate dimensions even if the consumer is called without a separate chart sample.
+    profile(0.0, 0.0, length, major, minor)
+    vertices = [profile(i / longitudinal, 2 * math.pi * j / radial, length, major, minor)
                 for i in range(longitudinal + 1) for j in range(radial)]
     faces = []
     for i in range(longitudinal):
@@ -46,7 +48,7 @@ def sample_closed_surface(longitudinal=32, radial=24):
             d = (i + 1) * radial + (j + 1) % radial
             faces.extend(((a, b, c), (b, d, c)))
     start, end = len(vertices), len(vertices) + 1
-    vertices.extend(((0., 0., 0.), (1., 0., 0.)))
+    vertices.extend(((0., 0., 0.), (length, 0., 0.)))
     for j in range(radial):
         nxt = (j + 1) % radial
         faces.append((start, nxt, j))
@@ -105,6 +107,17 @@ class OrganicProfileQ0(unittest.TestCase):
         self.assertLess(errors[2], errors[1])
         self.assertLess(errors[1], errors[0])
         self.assertLess(errors[2], 0.0003)
+
+    def test_scaled_consumer_preserves_chart_and_volume(self):
+        # A consumer must honor physical dimensions, including its cap locations.
+        for length, major, minor in ((2.0, 0.19, 0.14), (0.7, 0.31, 0.08)):
+            vertices, faces = sample_closed_surface(48, 48, length=length, major=major, minor=minor)
+            self.assertEqual(vertices[-1], (length, 0., 0.))
+            self.assertEqual(vertices[0], profile(0, 0, length, major, minor))
+            self.assertEqual(vertices[48 * 48], profile(1, 0, length, major, minor))
+            expected = length * math.fsum(section_area((i + 0.5) / 8192, major, minor)
+                                          for i in range(8192)) / 8192
+            self.assertLess(abs(signed_volume(vertices, faces) - expected) / expected, 0.005)
 
     def test_invalid_domain_rejected(self):
         for s in (-0.01, 1.01, math.nan):
