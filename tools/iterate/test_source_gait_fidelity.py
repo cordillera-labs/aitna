@@ -229,6 +229,33 @@ class SourceGaitFidelity(unittest.TestCase):
                             abs(linear - analytic), 0.001,
                             f"{name} three-cycle seam interpolation at {t}s")
 
+    def test_looped_gait_velocity_is_continuous_at_cycle_boundaries(self):
+        """A loop can be position-continuous but visibly jerk at every repeat.
+
+        Check one-sided analytic finite-difference velocities against the
+        repeated source trajectory. This is a source-side C1 quality gate;
+        actual GLB interpolation and Blender motion remain independent gates.
+        """
+        source = SOURCE.read_text()
+        dt = 1e-4
+        for name in ("hip_ik", "hip_abduction", "hip_axial",
+                     "knee_ik", "ankle_ik", "ankle_inversion"):
+            expression = authored_function(source, name)
+            with self.subTest(trajectory=name):
+                start = evaluate(expression, 0.0)
+                end = evaluate(expression, 2.4)
+                before = evaluate(expression, 2.4 - dt)
+                after = evaluate(expression, dt)
+                left_velocity = (end - before) / dt
+                right_velocity = (after - start) / dt
+                self.assertTrue(math.isfinite(left_velocity))
+                self.assertTrue(math.isfinite(right_velocity))
+                self.assertLess(
+                    abs(left_velocity - right_velocity), 0.05,
+                    f"{name} loop seam velocity jump: "
+                    f"{left_velocity} vs {right_velocity} rad/s",
+                )
+
     def test_root_rail_metric_matches_distance_typed_trajectory(self):
         """Reject a source/rail metric mismatch before exporting a binary GLB.
 
