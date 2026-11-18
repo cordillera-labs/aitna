@@ -30,6 +30,38 @@ def section_area(s, major=0.19, minor=0.14):
     return math.pi * major * minor * taper * taper
 
 
+
+def sample_closed_surface(longitudinal=32, radial=24):
+    """Disposable watertight consumer mesh; canonical shape remains profile(s,theta)."""
+    if longitudinal < 2 or radial < 3:
+        raise ValueError("insufficient tessellation")
+    vertices = [profile(i / longitudinal, 2 * math.pi * j / radial)
+                for i in range(longitudinal + 1) for j in range(radial)]
+    faces = []
+    for i in range(longitudinal):
+        for j in range(radial):
+            a = i * radial + j
+            b = i * radial + (j + 1) % radial
+            c = (i + 1) * radial + j
+            d = (i + 1) * radial + (j + 1) % radial
+            faces.extend(((a, b, c), (b, d, c)))
+    start, end = len(vertices), len(vertices) + 1
+    vertices.extend(((0., 0., 0.), (1., 0., 0.)))
+    for j in range(radial):
+        nxt = (j + 1) % radial
+        faces.append((start, nxt, j))
+        faces.append((end, longitudinal * radial + j, longitudinal * radial + nxt))
+    return vertices, faces
+
+
+def signed_volume(vertices, faces):
+    return math.fsum(
+        (vertices[a][0] * (vertices[b][1] * vertices[c][2] - vertices[b][2] * vertices[c][1])
+         + vertices[a][1] * (vertices[b][2] * vertices[c][0] - vertices[b][0] * vertices[c][2])
+         + vertices[a][2] * (vertices[b][0] * vertices[c][1] - vertices[b][1] * vertices[c][0])) / 6
+        for a, b, c in faces)
+
+
 class OrganicProfileQ0(unittest.TestCase):
     def test_elliptical_taper_and_end_derivatives(self):
         self.assertGreater(section_area(0.5), section_area(0))
@@ -52,6 +84,27 @@ class OrganicProfileQ0(unittest.TestCase):
                 self.assertGreater(section_area(s), 0)
                 a, b = profile(s, 0), profile(s, 2*math.pi)
                 self.assertLess(math.dist(a, b), 1e-12)
+
+
+    def test_closed_consumer_manifold_and_volume_convergence(self):
+        reference = sum(section_area((i + 0.5) / 8192) for i in range(8192)) / 8192
+        errors = []
+        for longitudinal, radial in ((12, 12), (24, 24), (48, 48)):
+            vertices, faces = sample_closed_surface(longitudinal, radial)
+            edges = {}
+            for a, b, c in faces:
+                self.assertEqual(len({a, b, c}), 3)
+                for u, v in ((a, b), (b, c), (c, a)):
+                    edges.setdefault(tuple(sorted((u, v))), []).append((u, v))
+            self.assertTrue(all(len(uses) == 2 and uses[0] == uses[1][::-1]
+                                for uses in edges.values()))
+            self.assertEqual(len(vertices) - len(edges) + len(faces), 2)
+            volume = signed_volume(vertices, faces)
+            self.assertGreater(volume, 0)
+            errors.append(abs(volume - reference))
+        self.assertLess(errors[2], errors[1])
+        self.assertLess(errors[1], errors[0])
+        self.assertLess(errors[2], 0.0003)
 
     def test_invalid_domain_rejected(self):
         for s in (-0.01, 1.01, math.nan):
