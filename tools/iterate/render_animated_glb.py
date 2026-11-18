@@ -64,7 +64,7 @@ def import_tissue(path, corrected, expected_correctives):
         # Render it in BOTH imports: hiding it in the control makes paired
         # pixel/silhouette differences measure background changes as tissue.
         o.hide_render = o != tissue and o not in ground
-    return tissue
+    return tissue, ground
 
 
 def coords(obj, frame):
@@ -259,8 +259,19 @@ def main():
     length, count = animation_duration(opt.corrected)
     control_length, _ = animation_duration(opt.control)
     assert abs(length - control_length) < 0.01, "control clip duration differs"
-    corrected = import_tissue(opt.corrected, True, opt.expected_correctives)
-    control = import_tissue(opt.control, False, opt.expected_correctives)
+    corrected, corrected_ground = import_tissue(opt.corrected, True, opt.expected_correctives)
+    control, control_ground = import_tissue(opt.control, False, opt.expected_correctives)
+    # Keep only the active variant's ground visible. Two coincident imported
+    # ground meshes would otherwise z-fight and corrupt matched Cycles pixels.
+    assert not (set(corrected_ground) & set(control_ground))
+    def show_variant(label):
+        corrected.hide_render = label != "corrected"
+        control.hide_render = label != "control"
+        for ground in corrected_ground:
+            ground.hide_render = label != "corrected"
+        for ground in control_ground:
+            ground.hide_render = label != "control"
+
     fractions = [0, .25, .5, .75, 1]
     frames = [round(f * length * scene.render.fps) for f in fractions]
     assert len(set(frames)) == len(frames)
@@ -353,8 +364,7 @@ def main():
     assert math.isfinite(span) and span > 1e-3
     cameras = setup_scene(opt.size, opt.samples, center, span)
     for label in ("corrected", "control"):
-        corrected.hide_render = label != "corrected"
-        control.hide_render = label != "control"
+        show_variant(label)
         for f, frame in zip(fractions, frames):
             scene.frame_set(frame)
             for view, camera in cameras.items():
@@ -366,8 +376,7 @@ def main():
                 print("RENDER", path, flush=True)
     # Full-resolution motion sequence from the actual imported animated GLB.
     # Keep the five-pose corrected/control diagnostic images unchanged.
-    corrected.hide_render = False
-    control.hide_render = True
+    show_variant("corrected")
     scene.camera = cameras["oblique" if opt.fixture == "leg" else "bend"]
     motion_frames = [round(i * length * scene.render.fps / (opt.motion_frames - 1))
                      for i in range(opt.motion_frames)]
@@ -391,7 +400,7 @@ def main():
         "motion_frames": motion_frames,
         "motion_view": "oblique" if opt.fixture == "leg" else "bend",
         "fixture": opt.fixture,
-        "ground_witness": "source-authored concrete_ground GLB mesh" if opt.fixture == "leg" else None,
+        "ground_witness": "one source-authored concrete_ground per active GLB variant" if opt.fixture == "leg" else None,
         "resolution": opt.size,
         "samples": opt.samples,
         "corrected_mesh": corrected.name,
