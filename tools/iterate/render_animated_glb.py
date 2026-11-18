@@ -136,6 +136,11 @@ def triangle_quality(corrected, control, triangles):
     collapsed = 0
     min_area_ratio = float("inf")
     max_area_ratio = 0.0
+    area_ratios = []
+    # Compare the same rest-domain triangles in both independently evaluated
+    # GLB imports. These are sampled quality measurements, not authored offsets.
+    max_edge_strain = 0.0
+    edge_strains = []
     for i, j, k in triangles:
         a0, a1, a2 = (Vector(control[v]) for v in (i, j, k))
         b0, b1, b2 = (Vector(corrected[v]) for v in (i, j, k))
@@ -146,16 +151,33 @@ def triangle_quality(corrected, control, triangles):
             collapsed += 1
             continue
         ratio = ab / aa
+        area_ratios.append(ratio)
         min_area_ratio = min(min_area_ratio, ratio)
         max_area_ratio = max(max_area_ratio, ratio)
+        for p, q, r, z in ((a0, a1, b0, b1),
+                            (a1, a2, b1, b2),
+                            (a2, a0, b2, b0)):
+            original = (q - p).length
+            if original > 1e-12:
+                strain = abs((z - r).length / original - 1.0)
+                edge_strains.append(strain)
+                max_edge_strain = max(max_edge_strain, strain)
         if na.dot(nb) < 0:
             inverted += 1
+    area_ratios.sort()
+    edge_strains.sort()
+    def percentile(values, fraction):
+        return values[min(len(values) - 1, math.ceil(fraction * len(values)) - 1)] if values else None
     return {
         "triangle_count": len(triangles),
         "collapsed_triangle_count": collapsed,
         "reversed_vs_control_triangle_count": inverted,
         "min_area_ratio_vs_control": min_area_ratio if math.isfinite(min_area_ratio) else None,
         "max_area_ratio_vs_control": max_area_ratio,
+        "p05_area_ratio_vs_control": percentile(area_ratios, .05),
+        "p95_area_ratio_vs_control": percentile(area_ratios, .95),
+        "p95_abs_edge_strain_vs_control": percentile(edge_strains, .95),
+        "max_abs_edge_strain_vs_control": max_edge_strain,
     }
 
 
