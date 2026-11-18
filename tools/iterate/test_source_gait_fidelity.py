@@ -268,6 +268,40 @@ class SourceGaitFidelity(unittest.TestCase):
             self.assertGreaterEqual(value, lower - 1e-10)
             self.assertLessEqual(value, upper + 1e-10)
 
+    def test_root_distance_interpolation_remains_physical_across_cycle_seams(self):
+        """Audit the once-only metre channel on the actual three-cycle timeline.
+
+        A periodic wrap mistakenly applied to root travel can pass tests that
+        only inspect the first cycle or the source endpoints. Sample the same
+        60 Hz LINEAR schedule used for rotational channels, including both
+        2.4 s seams and interior off-keyframe times.
+        """
+        source = SOURCE.read_text()
+        root = authored_function(source, "root_progress")
+        maximum = 0.0
+        last = -math.inf
+        for frame in range(432):
+            left = frame / 60
+            right = (frame + 1) / 60
+            a = evaluate(root, left)
+            b = evaluate(root, right)
+            self.assertGreater(b, a, "root translation must not wrap or reverse")
+            for fraction in (0.13, 0.37, 0.73):
+                t = left + fraction * (right - left)
+                interpolated = a + fraction * (b - a)
+                analytic = evaluate(root, t)
+                self.assertGreater(interpolated, last)
+                self.assertGreaterEqual(interpolated, -1e-10)
+                self.assertLessEqual(interpolated, 1.38 + 1e-10)
+                self.assertTrue(math.isfinite(interpolated))
+                maximum = max(maximum, abs(interpolated - analytic))
+                last = interpolated
+        self.assertLess(maximum, 1e-8,
+                        f"physical root LINEAR interpolation error: {maximum} m")
+        for seam in (2.4, 4.8):
+            self.assertAlmostEqual(evaluate(root, seam), 1.38 * seam / 7.2,
+                                   delta=1e-10)
+
     def test_root_progress_is_unwrapped_and_physical(self):
         source = SOURCE.read_text()
         progress = authored_function(source, "root_progress")
