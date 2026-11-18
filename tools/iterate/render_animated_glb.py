@@ -37,8 +37,16 @@ def animation_duration(path):
             acc = doc["accessors"][sampler["input"]]
             view = doc["bufferViews"][acc["bufferView"]]
             assert acc["type"] == "SCALAR" and acc["componentType"] == 5126
+            # glTF accessors can be interleaved: bufferView.byteStride is
+            # authoritative, not a tightly packed four-byte assumption.
+            stride = view.get("byteStride", 4)
+            assert stride >= 4 and stride % 4 == 0, (
+                f"invalid animation time accessor stride: {stride}")
             offset = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
-            times.extend(struct.unpack_from("<f", binary, offset + 4*i)[0]
+            assert offset >= 0 and acc["count"] > 0
+            assert offset + (acc["count"] - 1) * stride + 4 <= len(binary), (
+                "animation time accessor exceeds GLB binary chunk")
+            times.extend(struct.unpack_from("<f", binary, offset + stride*i)[0]
                          for i in range(acc["count"]))
     assert times and all(math.isfinite(x) for x in times) and max(times) > 0
     return max(times), len(doc["animations"])
