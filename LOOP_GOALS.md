@@ -1,3 +1,11 @@
+### 2026-11-17 — loop-seam C1 motion-quality regression (execution pending)
+
+- **Code:** [4393cc9](https://github.com/cordillera-labs/aitna/commit/4393cc99887068c1e26259546305625a05a07bc0) adds a source-side one-sided finite-difference velocity continuity check at the 2.4-second seam for all six rotational gait trajectories. A position-continuous loop may still visibly jerk at repetition; this guards against that failure with a 0.05 rad/s velocity-jump budget. This is not a GLB binary or Cycles visual result.
+- **CI at inspection:** [Debian #44237809198](https://github.com/cordillera-labs/aitna/actions/runs/44237809198) on prior head 7afe3d4 failed at required geometry-review parity; [render #44237792950](https://github.com/cordillera-labs/aitna/actions/runs/44237792950) on 30ac280 was queued. Previously verified GLB root error 0.0000000914 m remains the last confirmed binary-motion evidence. Six missing anatomy goldens and artifact quota remain the last confirmed blockers; do not weaken either gate.
+- **Reproduce:** `python3 -m unittest tools.iterate.test_source_gait_fidelity -v`; then strict source-to-GLB audit and genuine Blender/Cycles corrected/control renders. New test execution and rendered inspection pending.
+- **I0–I3 / Q0–Q7:** I0–I2 unchanged; I3 adds C1 seam-quality source coverage. Q0–Q6 matched anatomy experiments remain pending; Q7 real render and visual inspection pending. PR #47 stays draft.
+- **Next:** Examine current-head CI failures, restore quota, generate/review goldens, inspect real matched Cycles frames, and prioritize Q0/Q1 organic profile/skin field quality.
+
 ### 2026-11-17 — physical root interpolation across three cycle seams (execution pending)
 
 - **Code:** [30ac280](https://github.com/cordillera-labs/aitna/commit/30ac2809a4cda87aaa0b948aed81077f20ab66a7) adds a source-side 60 Hz LINEAR interpolation audit of the distance-typed root trajectory across all 7.2 seconds, including 2.4 s and 4.8 s seams. It checks strictly forward metre travel, finite bounded off-keyframe values and analytic interpolation error below 1e-8 m. This specifically rejects accidental root loop wrapping; it does not replace the independent production GLB binary-motion gate.
