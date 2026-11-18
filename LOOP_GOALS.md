@@ -1,3 +1,10 @@
+### 2026-11-18 — period-scaled IK Jacobian velocity regression (execution pending)
+
+- **Code:** [d74f521](https://github.com/cordillera-labs/aitna/commit/d74f521f2db226c92da32f806e23f76e814a3f45) extends the independent position-difference versus analytic joint-rate regression from the default 2.4 s cycle to 1.2, 2.4, and 4.8 s. Time steps and tolerances scale with period, exposing any hard-coded cycle duration in the IK velocity path while preserving the typed trajectory law q(t).
+- **Reproduce:** `python3 -m unittest tools.iterate.test_source_gait_fidelity.SourceGaitFidelity.test_analytic_joint_rates_match_independent_finite_differences -v`. **Not executed** in this environment; no checkout or actual Blender render was available. A historical leg run #44277473111 was rechecked: export-leg failed at mandatory `actions/upload-artifact@v4`, and Blender was skipped. This is not current-head CI evidence.
+- **I0–I3 / Q0–Q7:** No source grammar, field semantics or GLB exporter changes this iteration. Q1/Q7 motion verification now covers time scaling; Q0 tapered organic geometry, Q1 path-arc-length influences, Q2–Q6 anatomy and Q7 actual Cycles image acceptance remain pending. Six anatomy goldens and artifact capacity are last-known blockers, not freshly confirmed current-head failures.
+- **Next:** run current-head test and CI, inspect the first failing job logs, restore required artifact delivery and inspect authentic matched Blender/Cycles renders. Prioritize actual Q0 geometry and Q1 skin-influence improvements; keep PR #47 draft.
+
 ### 2026-11-18 — independent IK Jacobian velocity cross-check (execution pending)
 
 - **Code:** [4d67dc4](https://github.com/cordillera-labs/aitna/commit/4d67dc4a30958b097acca317ed9c75f269ca4842) adds a source-level finite-difference oracle for the analytic three-joint angular velocity evaluator. At 238 interior gait samples (excluding stance/swing boundaries), independently differentiate the position-level IK and compare each hip/knee/ankle rate to the Jacobian solver within 2e-5 rad/s. This catches sign/axis mistakes that could mislead gait sampling-budget and visible-motion analysis.
