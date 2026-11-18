@@ -8,7 +8,7 @@ import re
 import unittest
 from pathlib import Path
 
-from tools.iterate.leg_gait_ik import gait, forward_leg
+from tools.iterate.leg_gait_ik import gait, forward_leg, foot_kinematics
 
 SOURCE = Path(__file__).resolve().parents[1] / "research/quality_fixtures/stacked_six_dof_leg_traveling_root.aitna"
 
@@ -31,6 +31,29 @@ def evaluate(expression, t):
 
 
 class SourceGaitFidelity(unittest.TestCase):
+    def test_stance_to_swing_foot_velocity_and_acceleration_are_continuous(self):
+        """Q1 motion-quality oracle: no impulsive foot motion at contact transitions.
+
+        Test the analytic IK target, not a rendered approximation. The foot
+        must be stationary through stance and enter/leave swing with C2
+        continuity. The GLB and Cycles gates remain independent.
+        """
+        period = 2.4
+        stance_end = period * 0.60
+        for boundary in (stance_end, period):
+            with self.subTest(boundary=boundary):
+                epsilon = 1e-5
+                before = foot_kinematics(boundary - epsilon)
+                after = foot_kinematics(boundary + epsilon)
+                self.assertTrue(all(math.isfinite(v) for v in (*before, *after)))
+                for i, (left, right) in enumerate(zip(before, after)):
+                    tolerance = 0.001 if i < 2 else 0.01
+                    self.assertLess(abs(left - right), tolerance,
+                                    f"foot derivative {i} jumps at {boundary}s")
+        for i in range(1201):
+            t = stance_end * i / 1201
+            self.assertEqual(foot_kinematics(t), (0.0, 0.0, 0.0, 0.0))
+
     def test_fourier_trajectories_against_independent_ik(self):
         source = SOURCE.read_text()
         functions = [authored_function(source, n) for n in ("hip_ik", "knee_ik", "ankle_ik")]
