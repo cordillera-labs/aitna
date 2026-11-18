@@ -272,6 +272,20 @@ def main():
         for ground in control_ground:
             ground.hide_render = label != "control"
 
+    # Source-authored ground is a comparison witness, not a deformation
+    # target. Both independent GLB imports must have identical ground geometry
+    # or paired pixels can misattribute background differences to correctives.
+    if opt.fixture == "leg":
+        assert len(corrected_ground) == len(control_ground) == 1
+        ground_a = coords(corrected_ground[0], 0)
+        ground_b = coords(control_ground[0], 0)
+        assert len(ground_a) == len(ground_b) and ground_a, (
+            "corrected/control ground topology differs")
+        assert all(math.isfinite(v) for p in ground_a + ground_b for v in p)
+        ground_delta = displacement(ground_a, ground_b)
+        assert ground_delta <= 1e-6, (
+            f"corrected/control ground geometry differs by {ground_delta} m")
+
     fractions = [0, .25, .5, .75, 1]
     frames = [round(f * length * scene.render.fps) for f in fractions]
     assert len(set(frames)) == len(frames)
