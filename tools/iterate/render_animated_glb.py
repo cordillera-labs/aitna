@@ -282,6 +282,13 @@ def main():
         assert len(ground_a) == len(ground_b) and ground_a, (
             "corrected/control ground topology differs")
         assert all(math.isfinite(v) for p in ground_a + ground_b for v in p)
+        # Matching vertex positions alone is insufficient: differing face
+        # winding or connectivity changes normals, shadows and silhouettes.
+        # Compare evaluated triangle indices from both independent imports.
+        ground_faces_a = evaluated_triangles(corrected_ground[0])
+        ground_faces_b = evaluated_triangles(control_ground[0])
+        assert ground_faces_a and ground_faces_a == ground_faces_b, (
+            "corrected/control ground triangle connectivity or winding differs")
         ground_delta = displacement(ground_a, ground_b)
         assert ground_delta <= 1e-6, (
             f"corrected/control ground geometry differs by {ground_delta} m")
