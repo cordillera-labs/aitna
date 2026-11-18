@@ -40,20 +40,24 @@ class SourceGaitFidelity(unittest.TestCase):
         """
         from tools.iterate.leg_gait_ik import joint_kinematics
 
-        period = 2.4
-        h = 1e-5
-        for i in range(1, 240):
-            t = period * i / 240
-            if min(abs(t - 0.60 * period), t, period - t) < 0.005:
-                continue
-            before = gait(t - h)[:3]
-            after = gait(t + h)[:3]
-            rates = joint_kinematics(t)
-            for axis, (left, right, rate) in enumerate(zip(before, after, rates)):
-                with self.subTest(t=t, axis=axis):
-                    self.assertTrue(math.isfinite(rate))
-                    numerical = (right - left) / (2 * h)
-                    self.assertAlmostEqual(rate, numerical, delta=2e-5)
+        # Scaling the cycle duration changes angular velocity by 1/period,
+        # but must not change the physical pose at the same phase. Checking
+        # several periods catches hidden hard-coded 2.4-second derivatives.
+        for period in (1.2, 2.4, 4.8):
+            h = period * 1e-5 / 2.4
+            for i in range(1, 240):
+                t = period * i / 240
+                if min(abs(t - 0.60 * period), t, period - t) < period * 0.005 / 2.4:
+                    continue
+                before = gait(t - h, period=period)[:3]
+                after = gait(t + h, period=period)[:3]
+                rates = joint_kinematics(t, period=period)
+                for axis, (left, right, rate) in enumerate(zip(before, after, rates)):
+                    with self.subTest(period=period, t=t, axis=axis):
+                        self.assertTrue(math.isfinite(rate))
+                        numerical = (right - left) / (2 * h)
+                        self.assertAlmostEqual(rate, numerical,
+                                               delta=2e-5 * 2.4 / period)
 
     def test_stance_to_swing_foot_velocity_and_acceleration_are_continuous(self):
         """Q1 motion-quality oracle: no impulsive foot motion at contact transitions.
