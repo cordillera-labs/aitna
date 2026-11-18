@@ -1,3 +1,10 @@
+### 2026-11-18 — GLB animation-time accessor stride fix (render pending)
+
+- **Code:** [c482cb5](https://github.com/cordillera-labs/aitna/commit/c482cb5a040c060d6e783633746701c152a0e30e) fixes the independent Blender witness's GLB animation duration reader to respect `bufferView.byteStride` instead of assuming tightly packed float timestamps. Rejects invalid stride, empty accessors and out-of-bounds reads. This avoids misinterpreting interleaved glTF animation-time accessors and selecting incorrect evaluation frames. It does not alter source trajectories or exported geometry.
+- **Evidence:** GitHub accepted the code commit. No Blender/Cycles execution, paired images or numerical quality metrics verified in this iteration; the required render gate remains pending. Existing artifact quota and anatomy golden failures are last-known blockers, not newly confirmed current-head logs.
+- **I0–I3 / Q0–Q7:** Existing typed trajectory and rest-field integration unchanged. Q0–Q6 organic quality experiments and Q7 authentic visual acceptance remain pending. Keep PR #47 draft.
+- **Next:** run the mandatory current-head GLB/Cycles jobs and inspect matched renders; restore artifact quota and missing goldens; then prioritize Q0 tapered profiles and Q1 path-arc-length influence fields.
+
 ### 2026-11-18 — temporal ground invariance across sampled imported gait poses (render pending)
 
 - **Code:** [a64b5d8](https://github.com/cordillera-labs/aitna/commit/a64b5d8e6a961a16b5f26b65f4c0e3cbd907f248) extends the Blender/Cycles corrected/control ground witness from frame-zero spatial/topological parity to all five sampled gait poses. Each independently imported ground must remain finite, retain vertex count, stay within 1e-6 m of its own initial world-space geometry, and match its counterpart at every sampled time. This detects accidentally animated ground transforms/skin, which would contaminate matched silhouettes, shadows and strain interpretation. Only consumer-side sampled mesh checks; continuous rest-field authoring remains unchanged.
