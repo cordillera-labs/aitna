@@ -55,14 +55,15 @@ def import_tissue(path, corrected, expected_correctives):
     if corrected:
         keys = tissue.data.shape_keys
         assert keys and len(keys.key_blocks) >= expected_correctives + 1, (f"expected {expected_correctives} corrective morphs")
+    ground = [o for o in meshes if "concrete_ground" in o.name]
     if expected_correctives == 2:
-        ground = [o for o in meshes if "concrete_ground" in o.name]
         assert len(ground) == 1, (
             f"source-authored concrete_ground absent from imported GLB: {[o.name for o in meshes]}")
     for o in meshes:
-        # Keep only the authored ground in addition to the skinned tissue.
-        # The ground is imported from the actual GLB, never built in Blender.
-        o.hide_render = o != tissue and not ("concrete_ground" in o.name and corrected)
+        # The authored ground is a shared visual witness, not a corrective.
+        # Render it in BOTH imports: hiding it in the control makes paired
+        # pixel/silhouette differences measure background changes as tissue.
+        o.hide_render = o != tissue and o not in ground
     return tissue
 
 
