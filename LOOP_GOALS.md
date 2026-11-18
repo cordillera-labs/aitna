@@ -1,3 +1,10 @@
+### 2026-11-18 — strict imported-ground triangle topology and winding (render pending)
+
+- **Code:** [78c23f7](https://github.com/cordillera-labs/aitna/commit/78c23f78ed69cb21fa5c42115ad89d3c038333c0) strengthens the real Blender corrected/control ground witness: matching vertex positions alone does not guarantee matching surface connectivity, normals, shadows, or winding. Compare nonempty evaluated glTF-imported ground triangle-index sequences before accepting paired images, alongside the existing <=1e-6 m world-space vertex parity. This is a consumer-side sampled-mesh check, not canonical vertex-indexed authoring.
+- **Evidence:** GitHub accepted the code commit. Current-head PR-triggered run lookup returned no runs for the previously inspected SHA; that lookup does not cover push-triggered runs. No Blender/Cycles execution or image inspection occurred in this iteration. The last confirmed failure remains mandatory artifact-storage quota at GLB upload, with six missing anatomy goldens separately blocking Debian parity.
+- **I0–I3 / Q0–Q7:** Source trajectories, field semantics, and previously verified binary motion unchanged. Q0–Q6 actual organic-quality comparisons and Q7 genuine Cycles acceptance remain pending; PR #47 stays draft.
+- **Next:** restore mandatory artifact delivery, execute Blender and inspect actual corrected/control PNGs and triangle/strain measurements; review missing anatomy goldens, then implement Q0 tapered profiles and Q1 arc-length skin fields.
+
 ### 2026-11-18 — independent GLB ground-geometry parity (render pending)
 
 - **Code:** [3a113d8](https://github.com/cordillera-labs/aitna/commit/3a113d8c2b0e640d7b5964c7fc36800065fcae25) adds a strict world-space ground-geometry parity assertion to the real Blender/Cycles corrected/control renderer. The previous variant visibility isolation alone could not detect different authored ground coordinates; the new gate checks imported ground count, topology/vertex count, finite coordinates, and maximum world-space discrepancy <= 1e-6 m before paired images are accepted. This is independent consumer-side verification, not vertex-indexed canonical authoring.
