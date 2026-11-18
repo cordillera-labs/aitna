@@ -44,10 +44,23 @@ def animation_duration(path):
                 f"invalid animation time accessor stride: {stride}")
             offset = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
             assert offset >= 0 and acc["count"] > 0
+            # The accessor must fit its declared bufferView, not merely the
+            # enclosing BIN chunk: otherwise a malformed view can silently
+            # read unrelated animation or mesh bytes.
+            relative_offset = acc.get("byteOffset", 0)
+            extent = relative_offset + (acc["count"] - 1) * stride + 4
+            assert view.get("buffer", 0) == 0, "GLB animation accessor references external buffer"
+            assert relative_offset >= 0 and extent <= view["byteLength"], (
+                "animation time accessor exceeds its bufferView")
             assert offset + (acc["count"] - 1) * stride + 4 <= len(binary), (
                 "animation time accessor exceeds GLB binary chunk")
-            times.extend(struct.unpack_from("<f", binary, offset + stride*i)[0]
-                         for i in range(acc["count"]))
+            sample_times = [struct.unpack_from("<f", binary, offset + stride*i)[0]
+                            for i in range(acc["count"])]
+            assert all(math.isfinite(t) and t >= 0 for t in sample_times), (
+                "animation time accessor contains invalid timestamps")
+            assert all(b > a for a, b in zip(sample_times, sample_times[1:])), (
+                "animation timestamps must be strictly increasing")
+            times.extend(sample_times)
     assert times and all(math.isfinite(x) for x in times) and max(times) > 0
     return max(times), len(doc["animations"])
 
