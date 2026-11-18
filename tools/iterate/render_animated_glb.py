@@ -334,6 +334,21 @@ def main():
             "control_bounds_extent_m": extents[1],
             "bounds_extent_delta_m": [x-y for x, y in zip(*extents)],
         })
+        # The source-authored ground must remain identical throughout the
+        # imported animation, not only at frame zero. Animated transforms or
+        # accidental skinning on either copy would invalidate paired renders.
+        if opt.fixture == "leg":
+            ground_a_frame = coords(corrected_ground[0], frame)
+            ground_b_frame = coords(control_ground[0], frame)
+            assert len(ground_a_frame) == len(ground_a)
+            assert len(ground_b_frame) == len(ground_b)
+            assert all(math.isfinite(v) for p in ground_a_frame + ground_b_frame for v in p)
+            assert displacement(ground_a_frame, ground_a) <= 1e-6, (
+                f"corrected ground moved at frame {frame}")
+            assert displacement(ground_b_frame, ground_b) <= 1e-6, (
+                f"control ground moved at frame {frame}")
+            assert displacement(ground_a_frame, ground_b_frame) <= 1e-6, (
+                f"corrected/control ground diverged at frame {frame}")
         bounds.extend(a)
         bounds.extend(b)
     # Independent joint-motion evidence: a static rig with animated morphs
