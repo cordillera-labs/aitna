@@ -1,3 +1,10 @@
+### 2026-11-18 — C2 foot contact quality regression (execution pending)
+
+- **Code:** [99b45e9](https://github.com/cordillera-labs/aitna/commit/99b45e98361fa4ee4d626880575864e482de2c88) adds an independent analytic IK foot-contact transition test. It compares one-sided foot velocity and acceleration at stance-to-swing and cycle boundaries and verifies zero velocity/acceleration throughout stance. This is a motion-quality regression for Q1/Q7, not an exporter or Cycles success claim.
+- **Reproduce:** `python3 -m unittest tools.iterate.test_source_gait_fidelity -v`. This test has **not executed** in this iteration. The prior source/binary motion evidence remains documented below; current-head mandatory CI and real Blender/Cycles paired images are unverified.
+- **I0–I3 / Q0–Q7:** Existing typed trajectories, displace/correct and rest-field semantics unchanged. Q0 tapered anatomy still requires substantive implementation; Q1 adds a C2 foot-contact oracle but path-arc-length skin weights remain pending. Q2–Q6 paired geometry experiments and Q7 real Cycles visual acceptance remain pending.
+- **Blockers / next:** Inspect first current-head CI failure, repair artifact quota and six missing anatomy goldens, run and inspect authentic paired Cycles renders, then prioritize Q0 organic profiles and Q1 skin influence quality. Keep PR #47 draft.
+
 ### 2026-11-18 — reject malformed GLB animation timestamp views (execution pending)
 
 - **Code:** [685fbde](https://github.com/cordillera-labs/aitna/commit/685fbde711562e5a01ae71291f8882cd3fa89f39) strengthens the independent Blender GLB duration reader. Timestamp accessors must fit their declared bufferView (not merely the containing BIN chunk), reference the GLB binary buffer, contain finite nonnegative values and be strictly increasing per sampler. This prevents silently reading adjacent data or accepting invalid animation timing during independent pose/render acceptance.
