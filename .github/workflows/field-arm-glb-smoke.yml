@@ -468,7 +468,7 @@ jobs:
               'corrective geometry exists but produces no visible matched-pixel '
               f'difference: {paired_differences}')
           (out / 'paired-pixel-differences.json').write_text(
-              json.dumps(paired_differences, indent=2) + '\\n')
+              json.dumps(paired_differences, indent=2) + '\n')
           print('Corrected/control changed pixels (RGB delta >= 8):',
                 paired_differences)
           sheet.save(out / 'contact-sheet.png')
