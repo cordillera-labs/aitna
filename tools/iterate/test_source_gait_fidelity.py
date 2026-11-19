@@ -3,7 +3,9 @@
 Run: python3 -m unittest tools.iterate.test_source_gait_fidelity -v
 This audits source expressions, not GLB interpolation or rendered anatomy.
 """
+import ast
 import math
+import operator
 import re
 import unittest
 from pathlib import Path
@@ -20,17 +22,52 @@ def authored_function(source, name):
     if not match:
         raise AssertionError(f"missing source trajectory {name}")
     expression = match.group(1)
-    # Explicitly restrict this numerical audit to arithmetic and sin/cos.
-    if not re.fullmatch(r"[0-9.t +*()/\-sincos]+", expression):
-        raise AssertionError(f"unexpected expression in {name}")
-    return compile(expression, f"<{name}>", "eval")
+    return ast.parse(expression, mode="eval")
+
+
+_BINARY = {ast.Add: operator.add, ast.Sub: operator.sub,
+           ast.Mult: operator.mul, ast.Div: operator.truediv}
+_UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+_TRIG = {"sin": math.sin, "cos": math.cos}
 
 
 def evaluate(expression, t):
-    return eval(expression, {"__builtins__": {}}, {"t": t, "sin": math.sin, "cos": math.cos})
+    """Interpret the source audit's explicit numeric subset; never execute Python."""
+    def walk(node):
+        if isinstance(node, ast.Expression):
+            return walk(node.body)
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return float(node.value)
+        if isinstance(node, ast.Name) and node.id == "t":
+            return t
+        if isinstance(node, ast.BinOp) and type(node.op) in _BINARY:
+            return _BINARY[type(node.op)](walk(node.left), walk(node.right))
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY:
+            return _UNARY[type(node.op)](walk(node.operand))
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id in _TRIG and len(node.args) == 1
+                and not node.keywords):
+            return _TRIG[node.func.id](walk(node.args[0]))
+        raise ValueError(f"unsupported authored trajectory expression: {ast.dump(node)}")
+
+    value = walk(expression)
+    if not math.isfinite(value):
+        raise ValueError("nonfinite authored trajectory sample")
+    return value
 
 
 class SourceGaitFidelity(unittest.TestCase):
+    def test_trajectory_audit_rejects_python_execution(self):
+        for source in ("__import__('os').system('echo unsafe')",
+                       "t.__class__", "[t for t in (1,)]",
+                       "sin(t, t)", "pow(t, 2)", "1e309"):
+            with self.subTest(source=source):
+                with self.assertRaises((ValueError, SyntaxError)):
+                    evaluate(ast.parse(source, mode="eval"), 0.5)
+        self.assertAlmostEqual(
+            evaluate(ast.parse("sin(t) + cos(-t) / 2", mode="eval"), 0.5),
+            math.sin(0.5) + math.cos(-0.5) / 2)
+
     def test_analytic_joint_rates_match_independent_finite_differences(self):
         """Catch IK Jacobian sign/axis errors before trusting gait sampling budgets.
 
