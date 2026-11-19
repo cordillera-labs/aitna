@@ -24,13 +24,18 @@ def arc_length(t, *, length=1., bend=.3, steps=512):
                      for i in range(steps)) * dt
 
 
-def influence(t, *, length=1., bend=.3, center_fraction=.5, width_fraction=.25):
+def influence(t, *, length=1., bend=.3, center_fraction=.5, width_fraction=.25, width_meters=None):
     """Parent/child weights derived from a C1 scalar spatial mask."""
-    if not 0 < width_fraction <= 1 or not 0 <= center_fraction <= 1:
+    if not math.isfinite(center_fraction) or not 0 <= center_fraction <= 1:
+        raise ValueError("invalid influence center")
+    if not math.isfinite(width_fraction) or not 0 < width_fraction <= 1:
         raise ValueError("invalid influence support")
+    if width_meters is not None and (not math.isfinite(width_meters) or width_meters <= 0):
+        raise ValueError("invalid physical support width")
     total = arc_length(1., length=length, bend=bend)
     s = arc_length(t, length=length, bend=bend) / total
-    child = smoothstep01((s - center_fraction) / width_fraction + .5)
+    width = width_fraction if width_meters is None else width_meters / total
+    child = smoothstep01((s - center_fraction) / width + .5)
     return (1. - child, child)
 
 
@@ -67,6 +72,30 @@ class ArcLengthInfluenceQ1(unittest.TestCase):
             a = influence(t, length=1., bend=.3)
             b = influence(t, length=3., bend=.9)
             self.assertLess(max(abs(x-y) for x, y in zip(a, b)), 1e-12)
+
+    def test_physical_support_width_is_not_normalized_by_model_scale(self):
+        # An authored 0.2 m transition must stay 0.2 m after rescaling the host.
+        for length in (1., 2., 4.):
+            # Straight centerline: t is distance / length.
+            left = influence((length / 2 - .1) / length, length=length,
+                             bend=0., width_meters=.2)[1]
+            middle = influence(.5, length=length, bend=0., width_meters=.2)[1]
+            right = influence((length / 2 + .1) / length, length=length,
+                              bend=0., width_meters=.2)[1]
+            self.assertAlmostEqual(left, 0., places=12)
+            self.assertAlmostEqual(middle, .5, places=12)
+            self.assertAlmostEqual(right, 1., places=12)
+
+    def test_nonfinite_and_nonpositive_support_rejected(self):
+        for bad in (float("nan"), float("inf"), -float("inf"), 0., -.1):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    influence(.5, width_fraction=bad)
+                with self.assertRaises(ValueError):
+                    influence(.5, width_meters=bad)
+        for bad in (float("nan"), float("inf"), -float("inf")):
+            with self.assertRaises(ValueError):
+                influence(.5, center_fraction=bad)
 
 
 if __name__ == "__main__":
