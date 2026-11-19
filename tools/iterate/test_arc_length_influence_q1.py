@@ -44,8 +44,24 @@ def influence_at_distance(distance_meters, total_meters, *, center_fraction=.5,
         if not math.isfinite(width_meters) or width_meters <= 0:
             raise ValueError("invalid physical support width")
         width = width_meters
+    # Finite inputs can still overflow products or quotients (e.g. huge
+    # model extent and tiny authored width). Reject instead of silently
+    # producing saturated weights or losing the transition altogether.
     center = center_fraction * total_meters
-    child = smoothstep01((distance_meters - center) / width + .5)
+    if not math.isfinite(width) or width <= 0 or not math.isfinite(center):
+        raise ValueError("unrepresentable physical influence support")
+    offset = distance_meters - center
+    if not math.isfinite(offset):
+        raise ValueError("unrepresentable physical influence offset")
+    # Avoid offset/width overflow for samples far outside the support:
+    # the field is exactly constant there, and this also preserves C1.
+    half_width = width / 2.
+    if offset <= -half_width:
+        child = 0.
+    elif offset >= half_width:
+        child = 1.
+    else:
+        child = smoothstep01(offset / width + .5)
     return (1. - child, child)
 
 
@@ -73,6 +89,20 @@ class ArcLengthInfluenceQ1(unittest.TestCase):
             with self.subTest(distance=distance, total=total):
                 with self.assertRaises(ValueError):
                     influence_at_distance(distance, total)
+
+    def test_extreme_finite_metrics_are_safe_or_rejected(self):
+        # Large finite distances outside a narrow support saturate exactly,
+        # rather than overflowing a quotient and generating NaN.
+        self.assertEqual(influence_at_distance(0., 1e300, width_meters=1e-300),
+                         (1., 0.))
+        self.assertEqual(influence_at_distance(1e300, 1e300, width_meters=1e-300),
+                         (0., 1.))
+        for kwargs in (dict(width_fraction=1.),
+                       dict(width_meters=1e-300)):
+            self.assertAlmostEqual(influence_at_distance(5e299, 1e300, **kwargs)[0]
+                                   + influence_at_distance(5e299, 1e300, **kwargs)[1], 1.)
+        with self.assertRaises(ValueError):
+            influence_at_distance(1., 1e308, width_fraction=1e308)
 
     def test_partition_of_unity_and_monotonicity(self):
         for bend in (0., .3, .8):
