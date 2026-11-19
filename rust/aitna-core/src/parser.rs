@@ -1397,6 +1397,19 @@ fn reject_duplicate_animation_clauses(toks: &[Tok], spans: &[(u32, u32)]) -> Res
                 in_animate = true;
                 seen.clear();
             }
+            Tok::Name(mode) if in_animate && depth == 0
+                && matches!(*mode, "once" | "loop" | "pingpong") => {
+                // Playback modes are mutually exclusive, including repeats of
+                // the same mode. Keep this in the same fail-closed pass as
+                // duplicate timebase and driver labels.
+                if !seen.insert("playback mode") {
+                    let (start, end) = spans[i];
+                    return Err(ParseError::DuplicateAnimationClause {
+                        span: Span { start, end },
+                        key: "playback mode".to_string(),
+                    });
+                }
+            }
             Tok::Label(key) if in_animate && depth == 0
                 && matches!(*key, "period" | "rate" | "ease" | "trajectory") => {
                 if !seen.insert(*key) {
@@ -1459,6 +1472,19 @@ mod tests {
             match parse(&src) {
                 Err(ParseError::DuplicateAnimationClause { key: found, .. }) => assert_eq!(found, key),
                 other => panic!("duplicate {key} must fail: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn duplicate_animation_playback_modes_fail_closed() {
+        for modes in ["loop once", "pingpong loop", "once once"] {
+            let src = format!("s = shape {{\n  animate knee {modes} period: 2\n}}\n");
+            match parse(&src) {
+                Err(ParseError::DuplicateAnimationClause { key, .. }) => {
+                    assert_eq!(key, "playback mode");
+                }
+                other => panic!("duplicate playback modes must fail: {other:?}"),
             }
         }
     }
