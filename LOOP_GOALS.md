@@ -1,3 +1,9 @@
+### 2026-11-18 — Gait audit rejects nonfinite local time; fixture path confirmed
+
+- **Code:** [8c12f43](https://github.com/cordillera-labs/aitna/commit/8c12f438299c8b54cb8ac4beca4fe03ddf11ccb7) rejects NaN and infinite local-time inputs before restricted source-expression evaluation, with three regression cases. An earlier [389e0c4](https://github.com/cordillera-labs/aitna/commit/389e0c4b673e7efd4996d749b28b24160b0f85b9) mistakenly changed the fixture path; the follow-up restores it after confirming the actual source exists under `tools/research/quality_fixtures/`. Both commits are recorded for auditability.
+- **Evidence:** GitHub accepted the commits; the fixture was retrieved at the original path. Full Python tests, Rust/Python parity, binary GLB off-keyframe decoding, and genuine Cycles renders were **not executed** in this iteration. Reproduce: `python3 -m unittest tools.iterate.test_source_gait_fidelity -v`. Current-head Actions status not established.
+- **I0–I3 / Q0–Q7:** No production parser, trajectory IR, displace/correct or Q0/Q1 lowering was changed. Mandatory render and quality gates remain pending. Next must prioritize actual typed trajectory production sampling and source-authored walking-leg GLB/Cycles validation, not further source-audit-only refinements. PR #47 stays draft.
+
 ### 2026-11-18 — Source gait trajectory audit: restricted AST evaluation
 
 - **Code:** [89d9e3a](https://github.com/cordillera-labs/aitna/commit/89d9e3a98146982ef62fd9fd1187090d4522d1f6) replaces Python `eval` in `test_source_gait_fidelity.py` with an explicit arithmetic/trigonometric AST interpreter. The numerical source-vs-IK oracle now rejects attribute access, imports, comprehensions, unsupported calls and nonfinite results; adds a malicious-expression regression and legitimate sin/cos arithmetic check. This hardens the independent audit only, not the production trajectory evaluator.
