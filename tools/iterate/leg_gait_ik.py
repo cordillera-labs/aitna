@@ -213,9 +213,37 @@ def validate(samples=241, period=2.4):
                    for i in range(4096)]
     peak_joint_rate = max(abs(rate) for rates in joint_rates for rate in rates)
     stance_slide = max(v[3] for v in stance) - min(v[3] for v in stance)
+    # Independently audit two complete traveling cycles, including the exact
+    # cycle boundary. The local gait resets its phase there; the exported
+    # traveling root and world foot must not reset with it.
+    traveling_fk_error = 0.0
+    traveling_stance_x = []
+    for i in range(2 * (samples - 1) + 1):
+        t = 2 * period * i / (2 * (samples - 1))
+        hip_q, knee_q, _, foot_x, foot_z, contact, root_x = traveling_gait(
+            t, period=period)
+        relative_x, relative_z = forward_leg(hip_q, knee_q)
+        traveling_fk_error = max(
+            traveling_fk_error,
+            math.hypot(relative_x + root_x - foot_x,
+                       relative_z + 1.52 - foot_z))
+        if contact:
+            traveling_stance_x.append((math.floor(t / period), foot_x))
+    assert traveling_fk_error < 1e-9, (
+        f"traveling two-cycle IK/FK mismatch: {traveling_fk_error}")
+    for cycle in (0, 1):
+        planted = [x for c, x in traveling_stance_x if c == cycle]
+        assert planted and max(planted) - min(planted) < 1e-12, (
+            f"traveling stance foot slides in cycle {cycle}")
+    before_boundary = traveling_gait(period * (1 - 1e-6), period=period)
+    at_boundary = traveling_gait(period, period=period)
+    assert abs(before_boundary[3] - at_boundary[3]) < 1e-6, (
+        "traveling foot teleports at cycle boundary")
+    assert abs(at_boundary[6] - 0.46) < 1e-12, (
+        "traveling root fails to advance one stride at cycle boundary")
     return {"stance_slide": stance_slide, "seam_jump_rad": seam,
             "seam_velocity_jump_rad_per_s": seam_velocity_error,
-            "max_fk_error_m": fk_error, "swing_clearance_m": max(swing),
+            "max_fk_error_m": fk_error, "traveling_fk_error_m": traveling_fk_error, "swing_clearance_m": max(swing),
             "max_knee_rad": max(v[1] for v in values),
             "landing_speed_m_per_s": swing_velocity,
             "peak_swing_speed_m_per_s": peak_swing_speed,
