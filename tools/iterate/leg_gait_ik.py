@@ -308,6 +308,22 @@ def sample_times(period, fps):
 
 
 
+def traveling_sample_times(period, fps, cycles):
+    """Frame-grid keys plus exact cycle seams for an unwrapped traveling clip."""
+    if not isinstance(cycles, int) or cycles < 2:
+        raise ValueError("traveling sampling requires at least two cycles")
+    if not math.isfinite(period) or period <= 0:
+        raise ValueError("traveling sampling requires finite positive period")
+    duration = period * cycles
+    if not math.isfinite(duration):
+        raise ValueError("traveling sampling duration must be finite")
+    times = sorted(set(sample_times(duration, fps) +
+                       [period * i for i in range(1, cycles)]))
+    if any(not right > left for left, right in zip(times, times[1:])):
+        raise ValueError("traveling GLB timeline has duplicate or reversed keys")
+    return times
+
+
 def audit_traveling_glb_interpolation(period=2.4, fps=60, cycles=2,
                                       probes_per_interval=4):
     """Independent off-keyframe LINEAR GLB-style traveling-leg error budget.
@@ -324,14 +340,9 @@ def audit_traveling_glb_interpolation(period=2.4, fps=60, cycles=2,
     duration = period * cycles
     if not math.isfinite(duration):
         raise ValueError("traveling animation duration must be finite")
-    # A cycle seam is a physical pose boundary, even when period*fps is
-    # nonintegral. Without explicit seam keys, LINEAR interpolation bridges
-    # samples from different cycles and contaminates planted-foot motion.
-    # The Rust GLB exporter must obey the same boundary requirement.
-    times = sorted(set(sample_times(duration, fps) +
-                       [period * i for i in range(1, cycles)]))
-    if any(not right > left for left, right in zip(times, times[1:])):
-        raise ValueError("traveling GLB timeline has duplicate or reversed keys")
+    # Exact seams prevent LINEAR interpolation across phase resets when
+    # period*fps is nonintegral. The Rust exporter must follow this law too.
+    times = traveling_sample_times(period, fps, cycles)
     max_foot_error = max_root_error = max_stance_slip = 0.0
     worst_foot_time = 0.0
     stance_probes = 0
