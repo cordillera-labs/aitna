@@ -330,6 +330,8 @@ class Parser:
         while True:
             pk = self.peek()
             if pk.kind == "IDENT" and pk.val in ANIM_MODES:
+                if mode:
+                    raise ParseError("duplicate animation playback mode", pk.line, pk.col)
                 mode = self.next().val
             elif pk.kind == "KEYARG" and pk.val in ANIM_KEYARGS:
                 key_tok = self.next()
