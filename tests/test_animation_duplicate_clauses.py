@@ -4,7 +4,7 @@ Run: python3 -m unittest tests.test_animation_duplicate_clauses -v
 """
 import unittest
 
-from aitna.parser import ParseError, parse
+from aitna import parser, parser_postfreeze
 
 
 class AnimationDuplicateClauses(unittest.TestCase):
@@ -15,13 +15,17 @@ class AnimationDuplicateClauses(unittest.TestCase):
             "period:2 period:3",
             "rate:1 rate:2",
         ):
-            with self.subTest(clause=clause), self.assertRaises(ParseError):
-                parse("animate knee loop " + clause)
+            for implementation in (parser, parser_postfreeze):
+                with self.subTest(clause=clause, parser=implementation.__name__):
+                    with self.assertRaises(implementation.ParseError):
+                        implementation.parse("animate knee loop " + clause)
 
     def test_reject_multiple_playback_modes(self):
         for clause in ("loop once", "pingpong loop", "once once"):
-            with self.subTest(clause=clause), self.assertRaises(ParseError):
-                parse("animate knee " + clause + " period:2")
+            for implementation in (parser, parser_postfreeze):
+                with self.subTest(clause=clause, parser=implementation.__name__):
+                    with self.assertRaises(implementation.ParseError):
+                        implementation.parse("animate knee " + clause + " period:2")
 
     def test_distinct_arguments_remain_parseable(self):
         for clause in (
@@ -29,8 +33,9 @@ class AnimationDuplicateClauses(unittest.TestCase):
             "loop period:2 trajectory:walk",
             "period:2 loop trajectory:walk",
         ):
-            with self.subTest(clause=clause):
-                self.assertEqual(len(parse("animate knee " + clause)), 1)
+            for implementation in (parser, parser_postfreeze):
+                with self.subTest(clause=clause, parser=implementation.__name__):
+                    self.assertEqual(len(implementation.parse("animate knee " + clause)), 1)
 
 
 if __name__ == "__main__":
