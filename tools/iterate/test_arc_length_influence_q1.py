@@ -56,7 +56,11 @@ def influence_at_distance(distance_meters, total_meters, *, center_fraction=.5,
     # Avoid offset/width overflow for samples far outside the support:
     # the field is exactly constant there, and this also preserves C1.
     half_width = width / 2.
-    if offset <= -half_width:
+    if half_width == 0. and offset == 0.:
+        # The smallest positive subnormal support has no representable half-width.
+        # Preserve the exact center value instead of misclassifying it as an edge.
+        child = .5
+    elif offset <= -half_width:
         child = 0.
     elif offset >= half_width:
         child = 1.
@@ -103,6 +107,12 @@ class ArcLengthInfluenceQ1(unittest.TestCase):
                                    + influence_at_distance(5e299, 1e300, **kwargs)[1], 1.)
         with self.assertRaises(ValueError):
             influence_at_distance(1., 1e308, width_fraction=1e308)
+
+    def test_subnormal_support_preserves_center(self):
+        width = math.ulp(0.)
+        self.assertEqual(influence_at_distance(.5, 1., width_meters=width), (.5, .5))
+        self.assertEqual(influence_at_distance(0., 1., width_meters=width), (1., 0.))
+        self.assertEqual(influence_at_distance(1., 1., width_meters=width), (0., 1.))
 
     def test_partition_of_unity_and_monotonicity(self):
         for bend in (0., .3, .8):
