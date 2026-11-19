@@ -324,7 +324,14 @@ def audit_traveling_glb_interpolation(period=2.4, fps=60, cycles=2,
     duration = period * cycles
     if not math.isfinite(duration):
         raise ValueError("traveling animation duration must be finite")
-    times = sample_times(duration, fps)
+    # A cycle seam is a physical pose boundary, even when period*fps is
+    # nonintegral. Without explicit seam keys, LINEAR interpolation bridges
+    # samples from different cycles and contaminates planted-foot motion.
+    # The Rust GLB exporter must obey the same boundary requirement.
+    times = sorted(set(sample_times(duration, fps) +
+                       [period * i for i in range(1, cycles)]))
+    if any(not right > left for left, right in zip(times, times[1:])):
+        raise ValueError("traveling GLB timeline has duplicate or reversed keys")
     max_foot_error = max_root_error = max_stance_slip = 0.0
     worst_foot_time = 0.0
     stance_probes = 0
