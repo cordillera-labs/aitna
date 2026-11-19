@@ -913,8 +913,42 @@ pub fn trajectory_adaptive_samples(
         }
         Ok(())
     }
-    subdivide(0.0, start, duration_secs, end, 0, period_secs, mode, domain,
-              tolerance, max_depth, max_keys, &mut times, &mut values, &mut eval)?;
+    // A sampled LINEAR segment must never straddle a local-time fold. A
+    // period can be non-frame-aligned; splitting here also handles clips
+    // containing several cycles without hiding a seam inside interpolation.
+    let mut boundaries = Vec::new();
+    let mut cycle = 1_usize;
+    loop {
+        let boundary = period_secs * cycle as f64;
+        if !boundary.is_finite() || boundary >= duration_secs {
+            break;
+        }
+        if boundary <= *boundaries.last().unwrap_or(&0.0) {
+            return Err("trajectory cycle boundary cannot advance".into());
+        }
+        boundaries.push(boundary);
+        if boundaries.len() + 2 > max_keys {
+            return Err("trajectory cycle boundaries exceed maximum key budget".into());
+        }
+        cycle = cycle.checked_add(1).ok_or("trajectory cycle count overflow")?;
+    }
+    boundaries.push(duration_secs);
+    let mut previous_time = 0.0;
+    let mut previous_value = start;
+    for boundary in boundaries {
+        // At exact loop boundaries, evaluate the unwrapped endpoint rather
+        // than the modulo-wrapped start. The seam was checked above.
+        let value = if matches!(mode, "loop" | "") && boundary / period_secs == (boundary / period_secs).round() {
+            trajectory_coordinate(period_secs, period_secs, "once", domain, &mut eval)?
+        } else {
+            trajectory_coordinate(boundary, period_secs, mode, domain, &mut eval)?
+        };
+        subdivide(previous_time, previous_value, boundary, value, 0,
+                  period_secs, mode, domain, tolerance, max_depth, max_keys,
+                  &mut times, &mut values, &mut eval)?;
+        previous_time = boundary;
+        previous_value = value;
+    }
     Ok((times, values))
 }
 
@@ -963,6 +997,26 @@ pub fn trajectory_seam(
 #[cfg(test)]
 mod trajectory_sampling_tests {
     use super::{trajectory_coordinate, trajectory_local_time, trajectory_samples, trajectory_seam};
+
+    #[test]
+    fn adaptive_multicycle_export_inserts_non_frame_aligned_folds() {
+        use super::trajectory_adaptive_samples;
+        let period = 0.7;
+        let (times, values) = trajectory_adaptive_samples(
+            2.1, period, "pingpong", (-1.0, 1.0), 1e-4, 16, 4096,
+            |t| Ok(t / period),
+        ).unwrap();
+        for boundary in [0.7, 1.4] {
+            assert!(times.iter().any(|t| (*t - boundary).abs() < 1e-12),
+                    "missing exact fold {boundary}: {times:?}");
+        }
+        assert!((values.last().unwrap() - 1.0).abs() < 1e-12);
+        let (loop_times, _) = trajectory_adaptive_samples(
+            2.1, period, "loop", (-1.0, 1.0), 1e-4, 16, 4096,
+            |t| Ok((2.0 * std::f64::consts::PI * t / period).sin()),
+        ).unwrap();
+        assert!(loop_times.iter().any(|t| (*t - period).abs() < 1e-12));
+    }
 
     #[test]
     fn adaptive_export_rejects_discontinuous_loop_seam() {
