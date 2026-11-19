@@ -1,3 +1,9 @@
+### 2026-11-19 — Two-cycle traveling-gait quality invariant
+
+- **Code:** [eb04967](https://github.com/cordillera-labs/aitna/commit/eb04967a98daa2ca7f8b92bbc4a6b7af76e63bb5) extends the existing `tools/iterate/leg_gait_ik.py validate()` with independent forward-kinematics reconstruction across **two traveling cycles**, per-cycle planted-foot drift checks, boundary foot continuity and the exact one-stride unwrapped root endpoint. It records `traveling_fk_error_m` alongside existing quality metrics. This is a substantive Q7 analytic acceptance invariant, not evidence of a source-authored GLB or engine render.
+- **Evidence:** GitHub accepted the code commit. No local Python, Rust, off-keyframe GLB decode, or Blender/Cycles execution was available for this change; run `python3 tools/iterate/leg_gait_ik.py --validate` (check the CLI flags before executing), plus existing gait tests, then inspect genuine exported GLB and matched Cycles frames. Do not mark render verified.
+- **I0–I3 / Q0–Q7:** Production typed trajectory source-to-GLB and `displace`/`correct` remain priority. Q7 analytic two-cycle check expanded; real Q7 visual acceptance pending. Previous strict CI blockers: six missing independent anatomy goldens and GitHub artifact quota; current-head CI outcome not verified. Keep PR #47 draft.
+
 ### 2026-11-19 — Run Python/Rust trajectory grammar regressions in authentic GLB gate
 
 - **Code:** [27cfc7e](https://github.com/cordillera-labs/aitna/commit/27cfc7ea7c6a00e90820878c66b00ceb55c17bd4) adds mandatory Python duplicate-clause parity, Rust playback grammar, and production animation-driver conflict tests to the existing `export-arm` job, before source-to-GLB export. These previously added regressions had repeatedly been committed without execution evidence. The new checks are strict; no `continue-on-error` or render bypass was added.
