@@ -115,6 +115,21 @@ class RootBinaryAcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nonfinite coordinates"):
             audit_root(times, invalid, stride=.46, period=2.4, cycles=3)
 
+    def test_direct_audit_rejects_truncated_position_track(self):
+        doc, binary = self.decode(glb_fixture())
+        times, positions = translation_tracks(doc, binary, "root")[0]
+        with self.assertRaisesRegex(ValueError, "matching time and position"):
+            audit_root(times, positions[:-1], stride=.46, period=2.4, cycles=3)
+
+    def test_direct_audit_rejects_duplicate_or_reordered_key_times(self):
+        doc, binary = self.decode(glb_fixture())
+        times, positions = translation_tracks(doc, binary, "root")[0]
+        for malformed in (times[:3] + [times[2]] + times[4:],
+                          times[:3] + [times[4], times[3]] + times[5:]):
+            with self.subTest(times=malformed):
+                with self.assertRaisesRegex(ValueError, "increase strictly"):
+                    audit_root(malformed, positions, stride=.46, period=2.4, cycles=3)
+
     def test_reject_scalar_translation_output(self):
         doc, binary = self.decode(glb_fixture())
         doc["accessors"][1]["type"] = "SCALAR"
