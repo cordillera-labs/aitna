@@ -12,7 +12,8 @@ from pathlib import Path
 
 from tools.iterate.leg_gait_ik import gait, forward_leg, foot_kinematics
 
-SOURCE = Path(__file__).resolve().parents[1] / "research/quality_fixtures/stacked_six_dof_leg_traveling_root.aitna"
+# This module lives under tools/iterate; the fixture lives at repository root.
+SOURCE = Path(__file__).resolve().parents[2] / "research/quality_fixtures/stacked_six_dof_leg_traveling_root.aitna"
 
 
 def authored_function(source, name):
