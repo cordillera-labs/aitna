@@ -436,8 +436,11 @@ fn sample_channel_with_env(
     if n == 0 || cycles <= 0 {
         return Err("animation sampling requires positive key count and cycle count".into());
     }
-    if ch.trajectory.is_some() && ch.ease_fn.is_some() {
-        return Err("animation cannot combine trajectory and custom ease drivers".into());
+    if ch.trajectory.is_some() && (ch.ease_fn.is_some() || ch.ease.is_some()) {
+        return Err("animation cannot combine trajectory and ease drivers".into());
+    }
+    if ch.ease_fn.is_some() && ch.ease.is_some() {
+        return Err("animation cannot combine custom and built-in ease drivers".into());
     }
     if ch.period.is_some_and(|p| !p.is_finite() || p <= 0.0) {
         return Err("animation period must be finite and positive".into());
@@ -2954,7 +2957,13 @@ mod tests {
         channel.ease_fn = Some("other".into());
         assert!(sample_channel_with_env(&channel, 1, 4, true, &mut env).is_err());
         channel.ease_fn = None;
+        channel.ease = Some(crate::easing::family("sine", "inOut").unwrap());
+        assert!(sample_channel_with_env(&channel, 1, 4, true, &mut env).is_err());
         channel.trajectory = None;
+        channel.ease_fn = Some("other".into());
+        assert!(sample_channel_with_env(&channel, 1, 4, true, &mut env).is_err());
+        channel.ease_fn = None;
+        channel.ease = None;
         channel.meta.mode = Some("once".into());
         channel.period = Some(f64::MAX);
         assert!(sample_channel_with_env(&channel, 2, 4, true, &mut env).is_err());
