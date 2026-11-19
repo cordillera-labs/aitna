@@ -1,3 +1,9 @@
+### 2026-11-19 — Rust animation playback-mode duplicate rejection
+
+- **Code:** [06ebc7b](https://github.com/cordillera-labs/aitna/commit/06ebc7bfe1b970482b9caced1455ea573fa37c1c) extends the existing Rust token-level duplicate-clause rejection to multiple top-level playback modes (`loop once`, `pingpong loop`, `once once`), matching the Python parser's previous behavior. Nested function arguments remain excluded. Adds three Rust parser regression cases.
+- **Evidence:** GitHub accepted the commit; Rust tests have **not executed** in this environment. Reproduce with `cd rust && cargo test -p aitna-core duplicate_animation_playback_modes_fail_closed`. The previous Rust parser already rejected repeated `period:`, `rate:`, `ease:`, and `trajectory:`; this change closes the remaining playback-mode parity gap. Current-head CI, GLB off-keyframe decoding, and real Blender/Cycles rendering remain unverified.
+- **I0–I3 / Q0–Q7:** Production typed trajectory evaluation, I1 `displace`/I2 `correct` integration, and Q0/Q1 production lowering remain incomplete; Q2–Q7 visual evidence pending. Next: execute Rust/Python parser parity, investigate current-head required CI job logs, verify actual trajectory-driven GLB sampling and render a real gait. PR #47 stays draft.
+
 ### 2026-11-18 — Python production animation parser rejects duplicate clauses (Rust parity pending)
 
 - **Code:** [30796a2](https://github.com/cordillera-labs/aitna/commit/30796a26b0b72977cc58db058267ed3a3e5db179) makes repeated `ease:`, `trajectory:`, `period:`, `rate:`, and playback modes fail at their second token instead of silently replacing the first. [a069262](https://github.com/cordillera-labs/aitna/commit/a06926241644ad55142c498f1742ab1db2bf2c10) adds Python parser regression cases for duplicates and valid distinct driver clauses.
