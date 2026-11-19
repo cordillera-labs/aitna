@@ -1,3 +1,9 @@
+### 2026-11-19 — Run Python/Rust trajectory grammar regressions in authentic GLB gate
+
+- **Code:** [27cfc7e](https://github.com/cordillera-labs/aitna/commit/27cfc7ea7c6a00e90820878c66b00ceb55c17bd4) adds mandatory Python duplicate-clause parity, Rust playback grammar, and production animation-driver conflict tests to the existing `export-arm` job, before source-to-GLB export. These previously added regressions had repeatedly been committed without execution evidence. The new checks are strict; no `continue-on-error` or render bypass was added.
+- **Evidence:** Workflow edit accepted by GitHub; no tests or Blender/Cycles frames executed locally. The PR remains draft. Current-head CI result and new test outcomes are **pending**; prior known blockers are six missing independent anatomy goldens in Debian parity and artifact-storage quota at the authentic GLB upload handoff. Workflow run history must be checked again after this commit.
+- **I0–I3 / Q0–Q7:** No new source trajectory evaluator, `displace`/`correct` lowering, or organic quality geometry in this change. Next: inspect the first real current-head failure, restore independent goldens/artifact capacity, then run and inspect source-authored gait off-keyframe GLB and matched Blender/Cycles frames. Do not claim visual acceptance before images are inspected.
+
 ### 2026-11-19 — Fix authentic Cycles render evidence JSON serialization
 
 - **Code:** [bfdf09a](https://github.com/cordillera-labs/aitna/commit/bfdf09a00f32fed41b55edeb4d9e2f58ddeb74da) fixes the actual arm render job's `paired-pixel-differences.json` writer. Its inline Python heredoc used the two-character literal `\\n` after the JSON document rather than a newline, producing invalid JSON evidence even if matched-pixel render assertions passed. The walking-leg writer already used a proper newline; both now agree. No render gate or artifact upload was weakened.
