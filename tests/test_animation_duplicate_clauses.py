@@ -27,6 +27,19 @@ class AnimationDuplicateClauses(unittest.TestCase):
                     with self.assertRaises(implementation.ParseError):
                         implementation.parse("gait = shape { animate knee " + clause + " period:2 }")
 
+    def test_trajectory_cannot_mix_with_ease_or_range(self):
+        # Both parsers must reject conflicting drivers regardless of clause order.
+        for clause in (
+            "loop period:2 ease:linear trajectory:walk",
+            "loop period:2 trajectory:walk ease:linear",
+            "over 0..1 loop period:2 trajectory:walk",
+            "loop period:2 trajectory:walk over 0..1",
+        ):
+            for implementation in (parser, parser_postfreeze):
+                with self.subTest(clause=clause, parser=implementation.__name__):
+                    with self.assertRaises(implementation.ParseError):
+                        implementation.parse("gait = shape { animate knee " + clause + " }")
+
     def test_distinct_arguments_remain_parseable(self):
         for clause in (
             "loop period:2 ease:linear",
