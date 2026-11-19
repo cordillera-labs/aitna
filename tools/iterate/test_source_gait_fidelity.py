@@ -12,8 +12,7 @@ from pathlib import Path
 
 from tools.iterate.leg_gait_ik import gait, forward_leg, foot_kinematics
 
-# This module lives under tools/iterate; the fixture lives at repository root.
-SOURCE = Path(__file__).resolve().parents[2] / "research/quality_fixtures/stacked_six_dof_leg_traveling_root.aitna"
+SOURCE = Path(__file__).resolve().parents[1] / "research/quality_fixtures/stacked_six_dof_leg_traveling_root.aitna"
 
 
 def authored_function(source, name):
@@ -51,6 +50,8 @@ def evaluate(expression, t):
             return _TRIG[node.func.id](walk(node.args[0]))
         raise ValueError(f"unsupported authored trajectory expression: {ast.dump(node)}")
 
+    if not math.isfinite(t):
+        raise ValueError("nonfinite trajectory time")
     value = walk(expression)
     if not math.isfinite(value):
         raise ValueError("nonfinite authored trajectory sample")
@@ -59,6 +60,9 @@ def evaluate(expression, t):
 
 class SourceGaitFidelity(unittest.TestCase):
     def test_trajectory_audit_rejects_python_execution(self):
+        for t in (float("nan"), float("inf"), -float("inf")):
+            with self.subTest(time=t), self.assertRaises(ValueError):
+                evaluate(ast.parse("t", mode="eval"), t)
         for source in ("__import__('os').system('echo unsafe')",
                        "t.__class__", "[t for t in (1,)]",
                        "sin(t, t)", "pow(t, 2)", "1e309"):
