@@ -18,14 +18,14 @@ class AnimationDuplicateClauses(unittest.TestCase):
             for implementation in (parser, parser_postfreeze):
                 with self.subTest(clause=clause, parser=implementation.__name__):
                     with self.assertRaises(implementation.ParseError):
-                        implementation.parse("animate knee loop " + clause)
+                        implementation.parse("gait = shape { animate knee loop " + clause + " }")
 
     def test_reject_multiple_playback_modes(self):
         for clause in ("loop once", "pingpong loop", "once once"):
             for implementation in (parser, parser_postfreeze):
                 with self.subTest(clause=clause, parser=implementation.__name__):
                     with self.assertRaises(implementation.ParseError):
-                        implementation.parse("animate knee " + clause + " period:2")
+                        implementation.parse("gait = shape { animate knee " + clause + " period:2 }")
 
     def test_distinct_arguments_remain_parseable(self):
         for clause in (
@@ -35,7 +35,7 @@ class AnimationDuplicateClauses(unittest.TestCase):
         ):
             for implementation in (parser, parser_postfreeze):
                 with self.subTest(clause=clause, parser=implementation.__name__):
-                    self.assertEqual(len(implementation.parse("animate knee " + clause)), 1)
+                    self.assertEqual(len(implementation.parse("gait = shape { animate knee " + clause + " }")[0].body), 1)
 
 
 if __name__ == "__main__":
