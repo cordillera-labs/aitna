@@ -286,6 +286,13 @@ class Parser:
                 domain = self._domain_expr(bare=True)  # a bare literal range after the mode
             else:
                 break
+        # A trajectory produces the physical coordinate directly; an ease driver
+        # sweeps a range. Neither may be combined with the other, and an
+        # explicit range cannot remap a trajectory's typed output.
+        if ease is not None and trajectory is not None:
+            raise ParseError("ease: and trajectory: are mutually exclusive", t.line, t.col)
+        if trajectory is not None and domain is not None:
+            raise ParseError("trajectory: cannot be combined with an animation range", t.line, t.col)
         return self._finish(A.AnimateStmt(t.line, t.col, name=nm, domain=domain, mode=mode,
                              period=period, rate=rate, ease=ease, trajectory=trajectory))
 
