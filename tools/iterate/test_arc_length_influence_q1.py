@@ -24,22 +24,56 @@ def arc_length(t, *, length=1., bend=.3, steps=512):
                      for i in range(steps)) * dt
 
 
-def influence(t, *, length=1., bend=.3, center_fraction=.5, width_fraction=.25, width_meters=None):
-    """Parent/child weights derived from a C1 scalar spatial mask."""
-    if not math.isfinite(center_fraction) or not 0 <= center_fraction <= 1:
-        raise ValueError("invalid influence center")
-    if not math.isfinite(width_fraction) or not 0 < width_fraction <= 1:
-        raise ValueError("invalid influence support")
-    if width_meters is not None and (not math.isfinite(width_meters) or width_meters <= 0):
-        raise ValueError("invalid physical support width")
-    total = arc_length(1., length=length, bend=bend)
-    s = arc_length(t, length=length, bend=bend) / total
-    width = width_fraction if width_meters is None else width_meters / total
-    child = smoothstep01((s - center_fraction) / width + .5)
+def influence_at_distance(distance_meters, total_meters, *, center_fraction=.5,
+                          width_fraction=.25, width_meters=None):
+    """Continuous C1 mask in physical arc-length space; independent of tessellation.
+
+    Consumers may evaluate their own rest-chart path metric and reuse this field
+    without re-projecting samples onto a world axis or constructing vertex weights.
+    """
+    values = (distance_meters, total_meters, center_fraction, width_fraction)
+    if not all(map(math.isfinite, values)) or total_meters <= 0:
+        raise ValueError("invalid physical path metric")
+    if not 0 <= distance_meters <= total_meters or not 0 <= center_fraction <= 1:
+        raise ValueError("distance or center outside path")
+    if width_meters is None:
+        if not 0 < width_fraction <= 1:
+            raise ValueError("invalid fractional support width")
+        width = width_fraction * total_meters
+    else:
+        if not math.isfinite(width_meters) or width_meters <= 0:
+            raise ValueError("invalid physical support width")
+        width = width_meters
+    center = center_fraction * total_meters
+    child = smoothstep01((distance_meters - center) / width + .5)
     return (1. - child, child)
 
 
+def influence(t, *, length=1., bend=.3, center_fraction=.5, width_fraction=.25, width_meters=None):
+    """Sample the continuous physical-distance mask on the reference rest chart."""
+    total = arc_length(1., length=length, bend=bend)
+    distance = arc_length(t, length=length, bend=bend)
+    return influence_at_distance(distance, total, center_fraction=center_fraction,
+                                 width_fraction=width_fraction, width_meters=width_meters)
+
+
 class ArcLengthInfluenceQ1(unittest.TestCase):
+    def test_distance_consumer_agrees_with_chart_sampling(self):
+        for length, bend in ((1., 0.), (2., .4), (4., 1.2)):
+            total = arc_length(1., length=length, bend=bend)
+            for t in (.1, .35, .5, .62, .9):
+                distance = arc_length(t, length=length, bend=bend)
+                self.assertEqual(
+                    influence_at_distance(distance, total, width_meters=.3),
+                    influence(t, length=length, bend=bend, width_meters=.3))
+
+    def test_physical_metric_rejects_invalid_distance(self):
+        for distance, total in ((-1., 2.), (3., 2.), (0., 0.),
+                                (float("nan"), 2.), (1., float("inf"))):
+            with self.subTest(distance=distance, total=total):
+                with self.assertRaises(ValueError):
+                    influence_at_distance(distance, total)
+
     def test_partition_of_unity_and_monotonicity(self):
         for bend in (0., .3, .8):
             weights = [influence(i / 100, bend=bend) for i in range(101)]
