@@ -360,6 +360,9 @@ class Parser:
                     ease = val
             elif domain is None and self.at_word("over"):
                 self.next()
+                if not self._starts_domain(True):
+                    pk = self.peek()
+                    raise ParseError("expected animation range after 'over'", pk.line, pk.col)
                 domain = self._domain_expr()          # `… loop over dom` — bound name ok
             elif domain is None and self._starts_domain(False):
                 domain = self._domain_expr(bare=True)  # a bare literal range after the mode
