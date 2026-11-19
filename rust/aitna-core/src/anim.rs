@@ -848,10 +848,14 @@ pub fn trajectory_adaptive_samples(
     mut eval: impl FnMut(f64) -> Result<f64, String>,
 ) -> Result<(Vec<f64>, Vec<f64>), String> {
     if !duration_secs.is_finite() || duration_secs <= 0.0
+        || !period_secs.is_finite() || period_secs <= 0.0
         || !tolerance.is_finite() || tolerance < 0.0
         || max_keys < 2 || max_depth > 32
     {
         return Err("invalid adaptive trajectory sampling limits".into());
+    }
+    if !matches!(mode, "once" | "loop" | "" | "pingpong") {
+        return Err("unknown trajectory animation mode".into());
     }
     // A glTF LINEAR channel cannot encode a discontinuous loop seam. Validate
     // the authored endpoints before adaptive refinement, rather than letting
@@ -860,13 +864,6 @@ pub fn trajectory_adaptive_samples(
         trajectory_seam(period_secs, mode, domain, tolerance, &mut eval)?;
     }
     let start = trajectory_coordinate(0.0, period_secs, mode, domain, &mut eval)?;
-    // For loop clips, the final sample must read the UNWRAPPED endpoint.
-    // Otherwise the wrapping clock can conceal an authored seam jump.
-    let end = if matches!(mode, "loop" | "") && duration_secs == period_secs {
-        trajectory_coordinate(period_secs, period_secs, "once", domain, &mut eval)?
-    } else {
-        trajectory_coordinate(duration_secs, period_secs, mode, domain, &mut eval)?
-    };
     let mut times = vec![0.0];
     let mut values = vec![start];
     fn subdivide(
@@ -997,6 +994,21 @@ pub fn trajectory_seam(
 #[cfg(test)]
 mod trajectory_sampling_tests {
     use super::{trajectory_coordinate, trajectory_local_time, trajectory_samples, trajectory_seam};
+
+    #[test]
+    fn adaptive_export_rejects_invalid_period_and_mode_before_refinement() {
+        use super::trajectory_adaptive_samples;
+        for period in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(trajectory_adaptive_samples(
+                1.0, period, "once", (0.0, 1.0), 1e-4, 8, 128,
+                |t| Ok(t.min(1.0)),
+            ).is_err(), "accepted invalid period {period}");
+        }
+        assert!(trajectory_adaptive_samples(
+            1.0, 1.0, "unknown", (0.0, 1.0), 1e-4, 8, 128,
+            |t| Ok(t),
+        ).unwrap_err().contains("mode"));
+    }
 
     #[test]
     fn adaptive_multicycle_export_inserts_non_frame_aligned_folds() {
