@@ -1,3 +1,9 @@
+### 2026-11-19 — Duplicate-clause grammar parity coverage
+
+- **Code:** [9b876bf](https://github.com/cordillera-labs/aitna/commit/9b876bfa7c2764139078e14c7945590bd21cf35a) extends the existing animation duplicate-clause regression to execute against both `aitna.parser` and `aitna.parser_postfreeze`, including valid distinct clauses. This exposes divergence instead of checking only the primary Python grammar.
+- **Evidence:** GitHub accepted the test commit. Neither Python parser test nor Rust parity test has executed; run `python3 -m unittest tests.test_animation_duplicate_clauses -v` and `cd rust && cargo test -p aitna-core duplicate_animation_playback_modes_fail_closed`. Current-head Debian workflow [#44480639847](https://github.com/cordillera-labs/aitna/actions/runs/44480639847) was in progress when inspected; artifact-retention workflow [#44480639871](https://github.com/cordillera-labs/aitna/actions/runs/44480639871) succeeded. No real Blender/Cycles render evidence.
+- **I0–I3 / Q0–Q7:** No new production trajectory sampling, `displace`/`correct`, Q0/Q1 lowering or visual quality acceptance. Next: execute parity, inspect first actual failing CI job, implement trajectory-driven source-to-GLB sampling and independently inspect off-keyframe Blender gait. Keep PR #47 draft.
+
 ### 2026-11-19 — Rust animation playback-mode duplicate rejection
 
 - **Code:** [06ebc7b](https://github.com/cordillera-labs/aitna/commit/06ebc7bfe1b970482b9caced1455ea573fa37c1c) extends the existing Rust token-level duplicate-clause rejection to multiple top-level playback modes (`loop once`, `pingpong loop`, `once once`), matching the Python parser's previous behavior. Nested function arguments remain excluded. Adds three Rust parser regression cases.
