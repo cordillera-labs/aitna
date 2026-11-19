@@ -40,6 +40,18 @@ class AnimationDuplicateClauses(unittest.TestCase):
                     with self.assertRaises(implementation.ParseError):
                         implementation.parse("gait = shape { animate knee " + clause + " }")
 
+    def test_explicit_over_requires_a_range(self):
+        # An empty `over` must not be discarded before trajectory/range checks.
+        for clause in (
+            "over",
+            "over loop period:2",
+            "over trajectory:walk period:2",
+        ):
+            for implementation in (parser, parser_postfreeze):
+                with self.subTest(clause=clause, parser=implementation.__name__):
+                    with self.assertRaises(implementation.ParseError):
+                        implementation.parse("gait = shape { animate knee " + clause + " }")
+
     def test_distinct_arguments_remain_parseable(self):
         for clause in (
             "loop period:2 ease:linear",
