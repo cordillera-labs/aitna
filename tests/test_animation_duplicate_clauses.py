@@ -46,6 +46,10 @@ class AnimationDuplicateClauses(unittest.TestCase):
             "over",
             "over loop period:2",
             "over trajectory:walk period:2",
+            "loop over",
+            "loop over period:2",
+            "period:2 over trajectory:walk",
+            "trajectory:walk period:2 over",
         ):
             for implementation in (parser, parser_postfreeze):
                 with self.subTest(clause=clause, parser=implementation.__name__):
