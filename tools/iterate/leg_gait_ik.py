@@ -307,6 +307,59 @@ def sample_times(period, fps):
 
 
 
+
+def audit_traveling_glb_interpolation(period=2.4, fps=60, cycles=2,
+                                      probes_per_interval=4):
+    """Independent off-keyframe LINEAR GLB-style traveling-leg error budget.
+
+    Interpolate the actual export coordinates (joint angles and unwrapped
+    root translation), reconstruct the foot by FK, and compare against
+    continuous analytic IK at interior times, including cycle boundaries.
+    This is an authoring oracle, NOT evidence that a GLB was exported.
+    """
+    if not isinstance(cycles, int) or cycles < 2:
+        raise ValueError("traveling interpolation audit requires >=2 cycles")
+    if not isinstance(probes_per_interval, int) or probes_per_interval < 1:
+        raise ValueError("probes_per_interval must be positive")
+    duration = period * cycles
+    if not math.isfinite(duration):
+        raise ValueError("traveling animation duration must be finite")
+    times = sample_times(duration, fps)
+    max_foot_error = max_root_error = max_stance_slip = 0.0
+    worst_foot_time = 0.0
+    stance_probes = 0
+    for left, right in zip(times, times[1:]):
+        if not right > left:
+            raise ValueError("traveling GLB key times must increase")
+        a = traveling_gait(left, period=period)
+        b = traveling_gait(right, period=period)
+        for j in range(1, probes_per_interval + 1):
+            u = j / (probes_per_interval + 1)
+            t = left + (right - left) * u
+            q_hip = a[0] + (b[0] - a[0]) * u
+            q_knee = a[1] + (b[1] - a[1]) * u
+            root = a[6] + (b[6] - a[6]) * u
+            x, z = forward_leg(q_hip, q_knee)
+            x += root
+            z += 1.52
+            expected = traveling_gait(t, period=period)
+            foot_error = math.hypot(x - expected[3], z - expected[4])
+            if foot_error > max_foot_error:
+                max_foot_error, worst_foot_time = foot_error, t
+            max_root_error = max(max_root_error, abs(root - expected[6]))
+            if expected[5]:
+                stance_probes += 1
+                max_stance_slip = max(max_stance_slip, foot_error)
+    if not stance_probes:
+        raise ValueError("traveling GLB audit evaluated no stance probes")
+    return {"cycles": cycles, "fps": fps, "period_s": period,
+            "max_off_keyframe_foot_error_m": max_foot_error,
+            "max_off_keyframe_root_error_m": max_root_error,
+            "max_stance_foot_error_m": max_stance_slip,
+            "stance_probes": stance_probes,
+            "worst_foot_time_s": worst_foot_time}
+
+
 def audit_linear_sampling(period=2.4, fps=60, probes_per_interval=4):
     """Compare actual analytic IK q(t) against GLB-style linear coordinate keys.
 
@@ -554,6 +607,7 @@ def main():
         ap.error("total duration must be finite")
     print(f"validation: {validate(period=args.period)}", file=sys.stderr)
     print(f"period invariance: {validate_period_invariance()}", file=sys.stderr)
+    print(f"two-cycle traveling GLB interpolation oracle: {audit_traveling_glb_interpolation(period=args.period, fps=args.fps, cycles=max(2, args.cycles))}", file=sys.stderr)
     print(f"analytic off-keyframe interpolation audit: {audit_linear_sampling(period=args.period, fps=args.fps)}", file=sys.stderr)
     slip_audit = audit_interpolated_stance_slip(period=args.period, fps=args.fps)
     print(f"interpolated planted-foot slip: {slip_audit}", file=sys.stderr)
