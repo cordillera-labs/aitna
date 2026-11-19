@@ -1,3 +1,9 @@
+### 2026-11-18 — Source gait trajectory audit: restricted AST evaluation
+
+- **Code:** [89d9e3a](https://github.com/cordillera-labs/aitna/commit/89d9e3a98146982ef62fd9fd1187090d4522d1f6) replaces Python `eval` in `test_source_gait_fidelity.py` with an explicit arithmetic/trigonometric AST interpreter. The numerical source-vs-IK oracle now rejects attribute access, imports, comprehensions, unsupported calls and nonfinite results; adds a malicious-expression regression and legitimate sin/cos arithmetic check. This hardens the independent audit only, not the production trajectory evaluator.
+- **Evidence:** GitHub accepted the code commit. Full tests, Rust/Python grammar parity, off-keyframe GLB decode, and real Cycles renders **not executed** in this run. Reproduce: `python3 -m unittest tools.iterate.test_source_gait_fidelity -v`. Current-head CI not established; prior Debian geometry parity and artifact upload blockers require fresh verification.
+- **I0–I3 / Q0–Q7:** No production trajectory, displace/correct, or Q0/Q1 geometry lowering change. The accepted trajectory implementation and real walking-leg render remain top priority; Q0/Q1 standalone experiments and Q2–Q7 visual acceptance remain pending. PR #47 stays draft. Next: implement/verify production typed trajectory sampling, then source-authored gait GLB/Cycles; do not substitute this source audit for rendering.
+
 ### 2026-11-18 — Q1 subnormal physical-width midpoint correctness (targeted reproduction)
 
 - **Code:** [84997ea](https://github.com/cordillera-labs/aitna/commit/84997ea396c2d6dc27d58ef38ee41dacf1d581ff) fixes the continuous Q1 influence field when a positive subnormal support width halves to zero in binary64. The exact center must evaluate to equal parent/child weights, not a saturated endpoint. Added a regression covering center and outer samples. Canonical fields remain analytic; no new source syntax or vertex offsets.
