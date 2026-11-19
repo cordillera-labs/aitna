@@ -320,6 +320,12 @@ class Parser:
         # keyarg is never swallowed into a call.
         if self._starts_domain(saw_over):
             domain = self._domain_expr(bare=not saw_over)
+        elif saw_over:
+            # An explicit range introducer must never disappear from the AST.
+            # In particular, `trajectory:...` must not bypass the range conflict
+            # check merely because `over` was left without a domain.
+            pk = self.peek()
+            raise ParseError("expected animation range after 'over'", pk.line, pk.col)
         # the mode word (loop/pingpong/once), the `over <range>` domain, and the colon
         # args (period:/rate:/ease:, §9) may appear in ANY order — agents shouldn't have
         # to remember a fixed slot order (`… pingpong over 0..1` reads as naturally as
