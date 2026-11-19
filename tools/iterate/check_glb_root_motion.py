@@ -107,6 +107,12 @@ def audit_root(times, positions, stride, period, cycles, tolerance=1e-5):
         raise ValueError("invalid audit parameters")
     if not isinstance(cycles, int) or cycles < 1:
         raise ValueError("cycles must be positive")
+    if len(times) != len(positions) or len(times) < 2:
+        raise ValueError("root audit requires matching time and position samples")
+    if not all(math.isfinite(t) and t >= 0 for t in times):
+        raise ValueError("root audit contains invalid key times")
+    if not all(right > left for left, right in zip(times, times[1:])):
+        raise ValueError("root audit key times must increase strictly")
     duration = period * cycles
     if abs(times[0]) > tolerance or abs(times[-1] - duration) > tolerance:
         raise ValueError("root channel does not cover the authored duration")
