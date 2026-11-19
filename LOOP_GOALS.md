@@ -1,3 +1,9 @@
+### 2026-11-18 — Q1 subnormal physical-width midpoint correctness (targeted reproduction)
+
+- **Code:** [84997ea](https://github.com/cordillera-labs/aitna/commit/84997ea396c2d6dc27d58ef38ee41dacf1d581ff) fixes the continuous Q1 influence field when a positive subnormal support width halves to zero in binary64. The exact center must evaluate to equal parent/child weights, not a saturated endpoint. Added a regression covering center and outer samples. Canonical fields remain analytic; no new source syntax or vertex offsets.
+- **Evidence:** Targeted Python reproduction executed locally with three cases (center 0.5, left 0, right 1); all assertions passed. Full committed unittest suite **not executed** because GitHub raw download was unavailable in the execution container; reproduce with `python3 -m unittest tools.iterate.test_arc_length_influence_q1 -v`. No new GLB export, off-keyframe decode or real Blender/Cycles images inspected.
+- **I0–I3 / Q0–Q7:** No production trajectory/displace/correct/GLB integration in this iteration. Q0/Q1 remain experimental, Q2–Q7 and mandatory render acceptance pending. Last confirmed blockers: missing anatomy goldens and artifact quota, not reconfirmed at current head. Next priority must be production Q0/Q1 lowering and mandatory render verification, not additional standalone Q1 hardening. PR #47 remains draft.
+
 ### 2026-11-18 — Q1 extreme physical-scale influence hardening (execution pending)
 
 - **Code:** [69f6514](https://github.com/cordillera-labs/aitna/commit/69f6514d9d3936bfa822eb31d6a1d83b5b6616c3) hardens the continuous arc-length C1 mask at extreme but finite physical distances and tiny transition widths. Samples outside support now saturate exactly without overflow-prone quotient evaluation; unrepresentable support and offsets fail explicitly. Regression covers large model scales and narrow supports. No new grammar or canonical vertex weights.
