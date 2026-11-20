@@ -1,3 +1,9 @@
+### 2026-11-19 — Make traveling gait seam regressions mandatory in real GLB export CI
+
+- **Code:** [e1ae01b](https://github.com/cordillera-labs/aitna/commit/e1ae01ba4af5c894c65022049dfe613fae3278b2) wires `tools.iterate.test_leg_gait_cycle_seams` into the required `export-arm` job before any GLB handoff. Both push and PR path filters now include the seam test file, so changes to the numerical gait oracle trigger the authentic export/render workflow rather than remaining unexecuted test-only commits. No `continue-on-error` or weaker render/artifact gate.
+- **Evidence:** GitHub accepted workflow commit; the newly required tests and Blender render have **not yet executed or been inspected**. Reproduce `python3 -m unittest tools.iterate.test_leg_gait_cycle_seams -v`. This is required test execution wiring, **not** independent off-keyframe GLB validation or anatomical visual acceptance.
+- **I0–I3 / Q0–Q7:** Q7 numerical gait seam checks now block export if failing. Source-authored I1/I2, current-head CI outcome, independent binary off-keyframe checks, six anatomy goldens, corrected/control Cycles images and artifact delivery still require verified evidence. **Next:** inspect first current-head failed job and fix the actual assertion; then review genuine Blender frames and production source-authored trajectories. Keep PR #47 draft.
+
 ### 2026-11-19 — Traveling-gait fold continuity regression (Q7)
 
 - **Code:** [97dd029](https://github.com/cordillera-labs/aitna/commit/97dd029415ad29b266305e58af8d56ad9835922d) adds a two-cycle, non-frame-aligned seam regression to the existing gait test suite. It checks unwrapped root advancement, world-foot position continuity on either side of each fold, periodic joint pose, and independent forward-kinematics reconstruction at the exact seam. This targets a real acceptance invariant for source-authored walking animation; it does not alter canonical field or corrective semantics.
