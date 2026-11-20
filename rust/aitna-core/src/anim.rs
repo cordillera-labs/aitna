@@ -929,13 +929,28 @@ pub fn trajectory_adaptive_samples(
         }
         cycle = cycle.checked_add(1).ok_or("trajectory cycle count overflow")?;
     }
+    // Interior boundaries were constructed as cycle folds, not inferred
+    // later by floating-point division. The final clip endpoint may also
+    // coincide with a fold, but must be classified with a tolerance bounded
+    // by the representable spacing of that endpoint.
+    let interior_count = boundaries.len();
     boundaries.push(duration_secs);
     let mut previous_time = 0.0;
     let mut previous_value = start;
-    for boundary in boundaries {
-        // At exact loop boundaries, evaluate the unwrapped endpoint rather
-        // than the modulo-wrapped start. The seam was checked above.
-        let value = if matches!(mode, "loop" | "") && boundary / period_secs == (boundary / period_secs).round() {
+    for (index, boundary) in boundaries.into_iter().enumerate() {
+        let final_fold = index == interior_count
+            && (duration_secs / period_secs).is_finite()
+            && (duration_secs / period_secs).round() >= 1.0
+            && {
+                let cycles = (duration_secs / period_secs).round();
+                let expected = cycles * period_secs;
+                (expected - duration_secs).abs()
+                    <= 2.0 * f64::EPSILON * expected.abs().max(duration_secs.abs())
+            };
+        // Evaluate an unwrapped endpoint at a known loop fold. Inferring
+        // this from boundary/period == round(boundary/period) can miss folds
+        // when the multiplication and division round differently.
+        let value = if matches!(mode, "loop" | "") && (index < interior_count || final_fold) {
             trajectory_coordinate(period_secs, period_secs, "once", domain, &mut eval)?
         } else {
             trajectory_coordinate(boundary, period_secs, mode, domain, &mut eval)?
