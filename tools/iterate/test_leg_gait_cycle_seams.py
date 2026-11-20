@@ -10,6 +10,33 @@ from tools.iterate.leg_gait_ik import (
 
 
 class TravelingCycleSeamTests(unittest.TestCase):
+    def test_traveling_cli_reuses_one_interpolation_audit_for_reporting_and_gate(self):
+        """The expensive full-clip audit must not run twice for one export."""
+        import contextlib
+        import io
+        import sys
+        from unittest.mock import patch
+        from tools.iterate import leg_gait_ik
+
+        real_audit = leg_gait_ik.audit_traveling_glb_interpolation
+        calls = []
+
+        def counted_audit(*args, **kwargs):
+            calls.append((args, kwargs))
+            return real_audit(*args, **kwargs)
+
+        with (patch.object(leg_gait_ik, "audit_traveling_glb_interpolation",
+                           side_effect=counted_audit),
+              patch.object(sys, "argv",
+                           ["leg_gait_ik.py", "--traveling-root", "--cycles", "3",
+                            "--fps", "24", "--period", "0.7",
+                            "--max-stance-slip-m", "1"]),
+              contextlib.redirect_stdout(io.StringIO()),
+              contextlib.redirect_stderr(io.StringIO())):
+            leg_gait_ik.main()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1]["cycles"], 3)
+
     def test_traveling_cli_stance_budget_uses_unwrapped_root(self):
         """The CLI must gate the exported traveling clip, not a wrapped-root oracle."""
         import subprocess
