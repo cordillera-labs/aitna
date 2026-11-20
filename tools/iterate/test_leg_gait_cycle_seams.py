@@ -32,6 +32,23 @@ class TravelingCycleSeamTests(unittest.TestCase):
         self.assertGreater(report["stance_probes"], 0)
         self.assertTrue(math.isfinite(report["max_off_keyframe_foot_error_m"]))
 
+    def test_off_keyframe_stance_slip_converges_with_sampling_rate(self):
+        # This is a numerical quality gate on GLB-style LINEAR interpolation,
+        # not a substitute for independently decoding and rendering a GLB.
+        # A finer key grid should reduce FK-reconstructed planted-foot slip.
+        coarse = audit_traveling_glb_interpolation(
+            period=2.405, fps=30, cycles=2, probes_per_interval=4)
+        fine = audit_traveling_glb_interpolation(
+            period=2.405, fps=120, cycles=2, probes_per_interval=4)
+        self.assertGreater(coarse["stance_probes"], 0)
+        self.assertGreater(fine["stance_probes"], 0)
+        self.assertGreater(coarse["max_stance_foot_error_m"], 0)
+        self.assertLess(fine["max_stance_foot_error_m"],
+                        coarse["max_stance_foot_error_m"])
+        self.assertLess(fine["max_off_keyframe_foot_error_m"],
+                        coarse["max_off_keyframe_foot_error_m"])
+        self.assertLess(fine["max_off_keyframe_root_error_m"], 1e-12)
+
     def test_two_cycle_traveling_pose_and_world_foot_are_continuous(self):
         # At a cycle fold, the local IK pose repeats but the root advances.
         # The planted foot must not teleport in world coordinates.
