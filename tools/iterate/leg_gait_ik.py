@@ -677,11 +677,12 @@ def main():
     columns = ("time_s","hip_flex_rad","knee_flex_rad","ankle_pitch_rad",
                "foot_x_world","foot_z_world","stance_contact")
     writer.writerow(columns + (("root_x_m",) if args.traveling_root else ()))
-    # Multi-cycle traveling clips require explicit keys at every period fold.
-    # A frame grid alone misses folds whenever period*fps is nonintegral,
-    # causing LINEAR GLB interpolation to bridge the gait phase reset.
+    # All multi-cycle clips require explicit keys at every period fold,
+    # including in-place animation without a traveling root. A frame grid
+    # alone misses folds when period*fps is nonintegral, causing LINEAR
+    # interpolation to bridge a gait phase reset.
     times = (traveling_sample_times(args.period, args.fps, args.cycles)
-             if args.traveling_root and args.cycles >= 2
+             if args.cycles >= 2
              else sample_times(duration, args.fps))
     for t in times:
         # Preserve binary64 coordinates and timestamps for downstream fitting.
