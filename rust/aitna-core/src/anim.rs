@@ -920,6 +920,16 @@ pub fn trajectory_adaptive_samples(
         if !boundary.is_finite() || boundary >= duration_secs {
             break;
         }
+        // Decimal clip durations and period * cycle can round to adjacent
+        // binary64 values (e.g. 2.1 versus 0.7 * 3). Treat a fold within
+        // two endpoint ulps as the final endpoint, not as an interior fold
+        // followed by an unrepresentably narrow interpolation interval.
+        // Do not apply this tolerance to earlier, resolvable folds.
+        if duration_secs - boundary
+            <= 2.0 * f64::EPSILON * duration_secs.abs()
+        {
+            break;
+        }
         if boundary <= *boundaries.last().unwrap_or(&0.0) {
             return Err("trajectory cycle boundary cannot advance".into());
         }
