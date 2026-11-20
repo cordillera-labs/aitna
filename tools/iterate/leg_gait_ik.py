@@ -670,13 +670,21 @@ def main():
     print(f"period invariance: {validate_period_invariance()}", file=sys.stderr)
     print(f"two-cycle traveling GLB interpolation oracle: {audit_traveling_glb_interpolation(period=args.period, fps=args.fps, cycles=max(2, args.cycles))}", file=sys.stderr)
     print(f"analytic off-keyframe interpolation audit: {audit_linear_sampling(period=args.period, fps=args.fps)}", file=sys.stderr)
-    slip_audit = audit_interpolated_stance_slip(period=args.period, fps=args.fps)
+    # A traveling GLB has an unwrapped root and exact cycle-fold keys.
+    # The legacy single-cycle audit intentionally models a wrapped root and
+    # therefore reports a false seam failure for a valid traveling export.
+    slip_audit = (audit_traveling_glb_interpolation(
+        period=args.period, fps=args.fps, cycles=max(2, args.cycles))
+        if args.traveling_root else
+        audit_interpolated_stance_slip(period=args.period, fps=args.fps))
+    slip_metric = ("max_stance_foot_error_m" if args.traveling_root
+                   else "max_interpolated_stance_slip_m")
     print(f"interpolated planted-foot slip: {slip_audit}", file=sys.stderr)
     if args.max_stance_slip_m is not None:
         if not math.isfinite(args.max_stance_slip_m) or args.max_stance_slip_m <= 0:
             ap.error("stance slip budget must be finite and positive")
-        if slip_audit["max_interpolated_stance_slip_m"] > args.max_stance_slip_m:
-            ap.error(f"interpolated stance slip {slip_audit['max_interpolated_stance_slip_m']:.9g} m exceeds "
+        if slip_audit[slip_metric] > args.max_stance_slip_m:
+            ap.error(f"interpolated stance slip {slip_audit[slip_metric]:.9g} m exceeds "
                      f"budget {args.max_stance_slip_m:.9g} m")
     if args.max_angular_error_rad is not None:
         if not math.isfinite(args.max_angular_error_rad) or args.max_angular_error_rad <= 0:
