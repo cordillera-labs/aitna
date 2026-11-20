@@ -52,6 +52,14 @@ class TravelingCycleSeamTests(unittest.TestCase):
             self.assertAlmostEqual(at[6] + dx, at[3], places=9)
             self.assertAlmostEqual(1.52 + dz, at[4], places=9)
 
+    def test_huge_cycle_count_fails_before_allocating_seams(self):
+        with self.assertRaisesRegex(ValueError, "ten million cycle seams"):
+            traveling_sample_times(1e-12, 60, 10_000_001)
+
+    def test_nonfinite_traveling_duration_rejected(self):
+        with self.assertRaisesRegex(ValueError, "duration must be finite"):
+            traveling_sample_times(1e308, 60, 2)
+
     def test_invalid_cycle_count_rejected(self):
         with self.assertRaises(ValueError):
             traveling_sample_times(2.4, 60, 1)
