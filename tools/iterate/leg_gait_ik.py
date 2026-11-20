@@ -31,6 +31,26 @@ def solve_leg(x, z, thigh=0.88, shin=0.84):
     return hip, knee
 
 
+def _cycle_phase(t, period):
+    """Return a stable cycle and phase at binary64-represented fold keys.
+
+    A constructed terminal key such as 0.7 * 3 can divide by 0.7 to
+    2.9999999999999996. Treating it as the *previous* swing phase makes
+    q(t) disagree with the unwrapped root at the exact exported seam.
+    Only snap within two ulps of the constructed boundary, not an
+    arbitrary fraction of the period.
+    """
+    turns = t / period
+    nearest = round(turns)
+    if nearest >= 0:
+        boundary = period * nearest
+        tolerance = 2 * max(math.ulp(boundary), math.ulp(t))
+        if abs(t - boundary) <= tolerance:
+            return nearest, 0.0
+    cycle = math.floor(turns)
+    return cycle, turns - cycle
+
+
 def gait(t, period=2.4, stance_fraction=0.60, stride=0.46,
          hip_height=1.52, clearance=0.16, thigh=0.88, shin=0.84):
     """(hip, knee, ankle, world_foot_x, world_foot_z, contact)."""
@@ -38,7 +58,7 @@ def gait(t, period=2.4, stance_fraction=0.60, stride=0.46,
         raise ValueError("gait parameters must be finite")
     if period <= 0 or not 0 < stance_fraction < 1 or stride <= 0 or clearance <= 0 or hip_height <= 0:
         raise ValueError("invalid gait period, stance fraction or geometry")
-    phase = (t/period) % 1
+    _, phase = _cycle_phase(t, period)
     hip_x = stride*phase
     if phase < stance_fraction:
         foot_x, foot_z, contact = stride/2, 0.0, 1
@@ -69,7 +89,7 @@ def traveling_gait(t, period=2.4, stride=0.46, **kwargs):
         raise ValueError("traveling gait requires a finite positive stride")
     q = gait(t, period=period, stride=stride, **kwargs)
     root_x = stride * (t / period)
-    cycle = math.floor(t / period)
+    cycle, _ = _cycle_phase(t, period)
     return (*q[:3], q[3] + cycle * stride, q[4], q[5], root_x)
 
 
