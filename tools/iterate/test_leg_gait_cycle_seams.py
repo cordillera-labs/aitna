@@ -100,6 +100,21 @@ class TravelingCycleSeamTests(unittest.TestCase):
         self.assertAlmostEqual(last[3], first[3] + 3 * 0.46, places=12)
         self.assertEqual(last[5], 1)
 
+    def test_ulp_adjacent_frame_key_is_replaced_by_exact_cycle_fold(self):
+        # A binary64 grid sample may sit one ULP beside an authored fold.
+        # Such an interval is not a meaningful animation segment.
+        period = math.nextafter(1.0 / 24.0, math.inf)
+        keys = traveling_sample_times(period, 24, 3)
+        for cycle in (1, 2):
+            seam = period * cycle
+            self.assertIn(seam, keys)
+            self.assertFalse(any(
+                t != seam and 0 < abs(t - seam) <= 2 * math.ulp(seam)
+                for t in keys))
+        self.assertEqual(keys[0], 0.0)
+        self.assertEqual(keys[-1], period * 3)
+        self.assertTrue(all(a < b for a, b in zip(keys, keys[1:])))
+
     def test_frame_aligned_seams_not_duplicated(self):
         keys = traveling_sample_times(2.4, 60, 2)
         self.assertEqual(len(keys), len(set(keys)))
