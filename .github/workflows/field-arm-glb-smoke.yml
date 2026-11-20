@@ -96,6 +96,7 @@ jobs:
         run: |
           cargo test --locked -p aitna-core adaptive_multicycle_export_inserts_non_frame_aligned_folds -- --nocapture
           cargo test --locked -p aitna-core adaptive_export_rejects_invalid_period_and_mode_before_refinement -- --nocapture
+          cargo test --locked -p aitna-core adaptive_loop_fold_keys_use_unwrapped_endpoint_without_clock_division -- --nocapture
       - name: Execute six-DOF trajectory source-to-GLB regression
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/rust
         run: cargo test --locked -p aitna-cli --test stacked_leg_source_glb -- --nocapture
