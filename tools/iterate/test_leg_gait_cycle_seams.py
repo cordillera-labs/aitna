@@ -54,6 +54,38 @@ class TravelingCycleSeamTests(unittest.TestCase):
             self.assertAlmostEqual(float(row["knee_flex_rad"]),
                                    float(rows[0]["knee_flex_rad"]), places=10)
 
+    def test_cli_in_place_multicycle_preserves_non_frame_aligned_folds(self):
+        """Without root travel, the CSV still needs exact loop-boundary keys."""
+        import csv
+        import io
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        period, fps, cycles = 0.7, 24, 3
+        completed = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("leg_gait_ik.py")),
+             "--cycles", str(cycles), "--period", str(period),
+             "--fps", str(fps)],
+            capture_output=True, text=True, check=True,
+        )
+        rows = list(csv.DictReader(io.StringIO(completed.stdout)))
+        times = [float(row["time_s"]) for row in rows]
+        self.assertEqual(times[0], 0.0)
+        self.assertEqual(times[-1], period * cycles)
+        self.assertIn(period, times)
+        self.assertIn(2 * period, times)
+        self.assertEqual(len(times), len(set(times)))
+        self.assertTrue(all(a < b for a, b in zip(times, times[1:])))
+        self.assertNotIn("root_x_m", rows[0])
+        for cycle in (1, 2, 3):
+            seam = rows[times.index(period * cycle)]
+            self.assertAlmostEqual(float(seam["hip_flex_rad"]),
+                                   float(rows[0]["hip_flex_rad"]), places=10)
+            self.assertAlmostEqual(float(seam["knee_flex_rad"]),
+                                   float(rows[0]["knee_flex_rad"]), places=10)
+            self.assertEqual(int(seam["stance_contact"]), 1)
+
     def test_rounded_terminal_fold_uses_new_cycle_pose_and_world_foot(self):
         """0.7 * 3 / 0.7 rounds below three: no pre-fold swing at final key."""
         from tools.iterate.leg_gait_ik import traveling_gait
