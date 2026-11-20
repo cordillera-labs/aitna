@@ -54,6 +54,20 @@ class TravelingCycleSeamTests(unittest.TestCase):
             self.assertAlmostEqual(float(row["knee_flex_rad"]),
                                    float(rows[0]["knee_flex_rad"]), places=10)
 
+    def test_rounded_terminal_fold_uses_new_cycle_pose_and_world_foot(self):
+        """0.7 * 3 / 0.7 rounds below three: no pre-fold swing at final key."""
+        from tools.iterate.leg_gait_ik import traveling_gait
+        period = 0.7
+        terminal = period * 3
+        self.assertLess(terminal / period, 3)
+        first = traveling_gait(0, period=period)
+        last = traveling_gait(terminal, period=period)
+        for joint in range(3):
+            self.assertEqual(last[joint], first[joint])
+        self.assertAlmostEqual(last[6], 3 * 0.46, places=12)
+        self.assertAlmostEqual(last[3], first[3] + 3 * 0.46, places=12)
+        self.assertEqual(last[5], 1)
+
     def test_frame_aligned_seams_not_duplicated(self):
         keys = traveling_sample_times(2.4, 60, 2)
         self.assertEqual(len(keys), len(set(keys)))
