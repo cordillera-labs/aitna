@@ -20,6 +20,40 @@ class TravelingCycleSeamTests(unittest.TestCase):
         self.assertTrue(all(a < b for a, b in zip(keys, keys[1:])))
         self.assertNotIn(period, sample_times(period * cycles, fps))
 
+    def test_cli_emits_exact_non_frame_aligned_cycle_folds(self):
+        """Exercise the actual CSV command, not just its sampling helper."""
+        import csv
+        import io
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        period, fps, cycles = 0.7, 24, 3
+        script = Path(__file__).with_name("leg_gait_ik.py")
+        completed = subprocess.run(
+            [sys.executable, str(script), "--traveling-root",
+             "--cycles", str(cycles), "--period", str(period),
+             "--fps", str(fps)],
+            capture_output=True, text=True, check=True,
+        )
+        rows = list(csv.DictReader(io.StringIO(completed.stdout)))
+        times = [float(row["time_s"]) for row in rows]
+        self.assertEqual(times[0], 0.0)
+        self.assertEqual(times[-1], period * cycles)
+        self.assertIn(period, times)
+        self.assertIn(2 * period, times)
+        self.assertTrue(all(a < b for a, b in zip(times, times[1:])))
+        self.assertEqual(len(times), len(set(times)))
+        for cycle in (1, 2, 3):
+            seam = period * cycle
+            row = rows[times.index(seam)]
+            self.assertAlmostEqual(float(row["root_x_m"]), 0.46 * cycle,
+                                   places=12)
+            self.assertAlmostEqual(float(row["hip_flex_rad"]),
+                                   float(rows[0]["hip_flex_rad"]), places=10)
+            self.assertAlmostEqual(float(row["knee_flex_rad"]),
+                                   float(rows[0]["knee_flex_rad"]), places=10)
+
     def test_frame_aligned_seams_not_duplicated(self):
         keys = traveling_sample_times(2.4, 60, 2)
         self.assertEqual(len(keys), len(set(keys)))
