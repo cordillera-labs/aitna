@@ -356,12 +356,30 @@ def traveling_sample_times(period, fps, cycles):
     # interpolation interval, even though the two samples represent the
     # same authored cycle boundary. Prefer the exact authored fold.
     grid = sample_times(duration, fps)
-    for seam in seams:
-        tolerance = 2 * math.ulp(seam)
-        grid = [t for t in grid
-                if not (t != 0.0 and t != duration
-                        and abs(t - seam) <= tolerance)]
-    times = sorted(set(grid + seams))
+    # Both sequences are ordered. Merge once instead of filtering the entire
+    # frame grid for every seam (quadratic in long multi-cycle exports).
+    # A grid key within two ULPs of an authored seam is replaced by that
+    # seam, even when rounding puts it on either side of the boundary.
+    times = []
+    seam_index = 0
+    for t in grid:
+        while seam_index < len(seams) and seams[seam_index] < t:
+            seam = seams[seam_index]
+            if t - seam <= 2 * math.ulp(seam):
+                break
+            times.append(seam)
+            seam_index += 1
+        nearby = False
+        for candidate in (seam_index - 1, seam_index):
+            if 0 <= candidate < len(seams):
+                seam = seams[candidate]
+                if abs(t - seam) <= 2 * math.ulp(seam):
+                    nearby = True
+                    break
+        if not nearby:
+            times.append(t)
+    times.extend(seams[seam_index:])
+    times = sorted(set(times))
     if any(not right > left for left, right in zip(times, times[1:])):
         raise ValueError("traveling GLB timeline has duplicate or reversed keys")
     return times
