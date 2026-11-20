@@ -328,7 +328,7 @@ jobs:
         with:
           name: aitna-field-arm-actual-glb
           path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-arm/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
 
 
@@ -528,12 +528,12 @@ jobs:
         with:
           name: aitna-field-leg-rendered
           path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-leg/rendered/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: aitna-field-arm-rendered
           path: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/evidence/field-arm/rendered/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
