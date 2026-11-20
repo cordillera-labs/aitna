@@ -1026,6 +1026,27 @@ mod trajectory_sampling_tests {
     }
 
     #[test]
+    fn adaptive_loop_fold_keys_use_unwrapped_endpoint_without_clock_division() {
+        use super::trajectory_adaptive_samples;
+        // The authored function is continuous at the seam but its raw
+        // floating-point evaluation at the endpoint is not guaranteed to
+        // equal evaluation of the wrapped clock.
+        let period = 0.7;
+        let duration = period * 3.0;
+        let (times, values) = trajectory_adaptive_samples(
+            duration, period, "loop", (-2.0, 2.0), 1e-4, 16, 4096,
+            |t| Ok((2.0 * std::f64::consts::PI * t / period).sin()),
+        ).unwrap();
+        for fold in [period, period * 2.0, duration] {
+            let index = times.iter().position(|t| (*t - fold).abs() < 1e-12)
+                .expect("cycle fold must be represented as an explicit key");
+            assert!(values[index].abs() < 1e-10,
+                "loop seam at {fold} has value {}", values[index]);
+        }
+        assert!(times.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[test]
     fn adaptive_multicycle_export_inserts_non_frame_aligned_folds() {
         use super::trajectory_adaptive_samples;
         let period = 0.7;
