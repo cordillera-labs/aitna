@@ -100,6 +100,24 @@ class TravelingCycleSeamTests(unittest.TestCase):
         self.assertAlmostEqual(last[3], first[3] + 3 * 0.46, places=12)
         self.assertEqual(last[5], 1)
 
+    def test_analytic_derivatives_agree_with_pose_at_rounded_terminal_fold(self):
+        """The physical q(t) and its velocity oracle must share seam semantics."""
+        from tools.iterate.leg_gait_ik import (
+            foot_kinematics, joint_kinematics, traveling_gait,
+        )
+        period = 0.7
+        terminal = period * 3
+        self.assertLess(terminal / period, 3)
+        for t in (0.0, period, period * 2, terminal):
+            pose = traveling_gait(t, period=period)
+            self.assertEqual(pose[5], 1)
+            self.assertEqual(foot_kinematics(t, period=period),
+                             (0.0, 0.0, 0.0, 0.0))
+            for actual, expected in zip(
+                    joint_kinematics(t, period=period),
+                    joint_kinematics(0.0, period=period)):
+                self.assertAlmostEqual(actual, expected, places=11)
+
     def test_ulp_adjacent_frame_key_is_replaced_by_exact_cycle_fold(self):
         # A binary64 grid sample may sit one ULP beside an authored fold.
         # Such an interval is not a meaningful animation segment.
