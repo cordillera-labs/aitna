@@ -317,8 +317,18 @@ def traveling_sample_times(period, fps, cycles):
     duration = period * cycles
     if not math.isfinite(duration):
         raise ValueError("traveling sampling duration must be finite")
-    times = sorted(set(sample_times(duration, fps) +
-                       [period * i for i in range(1, cycles)]))
+    # The frame-grid budget alone does not bound seam allocation: a tiny
+    # period and enormous cycle count can otherwise exhaust the runner.
+    # Reject before constructing either list, including folds that collapse
+    # to the same binary64 timestamp at very large absolute times.
+    if cycles > 10_000_000:
+        raise ValueError("traveling sampling exceeds ten million cycle seams")
+    seams = [period * i for i in range(1, cycles)]
+    if any(not (0.0 < seam < duration) for seam in seams):
+        raise ValueError("traveling sampling has an unrepresentable cycle seam")
+    if any(not b > a for a, b in zip(seams, seams[1:])):
+        raise ValueError("traveling sampling has collapsed cycle seams")
+    times = sorted(set(sample_times(duration, fps) + seams))
     if any(not right > left for left, right in zip(times, times[1:])):
         raise ValueError("traveling GLB timeline has duplicate or reversed keys")
     return times
