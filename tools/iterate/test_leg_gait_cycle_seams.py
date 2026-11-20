@@ -32,6 +32,26 @@ class TravelingCycleSeamTests(unittest.TestCase):
         self.assertGreater(report["stance_probes"], 0)
         self.assertTrue(math.isfinite(report["max_off_keyframe_foot_error_m"]))
 
+    def test_two_cycle_traveling_pose_and_world_foot_are_continuous(self):
+        # At a cycle fold, the local IK pose repeats but the root advances.
+        # The planted foot must not teleport in world coordinates.
+        from tools.iterate.leg_gait_ik import traveling_gait, forward_leg
+        period, stride = 2.405, 0.46
+        for cycle in (1, 2):
+            t = cycle * period
+            before = traveling_gait(math.nextafter(t, -math.inf),
+                                    period=period, stride=stride)
+            at = traveling_gait(t, period=period, stride=stride)
+            self.assertAlmostEqual(at[6], cycle * stride, places=12)
+            self.assertAlmostEqual(at[3], before[3], places=9)
+            self.assertAlmostEqual(at[4], before[4], places=9)
+            self.assertAlmostEqual(at[0], traveling_gait(0, period=period)[0], places=12)
+            self.assertAlmostEqual(at[1], traveling_gait(0, period=period)[1], places=12)
+            # Independent FK at the seam, in the unwrapped world frame.
+            dx, dz = forward_leg(at[0], at[1])
+            self.assertAlmostEqual(at[6] + dx, at[3], places=9)
+            self.assertAlmostEqual(1.52 + dz, at[4], places=9)
+
     def test_invalid_cycle_count_rejected(self):
         with self.assertRaises(ValueError):
             traveling_sample_times(2.4, 60, 1)
