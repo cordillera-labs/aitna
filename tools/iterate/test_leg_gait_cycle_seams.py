@@ -35,6 +35,23 @@ class TravelingCycleSeamTests(unittest.TestCase):
         self.assertNotEqual(rejected.returncode, 0)
         self.assertIn("exceeds budget", rejected.stderr)
 
+    def test_many_cycles_preserve_all_folds_without_duplicate_keys(self):
+        """Long clips must not require a frame-grid scan per cycle."""
+        period, fps, cycles = 0.7, 24, 1000
+        keys = traveling_sample_times(period, fps, cycles)
+        self.assertEqual(keys[0], 0.0)
+        self.assertEqual(keys[-1], period * cycles)
+        self.assertTrue(all(a < b for a, b in zip(keys, keys[1:])))
+        key_set = set(keys)
+        self.assertTrue(all(period * cycle in key_set
+                            for cycle in range(1, cycles)))
+        # No near-identical frame keys should survive beside an authored fold.
+        for cycle in range(1, cycles):
+            seam = period * cycle
+            index = keys.index(seam)
+            for neighbor in keys[max(0, index - 1):index] + keys[index + 1:index + 2]:
+                self.assertGreater(abs(neighbor - seam), 2 * math.ulp(seam))
+
     def test_nonintegral_frame_cycle_has_exact_seams(self):
         period, fps, cycles = 2.405, 60, 3
         keys = traveling_sample_times(period, fps, cycles)
