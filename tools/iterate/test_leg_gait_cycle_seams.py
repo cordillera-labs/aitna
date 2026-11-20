@@ -10,6 +10,31 @@ from tools.iterate.leg_gait_ik import (
 
 
 class TravelingCycleSeamTests(unittest.TestCase):
+    def test_traveling_cli_stance_budget_uses_unwrapped_root(self):
+        """The CLI must gate the exported traveling clip, not a wrapped-root oracle."""
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        period, fps = 2.405, 60
+        audit = audit_traveling_glb_interpolation(
+            period=period, fps=fps, cycles=2)
+        actual = audit["max_stance_foot_error_m"]
+        self.assertGreater(actual, 0)
+        script = Path(__file__).with_name("leg_gait_ik.py")
+        command = [sys.executable, str(script), "--traveling-root",
+                   "--cycles", "2", "--period", str(period),
+                   "--fps", str(fps), "--max-stance-slip-m"]
+        accepted = subprocess.run(
+            command + [format(actual * 1.01, ".17g")],
+            capture_output=True, text=True)
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        rejected = subprocess.run(
+            command + [format(actual * 0.5, ".17g")],
+            capture_output=True, text=True)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("exceeds budget", rejected.stderr)
+
     def test_nonintegral_frame_cycle_has_exact_seams(self):
         period, fps, cycles = 2.405, 60, 3
         keys = traveling_sample_times(period, fps, cycles)
