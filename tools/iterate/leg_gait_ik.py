@@ -348,7 +348,17 @@ def traveling_sample_times(period, fps, cycles):
         raise ValueError("traveling sampling has an unrepresentable cycle seam")
     if any(not b > a for a, b in zip(seams, seams[1:])):
         raise ValueError("traveling sampling has collapsed cycle seams")
-    times = sorted(set(sample_times(duration, fps) + seams))
+    # A frame-grid key can round to one or two ULPs beside a constructed
+    # fold (e.g. period * cycle). Keeping both produces an almost-zero GLB
+    # interpolation interval, even though the two samples represent the
+    # same authored cycle boundary. Prefer the exact authored fold.
+    grid = sample_times(duration, fps)
+    for seam in seams:
+        tolerance = 2 * math.ulp(seam)
+        grid = [t for t in grid
+                if not (t != 0.0 and t != duration
+                        and abs(t - seam) <= tolerance)]
+    times = sorted(set(grid + seams))
     if any(not right > left for left, right in zip(times, times[1:])):
         raise ValueError("traveling GLB timeline has duplicate or reversed keys")
     return times
