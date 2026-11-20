@@ -78,6 +78,24 @@ class TravelingCycleSeamTests(unittest.TestCase):
                 self.assertAlmostEqual(predicted_vx, 0.0, places=10)
                 self.assertAlmostEqual(predicted_vz, 0.0, places=10)
 
+    def test_joint_rates_match_independent_central_differences(self):
+        # Unlike the algebraic Jacobian reconstruction, this checks the
+        # actual authored q(t) against time derivatives at off-keyframe poses.
+        from tools.iterate.leg_gait_ik import gait, joint_kinematics
+        period = 2.405
+        h = period * 1e-5
+        for phase in (0.08, 0.27, 0.48, 0.67, 0.79, 0.93):
+            t = period * phase
+            before = gait(t - h, period=period)[:3]
+            after = gait(t + h, period=period)[:3]
+            rates = joint_kinematics(t, period=period)
+            for joint, (lo, hi, rate) in enumerate(zip(before, after, rates)):
+                numeric = (hi - lo) / (2 * h)
+                self.assertTrue(math.isfinite(numeric))
+                self.assertAlmostEqual(
+                    numeric, rate, delta=2e-5,
+                    msg=f"joint {joint} at phase {phase}: finite difference disagrees")
+
     def test_two_cycle_traveling_pose_and_world_foot_are_continuous(self):
         # At a cycle fold, the local IK pose repeats but the root advances.
         # The planted foot must not teleport in world coordinates.
