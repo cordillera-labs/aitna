@@ -49,6 +49,35 @@ class TravelingCycleSeamTests(unittest.TestCase):
                         coarse["max_off_keyframe_foot_error_m"])
         self.assertLess(fine["max_off_keyframe_root_error_m"], 1e-12)
 
+    def test_analytic_joint_velocity_reconstructs_world_foot_velocity(self):
+        # Independent differential-FK quality check, at both stance and swing.
+        # The root travels at stride/period; omitting that term can produce a
+        # seemingly smooth pose with a physically sliding planted foot.
+        from tools.iterate.leg_gait_ik import (
+            foot_kinematics, gait, joint_kinematics,
+        )
+        period, stride = 2.405, 0.46
+        thigh, shin = 0.88, 0.84
+        for phase in (0.1, 0.3, 0.55, 0.64, 0.72, 0.85, 0.96):
+            t = period * phase
+            hip, knee, *_ = gait(t, period=period, stride=stride)
+            hip_rate, knee_rate, ankle_rate = joint_kinematics(
+                t, period=period, stride=stride)
+            foot_vx, foot_vz, _, _ = foot_kinematics(
+                t, period=period, stride=stride)
+            predicted_vx = (stride / period
+                            + thigh * math.cos(hip) * hip_rate
+                            + shin * math.cos(hip + knee) * (hip_rate + knee_rate))
+            predicted_vz = (thigh * math.sin(hip) * hip_rate
+                            + shin * math.sin(hip + knee) * (hip_rate + knee_rate))
+            self.assertAlmostEqual(predicted_vx, foot_vx, places=10)
+            self.assertAlmostEqual(predicted_vz, foot_vz, places=10)
+            self.assertAlmostEqual(hip_rate + knee_rate + ankle_rate,
+                                   0.0, places=12)
+            if phase < 0.60:
+                self.assertAlmostEqual(predicted_vx, 0.0, places=10)
+                self.assertAlmostEqual(predicted_vz, 0.0, places=10)
+
     def test_two_cycle_traveling_pose_and_world_foot_are_continuous(self):
         # At a cycle fold, the local IK pose repeats but the root advances.
         # The planted foot must not teleport in world coordinates.
