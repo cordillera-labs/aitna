@@ -106,7 +106,10 @@ def foot_kinematics(t, period=2.4, stance_fraction=0.60,
         raise ValueError("foot kinematics parameters must be finite")
     if period <= 0 or not 0 < stance_fraction < 1 or stride <= 0 or clearance <= 0:
         raise ValueError("invalid foot kinematics parameters")
-    phase = (t / period) % 1.0
+    # Use the same binary64 fold classification as gait() and traveling_gait().
+    # Otherwise the analytic derivative can describe the previous swing
+    # while the exported joint pose has already entered the next stance.
+    _, phase = _cycle_phase(t, period)
     if phase < stance_fraction:
         return 0.0, 0.0, 0.0, 0.0
     duration = period * (1.0 - stance_fraction)
