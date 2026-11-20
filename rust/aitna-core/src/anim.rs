@@ -1057,6 +1057,24 @@ mod trajectory_sampling_tests {
     }
 
     #[test]
+    fn rounded_final_fold_does_not_create_unresolvable_interval() {
+        use super::trajectory_adaptive_samples;
+        // 0.7 * 3 is one representable float below the literal 2.1.
+        // Both describe the same authored three-cycle clip endpoint.
+        let period = 0.7;
+        let duration = 2.1;
+        assert!(period * 3.0 < duration);
+        let (times, values) = trajectory_adaptive_samples(
+            duration, period, "loop", (-1.0, 1.0), 1e-4, 16, 4096,
+            |t| Ok((2.0 * std::f64::consts::PI * t / period).sin()),
+        ).unwrap();
+        assert_eq!(times.last(), Some(&duration));
+        assert!(times.windows(2).all(|w| w[0] < w[1]));
+        assert!(times.iter().all(|t| *t != period * 3.0));
+        assert!(values.last().unwrap().abs() < 1e-12);
+    }
+
+    #[test]
     fn adaptive_multicycle_export_inserts_non_frame_aligned_folds() {
         use super::trajectory_adaptive_samples;
         let period = 0.7;
