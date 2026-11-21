@@ -1,3 +1,9 @@
+### 2026-11-21 — Joint-space contact-transition continuity regression
+
+- **Code:** [ff0cba5](https://github.com/cordillera-labs/aitna/commit/ff0cba5613b5c07359e401919f7f9fe270f56232) adds three-cycle off-grid one-sided joint-velocity continuity checks at lift-off and cycle fold, independently comparing sampled q(t) slopes and analytic joint rates for hip, knee and dependent ankle. World-foot continuity alone cannot catch a joint-space snap.
+- **Reproduce:** `python3 -m unittest tools.iterate.test_leg_gait_world_quality -v`. **Not executed this iteration**; no numeric success or Cycles render claimed.
+- **I0–I3 / Q0–Q7:** Production Python/Rust typed trajectory grammar, source-authored I1/I2 fields, strict golden parity, independent off-keyframe GLB decode and actual matched Cycles images remain incomplete. The most recently confirmed arm/reference workflow upload failures were GitHub Actions artifact storage quota exhaustion ([arm #44930978807](https://github.com/cordillera-labs/aitna/actions/runs/44930978807), [reference #44925357074](https://github.com/cordillera-labs/aitna/actions/runs/44925357074)). Next: execute the gait suite, recover artifact delivery and inspect real renders, then prioritize production source-to-GLB trajectory integration rather than accumulating isolated tests. PR #47 stays draft.
+
 ### 2026-11-21 — Q7 gait contact-transition C2 regression
 
 - **Code:** [a008dec](https://github.com/cordillera-labs/aitna/commit/a008dec18880fbf1ca0923b58a3ff83e237bab22) adds three-cycle off-grid contact-transition tests at lift-off (stance→swing) and cycle fold (swing→stance). It checks discrete contact state independently, and compares world-foot position one-sided slopes and analytic velocities/accelerations across each boundary. This complements the interior acceleration and period-rescaling tests and targets planted-foot popping at seams.
