@@ -227,5 +227,33 @@ class TravelingGaitWorldQualityTests(unittest.TestCase):
 
 
 
+    def test_contact_transitions_are_c1_in_joint_coordinates(self):
+        """Foot continuity alone does not rule out a visible knee/ankle snap.
+
+        Independently sample q(t) on both sides of lift-off and the loop
+        fold. Compare the two one-sided physical angular velocities against
+        the analytic joint rates. All three joints must join continuously,
+        including the dependent ankle channel.
+        """
+        period = 2.405
+        dt = period * 1e-5
+        for cycle in range(1, 4):
+            for boundary in (period * (cycle - 1 + 0.60), period * cycle):
+                left = traveling_gait(boundary - dt, period=period)
+                at = traveling_gait(boundary, period=period)
+                right = traveling_gait(boundary + dt, period=period)
+                left_rate = joint_kinematics(boundary - dt, period=period)
+                right_rate = joint_kinematics(boundary + dt, period=period)
+                for axis in range(3):
+                    one_sided_left = (at[axis] - left[axis]) / dt
+                    one_sided_right = (right[axis] - at[axis]) / dt
+                    self.assertAlmostEqual(
+                        one_sided_left, one_sided_right, delta=2e-3,
+                        msg=f"joint {axis} at contact boundary {boundary}")
+                    self.assertAlmostEqual(
+                        left_rate[axis], right_rate[axis], delta=2e-3,
+                        msg=f"analytic joint {axis} at {boundary}")
+
+
 if __name__ == "__main__":
     unittest.main()
