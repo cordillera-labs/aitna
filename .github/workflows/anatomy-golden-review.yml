@@ -27,6 +27,35 @@ jobs:
           export PYTHONPATH=.
           python3 grammar_freeze/geo_review_equiv.py --tier standard --bake-goldens --changed
           python3 grammar_freeze/geo_review_equiv.py --tier animation --bake-goldens --changed
+          # A bake may write a reference-failure JSON and still exit zero.
+          # Require independently evaluated, successful Blender evidence for
+          # every anatomy fixture in BOTH tiers before offering a review patch.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          fixtures = (
+              "human_arm", "human_forearm_twist", "human_leg",
+              "quadruped_fore", "quadruped_hind", "raptor_tail",
+          )
+          for tier, directory in (
+              ("standard", Path("aitna/golden/geo_review")),
+              ("animation", Path("aitna/golden/geo_review_animation")),
+          ):
+              index = json.loads((directory / "index.json").read_text())
+              assets = index["assets"]
+              for fixture in fixtures:
+                  matches = [p for p in assets if Path(p).stem == fixture]
+                  if len(matches) != 1:
+                      raise SystemExit(f"{tier}: expected one {fixture} asset, got {matches}")
+                  rel = matches[0]
+                  slug = rel.removeprefix("aitna/").removesuffix(".aitna").replace("/", "__")
+                  golden = json.loads((directory / f"{slug}.json").read_text())
+                  if golden.get("rel") != rel or golden.get("ok") is not True:
+                      raise SystemExit(f"{tier}: missing/failed Blender golden {rel}: {golden}")
+                  if rel in index.get("ref_fail", {}) or rel in index.get("no_shape", []):
+                      raise SystemExit(f"{tier}: reference index rejects {rel}")
+                  print(f"{tier}: verified Blender reference {rel}")
+          PY
           git add -N -- aitna/golden/geo_review aitna/golden/geo_review_animation
           mkdir -p evidence
           git status --short -- aitna/golden/geo_review aitna/golden/geo_review_animation > evidence/changed-goldens.txt
