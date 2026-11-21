@@ -99,5 +99,45 @@ class TravelingGaitWorldQualityTests(unittest.TestCase):
                         msg=f"foot coordinate {index}, cycle {cycle}, phase {fraction}")
 
 
+    def test_off_grid_foot_acceleration_against_velocity_and_position_differences(self):
+        """Independent acceleration oracle across stance and swing.
+
+        A closed-form acceleration can agree with a mistaken analytic velocity;
+        compare both with sampled world positions, avoiding contact switches.
+        """
+        period, stride, clearance = 2.405, 0.46, 0.16
+        h = period * 1e-4
+        for cycle in range(3):
+            for fraction in (0.11, 0.35, 0.52, 0.67, 0.76, 0.88, 0.96):
+                t = period * (cycle + fraction)
+                before = traveling_gait(
+                    t - h, period=period, stride=stride, clearance=clearance)
+                current = traveling_gait(
+                    t, period=period, stride=stride, clearance=clearance)
+                after = traveling_gait(
+                    t + h, period=period, stride=stride, clearance=clearance)
+                self.assertEqual((before[5], after[5]), (current[5], current[5]))
+                v_before = foot_kinematics(
+                    t - h, period=period, stride=stride, clearance=clearance)
+                v_after = foot_kinematics(
+                    t + h, period=period, stride=stride, clearance=clearance)
+                analytic = foot_kinematics(
+                    t, period=period, stride=stride, clearance=clearance)
+                for position_index, acceleration_index in ((3, 2), (4, 3)):
+                    from_position = (
+                        after[position_index] - 2 * current[position_index]
+                        + before[position_index]) / (h * h)
+                    velocity_index = position_index - 3
+                    from_velocity = (
+                        v_after[velocity_index] - v_before[velocity_index]) / (2 * h)
+                    expected = analytic[acceleration_index]
+                    self.assertAlmostEqual(
+                        from_position, expected, delta=2e-3,
+                        msg=f"position acceleration axis {position_index}, cycle {cycle}, phase {fraction}")
+                    self.assertAlmostEqual(
+                        from_velocity, expected, delta=2e-3,
+                        msg=f"velocity acceleration axis {position_index}, cycle {cycle}, phase {fraction}")
+
+
 if __name__ == "__main__":
     unittest.main()
