@@ -1,3 +1,9 @@
+### 2026-11-21 — Fix Blender 5 provisioning shell continuation
+
+- **Production CI fix:** [ff63ea8](https://github.com/cordillera-labs/aitna/commit/ff63ea8df93d6dfb865cab6e3781659284a759b9) repairs the Blender 5 download command in `.github/workflows/anatomy-golden-review.yml`: the previous `curl` line ended in **two** literal backslashes, which does not continue the shell command; `--output` would be executed separately. It now ends in exactly one continuation backslash. This is a source-inspected shell correctness fix, **not** a claim that the queued workflow failed on that line.
+- **Observed workflow state:** [reference run #44914840372](https://github.com/cordillera-labs/aitna/actions/runs/44914840372), job 136878113487, was **queued** when checked. No current-head Blender bake, geometry golden patch, off-keyframe GLB decode, or Cycles imagery was inspected. The workflow must run successfully before any golden is accepted.
+- **I0–I3 / Q0–Q7:** Production source-authored `displace`/`correct` and matched real anatomical renders remain outstanding. Next: inspect the first actual workflow failure or artifact; independently review all six standard and animation goldens, rerun strict geometry parity, then return to source-to-GLB field integration and visible quality. PR #47 remains draft.
+
 ### 2026-11-21 — Actual golden workflow failure: runner Blender 3.0.1, provision Blender 5
 
 - **Observed first failure:** [anatomy reference run #44909776588](https://github.com/cordillera-labs/aitna/actions/runs/44909776588), job 136862906537 on self-hosted `phobos`, failed the *first* step before checkout: `/usr/bin/blender` reports **3.0.1**, and the required Blender 5.0 assertion fails. This is a runner-version mismatch, not a geometry result. Current-head Debian run [#44909785413](https://github.com/cordillera-labs/aitna/actions/runs/44909785413) was still in progress when checked.
