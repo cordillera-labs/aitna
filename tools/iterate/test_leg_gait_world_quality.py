@@ -139,5 +139,54 @@ class TravelingGaitWorldQualityTests(unittest.TestCase):
                         msg=f"velocity acceleration axis {position_index}, cycle {cycle}, phase {fraction}")
 
 
+    def test_time_rescaling_preserves_pose_and_scales_physical_derivatives(self):
+        """A different gait period must not alter q(phase) or world geometry.
+
+        Physical velocity scales as 1/T and acceleration as 1/T².
+        Check the sampled joint trajectory as well as the foot oracle; this
+        catches accidentally treating seconds as normalized animation phase.
+        """
+        stride, clearance = 0.46, 0.16
+        baseline_period = 2.405
+        for cycle in range(3):
+            for phase in (0.09, 0.37, 0.58, 0.66, 0.79, 0.95):
+                baseline_t = baseline_period * (cycle + phase)
+                base = traveling_gait(
+                    baseline_t, period=baseline_period,
+                    stride=stride, clearance=clearance)
+                base_rates = joint_kinematics(
+                    baseline_t, period=baseline_period,
+                    stride=stride, clearance=clearance)
+                base_foot = foot_kinematics(
+                    baseline_t, period=baseline_period,
+                    stride=stride, clearance=clearance)
+                for scale in (0.5, 1.75, 3.0):
+                    period = baseline_period * scale
+                    t = period * (cycle + phase)
+                    pose = traveling_gait(
+                        t, period=period, stride=stride,
+                        clearance=clearance)
+                    for index in range(5):
+                        self.assertAlmostEqual(
+                            pose[index], base[index], delta=1e-10,
+                            msg=f"pose {index}, phase {phase}, scale {scale}")
+                    self.assertEqual(pose[5], base[5])
+                    self.assertAlmostEqual(pose[6], base[6], delta=1e-10)
+                    rates = joint_kinematics(
+                        t, period=period, stride=stride,
+                        clearance=clearance)
+                    for rate, baseline in zip(rates, base_rates):
+                        self.assertAlmostEqual(
+                            rate * scale, baseline, delta=1e-9)
+                    foot = foot_kinematics(
+                        t, period=period, stride=stride,
+                        clearance=clearance)
+                    for index, (actual, baseline) in enumerate(
+                            zip(foot, base_foot)):
+                        factor = scale if index < 2 else scale * scale
+                        self.assertAlmostEqual(
+                            actual * factor, baseline, delta=1e-9)
+
+
 if __name__ == "__main__":
     unittest.main()
