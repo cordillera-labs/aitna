@@ -61,5 +61,43 @@ class TravelingGaitWorldQualityTests(unittest.TestCase):
                     hip_rate + knee_rate + ankle_rate, 0, delta=1e-10)
 
 
+    def test_off_grid_trajectory_rates_against_independent_finite_differences(self):
+        """Detect a shared analytic-derivative bug with sampled q(t +/- dt).
+
+        The independent central difference uses actual traveling-gait poses
+        rather than foot_kinematics or joint_kinematics as its oracle.
+        Stay away from contact switches and cycle folds, where derivatives
+        can be one-sided or discontinuous.
+        """
+        period, stride, clearance = 2.405, 0.46, 0.16
+        dt = period * 1e-5
+        for cycle in range(3):
+            for fraction in (0.12, 0.28, 0.43, 0.69, 0.81, 0.93):
+                t = period * (cycle + fraction)
+                before = traveling_gait(
+                    t - dt, period=period, stride=stride, clearance=clearance)
+                after = traveling_gait(
+                    t + dt, period=period, stride=stride, clearance=clearance)
+                current = traveling_gait(
+                    t, period=period, stride=stride, clearance=clearance)
+                # The central difference must not straddle a contact switch.
+                self.assertEqual(before[5], current[5])
+                self.assertEqual(after[5], current[5])
+                rates = joint_kinematics(
+                    t, period=period, stride=stride, clearance=clearance)
+                for index, rate in enumerate(rates):
+                    sampled_rate = (after[index] - before[index]) / (2 * dt)
+                    self.assertAlmostEqual(
+                        sampled_rate, rate, delta=2e-5,
+                        msg=f"joint {index}, cycle {cycle}, phase {fraction}")
+                velocity = foot_kinematics(
+                    t, period=period, stride=stride, clearance=clearance)
+                for index, analytic in ((3, velocity[0]), (4, velocity[1])):
+                    sampled = (after[index] - before[index]) / (2 * dt)
+                    self.assertAlmostEqual(
+                        sampled, analytic, delta=2e-5,
+                        msg=f"foot coordinate {index}, cycle {cycle}, phase {fraction}")
+
+
 if __name__ == "__main__":
     unittest.main()
