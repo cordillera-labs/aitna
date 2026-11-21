@@ -188,5 +188,44 @@ class TravelingGaitWorldQualityTests(unittest.TestCase):
                             actual * factor, baseline, delta=1e-9)
 
 
+    def test_contact_transitions_are_c2_in_world_foot_coordinates(self):
+        """Check the actual authored gait on both sides of contact transitions.
+
+        At lift-off and at the cycle fold the foot position, velocity and
+        acceleration must join continuously. This probes the source trajectory
+        in seconds, not the analytic velocity oracle alone. Contact itself is
+        intentionally discrete and is checked separately.
+        """
+        period, stride = 2.405, 0.46
+        epsilon = period * 1e-5
+        for cycle in range(1, 4):
+            for boundary, before_contact, after_contact in (
+                (period * (cycle - 1 + 0.60), 1, 0),
+                (period * cycle, 0, 1),
+            ):
+                before = traveling_gait(boundary - epsilon, period=period, stride=stride)
+                at = traveling_gait(boundary, period=period, stride=stride)
+                after = traveling_gait(boundary + epsilon, period=period, stride=stride)
+                self.assertEqual(before[5], before_contact)
+                self.assertEqual(at[5], after_contact)
+                self.assertEqual(after[5], after_contact)
+                # Both one-sided position slopes approach the same derivative.
+                # The expected second-order mismatch is O(epsilon^2), since
+                # the authored swing is C2 at either end.
+                for axis in (3, 4):
+                    left_velocity = (at[axis] - before[axis]) / epsilon
+                    right_velocity = (after[axis] - at[axis]) / epsilon
+                    self.assertAlmostEqual(left_velocity, right_velocity, delta=1e-5)
+                    self.assertAlmostEqual(
+                        at[axis], before[axis], delta=2e-4)
+                    self.assertAlmostEqual(
+                        at[axis], after[axis], delta=2e-4)
+                left = foot_kinematics(boundary - epsilon, period=period, stride=stride)
+                right = foot_kinematics(boundary + epsilon, period=period, stride=stride)
+                for index in range(4):
+                    self.assertAlmostEqual(left[index], right[index], delta=2e-3)
+
+
+
 if __name__ == "__main__":
     unittest.main()
