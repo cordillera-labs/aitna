@@ -17,11 +17,28 @@ jobs:
     runs-on: [self-hosted, linux, x64, avx]
     timeout-minutes: 180
     steps:
+      # The self-hosted phobos runner exposes /usr/bin/blender 3.0.1.
+      # Use an isolated, explicit reference version instead of mutating its OS.
+      - name: Provision Blender 5 reference renderer
+        run: |
+          set -euo pipefail
+          version=5.0.0
+          archive="blender-${version}-linux-x64.tar.xz"
+          url="https://download.blender.org/release/Blender5.0/${archive}"
+          install_dir="${RUNNER_TEMP}/aitna-blender-${version}"
+          mkdir -p "${install_dir}"
+          curl --fail --location --retry 4 --retry-all-errors --connect-timeout 20 \\
+            --output "${RUNNER_TEMP}/${archive}" "${url}"
+          tar -xJf "${RUNNER_TEMP}/${archive}" -C "${install_dir}" --strip-components=1
+          test -x "${install_dir}/blender"
+          echo "${install_dir}" >> "${GITHUB_PATH}"
+          "${install_dir}/blender" --background --factory-startup --python-exit-code 1 \\
+            --python-expr 'import bpy; assert bpy.app.version[:2] == (5, 0), bpy.app.version_string'
       - name: Check reference renderer
         run: |
           set -euo pipefail
           command -v blender
-          blender --background --factory-startup --python-exit-code 1 --python-expr 'import bpy; assert bpy.app.version >= (5, 0, 0), bpy.app.version_string'
+          blender --background --factory-startup --python-exit-code 1 --python-expr 'import bpy; assert bpy.app.version[:2] == (5, 0), bpy.app.version_string'
       - uses: actions/checkout@v4
         with:
           path: golden-review-${{ github.run_id }}-${{ github.run_attempt }}
