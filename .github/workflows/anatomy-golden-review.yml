@@ -1,0 +1,39 @@
+name: Review missing anatomy geometry goldens (manual evidence)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bake-review-evidence:
+    if: github.ref == 'refs/heads/feat/skinned-deformation-phase1'
+    runs-on: [self-hosted, linux, x64, avx]
+    timeout-minutes: 180
+    steps:
+      - name: Check reference renderer
+        run: |
+          set -euo pipefail
+          command -v blender
+          blender --background --factory-startup --python-exit-code 1 --python-expr 'import bpy; assert bpy.app.version >= (5, 0, 0), bpy.app.version_string'
+      - uses: actions/checkout@v4
+        with:
+          path: golden-review-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Bake changed reference geometry for both review tiers
+        working-directory: ${{ github.workspace }}/golden-review-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          export PYTHONPATH=.
+          python3 grammar_freeze/geo_review_equiv.py --tier standard --bake-goldens --changed
+          python3 grammar_freeze/geo_review_equiv.py --tier animation --bake-goldens --changed
+          mkdir -p evidence
+          git status --short -- aitna/golden/geo_review aitna/golden/geo_review_animation > evidence/changed-goldens.txt
+          git diff --check
+          git diff -- aitna/golden/geo_review aitna/golden/geo_review_animation > evidence/golden-review.patch
+          test -s evidence/golden-review.patch || { echo 'No changed reference goldens to inspect'; exit 1; }
+          cat evidence/changed-goldens.txt
+      - name: Upload reference evidence for independent review (never auto-accept)
+        uses: actions/upload-artifact@v4
+        with:
+          name: anatomy-geometry-golden-review
+          path: ${{ github.workspace }}/golden-review-${{ github.run_id }}-${{ github.run_attempt }}/evidence/
+          if-no-files-found: error
+          retention-days: 14
