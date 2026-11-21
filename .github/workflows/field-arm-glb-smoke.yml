@@ -11,6 +11,7 @@ on:
       - 'tools/iterate/test_glb_root_motion.py'
       - 'tools/iterate/leg_gait_ik.py'
       - 'tools/iterate/test_leg_gait_cycle_seams.py'
+      - 'tools/iterate/test_leg_gait_world_quality.py'
       - 'tools/iterate/test_gait_sampling_budget.py'
       - 'tools/iterate/test_source_gait_fidelity.py'
       - 'python/**'
@@ -27,6 +28,7 @@ on:
       - 'tools/iterate/test_glb_root_motion.py'
       - 'tools/iterate/leg_gait_ik.py'
       - 'tools/iterate/test_leg_gait_cycle_seams.py'
+      - 'tools/iterate/test_leg_gait_world_quality.py'
       - 'tools/iterate/test_gait_sampling_budget.py'
       - 'tools/iterate/test_source_gait_fidelity.py'
       - 'python/**'
@@ -77,6 +79,9 @@ jobs:
       - name: Verify non-frame-aligned traveling gait cycle seams and off-keyframe interpolation
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: python3 -m unittest tools.iterate.test_leg_gait_cycle_seams -v
+      - name: Audit multi-cycle world-space gait planting and swing quality
+        working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        run: python3 -m unittest tools.iterate.test_leg_gait_world_quality -v
       - name: Compare authored walking-leg trajectories against independent analytic IK
         working-directory: ${{ github.workspace }}/checkout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: python3 -m unittest tools.iterate.test_source_gait_fidelity -v
