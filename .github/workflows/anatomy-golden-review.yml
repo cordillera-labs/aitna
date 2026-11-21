@@ -32,7 +32,7 @@ jobs:
           tar -xJf "${RUNNER_TEMP}/${archive}" -C "${install_dir}" --strip-components=1
           test -x "${install_dir}/blender"
           echo "${install_dir}" >> "${GITHUB_PATH}"
-          "${install_dir}/blender" --background --factory-startup --python-exit-code 1 \\
+          "${install_dir}/blender" --background --factory-startup --python-exit-code 1 \
             --python-expr 'import bpy; assert bpy.app.version[:2] == (5, 0), bpy.app.version_string'
       - name: Check reference renderer
         run: |
