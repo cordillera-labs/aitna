@@ -764,6 +764,15 @@ def bake_changed() -> int:
     hashes = stamp_hashes(rels)
     old_members = set(idx.get("assets", []))
     to_bake, removed = BC.plan(rels, hashes, idx.get("input_hash", {}))
+    # A cache hash alone is not evidence that the corresponding golden exists.
+    # In particular, newly introduced anatomy fixtures can have indexed input
+    # hashes while their Blender reference files are absent. Rebuild those
+    # records even when their source hashes have not changed.
+    missing = {r for r in rels if not os.path.isfile(
+        os.path.join(GOLDEN_DIR, slug_of(r) + ".json"))}
+    if missing:
+        print(f"--changed: {len(missing)} missing golden files require Blender evaluation")
+    to_bake = sorted(set(to_bake) | missing)
     removed = sorted(set(removed) | (old_members - set(rels)))
     print(f"--changed: {len(rels)} assets enumerated, {len(to_bake)} to bake, "
           f"{len(removed)} index entries to drop")
