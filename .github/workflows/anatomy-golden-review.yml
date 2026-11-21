@@ -24,6 +24,7 @@ jobs:
           export PYTHONPATH=.
           python3 grammar_freeze/geo_review_equiv.py --tier standard --bake-goldens --changed
           python3 grammar_freeze/geo_review_equiv.py --tier animation --bake-goldens --changed
+          git add -N -- aitna/golden/geo_review aitna/golden/geo_review_animation
           mkdir -p evidence
           git status --short -- aitna/golden/geo_review aitna/golden/geo_review_animation > evidence/changed-goldens.txt
           git diff --check
