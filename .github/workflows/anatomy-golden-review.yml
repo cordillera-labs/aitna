@@ -1,5 +1,8 @@
 name: Review missing anatomy geometry goldens (manual evidence)
 on:
+  push:
+    branches: [feat/skinned-deformation-phase1]
+    paths: ['.github/workflows/anatomy-golden-review.yml']
   workflow_dispatch:
 permissions:
   contents: read
