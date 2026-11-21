@@ -27,7 +27,7 @@ jobs:
           url="https://download.blender.org/release/Blender5.0/${archive}"
           install_dir="${RUNNER_TEMP}/aitna-blender-${version}"
           mkdir -p "${install_dir}"
-          curl --fail --location --retry 4 --retry-all-errors --connect-timeout 20 \\
+          curl --fail --location --retry 4 --retry-all-errors --connect-timeout 20 \
             --output "${RUNNER_TEMP}/${archive}" "${url}"
           tar -xJf "${RUNNER_TEMP}/${archive}" -C "${install_dir}" --strip-components=1
           test -x "${install_dir}/blender"
