@@ -102,15 +102,15 @@ class SourceGaitFidelity(unittest.TestCase):
         # a different expression than the production compiler resolves.
         for _, _, _, function in declarations:
             definitions = re.findall(
-                r"^\\s*fn\\s+" + re.escape(function) + r"\\s*\\(",
+                r"^\s*fn\s+" + re.escape(function) + r"\s*\(",
                 source, re.MULTILINE)
             self.assertEqual(len(definitions), 1,
                              f"trajectory {function} must have exactly one definition")
         # The physical-time driver cannot be combined with normalized easing
         # or an over: range; neither should silently change its semantics.
         for line in source.splitlines():
-            if re.match(r"^\\s*animate\\s+", line) and "trajectory:" in line:
-                self.assertNotRegex(line, r"\\b(?:ease|over):",
+            if re.match(r"^\s*animate\s+", line) and "trajectory:" in line:
+                self.assertNotRegex(line, r"\b(?:ease|over):",
                                     "trajectory must not mix driver/range modes")
         for name, mode, period_text, function in declarations:
             with self.subTest(channel=name):
