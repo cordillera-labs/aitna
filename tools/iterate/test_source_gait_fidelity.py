@@ -73,6 +73,50 @@ class SourceGaitFidelity(unittest.TestCase):
             evaluate(ast.parse("sin(t) + cos(-t) / 2", mode="eval"), 0.5),
             math.sin(0.5) + math.cos(-0.5) / 2)
 
+    def test_all_seven_authored_channels_use_physical_time_and_respect_bounds(self):
+        """Audit the actual source bindings, not merely the presence of fn declarations.
+
+        A detached or miswired Fourier function can pass numerical IK checks
+        while the production exporter animates a different DOF. This remains
+        source-level evidence; the independent GLB and Cycles gates are required.
+        """
+        source = SOURCE.read_text()
+        expected = {
+            "root_travel": ("once", 7.2, "root_progress", 0.0, 1.38),
+            "hip_flex": ("loop", 2.4, "hip_ik", -0.9, 1.1),
+            "hip_abduct": ("loop", 2.4, "hip_abduction", -0.5, 0.5),
+            "hip_rotate": ("loop", 2.4, "hip_axial", -0.5, 0.5),
+            "knee_flex": ("loop", 2.4, "knee_ik", 0.0, 2.1),
+            "ankle_flex": ("loop", 2.4, "ankle_ik", -0.4, 0.5),
+            "ankle_invert": ("loop", 2.4, "ankle_inversion", -0.25, 0.25),
+        }
+        declarations = re.findall(
+            r"^\\s*animate\\s+(\\w+)\\s+(once|loop|pingpong)\\s+"
+            r"period:([0-9.]+)\\s+trajectory:(\\w+)\\s*$",
+            source, re.MULTILINE)
+        self.assertEqual(len(declarations), len(expected),
+                         "unexpected or unrecognized source animation channels")
+        self.assertEqual(set(name for name, *_ in declarations), set(expected))
+        for name, mode, period_text, function in declarations:
+            with self.subTest(channel=name):
+                wanted_mode, period, wanted_fn, low, high = expected[name]
+                self.assertEqual((mode, function), (wanted_mode, wanted_fn))
+                self.assertAlmostEqual(float(period_text), period)
+                expression = authored_function(source, function)
+                for i in range(1001):
+                    t = period * i / 1000
+                    value = evaluate(expression, t)
+                    self.assertGreaterEqual(value, low - 1e-8)
+                    self.assertLessEqual(value, high + 1e-8)
+                if mode == "loop":
+                    self.assertAlmostEqual(
+                        evaluate(expression, 0.0),
+                        evaluate(expression, period), delta=1e-8,
+                        msg="loop seam must be position-continuous")
+                else:
+                    self.assertAlmostEqual(evaluate(expression, 0.0), low)
+                    self.assertAlmostEqual(evaluate(expression, period), high)
+
     def test_analytic_joint_rates_match_independent_finite_differences(self):
         """Catch IK Jacobian sign/axis errors before trusting gait sampling budgets.
 
