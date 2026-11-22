@@ -52,7 +52,10 @@ def evaluate(expression, t):
 
     if not math.isfinite(t):
         raise ValueError("nonfinite trajectory time")
-    value = walk(expression)
+    try:
+        value = walk(expression)
+    except (ArithmeticError, OverflowError) as exc:
+        raise ValueError("invalid authored trajectory arithmetic") from exc
     if not math.isfinite(value):
         raise ValueError("nonfinite authored trajectory sample")
     return value
@@ -65,7 +68,8 @@ class SourceGaitFidelity(unittest.TestCase):
                 evaluate(ast.parse("t", mode="eval"), t)
         for source in ("__import__('os').system('echo unsafe')",
                        "t.__class__", "[t for t in (1,)]",
-                       "sin(t, t)", "pow(t, 2)", "1e309"):
+                       "sin(t, t)", "pow(t, 2)", "1e309",
+                       "1 / (t - t)", "1e308 * 1e308"):
             with self.subTest(source=source):
                 with self.assertRaises((ValueError, SyntaxError)):
                     evaluate(ast.parse(source, mode="eval"), 0.5)
