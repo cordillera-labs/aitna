@@ -91,8 +91,8 @@ class SourceGaitFidelity(unittest.TestCase):
             "ankle_invert": ("loop", 2.4, "ankle_inversion", -0.25, 0.25),
         }
         declarations = re.findall(
-            r"^\\s*animate\\s+(\\w+)\\s+(once|loop|pingpong)\\s+"
-            r"period:([0-9.]+)\\s+trajectory:(\\w+)\\s*$",
+            r"^\s*animate\s+(\w+)\s+(once|loop|pingpong)\s+"
+            r"period:([0-9.]+)\s+trajectory:(\w+)\s*$",
             source, re.MULTILINE)
         self.assertEqual(len(declarations), len(expected),
                          "unexpected or unrecognized source animation channels")
