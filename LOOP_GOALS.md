@@ -1,3 +1,9 @@
+### 2026-11-22 — Source-bound physical trajectory coverage
+
+- **Code:** [706ce06](https://github.com/cordillera-labs/aitna/commit/706ce068b5bc6173377899972398a730a502e488) extends the existing source-gait fidelity suite to audit all seven actual `animate` declarations, not just detached Fourier functions. It checks exact joint/function/mode/period wiring, typed physical coordinate bounds at 1001 samples per channel, once-only root endpoints and periodic loop position seams. This catches miswired or missing production source channels while retaining the independent binary GLB and Cycles gates.
+- **Reproduce:** `python3 -m unittest tools.iterate.test_source_gait_fidelity -v`. The new regression was **not executed** in this iteration; no pass or visual-quality claim is made.
+- **I0–I3 / Q0–Q7:** The production trajectory path already has Rust/Python and GLB regressions, but acceptance still requires independent off-keyframe decoding and actual matched Cycles images. Source-authored rest-domain `displace`/`correct` semantics and visual anatomy quality remain unaccepted. Last inspected arm run [#44952559017](https://github.com/cordillera-labs/aitna/actions/runs/44952559017) had artifact quota upload failures, and Debian [#44952567775](https://github.com/cordillera-labs/aitna/actions/runs/44952567775) lacked six anatomy goldens in both strict tiers. Next: execute this test, restore artifact capacity and review authentic goldens/renders, then address first current-head CI failure. PR #47 remains draft.
+
 ### 2026-11-21 — Joint-space contact-transition continuity regression
 
 - **Code:** [ff0cba5](https://github.com/cordillera-labs/aitna/commit/ff0cba5613b5c07359e401919f7f9fe270f56232) adds three-cycle off-grid one-sided joint-velocity continuity checks at lift-off and cycle fold, independently comparing sampled q(t) slopes and analytic joint rates for hip, knee and dependent ankle. World-foot continuity alone cannot catch a joint-space snap.
