@@ -1,3 +1,9 @@
+### 2026-11-22 — Repair seven-channel source audit declaration matching
+
+- **Production regression repair:** [ab77a17](https://github.com/cordillera-labs/aitna/commit/ab77a177cb88be3c422d1adbecb45af608be4543) fixes the newly added `test_all_seven_authored_channels_use_physical_time_and_respect_bounds` regex. Its raw-string patterns accidentally contained doubled backslashes (`\\s`, `\\w`), matching literal backslash sequences rather than source whitespace and channel identifiers. The actual fixture declares seven ordinary `animate ... trajectory:` lines; the original regex would always find zero. This change restores the intended source binding, period, bound and seam audit without weakening assertions.
+- **Verification:** Confirmed the erroneous raw patterns in the current GitHub blob and the seven declarations in `stacked_six_dof_leg_traveling_root.aitna`. GitHub accepted the corrective commit. The Python test and current-head CI have **not yet been executed/verified**; real Blender/Cycles renders and geometry goldens remain pending.
+- **I0–I3 / Q0–Q7:** No acceptance status changed. Next: run `python3 -m unittest tools.iterate.test_source_gait_fidelity -v`, inspect current-head arm workflow's first failing job, then restore strict artifact/Blender visual evidence and advance production rest-domain integration. Keep PR #47 draft.
+
 ### 2026-11-22 — Source-bound physical trajectory coverage
 
 - **Code:** [706ce06](https://github.com/cordillera-labs/aitna/commit/706ce068b5bc6173377899972398a730a502e488) extends the existing source-gait fidelity suite to audit all seven actual `animate` declarations, not just detached Fourier functions. It checks exact joint/function/mode/period wiring, typed physical coordinate bounds at 1001 samples per channel, once-only root endpoints and periodic loop position seams. This catches miswired or missing production source channels while retaining the independent binary GLB and Cycles gates.
