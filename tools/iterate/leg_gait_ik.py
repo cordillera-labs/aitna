@@ -95,8 +95,12 @@ def traveling_gait(t, period=2.4, stride=0.46, **kwargs):
     q = gait(t, period=period, stride=stride, **kwargs)
     # The phase quotient may be finite while multiplying by the authored
     # stride overflows. Never emit nonfinite root/foot coordinates to a GLB.
-    root_x = stride * (t / period)
-    cycle, _ = _cycle_phase(t, period)
+    cycle, phase = _cycle_phase(t, period)
+    # Use the same snapped fold classification for both world root and foot.
+    # t / period can round just below an authored terminal fold (0.7 * 3),
+    # while the pose and foot have already advanced to the next cycle.
+    # At exact folds this also avoids an artificial root/foot discrepancy.
+    root_x = math.fsum((cycle * stride, phase * stride))
     world_foot_x = q[3] + cycle * stride
     if not math.isfinite(root_x) or not math.isfinite(world_foot_x):
         raise ValueError("traveling gait root or foot displacement is not representable")
