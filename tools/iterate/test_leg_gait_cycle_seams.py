@@ -181,6 +181,33 @@ class TravelingCycleSeamTests(unittest.TestCase):
                         delta=1e-11)
                     self.assertAlmostEqual(actual[4], reference[4], delta=1e-11)
 
+    def test_physical_joint_rates_scale_with_inverse_period(self):
+        """Changing duration preserves q(phase), but rescales dq/dt in rad/s.
+
+        This guards against interpreting authored trajectory time as a
+        normalized sweep fraction. Avoid stance/swing transitions and seams,
+        where a one-sided derivative would require a separate convention.
+        """
+        from tools.iterate.leg_gait_ik import gait, joint_kinematics
+        phases = (0.08, 0.3, 0.55, 0.66, 0.8, 0.95)
+        reference_period = 2.4
+        for phase in phases:
+            reference_pose = gait(reference_period * phase,
+                                  period=reference_period)[:3]
+            reference_rates = joint_kinematics(reference_period * phase,
+                                               period=reference_period)
+            for period in (0.7, 1.2, 4.8):
+                pose = gait(period * phase, period=period)[:3]
+                rates = joint_kinematics(period * phase, period=period)
+                for joint, (actual, expected) in enumerate(zip(pose, reference_pose)):
+                    self.assertAlmostEqual(actual, expected, delta=1e-11,
+                                           msg=f"joint {joint}, phase={phase}, period={period}")
+                for joint, (actual, expected) in enumerate(zip(rates, reference_rates)):
+                    self.assertAlmostEqual(
+                        actual * period, expected * reference_period,
+                        delta=1e-10,
+                        msg=f"rate {joint}, phase={phase}, period={period}")
+
     def test_rounded_terminal_fold_uses_new_cycle_pose_and_world_foot(self):
         """0.7 * 3 / 0.7 rounds below three: no pre-fold swing at final key."""
         from tools.iterate.leg_gait_ik import traveling_gait
