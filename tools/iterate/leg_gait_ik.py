@@ -41,6 +41,11 @@ def _cycle_phase(t, period):
     arbitrary fraction of the period.
     """
     turns = t / period
+    # Finite inputs can still overflow the quotient (e.g. 1e308 / 1e-308).
+    # Fail with a controlled diagnostic rather than round(inf) raising an
+    # OverflowError in the trajectory sampler.
+    if not math.isfinite(turns):
+        raise ValueError("gait time/period ratio is not representable")
     nearest = round(turns)
     if nearest >= 0:
         boundary = period * nearest
