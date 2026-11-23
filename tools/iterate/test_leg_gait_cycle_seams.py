@@ -302,6 +302,16 @@ class TravelingCycleSeamTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ten million cycle seams"):
             traveling_sample_times(1e-12, 60, 10_000_001)
 
+    def test_finite_time_with_overflowing_world_root_is_rejected(self):
+        """Finite q(t) inputs must never leak infinite GLB translations."""
+        from tools.iterate.leg_gait_ik import traveling_gait
+        # t/period is finite; multiplying by stride overflows binary64.
+        with self.assertRaisesRegex(ValueError, "displacement is not representable"):
+            traveling_gait(8e307, period=0.5, stride=1.2)
+        ordinary = traveling_gait(1.0, period=0.5, stride=1.2)
+        self.assertTrue(all(math.isfinite(v) for v in ordinary[:5]))
+        self.assertTrue(math.isfinite(ordinary[6]))
+
     def test_nonfinite_traveling_duration_rejected(self):
         with self.assertRaisesRegex(ValueError, "duration must be finite"):
             traveling_sample_times(1e308, 60, 2)
