@@ -169,6 +169,20 @@ class TravelingCycleSeamTests(unittest.TestCase):
         self.assertAlmostEqual(last[3], first[3] + 3 * 0.46, places=12)
         self.assertEqual(last[5], 1)
 
+    def test_root_and_foot_share_snapped_cycle_at_rounded_fold(self):
+        """Root and foot must not disagree at a binary64-rounded fold."""
+        from tools.iterate.leg_gait_ik import traveling_gait
+        period, stride = 0.7, 0.46
+        for cycle in range(1, 101):
+            t = period * cycle
+            sample = traveling_gait(t, period=period, stride=stride)
+            self.assertEqual(sample[6], cycle * stride)
+            self.assertAlmostEqual(sample[3] - sample[6],
+                                   traveling_gait(0.0, period=period,
+                                                  stride=stride)[3],
+                                   delta=1e-12)
+            self.assertEqual(sample[5], 1)
+
     def test_analytic_derivatives_agree_with_pose_at_rounded_terminal_fold(self):
         """The physical q(t) and its velocity oracle must share seam semantics."""
         from tools.iterate.leg_gait_ik import (
