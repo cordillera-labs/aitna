@@ -93,9 +93,14 @@ def traveling_gait(t, period=2.4, stride=0.46, **kwargs):
     if not math.isfinite(stride) or stride <= 0:
         raise ValueError("traveling gait requires a finite positive stride")
     q = gait(t, period=period, stride=stride, **kwargs)
+    # The phase quotient may be finite while multiplying by the authored
+    # stride overflows. Never emit nonfinite root/foot coordinates to a GLB.
     root_x = stride * (t / period)
     cycle, _ = _cycle_phase(t, period)
-    return (*q[:3], q[3] + cycle * stride, q[4], q[5], root_x)
+    world_foot_x = q[3] + cycle * stride
+    if not math.isfinite(root_x) or not math.isfinite(world_foot_x):
+        raise ValueError("traveling gait root or foot displacement is not representable")
+    return (*q[:3], world_foot_x, q[4], q[5], root_x)
 
 
 def foot_kinematics(t, period=2.4, stance_fraction=0.60,
