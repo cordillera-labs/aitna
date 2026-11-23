@@ -62,6 +62,15 @@ def evaluate(expression, t):
 
 
 class SourceGaitFidelity(unittest.TestCase):
+    def test_gait_rejects_unrepresentable_physical_time_ratio(self):
+        # Both inputs are finite, but dividing them overflows binary64.
+        # This must not escape as OverflowError from round(inf) in the
+        # cycle-fold classifier used by real gait trajectory sampling.
+        with self.assertRaisesRegex(ValueError, "not representable"):
+            gait(1e308, period=1e-308)
+        # Ordinary finite periods remain accepted at the exact cycle fold.
+        self.assertAlmostEqual(gait(2.4)[0], gait(0.0)[0])
+
     def test_trajectory_audit_rejects_python_execution(self):
         for t in (float("nan"), float("inf"), -float("inf")):
             with self.subTest(time=t), self.assertRaises(ValueError):
