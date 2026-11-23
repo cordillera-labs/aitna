@@ -155,6 +155,32 @@ class TravelingCycleSeamTests(unittest.TestCase):
                                    float(rows[0]["knee_flex_rad"]), places=10)
             self.assertEqual(int(seam["stance_contact"]), 1)
 
+    def test_traveling_joint_pose_is_period_invariant_at_physical_phase(self):
+        """q(t) depends on cycle phase, not the animation's period or cycle index.
+
+        Root travel is intentionally unwrapped; only the joint coordinates
+        and root-relative foot should repeat at equal physical gait phase.
+        This is an analytic source oracle, not independent GLB verification.
+        """
+        from tools.iterate.leg_gait_ik import traveling_gait
+        stride = 0.46
+        phases = (0.0, 0.08, 0.3, 0.59, 0.61, 0.8, 0.95)
+        for phase in phases:
+            reference = traveling_gait(2.4 * phase, period=2.4, stride=stride)
+            for period in (0.7, 1.2, 4.8):
+                for cycle in (0, 1, 3):
+                    actual = traveling_gait(
+                        period * (cycle + phase), period=period, stride=stride)
+                    for index in range(3):
+                        self.assertAlmostEqual(
+                            actual[index], reference[index], delta=1e-11,
+                            msg=f"joint {index}, period={period}, cycle={cycle}, phase={phase}")
+                    self.assertEqual(actual[5], reference[5])
+                    self.assertAlmostEqual(
+                        actual[3] - actual[6], reference[3] - reference[6],
+                        delta=1e-11)
+                    self.assertAlmostEqual(actual[4], reference[4], delta=1e-11)
+
     def test_rounded_terminal_fold_uses_new_cycle_pose_and_world_foot(self):
         """0.7 * 3 / 0.7 rounds below three: no pre-fold swing at final key."""
         from tools.iterate.leg_gait_ik import traveling_gait
