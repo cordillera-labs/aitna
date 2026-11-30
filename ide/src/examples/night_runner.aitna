@@ -1,13 +1,12 @@
-# NIGHT RUNNER — procedural cyberpunk hypercar, first real Aitna geometry slice.
+# NIGHT RUNNER — structured procedural cyberpunk hypercar.
 #
-# +X is REAR, -X is FRONT; +Z is UP. All geometry is authored Aitna,
-# compiled by the existing WASM/native pipeline. No JavaScript mesh generator.
-# This S1/S2 prototype prioritizes coherent proportions, visible four-wheel
-# construction, an angular canopy, selectable rim topology and emissive accents.
-# It is NOT yet the final surfacing, detail, or 30-vector reviewed showcase.
+# +X REAR / -X FRONT / +Z UP. The chassis is the root assembly. Wheels,
+# glass, aero, and lighting are child assemblies seated to named ports on
+# that chassis (not independently placed world-space geometry). The painted
+# outer shell is one CSG solid, including the wheel-clearance fenders.
 #
-# Editable Variants parameters live only on night_runner. Component dimensions
-# are computed with let and passed into the wheel sub-shape: no magic UI comments.
+# All geometry and attachment semantics are native Aitna; no JS mesh generator.
+# Stage: S1/S2 structural refactor. Materials / detail / visual audit remain.
 
 nr_wheel = shape {
   param radius: distance in 0.29..0.43 = 0.35
@@ -32,15 +31,237 @@ nr_wheel = shape {
   part radial_spokes = (place(ring(count: spokes, radius: 0, at: (0, 0, 0))) of { spoke_bar }) |> rotx(pi / 2)
   part hub = cyl(radius * 0.17, thickness + 0.049) |> rotx(pi / 2)
 
+  # Local origin is the hub centre; this port is the wheel's mating datum.
+  anchor hub = point((0, 0, 0))
+
   finish tire with:rubber
   finish rim with:wheel_core
   finish radial_spokes with:spoke_metal
   finish hub with:hub_metal
 }
 
+# Chassis is the single geometric and semantic parent of the vehicle.
+# Port origins share the same authored measurements as the solids; changes to
+# wheelbase, track, wheel scale, ride height, nose and tail move BOTH mounts
+# and their supporting body geometry.
+nr_chassis = shape {
+  param wheelbase: distance in 2.55..3.2 = 2.92
+  param track_width: distance in 1.72..1.98 = 1.84
+  param ride_height: distance in 0.09..0.18 = 0.11
+  param wheel_radius: distance in 0.30..0.39 = 0.35
+  param nose_length: ratio in 0.8..1.25 = 1.06
+  param body_aggression: ratio in 0..1 = 0.72
+  param canopy_shift: ratio in 0..1 = 0.43
+  param paint_tone: ratio in 0..1 = 0.18
+
+  let axle_x: distance = wheelbase / 2
+  let axle_y: distance = track_width / 2
+  let body_half: distance = track_width * 0.36
+  let nose_tip_x: distance = -axle_x - 0.72 * nose_length
+  let tail_tip_x: distance = axle_x + 0.73
+  let tub_z0: distance = ride_height + 0.15
+  let tub_z1: distance = ride_height + 0.49
+  let roof_shift: distance = (canopy_shift - 0.5) * 0.58
+
+  let body_paint: Material = material(
+    base_colour: (0.07 + 0.40 * (0.5 + 0.5 * cos(tau * paint_tone)),
+                  0.07 + 0.37 * (0.5 + 0.5 * cos(tau * (paint_tone - 0.33))),
+                  0.09 + 0.43 * (0.5 + 0.5 * cos(tau * (paint_tone + 0.33)))),
+    metallic: 0.72, roughness: 0.25)
+  let dark_composite: Material = material(
+    base_colour: (0.035, 0.044, 0.058), metallic: 0.28, roughness: 0.69)
+  let titanium: Material = material(
+    base_colour: (0.31, 0.39, 0.46), metallic: 0.92, roughness: 0.31)
+
+  # The body is no longer four juxtaposed painted parts. These components
+  # deliberately overlap before UNION to give a continuous exterior volume.
+  let tub: Solid = box((-axle_x + 0.46, -body_half, tub_z0),
+                       (axle_x - 0.45, body_half, tub_z1)) |> bevel(0.08)
+  let front_ramp: Solid = halfspace(
+    normal: (0.22 + 0.17 * body_aggression, 0, -0.65),
+    at: (nose_tip_x, 0, ride_height + 0.21))
+  let front: Solid = box((nose_tip_x, -body_half, tub_z0 - 0.01),
+                         (-axle_x + 0.81, body_half, ride_height + 0.57)) ∩ front_ramp
+  let rear_ramp: Solid = halfspace(
+    normal: (-0.22, 0, -0.43), at: (tail_tip_x, 0, ride_height + 0.29))
+  let rear: Solid = box((axle_x - 0.79, -body_half, tub_z0 - 0.01),
+                        (tail_tip_x, body_half, ride_height + 0.65)) ∩ rear_ramp
+
+  # Wheel arches are sculpted AND subtracted before unioning into the shell.
+  # The tire clearance cutter follows the wheel hub frame definition exactly;
+  # repeating the x/y/z expressions is replaced by the shared axle datums.
+  let arch_cut_r: distance = wheel_radius + 0.095
+  let arch_cutter_depth: distance = 1.1
+  let shoulder_inner_y: distance = body_half * 0.77
+  let shoulder_outer_y: distance = axle_y + 0.20 * 0.55
+  let arch_top: distance = wheel_radius * 2 + 0.045 + 0.075 * body_aggression
+  let wheel_cut_front: Solid =
+    cyl(arch_cut_r, arch_cutter_depth) |> rotx(pi / 2) |> move((-axle_x, axle_y, wheel_radius))
+  let wheel_cut_rear: Solid =
+    cyl(arch_cut_r, arch_cutter_depth) |> rotx(pi / 2) |> move((axle_x, axle_y, wheel_radius))
+  let front_shoulder_top: Solid = halfspace(
+    normal: (0.34 + 0.11 * body_aggression, 0, -1), at: (-axle_x, 0, arch_top))
+  let rear_shoulder_top: Solid = halfspace(
+    normal: (-0.23, 0, -1), at: (axle_x, 0, arch_top + 0.035))
+  let front_shoulder_side: Solid = halfspace(
+    normal: (0.23, -1, 0), at: (-axle_x, shoulder_outer_y, 0))
+  let rear_shoulder_side: Solid = halfspace(
+    normal: (-0.18, -1, 0), at: (axle_x, shoulder_outer_y, 0))
+
+  # weld folds each mirror into a Solid; union joins BOTH fender pairs to
+  # the nose, tub and tail. The wheel bores are not cut through the tub.
+  let front_fenders: Solid = weld(mirror(axis: y) of {
+    ((box((-axle_x - wheel_radius * 1.7, shoulder_inner_y, tub_z0 - 0.045),
+          (-axle_x + wheel_radius * 1.55, shoulder_outer_y, arch_top))
+       |> bevel(0.11)) ∩ front_shoulder_top ∩ front_shoulder_side) ∖ wheel_cut_front
+  })
+  let rear_fenders: Solid = weld(mirror(axis: y) of {
+    ((box((axle_x - wheel_radius * 1.55, shoulder_inner_y, tub_z0 - 0.04),
+          (axle_x + wheel_radius * 1.7, shoulder_outer_y, arch_top + 0.035))
+       |> bevel(0.12)) ∩ rear_shoulder_top ∩ rear_shoulder_side) ∖ wheel_cut_rear
+  })
+  part body_shell = tub ∪ front ∪ rear ∪ front_fenders ∪ rear_fenders
+
+  # Structural dark floor remains a separate underbody material, but
+  # overlaps the shell by design rather than visually hovering below it.
+  part undertray = box((-axle_x - 0.47, -body_half + 0.06, tub_z0 - 0.055),
+                       (axle_x + 0.52, body_half - 0.06, tub_z0 + 0.07)) |> bevel(0.045)
+  part side_sills = mirror(axis: y) of {
+    cube((wheelbase * 0.60, 0.065, 0.09)) |>
+      move((0, body_half + 0.009, ride_height + 0.21))
+  }
+  let intake_front: Solid = halfspace(
+    normal: (0.48, 0, 0.65), at: (0.10, 0, ride_height + 0.29))
+  part side_intakes = mirror(axis: y) of {
+    (box((-0.27, body_half - 0.002, ride_height + 0.245),
+         (0.59, body_half + 0.03, ride_height + 0.45))
+      ∩ intake_front) |> bevel(0.025)
+  }
+  part shoulder_blades = mirror(axis: y) of {
+    cube((wheelbase * 0.54, 0.044, 0.048)) |> bevel(0.016) |>
+      move((0, body_half + 0.024, tub_z1 - 0.057))
+  }
+
+  # Chassis mounting interface. Every downstream assembly reads an INSTANCE
+  # port (chassis.foo), not a guessed world-space move. Same datums also
+  # determine the physical chassis so every size change is propagated.
+  anchor front_left_hub = frame(origin: (-axle_x, axle_y, wheel_radius),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor front_right_hub = frame(origin: (-axle_x, -axle_y, wheel_radius),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor rear_left_hub = frame(origin: (axle_x, axle_y, wheel_radius),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor rear_right_hub = frame(origin: (axle_x, -axle_y, wheel_radius),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor canopy_mount = frame(origin: (roof_shift, 0, tub_z1),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor front_light_mount = frame(
+    origin: (nose_tip_x + 0.22, 0,
+      ride_height + 0.21 + (0.22 + 0.17 * body_aggression) / 0.65 * 0.22),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor rear_light_mount = frame(
+    origin: (tail_tip_x - 0.11, 0, ride_height + 0.29 + 0.22 / 0.43 * 0.11),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor sill_light_mount = frame(origin: (0, 0, ride_height + 0.255),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor splitter_mount = frame(origin: (nose_tip_x + 0.18, 0, ride_height + 0.14),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor diffuser_mount = frame(origin: (tail_tip_x - 0.22, 0, ride_height + 0.16),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor rear_wing_mount = frame(
+    origin: (tail_tip_x - 0.28, 0, ride_height + 0.29 + 0.22 / 0.43 * 0.28 - 0.02),
+    normal: (0, 0, 1), up: (0, 1, 0))
+
+  finish body_shell with:body_paint
+  finish undertray with:dark_composite
+  finish side_sills with:dark_composite
+  finish side_intakes with:dark_composite
+  finish shoulder_blades with:titanium
+}
+
+# These child units are authored around their own mounting origin and expose
+# an explicit point port. by:datum and the matching +Z port orientations make
+# every mount a translation, without a hidden ninety-degree face rotation.
+nr_canopy = shape {
+  param half_width: distance in 0.45..0.8 = 0.53
+  param height: distance in 0.21..0.40 = 0.29
+  let glass_mat: Material = material(
+    base_colour: (0.045, 0.14, 0.23), metallic: 0.12, roughness: 0.09,
+    transmission: 0.61, ior: 1.46, alpha: 0.66)
+  let painted_trim: Material = material(
+    base_colour: (0.10, 0.15, 0.20), metallic: 0.54, roughness: 0.25)
+  let volume: Solid = box((-1.16, -half_width, -0.03),
+                          (1.13, half_width, 0.10 + height))
+  let windshield: Solid = halfspace(
+    normal: (0.39, 0, -0.70), at: (-1.16, 0, -0.01))
+  let fastback: Solid = halfspace(
+    normal: (-0.32, 0, -0.69), at: (1.13, 0, 0))
+  part glazing = volume ∩ windshield ∩ fastback
+  part roof_spine = cube((0.49, half_width * 1.61, 0.035)) |>
+    move((-0.05, 0, 0.10 + height))
+  anchor datum = point((0, 0, 0))
+  finish glazing with:glass_mat
+  finish roof_spine with:painted_trim
+}
+
+nr_front_lamps = shape {
+  param width: distance in 0.50..0.80 = 0.65
+  param power: ratio in 0..1 = 0.75
+  let lamp: Material = material(base_colour: (0.07, 0.51, 0.74),
+    emission: (0.12, 0.73, 1), emission_strength: 1.2 + power * 12.8, roughness: 0.21)
+  part strips = mirror(axis: y) of {
+    cube((0.07, width * 0.48, 0.028)) |> move((0, width * 0.68, 0.008))
+  }
+  anchor datum = point((0, 0, 0))
+  finish strips with:lamp
+}
+
+nr_rear_lamp = shape {
+  param width: distance in 0.50..0.80 = 0.65
+  param power: ratio in 0..1 = 0.75
+  let lamp: Material = material(base_colour: (0.74, 0.05, 0.11),
+    emission: (1, 0.045, 0.07), emission_strength: 1.1 + power * 12, roughness: 0.23)
+  part bar = cube((0.032, width * 1.65, 0.035)) |> move((0, 0, 0.008))
+  anchor datum = point((0, 0, 0))
+  finish bar with:lamp
+}
+
+nr_sill_lamps = shape {
+  param length: distance in 1.4..2.05 = 1.65
+  param width: distance in 0.50..0.80 = 0.65
+  param power: ratio in 0..1 = 0.75
+  let lamp: Material = material(base_colour: (0.08, 0.48, 0.64),
+    emission: (0.13, 0.72, 1), emission_strength: 1.1 + power * 11, roughness: 0.21)
+  part strips = mirror(axis: y) of {
+    cube((length, 0.026, 0.020)) |> move((0, width + 0.035, 0.008))
+  }
+  anchor datum = point((0, 0, 0))
+  finish strips with:lamp
+}
+
+nr_aero_wing = shape {
+  param span: distance in 0.70..1.7 = 1.1
+  param package: count in <0, 1, 2, 3> = 2
+  let rise: distance = 0.16 + 0.08 * package
+  let metal: Material = material(base_colour: (0.31, 0.39, 0.46),
+    metallic: 0.92, roughness: 0.31)
+  let carbon: Material = material(base_colour: (0.035, 0.044, 0.058),
+    metallic: 0.28, roughness: 0.69)
+  part blade = cube((0.14 + package * 0.075, span, 0.037)) |>
+    move((0, 0, rise))
+  # Supports occupy [0,rise], so they physically meet BOTH the chassis
+  # mount and the underside of the blade across all aero packages.
+  part supports = mirror(axis: y) of {
+    box((-0.035, span * 0.33 - 0.027, -0.018),
+        (0.035, span * 0.33 + 0.027, rise + 0.014))
+  }
+  anchor datum = point((0, 0, 0))
+  finish blade with:metal
+  finish supports with:carbon
+}
+
 night_runner = shape {
-  # High-impact creative knobs. All other mechanical clearances follow from
-  # these bindings; the independent domain product must remain usable.
+  # Artist-facing knobs; component internal parameters are not exposed.
   param wheelbase: distance in 2.55..3.2 = 2.92
   param track_width: distance in 1.72..1.98 = 1.84
   param ride_height: distance in 0.09..0.18 = 0.11
@@ -54,192 +275,50 @@ night_runner = shape {
   param paint_tone: ratio in 0..1 = 0.18
   param neon_power: ratio in 0..1 = 0.75
 
-  # Geometry is mechanically correlated: axle stations determine all wheel,
-  # arch and body coordinates. The tires remain clear of the central tub
-  # throughout the declared wheelbase / track / scale / height ranges.
-  let wheel_radius: distance = 0.35 * wheel_scale
-  let wheel_width: distance = 0.20
-  let axle_x: distance = wheelbase / 2
-  let axle_y: distance = track_width / 2
-  let wheel_z: distance = wheel_radius
+  let tire_r: distance = 0.35 * wheel_scale
   let body_half: distance = track_width * 0.36
-  let nose_tip_x: distance = -axle_x - 0.72 * nose_length
-  let tail_tip_x: distance = axle_x + 0.73
-  let tub_z0: distance = ride_height + 0.15
-  let tub_z1: distance = ride_height + 0.49
-  let nose_z1: distance = ride_height + 0.57
-  let rear_z1: distance = ride_height + 0.65
-  let roof_shift: distance = (canopy_shift - 0.5) * 0.58
-  let wing_raise: distance = 0.025 + 0.115 * aero_package
 
-  # A restrained cold palette changes with the tone selector, without random
-  # RGB channels that can turn all the parts into unrelated bright plastic.
-  # A continuous cyclic paint palette makes Randomize change the car's
-  # identity, not merely lighten the same dull mauve. Keep all channels in
-  # physically usable [0, 1] bounds and a coherent metallic finish.
-  let body_paint: Material = material(
-    base_colour: (0.07 + 0.40 * (0.5 + 0.5 * cos(tau * paint_tone)),
-                  0.07 + 0.37 * (0.5 + 0.5 * cos(tau * (paint_tone - 0.33))),
-                  0.09 + 0.43 * (0.5 + 0.5 * cos(tau * (paint_tone + 0.33)))),
-    metallic: 0.72, roughness: 0.25)
-  let dark_composite: Material = material(
+  part chassis = nr_chassis(
+    wheelbase: wheelbase, track_width: track_width, ride_height: ride_height,
+    wheel_radius: tire_r, nose_length: nose_length,
+    body_aggression: body_aggression, canopy_shift: canopy_shift,
+    paint_tone: paint_tone)
+
+  # Hub centres are ports of the chassis INSTANCE. Wheels carry their own
+  # port at the axle centre. No x/y/z duplications in the composition.
+  part wheel_front_left = nr_wheel(radius: tire_r, thickness: 0.20, spokes: spoke_count)
+  part wheel_front_right = nr_wheel(radius: tire_r, thickness: 0.20, spokes: spoke_count)
+  part wheel_rear_left = nr_wheel(radius: tire_r, thickness: 0.20, spokes: spoke_count)
+  part wheel_rear_right = nr_wheel(radius: tire_r, thickness: 0.20, spokes: spoke_count)
+  attach wheel_front_left to:chassis.front_left_hub by:hub
+  attach wheel_front_right to:chassis.front_right_hub by:hub
+  attach wheel_rear_left to:chassis.rear_left_hub by:hub
+  attach wheel_rear_right to:chassis.rear_right_hub by:hub
+
+  part canopy = nr_canopy(half_width: body_half * 0.79, height: canopy_height)
+  attach canopy to:chassis.canopy_mount by:datum
+
+  part front_lamps = nr_front_lamps(width: body_half, power: neon_power)
+  part rear_lamps = nr_rear_lamp(width: body_half, power: neon_power)
+  part side_lamps = nr_sill_lamps(length: wheelbase * 0.56,
+    width: body_half, power: neon_power)
+  attach front_lamps to:chassis.front_light_mount by:datum
+  attach rear_lamps to:chassis.rear_light_mount by:datum
+  attach side_lamps to:chassis.sill_light_mount by:datum
+
+  # The wind-tunnel details are independent serviceable assemblies, but
+  # their seating positions are defined on the chassis and derive from its
+  # front/rear body proportions.
+  part splitter = cube((0.35, body_half * 2 + 0.13, 0.047))
+  part diffuser = cube((0.50, body_half * 2 + 0.16, 0.068))
+  let aero_dark: Material = material(
     base_colour: (0.035, 0.044, 0.058), metallic: 0.28, roughness: 0.69)
-  let glass: Material = material(
-    base_colour: (0.045, 0.14, 0.23), metallic: 0.12, roughness: 0.09,
-    transmission: 0.61, ior: 1.46, alpha: 0.66)
-  let brushed_titanium: Material = material(
-    base_colour: (0.31, 0.39, 0.46), metallic: 0.92, roughness: 0.31)
-  let neon: Material = material(
-    base_colour: (0.07, 0.51, 0.74), emission: (0.12, 0.73, 1),
-    emission_strength: 1.2 + neon_power * 12.8, roughness: 0.21)
+  attach splitter to:chassis.splitter_mount
+  attach diffuser to:chassis.diffuser_mount
+  finish splitter with:aero_dark
+  finish diffuser with:aero_dark
 
-  # Four full wheel assemblies. The short, 0.2-wide tires are outside the
-  # narrower center hull; both tire centerlines follow the same axle spacing.
-  part wheel_front_left = nr_wheel(radius: wheel_radius, thickness: wheel_width, spokes: spoke_count) |> move((-axle_x, axle_y, wheel_z))
-  part wheel_front_right = nr_wheel(radius: wheel_radius, thickness: wheel_width, spokes: spoke_count) |> move((-axle_x, -axle_y, wheel_z))
-  part wheel_rear_left = nr_wheel(radius: wheel_radius, thickness: wheel_width, spokes: spoke_count) |> move((axle_x, axle_y, wheel_z))
-  part wheel_rear_right = nr_wheel(radius: wheel_radius, thickness: wheel_width, spokes: spoke_count) |> move((axle_x, -axle_y, wheel_z))
-
-  # Structural undertray and muscular main tub. These are distinct finished
-  # surfaces, not one incorrectly monolithic mesh with a global material.
-  part undertray = box((-axle_x - 0.47, -body_half + 0.06, tub_z0 - 0.055),
-                       (axle_x + 0.52, body_half - 0.06, tub_z0 + 0.07)) |> bevel(0.045)
-  part central_tub = box((-axle_x + 0.48, -body_half, tub_z0),
-                         (axle_x - 0.47, body_half, tub_z1)) |> bevel(0.09)
-
-  # The front is a genuinely sloped wedge: intersecting the hood volume with
-  # an inclined halfspace removes the high tip rather than faking a wedge with
-  # a rectangular block. Rear taper faces the opposite direction.
-  let front_ramp: Solid = halfspace(
-    normal: (0.22 + 0.17 * body_aggression, 0, -0.65),
-    at: (nose_tip_x, 0, ride_height + 0.21))
-  part nose = box((nose_tip_x, -body_half, tub_z0),
-                  (-axle_x + 0.77, body_half, nose_z1)) ∩ front_ramp
-  let rear_ramp: Solid = halfspace(
-    normal: (-0.22, 0, -0.43), at: (tail_tip_x, 0, ride_height + 0.29))
-  part rear_deck = box((axle_x - 0.75, -body_half, tub_z0),
-                       (tail_tip_x, body_half, rear_z1)) ∩ rear_ramp
-
-  # Lower, longer, raked two-slope fastback. The preceding boxy cockpit
-  # looked like a truck cab; two diagonal planes now define its actual front
-  # windscreen and rear glazing. A single cabin-shift control moves all cuts,
-  # the shell and the top accent together without destroying their fit.
-  let roof_volume: Solid = box(
-    (-1.16 + roof_shift, -body_half * 0.79, tub_z1 - 0.03),
-    (1.13 + roof_shift, body_half * 0.79, ride_height + 0.59 + canopy_height))
-  let windshield_cut: Solid = halfspace(
-    normal: (0.39, 0, -0.70), at: (-1.16 + roof_shift, 0, ride_height + 0.48))
-  let fastback_cut: Solid = halfspace(
-    normal: (-0.32, 0, -0.69), at: (1.13 + roof_shift, 0, ride_height + 0.49))
-  part canopy = roof_volume ∩ windshield_cut ∩ fastback_cut
-  part roof_spine = cube((0.49, body_half * 1.27, 0.035)) |>
-    move((-0.05 + roof_shift, 0, ride_height + 0.59 + canopy_height))
-
-  # Front/rear shoulders are actual side body panels with circular tire
-  # clearances cut from them. The first prototype used detached horizontal
-  # slabs above the wheels, which read like a toy truck in the IDE screenshots.
-  #
-  # The two mirrored panels follow axle stations, track, and tire radius.
-  # Their cutter is slightly larger than the tire throughout the wheel-scale
-  # range, and is long enough to remove the entire local shoulder volume.
-  let arch_cut_r: distance = wheel_radius + 0.095
-  let arch_cutter_depth: distance = 1.1
-  let shoulder_inner_y: distance = body_half * 0.79
-  let shoulder_outer_y: distance = axle_y + wheel_width * 0.55
-  let arch_top: distance = wheel_radius * 2 + 0.045 + 0.075 * body_aggression
-  let front_wheel_cut: Solid =
-    cyl(arch_cut_r, arch_cutter_depth) |> rotx(pi / 2) |> move((-axle_x, axle_y, wheel_z))
-  let rear_wheel_cut: Solid =
-    cyl(arch_cut_r, arch_cutter_depth) |> rotx(pi / 2) |> move((axle_x, axle_y, wheel_z))
-  # Two cuts on each fender volume create a pitched shoulder and tapered
-  # outer skin rather than vertical square towers. Their normals point into
-  # the *retained* halfspace, and the mirrored right side inherits the shape.
-  let front_shoulder_top: Solid = halfspace(
-    normal: (0.34 + 0.11 * body_aggression, 0, -1),
-    at: (-axle_x, 0, arch_top))
-  let front_shoulder_outer: Solid = halfspace(
-    normal: (0.23, -1, 0), at: (-axle_x, shoulder_outer_y, 0))
-  let rear_shoulder_top: Solid = halfspace(
-    normal: (-0.23, 0, -1), at: (axle_x, 0, arch_top + 0.035))
-  let rear_shoulder_outer: Solid = halfspace(
-    normal: (-0.18, -1, 0), at: (axle_x, shoulder_outer_y, 0))
-
-  part front_arches = mirror(axis: y) of {
-    ((box((-axle_x - wheel_radius * 1.7, shoulder_inner_y, tub_z0 - 0.045),
-          (-axle_x + wheel_radius * 1.55, shoulder_outer_y, arch_top))
-       |> bevel(0.11))
-     ∩ front_shoulder_top ∩ front_shoulder_outer) ∖ front_wheel_cut
-  }
-  part rear_arches = mirror(axis: y) of {
-    ((box((axle_x - wheel_radius * 1.55, shoulder_inner_y, tub_z0 - 0.04),
-          (axle_x + wheel_radius * 1.7, shoulder_outer_y, arch_top + 0.035))
-       |> bevel(0.12))
-     ∩ rear_shoulder_top ∩ rear_shoulder_outer) ∖ rear_wheel_cut
-  }
-
-  # Body detailing, chin splitter and tail aero. The package controls the
-  # geometry's span/height—not a decorative dead parameter in the drawer.
-  part splitter = cube((0.35, body_half * 2 + 0.13, 0.047)) |>
-    move((nose_tip_x + 0.18, 0, ride_height + 0.14))
-  part side_sills = mirror(axis: y) of {
-    cube((wheelbase * 0.60, 0.065, 0.09)) |>
-      move((0, body_half + 0.009, ride_height + 0.21))
-  }
-  part rear_diffuser = cube((0.50, body_half * 2 + 0.16, 0.068)) |>
-    move((tail_tip_x - 0.22, 0, ride_height + 0.16))
-  part rear_wing = cube((0.14 + aero_package * 0.075,
-                         track_width * (0.45 + aero_package * 0.12), 0.037)) |>
-    move((tail_tip_x - 0.28, 0, ride_height + 0.63 + wing_raise))
-  part wing_stanchions = mirror(axis: y) of {
-    cube((0.068, 0.050, wing_raise + 0.07)) |>
-      move((tail_tip_x - 0.28, body_half * 0.65,
-            ride_height + 0.60 + wing_raise * 0.5))
-  }
-
-  # A recessed side-intake graphic creates a purposeful negative-space cue
-  # without unsupported cross-material mesh tricks. Its angled front is
-  # clipped by a plane and its outline tracks the central body dimensions.
-  let intake_front: Solid = halfspace(
-    normal: (0.48, 0, 0.65), at: (0.10, 0, ride_height + 0.29))
-  part side_intakes = mirror(axis: y) of {
-    (box((-0.27, body_half - 0.002, ride_height + 0.245),
-         (0.59, body_half + 0.03, ride_height + 0.45))
-      ∩ intake_front) |> bevel(0.025)
-  }
-  # A continuous low beltline visually connects wheel shoulders and door.
-  part shoulder_blades = mirror(axis: y) of {
-    cube((wheelbase * 0.54, 0.044, 0.048)) |> bevel(0.016) |>
-      move((0, body_half + 0.024, tub_z1 - 0.057))
-  }
-
-  # Real emissive geometry (not fake bloom or invented physical light spill).
-  part headlights = mirror(axis: y) of {
-    cube((0.07, body_half * 0.48, 0.028)) |>
-      move((nose_tip_x + 0.19, body_half * 0.68, ride_height + 0.335))
-  }
-  part tail_lightbar = cube((0.032, body_half * 1.65, 0.035)) |>
-    move((tail_tip_x - 0.10, 0, ride_height + 0.365))
-  part sill_lightbars = mirror(axis: y) of {
-    cube((wheelbase * 0.56, 0.026, 0.020)) |>
-      move((0, body_half + 0.050, ride_height + 0.31))
-  }
-
-  finish undertray with:dark_composite
-  finish central_tub with:body_paint
-  finish nose with:body_paint
-  finish rear_deck with:body_paint
-  finish canopy with:glass
-  finish roof_spine with:body_paint
-  finish front_arches with:body_paint
-  finish rear_arches with:body_paint
-  finish splitter with:dark_composite
-  finish side_sills with:dark_composite
-  finish side_intakes with:dark_composite
-  finish shoulder_blades with:brushed_titanium
-  finish rear_diffuser with:dark_composite
-  finish rear_wing with:brushed_titanium
-  finish wing_stanchions with:dark_composite
-  finish headlights with:neon
-  finish tail_lightbar with:neon
-  finish sill_lightbars with:neon
+  part rear_wing = nr_aero_wing(
+    span: track_width * (0.45 + aero_package * 0.12), package: aero_package)
+  attach rear_wing to:chassis.rear_wing_mount by:datum
 }
