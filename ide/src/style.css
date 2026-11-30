@@ -216,7 +216,17 @@ body.resizing #gl { pointer-events: none; }
 .variant-intro, .variant-empty {
   font-size: 12px; color: var(--dim); line-height: 1.55; margin: 9px 0 15px;
 }
-.variant-empty { border: 1px dashed var(--edge); padding: 12px; }
+.variant-empty {
+  border: 1px dashed var(--edge); padding: 14px; margin-top: 12px;
+  background: var(--bg);
+}
+.variant-empty h3 { font-size: 13px; font-weight: 600; color: var(--text); margin: 0 0 6px; }
+.variant-empty p { margin: 0 0 10px; }
+.variant-example {
+  display: block; overflow-x: auto; white-space: nowrap; padding: 9px;
+  background: var(--panel); color: var(--accent); font: 11px/1.5 var(--mono);
+}
+.variant-open-source { margin-top: 12px; min-height: 40px; width: 100%; }
 .variant-item {
   border: 1px solid var(--edge); background: var(--bg);
   border-radius: 5px; padding: 11px; margin: 0 0 9px;
@@ -709,31 +719,44 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
  */
 @media (max-width: 700px) {
   html, body { font-size: 14px; overflow: hidden; }
+  /* Two readable rows, rather than forcing the design picker, desktop style
+     toggle and three mode buttons into one overflowing strip. */
   #topbar {
-    height: 48px; padding: 0 8px; gap: 6px;
-    overflow: hidden; white-space: nowrap;
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 42px 40px; align-items: center;
+    height: 82px; padding: 0 8px 4px; gap: 0 8px;
+    overflow: visible; white-space: nowrap;
   }
-  #topbar > * { flex: 0 0 auto; }
-  #topbar button, #topbar select { min-height: 32px; padding: 4px 9px; }
-  #topbar .brand { flex: 0 0 48px; font-size: 11px; letter-spacing: 0.12em; }
-  .file-actions { flex: 1 1 auto !important; min-width: 0; padding: 0; border: 0; }
-  #file-select { flex: 1 1 auto; min-width: 72px; width: 1px; max-width: none; }
+  #topbar > * { min-width: 0; }
+  #topbar button, #topbar select { min-height: 36px; padding: 4px 9px; }
+  #topbar .brand {
+    grid-column: 1; grid-row: 1; font-size: 11px; letter-spacing: 0.12em;
+  }
+  .file-actions { grid-column: 2; grid-row: 1; min-width: 0; padding: 0; border: 0; }
+  #file-select {
+    flex: 1 1 auto; min-width: 0; width: 100%; max-width: none;
+    text-overflow: ellipsis;
+  }
   #ws-note, #new-btn, #import-btn, #delete-btn, #export-menu, #lint-tier-control,
-  #share-btn, #build-health, #docs-toggle { display: none !important; }
-  #mobile-view-modes { display: flex; flex: 0 0 auto; }
+  #style-lint-control, #share-btn, #build-health, #docs-toggle { display: none !important; }
+  #mobile-view-modes {
+    display: flex; grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0;
+  }
   #mobile-view-modes button {
-    min-height: 32px; padding: 4px 7px; border-radius: 0; color: var(--dim);
-    font-size: 11px;
+    flex: 1 1 0; min-width: 0; min-height: 38px; padding: 5px;
+    border-radius: 0; color: var(--dim); font-size: 12px;
   }
   #mobile-view-modes button + button { border-left: 1px solid var(--edge); }
   #mobile-view-modes button.on { color: var(--accent); border-color: var(--accent); }
-  #mobile-menu-btn { display: block; }
+  #mobile-menu-btn {
+    display: block; grid-column: 3; grid-row: 1; min-width: 56px;
+  }
 
   /* A short action sheet replaces the desktop's horizontally-scrolled app
      bar. Every export, profile, share, source, and docs action has one large
      target; it never depends on finding an off-screen button. */
   #mobile-menu:not([hidden]) {
-    position: fixed; top: 48px; left: 0; right: 0; z-index: 80;
+    position: fixed; top: 82px; left: 0; right: 0; z-index: 80;
     display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
     padding: 10px; background: var(--panel); border-bottom: 1px solid var(--accent);
     box-shadow: 0 8px 20px color-mix(in srgb, var(--bg) 70%, transparent);
@@ -768,10 +791,10 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   .mobile-status-pill.err { color: var(--err); border-color: var(--err); }
 
   #layout, #layout.side-open {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(250px, 46dvh) minmax(220px, 1fr);
-    height: calc(100dvh - 48px);
+    --rail-w: 44px;
+    display: grid; grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(160px, 46dvh) minmax(160px, 1fr);
+    height: calc(100dvh - 82px);
   }
   /* A top banner (shared-design or build-update) is in normal document flow.
      Account for it so the source pane does not disappear below the phone
@@ -781,7 +804,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   body:has(#shared-banner:not([hidden])) #layout.side-open,
   body:has(#update-banner:not([hidden])) #layout,
   body:has(#update-banner:not([hidden])) #layout.side-open {
-    height: calc(100dvh - 80px);
+    height: calc(100dvh - 114px);
   }
   #layout.mobile-model { grid-template-rows: 1fr 0; }
   #layout.mobile-code { grid-template-rows: 0 1fr; }
@@ -794,25 +817,39 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   /* Docs are reached from the menu; the desktop activity rail does not consume
      permanent phone width. The open panel becomes a full-width drawer. */
   #side-pane {
-    display: none; position: fixed; top: 48px; right: 0; bottom: 0; left: 0; z-index: 30;
+    display: none; position: fixed; top: 82px; right: 0; bottom: 0; left: 0; z-index: 30;
     width: auto; border-left: 1px solid var(--edge);
     box-shadow: -4px 0 14px color-mix(in srgb, var(--bg) 60%, transparent);
   }
   body:has(#shared-banner:not([hidden])) #side-pane,
-  body:has(#update-banner:not([hidden])) #side-pane { top: 80px; }
+  body:has(#update-banner:not([hidden])) #side-pane { top: 114px; }
   #layout.side-open #side-pane { display: flex; width: auto; }
   #side-rail { display: none; }
   #layout.side-open #side-body { display: flex; }
   #side-tabs button { min-height: 38px; font-size: 10px; }
   .side-doc { padding: 12px; }
 
-  #viewport-context { top: 8px; left: 8px; max-width: calc(100% - 132px); }
+  #viewport-context { top: 8px; left: 8px; max-width: calc(100% - 16px); }
   #staged-bar { top: 8px; left: 8px; max-width: calc(100% - 60px); font-size: 11px; }
-  #viewport-feedback { bottom: 8px; left: 8px; max-width: calc(100% - 16px); }
-  #vtoolbar { top: 8px; right: 8px; gap: 5px; }
-  #vtoolbar button { min-width: 46px; height: 44px; line-height: 42px; padding: 0 8px; }
-  #vtoolbar .tool-label { display: inline; margin-left: 5px; }
-  #vtoolbar button[data-mode] { min-width: 92px; text-align: left; }
+  #viewport-feedback { bottom: 66px; left: 8px; max-width: calc(100% - 16px); }
+  #render-state { bottom: 66px; right: 8px; }
+  /* A seven-icon bottom dock keeps the 3D model visible. All buttons retain
+     accessible labels and their tooltips; no mode is hidden in a submenu. */
+  #vtoolbar {
+    top: auto; bottom: 8px; left: 8px; right: 8px; width: auto;
+    flex-direction: row; flex-wrap: nowrap; justify-content: center;
+    align-items: center; gap: 4px; padding: 4px;
+    border: 1px solid var(--edge); border-radius: 9px;
+    background: color-mix(in srgb, var(--panel) 95%, transparent);
+  }
+  #vtoolbar button, #vtoolbar button[data-mode] {
+    flex: 1 1 0; min-width: 0; max-width: 48px;
+    height: 40px; line-height: 38px; padding: 0;
+    text-align: center; font-size: 18px;
+  }
+  #vtoolbar .tool-icon { width: 100%; }
+  #vtoolbar .tool-label { display: none; }
+  #vtoolbar .sep { height: 24px; width: 1px; flex: 0 0 1px; margin: 0 1px; }
   #controls {
     position: fixed; top: auto; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; z-index: 55;
     width: auto; max-height: min(52dvh, 430px); padding: 0 12px 16px;
@@ -830,6 +867,35 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
     color: var(--accent); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase;
   }
   .controls-mobile-head button { min-height: 36px; }
+  /* Real phone-sized tab targets, and no sticky :hover tooltip on touch. */
+  #editor-rail { gap: 5px; padding-top: 5px; }
+  .editor-rail-ico { width: 42px; height: 44px; }
+  .editor-rail-ico[data-tip]:hover::after { display: none; }
+  #editor-tabs { min-height: 38px; }
+  #editor-tab-title { font-size: 12px; }
+  #editor-collapse-btn { display: none; }
+  #variants-view { padding: 10px 12px 18px; }
+  .variants-heading h2 { display: none; }
+  .variants-heading { gap: 8px; }
+  .variants-heading button { min-height: 38px; flex: 1 1 100px; }
+  .variant-intro { margin: 6px 0 12px; }
+  .variant-commit-area { margin: 8px 0 14px; }
+  .variant-lock-in { min-height: 54px; font-size: 16px; gap: 7px; padding: 7px; }
+  .variant-reticle { width: 29px; height: 29px; font-size: 26px; }
+  .variant-lock-in-count { font-size: 9px; }
+  .variant-item { padding: 10px; }
+  .variant-item-head { flex-wrap: wrap; gap: 6px; }
+  .variant-title { flex: 1 1 60%; }
+  .variant-kind { margin-left: auto; }
+  .variant-lock { margin-left: auto; }
+  .variant-lock, .variant-random, .variant-reset {
+    min-width: 40px; min-height: 40px; padding: 0;
+  }
+  .variant-value-row { gap: 7px; }
+  .variant-number { flex: 0 0 78px; }
+  #variants-view input[type="range"] { min-width: 0; }
+  .variant-select, .variant-number { min-height: 40px; }
+  .variant-open-source { min-height: 44px; }
   .ctl-row { min-height: 30px; }
   .ctl-row label { flex-basis: 92px; }
 
@@ -856,19 +922,16 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 }
 
 @media (max-width: 380px) {
-  #layout, #layout.side-open { grid-template-rows: minmax(220px, 43dvh) minmax(220px, 1fr); }
+  #layout, #layout.side-open { grid-template-rows: minmax(150px, 43dvh) minmax(140px, 1fr); }
 }
 
 @media (max-width: 700px) and (max-height: 560px) {
   #layout, #layout.side-open {
-    grid-template-rows: minmax(150px, 52dvh) minmax(140px, 1fr);
+    grid-template-rows: minmax(120px, 45dvh) minmax(120px, 1fr);
   }
-  #vtoolbar {
-    top: 6px; right: 6px; width: 202px;
-    flex-direction: row; flex-wrap: wrap; justify-content: flex-end;
-  }
-  #vtoolbar button { min-width: 42px; height: 40px; line-height: 38px; }
-  #vtoolbar button[data-mode] { min-width: 94px; }
+  #vtoolbar { bottom: 4px; }
+  #vtoolbar button { height: 38px; line-height: 36px; }
+  #vtoolbar button[data-mode] { min-width: 0; }
   #vtoolbar .sep { display: none; }
   #controls, #paint-panel { max-height: min(64dvh, 300px); }
 }
