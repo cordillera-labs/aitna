@@ -4749,6 +4749,10 @@ function renderVariantPane() {
     onRandomAll: randomizeAllVariantParams,
     onToggleLock: toggleVariantLock,
     onLockIn: lockInVariantDefaults,
+    onShowSource: () => {
+      setPaneView("source", true);
+      if (window.matchMedia("(max-width: 700px)").matches) setMobileView("code");
+    },
   }, { lockedNames: variantLockSet(), busy: variantCommitting });
 }
 
