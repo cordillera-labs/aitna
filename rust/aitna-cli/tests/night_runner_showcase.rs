@@ -78,14 +78,15 @@ fn night_runner_has_a_ported_chassis_and_an_explicit_attachment_graph() {
             if name == "body_shell" => Some(value),
         _ => None,
     }).expect("joined painted body shell required");
-    // Regression for the 2026-11-29 "floating windshield" failure: the
-    // body must start as one closed convex hull built from solid sections,
-    // never an unsafe fold of clipped/mirrored booleans that may vanish.
-    assert!(matches!(
-        &shell.kind,
-        ExprKind::Call { head, .. }
-            if matches!(&head.kind, ExprKind::Name(name) if name == "hull")
-    ), "the load-bearing exterior must be a closed section-based hull");
+    // Regression for the 2026-11-29 "floating windshield" failure:
+    // a source expression can parse without the native realizer supporting
+    // it. The body must use native-supported profile extrusion, and the
+    // actual GLB mesh-presence / bounds gate below validates realization.
+    assert!(matches!(&shell.kind, ExprKind::Pipe(..)),
+        "the exterior must be a transform of a real extruded solid");
+    assert!(chassis.iter().any(|s| matches!(
+        &s.kind, StmtKind::Let { name, .. } if name == "body_profile"
+    )), "the body must have a real planar side profile");
 
     let parts: BTreeSet<_> = mounts.iter().filter_map(|s| match &s.kind {
         StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
