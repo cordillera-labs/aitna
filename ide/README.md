@@ -53,8 +53,21 @@ python3 -m http.server --directory ide/dist --bind 0.0.0.0 8080
 # With the service, which adds Blender-backed face-paint synthesis.
 python3 -m aitna.service --port 5177 --ui ide/dist
 
-# UI development with hot reload (proxies /api to a service on 5177).
+# UI development with hot reload (Python service optional).
 cd ide && npm run dev        # http://127.0.0.1:5199
+```
+
+The dev server still proxies real `/api` calls to the optional Python
+service on port 5177, but its one startup availability probe
+(`GET /api/files`) is handled quietly when that service is absent:
+`503` means unavailable, **not** a failed WASM compile. You do **not**
+need the Python service to open, edit, render, or export ordinary models.
+When running a service on port 5177, the probe relays its real response.
+If you want to run both separately:
+
+```bash
+# From the repository root, in another terminal:
+python3 -m aitna.service --port 5177
 ```
 
 No COOP/COEP headers are needed: the wasm module is single-threaded and does not
@@ -84,6 +97,29 @@ different treatment from the static host:
 
 There is no service worker and no polling loop — see
 `agent-plans/2026-08-08-static-serverless-ide.md` §8 for the full design.
+
+### Legacy material spelling in saved examples
+
+Aitna's canonical material keyword argument is `base_colour:` (not
+`base_color:`). The nine bundled examples are compiled into the Vite
+bundle from `ide/src/examples/`, which is generated from source files in
+`aitna/gallery/` and `aitna/eval/programs/`.
+
+If the IDE displays `E-ARG: \`base_color\` is spelled \`base_colour\``:
+
+1. Check the file dropdown: **examples (read-only)** are shipped with the
+   IDE, while **my designs** are browser-local editable copies and are never
+   silently replaced by a checkout update.
+2. In the checkout, run `node ide/tools/sync-examples.mjs --check`; if it
+   reports drift, run the same command without `--check` and restart or
+   refresh the dev server. Rebuild `ide/dist` for static deployment.
+3. For older saved/imported files, use the checker diagnostic's opt-in
+   **Fix all reported base_color arguments** CodeMirror action or edit
+   `base_color:` to `base_colour:` in the source. The action uses checker
+   locations and does not silently migrate your saved work.
+
+The unit suite guards against accidentally reintroducing the old spelling
+in bundled examples and against drift from their corpus originals.
 
 ## Tests
 
@@ -137,6 +173,67 @@ file. The file dropdown lists your designs above the read-only examples.
   direction. The notice beside the file list says so.
 - **Two tabs on one design race**, because `localStorage` has no transactions.
   The IDE warns on another tab's write; it never silently reloads over yours.
+
+## Variants: visual controls for declared parameters
+
+The **Variants** activity tab in the left drawer maps the opened shape's
+independent `param` declarations to controls. It is an editor view of a
+declared parameter space, not a separate model format or a second definition
+of the shape:
+
+- `param height: distance in 0.9..1.7 = 1.35` gets a continuous slider plus
+  an exact numeric input.
+- `param ribs: count in 2..24 = 12` gets a step-1 slider with integer ticks.
+- `param teeth: count in <12, 16, 20> = 16` gets a discrete selector; an
+  explicit two-value choice set is still a selector, **not** a range.
+- Named choice expressions such as `<small, medium, large>` display their
+  authored names alongside their evaluated numeric values. Undomained
+  parameters use a numeric input without fabricated slider bounds.
+
+Both **Randomize all** and each parameter's dice button sample the same
+declared domains: continuous uniform within a finite range, uniform inclusive
+integers for count ranges, and uniform selection among explicit choices.
+An unbounded or non-varying parameter is deliberately not randomized; its dice
+button is disabled. Randomize all batches the chosen overrides into one rebuild.
+This first iteration uses fresh exploratory randomness; a reproducible,
+seeded/constraint-aware generator remains part of the parameter-space sampling plan.
+
+The Rust and Python compilers carry `choice_labels` in param metadata for
+explicit choice domains, so the IDE need not infer syntax from values or parse
+source text. Selecting a variant updates the existing `paramVals` overrides
+and triggers the normal debounced wasm compile/realize loop. These are preview
+overrides until the user explicitly commits them.
+
+The **padlock icon** on each parameter freezes its current preview value against
+manual editing, reset, and randomization. The lock is a UI exploration state,
+not a permanent declaration or a source edit; it stays in effect through
+rebuilds and tab switching within the current IDE session. Randomize all and
+Reset all skip locked parameters, while **LOCK IN** still commits preview
+changes for locked parameters.
+
+The large reticle-styled **⌖ LOCK IN** button writes all outstanding preview
+values into the corresponding source `param … = value` defaults, without
+modifying their ranges or choice sets. It is an atomic, parser-span-based Rust
+rewrite checker-gated before installation, not a regex/string replacement.
+LOCK IN has the normal source-edit and example-copy-on-write behavior.
+After commit, overrides are removed because the source itself now selects the
+previewed model. A lock need not be unlocked before committing its value.
+
+Both **Export .aitna** and **Export GLB** warn while any preview value differs
+from its source default. The warning offers three explicit outcomes:
+**LOCK IN + export**, **Export anyway**, and **Cancel**. Exporting .aitna
+anyway omits preview-only values; exporting GLB anyway includes those preview
+values in the geometry but leaves the source defaults unchanged. This prevents
+the two artifacts from silently appearing equivalent when they are not.
+
+The viewport Controls panel links to this tab rather than maintaining another,
+incorrectly continuous version of geometry parameter controls. Animated
+channels still use their existing posing controls; non-animated parameters
+that drive joints are also available in Variants.
+
+This is a manual parameter editor, **not** the planned seeded random sampler,
+saved-variant gallery, or constraint-aware exploration from
+`agent-plans/2026-08-18-parameter-space-sampling.md`.
 
 ## Export
 

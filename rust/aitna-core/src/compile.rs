@@ -1040,10 +1040,19 @@ fn shape_params(body: &[Stmt]) -> Result<Value, String> {
                 Some(k) => json!(k),
                 None => Value::Null,
             };
-            out.insert(
-                name.clone(),
-                json!({ "kind": kind_v, "domain": dom, "default": def }),
-            );
+            let mut meta = json!({ "kind": kind_v, "domain": dom, "default": def });
+            // Domain values alone lose the distinction between a two-choice
+            // set and a range. Preserve authored names for the IDE, without
+            // changing the evaluated values or adding language semantics.
+            if let Some(Domain::Choice(items)) = domain {
+                meta["choice_labels"] = Value::Array(items.iter().map(|item| {
+                    match &item.kind {
+                        ExprKind::Name(name) => Value::String(name.clone()),
+                        _ => Value::Null,
+                    }
+                }).collect());
+            }
+            out.insert(name.clone(), meta);
         }
     }
     Ok(Value::Object(out))

@@ -38,6 +38,10 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { marked } from "marked";
 import { aitnaLanguage } from "./lang.js";
+import { legacyMaterialArgEdits } from "./legacy-material-args.js";
+import {
+  describeVariant, pendingVariantValues, renderVariants, sampleVariant,
+} from "./variants.js";
 import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
@@ -1274,6 +1278,7 @@ async function autosave() {
 // name.
 async function forkTransient() {
   const source = currentSource();
+  const pathBeforeFork = curPath;
   const wasShared = isShared(curPath);
   const name = await ws.freeName(displayName(curPath));
   try {
@@ -1288,6 +1293,12 @@ async function forkTransient() {
   dirtyPaths.delete(name);
   curPath = name;
   if (wasScene) scenePath = name;
+  // The user locked controls on the transient example/share before promoting
+  // it to a writable design; retain those locks under the new design key.
+  if (variantLocksByDesign.has(pathBeforeFork)) {
+    variantLocksByDesign.set(name, variantLocksByDesign.get(pathBeforeFork));
+    variantLocksByDesign.delete(pathBeforeFork);
+  }
   dirty = false;
   if (wasShared) { sharedBuffer = null; hideSharedBanner(); }
   await ws.lastFile(name);
@@ -1298,11 +1309,68 @@ async function forkTransient() {
   pill("pill-check", `forked to ${name}`, "ok");
 }
 
+// Preview overrides are real in the viewport, but source defaults are not
+// changed until LOCK IN. Warn before either artifact leaves the IDE, offering
+// one explicit opportunity to commit, export anyway, or cancel.
+let previewExportModal = null;
+function showPreviewExportWarning(format, proceed) {
+  const count = Object.keys(pendingVariants()).length;
+  if (!count) return proceed();
+  if (!previewExportModal) {
+    const bg = document.createElement("div");
+    bg.id = "preview-export-modal-bg";
+    bg.className = "pp-modal-bg";
+    bg.hidden = true;
+    bg.innerHTML = `
+      <div class="pp-modal preview-export-modal" aria-labelledby="preview-export-title">
+        <div class="pp-modal-title" id="preview-export-title">Uncommitted variant preview</div>
+        <p class="preview-export-description"></p>
+        <div class="pp-modal-actions">
+          <button type="button" class="preview-export-cancel">Cancel</button>
+          <button type="button" class="preview-export-anyway">Export anyway</button>
+          <button type="button" class="preview-export-commit">⌖ LOCK IN + export</button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    previewExportModal = bg;
+    installModalBehavior(bg, () => hideModal(bg));
+    bg.addEventListener("click", (event) => {
+      if (event.target === bg) hideModal(bg);
+    });
+  }
+  const bg = previewExportModal;
+  const description = bg.querySelector(".preview-export-description");
+  description.textContent = `${count} parameter${count === 1 ? "" : "s"} differ from the authored defaults. `
+    + (format === "source"
+      ? "Exporting .aitna without LOCK IN will omit these preview values."
+      : "The GLB will use these preview values, but the Aitna source defaults will not reproduce it.");
+  const cancel = bg.querySelector(".preview-export-cancel");
+  const anyway = bg.querySelector(".preview-export-anyway");
+  const commit = bg.querySelector(".preview-export-commit");
+  cancel.onclick = () => hideModal(bg);
+  anyway.onclick = () => { hideModal(bg); proceed(); };
+  commit.onclick = async () => {
+    cancel.disabled = true;
+    anyway.disabled = true;
+    commit.disabled = true;
+    const ok = await lockInVariantDefaults();
+    cancel.disabled = false;
+    anyway.disabled = false;
+    commit.disabled = false;
+    if (ok) { hideModal(bg); proceed(); }
+  };
+  showModal(bg, commit);
+}
+
 // Ctrl-S / the save button: export the buffer as a `.aitna` file. Autosave
 // already persisted it, so this is the DURABLE copy — the only one that
 // survives the user clearing site data.
-function exportSource() {
+function exportSource({ skipPreviewWarning = false } = {}) {
   if (!curPath) return;
+  if (!skipPreviewWarning && Object.keys(pendingVariants()).length) {
+    showPreviewExportWarning("source", () => exportSource({ skipPreviewWarning: true }));
+    return;
+  }
   const name = displayName(curPath);
   const url = URL.createObjectURL(new Blob([currentSource()], { type: "text/plain" }));
   const a = document.createElement("a");
@@ -1317,8 +1385,12 @@ function exportSource() {
 // `#target-select`) and download the bytes. Refuses PLAINLY rather than
 // writing a stale or partial file — no fallback exists once this refuses,
 // because a static page has no server to retry against (plan Part 6).
-async function exportGlb() {
+async function exportGlb({ skipPreviewWarning = false } = {}) {
   if (!curPath) return;
+  if (!skipPreviewWarning && Object.keys(pendingVariants()).length) {
+    showPreviewExportWarning("glb", () => exportGlb({ skipPreviewWarning: true }));
+    return;
+  }
   if (wasmDisabled) {
     pill("pill-build", "glb export refused: the browser realizer is disabled (?server-glb)", "err");
     return;
@@ -1893,6 +1965,8 @@ let lastCheck = null;
 function renderCheckDiags({ background = false } = {}) {
   if (!lastCheck) return;
   const doc = editor.state.doc;
+  const checkedSource = doc.toString();
+  const legacyFixes = legacyMaterialArgEdits(checkedSource, lastCheck.diagnostics);
   const min = LEVEL_MIN[diagLevel];
   const diags = [];
   let warns = 0;
@@ -1902,7 +1976,20 @@ function renderCheckDiags({ background = false } = {}) {
     if ((SEV_RANK[sev] || 1) < min) continue;         // below the chosen level → not marked
     const line = doc.line(Math.max(1, Math.min(doc.lines, d.line || 1)));
     const from = Math.min(line.from + Math.max(0, (d.col || 1) - 1), line.to);
-    diags.push({ from, to: line.to, severity: sev, message: `${d.code}: ${d.msg}` });
+    const isLegacyColour = d.code === "E-ARG"
+      && /base_color.*base_colour/.test(d.msg || "");
+    const actions = isLegacyColour && legacyFixes.length ? [{
+      name: "Fix all reported base_color arguments",
+      apply(view) {
+        // A tooltip can outlive the diagnostic if the buffer changed.
+        if (view.state.doc.toString() !== checkedSource) return;
+        view.dispatch({ changes: legacyFixes });
+      },
+    }] : undefined;
+    diags.push({
+      from, to: line.to, severity: sev, message: `${d.code}: ${d.msg}`,
+      ...(actions ? { actions } : {}),
+    });
   }
   checkDiags = diags;
   applyDiags();
@@ -4494,6 +4581,197 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
   return { row, input, val };
 }
 
+// The Variants tab and viewport share the same parameter overrides and worker
+// pipeline. Small padlocks freeze the GUI value during exploration; the
+// prominent LOCK IN operation separately writes preview values into source.
+let variantCompileTimer = null;
+let variantCommitting = false;
+const variantLocksByDesign = new Map();
+function variantLockSet() {
+  const key = scenePath || curPath || "";
+  if (!variantLocksByDesign.has(key)) variantLocksByDesign.set(key, new Set());
+  return variantLocksByDesign.get(key);
+}
+function pendingVariants() {
+  return pendingVariantValues(variantParams(), paramVals);
+}
+function toggleVariantLock(name) {
+  if (variantCommitting || !Object.prototype.hasOwnProperty.call(variantParams(), name)) return;
+  const locks = variantLockSet();
+  if (locks.has(name)) locks.delete(name);
+  else locks.add(name);
+  renderVariantPane();
+}
+function variantParams() {
+  if (!asset) return {};
+  // A non-animated param may also drive a joint: it is still authored
+  // variance, and the usual rebuild/pose pipeline evaluates that binding.
+  // Animated params stay with the channel controller, whose tick owns them.
+  const channelNames = new Set(asset.channels.map((ch) => ch.name));
+  return Object.fromEntries(Object.entries(asset.params || {})
+    .filter(([name]) => !channelNames.has(name)));
+}
+function scheduleVariantCompile() {
+  clearTimeout(variantCompileTimer);
+  variantCompileTimer = setTimeout(() => { variantCompileTimer = null; recompile(); }, 300);
+}
+function changeVariantParam(name, value) {
+  const params = variantParams();
+  if (variantCommitting || variantLockSet().has(name)
+      || !Object.prototype.hasOwnProperty.call(params, name)) return;
+  const sourceDefault = describeVariant(name, params[name]).defaultValue;
+  if (value === sourceDefault) delete paramVals[name];
+  else paramVals[name] = value;
+  // Update the preview warning and LOCK IN state without destroying a
+  // slider while the pointer is dragging it. Recompile refreshes the full UI.
+  refreshVariantPreviewStatus();
+  scheduleVariantCompile();
+}
+function refreshVariantPreviewStatus() {
+  const pending = pendingVariants();
+  const count = Object.keys(pending).length;
+  const note = document.querySelector("#variants-view .variant-pending-note, #variants-view .variant-saved-note");
+  const button = document.querySelector("#variants-view .variant-lock-in");
+  const sub = button?.querySelector(".variant-lock-in-count");
+  if (note) {
+    note.className = count ? "variant-pending-note" : "variant-saved-note";
+    note.textContent = count
+      ? `${count} preview change${count === 1 ? "" : "s"} not in source defaults`
+      : "Preview matches source defaults";
+  }
+  if (button) {
+    button.disabled = variantCommitting || count === 0;
+    button.title = count ? "Write preview values into Aitna source defaults"
+      : "No uncommitted preview values";
+  }
+  if (sub) sub.textContent = count
+    ? `${count} DEFAULT${count === 1 ? "" : "S"}` : "SOURCE IS CURRENT";
+  for (const name of Object.keys(variantParams())) {
+    const item = [...document.querySelectorAll("#variants-view .variant-item")]
+      .find((node) => node.dataset.param === name);
+    if (!item) continue;
+    item.classList.toggle("has-preview", Object.prototype.hasOwnProperty.call(pending, name));
+    const reset = item.querySelector(".variant-reset");
+    if (reset) reset.disabled = variantCommitting || variantLockSet().has(name)
+      || !Object.prototype.hasOwnProperty.call(paramVals, name);
+  }
+  const resetAll = document.querySelector("#variants-view .variant-reset-all");
+  if (resetAll) resetAll.disabled = variantCommitting ||
+    !Object.keys(variantParams()).some((name) => !variantLockSet().has(name)
+      && Object.prototype.hasOwnProperty.call(paramVals, name));
+}
+// Treat one click on Randomize all as ONE parameter batch and ONE rebuild.
+function randomizeVariantParams(names) {
+  const params = variantParams();
+  let sampled = 0;
+  if (variantCommitting) return;
+  const locks = variantLockSet();
+  for (const name of names) {
+    if (locks.has(name) || !Object.prototype.hasOwnProperty.call(params, name)) continue;
+    const value = sampleVariant(describeVariant(name, params[name], paramVals));
+    if (value === null) continue; // no declared bounded domain
+    paramVals[name] = value;
+    sampled++;
+  }
+  if (sampled) {
+    renderVariantPane();
+    scheduleVariantCompile();
+  }
+}
+function randomizeVariantParam(name) {
+  randomizeVariantParams([name]);
+}
+function randomizeAllVariantParams() {
+  randomizeVariantParams(Object.keys(variantParams()));
+}
+function resetVariantParam(name) {
+  if (variantCommitting || variantLockSet().has(name)) return;
+  delete paramVals[name];
+  renderVariantPane();
+  scheduleVariantCompile();
+}
+function resetAllVariantParams() {
+  if (variantCommitting) return;
+  for (const name of Object.keys(variantParams())) {
+    if (!variantLockSet().has(name)) delete paramVals[name];
+  }
+  renderVariantPane();
+  scheduleVariantCompile();
+}
+async function lockInVariantDefaults() {
+  if (variantCommitting) return false;
+  const values = pendingVariants();
+  if (!Object.keys(values).length) return true;
+  const root = scenePath || curPath;
+  const source = getSourceForPath(root);
+  const shape = asset?.shape;
+  if (!source || !shape || !compileClient.worker || !lastCheck?.parsed
+      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
+    pill("pill-check", "LOCK IN refused: valid compiled source required", "err");
+    return false;
+  }
+  const docVersion = docGen;
+  const isCurrent = () => root === (scenePath || curPath)
+    && source === getSourceForPath(root) && docVersion === docGen
+    && Object.entries(values).every(([name, value]) => paramVals[name] === value);
+  variantCommitting = true;
+  clearTimeout(variantCompileTimer);
+  variantCompileTimer = null;
+  renderVariantPane();
+  try {
+    const result = await coreRewrite(source, "rewrite_param_defaults", { shape, values });
+    if (!result.ok) throw new Error(result.error || "source rewrite refused");
+    if (!isCurrent()) throw new Error("source or preview changed during LOCK IN");
+    const nextSource = result.value?.source;
+    if (typeof nextSource !== "string" || nextSource === source)
+      throw new Error("rewrite returned no source change");
+    const overlays = { ...getOverlays(), [corePath(root)]: nextSource };
+    const checked = await coreCheck(nextSource, corePath(root), overlays);
+    if (!isCurrent()) throw new Error("source or preview changed during LOCK IN");
+    if (!checked.ok || !checked.value?.parsed
+        || checked.value.diagnostics.some((d) => d.severity === "error")) {
+      throw new Error("new defaults failed checker validation");
+    }
+    for (const name of Object.keys(values)) delete paramVals[name];
+    // A bundled example can have its code pane navigated into an imported
+    // sibling while its scene remains active. The ordinary autosave forks
+    // only the *current* example buffer. Bring the source scene into that
+    // buffer first so LOCK IN never claims success on an unsaved example edit.
+    if (isExample(root) && curPath !== root) {
+      stashCurrentBuffer();
+      await loadEditorBuffer(root, source, { markDirty: dirtyPaths.has(root) });
+    }
+    // Applying the checked rewrite runs one ordinary rebuild and autosave,
+    // including the examples' existing copy-on-write behavior.
+    await applyRewriteResponse({ path: root, source: nextSource });
+    pill("pill-check", `LOCKED IN ${Object.keys(values).length} source defaults`, "ok");
+    return true;
+  } catch (error) {
+    pill("pill-check", `LOCK IN refused: ${error.message}`.slice(0, 100), "err");
+    return false;
+  } finally {
+    variantCommitting = false;
+    renderVariantPane();
+  }
+}
+function renderVariantPane() {
+  const container = $("variants-view");
+  if (!container) return;
+  renderVariants(container, variantParams(), paramVals, {
+    onChange: changeVariantParam,
+    onReset: resetVariantParam,
+    onResetAll: resetAllVariantParams,
+    onRandom: randomizeVariantParam,
+    onRandomAll: randomizeAllVariantParams,
+    onToggleLock: toggleVariantLock,
+    onLockIn: lockInVariantDefaults,
+    onShowSource: () => {
+      setPaneView("source", true);
+      if (window.matchMedia("(max-width: 700px)").matches) setMobileView("code");
+    },
+  }, { lockedNames: variantLockSet(), busy: variantCommitting });
+}
+
 const fmtVec = (v) => Array.isArray(v)
   ? `(${v.map((n) => +Number(n).toFixed(3)).join(", ")})` : null;
 const fmtVal = (v) => Array.isArray(v) ? fmtVec(v)
@@ -4697,6 +4975,7 @@ async function renderInstanceInspector(container, partId, gen) {
 
 function buildControls() {
   controlsGen++;
+  renderVariantPane();
   const box = $("controls");
   box.innerHTML = "";
   if (!asset) { syncCaptureButtons(); return; }
@@ -4713,7 +4992,6 @@ function buildControls() {
   mobileHead.appendChild(mobileClose);
   box.appendChild(mobileHead);
   const chanNames = new Set(asset.channels.map((c) => c.name));
-  const driverNames = new Set(Object.keys(asset.drivers));
   const directTargets = new Map();          // channel name -> joint id
   for (const j of asset.joints) {
     directTargets.set(j.id, j.id);
@@ -4759,7 +5037,7 @@ function buildControls() {
 
   // ---- geometry params -------------------------------------------------
   const geoParams = Object.entries(asset.params)
-    .filter(([n]) => !chanNames.has(n) && !driverNames.has(n));
+    .filter(([n]) => !chanNames.has(n));
   if (selectedTarget?.kind === "mount" && selectedTarget.source_ref) {
     const joint = jointById(selectedTarget.joint_id);
     const ref = selectedTarget.source_ref;
@@ -4831,21 +5109,18 @@ function buildControls() {
     renderInstanceInspector(instBox, selectedTarget.id, controlsGen);
   }
   if (geoParams.length) {
-    const h = document.createElement("h3");
-    h.textContent = "params · rebuild";
-    box.appendChild(h);
-    for (const [name, meta] of geoParams) {
-      const dom = Array.isArray(meta.domain) && meta.domain.length === 2
-        ? meta.domain : [0, meta.kind === "angle" ? Math.PI * 2 : 1];
-      let t = null;
-      const { row } = slider(name, dom[0], dom[1],
-                             paramVals[name] ?? meta.default ?? dom[0], (v) => {
-        paramVals[name] = v;
-        clearTimeout(t);
-        t = setTimeout(recompile, 300);
-      });
-      box.appendChild(row);
-    }
+    const row = document.createElement("div");
+    row.className = "ctl-row";
+    const button = document.createElement("button");
+    button.textContent = `Variants (${geoParams.length})`;
+    button.title = "Edit typed, declared geometry parameters in the left drawer";
+    button.onclick = () => {
+      // A hidden editor pane cannot show the tab in mobile model-only mode.
+      if (controlsMedia.matches && layout.mobileView === "model") setMobileView("split");
+      setPaneView("variants", true);
+    };
+    row.appendChild(button);
+    box.appendChild(row);
   }
 
   // ---- instances -------------------------------------------------------
@@ -5242,6 +5517,10 @@ const EDITOR_TAB_META = {
     label: "Structure",
     icon: SVG('<circle cx="4" cy="3" r="1.5"/><circle cx="11.5" cy="7.5" r="1.5"/><circle cx="4" cy="13" r="1.5"/><path d="M4 4.5v7M5.5 7.5H10"/>'),
   },
+  variants: {
+    label: "Variants",
+    icon: SVG('<path d="M2 4h12M2 8h12M2 12h12"/><circle cx="6" cy="4" r="2" fill="currentColor" stroke="none"/><circle cx="11" cy="8" r="2" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="2" fill="currentColor" stroke="none"/>'),
+  },
 };
 const SIDE_KEY = "aitna-ide-side";
 const LAST_FILE_KEY = "aitna-ide-last-file";
@@ -5365,7 +5644,7 @@ try {
     if (s.editorW > 0) layout.editorW = s.editorW;
     if (s.sideW > 0) layout.sideW = s.sideW;
     layout.editorHidden = !!s.editorHidden;
-    if (["source", "tree"].includes(s.editorTab)) layout.editorTab = s.editorTab;
+    if (["source", "tree", "variants"].includes(s.editorTab)) layout.editorTab = s.editorTab;
   }
 } catch { /* ignore malformed layout */ }
 
@@ -5378,7 +5657,7 @@ function applyLayout() {
   L.classList.toggle("editor-hidden", layout.editorHidden);
   L.classList.toggle("mobile-model", layout.mobileView === "model");
   L.classList.toggle("mobile-code", layout.mobileView === "code");
-  for (const tab of ["source", "tree"]) {
+  for (const tab of ["source", "tree", "variants"]) {
     const button = $(`mode-${tab}`);
     const active = !layout.editorHidden && layout.editorTab === tab;
     button?.classList.toggle("on", active);
@@ -6105,7 +6384,7 @@ const treeExpanded = new Map();     // node key -> bool (persists re-renders)
 const treeRows = [];                // [{el, kind, name, root}] for sel sync
 
 function setPaneView(which, on) {
-  if (!["source", "tree"].includes(which)) return;
+  if (!["source", "tree", "variants"].includes(which)) return;
   const activeAndOpen = layout.editorTab === which && !layout.editorHidden;
   if (on === false || (on === undefined && activeAndOpen)) {
     layout.editorHidden = true;
@@ -6119,18 +6398,20 @@ function setPaneView(which, on) {
 }
 
 function applyEditorTabDom() {
-  const source = layout.editorTab === "source";
-  $("source-view").hidden = !source;
-  $("tree-view").hidden = source;
-  $("tree-view").classList.toggle("solo", !source);
-  $("editor-tab-title").textContent = source ? "source" : "structure";
-  for (const tab of ["source", "tree"]) {
-    const button = $(`mode-${tab}`);
-    const active = !layout.editorHidden && layout.editorTab === tab;
+  const tab = layout.editorTab;
+  $("source-view").hidden = tab !== "source";
+  $("tree-view").hidden = tab !== "tree";
+  $("tree-view").classList.toggle("solo", tab === "tree");
+  $("variants-view").hidden = tab !== "variants";
+  $("editor-tab-title").textContent = tab === "tree" ? "structure" : tab;
+  for (const name of ["source", "tree", "variants"]) {
+    const button = $(`mode-${name}`);
+    const active = !layout.editorHidden && tab === name;
     button.classList.toggle("on", active);
     button.setAttribute("aria-pressed", String(active));
   }
-  if (!source) renderOutline();
+  if (tab === "tree") renderOutline();
+  if (tab === "variants") renderVariantPane();
 }
 
 // The structure tree is `/api/outline`, parse-only but span-driven, and not
@@ -6335,9 +6616,22 @@ function highlightOutlineSelection() {
 
 $("mode-source").onclick = () => setPaneView("source");
 $("mode-tree").onclick = () => setPaneView("tree");
+$("mode-variants").onclick = () => setPaneView("variants");
 applyEditorTabDom();
 
 buildToolbar();
+// Android's long-press callout must not seize the IDE's draggable UI.
+// Confine suppression to non-editable controls on phone-sized layouts;
+// CodeMirror, fields, selectors, and ordinary desktop context menus retain
+// their native selection/copy interactions.
+for (const id of ["view-pane", "tree-view", "editor-rail",
+                  "editor-tabs", "mobile-view-modes", "variants-view"]) {
+  $(id)?.addEventListener("contextmenu", (event) => {
+    if (!window.matchMedia("(max-width: 700px)").matches) return;
+    if (event.target.closest("input, textarea, select, [contenteditable='true'], .cm-editor")) return;
+    event.preventDefault();
+  });
+}
 window.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const t = e.target;
@@ -6627,15 +6921,36 @@ transform.addEventListener("change", () => {
     previewDelta = { x: delta.x, y: delta.y, z: delta.z };
   }
 });
+// Only a short, completed primary tap selects a model object. Mobile
+// browsers cancel pointers when gestures change (or a second finger arrives);
+// an abandoned start must never select a part on a later pointerup.
 canvas.addEventListener("pointerdown", (e) => {
-  clickStart = { x: e.clientX, y: e.clientY };
+  if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+  clickStart = {
+    id: e.pointerId,
+    x: e.clientX, y: e.clientY,
+    moved: false,
+    // Fingers are less precise than a mouse; a small orbit gesture is not a
+    // request to pick a different part.
+    threshold2: e.pointerType === "touch" ? 100 : 25,
+  };
 });
-canvas.addEventListener("pointerup", (e) => {
-  if (!clickStart) return;
+canvas.addEventListener("pointermove", (e) => {
+  if (!clickStart || e.pointerId !== clickStart.id) return;
   const dx = e.clientX - clickStart.x;
   const dy = e.clientY - clickStart.y;
+  if (dx * dx + dy * dy > clickStart.threshold2) clickStart.moved = true;
+});
+canvas.addEventListener("pointercancel", (e) => {
+  if (clickStart?.id === e.pointerId) clickStart = null;
+});
+canvas.addEventListener("pointerup", (e) => {
+  if (!clickStart || e.pointerId !== clickStart.id) return;
+  const { moved, x, y, threshold2 } = clickStart;
   clickStart = null;
-  if ((dx * dx + dy * dy) > 25) return;   // orbit drag, not a pick
+  const dx = e.clientX - x;
+  const dy = e.clientY - y;
+  if (moved || (dx * dx + dy * dy) > threshold2) return; // orbit drag, not a pick
   if (stagedOn) return;                   // the staged scene is not selectable
   if (gizmoMode === "paint") { paintPick(e.clientX, e.clientY); return; }
   // pointer on (or just released from) the gizmo — not a scene pick

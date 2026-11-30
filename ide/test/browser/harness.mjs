@@ -56,6 +56,7 @@ export async function startBrowserHarness() {
     async newPage(t, options = {}) {
       const context = await browser.newContext({
         viewport: options.viewport || { width: 1280, height: 800 },
+        hasTouch: !!options.hasTouch,
       });
       const page = await context.newPage();
       const errors = [];
