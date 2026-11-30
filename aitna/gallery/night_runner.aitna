@@ -45,7 +45,9 @@ night_runner = shape {
   param track_width: distance in 1.72..1.98 = 1.84
   param ride_height: distance in 0.09..0.18 = 0.11
   param wheel_scale: ratio in 0.88..1.10 = 1
-  param canopy_height: distance in 0.24..0.43 = 0.31
+  param canopy_height: distance in 0.21..0.40 = 0.29
+  param canopy_shift: ratio in 0..1 = 0.43
+  param body_aggression: ratio in 0..1 = 0.72
   param nose_length: ratio in 0.8..1.25 = 1.06
   param aero_package: count in <0, 1, 2, 3> = 2
   param spoke_count: count in <5, 6, 8, 10> = 8
@@ -67,7 +69,8 @@ night_runner = shape {
   let tub_z1: distance = ride_height + 0.49
   let nose_z1: distance = ride_height + 0.57
   let rear_z1: distance = ride_height + 0.65
-  let wing_raise: distance = 0.12 + 0.075 * aero_package
+  let roof_shift: distance = (canopy_shift - 0.5) * 0.58
+  let wing_raise: distance = 0.025 + 0.115 * aero_package
 
   # A restrained cold palette changes with the tone selector, without random
   # RGB channels that can turn all the parts into unrelated bright plastic.
@@ -108,7 +111,8 @@ night_runner = shape {
   # an inclined halfspace removes the high tip rather than faking a wedge with
   # a rectangular block. Rear taper faces the opposite direction.
   let front_ramp: Solid = halfspace(
-    normal: (0.26, 0, -0.52), at: (nose_tip_x, 0, ride_height + 0.23))
+    normal: (0.22 + 0.17 * body_aggression, 0, -0.65),
+    at: (nose_tip_x, 0, ride_height + 0.21))
   part nose = box((nose_tip_x, -body_half, tub_z0),
                   (-axle_x + 0.77, body_half, nose_z1)) ∩ front_ramp
   let rear_ramp: Solid = halfspace(
@@ -116,18 +120,20 @@ night_runner = shape {
   part rear_deck = box((axle_x - 0.75, -body_half, tub_z0),
                        (tail_tip_x, body_half, rear_z1)) ∩ rear_ramp
 
-  # Distinct two-slope glass canopy: sharply raked windscreen, low roof,
-  # receding rear glass. The roof height is a visible independent dimension.
+  # Lower, longer, raked two-slope fastback. The preceding boxy cockpit
+  # looked like a truck cab; two diagonal planes now define its actual front
+  # windscreen and rear glazing. A single cabin-shift control moves all cuts,
+  # the shell and the top accent together without destroying their fit.
   let roof_volume: Solid = box(
-    (-0.92, -body_half * 0.79, tub_z1 - 0.03),
-    (0.87, body_half * 0.79, ride_height + 0.59 + canopy_height))
+    (-1.16 + roof_shift, -body_half * 0.79, tub_z1 - 0.03),
+    (1.13 + roof_shift, body_half * 0.79, ride_height + 0.59 + canopy_height))
   let windshield_cut: Solid = halfspace(
-    normal: (0.54, 0, -0.48), at: (-0.92, 0, ride_height + 0.48))
+    normal: (0.39, 0, -0.70), at: (-1.16 + roof_shift, 0, ride_height + 0.48))
   let fastback_cut: Solid = halfspace(
-    normal: (-0.49, 0, -0.47), at: (0.87, 0, ride_height + 0.49))
+    normal: (-0.32, 0, -0.69), at: (1.13 + roof_shift, 0, ride_height + 0.49))
   part canopy = roof_volume ∩ windshield_cut ∩ fastback_cut
   part roof_spine = cube((0.49, body_half * 1.27, 0.035)) |>
-    move((-0.05, 0, ride_height + 0.59 + canopy_height))
+    move((-0.05 + roof_shift, 0, ride_height + 0.59 + canopy_height))
 
   # Front/rear shoulders are actual side body panels with circular tire
   # clearances cut from them. The first prototype used detached horizontal
@@ -140,21 +146,35 @@ night_runner = shape {
   let arch_cutter_depth: distance = 1.1
   let shoulder_inner_y: distance = body_half * 0.79
   let shoulder_outer_y: distance = axle_y + wheel_width * 0.55
-  let arch_top: distance = wheel_radius * 2 + 0.17
+  let arch_top: distance = wheel_radius * 2 + 0.045 + 0.075 * body_aggression
   let front_wheel_cut: Solid =
     cyl(arch_cut_r, arch_cutter_depth) |> rotx(pi / 2) |> move((-axle_x, axle_y, wheel_z))
   let rear_wheel_cut: Solid =
     cyl(arch_cut_r, arch_cutter_depth) |> rotx(pi / 2) |> move((axle_x, axle_y, wheel_z))
+  # Two cuts on each fender volume create a pitched shoulder and tapered
+  # outer skin rather than vertical square towers. Their normals point into
+  # the *retained* halfspace, and the mirrored right side inherits the shape.
+  let front_shoulder_top: Solid = halfspace(
+    normal: (0.34 + 0.11 * body_aggression, 0, -1),
+    at: (-axle_x, 0, arch_top))
+  let front_shoulder_outer: Solid = halfspace(
+    normal: (0.23, -1, 0), at: (-axle_x, shoulder_outer_y, 0))
+  let rear_shoulder_top: Solid = halfspace(
+    normal: (-0.23, 0, -1), at: (axle_x, 0, arch_top + 0.035))
+  let rear_shoulder_outer: Solid = halfspace(
+    normal: (-0.18, -1, 0), at: (axle_x, shoulder_outer_y, 0))
 
   part front_arches = mirror(axis: y) of {
-    (box((-axle_x - wheel_radius * 1.5, shoulder_inner_y, tub_z0 - 0.035),
-         (-axle_x + wheel_radius * 1.5, shoulder_outer_y, arch_top))
-      |> bevel(0.085)) ∖ front_wheel_cut
+    ((box((-axle_x - wheel_radius * 1.7, shoulder_inner_y, tub_z0 - 0.045),
+          (-axle_x + wheel_radius * 1.55, shoulder_outer_y, arch_top))
+       |> bevel(0.11))
+     ∩ front_shoulder_top ∩ front_shoulder_outer) ∖ front_wheel_cut
   }
   part rear_arches = mirror(axis: y) of {
-    (box((axle_x - wheel_radius * 1.55, shoulder_inner_y, tub_z0 - 0.025),
-         (axle_x + wheel_radius * 1.55, shoulder_outer_y, arch_top + 0.065))
-      |> bevel(0.09)) ∖ rear_wheel_cut
+    ((box((axle_x - wheel_radius * 1.55, shoulder_inner_y, tub_z0 - 0.04),
+          (axle_x + wheel_radius * 1.7, shoulder_outer_y, arch_top + 0.035))
+       |> bevel(0.12))
+     ∩ rear_shoulder_top ∩ rear_shoulder_outer) ∖ rear_wheel_cut
   }
 
   # Body detailing, chin splitter and tail aero. The package controls the
@@ -167,13 +187,29 @@ night_runner = shape {
   }
   part rear_diffuser = cube((0.50, body_half * 2 + 0.16, 0.068)) |>
     move((tail_tip_x - 0.22, 0, ride_height + 0.16))
-  part rear_wing = cube((0.10 + aero_package * 0.069,
-                         track_width * (0.60 + aero_package * 0.072), 0.048)) |>
+  part rear_wing = cube((0.14 + aero_package * 0.075,
+                         track_width * (0.45 + aero_package * 0.12), 0.037)) |>
     move((tail_tip_x - 0.28, 0, ride_height + 0.63 + wing_raise))
   part wing_stanchions = mirror(axis: y) of {
     cube((0.068, 0.050, wing_raise + 0.07)) |>
       move((tail_tip_x - 0.28, body_half * 0.65,
             ride_height + 0.60 + wing_raise * 0.5))
+  }
+
+  # A recessed side-intake graphic creates a purposeful negative-space cue
+  # without unsupported cross-material mesh tricks. Its angled front is
+  # clipped by a plane and its outline tracks the central body dimensions.
+  let intake_front: Solid = halfspace(
+    normal: (0.48, 0, 0.65), at: (0.10, 0, ride_height + 0.29))
+  part side_intakes = mirror(axis: y) of {
+    (box((-0.27, body_half - 0.002, ride_height + 0.245),
+         (0.59, body_half + 0.03, ride_height + 0.45))
+      ∩ intake_front) |> bevel(0.025)
+  }
+  # A continuous low beltline visually connects wheel shoulders and door.
+  part shoulder_blades = mirror(axis: y) of {
+    cube((wheelbase * 0.54, 0.044, 0.048)) |> bevel(0.016) |>
+      move((0, body_half + 0.024, tub_z1 - 0.057))
   }
 
   # Real emissive geometry (not fake bloom or invented physical light spill).
@@ -198,6 +234,8 @@ night_runner = shape {
   finish rear_arches with:body_paint
   finish splitter with:dark_composite
   finish side_sills with:dark_composite
+  finish side_intakes with:dark_composite
+  finish shoulder_blades with:brushed_titanium
   finish rear_diffuser with:dark_composite
   finish rear_wing with:brushed_titanium
   finish wing_stanchions with:dark_composite
