@@ -32,7 +32,7 @@ nr_wheel = shape {
   part hub = cyl(radius * 0.17, thickness + 0.049) |> rotx(pi / 2)
 
   # Local origin is the hub centre; this port is the wheel's mating datum.
-  anchor hub = point((0, 0, 0))
+  anchor axle_port = point((0, 0, 0))
 
   finish tire with:rubber
   finish rim with:wheel_core
@@ -285,15 +285,15 @@ night_runner = shape {
     paint_tone: paint_tone)
 
   # Hub centres are ports of the chassis INSTANCE. Wheels carry their own
-  # port at the axle centre. No x/y/z duplications in the composition.
+  # axle_port at the axle centre. No x/y/z duplications in the composition.
   part wheel_front_left = nr_wheel(radius: tire_r, thickness: 0.20, spokes: spoke_count)
   part wheel_front_right = nr_wheel(radius: tire_r, thickness: 0.20, spokes: spoke_count)
   part wheel_rear_left = nr_wheel(radius: tire_r, thickness: 0.20, spokes: spoke_count)
   part wheel_rear_right = nr_wheel(radius: tire_r, thickness: 0.20, spokes: spoke_count)
-  attach wheel_front_left to:chassis.front_left_hub by:hub
-  attach wheel_front_right to:chassis.front_right_hub by:hub
-  attach wheel_rear_left to:chassis.rear_left_hub by:hub
-  attach wheel_rear_right to:chassis.rear_right_hub by:hub
+  attach wheel_front_left to:chassis.front_left_hub by:axle_port
+  attach wheel_front_right to:chassis.front_right_hub by:axle_port
+  attach wheel_rear_left to:chassis.rear_left_hub by:axle_port
+  attach wheel_rear_right to:chassis.rear_right_hub by:axle_port
 
   part canopy = nr_canopy(half_width: body_half * 0.79, height: canopy_height)
   attach canopy to:chassis.canopy_mount by:datum
