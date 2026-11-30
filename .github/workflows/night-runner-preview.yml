@@ -1,0 +1,92 @@
+name: Night Runner showcase preview
+
+on:
+  pull_request:
+    paths:
+      - 'aitna/gallery/night_runner.aitna'
+      - 'ide/src/examples/night_runner.aitna'
+      - 'ide/tools/sync-examples.mjs'
+      - 'rust/aitna-cli/tests/night_runner_showcase.rs'
+      - '.github/workflows/night-runner-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aitna-night-runner-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  real-render:
+    name: Export real Aitna GLB and render four views
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, avx]
+    container:
+      image: ubuntu:24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 70
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
+    steps:
+      - name: Check renderer host requirements
+        run: |
+          if ! grep -m1 '^flags' /proc/cpuinfo | grep -qw avx; then
+            echo '::error::VTK renderer requires AVX host. Check runner label.'
+            exit 1
+          fi
+      - name: Install headless build and rendering libraries
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config libssl-dev \
+            python3 python3-pip xvfb libgl1 libxrender1 libxext6
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        env:
+          RUSTUP_VERSION: '1.29.1'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install renderer dependencies
+        run: python -m pip install --disable-pip-version-check vtk pillow
+      - name: Compile actual Aitna exporter and check showcase source
+        run: |
+          cargo build --release --locked --manifest-path rust/Cargo.toml -p aitna-cli
+          rust/target/release/aitna check aitna/gallery/night_runner.aitna
+      - name: Render real geometry at four comparable angles
+        run: |
+          python tools/iterate/iterate.py aitna/gallery/night_runner.aitna \
+            --cli "$PWD/rust/target/release/aitna" \
+            --out evidence/night-runner \
+            --views iso,front,right,top --size 384
+      - name: Verify generated evidence
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from PIL import Image
+          root = Path('evidence/night-runner')
+          index = json.loads((root/'index.json').read_text())
+          assert len(index['models']) == 1, index
+          model = index['models'][0]
+          assert model['geometry']['triangles'] > 0
+          assert model['geometry']['materials'] >= 5
+          for file in model['views'].values():
+              with Image.open(file) as img:
+                  assert img.size == (384, 384)
+          assert (root/'contact-sheet.png').stat().st_size > 1000
+          print('Validated real Aitna model and four-view contact sheet')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: night-runner-real-geometry-preview
+          path: evidence/night-runner/
+          if-no-files-found: warn
+          retention-days: 14
