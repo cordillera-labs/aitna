@@ -1,0 +1,357 @@
+# NIGHT RUNNER — structured procedural cyberpunk hypercar.
+#
+# +X REAR / -X FRONT / +Z UP. The chassis is the root assembly. Wheels,
+# glass, aero, and lighting are child assemblies seated to named ports on
+# that chassis (not independently placed world-space geometry).
+#
+# The primary load-bearing body is ONE closed extruded side-profile solid.
+# The low tire shrouds overlap physical body-root geometry while the wheels
+# sit outside its sides. Neither brittle multi-boolean folds nor unsupported
+# hull() calls are part of this version; both silently lost visible geometry.
+#
+# All geometry and attachment semantics are native Aitna; no JS mesh generator.
+# Stage: S1 body-first rebuild. Material/detail quality still needs review.
+
+nr_wheel = shape {
+  param radius: distance in 0.29..0.43 = 0.35
+  param thickness: distance in 0.16..0.24 = 0.20
+  param spokes: count in <5, 6, 8, 10> = 8
+
+  let rubber: Material = material(base_colour: (0.025, 0.028, 0.035), metallic: 0, roughness: 0.94)
+  let wheel_core: Material = material(base_colour: (0.075, 0.085, 0.11), metallic: 0.75, roughness: 0.41)
+  let spoke_metal: Material = material(base_colour: (0.51, 0.59, 0.65), metallic: 0.91, roughness: 0.25)
+  let hub_metal: Material = material(base_colour: (0.12, 0.16, 0.22), metallic: 0.85, roughness: 0.27)
+
+  # Cylinder axis is Z by default: rotate into Y for a road wheel.
+  # The metallic core is slightly wider than the tire, so its face is visible
+  # on both sides, not coplanar with the rubber face.
+  part tire = cyl(radius, thickness) |> rotx(pi / 2)
+  part rim = cyl(radius * 0.67, thickness + 0.012) |> rotx(pi / 2)
+  let spoke_bar: Solid = box(
+    (-radius * 0.047, radius * 0.15, -(thickness + 0.033) / 2),
+    (radius * 0.047, radius * 0.64, (thickness + 0.033) / 2))
+  # The ring's own orientations fan the bars radially in its XY frame.
+  # Rotate that complete frame into the wheel's XZ face.
+  part radial_spokes = (place(ring(count: spokes, radius: 0, at: (0, 0, 0))) of { spoke_bar }) |> rotx(pi / 2)
+  part hub = cyl(radius * 0.17, thickness + 0.049) |> rotx(pi / 2)
+
+  # Local origin is the hub centre; this port is the wheel's mating datum.
+  anchor axle_port = point((0, 0, 0))
+
+  finish tire with:rubber
+  finish rim with:wheel_core
+  finish radial_spokes with:spoke_metal
+  finish hub with:hub_metal
+}
+
+# Chassis is the single geometric and semantic parent of the vehicle.
+# Port origins share the same authored measurements as the solids; changes to
+# wheelbase, track, wheel scale, ride height, nose and tail move BOTH mounts
+# and their supporting body geometry.
+nr_chassis = shape {
+  param wheelbase: distance in 2.55..3.2 = 2.92
+  param track_width: distance in 1.72..1.98 = 1.84
+  param ride_height: distance in 0.09..0.18 = 0.11
+  param wheel_radius: distance in 0.30..0.39 = 0.35
+  param nose_length: ratio in 0.8..1.25 = 1.06
+  param body_aggression: ratio in 0..1 = 0.72
+  param canopy_shift: ratio in 0..1 = 0.43
+  param paint_tone: ratio in 0..1 = 0.18
+
+  let axle_x: distance = wheelbase / 2
+  let axle_y: distance = track_width / 2
+  let body_half: distance = track_width * 0.36
+  let nose_tip_x: distance = -axle_x - 0.72 * nose_length
+  let tail_tip_x: distance = axle_x + 0.73
+  let tub_z1: distance = ride_height + 0.54 + 0.055 * body_aggression
+  let roof_shift: distance = (canopy_shift - 0.5) * 0.58
+
+  let body_paint: Material = material(
+    base_colour: (0.07 + 0.40 * (0.5 + 0.5 * cos(tau * paint_tone)),
+                  0.07 + 0.37 * (0.5 + 0.5 * cos(tau * (paint_tone - 0.33))),
+                  0.09 + 0.43 * (0.5 + 0.5 * cos(tau * (paint_tone + 0.33)))),
+    metallic: 0.72, roughness: 0.25)
+  let dark_composite: Material = material(
+    base_colour: (0.035, 0.044, 0.058), metallic: 0.28, roughness: 0.69)
+  let titanium: Material = material(
+    base_colour: (0.31, 0.39, 0.46), metallic: 0.92, roughness: 0.31)
+
+  # BODY-FIRST REBUILD (S1): one closed manufacturable volume.
+  # The prior multi-boolean body disappeared in exported renders, and the
+  # first attempted hull() rewrite also silently dropped from native output.
+  # Use a verified planar side-profile and linear extrusion here.
+  #
+  # Wheels are OUTSIDE the shell, not buried in it. Their inner tire side
+  # starts at axle_y - 0.10; the body side stays at body_half <= 0.792.
+  # More elaborate wheel-arch openings can be added only after measurable
+  # contact/occupancy tests; no subtractive CSG is needed for this slice.
+  let floor_z: distance = ride_height + 0.12
+  let deck_z: distance = ride_height + 0.54 + 0.055 * body_aggression
+  let nose_z: distance = ride_height + 0.265 + 0.025 * body_aggression
+  let tail_z: distance = ride_height + 0.39
+
+  # Polygon extrusion is realized by the actual Rust/WASM exporter.
+  # Keep the side silhouette entirely in local XY, extrude along +Z, and
+  # stand it up with rotx(pi/2) (local Y becomes world height, extrusion
+  # becomes -world Y). Move +body_half to centre the width. Unlike the
+  # unsupported hull(group(...)), this yields ONE watertight car body.
+  let body_profile: Surface = polygon([
+    (nose_tip_x, floor_z + 0.016),
+    (-axle_x - 0.28, deck_z - 0.012),
+    (0.52, deck_z + 0.022),
+    (axle_x + 0.23, deck_z - 0.018),
+    (tail_tip_x, tail_z),
+    (tail_tip_x, floor_z + 0.016)
+  ])
+  part body_shell = (body_profile |> extrude(body_half * 2)) |>
+    rotx(pi / 2) |> move((0, body_half, 0)) |> bevel(0.038)
+
+  # The tires sit laterally outside the body. Open-wheel eyebrow shrouds
+  # stay at least 0.052 above the tire's full top, with ROOTS that overlap
+  # both the shroud and the body (but stop inside the tire's inner sidewall).
+  let shroud_tire_z: distance = wheel_radius * 2 + 0.060
+  part front_wheel_shrouds = mirror(axis: y) of {
+    box((-axle_x - 0.39, axle_y - 0.16, shroud_tire_z),
+        (-axle_x + 0.34, axle_y + 0.026, shroud_tire_z + 0.065)) |>
+      bevel(0.036)
+  }
+  part rear_wheel_shrouds = mirror(axis: y) of {
+    box((axle_x - 0.34, axle_y - 0.16, shroud_tire_z),
+        (axle_x + 0.40, axle_y + 0.026, shroud_tire_z + 0.068)) |>
+      bevel(0.036)
+  }
+  part front_shroud_roots = mirror(axis: y) of {
+    box((-axle_x - 0.27, body_half - 0.11, deck_z - 0.12),
+        (-axle_x + 0.24, axle_y - 0.135, shroud_tire_z + 0.042)) |>
+      bevel(0.030)
+  }
+  part rear_shroud_roots = mirror(axis: y) of {
+    box((axle_x - 0.24, body_half - 0.11, deck_z - 0.12),
+        (axle_x + 0.28, axle_y - 0.135, shroud_tire_z + 0.042)) |>
+      bevel(0.030)
+  }
+
+  # Axles are visibly connected to the chassis rather than implied by
+  # the attachment graph alone. The beam overlaps the hull on the inside
+  # and reaches each wheel's hub on the outside.
+  part front_hub_beams = mirror(axis: y) of {
+    box((-axle_x - 0.050, body_half - 0.12, wheel_radius - 0.042),
+        (-axle_x + 0.050, axle_y + 0.04, wheel_radius + 0.042))
+  }
+  part rear_hub_beams = mirror(axis: y) of {
+    box((axle_x - 0.050, body_half - 0.12, wheel_radius - 0.042),
+        (axle_x + 0.050, axle_y + 0.04, wheel_radius + 0.042))
+  }
+  part undertray = box((nose_tip_x + 0.39, -body_half + 0.055, floor_z - 0.032),
+                       (tail_tip_x - 0.35, body_half - 0.055, floor_z + 0.068)) |>
+    bevel(0.025)
+
+  # Body-side detailing is inset into the continuous exterior rather than
+  # suspended outside of it. Keep the contrast strip small so its edge is
+  # still legible under the actual low-light IDE renderer.
+  part side_sills = mirror(axis: y) of {
+    cube((wheelbase * 0.57, 0.045, 0.067)) |>
+      move((0, body_half - 0.018, floor_z + 0.072))
+  }
+  part side_intakes = mirror(axis: y) of {
+    box((0.08, body_half - 0.009, floor_z + 0.115),
+        (0.64, body_half + 0.009, deck_z - 0.105)) |> bevel(0.018)
+  }
+  part shoulder_blades = mirror(axis: y) of {
+    cube((wheelbase * 0.53, 0.027, 0.024)) |>
+      move((0, body_half - 0.005, deck_z - 0.081))
+  }
+
+  # Chassis mounting interface. Every downstream assembly reads an INSTANCE
+  # port (chassis.foo), not a guessed world-space move. Same datums also
+  # determine the physical chassis so every size change is propagated.
+  anchor front_left_hub = frame(origin: (-axle_x, axle_y, wheel_radius),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor front_right_hub = frame(origin: (-axle_x, -axle_y, wheel_radius),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor rear_left_hub = frame(origin: (axle_x, axle_y, wheel_radius),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor rear_right_hub = frame(origin: (axle_x, -axle_y, wheel_radius),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor canopy_mount = frame(origin: (roof_shift, 0, tub_z1),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor front_light_mount = frame(
+    origin: (nose_tip_x + 0.39, 0, nose_z + 0.12),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor rear_light_mount = frame(
+    origin: (tail_tip_x - 0.16, 0, tail_z + 0.035),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor sill_light_mount = frame(origin: (0, 0, floor_z + 0.15),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor splitter_mount = frame(origin: (nose_tip_x + 0.15, 0, floor_z + 0.019),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor diffuser_mount = frame(origin: (tail_tip_x - 0.19, 0, floor_z + 0.024),
+    normal: (0, 0, 1), up: (0, 1, 0))
+  anchor rear_wing_mount = frame(
+    origin: (tail_tip_x - 0.38, 0, tail_z + 0.070),
+    normal: (0, 0, 1), up: (0, 1, 0))
+
+  finish body_shell with:body_paint
+  finish front_wheel_shrouds with:body_paint
+  finish rear_wheel_shrouds with:body_paint
+  finish front_shroud_roots with:body_paint
+  finish rear_shroud_roots with:body_paint
+  finish front_hub_beams with:titanium
+  finish rear_hub_beams with:titanium
+  finish undertray with:dark_composite
+  finish side_sills with:dark_composite
+  finish side_intakes with:dark_composite
+  finish shoulder_blades with:titanium
+}
+
+# These child units are authored around their own mounting origin and expose
+# an explicit point port. by:datum and the matching +Z port orientations make
+# every mount a translation, without a hidden ninety-degree face rotation.
+nr_canopy = shape {
+  param half_width: distance in 0.45..0.8 = 0.53
+  param height: distance in 0.21..0.40 = 0.29
+  let glass_mat: Material = material(
+    base_colour: (0.045, 0.14, 0.23), metallic: 0.12, roughness: 0.09,
+    transmission: 0.61, ior: 1.46, alpha: 0.66)
+  let painted_trim: Material = material(
+    base_colour: (0.10, 0.15, 0.20), metallic: 0.54, roughness: 0.25)
+  # One closed trapezoidal windshield/fastback, using the same
+  # verified planar-polygon -> extruded-solid recipe as the main body.
+  # It penetrates the chassis mount by 0.065 to avoid a floating cabin.
+  let glazing_profile: Surface = polygon([
+    (-1.10, -0.065),
+    (-0.27, height),
+    (0.25, height),
+    (1.07, -0.065)
+  ])
+  part glazing = (glazing_profile |> extrude(half_width * 1.75)) |>
+    rotx(pi / 2) |> move((0, half_width * 0.875, 0)) |>
+    bevel(0.020)
+  # A small roof spine lies within the glazing shell rather than being a
+  # full-width floating roof panel.
+  part roof_spine = box((-0.26, -half_width * 0.68, height - 0.027),
+                        (0.23, half_width * 0.68, height + 0.012)) |>
+    bevel(0.012)
+  anchor datum = point((0, 0, 0))
+  finish glazing with:glass_mat
+  finish roof_spine with:painted_trim
+}
+
+nr_front_lamps = shape {
+  param width: distance in 0.50..0.80 = 0.65
+  param power: ratio in 0..1 = 0.75
+  let lamp: Material = material(base_colour: (0.07, 0.51, 0.74),
+    emission: (0.12, 0.73, 1), emission_strength: 1.2 + power * 12.8, roughness: 0.21)
+  part strips = mirror(axis: y) of {
+    cube((0.07, width * 0.48, 0.028)) |> move((0, width * 0.68, 0.008))
+  }
+  anchor datum = point((0, 0, 0))
+  finish strips with:lamp
+}
+
+nr_rear_lamp = shape {
+  param width: distance in 0.50..0.80 = 0.65
+  param power: ratio in 0..1 = 0.75
+  let lamp: Material = material(base_colour: (0.74, 0.05, 0.11),
+    emission: (1, 0.045, 0.07), emission_strength: 1.1 + power * 12, roughness: 0.23)
+  part bar = cube((0.032, width * 1.28, 0.035)) |> move((0, 0, 0.008))
+  anchor datum = point((0, 0, 0))
+  finish bar with:lamp
+}
+
+nr_sill_lamps = shape {
+  param length: distance in 1.4..2.05 = 1.65
+  param width: distance in 0.50..0.80 = 0.65
+  param power: ratio in 0..1 = 0.75
+  let lamp: Material = material(base_colour: (0.08, 0.48, 0.64),
+    emission: (0.13, 0.72, 1), emission_strength: 1.1 + power * 11, roughness: 0.21)
+  part strips = mirror(axis: y) of {
+    cube((length, 0.026, 0.020)) |> move((0, width - 0.009, 0.008))
+  }
+  anchor datum = point((0, 0, 0))
+  finish strips with:lamp
+}
+
+nr_aero_wing = shape {
+  param span: distance in 0.70..1.7 = 1.1
+  param package: count in <0, 1, 2, 3> = 2
+  let rise: distance = 0.16 + 0.08 * package
+  let metal: Material = material(base_colour: (0.31, 0.39, 0.46),
+    metallic: 0.92, roughness: 0.31)
+  let carbon: Material = material(base_colour: (0.035, 0.044, 0.058),
+    metallic: 0.28, roughness: 0.69)
+  part blade = cube((0.14 + package * 0.075, span, 0.037)) |>
+    move((0, 0, rise))
+  # Supports occupy [0,rise], so they physically meet BOTH the chassis
+  # mount and the underside of the blade across all aero packages.
+  part supports = mirror(axis: y) of {
+    box((-0.035, span * 0.33 - 0.027, -0.018),
+        (0.035, span * 0.33 + 0.027, rise + 0.014))
+  }
+  anchor datum = point((0, 0, 0))
+  finish blade with:metal
+  finish supports with:carbon
+}
+
+night_runner = shape {
+  # Artist-facing knobs; component internal parameters are not exposed.
+  param wheelbase: distance in 2.55..3.2 = 2.92
+  param track_width: distance in 1.72..1.98 = 1.84
+  param ride_height: distance in 0.09..0.18 = 0.11
+  param wheel_scale: ratio in 0.88..1.10 = 1
+  param canopy_height: distance in 0.21..0.40 = 0.29
+  param canopy_shift: ratio in 0..1 = 0.43
+  param body_aggression: ratio in 0..1 = 0.72
+  param nose_length: ratio in 0.8..1.25 = 1.06
+  param aero_package: count in <0, 1, 2, 3> = 2
+  param spoke_count: count in <5, 6, 8, 10> = 8
+  param paint_tone: ratio in 0..1 = 0.18
+  param neon_power: ratio in 0..1 = 0.75
+
+  let tire_r: distance = 0.35 * wheel_scale
+  let body_half: distance = track_width * 0.36
+
+  part chassis = nr_chassis(
+    wheelbase: wheelbase, track_width: track_width, ride_height: ride_height,
+    wheel_radius: tire_r, nose_length: nose_length,
+    body_aggression: body_aggression, canopy_shift: canopy_shift,
+    paint_tone: paint_tone)
+
+  # Hub centres are ports of the chassis INSTANCE. Wheels carry their own
+  # axle_port at the axle centre. No x/y/z duplications in the composition.
+  part wheel_front_left = nr_wheel(radius: tire_r, thickness: 0.20, spokes: spoke_count)
+  part wheel_front_right = nr_wheel(radius: tire_r, thickness: 0.20, spokes: spoke_count)
+  part wheel_rear_left = nr_wheel(radius: tire_r, thickness: 0.20, spokes: spoke_count)
+  part wheel_rear_right = nr_wheel(radius: tire_r, thickness: 0.20, spokes: spoke_count)
+  attach wheel_front_left to:chassis.front_left_hub by:axle_port
+  attach wheel_front_right to:chassis.front_right_hub by:axle_port
+  attach wheel_rear_left to:chassis.rear_left_hub by:axle_port
+  attach wheel_rear_right to:chassis.rear_right_hub by:axle_port
+
+  part canopy = nr_canopy(half_width: body_half * 0.79, height: canopy_height)
+  attach canopy to:chassis.canopy_mount by:datum
+
+  part front_lamps = nr_front_lamps(width: body_half, power: neon_power)
+  part rear_lamps = nr_rear_lamp(width: body_half, power: neon_power)
+  part side_lamps = nr_sill_lamps(length: wheelbase * 0.56,
+    width: body_half, power: neon_power)
+  attach front_lamps to:chassis.front_light_mount by:datum
+  attach rear_lamps to:chassis.rear_light_mount by:datum
+  attach side_lamps to:chassis.sill_light_mount by:datum
+
+  # The wind-tunnel details are independent serviceable assemblies, but
+  # their seating positions are defined on the chassis and derive from its
+  # front/rear body proportions.
+  part splitter = cube((0.35, body_half * 2 + 0.13, 0.047))
+  part diffuser = cube((0.50, body_half * 2 + 0.16, 0.068))
+  let aero_dark: Material = material(
+    base_colour: (0.035, 0.044, 0.058), metallic: 0.28, roughness: 0.69)
+  attach splitter to:chassis.splitter_mount
+  attach diffuser to:chassis.diffuser_mount
+  finish splitter with:aero_dark
+  finish diffuser with:aero_dark
+
+  part rear_wing = nr_aero_wing(
+    span: track_width * (0.45 + aero_package * 0.12), package: aero_package)
+  attach rear_wing to:chassis.rear_wing_mount by:datum
+}

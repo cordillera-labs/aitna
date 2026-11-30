@@ -26,6 +26,8 @@ const OUT = join(HERE, "..", "src", "examples");
 
 /** `[source path under the repo root, the name the IDE shows, one-line caption]` */
 const EXAMPLES = [
+  ["aitna/gallery/night_runner.aitna", "night_runner.aitna",
+    "NIGHT RUNNER (experimental): four-wheeled cyberpunk hypercar with variable stance, canopy, rims, aero and neon."],
   ["aitna/gallery/faceted_gem.aitna", "faceted_gem.aitna",
     "Eleven lines: one solid, two chained bevels on a planar face set."],
   ["aitna/gallery/gyro_gimbal.aitna", "gyro_gimbal.aitna",
