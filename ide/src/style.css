@@ -831,25 +831,24 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 
   #viewport-context { top: 8px; left: 8px; max-width: calc(100% - 16px); }
   #staged-bar { top: 8px; left: 8px; max-width: calc(100% - 60px); font-size: 11px; }
-  #viewport-feedback { bottom: 66px; left: 8px; max-width: calc(100% - 16px); }
-  #render-state { bottom: 66px; right: 8px; }
-  /* A seven-icon bottom dock keeps the 3D model visible. All buttons retain
-     accessible labels and their tooltips; no mode is hidden in a submenu. */
+  #viewport-feedback { bottom: 111px; left: 8px; max-width: calc(100% - 16px); }
+  #render-state { bottom: 111px; right: 8px; }
+  /* Eight accessible 44px touch targets in a 4x2 dock. The desktop column
+     covered most of a phone viewport, while a single row made tiny targets. */
   #vtoolbar {
-    top: auto; bottom: 8px; left: 8px; right: 8px; width: auto;
-    flex-direction: row; flex-wrap: nowrap; justify-content: center;
-    align-items: center; gap: 4px; padding: 4px;
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    top: auto; bottom: 8px; left: auto; right: 8px; width: 204px;
+    gap: 4px; padding: 5px;
     border: 1px solid var(--edge); border-radius: 9px;
     background: color-mix(in srgb, var(--panel) 95%, transparent);
   }
   #vtoolbar button, #vtoolbar button[data-mode] {
-    flex: 1 1 0; min-width: 0; max-width: 48px;
-    height: 40px; line-height: 38px; padding: 0;
+    min-width: 0; width: 100%; max-width: none;
+    height: 44px; line-height: 42px; padding: 0;
     text-align: center; font-size: 18px;
   }
   #vtoolbar .tool-icon { width: 100%; }
-  #vtoolbar .tool-label { display: none; }
-  #vtoolbar .sep { height: 24px; width: 1px; flex: 0 0 1px; margin: 0 1px; }
+  #vtoolbar .tool-label, #vtoolbar .sep { display: none; }
   #controls {
     position: fixed; top: auto; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; z-index: 55;
     width: auto; max-height: min(52dvh, 430px); padding: 0 12px 16px;
@@ -929,9 +928,8 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   #layout, #layout.side-open {
     grid-template-rows: minmax(120px, 45dvh) minmax(120px, 1fr);
   }
-  #vtoolbar { bottom: 4px; }
-  #vtoolbar button { height: 38px; line-height: 36px; }
+  #vtoolbar { bottom: 4px; width: 188px; gap: 3px; padding: 4px; }
+  #vtoolbar button { height: 40px; line-height: 38px; }
   #vtoolbar button[data-mode] { min-width: 0; }
-  #vtoolbar .sep { display: none; }
   #controls, #paint-panel { max-height: min(64dvh, 300px); }
 }
