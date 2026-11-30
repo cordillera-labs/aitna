@@ -6624,7 +6624,7 @@ buildToolbar();
 // Confine suppression to non-editable controls on phone-sized layouts;
 // CodeMirror, fields, selectors, and ordinary desktop context menus retain
 // their native selection/copy interactions.
-for (const id of ["vtoolbar", "tree-view", "editor-rail",
+for (const id of ["view-pane", "tree-view", "editor-rail",
                   "editor-tabs", "mobile-view-modes", "variants-view"]) {
   $(id)?.addEventListener("contextmenu", (event) => {
     if (!window.matchMedia("(max-width: 700px)").matches) return;
