@@ -4,11 +4,10 @@
 # glass, aero, and lighting are child assemblies seated to named ports on
 # that chassis (not independently placed world-space geometry).
 #
-# The primary load-bearing body is ONE closed convex hull built from solid
-# cross-sections. Low wheel shrouds overlap its shoulders while the tires sit
-# outside its sides. This avoids the previous brittle multi-boolean body that
-# vanished in actual Android rendering. Attachment is NOT a substitute for
-# these contact surfaces.
+# The primary load-bearing body is ONE closed extruded side-profile solid.
+# The low tire shrouds overlap physical body-root geometry while the wheels
+# sit outside its sides. Neither brittle multi-boolean folds nor unsupported
+# hull() calls are part of this version; both silently lost visible geometry.
 #
 # All geometry and attachment semantics are native Aitna; no JS mesh generator.
 # Stage: S1 body-first rebuild. Material/detail quality still needs review.
@@ -77,11 +76,10 @@ nr_chassis = shape {
   let titanium: Material = material(
     base_colour: (0.31, 0.39, 0.46), metallic: 0.92, roughness: 0.31)
 
-  # BODY-FIRST REBUILD (S1): deliberately convex, closed geometry.
-  # The previous assembly unioned intersected halfspaces, mirrored fenders
-  # and multiple fragmented solids; a valid GLB could still have no car body.
-  # A convex hull around six *solid cross-sections* is always one continuous
-  # manufactured volume. Shape controls affect the stations directly.
+  # BODY-FIRST REBUILD (S1): one closed manufacturable volume.
+  # The prior multi-boolean body disappeared in exported renders, and the
+  # first attempted hull() rewrite also silently dropped from native output.
+  # Use a verified planar side-profile and linear extrusion here.
   #
   # Wheels are OUTSIDE the shell, not buried in it. Their inner tire side
   # starts at axle_y - 0.10; the body side stays at body_half <= 0.792.
@@ -92,48 +90,45 @@ nr_chassis = shape {
   let nose_z: distance = ride_height + 0.265 + 0.025 * body_aggression
   let tail_z: distance = ride_height + 0.39
 
-  part body_shell = hull(group([
-    # Arrowhead nose: low and narrow, with a continuous rise to the axle.
-    box((nose_tip_x, -body_half * 0.47, floor_z + 0.025),
-        (nose_tip_x + 0.055, body_half * 0.47, nose_z)),
-    box((-axle_x - 0.34, -body_half * 0.91, floor_z),
-        (-axle_x - 0.27, body_half * 0.91, deck_z - 0.018)),
-    # Deep side sill and door station. This is the load-bearing core,
-    # not a thin tray that can disappear beneath a giant windshield.
-    box((-0.68, -body_half, floor_z),
-        (-0.60, body_half, deck_z)),
-    box((0.67, -body_half, floor_z),
-        (0.75, body_half, deck_z + 0.028)),
-    box((axle_x + 0.18, -body_half * 0.94, floor_z),
-        (axle_x + 0.25, body_half * 0.94, deck_z - 0.02)),
-    # A pinched rear deck makes a purposeful tapered tail.
-    box((tail_tip_x - 0.055, -body_half * 0.58, floor_z + 0.025),
-        (tail_tip_x, body_half * 0.58, tail_z))
-  ]))
+  # Polygon extrusion is realized by the actual Rust/WASM exporter.
+  # Keep the side silhouette entirely in local XY, extrude along +Z, and
+  # stand it up with rotx(pi/2) (local Y becomes world height, extrusion
+  # becomes -world Y). Move +body_half to centre the width. Unlike the
+  # unsupported hull(group(...)), this yields ONE watertight car body.
+  let body_profile: Surface = polygon([
+    (nose_tip_x, floor_z + 0.016),
+    (-axle_x - 0.28, deck_z - 0.012),
+    (0.52, deck_z + 0.022),
+    (axle_x + 0.23, deck_z - 0.018),
+    (tail_tip_x, tail_z),
+    (tail_tip_x, floor_z + 0.016)
+  ])
+  part body_shell = (body_profile |> extrude(body_half * 2)) |>
+    rotx(pi / 2) |> move((0, body_half, 0)) |> bevel(0.038)
 
-  # Floating boxes disguised as fenders were the second problem. These are
-  # now shallow, tapered eyebrow rails rooted in the body's shoulder: the
-  # inner cross-section overlaps the continuous shell, while the outboard
-  # cross-section floats CLEAR of the tire tread (z >= 2r + 0.055).
-  let shroud_inner_y: distance = body_half - 0.085
-  let shroud_outer_y: distance = axle_y + 0.026
-  let shroud_base_z: distance = deck_z - 0.087
-  let shroud_tire_z: distance = wheel_radius * 2 + 0.075
+  # The tires sit laterally outside the body. Open-wheel eyebrow shrouds
+  # stay at least 0.052 above the tire's full top, with ROOTS that overlap
+  # both the shroud and the body (but stop inside the tire's inner sidewall).
+  let shroud_tire_z: distance = wheel_radius * 2 + 0.060
   part front_wheel_shrouds = mirror(axis: y) of {
-    hull(group([
-      box((-axle_x - 0.48, shroud_inner_y, shroud_base_z - 0.038),
-          (-axle_x + 0.36, body_half - 0.012, shroud_base_z + 0.052)),
-      box((-axle_x - 0.37, axle_y - 0.135, shroud_tire_z),
-          (-axle_x + 0.26, shroud_outer_y, shroud_tire_z + 0.062))
-    ]))
+    box((-axle_x - 0.39, axle_y - 0.16, shroud_tire_z),
+        (-axle_x + 0.34, axle_y + 0.026, shroud_tire_z + 0.065)) |>
+      bevel(0.036)
   }
   part rear_wheel_shrouds = mirror(axis: y) of {
-    hull(group([
-      box((axle_x - 0.35, shroud_inner_y, shroud_base_z - 0.026),
-          (axle_x + 0.49, body_half - 0.012, shroud_base_z + 0.065)),
-      box((axle_x - 0.28, axle_y - 0.135, shroud_tire_z),
-          (axle_x + 0.38, shroud_outer_y, shroud_tire_z + 0.069))
-    ]))
+    box((axle_x - 0.34, axle_y - 0.16, shroud_tire_z),
+        (axle_x + 0.40, axle_y + 0.026, shroud_tire_z + 0.068)) |>
+      bevel(0.036)
+  }
+  part front_shroud_roots = mirror(axis: y) of {
+    box((-axle_x - 0.27, body_half - 0.11, deck_z - 0.12),
+        (-axle_x + 0.24, axle_y - 0.135, shroud_tire_z + 0.042)) |>
+      bevel(0.030)
+  }
+  part rear_shroud_roots = mirror(axis: y) of {
+    box((axle_x - 0.24, body_half - 0.11, deck_z - 0.12),
+        (axle_x + 0.28, axle_y - 0.135, shroud_tire_z + 0.042)) |>
+      bevel(0.030)
   }
 
   # Axles are visibly connected to the chassis rather than implied by
@@ -199,6 +194,8 @@ nr_chassis = shape {
   finish body_shell with:body_paint
   finish front_wheel_shrouds with:body_paint
   finish rear_wheel_shrouds with:body_paint
+  finish front_shroud_roots with:body_paint
+  finish rear_shroud_roots with:body_paint
   finish front_hub_beams with:titanium
   finish rear_hub_beams with:titanium
   finish undertray with:dark_composite
@@ -218,21 +215,18 @@ nr_canopy = shape {
     transmission: 0.61, ior: 1.46, alpha: 0.66)
   let painted_trim: Material = material(
     base_colour: (0.10, 0.15, 0.20), metallic: 0.54, roughness: 0.25)
-  # Broad raked windshield -> low roof -> swept fastback, all authored as
-  # ONE closed convex solid. Four thin solid cross-sections guarantee its
-  # body, unlike the two intersected halfspaces that occasionally left a
-  # windshield slab hovering above an otherwise empty shell.
-  # The lowest glass stations penetrate 0.06 below the chassis mount plane.
-  part glazing = hull(group([
-    box((-1.12, -half_width * 0.92, -0.068),
-        (-1.075, half_width * 0.92, -0.042)),
-    box((-0.29, -half_width * 0.73, height - 0.032),
-        (-0.24, half_width * 0.73, height)),
-    box((0.21, -half_width * 0.73, height - 0.036),
-        (0.26, half_width * 0.73, height)),
-    box((1.02, -half_width * 0.91, -0.068),
-        (1.065, half_width * 0.91, -0.041))
-  ]))
+  # One closed trapezoidal windshield/fastback, using the same
+  # verified planar-polygon -> extruded-solid recipe as the main body.
+  # It penetrates the chassis mount by 0.065 to avoid a floating cabin.
+  let glazing_profile: Surface = polygon([
+    (-1.10, -0.065),
+    (-0.27, height),
+    (0.25, height),
+    (1.07, -0.065)
+  ])
+  part glazing = (glazing_profile |> extrude(half_width * 1.75)) |>
+    rotx(pi / 2) |> move((0, half_width * 0.875, 0)) |>
+    bevel(0.020)
   # A small roof spine lies within the glazing shell rather than being a
   # full-width floating roof panel.
   part roof_spine = box((-0.26, -half_width * 0.68, height - 0.027),
