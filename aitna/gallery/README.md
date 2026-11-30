@@ -28,14 +28,17 @@ geometry's arc-length U.
 
 ## Procedural vehicle generator (experimental)
 
-- **night_runner** — early NIGHT RUNNER hypercar source. Four parameterized
-  wheel subassemblies, sloped front/rear volumes, canopy, arch caps, splitter,
-  wing, and genuine emissive strips. Ten **top-level** declared Variants
-  controls alter stance, proportions, wheel spoke topology, aero and finish.
+- **night_runner** — experimental procedural hypercar. Four complete
+  reusable wheel assemblies, sloped front/rear body masses, an extended
+  fastback canopy, clipped/tapered fender shoulders, side-intake and
+  shoulder-blade detail, dynamic rear aero, and emissive exterior strips.
+  Twelve **top-level** declared Variants controls affect stance, roof shape
+  and position, aggression, wheel spoke topology, aero and metallic paint.
   The working source is `aitna/gallery/night_runner.aitna`; its IDE example
-  copy comes from `ide/tools/sync-examples.mjs`. This first geometry slice
-  has **not** completed visual review or the full 30-vector quality sweep:
-  the boxy arch caps and simplified aero are intentional placeholders.
+  copy comes from `ide/tools/sync-examples.mjs`. The vehicle is **still an
+  early clay/design prototype**, not the visually approved flagship:
+  additional facade, body-panel continuity, texture, and 30-vector sweep
+  work remains, and no real render of the latest sculpt has been reviewed.
 
 Check or export with the actual native compiler:
 
