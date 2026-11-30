@@ -26,6 +26,32 @@ geometry's arc-length U.
   along every fracture edge — `sweep (disc) along (edges <fractured group>)` traced with a
   travelling `flow`. Fracture + edge geometry + emission compose.
 
+## Procedural vehicle generator (experimental)
+
+- **night_runner** — early NIGHT RUNNER hypercar source. Four parameterized
+  wheel subassemblies, sloped front/rear volumes, canopy, arch caps, splitter,
+  wing, and genuine emissive strips. Ten **top-level** declared Variants
+  controls alter stance, proportions, wheel spoke topology, aero and finish.
+  The working source is `aitna/gallery/night_runner.aitna`; its IDE example
+  copy comes from `ide/tools/sync-examples.mjs`. This first geometry slice
+  has **not** completed visual review or the full 30-vector quality sweep:
+  the boxy arch caps and simplified aero are intentional placeholders.
+
+Check or export with the actual native compiler:
+
+```bash
+cargo run --release --manifest-path rust/Cargo.toml -p aitna-cli -- check aitna/gallery/night_runner.aitna
+cargo run --release --manifest-path rust/Cargo.toml -p aitna-cli -- export glb aitna/gallery/night_runner.aitna -o /tmp/night-runner.glb
+# Choose a physically different variant without changing authored defaults:
+cargo run --release --manifest-path rust/Cargo.toml -p aitna-cli -- export glb aitna/gallery/night_runner.aitna \
+  --params '{"wheelbase":3.2,"spoke_count":10,"aero_package":3}' \
+  -o /tmp/night-runner-wide.glb
+```
+
+The separate `night-runner-preview.yml` workflow builds the native exporter
+and captures four **real** VTK views; those outputs, not illustrative AI
+images, are the basis for silhouette and fit-and-finish review.
+
 ## Textured surfaces + data-vis (charted-elements steps 3–4a, 2026-07-10)
 
 Pieces for the chart-UV substrate (`uv:chart`) and channel-valued textures. These need an
