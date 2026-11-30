@@ -205,6 +205,19 @@ export function renderVariants(container, params, overrides, callbacks, options 
   const pendingCount = Object.keys(pending).length;
   const head = element("div", "variants-heading");
   head.append(element("h2", "", "Variants"));
+  if (!entries.length) {
+    container.append(head);
+    const empty = element("section", "variant-empty");
+    empty.append(element("h3", "", "Make this model variable"));
+    empty.append(element("p", "", "Declare a parameter with a range or choices to explore its variations here."));
+    empty.append(element("code", "variant-example", "param size: distance in 0.5..2 = 1"));
+    const source = element("button", "variant-open-source", "Edit source");
+    source.type = "button";
+    source.addEventListener("click", () => callbacks.onShowSource?.());
+    empty.append(source);
+    container.append(empty);
+    return;
+  }
   const randomize = element("button", "variant-random-all", "🎲 Randomize all");
   randomize.type = "button";
   randomize.title = "Randomize every parameter with a finite declared domain";
@@ -220,7 +233,7 @@ export function renderVariants(container, params, overrides, callbacks, options 
   head.append(reset);
   container.append(head);
   container.append(element("p", "variant-intro",
-    "Explore or randomize declared parameters. Padlocks freeze values while experimenting. LOCK IN writes preview values back to the source defaults."));
+    "Explore and randomize parameters. Use LOCK IN to save preview values as source defaults."));
 
   const commitArea = element("div", "variant-commit-area");
   const status = element("p", pendingCount ? "variant-pending-note" : "variant-saved-note",
@@ -242,13 +255,7 @@ export function renderVariants(container, params, overrides, callbacks, options 
   commit.addEventListener("click", callbacks.onLockIn);
   commitArea.append(status, commit);
   container.append(commitArea);
-  if (!entries.length) {
-    container.append(element("p", "variant-empty",
-      "This shape has no independent parameters. Declare a param with a domain to expose a control."));
-    return;
-  }
-
-  for (const [name, meta] of entries) {
+   for (const [name, meta] of entries) {
     const variant = describeVariant(name, meta, overrides);
     const item = element("section", "variant-item");
     item.dataset.param = name;
