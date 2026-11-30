@@ -93,6 +93,29 @@ jobs:
                   'Views: ISO, front, right and top (384 px); contact sheet validated.\\n'
               )
           PY
+      # The repo's Actions artifact quota is often exhausted. Publish a
+      # deliberately tiny *real* renderer contact-sheet thumbnail in the
+      # job log, allowing reviewers to inspect the output without pretending
+      # that compiler success proves the vehicle looks right.
+      - name: Emit compact real-render thumbnail for visual review
+        run: |
+          python - <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          from io import BytesIO
+          import base64
+          path = Path('evidence/night-runner/contact-sheet.png')
+          im = Image.open(path).convert('RGB')
+          im.thumbnail((320, 320))
+          im = im.quantize(colors=32)
+          stream = BytesIO()
+          im.save(stream, format='PNG', optimize=True)
+          payload = base64.b64encode(stream.getvalue()).decode('ascii')
+          print('NIGHT_RUNNER_THUMB_BEGIN')
+          for start in range(0, len(payload), 160):
+              print(payload[start:start+160])
+          print('NIGHT_RUNNER_THUMB_END')
+          PY
       - uses: actions/upload-artifact@v4
         id: preview-upload
         if: always()
