@@ -308,6 +308,32 @@ body.resizing #gl { pointer-events: none; }
 .tree-shapehdr { color: var(--accent); letter-spacing: 0.1em; font-size: 11px;
   text-transform: uppercase; }
 
+/* Touch gestures belong to the IDE, not the browser's text-selection UI.
+   Deliberately target *chrome*, never #source-view or editable inputs: users
+   still need ordinary selection/copy/paste in CodeMirror and numeric fields. */
+#vtoolbar, #vtoolbar *,
+#editor-rail, #editor-rail *,
+#editor-tabs, #editor-tabs *,
+#tree-view, #tree-view *,
+#viewport-context, #viewport-feedback, #render-state, #staged-bar,
+#mobile-view-modes, #mobile-view-modes *,
+#topbar button, #topbar button *,
+#variants-view button, #variants-view button * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#vtoolbar button, #editor-rail button, #editor-tabs button,
+#mobile-view-modes button, #topbar button, #variants-view button {
+  touch-action: manipulation;
+}
+/* Keep native one-finger scrolling and momentum for long Structure trees.
+   Do not set touch-action:none here or scrolling becomes impossible. */
+#tree-view { touch-action: pan-y; overscroll-behavior: contain; }
+#tree-view .tree-row { touch-action: pan-y; }
+/* OrbitControls and TransformControls own the canvas touch gestures. */
+#gl { touch-action: none; }
+
 #view-pane { position: relative; overflow: hidden; }
 #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #viewport-context, #viewport-feedback {
