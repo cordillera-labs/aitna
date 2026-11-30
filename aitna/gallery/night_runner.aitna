@@ -227,7 +227,7 @@ nr_rear_lamp = shape {
 }
 
 nr_sill_lamps = shape {
-  param length: distance in 1.45..2.05 = 1.65
+  param length: distance in 1.4..2.05 = 1.65
   param width: distance in 0.50..0.80 = 0.65
   param power: ratio in 0..1 = 0.75
   let lamp: Material = material(base_colour: (0.08, 0.48, 0.64),
@@ -240,7 +240,7 @@ nr_sill_lamps = shape {
 }
 
 nr_aero_wing = shape {
-  param span: distance in 0.8..1.5 = 1.1
+  param span: distance in 0.70..1.7 = 1.1
   param package: count in <0, 1, 2, 3> = 2
   let rise: distance = 0.16 + 0.08 * package
   let metal: Material = material(base_colour: (0.31, 0.39, 0.46),
