@@ -6909,15 +6909,36 @@ transform.addEventListener("change", () => {
     previewDelta = { x: delta.x, y: delta.y, z: delta.z };
   }
 });
+// Only a short, completed primary tap selects a model object. Mobile
+// browsers cancel pointers when gestures change (or a second finger arrives);
+// an abandoned start must never select a part on a later pointerup.
 canvas.addEventListener("pointerdown", (e) => {
-  clickStart = { x: e.clientX, y: e.clientY };
+  if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+  clickStart = {
+    id: e.pointerId,
+    x: e.clientX, y: e.clientY,
+    moved: false,
+    // Fingers are less precise than a mouse; a small orbit gesture is not a
+    // request to pick a different part.
+    threshold2: e.pointerType === "touch" ? 100 : 25,
+  };
 });
-canvas.addEventListener("pointerup", (e) => {
-  if (!clickStart) return;
+canvas.addEventListener("pointermove", (e) => {
+  if (!clickStart || e.pointerId !== clickStart.id) return;
   const dx = e.clientX - clickStart.x;
   const dy = e.clientY - clickStart.y;
+  if (dx * dx + dy * dy > clickStart.threshold2) clickStart.moved = true;
+});
+canvas.addEventListener("pointercancel", (e) => {
+  if (clickStart?.id === e.pointerId) clickStart = null;
+});
+canvas.addEventListener("pointerup", (e) => {
+  if (!clickStart || e.pointerId !== clickStart.id) return;
+  const { moved, x, y, threshold2 } = clickStart;
   clickStart = null;
-  if ((dx * dx + dy * dy) > 25) return;   // orbit drag, not a pick
+  const dx = e.clientX - x;
+  const dy = e.clientY - y;
+  if (moved || (dx * dx + dy * dy) > threshold2) return; // orbit drag, not a pick
   if (stagedOn) return;                   // the staged scene is not selectable
   if (gizmoMode === "paint") { paintPick(e.clientX, e.clientY); return; }
   // pointer on (or just released from) the gizmo — not a scene pick
