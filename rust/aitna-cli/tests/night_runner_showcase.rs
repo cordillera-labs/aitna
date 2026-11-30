@@ -210,7 +210,7 @@ fn assert_glb_variant(label: &str, params: &str) -> (usize, usize) {
     // chunk(8 + binary bytes). glTF is Y-up: [X, Z(height), -Y(width)].
     let binary_offset = 28 + json_length;
     assert!(binary_offset < bytes.len(), "{label}: missing GLB BIN chunk");
-    assert_eq!(&bytes[json_length + 24..json_length + 28], b"BIN\\0",
+    assert_eq!(&bytes[json_length + 24..json_length + 28], b"BIN\0",
         "{label}: malformed GLB binary chunk");
     let body = exported_part_span(&document, &bytes[binary_offset..], "body_shell");
     assert!(body[0] > 3.7 && body[1] > 0.26 && body[2] > 1.12,
