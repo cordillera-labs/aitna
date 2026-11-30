@@ -4,7 +4,7 @@
 **Status:** Design brief / implementation proposal, not yet built or visually verified
 **Owner:** Aitna IDE showcase and procedural authoring
 **Candidate artifact:** `aitna/gallery/night_runner.aitna`, copied into `ide/src/examples/night_runner.aitna` by `ide/tools/sync-examples.mjs` when ready
-**Related:** [Parameter-space sampling](2026-08-18-parameter-space-sampling.md), [Constraint assertions / output verification](2026-08-18-constraint-assertions-and-output-verification.md), [Branching creative history](2026-11-09-branching-creative-history.md) (proposal on separate plan PR), and Variants drawer PR #50.
+**Related:** [Parameter-space sampling](2026-08-18-parameter-space-sampling.md), [Constraint assertions / output verification](2026-08-18-constraint-assertions-and-output-verification.md), [Branching creative history proposal](https://github.com/cordillera-labs/aitna/pull/51) (separate plan PR), and Variants drawer PR #50.
 
 ## The pitch
 
