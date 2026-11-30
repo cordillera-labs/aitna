@@ -53,8 +53,21 @@ python3 -m http.server --directory ide/dist --bind 0.0.0.0 8080
 # With the service, which adds Blender-backed face-paint synthesis.
 python3 -m aitna.service --port 5177 --ui ide/dist
 
-# UI development with hot reload (proxies /api to a service on 5177).
+# UI development with hot reload (Python service optional).
 cd ide && npm run dev        # http://127.0.0.1:5199
+```
+
+The dev server still proxies real `/api` calls to the optional Python
+service on port 5177, but its one startup availability probe
+(`GET /api/files`) is handled quietly when that service is absent:
+`503` means unavailable, **not** a failed WASM compile. You do **not**
+need the Python service to open, edit, render, or export ordinary models.
+When running a service on port 5177, the probe relays its real response.
+If you want to run both separately:
+
+```bash
+# From the repository root, in another terminal:
+python3 -m aitna.service --port 5177
 ```
 
 No COOP/COEP headers are needed: the wasm module is single-threaded and does not
