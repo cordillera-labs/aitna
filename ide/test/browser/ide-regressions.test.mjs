@@ -687,6 +687,67 @@ test("mobile Variants controls remain usable when parameters are declared",
     assert.match(pending.value, /preview change/);
   });
 
+test("phone touch tools and Structure tree suppress native selection without blocking code editing",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, {
+      viewport: { width: 345, height: 760 }, hasTouch: true,
+    });
+    await openExample(page, "hexapod.aitna", "hexapod");
+
+    // A genuine touchscreen tap must still activate a modeling tool.
+    await page.locator('#vtoolbar button[data-mode="translate"]').tap();
+    assert.equal(await page.locator('#vtoolbar button[data-mode="translate"]')
+      .getAttribute("class").then((s) => s.includes("on")), true);
+
+    await page.locator("#mode-tree").tap();
+    await page.locator("#tree-view .tree-row").first().waitFor();
+    const result = await page.evaluate(() => {
+      const css = (selector) => getComputedStyle(document.querySelector(selector));
+      const tree = document.querySelector("#tree-view");
+      const treeRow = tree.querySelector(".tree-row");
+      const tool = document.querySelector('#vtoolbar button[data-mode="translate"]');
+      const code = document.querySelector("#source-view .cm-content");
+      const contextSuppressed = (element) => {
+        const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+        element.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      const before = tree.scrollTop;
+      tree.scrollTop = 160;
+      const after = tree.scrollTop;
+      return {
+        toolbarSelect: css('#vtoolbar button[data-mode="translate"]').userSelect,
+        treeSelect: getComputedStyle(treeRow.querySelector(".tree-name")).userSelect,
+        railSelect: css("#mode-tree").userSelect,
+        codeSelect: getComputedStyle(code).userSelect,
+        treeTouch: css("#tree-view").touchAction,
+        canvasTouch: css("#gl").touchAction,
+        toolTouch: css('#vtoolbar button[data-mode="translate"]').touchAction,
+        toolbarCallout: contextSuppressed(tool),
+        treeCallout: contextSuppressed(treeRow),
+        sourceCallout: contextSuppressed(code),
+        treeScrollable: tree.scrollHeight > tree.clientHeight,
+        treeMoved: after > before,
+      };
+    });
+    assert.equal(result.toolbarSelect, "none");
+    assert.equal(result.treeSelect, "none");
+    assert.equal(result.railSelect, "none");
+    assert.notEqual(result.codeSelect, "none",
+      "CodeMirror must remain text-selectable");
+    assert.equal(result.treeTouch, "pan-y");
+    assert.equal(result.canvasTouch, "none");
+    assert.equal(result.toolTouch, "manipulation");
+    assert.equal(result.toolbarCallout, true);
+    assert.equal(result.treeCallout, true);
+    assert.equal(result.sourceCallout, false,
+      "Source must keep native selection/copy behavior");
+    assert.equal(result.treeScrollable && result.treeMoved, true,
+      "Structure tree must remain vertically scrollable by touch");
+    // Structure rows should remain tappable even with selection disabled.
+    await page.locator("#tree-view .tree-row").first().tap();
+  });
+
 // The phone layout shares the one renderer and the one canvas, so the mode
 // costs nothing extra there — but the viewport toolbar it is reached from is
 // laid out differently, and the status strip has to fit.
