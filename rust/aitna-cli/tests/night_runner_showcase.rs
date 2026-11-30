@@ -21,8 +21,8 @@ fn night_runner_has_valid_source_and_declared_parameters() {
     let source = std::fs::read_to_string(&path).expect("showcase source exists");
     for knob in [
         "wheelbase", "track_width", "ride_height", "wheel_scale",
-        "canopy_height", "nose_length", "aero_package", "spoke_count",
-        "paint_tone", "neon_power",
+        "canopy_height", "canopy_shift", "body_aggression", "nose_length",
+        "aero_package", "spoke_count", "paint_tone", "neon_power",
     ] {
         assert!(
             source.contains(&format!("param {knob}:")),
@@ -94,7 +94,7 @@ fn night_runner_exports_default_and_topology_changing_variants() {
     // discrete spoke topology change through the exact CLI --params path.
     let wide = assert_glb_variant(
         "wide-ten-spoke",
-        r#"{"wheelbase":3.2,"track_width":1.98,"ride_height":0.18,"wheel_scale":1.10,"spoke_count":10,"aero_package":3,"canopy_height":0.7,"nose_length":1.25,"paint_tone":0.9,"neon_power":1}"#,
+        r#"{"wheelbase":3.2,"track_width":1.98,"ride_height":0.18,"wheel_scale":1.10,"spoke_count":10,"aero_package":3,"canopy_height":0.40,"canopy_shift":0.92,"body_aggression":1,"nose_length":1.25,"paint_tone":0.9,"neon_power":1}"#,
     );
     assert!(base.0 > 0 && wide.0 > 0);
     assert_ne!(base.1, wide.1, "variant geometry did not affect exported bytes");
