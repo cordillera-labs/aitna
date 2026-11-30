@@ -78,8 +78,14 @@ fn night_runner_has_a_ported_chassis_and_an_explicit_attachment_graph() {
             if name == "body_shell" => Some(value),
         _ => None,
     }).expect("joined painted body shell required");
-    assert!(matches!(&shell.kind, ExprKind::Bin(op, ..) if op == "∪" || op == "union"),
-        "the fenders, nose, tail, and tub must remain ONE joined shell");
+    // Regression for the 2026-11-29 "floating windshield" failure: the
+    // body must start as one closed convex hull built from solid sections,
+    // never an unsafe fold of clipped/mirrored booleans that may vanish.
+    assert!(matches!(
+        &shell.kind,
+        ExprKind::Call { head, .. }
+            if matches!(&head.kind, ExprKind::Name(name) if name == "hull")
+    ), "the load-bearing exterior must be a closed section-based hull");
 
     let parts: BTreeSet<_> = mounts.iter().filter_map(|s| match &s.kind {
         StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
@@ -116,6 +122,47 @@ fn night_runner_has_a_ported_chassis_and_an_explicit_attachment_graph() {
     for child in expected {
         assert!(graph.contains_key(child), "floating assembly: {child}");
     }
+}
+
+/// Locate a named part in the exported GLB and measure its *actual mesh*
+/// extents. Counting total meshes is insufficient: a windshield and four
+/// detached wheels can make an empty-bodied "car" pass that test.
+fn exported_part_span(
+    doc: &serde_json::Value,
+    binary: &[u8],
+    name_fragment: &str,
+) -> [f32; 3] {
+    let nodes = doc["nodes"].as_array().expect("GLB nodes");
+    let node = nodes.iter()
+        .find(|node| {
+            node["mesh"].is_u64()
+                && node["name"].as_str().is_some_and(|name| name.contains(name_fragment))
+        })
+        .unwrap_or_else(|| panic!("missing {name_fragment} mesh node in the exported GLB"));
+    let mesh_id = node["mesh"].as_u64().unwrap() as usize;
+    let primitive = &doc["meshes"][mesh_id]["primitives"][0];
+    let pos_id = primitive["attributes"]["POSITION"].as_u64().unwrap() as usize;
+    let accessor = &doc["accessors"][pos_id];
+    assert_eq!(accessor["componentType"], 5126, "{name_fragment} must have float vertices");
+    assert_eq!(accessor["type"], "VEC3");
+    let view_id = accessor["bufferView"].as_u64().unwrap() as usize;
+    let view = &doc["bufferViews"][view_id];
+    let start = view["byteOffset"].as_u64().unwrap_or(0) as usize
+        + accessor["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let count = accessor["count"].as_u64().unwrap() as usize;
+    assert!(count >= 8, "{name_fragment} geometry has fewer than eight vertices");
+    assert!(start + 12 * count <= binary.len(), "{name_fragment} POSITION buffer out of range");
+    let mut low = [f32::INFINITY; 3];
+    let mut high = [f32::NEG_INFINITY; 3];
+    for pos in binary[start..start + count * 12].chunks_exact(12) {
+        for axis in 0..3 {
+            let v = f32::from_le_bytes(pos[4 * axis..4 * axis + 4].try_into().unwrap());
+            assert!(v.is_finite(), "{name_fragment} contains invalid coordinates");
+            low[axis] = low[axis].min(v);
+            high[axis] = high[axis].max(v);
+        }
+    }
+    std::array::from_fn(|axis| high[axis] - low[axis])
 }
 
 fn assert_glb_variant(label: &str, params: &str) -> (usize, usize) {
@@ -158,6 +205,23 @@ fn assert_glb_variant(label: &str, params: &str) -> (usize, usize) {
         "{label}: missing exported neon emission"
     );
     assert!(bytes.len() > 4000, "{label}: suspiciously small geometry export");
+
+    // GLB is header(12), JSON chunk(8 + padded json_length), then BIN
+    // chunk(8 + binary bytes). glTF is Y-up: [X, Z(height), -Y(width)].
+    let binary_offset = 28 + json_length;
+    assert!(binary_offset < bytes.len(), "{label}: missing GLB BIN chunk");
+    assert_eq!(&bytes[json_length + 24..json_length + 28], b"BIN\\0",
+        "{label}: malformed GLB binary chunk");
+    let body = exported_part_span(&document, &bytes[binary_offset..], "body_shell");
+    assert!(body[0] > 3.7 && body[1] > 0.26 && body[2] > 1.12,
+        "{label}: the car's body collapsed (X/height/width spans: {body:?})");
+    let glass = exported_part_span(&document, &bytes[binary_offset..], "glazing");
+    assert!(glass[0] > 1.7 && glass[1] > 0.17 && glass[2] > 0.62,
+        "{label}: cockpit lost its closed raked canopy (spans: {glass:?})");
+    // A canopy can be large but may not SUBSTITUTE for a missing body.
+    // The body must be longer AND wider than the glazing at every extreme.
+    assert!(body[0] > glass[0] * 1.7 && body[2] > glass[2],
+        "{label}: windshield dominates or replaces the body (body={body:?}, glass={glass:?})");
 
     let _ = std::fs::remove_file(output);
     (meshes.len(), bytes.len())
