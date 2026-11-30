@@ -101,7 +101,7 @@ fn night_runner_has_a_ported_chassis_and_an_explicit_attachment_graph() {
                 "{child}: mount must be a child of the chassis instance");
             assert!(ports.contains(port.as_str()), "{child}: missing chassis port {port}");
             if child.starts_with("wheel_") {
-                assert!(matches!(by.as_ref().map(|x| &x.kind), Some(ExprKind::Name(n)) if n == "hub"),
+                assert!(matches!(by.as_ref().map(|x| &x.kind), Some(ExprKind::Name(n)) if n == "axle_port"),
                     "{child}: wheel must be seated by its own hub port");
             }
             assert!(graph.insert(child, port).is_none(), "{child}: double attachment");
