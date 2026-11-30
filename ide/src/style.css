@@ -743,7 +743,8 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
  * behind its existing rail button. This is CSS-only so saved desktop widths do
  * not leak into, or overwrite, a phone layout.
  */
-@media (max-width: 700px) {
+@media (max-width: 700px),
+       (pointer: coarse) and (orientation: landscape) and (max-height: 560px) and (max-width: 1000px) {
   html, body { font-size: 14px; overflow: hidden; }
   /* Two readable rows, rather than forcing the design picker, desktop style
      toggle and three mode buttons into one overflowing strip. */
@@ -958,4 +959,73 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   #vtoolbar button { height: 40px; line-height: 38px; }
   #vtoolbar button[data-mode] { min-width: 0; }
   #controls, #paint-panel { max-height: min(64dvh, 300px); }
+}
+
+/* Landscape phones need mobile *controls* but a horizontal workbench.
+   Portrait-style stacking on a short screen leaves the 3D view tiny; the
+   old desktop CSS instead overflowed its tool/status header. Keep the
+   header to one row and give the model most of the available width. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 560px) and (max-width: 1000px) {
+  #topbar {
+    grid-template-columns: auto minmax(105px, 1fr) minmax(185px, 245px) auto;
+    grid-template-rows: 44px;
+    height: 48px; padding: 0 6px 4px; gap: 0 6px;
+  }
+  #topbar .brand { grid-column: 1; grid-row: 1; }
+  .file-actions { grid-column: 2; grid-row: 1; }
+  #mobile-view-modes { grid-column: 3; grid-row: 1; }
+  #mobile-view-modes button { min-height: 36px; }
+  #mobile-menu-btn { grid-column: 4; grid-row: 1; }
+  #mobile-menu:not([hidden]) {
+    top: 48px; grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-height: calc(100dvh - 48px); overflow-y: auto;
+  }
+  #mobile-status { grid-column: 1 / -1; }
+  #layout, #layout.side-open {
+    grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: calc(100dvh - 48px);
+  }
+  body:has(#shared-banner:not([hidden])) #layout,
+  body:has(#shared-banner:not([hidden])) #layout.side-open,
+  body:has(#update-banner:not([hidden])) #layout,
+  body:has(#update-banner:not([hidden])) #layout.side-open {
+    height: calc(100dvh - 80px);
+  }
+  #editor-pane { grid-column: 1; grid-row: 1; min-height: 0; border-top: 0; border-right: 1px solid var(--edge); }
+  #view-pane { grid-column: 2; grid-row: 1; min-height: 0; }
+  #layout.mobile-model, #layout.side-open.mobile-model {
+    grid-template-columns: 0 minmax(0, 1fr);
+  }
+  #layout.mobile-code, #layout.side-open.mobile-code {
+    grid-template-columns: minmax(0, 1fr) 0;
+  }
+  #side-pane { top: 48px; }
+  body:has(#shared-banner:not([hidden])) #side-pane,
+  body:has(#update-banner:not([hidden])) #side-pane { top: 80px; }
+  #editor-tabs { min-height: 30px; }
+  #editor-rail { gap: 2px; padding-top: 2px; }
+  .editor-rail-ico { height: 40px; }
+  #variants-view { padding: 7px 9px 12px; }
+  .variants-heading { gap: 5px; }
+  .variants-heading button { min-height: 34px; padding: 4px 6px; }
+  .variant-intro { margin: 4px 0 7px; font-size: 12px; }
+  .variant-commit-area { margin: 6px 0 8px; }
+  .variant-lock-in { min-height: 44px; padding: 4px; font-size: 13px; }
+  .variant-reticle { width: 24px; height: 24px; font-size: 21px; }
+  #viewport-feedback { bottom: 59px; }
+  #render-state { bottom: 59px; }
+  #controls, #paint-panel { max-height: min(76dvh, 310px); }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 560px)
+       and (min-width: 720px) and (max-width: 1000px) {
+  /* One compact dock row leaves most of the already-short canvas visible. */
+  #vtoolbar {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    width: min(380px, calc(100% - 12px));
+    gap: 4px; padding: 4px; bottom: 5px; right: 6px;
+  }
+  #vtoolbar button, #vtoolbar button[data-mode] {
+    height: 40px; line-height: 38px;
+  }
 }
