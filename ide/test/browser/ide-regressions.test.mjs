@@ -582,6 +582,93 @@ test("the staged preview replays the exported clip and names the omitted channel
     t.diagnostic(`faceted_gem staged: ${gem.byteLength} B, no coverage note`);
   });
 
+// Phone landscape can exceed the portrait width breakpoint. It must keep the
+// small-screen controls *and* show a side-by-side workbench with a larger canvas.
+test("short touchscreen landscape keeps a usable split workbench",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, {
+      viewport: { width: 880, height: 390 }, hasTouch: true, isMobile: true,
+    });
+    await openExample(page, "faceted_gem.aitna", "faceted_gem");
+    const info = await page.evaluate(() => {
+      const bounds = (id) => document.getElementById(id).getBoundingClientRect();
+      const displayed = (id) => getComputedStyle(document.getElementById(id)).display !== "none";
+      const file = bounds("file-select");
+      const menu = bounds("mobile-menu-btn");
+      const modes = bounds("mobile-view-modes");
+      const editor = bounds("editor-pane");
+      const view = bounds("view-pane");
+      const bar = bounds("topbar");
+      const dock = bounds("vtoolbar");
+      const toolRects = [...document.querySelectorAll("#vtoolbar button")]
+        .map((button) => button.getBoundingClientRect());
+      return {
+        mobileMenu: displayed("mobile-menu-btn"),
+        modesShown: displayed("mobile-view-modes"),
+        desktopHidden: !displayed("style-lint-control") && !displayed("lint-tier-control"),
+        headerHeight: bar.height,
+        fileFits: file.left >= 0 && file.right <= innerWidth + 1,
+        menuFits: menu.right <= innerWidth + 1,
+        modesNextToFile: modes.top < file.bottom && modes.left >= file.right - 1,
+        editorAndViewSideBySide: editor.right <= view.left + 2 && view.width > editor.width,
+        canvasShare: view.width / innerWidth,
+        dockFits: dock.left >= view.left - 1 && dock.right <= view.right + 1,
+        dockRows: new Set(toolRects.map((rect) => Math.round(rect.top))).size,
+        minTarget: Math.min(...toolRects.map((rect) => Math.min(rect.width, rect.height))),
+        horizontalScroll: document.documentElement.scrollWidth > innerWidth + 2,
+      };
+    });
+    assert.equal(info.mobileMenu && info.modesShown && info.desktopHidden, true,
+      "landscape opened the overlapping desktop toolbar");
+    assert.ok(info.headerHeight <= 50 && info.fileFits && info.menuFits
+      && info.modesNextToFile, "landscape header overflows or occupies two rows");
+    assert.ok(info.editorAndViewSideBySide && info.canvasShare >= 0.55,
+      "landscape split should give the 3D viewport most of the available width");
+    assert.equal(info.dockFits && info.dockRows === 1, true,
+      "landscape modeling tools must fit in one compact dock row");
+    assert.ok(info.minTarget >= 40, "landscape touch targets became too small");
+    assert.equal(info.horizontalScroll, false);
+    // All three modes must work without leaking the saved desktop columns.
+    await page.click("#mobile-view-model");
+    assert.equal(await page.locator("#view-pane").isVisible(), true);
+    assert.equal(await page.locator("#editor-pane").isVisible(), false);
+    await page.click("#mobile-code-toggle");
+    assert.equal(await page.locator("#editor-pane").isVisible(), true);
+    assert.equal(await page.locator("#view-pane").isVisible(), false);
+    await page.click("#mobile-view-split");
+    assert.equal(await page.locator("#view-pane").isVisible(), true);
+    assert.equal(await page.locator("#editor-pane").isVisible(), true);
+  });
+
+test("rotating a touchscreen phone does not expose the desktop app bar",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, {
+      viewport: { width: 390, height: 880 }, hasTouch: true, isMobile: true,
+    });
+    await openExample(page, "faceted_gem.aitna", "faceted_gem");
+    await page.setViewportSize({ width: 880, height: 390 });
+    await page.waitForFunction(() => getComputedStyle(
+      document.getElementById("mobile-menu-btn")).display !== "none");
+    const info = await page.evaluate(() => ({
+      bar: document.getElementById("topbar").getBoundingClientRect().height,
+      editor: document.getElementById("editor-pane").getBoundingClientRect(),
+      view: document.getElementById("view-pane").getBoundingClientRect(),
+      mobile: matchMedia("(pointer: coarse)").matches,
+      stylesHidden: getComputedStyle(document.getElementById("style-lint-control")).display === "none",
+    }));
+    assert.equal(info.mobile && info.stylesHidden, true);
+    assert.ok(info.bar <= 50 && info.editor.right <= info.view.left + 2);
+    await page.setViewportSize({ width: 390, height: 880 });
+    await page.waitForFunction(() => document.getElementById("topbar")
+      .getBoundingClientRect().height >= 80);
+    const stacked = await page.evaluate(() => ({
+      editor: document.getElementById("editor-pane").getBoundingClientRect(),
+      view: document.getElementById("view-pane").getBoundingClientRect(),
+    }));
+    assert.ok(stacked.view.bottom <= stacked.editor.top + 2,
+      "portrait must return to stacked model/source layout");
+  });
+
 // Mobile layout must be usable on a real ~345 CSS-pixel phone: the desktop
 // style-lint toggle was leaking into the header, and the full text toolbar
 // occupied a large part of the model viewport.
