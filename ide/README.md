@@ -85,6 +85,29 @@ different treatment from the static host:
 There is no service worker and no polling loop — see
 `agent-plans/2026-08-08-static-serverless-ide.md` §8 for the full design.
 
+### Legacy material spelling in saved examples
+
+Aitna's canonical material keyword argument is `base_colour:` (not
+`base_color:`). The nine bundled examples are compiled into the Vite
+bundle from `ide/src/examples/`, which is generated from source files in
+`aitna/gallery/` and `aitna/eval/programs/`.
+
+If the IDE displays `E-ARG: \`base_color\` is spelled \`base_colour\``:
+
+1. Check the file dropdown: **examples (read-only)** are shipped with the
+   IDE, while **my designs** are browser-local editable copies and are never
+   silently replaced by a checkout update.
+2. In the checkout, run `node ide/tools/sync-examples.mjs --check`; if it
+   reports drift, run the same command without `--check` and restart or
+   refresh the dev server. Rebuild `ide/dist` for static deployment.
+3. For older saved/imported files, use the checker diagnostic's opt-in
+   **Fix all reported base_color arguments** CodeMirror action or edit
+   `base_color:` to `base_colour:` in the source. The action uses checker
+   locations and does not silently migrate your saved work.
+
+The unit suite guards against accidentally reintroducing the old spelling
+in bundled examples and against drift from their corpus originals.
+
 ## Tests
 
 ```bash
