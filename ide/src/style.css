@@ -994,6 +994,12 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   }
   #editor-pane { grid-column: 1; grid-row: 1; min-height: 0; border-top: 0; border-right: 1px solid var(--edge); }
   #view-pane { grid-column: 2; grid-row: 1; min-height: 0; }
+  /* Override the portrait mode's 1fr/0 or 0/1fr *rows* as well as
+     columns; otherwise Code-only stays collapsed after rotation. */
+  #layout.mobile-model, #layout.mobile-code,
+  #layout.side-open.mobile-model, #layout.side-open.mobile-code {
+    grid-template-rows: minmax(0, 1fr);
+  }
   #layout.mobile-model, #layout.side-open.mobile-model {
     grid-template-columns: 0 minmax(0, 1fr);
   }
