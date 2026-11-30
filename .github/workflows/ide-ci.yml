@@ -1,0 +1,69 @@
+name: Aitna IDE browser tests
+
+on:
+  pull_request:
+    paths:
+      - 'ide/**'
+      - 'rust/aitna-wasm/**'
+      - 'rust/aitna-core/**'
+      - 'rust/Cargo.lock'
+      - 'aitna/bpy/evaluator.py'
+      - '.github/workflows/ide-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aitna-ide-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  browser:
+    name: Build WASM and verify the static IDE
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64]
+    container:
+      image: debian:bookworm
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 75
+    env:
+      CHROMIUM_PATH: /usr/bin/chromium
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
+    steps:
+      - name: Install build and headless-browser prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config libssl-dev \
+            python3 chromium
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        env:
+          RUSTUP_VERSION: '1.29.1'
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Install lockfile-matched wasm-bindgen CLI
+        run: |
+          set -euo pipefail
+          version=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | grep version | head -1 | cut -d'"' -f2)
+          test -n "$version"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - name: Test atomic LOCK IN source rewrite in native Rust
+        working-directory: rust
+        run: cargo test --locked -p aitna-core --test rewrite_param_defaults
+      - name: Build the real Rust/WASM IDE compiler
+        run: rust/aitna-wasm/build-wasm.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build and test the production static IDE
+        working-directory: ide
+        run: |
+          npm ci
+          npm test

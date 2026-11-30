@@ -7549,7 +7549,16 @@ def shape_params(sd: A.ShapeDef, program=None, base_dir=None) -> Dict[str, dict]
             if dom is None and isinstance(st.domain, A.ChoiceSet):
                 dom = [env.eval(x) for x in st.domain.items]
             default = env.eval(st.default) if st.default is not None else None
-            out[st.name] = {"kind": st.kind, "domain": dom, "default": default}
+            meta = {"kind": st.kind, "domain": dom, "default": default}
+            # Keep choice-set identity even when it contains exactly two items:
+            # a bare [a,b] is otherwise indistinguishable from a range in IR.
+            # Symbol names are author-facing option labels, never new values.
+            if isinstance(st.domain, A.ChoiceSet):
+                meta["choice_labels"] = [
+                    x.id if isinstance(x, A.Name) else None
+                    for x in st.domain.items
+                ]
+            out[st.name] = meta
     return out
 
 
