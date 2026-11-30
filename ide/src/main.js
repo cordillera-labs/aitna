@@ -2703,7 +2703,12 @@ let handlesVisible = true;
 let controlsBtn = null;
 // A desktop has room for persistent sliders. On a phone they otherwise hide
 // the model, so start closed and expose them from the same reachable toolbar.
-const controlsMedia = window.matchMedia("(max-width: 700px)");
+// A landscape phone often exceeds 700 CSS px, but still has a short,
+// touch-first viewport. Keep JS mode switching in sync with the CSS
+// workbench breakpoint so rotation never exposes the crowded desktop UI.
+const MOBILE_WORKBENCH_QUERY =
+  "(max-width: 700px), (pointer: coarse) and (orientation: landscape) and (max-height: 560px) and (max-width: 1000px)";
+const controlsMedia = window.matchMedia(MOBILE_WORKBENCH_QUERY);
 let controlsOpen = !controlsMedia.matches;
 
 function updateControlsVisibility() {
@@ -4767,7 +4772,7 @@ function renderVariantPane() {
     onLockIn: lockInVariantDefaults,
     onShowSource: () => {
       setPaneView("source", true);
-      if (window.matchMedia("(max-width: 700px)").matches) setMobileView("code");
+      if (controlsMedia.matches) setMobileView("code");
     },
   }, { lockedNames: variantLockSet(), busy: variantCommitting });
 }
@@ -6627,7 +6632,7 @@ buildToolbar();
 for (const id of ["view-pane", "tree-view", "editor-rail",
                   "editor-tabs", "mobile-view-modes", "variants-view"]) {
   $(id)?.addEventListener("contextmenu", (event) => {
-    if (!window.matchMedia("(max-width: 700px)").matches) return;
+    if (!controlsMedia.matches) return;
     if (event.target.closest("input, textarea, select, [contenteditable='true'], .cm-editor")) return;
     event.preventDefault();
   });
