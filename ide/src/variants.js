@@ -35,6 +35,8 @@ export function describeVariant(name, meta = {}, overrides = {}) {
     }));
     if (!options.length || options.some((item) => !finite(item.value)))
       error = "Choice values are unavailable";
+    else if (labels && labels.length !== options.length)
+      error = "Choice labels do not match declared options";
   } else if (domain?.length === 2) {
     [min, max] = domain;
     type = integral ? "integer-range" : "range";
@@ -70,7 +72,8 @@ export function describeVariant(name, meta = {}, overrides = {}) {
 export function canRandomizeVariant(variant) {
   if (variant.error) return false;
   if (variant.type === "choice")
-    return variant.options.length > 1;
+    return variant.options.length > 1
+      && variant.options.some((option) => option.value !== variant.options[0].value);
   if (variant.type === "range")
     return variant.min < variant.max;
   if (variant.type === "integer-range")
