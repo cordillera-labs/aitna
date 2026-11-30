@@ -6620,6 +6620,18 @@ $("mode-variants").onclick = () => setPaneView("variants");
 applyEditorTabDom();
 
 buildToolbar();
+// Android's long-press callout must not seize the IDE's draggable UI.
+// Confine suppression to non-editable controls on phone-sized layouts;
+// CodeMirror, fields, selectors, and ordinary desktop context menus retain
+// their native selection/copy interactions.
+for (const id of ["vtoolbar", "tree-view", "editor-rail",
+                  "editor-tabs", "mobile-view-modes", "variants-view"]) {
+  $(id)?.addEventListener("contextmenu", (event) => {
+    if (!window.matchMedia("(max-width: 700px)").matches) return;
+    if (event.target.closest("input, textarea, select, [contenteditable='true'], .cm-editor")) return;
+    event.preventDefault();
+  });
+}
 window.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const t = e.target;
