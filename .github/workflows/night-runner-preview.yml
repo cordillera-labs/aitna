@@ -59,6 +59,8 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path rust/Cargo.toml -p aitna-cli
           rust/target/release/aitna check aitna/gallery/night_runner.aitna
+      - name: Verify parameterized native GLB exports
+        run: cargo test --locked --manifest-path rust/Cargo.toml -p aitna-cli --test night_runner_showcase -- --nocapture
       - name: Render real geometry at four comparable angles
         run: |
           python tools/iterate/iterate.py aitna/gallery/night_runner.aitna \
@@ -82,11 +84,26 @@ jobs:
                   assert img.size == (384, 384)
           assert (root/'contact-sheet.png').stat().st_size > 1000
           print('Validated real Aitna model and four-view contact sheet')
+          with Path(__import__('os').environ['GITHUB_STEP_SUMMARY']).open('a') as summary:
+              geometry = model['geometry']
+              summary.write(
+                  '## Night Runner — verified real Aitna render\\n\\n'
+                  f'GLB: {geometry["meshes"]} meshes, {geometry["triangles"]} triangles, '
+                  f'{geometry["materials"]} materials.\\n\\n'
+                  'Views: ISO, front, right and top (384 px); contact sheet validated.\\n'
+              )
           PY
       - uses: actions/upload-artifact@v4
+        id: preview-upload
         if: always()
+        continue-on-error: true
         with:
           name: night-runner-real-geometry-preview
           path: evidence/night-runner/
           if-no-files-found: warn
           retention-days: 14
+      - name: Explain unavailable render artifact
+        if: always() && steps.preview-upload.outcome == 'failure'
+        run: |
+          echo '::warning::Real rendering may have passed, but preview image upload failed (for example, the repository artifact quota). Check Verify generated evidence; no images were published.'
+          echo 'Preview upload failed. See validation logs; images are not accessible as a downloadable artifact.' >> "$GITHUB_STEP_SUMMARY"
