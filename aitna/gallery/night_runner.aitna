@@ -2,11 +2,16 @@
 #
 # +X REAR / -X FRONT / +Z UP. The chassis is the root assembly. Wheels,
 # glass, aero, and lighting are child assemblies seated to named ports on
-# that chassis (not independently placed world-space geometry). The painted
-# outer shell is one CSG solid, including the wheel-clearance fenders.
+# that chassis (not independently placed world-space geometry).
+#
+# The primary load-bearing body is ONE closed convex hull built from solid
+# cross-sections. Low wheel shrouds overlap its shoulders while the tires sit
+# outside its sides. This avoids the previous brittle multi-boolean body that
+# vanished in actual Android rendering. Attachment is NOT a substitute for
+# these contact surfaces.
 #
 # All geometry and attachment semantics are native Aitna; no JS mesh generator.
-# Stage: S1/S2 structural refactor. Materials / detail / visual audit remain.
+# Stage: S1 body-first rebuild. Material/detail quality still needs review.
 
 nr_wheel = shape {
   param radius: distance in 0.29..0.43 = 0.35
