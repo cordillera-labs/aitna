@@ -38,6 +38,7 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { marked } from "marked";
 import { aitnaLanguage } from "./lang.js";
+import { legacyMaterialArgEdits } from "./legacy-material-args.js";
 import {
   describeVariant, pendingVariantValues, renderVariants, sampleVariant,
 } from "./variants.js";
@@ -1964,6 +1965,8 @@ let lastCheck = null;
 function renderCheckDiags({ background = false } = {}) {
   if (!lastCheck) return;
   const doc = editor.state.doc;
+  const checkedSource = doc.toString();
+  const legacyFixes = legacyMaterialArgEdits(checkedSource, lastCheck.diagnostics);
   const min = LEVEL_MIN[diagLevel];
   const diags = [];
   let warns = 0;
@@ -1973,7 +1976,20 @@ function renderCheckDiags({ background = false } = {}) {
     if ((SEV_RANK[sev] || 1) < min) continue;         // below the chosen level → not marked
     const line = doc.line(Math.max(1, Math.min(doc.lines, d.line || 1)));
     const from = Math.min(line.from + Math.max(0, (d.col || 1) - 1), line.to);
-    diags.push({ from, to: line.to, severity: sev, message: `${d.code}: ${d.msg}` });
+    const isLegacyColour = d.code === "E-ARG"
+      && /base_color.*base_colour/.test(d.msg || "");
+    const actions = isLegacyColour && legacyFixes.length ? [{
+      name: "Fix all reported base_color arguments",
+      apply(view) {
+        // A tooltip can outlive the diagnostic if the buffer changed.
+        if (view.state.doc.toString() !== checkedSource) return;
+        view.dispatch({ changes: legacyFixes });
+      },
+    }] : undefined;
+    diags.push({
+      from, to: line.to, severity: sev, message: `${d.code}: ${d.msg}`,
+      ...(actions ? { actions } : {}),
+    });
   }
   checkDiags = diags;
   applyDiags();
