@@ -582,6 +582,111 @@ test("the staged preview replays the exported clip and names the omitted channel
     t.diagnostic(`faceted_gem staged: ${gem.byteLength} B, no coverage note`);
   });
 
+// Mobile layout must be usable on a real ~345 CSS-pixel phone: the desktop
+// style-lint toggle was leaking into the header, and the full text toolbar
+// occupied a large part of the model viewport.
+test("phone header and modeling dock stay inside the viewport",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, { viewport: { width: 345, height: 760 } });
+    await openExample(page, "faceted_gem.aitna", "faceted_gem");
+    const result = await page.evaluate(() => {
+      const box = (selector) =>
+        document.querySelector(selector).getBoundingClientRect();
+      const onScreen = (r) => r.left >= -1 && r.right <= innerWidth + 1;
+      const toolBtns = [...document.querySelectorAll("#vtoolbar button")];
+      const mode = box("#mobile-view-modes");
+      const select = box("#file-select");
+      const menu = box("#mobile-menu-btn");
+      const header = box("#topbar");
+      const dock = box("#vtoolbar");
+      const view = box("#view-pane");
+      const tabs = document.querySelectorAll("#mobile-view-modes button");
+      const rowYs = new Set(toolBtns.map((btn) => Math.round(btn.getBoundingClientRect().top)));
+      return {
+        styleHidden: getComputedStyle(document.getElementById("style-lint-control")).display === "none",
+        headerFits: onScreen(header),
+        fileFits: onScreen(select),
+        menuFits: onScreen(menu),
+        modeFits: onScreen(mode) && mode.top >= select.bottom - 2,
+        horizontalScroll: document.documentElement.scrollWidth > innerWidth + 2,
+        dockFits: dock.left >= view.left && dock.right <= view.right + 1
+          && dock.bottom <= view.bottom + 1,
+        toolCount: toolBtns.length,
+        dockRows: rowYs.size,
+        minTarget: Math.min(...toolBtns.map((b) => {
+          const bounds = b.getBoundingClientRect();
+          return Math.min(bounds.width, bounds.height);
+        })),
+        tabCount: tabs.length,
+      };
+    });
+    assert.equal(result.styleHidden, true, "desktop style toggle covers phone header");
+    assert.equal(result.headerFits && result.fileFits && result.menuFits && result.modeFits, true,
+      "header elements overlap or escape a 345px phone viewport");
+    assert.equal(result.horizontalScroll, false, "mobile layout scrolls horizontally");
+    assert.equal(result.dockFits, true, "model tools dock escapes canvas");
+    assert.equal(result.toolCount, 8, "all eight model actions must stay reachable");
+    assert.equal(result.dockRows, 2, "modeling tools must form two compact rows");
+    assert.ok(result.minTarget >= 40, `mobile tool targets too small: ${result.minTarget}`);
+    assert.equal(result.tabCount, 3);
+  });
+
+test("empty mobile Variants drawer leads to source instead of a disabled LOCK IN",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, { viewport: { width: 345, height: 760 } });
+    await openExample(page, "faceted_gem.aitna", "faceted_gem");
+    await page.click("#mode-variants");
+    const empty = await page.evaluate(() => ({
+      visible: !document.querySelector("#variants-view").hidden,
+      hasEmpty: !!document.querySelector("#variants-view .variant-empty"),
+      lockInVisible: !!document.querySelector("#variants-view .variant-lock-in"),
+      randomAll: !!document.querySelector("#variants-view .variant-random-all"),
+      sourceActionVisible: !!document.querySelector("#variants-view .variant-open-source"),
+      fits: document.querySelector("#variants-view .variant-empty")
+        .getBoundingClientRect().right <= innerWidth + 1,
+    }));
+    assert.equal(empty.visible && empty.hasEmpty && empty.sourceActionVisible && empty.fits, true);
+    assert.equal(empty.lockInVisible, false);
+    assert.equal(empty.randomAll, false);
+    await page.click("#variants-view .variant-open-source");
+    const source = await page.evaluate(() => ({
+      codeView: document.getElementById("layout").classList.contains("mobile-code"),
+      sourceVisible: !document.getElementById("source-view").hidden,
+      sourceSelected: document.getElementById("mode-source").getAttribute("aria-pressed"),
+    }));
+    assert.equal(source.codeView && source.sourceVisible, true);
+    assert.equal(source.sourceSelected, "true");
+  });
+
+test("mobile Variants controls remain usable when parameters are declared",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, { viewport: { width: 345, height: 760 } });
+    await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+    await page.click("#mode-variants");
+    const before = await page.evaluate(() => {
+      const panel = document.querySelector("#variants-view");
+      const controls = [...panel.querySelectorAll(".variant-item")];
+      const commit = panel.querySelector(".variant-lock-in");
+      const rect = commit.getBoundingClientRect();
+      return {
+        controls: controls.length,
+        commitVisible: !!commit && rect.width > 0,
+        withinViewport: rect.right <= innerWidth + 1,
+        buttonText: commit?.textContent || "",
+      };
+    });
+    assert.ok(before.controls >= 2);
+    assert.equal(before.commitVisible && before.withinViewport, true);
+    assert.match(before.buttonText, /LOCK IN/);
+    await page.selectOption('#variants-view select[data-param="tooth_count"]', "2");
+    const pending = await page.evaluate(() => ({
+      enabled: !document.querySelector("#variants-view .variant-lock-in").disabled,
+      value: document.querySelector("#variants-view .variant-pending-note")?.textContent,
+    }));
+    assert.equal(pending.enabled, true);
+    assert.match(pending.value, /preview change/);
+  });
+
 // The phone layout shares the one renderer and the one canvas, so the mode
 // costs nothing extra there — but the viewport toolbar it is reached from is
 // laid out differently, and the status strip has to fit.
