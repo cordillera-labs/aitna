@@ -21,7 +21,7 @@ jobs:
   real-render:
     name: Export real Aitna GLB and render four views
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64, avx]
+    runs-on: ubuntu-24.04
     container:
       image: ubuntu:24.04
     defaults:

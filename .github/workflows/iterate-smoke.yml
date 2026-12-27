@@ -18,10 +18,9 @@ permissions:
 jobs:
   smoke:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    # VTK/Python rendering wheels can execute AVX instructions. The shared
-    # pool also contains a no-AVX CPU, so target an explicitly labeled host.
-    # Label the AVX-capable runner "avx" in GitHub runner settings.
-    runs-on: [self-hosted, linux, x64, avx]
+    # VTK/Python rendering wheels can execute AVX instructions. The first step
+    # checks the host.
+    runs-on: ubuntu-24.04
     container:
       image: ubuntu:24.04
     defaults:
@@ -32,7 +31,7 @@ jobs:
       - name: Verify host AVX support before importing native rendering libraries
         run: |
           if ! grep -m1 '^flags' /proc/cpuinfo | grep -qw avx; then
-            echo '::error::Renderer requires an AVX host; correct the runner avx label.'
+            echo '::error::Renderer requires an AVX host.'
             exit 1
           fi
           echo 'AVX available; safe to start the native VTK rendering checks.'
