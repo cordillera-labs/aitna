@@ -135,6 +135,8 @@ node ide/tools/pipeline-timings.mjs browser --out R.json   # (browser: needs
                                   # recorded, so the gate is INACTIVE.
 
 # Geometry backend (needs Blender 5.x, headless)
+bash tools/blender/install.sh     # no `blender` command? This installs one (Linux,
+                                  # root) from PyPI. It renders and bakes.
 python3 -m aitna.tests            # the full matrix: the Python gate PLUS the
                                   # two Blender suites (test_geo, test_rig_parity)
 blender --background --python aitna/bpy/test_geo.py   # geometry suite alone

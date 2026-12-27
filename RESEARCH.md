@@ -6436,3 +6436,24 @@ what a reader expects.
   and a symlink `ide/node_modules`. Run the copy of `pipeline-timings.mjs`
   from that root. The tool then serves that root's `dist` on its own
   `AITNA_TIMINGS_PORT`.
+
+## Blender runs in a container that cannot download Blender (2026-12-27)
+
+The cloud sandbox refuses `download.blender.org`, and it has no GPU. Blender
+still runs there. The `bpy` wheel on PyPI is Blender as a Python module, and
+`tools/blender/install.sh` puts a `blender` command over it.
+
+- **The wheel bakes the committed goldens.** On `bpy` 5.2.2,
+  `mesh_equiv.py --bake-check` baked 310 assets (8.6 minutes) and every
+  committed mesh golden reproduced exactly. `test_geo.py` gives 212 passed and
+  1 failed, the known radial seeds. `test_rig_parity.py` passes. The material
+  and geo-review goldens are not checked there.
+- **Keep the `bpy` version at the version of the goldens.** The wheel of each
+  Blender version needs one Python version; 5.2.2 needs Python 3.13.
+- **EEVEE and Workbench need a GL driver, and Cycles does not.** Without
+  `libEGL.so.1` the process aborts (exit 134) at the first render. Mesa's
+  software driver supplies it. Each run then prints `EGL_BAD_MATCH` lines; the
+  image is correct.
+- **EEVEE is slow on a CPU.** A Workbench render of `tower_crane` takes 14 s.
+  One asset of `test_render_parity.py` takes about 80 to 110 s, with three
+  assets at the same time on 4 cores.
