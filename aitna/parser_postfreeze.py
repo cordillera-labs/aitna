@@ -50,6 +50,34 @@ def pipe_after_clause_msg(key: str) -> str:
             f"`{key}: (v |> f(…))`, or write the call, `{key}: f(v, …)`{eg}.")
 
 
+def applied_value_msg(bracket: str) -> str:
+    """The E-PARSE text for an argument list glued to a value (`(a/b)(1, 2)`)."""
+    return (f"unexpected {bracket!r}: a value can't take an argument list — "
+            f"arguments belong in the head's own parentheses, `head(a, b)`.")
+
+
+def unit_glue_msg(op: str, operand: str) -> str:
+    """The E-PARSE text for a spaced unit operator (`0.25 ◌`)."""
+    return (f"`{op}` must be glued to its operand — write `{operand}{op}`, with no space.")
+
+
+def unit_operand_msg(op: str, name: str = "") -> str:
+    """The E-PARSE text for a unit operator on an operand it does not take
+    (`frac◌`, `f(x)°`, `45°°`)."""
+    what = f"the name `{name}`" if name else "this operand"
+    x = name or "x"
+    return (f"`{op}` takes a number or a parenthesized expression, not {what} — write "
+            f"`{vocab.UNIT_OPS[op]}({x})` or `({x}){op}`.")
+
+
+def unit_no_operand_msg(op: str) -> str:
+    """The E-PARSE text for a unit operator with nothing before it."""
+    return (f"`{op}` has no operand — a unit operator follows its number or its "
+            f"parenthesized expression, `0.25{op}` or `(1/7){op}`.")
+
+
+# `parser.rs` (`ParseError::StrayUnit`) holds the same three unit texts.
+
 # (No head registry: ANY Name head may take juxtaposed args — primitives,
 #  combinators, and user fns alike. A head with no args collapses back to a bare
 #  Name in parse_app. Greedy juxtaposition + keyword delimiters do the rest.)
@@ -870,10 +898,7 @@ class Parser:
                 t.line, t.col)
         if (t.kind == "SYM" and t.val in ("(", "[") and not t.ws
                 and not isinstance(node, self._CALLABLE_NODE)):
-            raise ParseError(
-                f"unexpected {t.val!r}: a value can't take an argument list — "
-                f"arguments belong in the head's own parentheses, `head(a, b)`.",
-                t.line, t.col)
+            raise ParseError(applied_value_msg(t.val), t.line, t.col)
 
     def _gather_clauses(self, call: A.Call):
         """POST-FREEZE clause attachment for a parenthesised call head. Same
@@ -1040,6 +1065,30 @@ class Parser:
                 node = self._finish(A.FieldAcc(node.line, node.col, base=node, name=nm))
             else:
                 break
+        if self.at_sym(*vocab.UNIT_OPS):
+            # `parse_atom` took a glued unit after a NUM or a `(expr)`, so the
+            # operand here is another form.
+            u = self.peek()
+            raise ParseError(
+                unit_operand_msg(u.val, node.id if isinstance(node, A.Name) else ""),
+                u.line, u.col)
+        return node
+
+    def _unit_suffix(self, node: A.Node, t: Tok, shown: str) -> A.Node:
+        """The postfix unit operator (GRAMMAR_SPEC §3.6): `°` or `◌` GLUED to a NUM
+        or to a parenthesized expression. `t` is the first token of the operand and
+        `shown` is the operand as the error text writes it. The result is a value,
+        so it takes no second unit and no argument list."""
+        u = self.peek()
+        if not self.at_sym(*vocab.UNIT_OPS):
+            return node
+        if u.ws:
+            raise ParseError(unit_glue_msg(u.val, shown), u.line, u.col)
+        self.next()
+        node = self._finish(A.Unary(t.line, t.col, op=u.val, operand=node))
+        p = self.peek()
+        if self.at_sym("(") and not p.ws:
+            raise ParseError(applied_value_msg(p.val), p.line, p.col)
         return node
 
     def _empty_lit(self, t) -> A.Node:
@@ -1059,8 +1108,10 @@ class Parser:
         if t.kind == "NUM":
             self.next()
             if t.val.endswith("%"):     # `20%` → ratio literal 0.2 (sorts as Ratio)
-                return self._finish(A.Num(t.line, t.col, val=float(t.val[:-1]) / 100.0, ratio=True, text=t.val))
-            return self._finish(A.Num(t.line, t.col, val=float(t.val), text=t.val))
+                num = self._finish(A.Num(t.line, t.col, val=float(t.val[:-1]) / 100.0, ratio=True, text=t.val))
+            else:
+                num = self._finish(A.Num(t.line, t.col, val=float(t.val), text=t.val))
+            return self._unit_suffix(num, t, t.val)
         if t.kind == "STR":
             self.next()
             return self._finish(A.Str(t.line, t.col, val=t.val))
@@ -1107,6 +1158,8 @@ class Parser:
                 f"expected — there is nothing for it to label. Write '{t.val}' for the "
                 f"bare value, or place the `{t.val}: <value>` named argument after a "
                 f"call head (e.g. `ring {t.val}:6`).", t.line, t.col)
+        if self.at_sym(*vocab.UNIT_OPS):
+            raise ParseError(unit_no_operand_msg(t.val), t.line, t.col)
         raise ParseError(f"unexpected '{t.val or t.kind}'", t.line, t.col)
 
     def parse_paren(self) -> A.Node:
@@ -1118,7 +1171,7 @@ class Parser:
                 self.next(); items.append(self.parse_expr())
         self.expect_sym(")")
         if len(items) == 1:
-            return items[0]            # grouping
+            return self._unit_suffix(items[0], t, "(…)")   # grouping
         return self._finish(A.VecLit(t.line, t.col, items=items))
 
     def parse_list(self) -> A.ListLit:

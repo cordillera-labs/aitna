@@ -751,6 +751,24 @@ pub fn tan_exact(x: &Exact) -> Option<Exact> {
     s.div(&c).ok()
 }
 
+/// `turns(q)`: q turns in radians, `2 pi q` (`exactnum.py::turns`). Exact for an
+/// exact `q`; an INEXACT `q` is one f64 product with `tau`.
+pub fn turns_num(q: &Num) -> Num {
+    q.ex()
+        .and_then(|e| e.mul(&Exact::pi()).and_then(|r| r.mul(&Exact::int(2))).ok())
+        .map_or_else(|| Num::from(q.f() * std::f64::consts::TAU), Num::exact)
+}
+
+/// `deg(x)`: x degrees in radians, `x pi / 180` (`exactnum.py::deg`). Exact for an
+/// exact `x`. For an INEXACT `x`, CPython's `m_radians` folds the constant FIRST
+/// (`x * (Py_MATH_PI / 180.0)`) and `f64::to_radians` is defined the same way;
+/// `x * PI / 180.0` is a DIFFERENT double.
+pub fn deg_num(x: &Num) -> Num {
+    x.ex()
+        .and_then(|e| e.mul(&Exact::pi()).and_then(|r| r.div(&Exact::int(180))).ok())
+        .map_or_else(|| Num::from(x.f().to_radians()), Num::exact)
+}
+
 /// `sqrt` of a nonnegative rational, exact in the field; `None` otherwise.
 pub fn sqrt_exact(x: &Exact) -> Option<Exact> {
     let v = x.as_rational()?;

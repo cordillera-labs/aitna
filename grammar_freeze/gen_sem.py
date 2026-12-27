@@ -107,6 +107,8 @@ BOUNDARY = [
     ("extrude_solid", "d = extrude(cube(1))\n", "E-SORT"),
     ("prim_arg_vec_radius", "d = cyl((1,2,3), 2)\n", "E-SORT"),
     ("arith_solid_plus", "d = cube(1) + cube(2)\n", "E-SORT"),
+    ("angle_unit_solid", "d = (cube(1))°\n", "E-SORT"),
+    ("turns_solid", "d = turns(cube(1))\n", "E-SORT"),
     # step 0 refused every operator on a Texture; step 2 (ruling R5) defines
     # `*`, `+`, `-`, and `/` and a unary `-` stay E-SORT
     ("arith_texture_divide", "d = texture(pattern: noise, scale: 8) / 2\n", "E-SORT"),

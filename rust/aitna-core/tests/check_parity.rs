@@ -1,12 +1,12 @@
 //! Checker conformance: the Rust `checker::check` must agree with the Python
-//! reference (`aitna/checker.py`) on the four CHECKER-layer codes it owns
-//! (E-RANGE-CHAIN, E-BIND, E-FINISH-NOWITH, E-RELIEF-NODEPTH — the AST-shape
+//! reference (`aitna/checker.py`) on the five CHECKER-layer codes it owns
+//! (E-RANGE-CHAIN, E-UNIT-DIV, E-BIND, E-FINISH-NOWITH, E-RELIEF-NODEPTH — the AST-shape
 //! rules of `grammar_freeze/classify.py`).
 //!
 //! Two contracts, both pinned by `grammar_freeze/gen_check.py`:
 //!
 //! 1. CLEAN over the corpus — every committed, buildable asset is checker-clean
-//!    on these four codes. Since this slice emits *only* these four codes, a
+//!    on these five codes. Since this slice emits *only* these five codes, a
 //!    clean asset means zero diagnostics. The synthetic `_boundary_*` fixtures
 //!    (which parse permissively but are deliberately invalid) are excluded.
 //! 2. POSITIVE over the boundary cases — each `check_cases/` fixture parses and
@@ -29,7 +29,7 @@ fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// Every ACCEPTed corpus asset is checker-clean on the four owned codes.
+/// Every ACCEPTed corpus asset is checker-clean on the five owned codes.
 #[test]
 fn corpus_is_checker_clean() {
     let dir = manifest_dir().join("tests/corpus");
@@ -108,7 +108,7 @@ fn boundary_codes_match_reference() {
         }
     }
 
-    assert_eq!(total, 4, "expected the four boundary cases, found {total}");
+    assert_eq!(total, 5, "expected the five boundary cases, found {total}");
     if !mismatches.is_empty() {
         panic!(
             "{}/{} boundary code mismatches vs the reference checker:\n{}",

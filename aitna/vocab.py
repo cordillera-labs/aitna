@@ -55,11 +55,12 @@ def joint_kind_words():
 # the platform libm, so it cannot be the normative side of the Python/Rust
 # byte-exactness contract (DECISIONS, ruling Q-e). `sqrt` and `deg` stay on
 # `math` — `sqrt` is a correctly-rounded hardware instruction and `deg` is one
-# multiplication.
+# multiplication. `turns(q)` is one multiplication by the f64 `tau`.
 MATH1 = {
     "cos": fmath.cos, "sin": fmath.sin, "tan": fmath.tan,
     "asin": fmath.asin, "acos": fmath.acos, "atan": fmath.atan,
     "sqrt": math.sqrt, "abs": abs, "deg": math.radians,
+    "turns": lambda q: q * math.tau,
     # `floor`/`ceil` round toward -inf / +inf — EXACT on a double, so they stay on
     # `math` like `sqrt` rather than on `fmath` (nothing to reproduce bit-for-bit).
     # They are the explicit escape hatch for integer-ish work, since `Index` is a
@@ -69,6 +70,20 @@ MATH1 = {
     # the language already committed to the floored convention in `mod`.
     "floor": math.floor, "ceil": math.ceil,
 }
+# The postfix angle-unit operators (GRAMMAR_SPEC §3.6) and the function each one
+# denotes: `45°` is `deg(45)`, `(1/7)◌` is `turns(1/7)`. The parsers build a Unary
+# node with the glyph as its op; every consumer reads the function from this table.
+UNIT_OPS = {"°": "deg", "◌": "turns"}
+
+
+def unit_divisor_msg(op: str) -> str:
+    """The E-UNIT-DIV text. `checker.rs` (`unit_divisor_msg`) holds the same text."""
+    return (f"`{op}` is inside a divisor. A unit operator binds tighter than `/`, so "
+            f"`a/b{op}` divides by the angle `b{op}`. Put the quotient in parentheses: "
+            f"`(a/b){op}`. To divide by a value that an angle makes, write the function: "
+            f"`{UNIT_OPS[op]}(b)`.")
+
+
 # `mod(x, n)` = x wrapped into [0, n) (Python `%`, sign of the divisor) — the modulo
 # for tiling/texture coords. It is the prefix spelling of modulo; there is no infix `%`
 # (that glyph is the ratio literal `20%`). See the lexer's stray-`%` diagnostic.

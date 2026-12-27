@@ -65,6 +65,35 @@ pub enum ParseError {
     /// (`parser_postfreeze.pipe_after_clause_msg`, the same text); `key` is the
     /// clause label. See `pipe_after_clause` for the detection.
     PipeAfterClause { span: Span, key: String },
+    /// A postfix angle unit (`°`, `◌`) that the grammar did not take: spaced
+    /// from its operand, on an operand it does not take, or with no operand.
+    /// Parity twin of the reference's `unit_glue_msg` / `unit_operand_msg` /
+    /// `unit_no_operand_msg` (`parser_postfreeze.py`, the same texts). See
+    /// `stray_unit` for the detection.
+    StrayUnit { span: Span, op: &'static str, why: UnitFault },
+}
+
+/// Why the grammar refused a postfix angle unit.
+#[derive(Clone, Debug)]
+pub enum UnitFault {
+    /// Whitespace before the operator. Holds the operand as the message shows it.
+    Spaced(String),
+    /// The operand is a name.
+    OnName(String),
+    /// The operand is another form (a call, a vector, a second unit).
+    OnOperand,
+    /// Nothing before the operator.
+    NoOperand,
+}
+
+/// The function a postfix angle unit denotes (`vocab.UNIT_OPS`): `45°` is
+/// `deg(45)`, `(1/7)◌` is `turns(1/7)`. `None` for any other operator.
+pub(crate) fn unit_fn(op: &str) -> Option<&'static str> {
+    match op {
+        "°" => Some("deg"),
+        "◌" => Some("turns"),
+        _ => None,
+    }
 }
 
 impl ParseError {
@@ -80,6 +109,9 @@ impl ParseError {
                 Span { start: at, end: at }
             }
         };
+        if let Some((op, why)) = stray_unit(&e, toks) {
+            return ParseError::StrayUnit { span, op, why };
+        }
         if let Some((bspan, token)) = applied_value_bracket_token(&e, toks, spans) {
             return ParseError::AppliedValue { span: bspan, token };
         }
@@ -105,6 +137,7 @@ impl ParseError {
             ParseError::WithBlock { span } => *span,
             ParseError::AppliedValue { span, .. } => *span,
             ParseError::PipeAfterClause { span, .. } => *span,
+            ParseError::StrayUnit { span, .. } => *span,
         }
     }
 
@@ -121,7 +154,7 @@ impl ParseError {
     /// and a line index for a full editor diagnostic).
     pub fn message(&self) -> String {
         match self {
-            ParseError::Lex(e) => format!("unexpected {:?}", e.ch),
+            ParseError::Lex(e) => e.message(),
             ParseError::Parse { expected, .. } => format!("expected {expected}"),
             ParseError::WithBlock { .. } => String::from(
                 "`with { … }` is no longer a body block — use `of { … }`. \
@@ -136,6 +169,26 @@ impl ParseError {
                 "unexpected {token}: a value can't take an argument list — \
                  arguments belong in the head's own parentheses, `head(a, b)`."
             ),
+            ParseError::StrayUnit { op, why, .. } => {
+                let func = unit_fn(op).unwrap_or_default();
+                let on = |what: &str, x: &str| {
+                    format!(
+                        "`{op}` takes a number or a parenthesized expression, not {what} — \
+                         write `{func}({x})` or `({x}){op}`."
+                    )
+                };
+                match why {
+                    UnitFault::Spaced(shown) => format!(
+                        "`{op}` must be glued to its operand — write `{shown}{op}`, with no space."
+                    ),
+                    UnitFault::OnName(n) => on(&format!("the name `{n}`"), n),
+                    UnitFault::OnOperand => on("this operand", "x"),
+                    UnitFault::NoOperand => format!(
+                        "`{op}` has no operand — a unit operator follows its number or its \
+                         parenthesized expression, `0.25{op}` or `(1/7){op}`."
+                    ),
+                }
+            }
             ParseError::PipeAfterClause { key, .. } => {
                 let eg = if key == "ease" {
                     " — e.g. `ease: (back.out |> clamp(0, 1))` or `ease: clamp(back.out, 0, 1)`"
@@ -161,8 +214,68 @@ impl std::fmt::Display for ParseError {
             ParseError::WithBlock { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::AppliedValue { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::PipeAfterClause { .. } => write!(f, "parse error: {}", self.message()),
+            ParseError::StrayUnit { .. } => write!(f, "parse error: {}", self.message()),
         }
     }
+}
+
+/// A postfix angle unit where the furthest parse failure lands. The grammar takes
+/// a GLUED unit after a `NUM` and after a grouping `(expr)`, so a unit token at the
+/// failure position is one it could not take. The tokens before it say why.
+fn stray_unit(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> Option<(&'static str, UnitFault)> {
+    let Some(Tok::Op { op: op @ (Op::Degree | Op::Turn), glued }) = toks.get(e.location) else {
+        return None;
+    };
+    let before = &toks[..e.location];
+    let why = match before.last() {
+        Some(Tok::Num(n)) if !glued => UnitFault::Spaced((*n).to_string()),
+        Some(Tok::Op { op: Op::RParen, .. }) if !glued && ends_in_grouping(before) => {
+            UnitFault::Spaced("(…)".to_string())
+        }
+        Some(Tok::Name(n))
+            if *n != "empty" && !matches!(before, [.., Tok::Op { op: Op::Dot, .. }, _]) =>
+        {
+            UnitFault::OnName((*n).to_string())
+        }
+        Some(
+            Tok::Num(_) | Tok::Str(_) | Tok::Name(_) | Tok::Sort(_)
+            | Tok::Op {
+                op: Op::RParen | Op::RBrack | Op::RBrace | Op::Empty | Op::Degree | Op::Turn,
+                ..
+            },
+        ) => UnitFault::OnOperand,
+        _ => UnitFault::NoOperand,
+    };
+    Some((op.as_str(), why))
+}
+
+/// Do these tokens end in a grouping `(expr)`, as opposed to a call's argument
+/// list or a vector? A `(` GLUED to an operand opens an argument list.
+fn ends_in_grouping(toks: &[Tok]) -> bool {
+    let mut depth = 0usize;
+    let mut vector = false;
+    for (i, t) in toks.iter().enumerate().rev() {
+        let Tok::Op { op, glued } = t else { continue };
+        match op {
+            Op::RParen | Op::RBrack | Op::RBrace => depth += 1,
+            Op::LParen | Op::LBrack | Op::LBrace => {
+                depth -= 1;
+                if depth == 0 {
+                    let after_operand = matches!(
+                        toks[..i].last(),
+                        Some(
+                            Tok::Name(_)
+                                | Tok::Op { op: Op::RParen | Op::RBrack | Op::RBrace, .. }
+                        )
+                    );
+                    return !(vector || (*glued && after_operand));
+                }
+            }
+            Op::Comma if depth == 1 => vector = true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// A `|>` where the furthest parse failure lands, right after an `animate`
@@ -617,6 +730,16 @@ fn apply_post(spans: &[(u32, u32)], head: Expr, op: PostOp, hi: usize) -> Expr {
     .spanned(sp)
 }
 
+/// Wrap an operand in its postfix angle unit, if it has one. The node is a
+/// `Unary` whose op is the glyph, and its span covers `[lo, hi)`: the operand, a
+/// grouping's parentheses, and the glyph.
+fn apply_unit(spans: &[(u32, u32)], x: Expr, unit: Option<String>, lo: usize, hi: usize) -> Expr {
+    match unit {
+        Some(op) => ExprKind::Unary(op, Box::new(x)).spanned(span_of(spans, lo, hi)),
+        None => x,
+    }
+}
+
 /// Left-fold a `..` chain into nested first-class `Range` nodes: `a..b..c` →
 /// `Range(Range(a,b), c)` (mirrors the reference `parse_range`; the checker
 /// rejects a chained range via E-RANGE-CHAIN by inspecting the LEFT endpoint).
@@ -841,7 +964,9 @@ peg::parser! {
 
         // ---- atoms ----
         rule atom() -> Expr =
-            lo:position!() n:num_t() hi:position!() { ExprKind::Num(n.to_string()).spanned(span_of(spans, lo, hi)) }
+            lo:position!() n:num_t() hi:position!() u:unit_op()? end:position!() {
+                apply_unit(spans, ExprKind::Num(n.to_string()).spanned(span_of(spans, lo, hi)), u, lo, end)
+            }
             / lo:position!() s:str_t() hi:position!() { ExprKind::Str(s.to_string()).spanned(span_of(spans, lo, hi)) }
             / lo:position!() s:sort_t() hi:position!() { ExprKind::Sort(s.to_string()).spanned(span_of(spans, lo, hi)) }
             / lo:position!() op(Op::Empty) hi:position!() { ExprKind::Empty(None).spanned(span_of(spans, lo, hi)) }
@@ -859,13 +984,23 @@ peg::parser! {
 
         // paren: grouping (1 item) or a vector tuple (2+); no trailing comma
         rule paren() -> Expr =
-            lo:position!() op(Op::LParen) first:expr() rest:(op(Op::Comma) e:expr() { e })* op(Op::RParen) hi:position!() {
+            lo:position!() op(Op::LParen) first:expr() rest:(op(Op::Comma) e:expr() { e })* op(Op::RParen)
+            u:group_unit(rest.is_empty()) hi:position!() {
                 if rest.is_empty() {
-                    first
+                    apply_unit(spans, first, u, lo, hi)
                 } else {
                     let mut v = vec![first]; v.extend(rest); ExprKind::Vec(v).spanned(span_of(spans, lo, hi))
                 }
             }
+        // The postfix angle unit (§3.6): GLUED, on a NUM or on a grouping only. It is
+        // part of the atom, so it binds tighter than every other operator.
+        rule unit_op() -> String =
+            gop(Op::Degree) { "°".into() } / gop(Op::Turn) { "◌".into() }
+        rule group_unit(grouping: bool) -> Option<String> =
+            u:(when(grouping) o:unit_op() { o })? { u }
+        // Zero-width gate: a refusal stays at the position of the unit token.
+        rule when(ok: bool) =
+            {? if ok { Ok(()) } else { Err("an operator or delimiter") } }
         rule list() -> Expr =
             lo:position!() op(Op::LBrack) items:list_items() op(Op::RBrack) hi:position!() { ExprKind::List(items).spanned(span_of(spans, lo, hi)) }
         rule list_items() -> Vec<Expr> =
@@ -1383,6 +1518,48 @@ mod tests {
     /// Parse a single expression and return it (panicking on failure).
     fn one_expr(src: &str) -> Expr {
         parse_expr(src).expect("parses as an expression")
+    }
+
+    // ---- the postfix angle units (§3.6) ----
+
+    #[test]
+    fn an_angle_unit_binds_tighter_than_every_operator() {
+        let src = "-0.25◌";
+        let e = one_expr(src);
+        let ExprKind::Unary(op, x) = &e.kind else { panic!("{e:?}") };
+        assert_eq!(op, "neg");
+        assert!(matches!(&x.kind, ExprKind::Unary(u, n) if u == "◌" && matches!(n.kind, ExprKind::Num(_))));
+        assert_eq!(slice(src, x.span), "0.25◌");
+        let src = "2*(1/7)◌";
+        let e = one_expr(src);
+        let ExprKind::Bin(op, _, r) = &e.kind else { panic!("{e:?}") };
+        assert_eq!(op, "*");
+        assert!(matches!(&r.kind, ExprKind::Unary(u, _) if u == "◌"));
+        assert_eq!(slice(src, r.span), "(1/7)◌", "the span covers the parentheses");
+    }
+
+    #[test]
+    fn a_refused_angle_unit_names_the_spelling_to_write() {
+        // (source, a fragment of the message). The reference raises the same texts
+        // (`parser_postfreeze.unit_glue_msg` and its siblings), at the same column.
+        for (expr, col, want) in [
+            ("0.25 ◌", 5, "write `0.25◌`, with no space"),
+            ("(1/7) ◌", 6, "write `(…)◌`, with no space"),
+            ("frac◌", 4, "write `turns(frac)` or `(frac)◌`"),
+            ("frac °", 5, "write `deg(frac)` or `(frac)°`"),
+            ("cos(1)°", 6, "not this operand"),
+            ("(1, 2)◌", 6, "not this operand"),
+            ("45°°", 4, "not this operand"),
+            ("◌0.25", 0, "has no operand"),
+            ("45°(3)", 4, "a value can't take an argument list"),
+            ("1 + \u{301}2", 4, "a combining mark with no base character"),
+            ("0.25◌\u{301}", 7, "after '◌': no token takes a combining mark here"),
+        ] {
+            let src = format!("d = {expr}");
+            let e = parse(&src).expect_err(expr);
+            assert!(e.message().contains(want), "{expr}: {}", e.message());
+            assert_eq!(e.span().start, 4 + col, "{expr}");
+        }
     }
 
     // ---- located parse-error diagnostics (message + span for IDE use) ----

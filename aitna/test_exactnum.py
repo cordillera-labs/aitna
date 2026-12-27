@@ -290,6 +290,57 @@ def _joints():
     return fails
 
 
+# The postfix angle units and `turns`: the f64-free `turns` factor of each exact
+# angle, and the f64 matrix of each inexact one. The Rust twin is
+# `exactnum_parity.rs::TURN_SRC`, and both pin the same matrices.
+TURN_SRC = """turn_probe = shape {
+  param q: angle in 0°..90° = 30°
+  let s = (1/7)◌
+  where s*7 == tau
+  where q == deg(30)
+  where q*3 == 0.25◌
+  part a = cube(1) |> rotz((1/7)◌)
+  part b = cube(1) |> rotz(-0.25◌)
+  part c = cube(1) |> rotz(45°)
+  part d = cube(1) |> rotz(turns(1/7))
+  part e = cube(1) |> rotz(s + s + s + s + s + s + s)
+  part f = cube(1) |> rotz((sin(0.3))◌)
+  part g = cube(1) |> rotz((sin(0.3))°)
+}
+"""
+
+TURN_MAT = {
+    'a': '{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "1/7"]]]]}',
+    'b': '{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "-1/4"]]]]}',
+    'c': '{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "1/8"]]]]}',
+    'd': '{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "1/7"]]]]}',
+    'e': '{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "1"]]]]}',
+    'f': '{"$": "Mat4", "m": [-0.28212838274277957, -0.9593766599469385, 0.0, 0.0, 0.9593766599469385, -0.28212838274277957, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]}',
+    'g': '{"$": "Mat4", "m": [0.9999866985759094, -0.005157777743696401, 0.0, 0.0, 0.005157777743696401, 0.9999866985759094, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]}',
+}
+
+
+def _turns():
+    from .parser_postfreeze import parse
+    from .checker import check_text
+    from . import ir as IR
+    fails = 0
+
+    def check(ok, msg):
+        nonlocal fails
+        print(f"  {'ok  ' if ok else 'FAIL'}  {msg}")
+        fails += 0 if ok else 1
+
+    nodes = parse(TURN_SRC)
+    wire = IR.asset_to_json(IR.compile_ir(nodes[0], {}, program=nodes))
+    for p in wire["parts"]:
+        got = json.dumps(p["geo"]["mat"], sort_keys=True)
+        check(got == TURN_MAT[p["id"]], f"part {p['id']} carries {TURN_MAT[p['id']][:60]}")
+    check([d.code for d in check_text(TURN_SRC).diagnostics if d.code == "W-WHERE-REST"] == [],
+          "the `where` fold reads a unit exactly: seven (1/7)◌ == tau, 3 * 30° == 0.25◌")
+    return fails
+
+
 def main() -> int:
     print("== exact value layer: the parity fixture ==")
     fails = _fixture()
@@ -297,6 +348,8 @@ def main() -> int:
     fails += _switch()
     print("== exact joint pivots, axes and rests ==")
     fails += _joints()
+    print("== the angle units ==")
+    fails += _turns()
     print(f"\n{'ALL PASS' if not fails else f'{fails} FAILURE(S)'}")
     return 1 if fails else 0
 

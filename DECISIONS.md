@@ -4643,9 +4643,15 @@ These rule open questions of `agent-plans/2026-10-19-zfight-visibility-precision
   circle with nothing marked reads as one full turn, it shows no direction
   (a `mirror` cannot make it wrong), it is a base character that never
   combines with the character before it, and `turns(q)` covers an
-  environment whose font lacks it. The spec work (GRAMMAR_SPEC §1.3, §3, §4,
-  §6, §9.1), the three parsers, `same_source_equiv`, and `cospi`/`sinpi` in
-  the `fmath` golden are still to do.
+  environment whose font lacks it. BUILT 2026-12-27: GRAMMAR_SPEC §1.3, §3.6,
+  §4, §6 and §9.1, the three parsers, both checkers and both evaluators, and
+  `cospi`/`sinpi` in the `fmath` golden. **The divisor error is the checker's
+  (`E-UNIT-DIV`), not the grammar's:** `1/7◌` is the complete tree `1/(7◌)`, so
+  a refusal in the grammar is error-forcing (GRAMMAR_SPEC §9.1). It covers a
+  unit at ANY depth of the right operand of `/`, a call argument included
+  (`1/cos(30°)`), because the ruling says "anywhere in a divisor". The function
+  spelling (`1/cos(deg(30))`) stays legal, and the message names it. The
+  `aitna-eval` round on the full cheatsheet (the plan's §G.2) is still to do.
 - **Q11, the within-part rule: the direction only.** First, overlaps between
   the instances of one instancing operator, decided from the exact instance
   transforms; later, pairs from distinct generating planes. Boolean residue

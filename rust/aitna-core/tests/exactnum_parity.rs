@@ -312,20 +312,24 @@ fn the_where_fold_is_exact() {
 }
 
 fn compile_probe() -> aitna_core::ir::AssetIR {
+    compile_shape(PROBE, "probe")
+}
+
+fn compile_shape(src: &str, shape: &str) -> aitna_core::ir::AssetIR {
     use aitna_core::ast::StmtKind;
     {
-        let prog = aitna_core::parse(PROBE).expect("parse");
+        let prog = aitna_core::parse(src).expect("parse");
         let body = prog
             .iter()
             .find_map(|st| match &st.kind {
-                StmtKind::Shape { name, body } if name == "probe" => Some(body.clone()),
+                StmtKind::Shape { name, body } if name == shape => Some(body.clone()),
                 _ => None,
             })
-            .expect("shape probe");
+            .expect("the shape");
         aitna_core::compile::compile_static(
-            "probe",
+            shape,
             &body,
-            PROBE,
+            src,
             Some("probe.aitna"),
             &std::collections::BTreeMap::new(),
             &prog,
@@ -370,4 +374,47 @@ fn the_compiler_emits_and_reads_ir_6() {
     old["aitna_ir"] = serde_json::json!(5);
     assert!(aitna_core::ir::AssetIR::from_wire(&serde_json::to_string(&old).unwrap()).is_err());
     assert_eq!(aitna_core::ir::AssetIR::migrate(&old).unwrap()["aitna_ir"], 6);
+}
+
+/// The postfix angle units and `turns` (`test_exactnum.py::TURN_SRC`).
+const TURN_SRC: &str = r#"turn_probe = shape {
+  param q: angle in 0°..90° = 30°
+  let s = (1/7)◌
+  where s*7 == tau
+  where q == deg(30)
+  where q*3 == 0.25◌
+  part a = cube(1) |> rotz((1/7)◌)
+  part b = cube(1) |> rotz(-0.25◌)
+  part c = cube(1) |> rotz(45°)
+  part d = cube(1) |> rotz(turns(1/7))
+  part e = cube(1) |> rotz(s + s + s + s + s + s + s)
+  part f = cube(1) |> rotz((sin(0.3))◌)
+  part g = cube(1) |> rotz((sin(0.3))°)
+}
+"#;
+
+/// Each part's matrix on the wire (`test_exactnum.py::TURN_MAT`).
+const TURN_MAT: &[(&str, &str)] = &[
+    ("a", r#"{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "1/7"]]]]}"#),
+    ("b", r#"{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "-1/4"]]]]}"#),
+    ("c", r#"{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "1/8"]]]]}"#),
+    ("d", r#"{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "1/7"]]]]}"#),
+    ("e", r#"{"$": "Mat4", "x": [["rot", "z", ["turns", ["rat", "1"]]]]}"#),
+    ("f", r#"{"$": "Mat4", "m": [-0.28212838274277957, -0.9593766599469385, 0.0, 0.0, 0.9593766599469385, -0.28212838274277957, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]}"#),
+    ("g", r#"{"$": "Mat4", "m": [0.9999866985759094, -0.005157777743696401, 0.0, 0.0, 0.005157777743696401, 0.9999866985759094, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]}"#),
+];
+
+#[test]
+fn the_angle_units_carry_exact_turns() {
+    let v: Value = serde_json::from_str(&compile_shape(TURN_SRC, "turn_probe").to_wire()).unwrap();
+    let parts = v["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), TURN_MAT.len());
+    for (part, (id, want)) in parts.iter().zip(TURN_MAT) {
+        assert_eq!(part["id"], *id);
+        assert_eq!(part["geo"]["mat"], serde_json::from_str::<Value>(want).unwrap(), "part {id}");
+    }
+    let prog = aitna_core::parse(TURN_SRC).expect("parse");
+    let rests: Vec<_> =
+        aitna_core::sem::check(&prog).into_iter().filter(|d| d.code == "W-WHERE-REST").collect();
+    assert!(rests.is_empty(), "the `where` fold reads a unit exactly: {rests:?}");
 }

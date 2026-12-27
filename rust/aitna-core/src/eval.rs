@@ -1247,6 +1247,9 @@ impl<'a> Env<'a> {
                     // domain, and RAISES on a negative like CPython (`sqrt(-0.0)` is
                     // NOT negative, so it passes through as `-0.0`).
                     "√" => Ok(Val::Num(sqrt_num(&v.as_num()?)?)),
+                    // the postfix angle units: `45°` = deg(45), `(1/7)◌` = turns(1/7)
+                    "°" => Ok(Val::Num(crate::exactnum::deg_num(&v.as_num()?))),
+                    "◌" => Ok(Val::Num(crate::exactnum::turns_num(&v.as_num()?))),
                     // `∂ x` — BOUNDARY (`_ev_Unary`, evaluator.py:306): the rim of a
                     // FACE selector becomes real edge geometry (a Group of Paths).
                     // Anything else — a closed solid, an already-edge value — passes
@@ -4298,21 +4301,11 @@ impl<'a> Env<'a> {
             "asin" => Ok(Val::Num(Num::from(libm::asin(self.parg(pos, named, 0, "x")?.as_f64()?)))),
             "acos" => Ok(Val::Num(Num::from(libm::acos(self.parg(pos, named, 0, "x")?.as_f64()?)))),
             "atan" => Ok(Val::Num(Num::from(libm::atan(self.parg(pos, named, 0, "x")?.as_f64()?)))),
-            // `deg` is `math.radians` (`vocab.py:56`) — degrees IN, radians out.
-            // CPython's `m_radians` folds the constant FIRST (`x * (Py_MATH_PI /
-            // 180.0)`); `f64::to_radians` is defined the same way (`const
-            // RADS_PER_DEG: f64 = PI / 180.0; self * RADS_PER_DEG`). Writing
-            // `x * PI / 180.0` instead is a DIFFERENT double — do not.
-            //
-            // An exact `x` gives the exact `x pi / 180`.
-            "deg" => {
-                let x = self.parg(pos, named, 0, "x")?.as_num()?;
-                if let Some(e) = x.ex() {
-                    if let Ok(r) = e.mul(&Exact::pi()).and_then(|r| r.div(&Exact::int(180))) {
-                        return Ok(Val::Num(Num::exact(r)));
-                    }
-                }
-                Ok(Val::Num(Num::from(x.f().to_radians())))
+            // `deg` is `math.radians` (`vocab.MATH1`) — degrees IN, radians out.
+            // `turns` is turns IN, radians out.
+            "deg" => Ok(Val::Num(crate::exactnum::deg_num(&self.parg(pos, named, 0, "x")?.as_num()?))),
+            "turns" => {
+                Ok(Val::Num(crate::exactnum::turns_num(&self.parg(pos, named, 0, "x")?.as_num()?)))
             }
             // `atan2(y, x)` — 0-ULP identical Rust↔CPython (RESEARCH.md:711).
             "atan2" => {

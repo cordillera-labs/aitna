@@ -207,6 +207,15 @@ this predates the chart-coordinate fix by testing an unrelated attach failure on
 the same file. Not something the chart-coordinate slice should or does fix — a
 `compile_static` attach/finish recovery-granularity question of its own.
 
+### In the `peg` grammar, a semantic check AFTER a token moves the failure past that token
+
+`peg` reports the furthest position that a rule reached. A rule that consumes a
+token and then refuses it (`o:unit_op() {? if ok {…} else {Err(…)} }`) puts the
+failure on the NEXT token, so an error detector that reads `toks[e.location]`
+does not see the token at fault. Put the check in a zero-width rule BEFORE the
+token (`parser.rs`, `when(ok)`, used by `group_unit`). `(1, 2)◌` was the case: its
+error lost the angle-unit message and pointed one column to the right.
+
 ### Adding a field to a Rust struct variant breaks every positional destructure
 
 E.g. adding `Stmt::Let.ann` broke ~15 positional destructures across 5 Rust files
