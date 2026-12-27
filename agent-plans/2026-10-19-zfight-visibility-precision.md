@@ -5,14 +5,12 @@ answers with an exact gap from the denotation and a visibility model from a
 render target"). **Part 2's approach is RATIFIED as a direction** (DECISIONS, "The value
 layer is EXACT; a float is a lowering", 2026-10-20). **No other Part is
 ratified. Part 0.1 SHIPPED** (#13, with the
-follow-up #14). **Part 1 is IMPLEMENTED, not ratified** (2026-10-20, branch
-`worktree-agent-acdd5805cb7f00110`): the number type in both kernels, its
-constants and its parity fixture, as a standalone module that nothing calls
-yet (§E Part 1, §J.5). **Part 2 is RELEASED as IR 6.0** (approved by
-Alex 2026-10-22; built on `zfight/part2-exact-values`, PR #28, the release on
-`zfight/ir6-release`; §E Part 2, §J.6, §J.8): SHIPPED on merge. The
+follow-up #14). **Part 1 SHIPPED** (PR #19, merged 2026-10-21): the number type
+in both kernels, its constants and its parity fixture (§E Part 1, §J.5).
+**Part 2 SHIPPED as IR 6.0** (approved by Alex 2026-10-22; PR #36, merged
+2026-10-22, which carries the commits of #28; §E Part 2, §J.6, §J.8). The
 development switch is deleted. **Part 3 is SURVEYED and DESIGNED, and its rulings Q17 to Q25 are RATIFIED**
-(Alex, 2026-10-22; branch `zfight/part3-survey`; §E Part 3, §K, DECISIONS).
+(Alex, 2026-10-22; PR #33; §E Part 3, §K, DECISIONS); it is not built.
 **Part 0.2 is BLOCKED** until the within-part rule is designed
 to meet the goal of a useful authoring lint (Alex, 2026-10-19; §D.2); its direction is ruled (Q11). Revised
 after design review round 1 (PR #11; §H) and round 2 (PR #15; §I), and with

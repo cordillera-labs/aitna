@@ -3,7 +3,8 @@
 **Date:** 2026-10-21
 **Status:** RATIFIED 2026-10-21: Alex ruled S1–S11 (§13) as proposed
 (DECISIONS, "Composed surface appearance: a channel reads the surface
-sample"). Steps 1–5 (§14) are in progress. Earlier status: MEASURED and
+sample"). Steps 1–5 (§14) are MERGED (2026-10-23): PR #27, with the follow-ups
+#29 (§14.2) and #30. Step 6 is next. Earlier status: MEASURED and
 DESIGNED. The evidence is
 `tools/render_parity_REPORT.md`. Alex set the scope on 2026-10-21: plan the
 whole feature, with `Frame` support for solid patterns from the start, a
