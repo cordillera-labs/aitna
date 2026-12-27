@@ -135,7 +135,7 @@ test("Variants drawer uses typed choices and shared, resettable model overrides"
       share: await window.__ideTest.computeShareLinkTest(),
     }));
     assert.equal(selected.source, initial.before, "a variant control rewrote authored source");
-    assert.equal(selected.share.payload.params.tooth_count, 20,
+    assert.equal(selected.share.payload.view.params.tooth_count, 20,
       "the variant was not bound into the existing share/export state");
 
     await page.click('#variants-view .variant-item[data-param="tooth_count"] .variant-reset');
@@ -144,7 +144,7 @@ test("Variants drawer uses typed choices and shared, resettable model overrides"
       share: await window.__ideTest.computeShareLinkTest(),
     }));
     assert.equal(reset.source, initial.before);
-    assert.equal(Object.hasOwn(reset.share.payload.params, "tooth_count"), false,
+    assert.equal(Object.hasOwn(reset.share.payload.view.params, "tooth_count"), false,
       "reset should remove the override instead of replacing the source default");
   });
 
@@ -169,10 +169,10 @@ test("randomize buttons sample declared domains without rewriting source",
         // Avoid probabilistic tests: force the end of each declared domain.
         Math.random = () => 0.999999;
         tooth.querySelector(".variant-random").click();
-        one = (await window.__ideTest.computeShareLinkTest()).payload.params;
+        one = (await window.__ideTest.computeShareLinkTest()).payload.view.params;
         Math.random = () => 0;
         document.querySelector("#variants-view .variant-random-all").click();
-        all = (await window.__ideTest.computeShareLinkTest()).payload.params;
+        all = (await window.__ideTest.computeShareLinkTest()).payload.view.params;
       } finally {
         Math.random = originalRandom;
       }
@@ -223,7 +223,7 @@ test("Variants padlocks freeze UI edits and randomization; LOCK IN commits the p
         Math.random = () => 0;
         document.querySelector("#variants-view .variant-random-all").click();
       } finally { Math.random = oldRandom; }
-      const params = (await window.__ideTest.computeShareLinkTest()).payload.params;
+      const params = (await window.__ideTest.computeShareLinkTest()).payload.view.params;
       return { freeze, params };
     });
     assert.equal(locked.freeze.locked, "true");
@@ -260,7 +260,7 @@ test("Variants padlocks freeze UI edits and randomization; LOCK IN commits the p
     }, null, { timeout: 100_000 });
     const committed = await page.evaluate(async () => ({
       source: window.__ideTest.getState().source,
-      params: (await window.__ideTest.computeShareLinkTest()).payload.params,
+      params: (await window.__ideTest.computeShareLinkTest()).payload.view.params,
       noChanges: document.querySelector("#variants-view .variant-lock-in").disabled,
     }));
     assert.notEqual(committed.source, original);
@@ -270,6 +270,7 @@ test("Variants padlocks freeze UI edits and randomization; LOCK IN commits the p
 
     // Preview a fresh value and verify GLB export warns that the source differs.
     await page.selectOption('#variants-view select[data-param="tooth_count"]', "0");
+    await page.click("#export-menu > summary");
     await page.click("#export-glb-btn");
     const glbWarning = await page.evaluate(() => ({
       visible: !document.getElementById("preview-export-modal-bg").hidden,
@@ -296,7 +297,7 @@ test("export warning can LOCK IN source defaults before source download",
     }, null, { timeout: 100_000 });
     const final = await page.evaluate(async () => ({
       file: window.__ideTest.getState().editorPath,
-      preview: (await window.__ideTest.computeShareLinkTest()).payload.params,
+      preview: (await window.__ideTest.computeShareLinkTest()).payload.view.params,
     }));
     assert.ok(!Object.hasOwn(final.preview, "tooth_count"),
       "export's LOCK IN path left a stale preview override");
