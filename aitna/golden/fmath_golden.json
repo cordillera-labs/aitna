@@ -1,5 +1,5 @@
 {
-  "_note": "Byte-exact transcendental contract (DECISIONS, ruling Q-e). Each case pins one libm result as a 64-bit pattern: `fn` applied to `args` (argument bit patterns, hex) returns `want`. Minted by the Rust side (rust/aitna-core/tests/fmath_golden.rs, REGOLD=1) because the `libm` crate is the normative algorithm; verified by BOTH that suite and aitna/test_fmath.py against the pure-Python port aitna/fmath.py. `why` records what a case covers. Compare bit patterns, never floats with a tolerance.",
+  "_note": "Byte-exact transcendental contract (DECISIONS, ruling Q-e). Each case pins one libm result as a 64-bit pattern: `fn` applied to `args` (argument bit patterns, hex) returns `want`. Minted by the Rust side (rust/aitna-core/tests/fmath_golden.rs, REGOLD=1) because the `libm` crate is the normative algorithm (for `sinpi` and `cospi`, which the crate does not have, rust/aitna-core/src/fmath.rs is); verified by BOTH that suite and aitna/test_fmath.py against the pure-Python port aitna/fmath.py. `why` records what a case covers. Compare bit patterns, never floats with a tolerance.",
   "_sensitivity": "Each `witness for <name>` case FAILS if that constant in aitna/fmath.py moves by one ULP — the sweep was searched for exactly that. The remaining libm coefficients are the low-order polynomial tails (S3..S6, C3..C6, AT[3..10], T[4..12], the pi/2 tail terms, the inexact-flag epsilons). A one-ULP change to those cannot alter ANY binary64 result: their terms already sit tens of binary places below the final rounding. No probe can detect them, so their correctness rests on the transcription check against the crate's bit patterns, not on this file.",
   "cases": [
     {
@@ -11240,6 +11240,1878 @@
       "fn": "tan",
       "want": "bfe51114e19cd21a",
       "why": "witness for _T[3]"
+    },
+    {
+      "args": [
+        "c000000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "8000000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "bff8000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "3ff0000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "bff0000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "8000000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "bfe0000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "bff0000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "0000000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "0000000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "3fe0000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "3ff0000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "3ff0000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "0000000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "3ff8000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "bff0000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "4000000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "0000000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "8000000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "8000000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "3fd0000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "3fe6a09e667f3bcd",
+      "why": "octant boundary"
+    },
+    {
+      "args": [
+        "3fe8000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "3fe6a09e667f3bcc",
+      "why": "octant boundary"
+    },
+    {
+      "args": [
+        "3ff4000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "bfe6a09e667f3bcd",
+      "why": "octant boundary"
+    },
+    {
+      "args": [
+        "3ffc000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "bfe6a09e667f3bcc",
+      "why": "octant boundary"
+    },
+    {
+      "args": [
+        "bfd0000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "bfe6a09e667f3bcd",
+      "why": "octant boundary"
+    },
+    {
+      "args": [
+        "3fcfffffffffffff"
+      ],
+      "fn": "sinpi",
+      "want": "3fe6a09e667f3bcd",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fd0000000000001"
+      ],
+      "fn": "sinpi",
+      "want": "3fe6a09e667f3bce",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fdfffffffffffff"
+      ],
+      "fn": "sinpi",
+      "want": "3ff0000000000000",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fe0000000000001"
+      ],
+      "fn": "sinpi",
+      "want": "3ff0000000000000",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fe7ffffffffffff"
+      ],
+      "fn": "sinpi",
+      "want": "3fe6a09e667f3bcf",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fe8000000000001"
+      ],
+      "fn": "sinpi",
+      "want": "3fe6a09e667f3bca",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fefffffffffffff"
+      ],
+      "fn": "sinpi",
+      "want": "3cb921fb54442d18",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ff0000000000001"
+      ],
+      "fn": "sinpi",
+      "want": "bcc921fb54442d18",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ff3ffffffffffff"
+      ],
+      "fn": "sinpi",
+      "want": "bfe6a09e667f3bc8",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ff4000000000001"
+      ],
+      "fn": "sinpi",
+      "want": "bfe6a09e667f3bd1",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ff7ffffffffffff"
+      ],
+      "fn": "sinpi",
+      "want": "bff0000000000000",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ff8000000000001"
+      ],
+      "fn": "sinpi",
+      "want": "bff0000000000000",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ffbffffffffffff"
+      ],
+      "fn": "sinpi",
+      "want": "bfe6a09e667f3bd1",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ffc000000000001"
+      ],
+      "fn": "sinpi",
+      "want": "bfe6a09e667f3bc8",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fffffffffffffff"
+      ],
+      "fn": "sinpi",
+      "want": "bcc921fb54442d18",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "4000000000000001"
+      ],
+      "fn": "sinpi",
+      "want": "3cd921fb54442d18",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "0000000000000001"
+      ],
+      "fn": "sinpi",
+      "want": "0000000000000003",
+      "why": "small argument"
+    },
+    {
+      "args": [
+        "0010000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "002921fb54442d18",
+      "why": "small argument"
+    },
+    {
+      "args": [
+        "01a56e1fc2f8f359"
+      ],
+      "fn": "sinpi",
+      "want": "01c0d4cab14b6bc0",
+      "why": "small argument"
+    },
+    {
+      "args": [
+        "3bc79ca10c924223"
+      ],
+      "fn": "sinpi",
+      "want": "3be28b70caa3e9f8",
+      "why": "small argument"
+    },
+    {
+      "args": [
+        "3e112e0be826d695"
+      ],
+      "fn": "sinpi",
+      "want": "3e2afc6f70213be6",
+      "why": "small argument"
+    },
+    {
+      "args": [
+        "be112e0be826d695"
+      ],
+      "fn": "sinpi",
+      "want": "be2afc6f70213be6",
+      "why": "small argument"
+    },
+    {
+      "args": [
+        "430c6bf526340004"
+      ],
+      "fn": "sinpi",
+      "want": "3ff0000000000000",
+      "why": "large argument, exact reduction"
+    },
+    {
+      "args": [
+        "4330000000000001"
+      ],
+      "fn": "sinpi",
+      "want": "0000000000000000",
+      "why": "large argument, exact reduction"
+    },
+    {
+      "args": [
+        "4340000000000001"
+      ],
+      "fn": "sinpi",
+      "want": "0000000000000000",
+      "why": "large argument, exact reduction"
+    },
+    {
+      "args": [
+        "7e37e43c8800759c"
+      ],
+      "fn": "sinpi",
+      "want": "0000000000000000",
+      "why": "large argument, exact reduction"
+    },
+    {
+      "args": [
+        "c0c81cd000000000"
+      ],
+      "fn": "sinpi",
+      "want": "3fed906bcf328d46",
+      "why": "large argument, exact reduction"
+    },
+    {
+      "args": [
+        "7ff0000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "7ff8000000000000",
+      "why": "non-finite"
+    },
+    {
+      "args": [
+        "fff0000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "7ff8000000000000",
+      "why": "non-finite"
+    },
+    {
+      "args": [
+        "7ff8000000000000"
+      ],
+      "fn": "sinpi",
+      "want": "7ff8000000000000",
+      "why": "non-finite"
+    },
+    {
+      "args": [
+        "3fe5555555555555"
+      ],
+      "fn": "sinpi",
+      "want": "3febb67ae8584cab",
+      "why": "1/3 turn"
+    },
+    {
+      "args": [
+        "3ff5555555555555"
+      ],
+      "fn": "sinpi",
+      "want": "bfebb67ae8584ca9",
+      "why": "2/3 turn"
+    },
+    {
+      "args": [
+        "3fd999999999999a"
+      ],
+      "fn": "sinpi",
+      "want": "3fee6f0e13445500",
+      "why": "1/5 turn"
+    },
+    {
+      "args": [
+        "3fe999999999999a"
+      ],
+      "fn": "sinpi",
+      "want": "3fe2cf2304755a5d",
+      "why": "2/5 turn"
+    },
+    {
+      "args": [
+        "3fd2492492492492"
+      ],
+      "fn": "sinpi",
+      "want": "3fe904c37505de4a",
+      "why": "1/7 turn"
+    },
+    {
+      "args": [
+        "3fe2492492492492"
+      ],
+      "fn": "sinpi",
+      "want": "3fef329c0558e969",
+      "why": "2/7 turn"
+    },
+    {
+      "args": [
+        "3fcc71c71c71c71c"
+      ],
+      "fn": "sinpi",
+      "want": "3fe491b7523c161c",
+      "why": "1/9 turn"
+    },
+    {
+      "args": [
+        "3fdc71c71c71c71c"
+      ],
+      "fn": "sinpi",
+      "want": "3fef838b8c811c17",
+      "why": "2/9 turn"
+    },
+    {
+      "args": [
+        "3fc745d1745d1746"
+      ],
+      "fn": "sinpi",
+      "want": "3fe14cedf8bb580b",
+      "why": "1/11 turn"
+    },
+    {
+      "args": [
+        "3fd745d1745d1746"
+      ],
+      "fn": "sinpi",
+      "want": "3fed1bb48eee2c14",
+      "why": "2/11 turn"
+    },
+    {
+      "args": [
+        "3fc5555555555555"
+      ],
+      "fn": "sinpi",
+      "want": "3fdfffffffffffff",
+      "why": "1/12 turn"
+    },
+    {
+      "args": [
+        "3fd5555555555555"
+      ],
+      "fn": "sinpi",
+      "want": "3febb67ae8584caa",
+      "why": "2/12 turn"
+    },
+    {
+      "args": [
+        "400e6cb5be615b84"
+      ],
+      "fn": "sinpi",
+      "want": "bfe28ec349caabf1",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400a321f47c72770"
+      ],
+      "fn": "sinpi",
+      "want": "bfe84c70e0627cb1",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "40042e75d7c8e7be"
+      ],
+      "fn": "sinpi",
+      "want": "3fefeb34376ca24f",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3ffa452abe320908"
+      ],
+      "fn": "sinpi",
+      "want": "bfecdf8aa6282e59",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c008087e0f727064"
+      ],
+      "fn": "sinpi",
+      "want": "3f8aadd19d79a1ff",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3fe479f0cbc2a0c0"
+      ],
+      "fn": "sinpi",
+      "want": "3fecf5996ac7919d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c008593d893d3b64"
+      ],
+      "fn": "sinpi",
+      "want": "3fc177b6a7dd4e3b",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "40046428f1c9b1d2"
+      ],
+      "fn": "sinpi",
+      "want": "3fef9f7fa790e177",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "4002246b023cd530"
+      ],
+      "fn": "sinpi",
+      "want": "3fe7db0406aaf2f3",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfe6d156d7f0ccc8"
+      ],
+      "fn": "sinpi",
+      "want": "bfe9187a5f37f76b",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "4009312b90c0a5fe"
+      ],
+      "fn": "sinpi",
+      "want": "bfdce0b08dbe97ba",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3ff49d30e3c40d28"
+      ],
+      "fn": "sinpi",
+      "want": "bfe92f42a647a68e",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3ff3c07d2e7fe6c8"
+      ],
+      "fn": "sinpi",
+      "want": "bfe57fafe4bbb564",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bff863c56999c520"
+      ],
+      "fn": "sinpi",
+      "want": "3fefe806b1e4bff4",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400f2b3a89d31d6c"
+      ],
+      "fn": "sinpi",
+      "want": "bfd4851656bf76c9",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3fed867dd145f838"
+      ],
+      "fn": "sinpi",
+      "want": "3fcecad2026cb4bc",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfed066ae5fcb630"
+      ],
+      "fn": "sinpi",
+      "want": "bfd26d6c5c18b50d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400144dd90e65d5a"
+      ],
+      "fn": "sinpi",
+      "want": "3fde96fdfcc58cb2",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bffea607e561aee4"
+      ],
+      "fn": "sinpi",
+      "want": "3fd0c8bc1a058372",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c0035d32e4b26af4"
+      ],
+      "fn": "sinpi",
+      "want": "bfef01de9c3e1e0f",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bff5540083af6654"
+      ],
+      "fn": "sinpi",
+      "want": "3febb24b3f25a5c5",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfd87ac322a5c800"
+      ],
+      "fn": "sinpi",
+      "want": "bfedd81cb51612b4",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c00532583779e210"
+      ],
+      "fn": "sinpi",
+      "want": "bfec87ffcec74330",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfbdd7497da1de40"
+      ],
+      "fn": "sinpi",
+      "want": "bfd6eaad02b61050",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c009cd6cfc21758c"
+      ],
+      "fn": "sinpi",
+      "want": "3fe4ce414ca5b575",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400488375acdce6a"
+      ],
+      "fn": "sinpi",
+      "want": "3fef4dd00caca684",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3fc8f28d82668060"
+      ],
+      "fn": "sinpi",
+      "want": "3fe26461c5aaca65",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3ffae012d3d6cae4"
+      ],
+      "fn": "sinpi",
+      "want": "bfeb08cb0d860f57",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "4006cbe8422a7bc2"
+      ],
+      "fn": "sinpi",
+      "want": "3fdd222a365a6219",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3fde128f78f99100"
+      ],
+      "fn": "sinpi",
+      "want": "3fefdb5bfb4142cd",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400e24b18b5645d2"
+      ],
+      "fn": "sinpi",
+      "want": "bfe55191240d81a2",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "4004f6cbb479ed72"
+      ],
+      "fn": "sinpi",
+      "want": "3fedbbed993aa877",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c00760255610b122"
+      ],
+      "fn": "sinpi",
+      "want": "bfcf12dcf386458d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400b105e228eb8b4"
+      ],
+      "fn": "sinpi",
+      "want": "bfeddcbd22a0bf0f",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bff4a2f7eca3913c"
+      ],
+      "fn": "sinpi",
+      "want": "3fe9459792faf64d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400008677585d8e0"
+      ],
+      "fn": "sinpi",
+      "want": "3f8a66d21fe69781",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3fcad3c6cd1bfd00"
+      ],
+      "fn": "sinpi",
+      "want": "3fe3948ce29d42ee",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfc945f0555154e0"
+      ],
+      "fn": "sinpi",
+      "want": "bfe299d2f861c0e1",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400a89b0ec24191c"
+      ],
+      "fn": "sinpi",
+      "want": "bfeade4d694a1118",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c00a17aae3dde736"
+      ],
+      "fn": "sinpi",
+      "want": "3fe76f0f40d7f550",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c002e077e7bc7acc"
+      ],
+      "fn": "sinpi",
+      "want": "bfeceffeb17db4a1",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bf7ed10613577000"
+      ],
+      "fn": "sinpi",
+      "want": "bf983372a6b6e66d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c00426a47f94648c"
+      ],
+      "fn": "sinpi",
+      "want": "bfeff19ca2d80be3",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400bcbc60a27d2ae"
+      ],
+      "fn": "sinpi",
+      "want": "bfefe5b9857d1bbd",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "4003b188a6403e30"
+      ],
+      "fn": "sinpi",
+      "want": "3fefc4baacf0c424",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfff0ad8e997c984"
+      ],
+      "fn": "sinpi",
+      "want": "3fc7ed1dfc8825fd",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfee57b601ea3df0"
+      ],
+      "fn": "sinpi",
+      "want": "bfc4bc470accac2c",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c0065904382c8288"
+      ],
+      "fn": "sinpi",
+      "want": "bfe3562cc04f776f",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bff367d8489488c0"
+      ],
+      "fn": "sinpi",
+      "want": "3fe3d6be6df8c77d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "40028bd3721c1a3a"
+      ],
+      "fn": "sinpi",
+      "want": "3feaecd635026787",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3ff26dedcf559048"
+      ],
+      "fn": "sinpi",
+      "want": "bfdd625af74fab96",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bf7ba24d4bed2000"
+      ],
+      "fn": "sinpi",
+      "want": "bf95b3ba4ebe06a3",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bffb6811d9ec93e0"
+      ],
+      "fn": "sinpi",
+      "want": "3fe91ad0e31a8946",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c00c684d1ec3e14e"
+      ],
+      "fn": "sinpi",
+      "want": "3fef975ef84b7ffb",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfdee591b2e86f10"
+      ],
+      "fn": "sinpi",
+      "want": "bfeff3fd79c0dad5",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "4005b8e718cef95c"
+      ],
+      "fn": "sinpi",
+      "want": "3fe8f4b472c410f8",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3fe11156012336d8"
+      ],
+      "fn": "sinpi",
+      "want": "3fefd308eebf145c",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "40023594bb8e6e84"
+      ],
+      "fn": "sinpi",
+      "want": "3fe868a2c3c85b93",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400e33a91e2382ce"
+      ],
+      "fn": "sinpi",
+      "want": "bfe4c3e02a6501b1",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c0092129518db6ca"
+      ],
+      "fn": "sinpi",
+      "want": "3fdb77702fb69de3",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c000000000000000"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "bff8000000000000"
+      ],
+      "fn": "cospi",
+      "want": "0000000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "bff0000000000000"
+      ],
+      "fn": "cospi",
+      "want": "bff0000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "bfe0000000000000"
+      ],
+      "fn": "cospi",
+      "want": "0000000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "0000000000000000"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "3fe0000000000000"
+      ],
+      "fn": "cospi",
+      "want": "0000000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "3ff0000000000000"
+      ],
+      "fn": "cospi",
+      "want": "bff0000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "3ff8000000000000"
+      ],
+      "fn": "cospi",
+      "want": "0000000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "4000000000000000"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "8000000000000000"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "exact at a quarter turn"
+    },
+    {
+      "args": [
+        "3fd0000000000000"
+      ],
+      "fn": "cospi",
+      "want": "3fe6a09e667f3bcc",
+      "why": "octant boundary"
+    },
+    {
+      "args": [
+        "3fe8000000000000"
+      ],
+      "fn": "cospi",
+      "want": "bfe6a09e667f3bcd",
+      "why": "octant boundary"
+    },
+    {
+      "args": [
+        "3ff4000000000000"
+      ],
+      "fn": "cospi",
+      "want": "bfe6a09e667f3bcc",
+      "why": "octant boundary"
+    },
+    {
+      "args": [
+        "3ffc000000000000"
+      ],
+      "fn": "cospi",
+      "want": "3fe6a09e667f3bcd",
+      "why": "octant boundary"
+    },
+    {
+      "args": [
+        "bfd0000000000000"
+      ],
+      "fn": "cospi",
+      "want": "3fe6a09e667f3bcc",
+      "why": "octant boundary"
+    },
+    {
+      "args": [
+        "3fcfffffffffffff"
+      ],
+      "fn": "cospi",
+      "want": "3fe6a09e667f3bcc",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fd0000000000001"
+      ],
+      "fn": "cospi",
+      "want": "3fe6a09e667f3bcc",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fdfffffffffffff"
+      ],
+      "fn": "cospi",
+      "want": "3ca921fb54442d18",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fe0000000000001"
+      ],
+      "fn": "cospi",
+      "want": "bcb921fb54442d18",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fe7ffffffffffff"
+      ],
+      "fn": "cospi",
+      "want": "bfe6a09e667f3bca",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fe8000000000001"
+      ],
+      "fn": "cospi",
+      "want": "bfe6a09e667f3bcf",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fefffffffffffff"
+      ],
+      "fn": "cospi",
+      "want": "bff0000000000000",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ff0000000000001"
+      ],
+      "fn": "cospi",
+      "want": "bff0000000000000",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ff3ffffffffffff"
+      ],
+      "fn": "cospi",
+      "want": "bfe6a09e667f3bd1",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ff4000000000001"
+      ],
+      "fn": "cospi",
+      "want": "bfe6a09e667f3bc8",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ff7ffffffffffff"
+      ],
+      "fn": "cospi",
+      "want": "bcc921fb54442d18",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ff8000000000001"
+      ],
+      "fn": "cospi",
+      "want": "3cc921fb54442d18",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ffbffffffffffff"
+      ],
+      "fn": "cospi",
+      "want": "3fe6a09e667f3bc8",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3ffc000000000001"
+      ],
+      "fn": "cospi",
+      "want": "3fe6a09e667f3bd1",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "3fffffffffffffff"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "4000000000000001"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "one ulp from an octant boundary"
+    },
+    {
+      "args": [
+        "0000000000000001"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "small argument"
+    },
+    {
+      "args": [
+        "0010000000000000"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "small argument"
+    },
+    {
+      "args": [
+        "01a56e1fc2f8f359"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "small argument"
+    },
+    {
+      "args": [
+        "3bc79ca10c924223"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "small argument"
+    },
+    {
+      "args": [
+        "3e112e0be826d695"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "small argument"
+    },
+    {
+      "args": [
+        "be112e0be826d695"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "small argument"
+    },
+    {
+      "args": [
+        "430c6bf526340004"
+      ],
+      "fn": "cospi",
+      "want": "0000000000000000",
+      "why": "large argument, exact reduction"
+    },
+    {
+      "args": [
+        "4330000000000001"
+      ],
+      "fn": "cospi",
+      "want": "bff0000000000000",
+      "why": "large argument, exact reduction"
+    },
+    {
+      "args": [
+        "4340000000000001"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "large argument, exact reduction"
+    },
+    {
+      "args": [
+        "7e37e43c8800759c"
+      ],
+      "fn": "cospi",
+      "want": "3ff0000000000000",
+      "why": "large argument, exact reduction"
+    },
+    {
+      "args": [
+        "c0c81cd000000000"
+      ],
+      "fn": "cospi",
+      "want": "3fd87de2a6aea963",
+      "why": "large argument, exact reduction"
+    },
+    {
+      "args": [
+        "7ff0000000000000"
+      ],
+      "fn": "cospi",
+      "want": "7ff8000000000000",
+      "why": "non-finite"
+    },
+    {
+      "args": [
+        "fff0000000000000"
+      ],
+      "fn": "cospi",
+      "want": "7ff8000000000000",
+      "why": "non-finite"
+    },
+    {
+      "args": [
+        "7ff8000000000000"
+      ],
+      "fn": "cospi",
+      "want": "7ff8000000000000",
+      "why": "non-finite"
+    },
+    {
+      "args": [
+        "3fe5555555555555"
+      ],
+      "fn": "cospi",
+      "want": "bfdffffffffffffe",
+      "why": "1/3 turn"
+    },
+    {
+      "args": [
+        "3ff5555555555555"
+      ],
+      "fn": "cospi",
+      "want": "bfe0000000000002",
+      "why": "2/3 turn"
+    },
+    {
+      "args": [
+        "3fd999999999999a"
+      ],
+      "fn": "cospi",
+      "want": "3fd3c6ef372fe94e",
+      "why": "1/5 turn"
+    },
+    {
+      "args": [
+        "3fe999999999999a"
+      ],
+      "fn": "cospi",
+      "want": "bfe9e3779b97f4a8",
+      "why": "2/5 turn"
+    },
+    {
+      "args": [
+        "3fd2492492492492"
+      ],
+      "fn": "cospi",
+      "want": "3fe3f3a0e28bedd2",
+      "why": "1/7 turn"
+    },
+    {
+      "args": [
+        "3fe2492492492492"
+      ],
+      "fn": "cospi",
+      "want": "bfcc7b90e302457f",
+      "why": "2/7 turn"
+    },
+    {
+      "args": [
+        "3fcc71c71c71c71c"
+      ],
+      "fn": "cospi",
+      "want": "3fe8836fa2cf5039",
+      "why": "1/9 turn"
+    },
+    {
+      "args": [
+        "3fdc71c71c71c71c"
+      ],
+      "fn": "cospi",
+      "want": "3fc63a1a7e0b738c",
+      "why": "2/9 turn"
+    },
+    {
+      "args": [
+        "3fc745d1745d1746"
+      ],
+      "fn": "cospi",
+      "want": "3feaeb8c8764f0ba",
+      "why": "1/11 turn"
+    },
+    {
+      "args": [
+        "3fd745d1745d1746"
+      ],
+      "fn": "cospi",
+      "want": "3fda9628d9c712b5",
+      "why": "2/11 turn"
+    },
+    {
+      "args": [
+        "3fc5555555555555"
+      ],
+      "fn": "cospi",
+      "want": "3febb67ae8584cab",
+      "why": "1/12 turn"
+    },
+    {
+      "args": [
+        "3fd5555555555555"
+      ],
+      "fn": "cospi",
+      "want": "3fe0000000000000",
+      "why": "2/12 turn"
+    },
+    {
+      "args": [
+        "400e6cb5be615b84"
+      ],
+      "fn": "cospi",
+      "want": "3fea11c366b09f9d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400a321f47c72770"
+      ],
+      "fn": "cospi",
+      "want": "bfe4d291f8f8885d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "40042e75d7c8e7be"
+      ],
+      "fn": "cospi",
+      "want": "bfb23abf8a72a9a8",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3ffa452abe320908"
+      ],
+      "fn": "cospi",
+      "want": "3fdb97b41901bd7c",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c008087e0f727064"
+      ],
+      "fn": "cospi",
+      "want": "bfefff4e0ceafa0d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3fe479f0cbc2a0c0"
+      ],
+      "fn": "cospi",
+      "want": "bfdb3aa07888e5d8",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c008593d893d3b64"
+      ],
+      "fn": "cospi",
+      "want": "bfefb35cab0dfa41",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "40046428f1c9b1d2"
+      ],
+      "fn": "cospi",
+      "want": "bfc396cd94493df0",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "4002246b023cd530"
+      ],
+      "fn": "cospi",
+      "want": "3fe554260bb9aca0",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfe6d156d7f0ccc8"
+      ],
+      "fn": "cospi",
+      "want": "bfe3dacf13867da8",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "4009312b90c0a5fe"
+      ],
+      "fn": "cospi",
+      "want": "bfec8eab92bd022a",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3ff49d30e3c40d28"
+      ],
+      "fn": "cospi",
+      "want": "bfe3bde126cc109b",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3ff3c07d2e7fe6c8"
+      ],
+      "fn": "cospi",
+      "want": "bfe7b3ced14bddf0",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bff863c56999c520"
+      ],
+      "fn": "cospi",
+      "want": "3fb39226c8586d2d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400f2b3a89d31d6c"
+      ],
+      "fn": "cospi",
+      "want": "3fee4f84d2654317",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3fed867dd145f838"
+      ],
+      "fn": "cospi",
+      "want": "bfef0f6d37a6557c",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfed066ae5fcb630"
+      ],
+      "fn": "cospi",
+      "want": "bfeea51582d3a7e8",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400144dd90e65d5a"
+      ],
+      "fn": "cospi",
+      "want": "3fec1bad14dfc4da",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bffea607e561aee4"
+      ],
+      "fn": "cospi",
+      "want": "3feee1468aaa57fe",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c0035d32e4b26af4"
+      ],
+      "fn": "cospi",
+      "want": "3fcfa27c05eb446c",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bff5540083af6654"
+      ],
+      "fn": "cospi",
+      "want": "bfe0073dfc0aaf9b",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfd87ac322a5c800"
+      ],
+      "fn": "cospi",
+      "want": "3fd717de9d8a8bac",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c00532583779e210"
+      ],
+      "fn": "cospi",
+      "want": "bfdcfb04be1b4132",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfbdd7497da1de40"
+      ],
+      "fn": "cospi",
+      "want": "3fede0d10134c92e",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c009cd6cfc21758c"
+      ],
+      "fn": "cospi",
+      "want": "bfe85022db028285",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400488375acdce6a"
+      ],
+      "fn": "cospi",
+      "want": "bfca8d4226eb0236",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3fc8f28d82668060"
+      ],
+      "fn": "cospi",
+      "want": "3fea2fbb0735cbf6",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3ffae012d3d6cae4"
+      ],
+      "fn": "cospi",
+      "want": "3fe11f17452555cd",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "4006cbe8422a7bc2"
+      ],
+      "fn": "cospi",
+      "want": "bfec7e0687b155c9",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3fde128f78f99100"
+      ],
+      "fn": "cospi",
+      "want": "3fb82f7f31f1e75d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400e24b18b5645d2"
+      ],
+      "fn": "cospi",
+      "want": "3fe7dd52ace6b657",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "4004f6cbb479ed72"
+      ],
+      "fn": "cospi",
+      "want": "bfd7a78c32279a24",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c00760255610b122"
+      ],
+      "fn": "cospi",
+      "want": "bfef0af0eeeeeb6a",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400b105e228eb8b4"
+      ],
+      "fn": "cospi",
+      "want": "bfd6ffe59c7dc178",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bff4a2f7eca3913c"
+      ],
+      "fn": "cospi",
+      "want": "bfe3a142aa87c1bf",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400008677585d8e0"
+      ],
+      "fn": "cospi",
+      "want": "3fefff51bb26d32a",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3fcad3c6cd1bfd00"
+      ],
+      "fn": "cospi",
+      "want": "3fe94f71d588a927",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfc945f0555154e0"
+      ],
+      "fn": "cospi",
+      "want": "3fea09e01c069407",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400a89b0ec24191c"
+      ],
+      "fn": "cospi",
+      "want": "bfe16179624322ff",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c00a17aae3dde736"
+      ],
+      "fn": "cospi",
+      "want": "bfe5ca8b25f6e81f",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c002e077e7bc7acc"
+      ],
+      "fn": "cospi",
+      "want": "3fdb526b5ca3351c",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bf7ed10613577000"
+      ],
+      "fn": "cospi",
+      "want": "3feffdb63b388833",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c00426a47f94648c"
+      ],
+      "fn": "cospi",
+      "want": "bfae5500339eb476",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400bcbc60a27d2ae"
+      ],
+      "fn": "cospi",
+      "want": "bfb47cc1ac42a85d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "4003b188a6403e30"
+      ],
+      "fn": "cospi",
+      "want": "3fbebd401fc04dbd",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfff0ad8e997c984"
+      ],
+      "fn": "cospi",
+      "want": "3fef6f9c7ea4ccdc",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfee57b601ea3df0"
+      ],
+      "fn": "cospi",
+      "want": "bfef93cbaaae5dc6",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c0065904382c8288"
+      ],
+      "fn": "cospi",
+      "want": "bfe97f38f4b6c715",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bff367d8489488c0"
+      ],
+      "fn": "cospi",
+      "want": "bfe91bb12872d64d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "40028bd3721c1a3a"
+      ],
+      "fn": "cospi",
+      "want": "3fe14aecd17b2b62",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3ff26dedcf559048"
+      ],
+      "fn": "cospi",
+      "want": "bfec6d870a66c19a",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bf7ba24d4bed2000"
+      ],
+      "fn": "cospi",
+      "want": "3feffe28f7b64520",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bffb6811d9ec93e0"
+      ],
+      "fn": "cospi",
+      "want": "3fe3d7da37cd77a6",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c00c684d1ec3e14e"
+      ],
+      "fn": "cospi",
+      "want": "3fc46469ce80ac5d",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "bfdee591b2e86f10"
+      ],
+      "fn": "cospi",
+      "want": "3fabb6caed17d5a0",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "4005b8e718cef95c"
+      ],
+      "fn": "cospi",
+      "want": "bfe407b35e1c7ab9",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "3fe11156012336d8"
+      ],
+      "fn": "cospi",
+      "want": "bfbac91bb37508d1",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "40023594bb8e6e84"
+      ],
+      "fn": "cospi",
+      "want": "3fe4b17dc9575d8b",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "400e33a91e2382ce"
+      ],
+      "fn": "cospi",
+      "want": "3fe85900d81b15d8",
+      "why": "general argument"
+    },
+    {
+      "args": [
+        "c0092129518db6ca"
+      ],
+      "fn": "cospi",
+      "want": "bfece73a8225adf5",
+      "why": "general argument"
     }
   ],
   "libm_version": "0.2.16"

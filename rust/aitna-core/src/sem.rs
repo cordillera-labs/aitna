@@ -124,6 +124,7 @@ use std::rc::Rc;
 
 use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::modules;
+use crate::parser::unit_fn;
 use crate::texdecode;
 use crate::token::Span;
 use crate::units;
@@ -242,7 +243,7 @@ pub fn severity(code: &str) -> &'static str {
         "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
         "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
         "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
-        "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT", "E-DECODE",
+        "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-UNIT-DIV", "E-POLYGON-FLAT", "E-DECODE",
         "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD",
     ];
     if HARD_SEV.contains(&code) {
@@ -7212,6 +7213,13 @@ impl Sem {
                 }
                 _ => Type::new(ANY),
             },
+            // the sort rule of the function the operator denotes (`deg`, `turns`)
+            _ if unit_fn(op).is_some() => {
+                if t.sort != ANY && t.sort != crate::types::EMPTY && !is_numeric(&t.sort) {
+                    self.err("E-SORT", format!("`{op}` takes scalar args, got {}", t.sort));
+                }
+                Type::new(SCALAR)
+            }
             _ => Type::new(ANY),
         }
     }
@@ -8867,7 +8875,7 @@ impl Sem {
             }
             // ---- scalar math ----
             "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs"
-            | "floor" | "ceil" | "atan2" | "min" | "max" | "mod" | "hash" | "rand" => {
+            | "turns" | "floor" | "ceil" | "atan2" | "min" | "max" | "mod" | "hash" | "rand" => {
                 let argts: Vec<Type> = pos.iter().map(|p| self.infer(p)).collect();
                 // arity from the SAME source the evaluator dispatches from
                 // (`vocab.MATH1` = 1-arg, `MATH2` = 2+, `MATHV` = variadic range).
@@ -10882,7 +10890,7 @@ const POSITIONAL_OK: &[&str] = &[
     "disc", "quad", "square", "ngon", "plane", "circle", "rect", "annulus", "sector",
     "move", "scale", "rotx", "roty", "rotz", "rotate", "point", "segment", "pivot",
     "deg", "cos", "sin", "tan", "asin", "acos", "atan", "atan2", "sqrt", "abs", "min", "max",
-    "floor", "ceil",
+    "floor", "ceil", "turns",
 ];
 
 // ============ taint / refgraph infrastructure (checker.py + refgraph.py) ============
@@ -12200,6 +12208,10 @@ fn render_expr(e: &Expr) -> String {
         ),
         ExprKind::Name(id) => id.clone(),
         ExprKind::Unary(op, x) if op == "neg" || op == "-" => format!("-{}", render_expr(x)),
+        ExprKind::Unary(op, x) if unit_fn(op).is_some() => match &x.kind {
+            ExprKind::Num(_) => format!("{}{op}", render_expr(x)),
+            _ => format!("({}){op}", render_expr(x)),
+        },
         ExprKind::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
             format!("{} {op} {}", render_expr(l), render_expr(r))
         }
@@ -13105,7 +13117,8 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
 
 /// `vocab.MATH1` — the one-scalar-arg math heads.
 const MATH1: &[&str] =
-    &["abs", "acos", "asin", "atan", "ceil", "cos", "deg", "floor", "sin", "sqrt", "tan"];
+    &["abs", "acos", "asin", "atan", "ceil", "cos", "deg", "floor", "sin", "sqrt", "tan",
+      "turns"];
 /// `vocab.MATH2` — the two-plus-scalar-arg math heads.
 const MATH2: &[&str] = &["atan2", "max", "min", "mod"];
 
@@ -13160,6 +13173,7 @@ fn math1_eval(h: &str, x: f64) -> Option<FoldVal> {
         "sin" => libm::sin(x),
         "sqrt" => x.sqrt(),
         "tan" => libm::tan(x),
+        "turns" => x * std::f64::consts::TAU,
         _ => return None,
     };
     if r.is_nan() {
@@ -13229,6 +13243,9 @@ fn scalar_fold(
         // Python's folder handles only `neg` (Rust's parser spells it `-`).
         ExprKind::Unary(op, x) if op == "neg" || op == "-" => {
             Some(FoldVal::Num(-fold_num(scalar_fold(x, env, lets, seen)?)))
+        }
+        ExprKind::Unary(op, x) if unit_fn(op).is_some() => {
+            math1_eval(unit_fn(op)?, fold_num(scalar_fold(x, env, lets, seen)?))
         }
         ExprKind::Bin(op, l, r) => {
             let a = scalar_fold(l, env, lets, seen)?;
@@ -13365,10 +13382,8 @@ fn math1_x(h: &str, x: Num) -> Option<FoldX> {
             exact(e).or_else(|| lowered(&x))
         }
         "sqrt" => exact(ex.and_then(crate::exactnum::sqrt_exact)).or_else(|| lowered(&x)),
-        "deg" => match ex.and_then(|e| e.mul(&Exact::pi()).and_then(|r| r.div(&Exact::int(180))).ok()) {
-            Some(e) => Some(FoldX::Num(Num::exact(e))),
-            None => finite_x(Num::from(x.f().to_radians())),
-        },
+        "deg" => finite_x(crate::exactnum::deg_num(&x)),
+        "turns" => finite_x(crate::exactnum::turns_num(&x)),
         "floor" if x.f().is_finite() => finite_x(x.floor()),
         "ceil" if x.f().is_finite() => finite_x(x.ceil()),
         "floor" | "ceil" => None,
@@ -13435,6 +13450,9 @@ fn scalar_fold_x(
         }
         ExprKind::Unary(op, x) if op == "neg" || op == "-" => {
             Some(FoldX::Num(foldx_num(scalar_fold_x(x, env, lets, seen)?).neg()))
+        }
+        ExprKind::Unary(op, x) if unit_fn(op).is_some() => {
+            math1_x(unit_fn(op)?, foldx_num(scalar_fold_x(x, env, lets, seen)?))
         }
         ExprKind::Bin(op, l, r) => {
             let a = scalar_fold_x(l, env, lets, seen)?;

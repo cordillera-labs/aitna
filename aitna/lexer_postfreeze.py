@@ -29,7 +29,7 @@ class Tok:
 
 # longest-match first
 SYMBOLS = ["|>", "..", "->", "<=", ">=", "==", "!=",
-           "∪", "∩", "∖", "•", "∂", "∅", "√", "@", "=", "<", ">",
+           "∪", "∩", "∖", "•", "∂", "∅", "√", "°", "◌", "@", "=", "<", ">",
            "(", ")", "[", "]", "{", "}", ",", ":", "*", "/", "+", "-", "."]
 
 # Single-char unicode spellings that lex to a canonical SYM (the §1.1 twin policy,
@@ -98,6 +98,25 @@ def resolve_logical_lines(raw: List[Tok]) -> List[Tok]:
                 stack.pop()
         out.append(t)
     return out
+
+
+# The five Unicode blocks of combining diacritical marks. `lexer.rs`
+# (`COMBINING_BLOCKS`) holds the same table.
+COMBINING_BLOCKS = [("\u0300", "\u036f"), ("\u1ab0", "\u1aff"), ("\u1dc0", "\u1dff"),
+                    ("\u20d0", "\u20ff"), ("\ufe20", "\ufe2f")]
+
+
+def _combining_mark_msg(src: str, i: int) -> str:
+    """The text for a stray combining mark at `src[i]`. A shaper draws a dotted
+    circle under a mark that has no base, so an author can see a `◌` that the
+    source does not hold. `lexer.rs` (`LexError`) holds the same text."""
+    mark = f"U+{ord(src[i]):04X}"
+    if i == 0 or src[i - 1].isspace():
+        return (f"unexpected combining mark {mark}: a combining mark with no base "
+                "character; the dotted circle on screen is drawn by the font, not in "
+                "the source")
+    return (f"unexpected combining mark {mark} after {src[i - 1]!r}: no token takes a "
+            "combining mark here. Write the composed character, or delete the mark")
 
 
 def lex(src: str) -> List[Tok]:
@@ -194,6 +213,8 @@ def lex_raw(src: str) -> List[Tok]:
                 "`%` here is not an operator. As a RATIO literal it must GLUE to the "
                 "digits — write `20%` (= 0.2), not `20 %`. For modulo use the function "
                 "`mod(x, n)` (aitna has no infix `%`).", line, col)
+        if any(lo <= c <= hi for lo, hi in COMBINING_BLOCKS):
+            raise LexError(_combining_mark_msg(src, i), line, col)
         raise LexError(f"unexpected character {c!r}", line, col)
 
     emit("EOF", "", line, col)

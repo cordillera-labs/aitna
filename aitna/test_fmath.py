@@ -38,6 +38,8 @@ FNS = {
     "acos": fmath.acos,
     "atan": fmath.atan,
     "atan2": fmath.atan2,
+    "sinpi": fmath.sinpi,
+    "cospi": fmath.cospi,
 }
 
 

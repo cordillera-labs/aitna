@@ -77,6 +77,13 @@ PROBES = {
     'range_domain':   's = shape {\n  param r: ratio in 0..1 = 0.5\n  part b = cube(r)\n}\n',
     'sqrt_sugar':     's = shape {\n  param r: ratio in 0..1 = 0.5\n  part g = box(sqrt(r))\n}\n',
     'sqrt_glyph':     's = shape {\n  param r: ratio in 0..1 = 0.5\n  part g = box(√r)\n}\n',
+    # postfix angle units (§3.6): Unary("°") / Unary("◌") on a NUM, a ratio NUM and
+    # a grouping; tighter than prefix `-` and `√`, `*` and `..`. `deg(…)` and
+    # `turns(…)` stay Calls.
+    'angle_units':    's = shape {\n  param q: angle in 0°..90° = 45°\n  let a = -0.25◌\n'
+                      '  let b = (1/7)◌\n  let c = 2*(1 - 3)° + √4◌\n  let d = (25%◌)\n'
+                      '  let e = deg(45) + turns(1/7)\n  let f = (0.5, 1)\n'
+                      '  part b2 = cube(1) |> rotz(q)\n}\n',
     # unary/op-spelling guard: `-` must parse as Unary("neg"), and BOTH the `∂`
     # glyph and the `boundary` keyword as Unary("∂"), in all three parsers.
     'neg_op':         's = shape {\n  param lean: angle in -0.5..0.5 = -0.2\n  part b = cube(1)\n}\n',
@@ -647,7 +654,7 @@ def classify(path, a, b):
     if _sig(path, a, b) == 'num/ratio':
         return 'num/ratio'
     # 5. unary op spelling (neg vs -).
-    if 'unary' in kinds and {a, b} <= {'neg', '-', '∂', 'boundary', '√', 'sqrt'}:
+    if 'unary' in kinds and {a, b} <= {'neg', '-', '∂', 'boundary', '√', 'sqrt', '°', '◌'}:
         return 'unary/op-spelling'
     # 6. sort-annotations the frozen grammar drops (RD-only): let / fn param / fn ret.
     sig = _sig(path, a, b)

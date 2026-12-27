@@ -182,8 +182,9 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
 The oracle's **BOUNDARY** section (oracle.py) locks the permissive-parse
 contract: tier-2 strings that must PARSE (grammar accepts) yet be REJECTED by the
 checker — `finish` with no `with:` (E-FINISH-NOWITH), `emboss`/`engrave` with no
-`depth:` (E-RELIEF-NODEPTH), B1 bare `1..2..3` range chain (E-RANGE-CHAIN), and
-F17 reserved cond-3-word bind (E-BIND). All four are now full asserts (grammar
+`depth:` (E-RELIEF-NODEPTH), B1 bare `1..2..3` range chain (E-RANGE-CHAIN),
+F17 reserved cond-3-word bind (E-BIND), a callable binding named after a head
+(E-SHADOW-HEAD), and an angle unit in a divisor (E-UNIT-DIV). All six are now full asserts (grammar
 accepts + exact checker code); the two once-PENDING semantic rejects
 (E-RANGE-CHAIN, F17 E-BIND) are wired into the reference checker.
 
@@ -208,10 +209,10 @@ accepts + exact checker code); the two once-PENDING semantic rejects
   layer probes; all 38 were registered at the S4 flip and the whole corpus now
   carries a MANIFEST row.)
 
-- **`gen_check.py`** — freezes the reference CHECKER's verdict on the four
-  CHECKER-layer codes (`classify.py`) as fixtures for the Rust checker's first
+- **`gen_check.py`** — freezes the reference CHECKER's verdict on the five
+  AST-shape CHECKER-layer codes (`classify.py`) as fixtures for the Rust checker's first
   slice. Two contracts: (a) a GUARD that every corpus asset is checker-CLEAN on
-  those four codes (they are valid, buildable assets), verified against
+  those five codes (they are valid, buildable assets), verified against
   `check_text`; (b) the oracle's BOUNDARY positives written to
   `rust/aitna-core/tests/check_cases/` + a `MANIFEST` of `<slug> <CODE>`, the
   CODE recorded from `check_text` (cross-checked against the oracle). The Rust
@@ -239,8 +240,8 @@ accepts + exact checker code); the two once-PENDING semantic rejects
 The Rust transcription of `grammar_peg.py` layer 3 now lives in
 `rust/aitna-core/` (lexer + `peg` grammar), conformance-tested against this
 harness (see `gen_conformance.py` above). The CHECKER is in two layers:
-`rust/aitna-core/src/checker.rs` owns the four AST-shape CHECKER-layer rules — a
-faithful transcription of `_walk_range_chains` / `_reserved_bind` /
+`rust/aitna-core/src/checker.rs` owns the five AST-shape CHECKER-layer rules — a
+faithful transcription of `_walk_range_chains` / `_walk_unit_divisors` / `_reserved_bind` /
 `check_finish` / `check_relief`, pinned by `gen_check.py`. The SEMANTIC layer,
 `rust/aitna-core/src/sem.rs`, is built on the `types.rs` sort/facet foundation:
 a symbol table + sort-inference `infer` engine (a port of the reference's

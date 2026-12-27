@@ -37,7 +37,8 @@ class Tok:
 
 
 OPS2 = ('|>', '..', '->', '<=', '>=', '==', '!=')
-OPS1 = set('()[]{},:*/+-<>=@.%∂√∪∩∖∅•')
+OPS1 = set('()[]{},:*/+-<>=@.%∂√∪∩∖∅•°◌')
+UNIT_OPS = ('°', '◌')      # the postfix angle units: degrees, turns
 
 
 class LexError(Exception):
@@ -425,7 +426,7 @@ def _call_clause(toks, i, head):
 def p_atom(toks, i):
     t = toks[i]
     if t.kind == 'NUM':
-        return (('num', t.val), i + 1)
+        return _unit(toks, i + 1, ('num', t.val))
     if t.kind == 'STR':
         return (('str', t.val), i + 1)
     if t.kind == 'SORT':
@@ -460,8 +461,18 @@ def _paren(toks, i):
         items.append(r2[0]); j = r2[1]
     if not is_op(toks[j], ')'):
         return None
-    node = items[0] if len(items) == 1 else ('vec', items)
-    return (node, j + 1)
+    if len(items) == 1:                                 # grouping: takes a unit
+        return _unit(toks, j + 1, items[0])
+    return (('vec', items), j + 1)
+
+
+def _unit(toks, i, node):    # UNIT? after a NUM or a grouping (§3.6); GLUED only
+    t = toks[i]
+    if not (is_op(t, *UNIT_OPS) and t.glued):
+        return (node, i)
+    if is_op(toks[i + 1], '(') and toks[i + 1].glued:   # a value takes no arguments
+        return None
+    return (('unary', t.val, node), i + 1)
 
 
 def _list(toks, i):

@@ -287,8 +287,11 @@ not re-survey the rest of the work.
   targets: Unreal, Unity, Blender, Maya, the web), Q8, the rest of Q9, Q6
   (`turns(q)` only). Directions only: Q11 and Part 3. Parked: Q5. Deferred to
   Part 2: the uniform f32 quantization ruling and the Rust comparison gap.
-- **The `◌` suffix is RATIFIED** (Q6, 2026-10-20), with `turns(q)`. To do:
-  the spec and conformance work listed in plan §G.
+- **The angle units `°`, `◌` and `turns(q)` are BUILT** (Q6, ratified
+  2026-10-20; built 2026-12-27; plan §G). To do: a blind-author round with the
+  `aitna-eval` skill, from the full cheatsheet (§G.2).
+  Open: the IDE ships no font, so `◌` renders from the author's system fonts.
+  §G says the IDE ships a font that carries `◌` if its own fonts do not.
 - **Waits on a ruling:** nothing in this thread.
 - **Caveat on a queued ruling.** "Uniform f32 quantization", queued in the
   sections below, rests partly on the f32 mechanism that item 5 corrects.
@@ -2360,11 +2363,11 @@ Four separate gaps hide behind those columns:
    `s_*` fixtures light up.
 3. **Add the missing `regressions/` fixtures**, one per code, comment-free
    common-subset syntax per the dual-parse invariant. Worklist by tier:
-   - `E-` (24): E-ANIM, E-BIND, E-CALL, E-CAP, E-DELIM, E-DOF, E-FINISH-NOWITH,
+   - `E-` (25): E-ANIM, E-BIND, E-CALL, E-CAP, E-DELIM, E-DOF, E-FINISH-NOWITH,
      E-IMPORT, E-INSTANCE, E-POLYGON-FLAT, E-PORT-DEFAULT, E-PORT-MISSING,
      E-PORT-PLACED, E-PORT-SUBJECT, E-PORT-VARIANT, E-RANGE-CHAIN, E-REL-AMBIG,
      E-REL-CSG, E-REL-CYCLE, E-REL-OVERRIDE, E-REL-SUBJECT, E-RELIEF-NODEPTH,
-     E-RESEAT, E-SHADOW-HEAD
+     E-RESEAT, E-SHADOW-HEAD, E-UNIT-DIV
    - `W-` (18): W-ANIM-DEAD, W-ANIM-LCM, W-ANIM-MULTI, W-CONST, W-DETACH,
      W-DOF-UNITS, W-EASE, W-FRAMESET-PART, W-NAME-CONST, W-PATH-PART,
      W-RANGE, W-REL-OPAQUE, W-REL-OVERRIDE, W-REL-STAMP,

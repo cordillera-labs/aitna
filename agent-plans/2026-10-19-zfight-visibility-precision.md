@@ -950,7 +950,21 @@ The questions below were opened by the Part 3 survey and design (§K,
 
 ## G. Angle-unit suffixes (a language-surface question, 2026-10-19)
 
-**Status: RATIFIED by Alex 2026-10-20 (Q6): `turns(q)` and the `◌` suffix, in the shape below** (the postfix operators, gluedness, the divisor rule, the one-code-point rule). The spec and conformance changes listed below are still to do. This
+**Status: RATIFIED by Alex 2026-10-20 (Q6): `turns(q)` and the `◌` suffix, in the shape below** (the postfix operators, gluedness, the divisor rule, the one-code-point rule).
+**BUILT 2026-12-27** in the spec, the three parsers, both checkers and both
+evaluators. The wire does not change: a unit gives the exact turn that IR 6.0
+already carries. As built:
+
+- **The divisor error is `E-UNIT-DIV`, a checker code** (GRAMMAR_SPEC §9.1;
+  DECISIONS Q6). It covers a unit at any depth of the divisor.
+- **The result sort is `Scalar`, as for `deg`.** The checker has no sort that
+  marks an angle result; the numeric-sorts plan owns that design.
+- **`cospi`/`sinpi` have no production caller yet.** The exact layer gives the
+  exact quarter turn, and it lowers each entry once. `fmath` holds the two
+  functions, and the golden pins them, for the realizer that needs them.
+- **Still to do:** the blind-author `aitna-eval` round of §G.2.
+
+This
 section is a side question. The exact layer does not need it.
 
 **Why it is here.** With Part 2, the exact layer reads the value chain, so it

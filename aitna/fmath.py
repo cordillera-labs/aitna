@@ -17,6 +17,9 @@ dual MIT OR Apache-2.0). Its files derive from FreeBSD `msun` / musl:
   `asin`, `acos`           src/math/{asin,acos}.rs
   `atan`, `atan2`          src/math/{atan,atan2}.rs
 
+The crate has no `sinpi` or `cospi`. `rust/aitna-core/src/fmath.rs` is the
+normative side for those two, and it builds them on the crate's `sin` and `cos`.
+
 Python floats ARE IEEE-754 binary64 and pure-Python arithmetic is bit-exact with
 no extended-precision intermediates, so a faithful port reproduces the crate's
 bit patterns. `aitna/golden/fmath_golden.json` pins that claim: the Rust side
@@ -43,7 +46,8 @@ from __future__ import annotations
 import math
 import struct
 
-__all__ = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2"]
+__all__ = ["sin", "cos", "tan", "asin", "acos", "atan", "atan2",
+           "sinpi", "cospi"]
 
 
 # ---------------------------------------------------------------- bit access
@@ -818,3 +822,50 @@ def atan2(y: float, x: float) -> float:
     if m == 2:
         return _PI - (z - _PI_LO)
     return (z - _PI_LO) - _PI
+
+
+# ---------------------------------------------------------------- sinpi, cospi
+
+_PI_SPLIT_HI = float.fromhex("0x1.921fb5p+1")            # the leading 25 bits of pi
+_PI_SPLIT_LO = float.fromhex("0x1.110b4611a6263p-25")    # pi - _PI_SPLIT_HI
+
+
+def _reduce_pi(x: float):
+    """`(quadrant, sin(pi y), cos(pi y), y)` for a finite `x`, where
+    `|x| = quadrant / 2 + y` modulo 2 and `|y| <= 1/4`. The reduction is exact."""
+    r = math.fmod(abs(x), 2.0)
+    k = math.floor(2.0 * r + 0.5)
+    y = r - k * 0.5
+    # pi y as h + l
+    yh = _zero_low_word(y)
+    yl = y - yh
+    h0 = yh * _PI_SPLIT_HI
+    l0 = yh * _PI_SPLIT_LO + yl * _PI
+    h = h0 + l0
+    l = l0 - (h - h0)
+    sh, ch = sin(h), cos(h)
+    return k & 3, sh + l * ch, ch - l * sh, y
+
+
+def sinpi(x: float) -> float:
+    """`sin(pi x)`: the sine of an angle in half turns. `sinpi(+-n) = +-0` for an
+    integer `n`; NaN for an infinity."""
+    if not math.isfinite(x):
+        return _NAN
+    q, s, c, y = _reduce_pi(x)
+    if q == 2 and y == 0.0:
+        v = 0.0
+    else:
+        v = (s, c, -s, -c)[q]
+    return -v if math.copysign(1.0, x) < 0 else v
+
+
+def cospi(x: float) -> float:
+    """`cos(pi x)`: the cosine of an angle in half turns. `cospi(n + 1/2) = +0` for
+    an integer `n`; NaN for an infinity."""
+    if not math.isfinite(x):
+        return _NAN
+    q, s, c, y = _reduce_pi(x)
+    if q & 1 and y == 0.0:
+        return 0.0
+    return (c, -s, -c, s)[q]
