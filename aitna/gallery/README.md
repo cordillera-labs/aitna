@@ -41,7 +41,7 @@ geometry's arc-length U.
     `noise` and `voronoi`, cut by `smoothstep` into the second colour and a
     pinstripe.
   - The wheels and the wing are separate shapes that mate port to port.
-  - 8 uniform random parameter vectors and 12 vectors with every number at an
+  - 8 uniform random parameter vectors and 8 vectors with every number at an
     end of its range were rendered and reviewed by eye.
 
 The IDE copy comes from `ide/tools/sync-examples.mjs`.
