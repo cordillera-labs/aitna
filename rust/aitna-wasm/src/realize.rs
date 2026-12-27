@@ -373,8 +373,9 @@ fn realize_envelope(
     let anim = bake_animation(
         name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs,
     );
-    let mat_clip =
-        material_clip(prof, name, body, src, path, params, &prog, base_dir, resolver, &ir);
+    let mat_clip = material_clip(
+        prof, name, body, src, path, params, &prog, base_dir, resolver, &ir,
+    );
     assemble(
         &ir.shape,
         &real,
@@ -559,13 +560,9 @@ fn realize_parts(
         if let Some(pm) = resolved.get(k) {
             match &pm.error {
                 None => parts[i].mats = Some(pm.clone()),
-                Some(why) => finish_notes.push(dropped_finish_note(
-                    &parts[i].name,
-                    why,
-                    body,
-                    src,
-                    &li,
-                )),
+                Some(why) => {
+                    finish_notes.push(dropped_finish_note(&parts[i].name, why, body, src, &li))
+                }
             }
         }
     }
@@ -1055,12 +1052,7 @@ impl TexBank {
     /// The PNG of one raster of a SOLID bake, encoded once for every slot that
     /// shares the bake. `tag` names the raster inside the bake; the key is the
     /// address of the shared [`SolidCore`], which lives as long as the export.
-    fn solid_png(
-        &mut self,
-        b: &SolidBake,
-        tag: &str,
-        img: &aitna_core::texbake::Image,
-    ) -> Vec<u8> {
+    fn solid_png(&mut self, b: &SolidBake, tag: &str, img: &aitna_core::texbake::Image) -> Vec<u8> {
         let key = format!("solid|{:p}|{tag}", std::sync::Arc::as_ptr(&b.core));
         self.baked(key, || (img.png(), None, false)).0
     }
@@ -2074,9 +2066,9 @@ impl SolidPlan {
         let cap = self.texture_size.unwrap_or(texbake::AUTO_MAX_PX);
         let stripped = strip_groups(&acc.trees, &self.spans, &parts_of_slot, cap);
         let in_strip = |key: &str| {
-            STRIP_GROUPS.iter().any(|(g, keys)| {
-                keys.contains(&key) && stripped.iter().any(|(sg, _)| sg == g)
-            })
+            STRIP_GROUPS
+                .iter()
+                .any(|(g, keys)| keys.contains(&key) && stripped.iter().any(|(sg, _)| sg == g))
         };
         let rest: Vec<&(&'static str, texbake::TexNode)> = acc
             .trees
@@ -2093,7 +2085,9 @@ impl SolidPlan {
         let mut strips: HashMap<&'static str, Strip> = HashMap::new();
         for &(group, scale) in &stripped {
             let img = match group {
-                "base_colour" | "emission" => tree(group).map(|n| texbake::bake_strip(n, scale, true)),
+                "base_colour" | "emission" => {
+                    tree(group).map(|n| texbake::bake_strip(n, scale, true))
+                }
                 "mr" => Some(texbake::bake_strip_mr(
                     tree("roughness"),
                     tree("metallic"),
@@ -2290,7 +2284,11 @@ fn gltf_material(
         tree_px(&t.node, texture_size).map(|px| {
             let key = format!("basetree|{:?}|{px}|{chart}", tree_of("base_colour"));
             let (png, _, _) = bank.baked(key, || {
-                (texbake::bake_node_tile(&t.node, px, true).png(), None, false)
+                (
+                    texbake::bake_node_tile(&t.node, px, true).png(),
+                    None,
+                    false,
+                )
             });
             (bank.add(png, "image/png", false, bin, views), None)
         })
@@ -2559,7 +2557,11 @@ fn gltf_material(
     if let Some(normal_def) = has_tex("normal") {
         let normal_strip = solid.and_then(|b| b.strips.get("normal"));
         let t = if let Some(st) = normal_strip {
-            let png = bank.solid_png(solid.expect("a strip implies a bake"), "strip.normal", &st.img);
+            let png = bank.solid_png(
+                solid.expect("a strip implies a bake"),
+                "strip.normal",
+                &st.img,
+            );
             let i = bank.add(png, "image/png", false, bin, views);
             mat["normalTexture"] = sets.strip_info(i, st.scale);
             extras.insert("normal".into(), normal_def.clone());
@@ -2576,8 +2578,7 @@ fn gltf_material(
                 .and_then(|(bytes, _)| image::load_from_memory(&bytes).ok())
                 .map(|img| {
                     let tile = texbake::image_tile_m(normal_def);
-                    let bumped =
-                        normal_from_height_image(&img.to_rgb8(), tile.unwrap_or(uv_unit));
+                    let bumped = normal_from_height_image(&img.to_rgb8(), tile.unwrap_or(uv_unit));
                     let nearest = normal_def.get("filter").and_then(serde_json::Value::as_str)
                         == Some("nearest");
                     (
@@ -2591,9 +2592,16 @@ fn gltf_material(
             // The unit is a sqrt of area sums, so two copies of one part
             // differ in its last f64 bits. The key takes the float32 value.
             let unit = spec.tile_m.unwrap_or(uv_unit);
-            let (png, _, _) = bank.baked(format!("normal|{spec:?}|{px}|{:x}", (unit as f32).to_bits()), || {
-                (texbake::bake_normal_tile(&spec, px, unit).png(), None, false)
-            });
+            let (png, _, _) = bank.baked(
+                format!("normal|{spec:?}|{px}|{:x}", (unit as f32).to_bits()),
+                || {
+                    (
+                        texbake::bake_normal_tile(&spec, px, unit).png(),
+                        None,
+                        false,
+                    )
+                },
+            );
             Some((bank.add(png, "image/png", false, bin, views), spec.tile_m))
         } else {
             None
@@ -2619,7 +2627,11 @@ fn gltf_material(
                 (bank.add(png, "image/png", true, bin, views), None)
             });
         let emissive = if let Some(st) = strip {
-            let png = bank.solid_png(solid.expect("a strip implies a bake"), "strip.emission", &st.img);
+            let png = bank.solid_png(
+                solid.expect("a strip implies a bake"),
+                "strip.emission",
+                &st.img,
+            );
             let i = bank.add(png, "image/png", false, bin, views);
             Some(sets.strip_info(i, st.scale))
         } else {
@@ -2912,9 +2924,8 @@ fn build_glb(
                     *mat_index.entry(slot.name.clone()).or_insert_with(|| {
                         // A slot with a texture channel bakes its rasters
                         // here; an untextured slot is document assembly.
-                        let has_tex = !slot.tex.is_empty()
-                            || slot.flow.is_some()
-                            || !slot.decal.is_empty();
+                        let has_tex =
+                            !slot.tex.is_empty() || slot.flow.is_some() || !slot.decal.is_empty();
                         let _t = has_tex.then(|| {
                             aitna_core::timings::span_labelled(
                                 aitna_core::timings::Stage::Bake,
@@ -3144,9 +3155,7 @@ fn build_glb(
                                 let m = metres[3 * t + c];
                                 // V down the image, as TEXCOORD_0 writes it
                                 bin.extend_from_slice(&((m[0] / tile) as f32).to_le_bytes());
-                                bin.extend_from_slice(
-                                    &((1.0 - m[1] / tile) as f32).to_le_bytes(),
-                                );
+                                bin.extend_from_slice(&((1.0 - m[1] / tile) as f32).to_le_bytes());
                             }
                         }
                         UvSet::Strip(scale) => {
@@ -4027,7 +4036,10 @@ mini = shape {{
         };
         // The slope along u that a pixel of a tangent-space normal map encodes.
         let slope = |p: &[u8]| {
-            let (nx, nz) = (p[0] as f64 / 255.0 * 2.0 - 1.0, p[2] as f64 / 255.0 * 2.0 - 1.0);
+            let (nx, nz) = (
+                p[0] as f64 / 255.0 * 2.0 - 1.0,
+                p[2] as f64 / 255.0 * 2.0 - 1.0,
+            );
             -nx / nz
         };
         let unit_m = 0.01;
