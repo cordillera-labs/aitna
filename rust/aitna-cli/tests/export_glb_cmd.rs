@@ -210,12 +210,21 @@ fn export_reports_a_finish_it_could_not_apply() {
         .arg("--json")
         .output()
         .expect("launch aitna");
-    assert!(result.status.success(), "a dropped finish must not fail the export");
+    assert!(
+        result.status.success(),
+        "a dropped finish must not fail the export"
+    );
     assert!(out.exists(), "the GLB still ships");
     let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(stderr.contains("warning W-FINISH-DROPPED"), "stderr: {stderr}");
+    assert!(
+        stderr.contains("warning W-FINISH-DROPPED"),
+        "stderr: {stderr}"
+    );
     assert!(stderr.contains("`bands`"), "stderr: {stderr}");
-    assert!(stderr.contains("hazard_bollard.aitna:"), "stderr names the span: {stderr}");
+    assert!(
+        stderr.contains("hazard_bollard.aitna:"),
+        "stderr names the span: {stderr}"
+    );
     let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     let dropped: Vec<_> = report["advisories"]
         .as_array()
@@ -225,7 +234,9 @@ fn export_reports_a_finish_it_could_not_apply() {
         .collect();
     assert_eq!(dropped.len(), 1, "{report:?}");
     assert_eq!(dropped[0]["parts"], serde_json::json!(["bands"]));
-    assert!(dropped[0]["spans"][0]["line"].as_u64().is_some_and(|l| l > 0));
+    assert!(dropped[0]["spans"][0]["line"]
+        .as_u64()
+        .is_some_and(|l| l > 0));
     std::fs::remove_file(out).unwrap();
 }
 
