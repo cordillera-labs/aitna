@@ -1744,3 +1744,38 @@ post-freeze wire suite, which had to be run by hand. That is the hazard
 `CLAUDE.md` command table lists it, and `tests.py`'s docstring now opens with
 "NOTHING IS OPTIONAL". Verified by corrupting a golden and confirming the gate
 exits 1.
+
+## AF-31 — `skin([…])` passes both checkers and realizes to nothing in the native export
+
+**Status:** open. Found 2026-12-27 while authoring `night_runner`.
+
+```
+s1 = shape {
+  fn r(v: Scalar): Path = polyline([(0, v, 0), (1, v, 0.2 * v), (2, v, 0), (2, v, -0.1), (0, v, -0.1), (0, v, 0)])
+  part b = skin([r(0), r(0.3), r(0.6), r(1)])
+}
+```
+
+`aitna check` and the Python checker report no diagnostic. `aitna realize --json`
+gives `"parts":[]`, with no error. The author sees a missing part and no reason.
+It is the same class as the `hull` report in issue #56.
+
+**Proposed fix:** the native realizer refuses a head that it does not realize,
+with a part error. `skin` over a `map` of rings is also the natural spelling of a
+panel. Without it, `night_runner` lofts each pair of rings, so it evaluates every
+interior ring two times.
+
+## AF-32 — `loft` of two open paths closes each path
+
+**Status:** open. Found 2026-12-27 while authoring `night_runner`.
+
+`loft(row(0), row(1))` with two open `catmull` paths gives a flat tube, not a
+sheet. `bm_loft` (`realize.rs`) and `_bm_loft` (`realize.py`) both join the last
+point of each path to its first point. The second sheet spans the chord, faces
+the other way, and covers a concave surface. The cheatsheet says that an open
+pair gives an "uncapped Surface (band/tube shell)", so an author expects one
+sheet.
+
+**Proposed fix:** walk an open pair without the wrap edge, in both realizers.
+Until then, write each section as a closed ring: out along the skin and back
+along an inner copy.

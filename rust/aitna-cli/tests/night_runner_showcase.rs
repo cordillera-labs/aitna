@@ -20,9 +20,11 @@ fn night_runner_has_valid_source_and_declared_parameters() {
     let path = source();
     let source = std::fs::read_to_string(&path).expect("showcase source exists");
     for knob in [
-        "wheelbase", "track_width", "ride_height", "wheel_scale",
-        "canopy_height", "canopy_shift", "body_aggression", "nose_length",
-        "aero_package", "spoke_count", "paint_tone", "neon_power",
+        "body_style", "wheelbase", "body_width", "ride_height", "wheel_scale",
+        "nose_length", "tail_length", "roof_height", "cabin_shift", "aggression",
+        "paint_style", "paint_hue", "accent_hue", "livery_scale", "neon_style",
+        "neon_power", "lamp_style", "tail_style", "wheel_style", "spoke_count",
+        "wing_style", "vent_count",
     ] {
         assert!(
             source.contains(&format!("param {knob}:")),
@@ -42,97 +44,84 @@ fn night_runner_has_valid_source_and_declared_parameters() {
     );
 }
 
-// Architecture gate: the model must remain an actual chassis-rooted assembly,
-// not a collection of independently moved, visually coincident primitives.
-// The native checker/export tests below additionally exercise real resolution.
+// Architecture gate. The wheels and the wing are separate assemblies, each
+// mated port to port. Every other part reads the same body curves, so it has no
+// placement of its own that could drift.
 #[test]
-fn night_runner_has_a_ported_chassis_and_an_explicit_attachment_graph() {
-    use aitna_core::ast::{ExprKind, NamedTag, Stmt, StmtKind};
+fn night_runner_mounts_its_assemblies_on_ports() {
+    use aitna_core::ast::{ExprKind, NamedTag, StmtKind};
     use std::collections::{BTreeMap, BTreeSet};
 
     let text = std::fs::read_to_string(source()).unwrap();
     let ast = aitna_core::parse(&text).expect("parse actual showcase AST");
-    let shape = |name: &str| -> &[Stmt] {
-        ast.iter()
-            .find_map(|node| match &node.kind {
-                StmtKind::Shape { name: n, body } if n == name => Some(body.as_slice()),
+    let car = ast
+        .iter()
+        .find_map(|node| match &node.kind {
+            StmtKind::Shape { name, body } if name == "night_runner" => Some(body.as_slice()),
+            _ => None,
+        })
+        .expect("missing night_runner shape");
+    let named = |wanted: NamedTag| -> BTreeSet<&str> {
+        car.iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Named { tag, name, .. } if *tag == wanted => Some(name.as_str()),
                 _ => None,
             })
-            .unwrap_or_else(|| panic!("missing {name} shape"))
+            .collect()
     };
-    let chassis = shape("nr_chassis");
-    let mounts = shape("night_runner");
-    let ports: BTreeSet<_> = chassis.iter().filter_map(|s| match &s.kind {
-        StmtKind::Named { tag: NamedTag::Anchor, name, .. } => Some(name.as_str()),
-        _ => None,
-    }).collect();
-    for port in [
-        "front_left_hub", "front_right_hub", "rear_left_hub", "rear_right_hub",
-        "canopy_mount", "front_light_mount", "rear_light_mount",
-        "sill_light_mount", "splitter_mount", "diffuser_mount", "rear_wing_mount",
-    ] {
-        assert!(ports.contains(port), "chassis port {port} disappeared");
+    let (parts, ports) = (named(NamedTag::Part), named(NamedTag::Anchor));
+    let mut graph = BTreeMap::new();
+    for statement in car {
+        let StmtKind::Attach { subject, to: Some(to), by, .. } = &statement.kind else { continue };
+        let (ExprKind::Name(child), ExprKind::Name(port)) = (&subject.kind, &to.kind) else {
+            panic!("an assembly must mount by name on a named port");
+        };
+        assert!(parts.contains(child.as_str()), "{child}: not a declared part");
+        assert!(ports.contains(port.as_str()), "{child}: missing port {port}");
+        let Some(ExprKind::Name(own)) = by.as_ref().map(|x| &x.kind) else {
+            panic!("{child}: must seat by its own port");
+        };
+        let earlier = graph.insert(child.as_str(), (port.as_str(), own.as_str()));
+        assert!(earlier.is_none(), "{child}: double attachment");
     }
-    let shell = chassis.iter().find_map(|s| match &s.kind {
-        StmtKind::Named { tag: NamedTag::Part, name, value }
-            if name == "body_shell" => Some(value),
-        _ => None,
-    }).expect("joined painted body shell required");
-    // Regression for the 2026-11-29 "floating windshield" failure:
-    // a source expression can parse without the native realizer supporting
-    // it. The body must use native-supported profile extrusion, and the
-    // actual GLB mesh-presence / bounds gate below validates realization.
-    assert!(matches!(&shell.kind, ExprKind::Pipe(..)),
-        "the exterior must be a transform of a real extruded solid");
-    assert!(chassis.iter().any(|s| matches!(
-        &s.kind, StmtKind::Let { name, .. } if name == "body_profile"
-    )), "the body must have a real planar side profile");
+    let expected = BTreeMap::from([
+        ("wheel_front_left", ("front_left_hub", "axle_port")),
+        ("wheel_front_right", ("front_right_hub", "axle_port")),
+        ("wheel_rear_left", ("rear_left_hub", "axle_port")),
+        ("wheel_rear_right", ("rear_right_hub", "axle_port")),
+        ("rear_wing", ("rear_wing_mount", "foot")),
+    ]);
+    assert_eq!(graph, expected);
+}
 
-    let parts: BTreeSet<_> = mounts.iter().filter_map(|s| match &s.kind {
-        StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
-        _ => None,
-    }).collect();
-    assert!(parts.contains("chassis"), "root chassis must be a real part");
-
-    let mut graph = BTreeMap::<&str, &str>::new();
-    for statement in mounts {
-        if let StmtKind::Attach { subject, to: Some(to), by, .. } = &statement.kind {
-            let ExprKind::Name(child) = &subject.kind else {
-                panic!("attach subjects must be named subassemblies");
-            };
-            assert!(parts.contains(child.as_str()), "{child}: not a declared part");
-            let ExprKind::Field(parent, port) = &to.kind else {
-                panic!("{child}: must mount through a named chassis port");
-            };
-            assert!(matches!(&parent.kind, ExprKind::Name(n) if n == "chassis"),
-                "{child}: mount must be a child of the chassis instance");
-            assert!(ports.contains(port.as_str()), "{child}: missing chassis port {port}");
-            if child.starts_with("wheel_") {
-                assert!(matches!(by.as_ref().map(|x| &x.kind), Some(ExprKind::Name(n)) if n == "axle_port"),
-                    "{child}: wheel must be seated by its own hub port");
-            }
-            assert!(graph.insert(child, port).is_none(), "{child}: double attachment");
+// The first version of this car had its head lamps completely inside the body,
+// and the standard review tier does not report that.
+#[test]
+fn night_runner_lamps_are_not_buried_in_the_body() {
+    let path = source();
+    let result = run(&["review", "--json", "--tier=mechanism", path.to_str().unwrap()]);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let review: serde_json::Value = serde_json::from_slice(&result.stdout).expect("review JSON");
+    assert_eq!(review["part_errors"], serde_json::json!({}));
+    for advisory in review["advisories"].as_array().expect("advisories") {
+        let code = advisory["code"].as_str().unwrap();
+        assert_ne!(code, "B-ZFIGHT", "{}", advisory["msg"]);
+        if code == "B-HIDDEN" {
+            let part = advisory["parts"][0].as_str().unwrap();
+            // Open-ended pipes and rims: the review reads their hollow as solid.
+            assert!(part == "afterburners" || part.ends_with("back_plate"), "{}", advisory["msg"]);
         }
-    }
-    let expected = [
-        "wheel_front_left", "wheel_front_right", "wheel_rear_left", "wheel_rear_right",
-        "canopy", "front_lamps", "rear_lamps", "side_lamps",
-        "splitter", "diffuser", "rear_wing",
-    ];
-    assert_eq!(graph.len(), expected.len(), "unexpected number of mounted assemblies");
-    for child in expected {
-        assert!(graph.contains_key(child), "floating assembly: {child}");
     }
 }
 
 /// Locate a named part in the exported GLB and measure its *actual mesh*
 /// extents. Counting total meshes is insufficient: a windshield and four
 /// detached wheels can make an empty-bodied "car" pass that test.
-fn exported_part_span(
+fn exported_part_bounds(
     doc: &serde_json::Value,
     binary: &[u8],
     name_fragment: &str,
-) -> [f32; 3] {
+) -> ([f32; 3], [f32; 3]) {
     let nodes = doc["nodes"].as_array().expect("GLB nodes");
     let node = nodes.iter()
         .find(|node| {
@@ -163,6 +152,11 @@ fn exported_part_span(
             high[axis] = high[axis].max(v);
         }
     }
+    (low, high)
+}
+
+fn exported_part_span(doc: &serde_json::Value, binary: &[u8], name_fragment: &str) -> [f32; 3] {
+    let (low, high) = exported_part_bounds(doc, binary, name_fragment);
     std::array::from_fn(|axis| high[axis] - low[axis])
 }
 
@@ -178,7 +172,7 @@ fn assert_glb_variant(label: &str, params: &str) -> (usize, usize) {
         .arg(source())
         .arg("--output")
         .arg(&output)
-        .args(["--target", "generic", "--json"]);
+        .args(["--target", "generic", "--json", "--texture-size", "256"]);
     if !params.is_empty() {
         command.args(["--params", params]);
     }
@@ -213,16 +207,21 @@ fn assert_glb_variant(label: &str, params: &str) -> (usize, usize) {
     assert!(binary_offset < bytes.len(), "{label}: missing GLB BIN chunk");
     assert_eq!(&bytes[json_length + 24..json_length + 28], b"BIN\0",
         "{label}: malformed GLB binary chunk");
-    let body = exported_part_span(&document, &bytes[binary_offset..], "body_shell");
-    assert!(body[0] > 3.7 && body[1] > 0.26 && body[2] > 1.12,
+    let binary = &bytes[binary_offset..];
+    let body = exported_part_span(&document, binary, "body_shell");
+    assert!(body[0] > 3.7 && body[1] > 0.26 && body[2] > 1.4,
         "{label}: the car's body collapsed (X/height/width spans: {body:?})");
-    let glass = exported_part_span(&document, &bytes[binary_offset..], "glazing");
-    assert!(glass[0] > 1.7 && glass[1] > 0.17 && glass[2] > 0.62,
-        "{label}: cockpit lost its closed raked canopy (spans: {glass:?})");
+    let glass = exported_part_span(&document, binary, "glazing");
+    assert!(glass[0] > 1.0 && glass[1] > 0.17 && glass[2] > 0.62,
+        "{label}: the canopy lost its glass (spans: {glass:?})");
     // A canopy can be large but may not SUBSTITUTE for a missing body.
-    // The body must be longer AND wider than the glazing at every extreme.
     assert!(body[0] > glass[0] * 1.7 && body[2] > glass[2],
         "{label}: windshield dominates or replaces the body (body={body:?}, glass={glass:?})");
+    for part in ["head_lamps", "tail_lamps", "body_sides", "rear_wing__foils"] {
+        if part != "rear_wing__foils" || !params.contains("\"wing_style\":0") {
+            exported_part_bounds(&document, binary, part);
+        }
+    }
 
     let _ = std::fs::remove_file(output);
     (meshes.len(), bytes.len())
@@ -231,12 +230,16 @@ fn assert_glb_variant(label: &str, params: &str) -> (usize, usize) {
 #[test]
 fn night_runner_exports_default_and_topology_changing_variants() {
     let base = assert_glb_variant("default", "");
-    // Deliberately exercise the ends of multiple declared ranges and a
-    // discrete spoke topology change through the exact CLI --params path.
-    let wide = assert_glb_variant(
-        "wide-ten-spoke",
-        r#"{"wheelbase":3.2,"track_width":1.98,"ride_height":0.18,"wheel_scale":1.10,"spoke_count":10,"aero_package":3,"canopy_height":0.40,"canopy_shift":0.92,"body_aggression":1,"nose_length":1.25,"paint_tone":0.9,"neon_power":1}"#,
+    // The ends of the declared ranges, and a new value of every style family,
+    // through the exact CLI --params path.
+    let large = assert_glb_variant(
+        "large-longtail",
+        r#"{"body_style":1,"wheelbase":3.05,"body_width":2.10,"ride_height":0.15,"wheel_scale":1.08,"nose_length":1.40,"tail_length":1,"roof_height":1.22,"cabin_shift":1,"aggression":1,"paint_style":1,"neon_style":3,"lamp_style":1,"tail_style":1,"wheel_style":1,"spoke_count":9,"wing_style":3,"vent_count":7}"#,
     );
-    assert!(base.0 > 0 && wide.0 > 0);
-    assert_ne!(base.1, wide.1, "variant geometry did not affect exported bytes");
+    let small = assert_glb_variant(
+        "small-racer",
+        r#"{"body_style":2,"wheelbase":2.56,"body_width":1.94,"ride_height":0.085,"wheel_scale":0.94,"nose_length":0.85,"tail_length":0,"roof_height":1.04,"cabin_shift":0,"aggression":0,"paint_style":2,"neon_style":0,"lamp_style":2,"tail_style":2,"wheel_style":3,"spoke_count":5,"wing_style":0,"vent_count":3}"#,
+    );
+    assert!(large.0 > base.0, "the longtail adds spats and a fin");
+    assert!(base.1 != large.1 && base.1 != small.1, "variant geometry did not affect the export");
 }

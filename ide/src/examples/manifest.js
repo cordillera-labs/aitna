@@ -14,7 +14,7 @@ export const EXAMPLE_ORDER = [
 ];
 
 export const EXAMPLE_CAPTIONS = {
-  "night_runner.aitna": "NIGHT RUNNER (experimental): four-wheeled cyberpunk hypercar with variable stance, canopy, rims, aero and neon.",
+  "night_runner.aitna": "NIGHT RUNNER: a procedural cyberpunk hypercar: three bodies, four liveries, and wheels, wings, lamps and neon in families.",
   "faceted_gem.aitna": "Eleven lines: one solid, two chained bevels on a planar face set.",
   "gyro_gimbal.aitna": "Three rings swept along exact circles, each with a flow charge racing it.",
   "hexapod.aitna": "One drive clock, a coupled hip/knee chain, a per-copy phase offset — it walks.",

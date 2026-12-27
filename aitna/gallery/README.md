@@ -26,19 +26,25 @@ geometry's arc-length U.
   along every fracture edge — `sweep (disc) along (edges <fractured group>)` traced with a
   travelling `flow`. Fracture + edge geometry + emission compose.
 
-## Procedural vehicle generator (experimental)
+## Procedural vehicle generator
 
-- **night_runner** — experimental procedural hypercar. Four complete
-  reusable wheel assemblies, sloped front/rear body masses, an extended
-  fastback canopy, clipped/tapered fender shoulders, side-intake and
-  shoulder-blade detail, dynamic rear aero, and emissive exterior strips.
-  Twelve **top-level** declared Variants controls affect stance, roof shape
-  and position, aggression, wheel spoke topology, aero and metallic paint.
-  The working source is `aitna/gallery/night_runner.aitna`; its IDE example
-  copy comes from `ide/tools/sync-examples.mjs`. The vehicle is **still an
-  early clay/design prototype**, not the visually approved flagship:
-  additional facade, body-panel continuity, texture, and 30-vector sweep
-  work remains, and no real render of the latest sculpt has been reviewed.
+- **night_runner** — a procedural cyberpunk hypercar. The body is a few curves
+  of the station `x` (plan width, fender crown, valley, waist) and six surfaces
+  that read them. A panel is a window of one surface, lofted ring to ring, so it
+  has a real thickness. A lamp, a vent or a neon trace is a smaller window of
+  the same surface. The wheel arches come from the wheel radius. Every part
+  follows the body for every parameter value, and no boolean cuts the body.
+  - Three bodies (coupe, longtail with spats and a fin, racer with a scoop and
+    dive planes), four wheels, four wings, three head-lamp and three tail-lamp
+    signatures, four neon layouts.
+  - Four liveries from ONE texture field: a weighted sum of `wave`, `dots`,
+    `noise` and `voronoi`, cut by `smoothstep` into the second colour and a
+    pinstripe.
+  - The wheels and the wing are separate shapes that mate port to port.
+  - 8 uniform random parameter vectors and 12 vectors with every number at an
+    end of its range were rendered and reviewed by eye.
+
+The IDE copy comes from `ide/tools/sync-examples.mjs`.
 
 Check or export with the actual native compiler:
 
@@ -47,8 +53,8 @@ cargo run --release --manifest-path rust/Cargo.toml -p aitna-cli -- check aitna/
 cargo run --release --manifest-path rust/Cargo.toml -p aitna-cli -- export glb aitna/gallery/night_runner.aitna -o /tmp/night-runner.glb
 # Choose a physically different variant without changing authored defaults:
 cargo run --release --manifest-path rust/Cargo.toml -p aitna-cli -- export glb aitna/gallery/night_runner.aitna \
-  --params '{"wheelbase":3.2,"spoke_count":10,"aero_package":3}' \
-  -o /tmp/night-runner-wide.glb
+  --params '{"body_style":1,"paint_style":2,"paint_hue":0.6,"wing_style":0}' \
+  -o /tmp/night-runner-longtail.glb
 ```
 
 The separate `night-runner-preview.yml` workflow builds the native exporter

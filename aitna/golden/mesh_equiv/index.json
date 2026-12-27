@@ -1,5 +1,5 @@
 {
-  "_": "Index for grammar_freeze/mesh_equiv.py. The per-asset METRIC goldens live beside this file. Regenerate the whole set with: PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens (needs Blender 5.x); re-bake only the moved assets with --bake-goldens --changed. `ref_fail` names every corpus asset the Blender reference could NOT realize, with the reason — an asset is never silently dropped. `partial` names assets the reference realized with parts DROPPED at eval; their metrics describe less than the program denotes. `no_shape` names the corpus files that declare no `shape` at all — library modules of materials and `fn` helpers. They denote no form, so there is nothing to realize and nothing to grade. `input_hash` keys the BAKE-SIDE cache: one sha256 per asset over its source, its transitive imports and the realize version stamp — see grammar_freeze/bake_cache.py.",
+  "_": "Index for grammar_freeze/mesh_equiv.py. The per-asset METRIC goldens live beside this file. Regenerate the whole set with: PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens (needs Blender 5.x); re-bake only the moved assets with --bake-goldens --changed. `ref_fail` names every corpus asset the Blender reference could NOT realize, with the reason \u2014 an asset is never silently dropped. `partial` names assets the reference realized with parts DROPPED at eval; their metrics describe less than the program denotes. `no_shape` names the corpus files that declare no `shape` at all \u2014 library modules of materials and `fn` helpers. They denote no form, so there is nothing to realize and nothing to grade. `input_hash` keys the BAKE-SIDE cache: one sha256 per asset over its source, its transitive imports and the realize version stamp \u2014 see grammar_freeze/bake_cache.py.",
   "assets": [
     "aitna/eval/programs/access_panel.aitna",
     "aitna/eval/programs/adjustable_rack.aitna",
@@ -303,6 +303,7 @@
     "aitna/gallery/gyro_gimbal.aitna",
     "aitna/gallery/hazard_bollard.aitna",
     "aitna/gallery/neon_lattice_spire.aitna",
+    "aitna/gallery/night_runner.aitna",
     "aitna/gallery/pattern_coupons.aitna",
     "aitna/gallery/riven_monolith.aitna",
     "aitna/gallery/spectrum_ring.aitna",
@@ -618,6 +619,7 @@
     "aitna/gallery/gyro_gimbal.aitna": "1593f9f2f8f4003e4fb0e1a0e9891e8c0115b5d90fff8c6ec26733353cce35b5",
     "aitna/gallery/hazard_bollard.aitna": "2ad05e7664e610e25979a48cedf68c671280982f7293cd6442a61178e2852486",
     "aitna/gallery/neon_lattice_spire.aitna": "cfafba1c0c1eb7cc9bf1c1a71287bf648f05d4b4facc89094c2967248b18e059",
+    "aitna/gallery/night_runner.aitna": "52baa7167d72b7158640f703d6f4abbfbc88277b2bf39bf72f5c48954bd0ede9",
     "aitna/gallery/pattern_coupons.aitna": "a5a6cdb02d1048b1c6a5dde646a4d0262d3aa50ddcc575ff684dab46a337be0f",
     "aitna/gallery/riven_monolith.aitna": "a5deab3f41a84b0dcffaef32e8acf67cdf2155a48123402d0c657d84138f1358",
     "aitna/gallery/spectrum_ring.aitna": "0b4e4485650421030f1a9d5f8dff459a65a4b7a9e616f358bdd08deb000aeb2a",
@@ -631,10 +633,10 @@
   ],
   "partial": {
     "aitna/eval/programs/banked_racetrack.aitna": [
-      ".linear: W-LAYOUT: 1/12 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) — a scalar `spread`/`gap` is the per-element PITCH (so N items overrun the face) — to FILL the face give a RATIO range `spread:(a..b,c..d)` or drop the keyword for a bare fill; tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
+      ".linear: W-LAYOUT: 1/12 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) \u2014 a scalar `spread`/`gap` is the per-element PITCH (so N items overrun the face) \u2014 to FILL the face give a RATIO range `spread:(a..b,c..d)` or drop the keyword for a bare fill; tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
     ],
     "aitna/eval/programs/dish_sensor_bowl_v2.aitna": [
-      ".radial: W-LAYOUT: 4/10 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) — tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
+      ".radial: W-LAYOUT: 4/10 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) \u2014 tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
     ],
     "aitna/eval/programs/parts_drawer.aitna": [
       "chest_body.carcass: EvalError: unsupported head 'height'"
