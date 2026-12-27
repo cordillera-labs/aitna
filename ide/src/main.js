@@ -4754,10 +4754,21 @@ async function lockInVariantDefaults() {
     renderVariantPane();
   }
 }
+// Playback of a geometry channel recompiles several times each second, and each
+// recompile calls `buildControls`. The pane is a pure function of the inputs in
+// its key, so an equal pane stays in the document: a rebuild between
+// pointer-down and pointer-up loses the click. `paramVals` also holds the
+// animated values, which the pane does not show, so the key omits them.
+let variantPaneKey = null;
 function renderVariantPane() {
   const container = $("variants-view");
   if (!container) return;
-  renderVariants(container, variantParams(), paramVals, {
+  const params = variantParams();
+  const overrides = Object.keys(params).map((name) => paramVals[name] ?? null);
+  const key = JSON.stringify([params, overrides, [...variantLockSet()], variantCommitting]);
+  if (key === variantPaneKey && container.childElementCount) return;
+  variantPaneKey = key;
+  renderVariants(container, params, paramVals, {
     onChange: changeVariantParam,
     onReset: resetVariantParam,
     onResetAll: resetAllVariantParams,
