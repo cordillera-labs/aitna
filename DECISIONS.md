@@ -5091,8 +5091,31 @@ The choices below fulfil the ruling. Alex has not ruled on them one by one.
   checker refuses it. A `polygon` states the same outline.
 - **A boolean of regions stays `E-CAP`.** An exact outline needs the exact intersection of
   lines, arcs and cubics, and a rule for a result of two pieces.
-- **`loft(a, b)` reads the rounded outline too**, so that the two forms agree. Its other
-  results stay. The realizer still aligns its two rings on their samples.
+- **`loft(a, b)` reads the rounded outline too**, so that the two forms agree. The realizer
+  still aligns its two rings on their samples.
+
+## `round(r)` of a flat region is one exact outline for every reader (2026-12-28)
+
+Ruled by Alex: `round` works everywhere on a flat shape (AF-90). The rule is op-sem §3.4,
+"Rounded corners of a flat region". Alex has not ruled on the choices below one by one.
+
+- **No exact outline is `E-CAP`.** Before, both kernels kept the sharp corners in silence.
+  No corpus asset used `round` on a region (450 shapes measured), so no result is lost.
+- **The wire does not change.** The `Bevel` node stays, and each reader asks `loft.rounded`
+  for the outline. A lowering to a `polygon` of samples was the other option. It loses the
+  arcs, so the walls get facets and a finer mesh has nothing to refine.
+- **A region with no corner is its own result.** `disc |> round(r)` is that disc, and it can
+  still be a charted mark. A second `round` finds no corner.
+- **The chart takes the box of the rounded outline**, with the axes of the sharp region. A
+  `quad` keeps its chart. The box of an `ngon` or a `polygon` can become smaller.
+- **A region less holes rounds each contour.** The hole must be inside, and no contour can
+  touch another one. The evaluator lowers it to a boolean of rounded regions. Every other
+  boolean stays `E-CAP`: its corners are intersections of arcs, and an author who rounds each
+  region first states which corners get the arc.
+- **The proof of "touches no other contour" is a bound** on sampled outlines. So a gap below
+  the sampling error (about 2e-3 of an arc radius) is refused, and never accepted by mistake.
+- **A distributed charted mark refuses a rounded profile.** Its footprint is a `disc` or a
+  `quad` (§3.9), and a rigid flat seat in its place would be a different thing.
 
 ## The shading normal is the normal of the denoted surface (2026-12-28)
 

@@ -1,0 +1,2083 @@
+{
+  "aitna_ir": 7,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [],
+  "drivers": {},
+  "edges": [],
+  "finishes": [],
+  "instances": [],
+  "joints": [],
+  "param_values": {},
+  "params": {},
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Bevel",
+          "child": {
+            "$": "Prim",
+            "kind": "quad",
+            "params": {
+              "h": [
+                "rat",
+                "3/5"
+              ],
+              "w": [
+                "rat",
+                "1"
+              ]
+            }
+          },
+          "segments": 4,
+          "sel": null,
+          "width": 0.1
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "-2"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "sheet",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 40,
+        "end_line": 22,
+        "kind": "part",
+        "line": 22,
+        "name": "sheet",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Extrude",
+        "height": [
+          "rat",
+          "1/10"
+        ],
+        "profile": {
+          "$": "Bevel",
+          "child": {
+            "$": "Prim",
+            "kind": "quad",
+            "params": {
+              "h": [
+                "rat",
+                "3/5"
+              ],
+              "w": [
+                "rat",
+                "1"
+              ]
+            }
+          },
+          "segments": 4,
+          "sel": null,
+          "width": 0.1
+        }
+      },
+      "id": "plate",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 20,
+        "end_line": 23,
+        "kind": "part",
+        "line": 23,
+        "name": "plate",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Extrude",
+          "height": [
+            "rat",
+            "1/10"
+          ],
+          "profile": {
+            "$": "Bevel",
+            "child": {
+              "$": "Prim",
+              "kind": "polygon",
+              "params": {
+                "pts": [
+                  [
+                    [
+                      "rat",
+                      "-2/5"
+                    ],
+                    [
+                      "rat",
+                      "-2/5"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    [
+                      "rat",
+                      "3/5"
+                    ],
+                    [
+                      "rat",
+                      "-2/5"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    [
+                      "rat",
+                      "3/5"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "3/5"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    [
+                      "rat",
+                      "-2/5"
+                    ],
+                    [
+                      "rat",
+                      "3/5"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                ]
+              }
+            },
+            "segments": 4,
+            "sel": null,
+            "width": 0.08
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "bracket",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 145,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "bracket",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        2.0,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 145,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "bracket",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Extrude",
+          "height": [
+            "rat",
+            "1/10"
+          ],
+          "profile": {
+            "$": "Xf",
+            "child": {
+              "$": "Bevel",
+              "child": {
+                "$": "Prim",
+                "kind": "quad",
+                "params": {
+                  "h": [
+                    "rat",
+                    "1/2"
+                  ],
+                  "w": [
+                    "rat",
+                    "1/2"
+                  ]
+                }
+              },
+              "segments": 4,
+              "sel": null,
+              "width": 0.1
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "scale",
+                  [
+                    "rat",
+                    "2"
+                  ],
+                  [
+                    "rat",
+                    "1"
+                  ],
+                  [
+                    "rat",
+                    "1"
+                  ]
+                ]
+              ]
+            }
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "4"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "stretch",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 96,
+        "end_line": 25,
+        "kind": "part",
+        "line": 25,
+        "name": "stretch",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        4.0,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": "vec",
+      "scale_source_ref": {
+        "col": 3,
+        "end_col": 96,
+        "end_line": 25,
+        "kind": "part",
+        "line": 25,
+        "name": "stretch",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 96,
+        "end_line": 25,
+        "kind": "part",
+        "line": 25,
+        "name": "stretch",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Extrude",
+          "height": [
+            "rat",
+            "1/10"
+          ],
+          "profile": {
+            "$": "Bevel",
+            "child": {
+              "$": "Xf",
+              "child": {
+                "$": "Xf",
+                "child": {
+                  "$": "Prim",
+                  "kind": "quad",
+                  "params": {
+                    "h": [
+                      "rat",
+                      "1/2"
+                    ],
+                    "w": [
+                      "rat",
+                      "1/2"
+                    ]
+                  }
+                },
+                "mat": {
+                  "$": "Mat4",
+                  "m": [
+                    0.955336489125606,
+                    -0.29552020666133955,
+                    0.0,
+                    0.0,
+                    0.29552020666133955,
+                    0.955336489125606,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "scale",
+                    [
+                      "rat",
+                      "3/2"
+                    ],
+                    [
+                      "rat",
+                      "1"
+                    ],
+                    [
+                      "rat",
+                      "1"
+                    ]
+                  ]
+                ]
+              }
+            },
+            "segments": 4,
+            "sel": null,
+            "width": 0.1
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "6"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "turned",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 110,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "turned",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        6.0,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": {
+        "col": 3,
+        "end_col": 110,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "turned",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "scale_kind": "vec",
+      "scale_source_ref": {
+        "col": 3,
+        "end_col": 110,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "turned",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 110,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "turned",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Extrude",
+          "height": [
+            "rat",
+            "1/10"
+          ],
+          "profile": {
+            "$": "Op",
+            "a": {
+              "$": "Bevel",
+              "child": {
+                "$": "Prim",
+                "kind": "ngon",
+                "params": {
+                  "r": [
+                    "rat",
+                    "2/5"
+                  ],
+                  "sides": 6
+                }
+              },
+              "segments": 4,
+              "sel": null,
+              "width": 0.1
+            },
+            "b": {
+              "$": "Bevel",
+              "child": {
+                "$": "Prim",
+                "kind": "quad",
+                "params": {
+                  "h": [
+                    "rat",
+                    "1/5"
+                  ],
+                  "w": [
+                    "rat",
+                    "1/5"
+                  ]
+                }
+              },
+              "segments": 4,
+              "sel": null,
+              "width": 0.05
+            },
+            "op": "diff"
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "8"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "washer",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 86,
+        "end_line": 27,
+        "kind": "part",
+        "line": 27,
+        "name": "washer",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        8.0,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 86,
+        "end_line": 27,
+        "kind": "part",
+        "line": 27,
+        "name": "washer",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Sweep",
+          "profile": {
+            "$": "Bevel",
+            "child": {
+              "$": "Prim",
+              "kind": "quad",
+              "params": {
+                "h": [
+                  "rat",
+                  "1/10"
+                ],
+                "w": [
+                  "rat",
+                  "1/5"
+                ]
+              }
+            },
+            "segments": 4,
+            "sel": null,
+            "width": 0.03
+          },
+          "rail": {
+            "$": "Path",
+            "pts": [
+              [
+                0.5,
+                0.0,
+                0.0
+              ],
+              [
+                0.4957224306869052,
+                0.06526309611002579,
+                0.0
+              ],
+              [
+                0.48296291314453416,
+                0.12940952255126037,
+                0.0
+              ],
+              [
+                0.46193976625564337,
+                0.1913417161825449,
+                0.0
+              ],
+              [
+                0.43301270189221935,
+                0.24999999999999997,
+                0.0
+              ],
+              [
+                0.3966766701456176,
+                0.30438071450436033,
+                0.0
+              ],
+              [
+                0.3535533905932738,
+                0.35355339059327373,
+                0.0
+              ],
+              [
+                0.30438071450436033,
+                0.3966766701456176,
+                0.0
+              ],
+              [
+                0.25000000000000006,
+                0.4330127018922193,
+                0.0
+              ],
+              [
+                0.19134171618254492,
+                0.46193976625564337,
+                0.0
+              ],
+              [
+                0.12940952255126037,
+                0.48296291314453416,
+                0.0
+              ],
+              [
+                0.06526309611002586,
+                0.4957224306869052,
+                0.0
+              ],
+              [
+                3.061616997868383e-17,
+                0.5,
+                0.0
+              ],
+              [
+                -0.0652630961100258,
+                0.4957224306869052,
+                0.0
+              ],
+              [
+                -0.12940952255126031,
+                0.48296291314453416,
+                0.0
+              ],
+              [
+                -0.19134171618254475,
+                0.4619397662556434,
+                0.0
+              ],
+              [
+                -0.2499999999999999,
+                0.43301270189221935,
+                0.0
+              ],
+              [
+                -0.30438071450436033,
+                0.3966766701456176,
+                0.0
+              ],
+              [
+                -0.35355339059327373,
+                0.3535533905932738,
+                0.0
+              ],
+              [
+                -0.3966766701456175,
+                0.30438071450436044,
+                0.0
+              ],
+              [
+                -0.43301270189221935,
+                0.24999999999999997,
+                0.0
+              ],
+              [
+                -0.46193976625564337,
+                0.19134171618254495,
+                0.0
+              ],
+              [
+                -0.4829629131445341,
+                0.1294095225512605,
+                0.0
+              ],
+              [
+                -0.4957224306869052,
+                0.065263096110026,
+                0.0
+              ],
+              [
+                -0.5,
+                6.123233995736766e-17,
+                0.0
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "rail",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 103,
+        "end_line": 28,
+        "kind": "part",
+        "line": 28,
+        "name": "rail",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        2.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 103,
+        "end_line": 28,
+        "kind": "part",
+        "line": 28,
+        "name": "rail",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Revolve",
+          "angle": [
+            "turns",
+            [
+              "rat",
+              "1"
+            ]
+          ],
+          "axis": "z",
+          "profile": {
+            "$": "Xf",
+            "child": {
+              "$": "Xf",
+              "child": {
+                "$": "Bevel",
+                "child": {
+                  "$": "Prim",
+                  "kind": "quad",
+                  "params": {
+                    "h": [
+                      "rat",
+                      "1/5"
+                    ],
+                    "w": [
+                      "rat",
+                      "3/10"
+                    ]
+                  }
+                },
+                "segments": 4,
+                "sel": null,
+                "width": 0.06
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "rot",
+                    "x",
+                    [
+                      "turns",
+                      [
+                        "rat",
+                        "1/4"
+                      ]
+                    ]
+                  ]
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "1/2"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ]
+                ]
+              ]
+            }
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "tyre",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 29,
+        "kind": "part",
+        "line": 29,
+        "name": "tyre",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.5,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 29,
+        "kind": "part",
+        "line": 29,
+        "name": "tyre",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Shell",
+          "child": {
+            "$": "Extrude",
+            "height": [
+              "rat",
+              "1/10"
+            ],
+            "profile": {
+              "$": "Bevel",
+              "child": {
+                "$": "Prim",
+                "kind": "quad",
+                "params": {
+                  "h": [
+                    "rat",
+                    "3/5"
+                  ],
+                  "w": [
+                    "rat",
+                    "1"
+                  ]
+                }
+              },
+              "segments": 4,
+              "sel": null,
+              "width": 0.1
+            }
+          },
+          "thickness": 0.02
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "4"
+              ],
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "tray",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 53,
+        "end_line": 30,
+        "kind": "part",
+        "line": 30,
+        "name": "tray",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        4.0,
+        2.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 53,
+        "end_line": 30,
+        "kind": "part",
+        "line": 30,
+        "name": "tray",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Extrude",
+          "height": [
+            "rat",
+            "1/10"
+          ],
+          "profile": {
+            "$": "Offset",
+            "child": {
+              "$": "Bevel",
+              "child": {
+                "$": "Prim",
+                "kind": "quad",
+                "params": {
+                  "h": [
+                    "rat",
+                    "3/5"
+                  ],
+                  "w": [
+                    "rat",
+                    "1"
+                  ]
+                }
+              },
+              "segments": 4,
+              "sel": null,
+              "width": 0.1
+            },
+            "distance": 0.05
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "6"
+              ],
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "lid",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 69,
+        "end_line": 31,
+        "kind": "part",
+        "line": 31,
+        "name": "lid",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        6.0,
+        2.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 69,
+        "end_line": 31,
+        "kind": "part",
+        "line": 31,
+        "name": "lid",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Loft",
+          "a": {
+            "$": "Bevel",
+            "child": {
+              "$": "Prim",
+              "kind": "quad",
+              "params": {
+                "h": [
+                  "rat",
+                  "3/5"
+                ],
+                "w": [
+                  "rat",
+                  "1"
+                ]
+              }
+            },
+            "segments": 4,
+            "sel": null,
+            "width": 0.1
+          },
+          "b": {
+            "$": "Xf",
+            "child": {
+              "$": "Bevel",
+              "child": {
+                "$": "Prim",
+                "kind": "quad",
+                "params": {
+                  "h": [
+                    "rat",
+                    "1/2"
+                  ],
+                  "w": [
+                    "rat",
+                    "1/2"
+                  ]
+                }
+              },
+              "segments": 4,
+              "sel": null,
+              "width": 0.2
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "1/2"
+                  ]
+                ]
+              ]
+            }
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "8"
+              ],
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "link",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 90,
+        "end_line": 32,
+        "kind": "part",
+        "line": 32,
+        "name": "link",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        8.0,
+        2.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 90,
+        "end_line": 32,
+        "kind": "part",
+        "line": 32,
+        "name": "link",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Extrude",
+          "height": [
+            "rat",
+            "1/10"
+          ],
+          "profile": {
+            "$": "Group",
+            "items": [
+              {
+                "$": "Bevel",
+                "child": {
+                  "$": "Xf",
+                  "child": {
+                    "$": "Prim",
+                    "kind": "quad",
+                    "params": {
+                      "h": [
+                        "rat",
+                        "3/10"
+                      ],
+                      "w": [
+                        "rat",
+                        "1/2"
+                      ]
+                    }
+                  },
+                  "mat": {
+                    "$": "Mat4",
+                    "x": [
+                      [
+                        "translate",
+                        [
+                          "rat",
+                          "-3/10"
+                        ],
+                        [
+                          "rat",
+                          "0"
+                        ],
+                        [
+                          "rat",
+                          "0"
+                        ]
+                      ]
+                    ]
+                  },
+                  "place": true
+                },
+                "segments": 4,
+                "sel": null,
+                "width": 0.1
+              },
+              {
+                "$": "Bevel",
+                "child": {
+                  "$": "Xf",
+                  "child": {
+                    "$": "Prim",
+                    "kind": "quad",
+                    "params": {
+                      "h": [
+                        "rat",
+                        "3/10"
+                      ],
+                      "w": [
+                        "rat",
+                        "1/2"
+                      ]
+                    }
+                  },
+                  "mat": {
+                    "$": "Mat4",
+                    "x": [
+                      [
+                        "translate",
+                        [
+                          "rat",
+                          "3/10"
+                        ],
+                        [
+                          "rat",
+                          "0"
+                        ],
+                        [
+                          "rat",
+                          "0"
+                        ]
+                      ]
+                    ]
+                  },
+                  "place": true
+                },
+                "segments": 4,
+                "sel": null,
+                "width": 0.1
+              }
+            ],
+            "rig": null,
+            "stamps": []
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "10"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "grown",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 120,
+        "end_line": 33,
+        "kind": "part",
+        "line": 33,
+        "name": "grown",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        10.0,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 120,
+        "end_line": 33,
+        "kind": "part",
+        "line": 33,
+        "name": "grown",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "1/50"
+                ],
+                [
+                  "rat",
+                  "1/50"
+                ],
+                [
+                  "rat",
+                  "1/50"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-1/50"
+                ],
+                [
+                  "rat",
+                  "-1/50"
+                ],
+                [
+                  "rat",
+                  "-1/50"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.3845299461620748,
+              0.0,
+              1.0,
+              0.0,
+              -4.4408920985006264e-17,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "8"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "1/10"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "m_edge",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": [
+        0.7690598923242302,
+        0.0,
+        0.0
+      ],
+      "placement_basis_v": [
+        0.0,
+        0.6928203230275759,
+        0.0
+      ],
+      "placement_kind": "surface-sample",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 66,
+        "end_line": 34,
+        "kind": "part",
+        "line": 34,
+        "name": "m_edge",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        1.0,
+        0.5
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 66,
+        "end_line": 34,
+        "kind": "part",
+        "line": 34,
+        "name": "m_edge",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "1/50"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "-1/50"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.30000000000000004,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.1,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "m_cap",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "placement_basis_v": [
+        0.0,
+        0.6,
+        0.0
+      ],
+      "placement_kind": "surface-sample",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 65,
+        "end_line": 35,
+        "kind": "part",
+        "line": 35,
+        "name": "m_cap",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.8,
+        0.5
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 65,
+        "end_line": 35,
+        "kind": "part",
+        "line": 35,
+        "name": "m_cap",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "1/50"
+                ],
+                [
+                  "rat",
+                  "1/50"
+                ],
+                [
+                  "rat",
+                  "1/50"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-1/50"
+                ],
+                [
+                  "rat",
+                  "-1/50"
+                ],
+                [
+                  "rat",
+                  "-1/50"
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "-2"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "m_center",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 66,
+        "end_line": 36,
+        "kind": "part",
+        "line": 36,
+        "name": "m_center",
+        "path": "aitna/eval/programs/region_round_probe.aitna"
+      }
+    }
+  ],
+  "shape": "region_round_probe",
+  "skips": [],
+  "source": "aitna/eval/programs/region_round_probe.aitna"
+}

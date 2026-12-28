@@ -2192,6 +2192,39 @@ thing = shape {
 }
 """)
 
+NEG["E-CAP round of a boolean of regions"] = ("E-CAP", """
+g = shape {
+  let plate: Surface = quad(1) ∪ disc(0.6)
+  part p = plate |> move((1, 0, 0)) |> round(0.1) |> extrude(0.1)
+}
+""")
+NEG["E-CAP round of a sector"] = ("E-CAP", """
+g = shape {
+  part p = sector(0.4, 0, 2) |> round(0.05) |> extrude(0.1)
+}
+""")
+NEG["E-CAP round that does not fit a quad"] = ("E-CAP", """
+g = shape {
+  part p = quad(1, 0.3) |> round(0.16) |> extrude(0.1)
+}
+""")
+NEG["E-CAP a rounded profile in a distributed mark"] = ("E-CAP", """
+g = shape {
+  part base = cube((2, 2, 0.2))
+  surface top = planar(normal: (0, 0, 1)) on base
+  surface m = grid(rows: 1, cols: 2) on top of { quad(0.4, 0.2) |> round(0.05) }
+  emboss m depth: 0.02
+}
+""")
+POS["round of a flat region"] = """
+g = shape {
+  part a = quad(1, 0.3) |> round(0.15) |> extrude(0.1)
+  part b = quad(1, 0.3) |> scale(2) |> round(0.3) |> extrude(0.1)
+  part c = (quad(1) |> round(0.1)) ∖ disc(0.2) |> extrude(0.1)
+  part d = annulus(0.1, 0.2) |> round(0.5) |> extrude(0.1)
+  part e = polygon([(0, 0), (1, 0), (0, 1)]) |> round(0.1) |> extrude(0.1)
+}
+"""
 NEG["E-CAP rounded weld needs Field elements"] = ("E-CAP", """
 thing = shape {
   let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }

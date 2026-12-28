@@ -2729,7 +2729,9 @@ program that compiles today: it needs a ruling.
 **Kind:** silent wrong output, both kernels · found while `loft` learned to read rounded
 sections (2026-12-28)
 
-**STATUS — OPEN, untriaged.** `loft` is correct since 2026-12-28. Every other reader is not.
+**STATUS — FIXED (2026-12-28).** Every reader takes the exact outline, and a region without
+one is `E-CAP` (op-sem §3.4, "Rounded corners of a flat region"; DECISIONS). `bevel` of a flat
+region is AF-95.
 
 ```
 x = shape {
@@ -2797,3 +2799,56 @@ loft only, so the wall of a tube keeps the side that `bridge_rings` gives it.
 **Proposed fix.** Decide the front first. The list form has the front profile × ruling for a
 tube (op-sem §3.4), and Blender's result for two profiles is the outside. Then make both
 kernels agree.
+
+---
+
+## AF-93 — Blender: `extrude` of a union of a curved region loses volume
+
+**Kind:** silent wrong output in the reference, kernel divergence · found while AF-90 was
+fixed (2026-12-28) · it does not need `round`
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part a = (disc(0.5) ∪ quad(1.3, 0.3)) |> extrude(0.1)
+}
+```
+
+The region has the area 0.87814 in both kernels. The solid must have the volume 0.08781. Rust
+gives that. Blender gives 0.08650, and its surface is 10 % too large, so some walls are not
+upright. The flat result of a 2-D boolean is a set of triangles in Blender
+(`realize._planar_boolean`), and `extrude` then moves a corner of that set.
+
+**Proposed fix.** Dissolve the triangles of the flat result into one face before `extrude`.
+Measure which goldens move.
+
+---
+
+## AF-94 — `hull(a, b)` uses `a` only
+
+**Kind:** silent wrong output, both checkers accept it · found while AF-90 was fixed
+(2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+`hull(quad(1), quad(1) |> move((0, 0, 1)))` gives the flat `quad(1)`. `hull([a, b])` gives the
+box. `hull` takes one group, and nothing reports the second argument.
+
+**Proposed fix.** `E-ARG` for a second positional argument, or read all of them.
+
+---
+
+## AF-95 — `bevel` of a flat region does nothing, and `round(x, r)` is not built
+
+**Kind:** silent no-op, and a checker that accepts what the build refuses · found while AF-90
+was fixed (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+1. `part p = quad(1) |> bevel(0.1)` passes the checker and gives a sharp square. `bevel` has
+   the type Solid → Solid (op-sem §3.3), so a `Surface` must be `E-SORT`.
+2. `round(quad(1), 0.1)`, with the subject inside the call, passes the checker. The build
+   fails with `unsupported head 'round'`. The pipe form is right.
+
+**Proposed fix.** Refuse (1) in both checkers. Build (2) as the pipe form.

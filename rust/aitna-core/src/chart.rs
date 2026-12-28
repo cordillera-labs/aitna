@@ -919,6 +919,7 @@ pub(crate) fn geo_path_pieces(geo: &Geo) -> Option<(Vec<Piece>, Mat4)> {
             let (pieces, inner) = geo_path_pieces(c)?;
             Some((pieces, as_mat4(mat).matmul(&inner)))
         }
+        Geo::Bevel { .. } if crate::loft::is_rounded(geo) => crate::loft::rounded(geo, false),
         Geo::Bevel { child: Some(c), .. } => geo_path_pieces(c),
         _ => None,
     }
@@ -939,6 +940,9 @@ pub(crate) fn geo_path_pts(geo: &Geo) -> Option<Vec<V3>> {
             let pts = geo_path_pts(c)?;
             let m = as_mat4(mat);
             Some(pts.iter().map(|p| m.xform_point(*p)).collect())
+        }
+        Geo::Bevel { .. } if crate::loft::is_rounded(geo) => {
+            Some(curve::sample_pieces(&crate::loft::rounded(geo, false)?.0))
         }
         Geo::Bevel { child: Some(c), .. } => geo_path_pts(c),
         _ => None,
@@ -1573,7 +1577,7 @@ fn revolve_shell(profile: Option<&Geo>, angle: f64, facing: &str) -> Chart {
 /// close.
 fn loft_ribbon(a: Option<&Geo>, b: Option<&Geo>) -> Chart {
     // the samples of one profile, with its rounded corners
-    let rim = |g: &Geo| match loft::rounded(g) {
+    let rim = |g: &Geo| match loft::rounded(g, false) {
         Some((p, m)) => Some(curve::sample_pieces(&p).iter().map(|&q| m.xform_point(q)).collect()),
         None => geo_path_pts(g),
     };
@@ -2048,6 +2052,38 @@ pub fn surface_chart(geo: &Geo) -> Chart {
     surface_chart_facing(geo, "outward")
 }
 
+/// The chart of a rounded region (`_rounded_chart`), from the chart `ch` of the sharp one:
+/// the same axes, and the box of the rounded outline. The chart of a region is affine.
+fn rounded_chart(mut ch: Chart, pieces: &[Piece]) -> Chart {
+    if !ch.charted {
+        return ch;
+    }
+    let corner = |c: &Chart| {
+        let o = c.sample(0.0, 0.0).0;
+        (o, sub(c.sample(1.0, 0.0).0, o), sub(c.sample(0.0, 1.0).0, o))
+    };
+    let (mut o, mut du, mut dv) = corner(&ch);
+    let n = cross(du, dv);
+    // the dual axes: u and v of a point
+    let ends = |w: V3| {
+        let w = mul(w, 1.0 / dot(n, n));
+        pieces.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), pc| {
+            let (a, b) = curve::piece_linear_range(pc, w, -dot(o, w));
+            (lo.min(a), hi.max(b))
+        })
+    };
+    let ((u0, u1), (v0, v1)) = (ends(cross(dv, n)), ends(cross(n, du)));
+    if [u0, u1 - 1.0, v0, v1 - 1.0].iter().any(|e| e.abs() > 1e-12) {
+        ch = subrange(ch, u0, u1, v0, v1);
+        (o, du, dv) = corner(&ch);
+    }
+    let ring = curve::sample_pieces(pieces);
+    ch.contains_fn = Some(Box::new(move |u, v| {
+        crate::loft::in_region(&ring, add(o, add(mul(du, u), mul(dv, v))))
+    }));
+    ch
+}
+
 /// `surface_chart(ev, geo, facing)` (`chart.py:934`) — `facing` is the inner/outer
 /// side asked for when the surface is mounted DIRECTLY (a `revolve` shell / `sweep`
 /// tube), carried from the mount combinator's `facing:` arg. A SELECTOR host carries
@@ -2073,6 +2109,17 @@ pub fn surface_chart_facing(geo: &Geo, facing: &str) -> Chart {
             };
             let parent = surface_chart_facing(b, facing);
             side(parent, s)
+        }
+        Geo::Bevel { child: Some(c), .. } if crate::loft::is_rounded(geo) => {
+            let ch = surface_chart_facing(c, facing);
+            match crate::loft::rounded(geo, false) {
+                Some((pieces, _)) => rounded_chart(ch, &pieces),
+                None => ch,
+            }
+        }
+        Geo::Xf { mat, child: Some(c), .. } if crate::loft::rounded(geo, false).is_some() => {
+            let ch = surface_chart_facing(c, facing);
+            if ch.charted { ch.transformed(as_mat4(mat)) } else { ch }
         }
         Geo::Xf { .. } | Geo::Bevel { .. } => {
             // peel transforms AND a cosmetic bevel off a surface VALUE, then push

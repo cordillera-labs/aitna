@@ -75,6 +75,7 @@ eval__programs__planar_cut_probe.aitna I-LET:1
 eval__programs__probe.aitna I-DOUBLE-SIDED:1,I-HOLLOW:1,I-LET:2,I-MIRROR:2,I-RATIO:4
 eval__programs__radar_sentry.aitna I-ANIM-OVER:1,I-MOUNT:1
 eval__programs__reactor_core.aitna I-MIRROR:1
+eval__programs__region_round_probe.aitna I-DOUBLE-SIDED:1,I-LET:1
 eval__programs__revolve_probe.aitna I-LET:1
 eval__programs__rivet_field_panel.aitna I-RATIO:1
 eval__programs__rusted_oil_drum.aitna I-DOUBLE-SIDED:1

@@ -266,6 +266,11 @@ ASSETS = [
         "aitna/eval/programs/loft_sections_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__loft_sections_probe.aitna",
     ),
+    # `round(r)` of a flat region: one exact outline for every reader
+    (
+        "aitna/eval/programs/region_round_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__region_round_probe.aitna",
+    ),
     # P2S5c CAP + PLANAR-CUT(faces) charts + region-finish closure. `cap_probe`:
     # the END cap of each profile-along-an-axis solid (cyl/extrude/sweep/loft/
     # revolve-sector) via `_cap_on_solid`->`_cap_chart`->`_cap_chart_from`

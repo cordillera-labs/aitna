@@ -1747,7 +1747,7 @@ def _piece_steps(pc):
 
 def _loft_loops(geo):
     """`_profile_loops_3d`, and the exact outline for a region with rounded corners
-    (`loft.rounded`): its mesh keeps the sharp corners."""
+    (`loft.rounded`), at the canonical step count of a loft (op-sem §3.4)."""
     got = _loft.rounded(geo)
     if got is None:
         return _profile_loops_3d(geo)
@@ -2558,6 +2558,29 @@ def realize(g, mat: G.Mat4 = None, operand: bool = False):
     return obj
 
 
+def _rounded_region(g, mat):
+    """`round(r)` of a flat region: ONE face on its exact outline. It faces the same way as
+    the sharp region. The steps of its arcs carry the tangents of the arcs."""
+    with _own_field():
+        old = realize(g.child, mat)
+    up = _mesh_plane(old)[1]
+    bpy.data.objects.remove(old, do_unlink=True)
+    pieces, _ = _loft.rounded(g, whole=True)
+    steps = [_loft.region_steps(_cyl_seg())(pc) for pc in pieces]
+    pts = _curve.sample_pieces(pieces, steps)
+    field = _shade.NormalField()
+    for a, b, t in zip(pts, pts[1:], _shade.path_sides(pieces, pts, steps)):
+        field.push_rim(a, b, t)
+    _posed_field(field, mat)
+    bm = bmesh.new()
+    face = bm.faces.new([bm.verts.new(p) for p in pts[:-1]])
+    _bake(bm, mat, local=pts[:-1])
+    bm.normal_update()
+    if face.normal.dot(up) < 0.0:
+        face.normal_flip()
+    return _obj_from_bm(bm, "round")
+
+
 def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
     mat = mat or G.Mat4()
     t = type(g).__name__
@@ -2606,12 +2629,19 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
             _place_tex(obj, mat, g.mat)         # a placement carries the grain (R18)
         return obj
 
+    if t == "Bevel" and _loft.is_rounded(g):
+        return _rounded_region(g, mat)
+
     if t == "Bevel":
         with _own_field() as field:
             obj = realize(g.child, mat)
         if obj is None:
             return None
         segs, src = getattr(g, "segments", 1), _mesh_of(obj)
+        # a face of a solid is flat too, and its outline is not known exactly
+        if segs > 1 and getattr(g, "sel", None) is None and _mesh_plane(obj) is not None:
+            bpy.data.objects.remove(obj, do_unlink=True)
+            raise ValueError(_loft.NO_ROUND)
         if getattr(g, "sel", None) is None:
             obj = _bevel(obj, g.width, segs)     # global — all edges
         else:

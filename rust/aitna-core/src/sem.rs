@@ -4472,7 +4472,17 @@ impl Sem {
             }
             _ => return,
         };
-        let head0 = ref_call_head(bodies[0]).and_then(resolve_flat_prim_kind);
+        // `profile |> round(r)` is still a profile
+        fn bare(mut n: &Expr) -> &Expr {
+            while let ExprKind::Pipe(l, r) = &n.kind {
+                if call_head(r) != Some("round") {
+                    break;
+                }
+                n = l;
+            }
+            n
+        }
+        let head0 = ref_call_head(bare(bodies[0])).and_then(resolve_flat_prim_kind);
         if head0.is_none() {
             return;
         }
@@ -4487,14 +4497,16 @@ impl Sem {
                 );
                 continue;
             }
-            let head = ref_call_head(body).and_then(resolve_flat_prim_kind);
-            if !matches!(head, Some("disc") | Some("quad")) {
+            let head = ref_call_head(bare(body)).and_then(resolve_flat_prim_kind);
+            let round = !std::ptr::eq(bare(body), *body);
+            if round || !matches!(head, Some("disc") | Some("quad")) {
                 let shown = head.unwrap_or("None");
+                let shown = if round { format!("rounded {shown}") } else { shown.into() };
                 self.err(
                     "E-CAP",
                     format!(
                         "a distributed charted mark takes `disc`/`quad` profiles \
-                         for now (an {shown} mark is a planned extension) (§3.9)"
+                         for now ({shown} marks are a planned extension) (§3.9)"
                     ),
                 );
             }
@@ -5288,6 +5300,62 @@ impl Sem {
             }
             _ => None,
         })
+    }
+
+    /// `_check_region_round`: E-CAP for a `round(r)` of a flat region that has no exact
+    /// outline, where the source shows it. `loft::round_region` decides every other case
+    /// at build time.
+    fn check_region_round(&mut self, pos: &[Expr]) {
+        let Some(mut n) = pos.first().cloned() else { return };
+        let mut scaled = false;
+        for _ in 0..32 {
+            let next = match &n.kind {
+                ExprKind::Name(id) => match self.resolve_let_expr(id) {
+                    Some(d) => d,
+                    None => return,
+                },
+                ExprKind::Pipe(l, r) => match call_head(r) {
+                    Some("move" | "rotx" | "roty" | "rotz" | "rotate") => (**l).clone(),
+                    Some("scale") => {
+                        scaled = true;
+                        (**l).clone()
+                    }
+                    _ => return,
+                },
+                _ => break,
+            };
+            n = next;
+        }
+        let boolean = match &n.kind {
+            ExprKind::Bin(op, ..) => {
+                matches!(op.as_str(), "∪" | "∩" | "union" | "intersect")
+            }
+            _ => call_head(&n) == Some("weld"),
+        };
+        if boolean {
+            self.err("E-CAP", "`round` of a union or an intersection of regions has no \
+                exact outline. Round each region before the boolean (§3.4)".into());
+            return;
+        }
+        let ExprKind::Call { pos: args, named, .. } = &n.kind else { return };
+        match call_head(&n) {
+            Some("sector") => self.err("E-CAP", "`round` of a `sector` has no exact outline: \
+                an arc meets another edge at a corner. Only a corner between two straight \
+                edges has an exact fillet (§3.4)".into()),
+            Some("quad" | "square" | "plane")
+                if !scaled && named.is_empty() && !args.is_empty() && pos.len() == 2 =>
+            {
+                let size: Option<Vec<f64>> = args.iter().map(|p| self.const_fold(p)).collect();
+                let (Some(size), Some(r)) = (size, self.const_fold(&pos[1])) else { return };
+                let least = size.iter().copied().fold(f64::INFINITY, f64::min);
+                if 2.0 * r > least * (1.0 + 1e-9) {
+                    self.err("E-CAP", "`round` does not fit this region: two corners need more \
+                        than the whole length of the edge between them. Use a smaller radius \
+                        (§3.4)".into());
+                }
+            }
+            _ => {}
+        }
     }
 
     /// `_range_bounds` (checker.py 3154): the `(lo, hi)` endpoints of a range
@@ -8945,6 +9013,8 @@ impl Sem {
                 } else if !matches!(subj.sort.as_str(), s if s == SOLID || s == SURFACE || s == ANY || s == crate::types::EMPTY)
                 {
                     self.err("E-SORT", format!("{h} needs a Solid or Surface, got {}", subj.sort));
+                } else if h == "round" && subj.sort == SURFACE {
+                    self.check_region_round(pos);
                 }
                 subj
             }

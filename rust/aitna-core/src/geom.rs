@@ -195,6 +195,7 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
             let child_bb = child.as_ref().and_then(|c| geo_aabb(c));
             aabb_xform(&as_mat4(mat), child_bb)
         }
+        Geo::Bevel { .. } if crate::loft::is_rounded(geo) => crate::loft::region_bounds(geo),
         Geo::Bevel { child, .. } => child.as_ref().and_then(|c| geo_aabb(c)),
         // A `Group`/`Weld` is bounded by its bundle — ONE union arm in the
         // reference (`evaluator.py:1358`: `isinstance(geo, (G.Group, G.Weld))`).
@@ -418,7 +419,20 @@ pub fn geo_aabb_x(geo: &Geo) -> Option<XAabb> {
             }
             xpts(&pts)
         }
-        Geo::Bevel { child, .. } => geo_aabb_x(child.as_ref()?),
+        Geo::Bevel { child, .. } => {
+            let child = child.as_deref()?;
+            let bb = geo_aabb_x(child)?;
+            if crate::loft::is_rounded(geo) {
+                // exact when each side of the box keeps a part of a straight edge
+                let (a, b) = (crate::loft::region_bounds(geo)?, geo_aabb(child)?);
+                let size = (0..3).fold(0.0f64, |m, k| m.max(b.1[k] - b.0[k]));
+                let off = |p: Vec3, q: Vec3| (0..3).any(|k| (p[k] - q[k]).abs() > 1e-12 * size);
+                if off(a.0, b.0) || off(a.1, b.1) {
+                    return None;
+                }
+            }
+            Some(bb)
+        }
         Geo::Group { items, .. } | Geo::Weld { items, .. } => {
             let mut out = geo_aabb_x(items.first()?)?;
             for it in &items[1..] {

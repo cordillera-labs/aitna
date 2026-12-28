@@ -5497,7 +5497,7 @@ def test_loft_through():
             ("a radius that is too large",
              "loft([disc(1), quad(1, 0.3) |> round(0.2), disc(1)])", "does not fit"),
             ("a rounded corner on an arc",
-             "loft([disc(1), sector(1, 0, 2) |> round(0.1), disc(1)])", "an arc meets another edge"),
+             "loft([disc(1), sector(1, 0, 2) |> round(0.1), disc(1)])", "an arc or a curve meets"),
             ("three points", "loft([circle(0), circle(0), circle(0)])", "collapses to a point"),
             ("an open and a closed section",
              "loft([circle(1), circle(1), segment((0, 0, 0), (1, 0, 0))])", "topologically")):
@@ -5657,6 +5657,93 @@ def test_loft_sections():
     a = L.rounded(_loft_value("quad(1, 0.6) |> round(0.1)"))
     ok("loft sections: the pair reads the exact outline", a is not None and len(a[0]) == 9
        and L.rounded(_loft_value("quad(1)")) is None)
+
+
+def test_region_round():
+    """`round(r)` of a flat region: the readers in the evaluator (op-sem §3.4, "Rounded
+    corners"). `test_geo.py` measures the meshes."""
+    from . import geo as G
+    from . import loft as L
+    from .. import ir as IR
+
+    env = E.Env(_shape("t = shape {}"), {})
+
+    def close(a, b, tol=1e-15):
+        return all(abs(x - y) <= tol for x, y in zip(a, b))
+
+    # a region with no corner is its own result, and a second `round` finds no corner
+    ok("region round: a disc has no corner",
+       _loft_value("disc(1) |> round(0.1)") == _loft_value("disc(1)"))
+    ok("region round: an annulus has no corner",
+       _loft_value("annulus(1, 2) |> round(0.1)") == _loft_value("annulus(1, 2)"))
+    q = _loft_value("quad(1, 0.6) |> round(0.1)")
+    ok("region round: a rounded region has no corner",
+       _loft_value("quad(1, 0.6) |> round(0.1) |> round(0.2)") == q)
+    ok("region round: a cut count changes nothing",
+       _loft_value("quad(1, 0.6) |> round(0.1, segments: 1)") == q)
+    many = _loft_value("grid(rows: 1, cols: 2, gap: 2) of { quad(1, 0.6) } |> round(0.1)")
+    ok("region round: a group rounds each region",
+       isinstance(many, G.Group) and len(many.items) == 2
+       and all(L.rounded(g) is not None for g in many.items))
+
+    # the box is that of the outline: a hexagon loses r / cos(30°) − r at two corners
+    lo, hi = env._geo_aabb(q)
+    ok("region round: the box of a quad stays", close(lo + hi, (-0.5, -0.3, 0, 0.5, 0.3, 0)))
+    x = env._geo_aabb_x(q)
+    ok("region round: the box of a quad stays exact", x is not None
+       and close([float(v) for v in x[0] + x[1]], (-0.5, -0.3, 0, 0.5, 0.3, 0), 0.0))
+    six = _loft_value("ngon(6, 0.5) |> round(0.1)")
+    reach = 0.5 - (0.1 / math.cos(math.pi / 6) - 0.1)
+    lo, hi = env._geo_aabb(six)
+    ok("region round: the box of a hexagon is that of its arcs",
+       close(lo + hi, (-reach, -0.5 * math.sqrt(0.75), 0, reach, 0.5 * math.sqrt(0.75), 0)),
+       repr((lo, hi)))
+    # the chart spans the same box, and it does not hold the corners that are cut away
+    ch = E._chart.surface_chart(env, _loft_value("ngon(6, 0.5) |> round(0.1) |> move((1, 0, 0))"))
+    ok("region round: the chart ends at the arc", close(ch.sample(1.0, 0.5)[0], (1 + reach, 0, 0))
+       and abs(ch.E_u - 2 * reach) < 1e-15, repr(ch.sample(1.0, 0.5)[0]))
+    ch = E._chart.surface_chart(env, q)
+    ok("region round: the chart does not hold a cut corner",
+       not ch.contains(0.99, 0.99) and ch.contains(0.95, 0.9) and ch.contains(0.99, 0.5))
+    ok("region round: `@ center` is a seat with the normal of the face",
+       _loft_value("(quad(1, 0.6) |> round(0.1)) @ center")[2] == (0.0, 0.0, 1.0))
+    # the rim is the exact outline, of length 2(w + h) − 8r + 2πr
+    ok("region round: the rim has its exact length",
+       abs(env._path_length(q, env._geo_path_pts(q)) - (3.2 - 0.8 + 0.2 * math.pi)) < 1e-14)
+
+    # a region less holes: each contour is rounded, after the transforms above it
+    for nm, src, want in (
+            ("a hole", "(quad(1) ∖ quad(0.4)) |> round(0.1)",
+             "(quad(1) |> round(0.1)) ∖ (quad(0.4) |> round(0.1))"),
+            ("a moved boolean", "(quad(1) ∖ disc(0.2)) |> move((1, 0, 0)) |> round(0.1)",
+             "(quad(1) |> move((1, 0, 0)) |> round(0.1)) ∖ (disc(0.2) |> move((1, 0, 0)))"),
+            ("two holes", "(quad(1) ∖ disc(0.1) ∖ (quad(0.2) |> move((0.3, 0, 0)))) |> round(0.05)",
+             "(quad(1) |> round(0.05)) ∖ disc(0.1) ∖ (quad(0.2) |> move((0.3, 0, 0)) |> round(0.05))"),
+            ("a weld of holes",
+             "(quad(1) ∖ weld(disc(0.1), disc(0.1) |> move((0.3, 0, 0)))) |> round(0.1)",
+             "(quad(1) |> round(0.1)) ∖ weld(disc(0.1), disc(0.1) |> move((0.3, 0, 0)))")):
+        ok(f"region round: {nm}", IR.geo_to_json(_loft_value(src)) == IR.geo_to_json(_loft_value(want)))
+
+    # no exact outline: refused, and never a sharp corner in silence
+    for nm, src, msg in (
+            ("a union", "(quad(1) ∪ disc(0.6)) |> round(0.1)", "boolean of regions"),
+            ("a notch", "(quad(1) ∖ disc(0.6)) |> round(0.1)", "boolean of regions"),
+            ("a hole that `round` would open",
+             "(quad(1) ∖ (disc(0.02) |> move((0.47, 0.47, 0)))) |> round(0.2)", "boolean of regions"),
+            ("two holes that touch",
+             "(quad(1) ∖ disc(0.2) ∖ quad(0.3, 0.1)) |> round(0.01)", "boolean of regions"),
+            ("a weld", "weld(quad(1), disc(0.6)) |> round(0.1)", "boolean of regions"),
+            ("a sector", "sector(1, 0, 2) |> round(0.1)", "an arc or a curve meets"),
+            ("a radius that is too large", "quad(1, 0.3) |> round(0.16)", "does not fit"),
+            ("a negative radius", "quad(1) |> round(-0.1)", "no exact outline"),
+            ("an offset region", "quad(1) |> offset(0.1) |> round(0.1)", "no exact outline"),
+            ("a profile of `loft(a, b)`", "loft(sector(1, 0, 2) |> round(0.1), disc(1))",
+             "an arc or a curve meets")):
+        try:
+            _loft_value(src)
+            ok(f"region round: {nm} is refused", False)
+        except E.EvalError as exc:
+            ok(f"region round: {nm} is refused", msg in str(exc) and "E-CAP" in str(exc), str(exc))
 
 
 # ---------------------------------------------------------------------------
@@ -7390,6 +7477,7 @@ CASES = (
     test_loft_correspondence,
     test_loft_through,
     test_loft_sections,
+    test_region_round,
     test_path_pieces,
     test_exact_curve,
     test_sector_rim,

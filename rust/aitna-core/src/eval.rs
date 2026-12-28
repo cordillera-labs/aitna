@@ -3128,6 +3128,9 @@ impl<'a> Env<'a> {
         if matches!(probe, Val::Mark(_)) {
             return Err(NESTED_MARK_PROBE.into());
         }
+        if matches!(&probe, Val::Geo(g) if crate::loft::is_rounded(g)) {
+            return Err(crate::loft::ROUND_MARK.into());
+        }
         if Self::as_mark_profile(&probe).is_none() {
             return Ok(None); // a Solid/part → rigid seat stamping
         }
@@ -3870,9 +3873,18 @@ impl<'a> Env<'a> {
                     Some(e) => (self.eval(e)?.as_f64()?.round_ties_even() as i64).max(1),
                     None => default_seg,
                 };
+                let subj = subj.geo()?;
+                if (head == "round" || sel.is_none() && segments > 1)
+                    && crate::loft::is_region(&subj)
+                {
+                    if sel.is_some() || w < 0.0 {
+                        return Err(crate::loft::NO_ROUND.into());
+                    }
+                    return Ok(Val::Geo(Box::new(crate::loft::round_region(subj, w)?)));
+                }
                 Ok(Val::Geo(Box::new(Geo::Bevel {
                     width: w,
-                    child: Some(Box::new(subj.geo()?)),
+                    child: Some(Box::new(subj)),
                     sel,
                     segments,
                 })))
@@ -5175,6 +5187,7 @@ pub(crate) fn is_surface_value(g: &Geo) -> bool {
         | Geo::Faces { .. } => true,
         Geo::Prim { kind, .. } => vocab::is_flat_surface_kind(kind),
         Geo::Xf { child: Some(c), .. } => is_surface_value(c),
+        Geo::Bevel { child: Some(c), .. } if crate::loft::is_rounded(g) => is_surface_value(c),
         _ => false,
     }
 }
