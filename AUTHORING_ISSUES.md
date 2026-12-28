@@ -3810,3 +3810,22 @@ each 30° of the mouth of the bore.
 **Proposed fix.** Let `faces(p, made: bevel)` take the face or the edges that the op cut, for example
 `made: bevel` with `on: top` or `of: ∂ top`. A bevel strip already knows its two flanks. The spelling
 needs a ruling and an eval round. A smaller step is a `within:` angle on `normal:`.
+
+---
+
+## AF-212 — `edge @ lo..hi` did not work in either kernel
+
+**Kind:** Rust refused it, Blender ignored it without a word · found with the CLI (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** Rust stopped with "`@` on this value is outside the flat-chart slice".
+Blender dropped the range and cut the whole edge. Both now cut the part, with a plain stop at an end
+inside the edge (op-sem §5). `bevel_cuts.rs` and `test_geo.py::test_bevel_cuts` hold the same cases.
+
+A range on another path (`sweep(…) along (rail @ 0.2..0.7)`) is now an error in both. Blender ignored it.
+
+## AF-213 — `corner:` and `taper:` of a bevel were accepted and ignored
+
+**Kind:** a silent ignore · found with the CLI (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** `taper:` is `E-ARG`. `corner: mitre` stays, because it names what both
+kernels do (`faceted_gem` and `chamfered_hex_nut` write it), and each other word is `E-ARG`.

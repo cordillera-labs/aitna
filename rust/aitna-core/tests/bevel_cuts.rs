@@ -1,0 +1,87 @@
+//! `bevel(r, segments: n)` is n flat faces, `round` is an arc, and `edge @ lo..hi` is a part
+//! of an edge with a plain stop. `test_geo.py::test_bevel_cuts` holds the same areas.
+use std::collections::BTreeMap;
+
+use aitna_core::ast::StmtKind;
+use aitna_core::compile::compile_static;
+use aitna_core::realize::{realize_value, Mesh};
+use aitna_core::shade::corner_normals;
+
+fn build(part: &str) -> Result<Mesh, String> {
+    let src = format!(
+        "t = shape {{\n  let post: Solid = box((-0.6, -0.1, -0.1), (0.3, 0.1, 0.1))\n  \
+         surface top = planar(normal: (0, 0, 1)) on post\n  \
+         surface front = planar(normal: (0, -1, 0)) on post\n  part p = {part}\n}}\n"
+    );
+    let prog = aitna_core::parse(&src).expect("the source parses");
+    let StmtKind::Shape { body, .. } = &prog[0].kind else { panic!("a shape") };
+    let ir = compile_static("t", body, &src, None, &BTreeMap::new(), &prog)?;
+    Ok(realize_value(&ir.parts[0].geo)?.expect("a solid"))
+}
+
+fn area(m: &Mesh) -> f64 {
+    m.tris
+        .iter()
+        .map(|t| {
+            let [a, b, c] = t.map(|v| m.pos[v as usize]);
+            let (u, v) = ([0, 1, 2].map(|k| b[k] - a[k]), [0, 1, 2].map(|k| c[k] - a[k]));
+            let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            n.iter().map(|x| x * x).sum::<f64>().sqrt() / 2.0
+        })
+        .sum()
+}
+
+/// The volume and the area. An overlap of triangles changes the area alone.
+#[test]
+fn a_part_of_an_edge_has_a_plain_stop() {
+    for (cut, vol, want) in [
+        // 0.63 of full width 0.06, then a stop 0.06 long: 0.0018 · (0.63 + 0.06 / 3)
+        ("bevel(((∂ top) ∩ (∂ front)) @ 0.0..0.7, radius: 0.06)", 0.036 - 0.0018 * 0.65, 0.775575),
+        ("round(((∂ top) ∩ (∂ front)) @ 0.3..0.7, radius: 0.05)", 0.0357693, 0.791186),
+        // no room for a stop of 0.08 on the last 0.045 of the edge: the cut is narrower
+        ("bevel(((∂ top) ∩ (∂ front)) @ 0.3..0.95, radius: 0.08)", 0.0353786, 0.784053),
+        // the range reads the edge of `post`, in the frame of `post`
+        ("bevel(((∂ top) ∩ (∂ front)) @ 0.0..0.7, radius: 0.06) |> rotz(pi)", 0.036 - 0.0018 * 0.65, 0.775575),
+    ] {
+        let m = build(&format!("post |> {cut}")).unwrap();
+        assert!((m.signed_volume() - vol).abs() < 1e-6, "{cut}: volume {}", m.signed_volume());
+        assert!((area(&m) - want).abs() < 2e-5, "{cut}: area {}", area(&m));
+    }
+    let start = build("post |> bevel(((∂ top) ∩ (∂ front)) @ 0.0..0.7, radius: 0.06)").unwrap();
+    assert!(!start.pos.contains(&[-0.6, -0.1, 0.1]), "fraction 0 is the end first in x");
+}
+
+#[test]
+fn a_range_that_has_no_meaning_is_refused() {
+    for (part, says) in [
+        ("post |> bevel((∂ top) @ 0.2..0.7, radius: 0.02)", "closed rim"),
+        ("post |> bevel(((∂ top) ∩ (∂ front)) @ 0.7..0.3, radius: 0.02)", "goes up"),
+        ("sweep(disc(0.1)) along (segment((0, 0, 0), (0, 0, 1)) @ 0.2..0.7)", "an EDGE"),
+    ] {
+        let e = build(part).err().unwrap_or_else(|| panic!("{part} builds"));
+        assert!(e.contains(says), "{part}: {e}");
+    }
+}
+
+/// The number of directions of the shading normals.
+fn directions(part: &str) -> usize {
+    let mut seen: Vec<[i64; 3]> = corner_normals(&build(part).unwrap())
+        .iter()
+        .flatten()
+        .map(|n| n.map(|x| (x * 1e4).round() as i64))
+        .collect();
+    seen.sort_unstable();
+    seen.dedup();
+    seen.len()
+}
+
+#[test]
+fn a_cut_of_a_bevel_is_flat_and_a_round_is_smooth() {
+    // the four side edges: the six faces of the box, and n flat cuts for each edge
+    let edges = |op: &str| format!("post |> {op}(edges(post, direction: (1, 0, 0)), radius: 0.03");
+    for n in [1, 2, 3, 5] {
+        assert_eq!(directions(&format!("{}, segments: {n})", edges("bevel"))), 6 + 4 * n);
+    }
+    // the band of a `round` has the normals of its two faces at its edges, and 3 between them
+    assert_eq!(directions(&format!("{})", edges("round"))), 6 + 4 * 3);
+}

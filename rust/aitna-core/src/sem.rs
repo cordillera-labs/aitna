@@ -9014,6 +9014,7 @@ impl Sem {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
+                self.edge_words(h, named);
                 let selective = sel.as_ref().is_some_and(|s| s.sort == PATH || s.sort == GROUP);
                 if let Some(sel) = &sel {
                     if !matches!(sel.sort.as_str(), s if s == PATH || s == GROUP || s == SCALAR || s == ANY || s == crate::types::EMPTY)
@@ -9092,6 +9093,9 @@ impl Sem {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
+                if h == "round" {
+                    self.edge_words(h, named);
+                }
                 if let Some(sel) = &sel {
                     if !matches!(sel.sort.as_str(), s if s == PATH || s == GROUP || s == SCALAR || s == ANY || s == crate::types::EMPTY)
                         && !is_numeric(&sel.sort)
@@ -10596,6 +10600,22 @@ impl Sem {
             self.infer(a);
         }
         self.infer_named_and_clauses(named, clauses, skip_named);
+    }
+
+    /// The named arguments of `bevel` and `round` that the realizers cannot obey
+    /// (`checker.py::_edge_words`).
+    fn edge_words(&mut self, h: &str, named: &[(String, Expr)]) {
+        let get = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+        if h == "round" && (get("segments").is_some() || get("cuts").is_some()) {
+            self.err("E-ARG", "`round` is an exact arc, so it takes no count of faces. For \
+                flat faces write `bevel(r, segments: n)`".into());
+        }
+        if get("taper").is_some() {
+            self.err("E-ARG", format!("`{h}` has no `taper:` yet: a cut keeps one width along its edge"));
+        }
+        if get("corner").is_some_and(|c| !matches!(&c.kind, ExprKind::Name(w) if w == "mitre")) {
+            self.err("E-ARG", format!("`{h}` has one corner, `corner: mitre`"));
+        }
     }
 
     /// Recurse into named-arg values and clause args, skipping any **enum-keyword

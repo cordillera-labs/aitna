@@ -914,8 +914,13 @@ class Env:
                     if s:
                         return self._make_frame(s[0], s[1])
             return base
-        # `@ lo..hi` (sub-range / sub-path) — pass the base through.
-        return base
+        lo, hi = (float(x) for x in self.eval(n.coord))
+        if not isinstance(base, G.Edges) or base.span is not None:
+            raise EvalError("`@ lo..hi` takes a part of an EDGE of a solid, one time "
+                            "(`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)")
+        if not 0.0 <= lo < hi <= 1.0:
+            raise EvalError(f"`@ {lo:g}..{hi:g}` of an edge: the range goes up, inside 0..1")
+        return replace(base, span=(lo, hi))
 
     def _relieved(self, o, n):
         """Land a face-chart frame origin on the RELIEVED surface (§3.9): inside
@@ -3171,12 +3176,10 @@ class Env:
                 w = float(p0)
         else:
             w = float(self.named(call, "radius", 0.02))
-        # Cut count across the edge. `bevel` is a chamfer → 1 flat cut by default;
-        # `round` is a fillet → multi-segment by default. `segments:` (alias `cuts:`)
-        # overrides either, e.g. `bevel 0.02 segments:3` for a rounded chamfer.
-        default_seg = 1 if call.head == "bevel" else 4
-        segs = int(round(float(self.named(call, "segments",
-                                          self.named(call, "cuts", default_seg)))))
+        # A `bevel` is one flat cut, or `segments:` (alias `cuts:`) flat cuts. A `round` is
+        # an arc, and it takes no count: the checker refuses one.
+        segs = 4 if call.head == "round" else max(1, int(round(float(
+            self.named(call, "segments", self.named(call, "cuts", 1))))))
         base = subj
         while isinstance(base, G.Xf):
             base = base.child
@@ -3192,7 +3195,8 @@ class Env:
                     return _loft.round_region(flat, w)
                 except ValueError as exc:
                     raise EvalError(str(exc))
-        return G.Bevel(w, subj, sel=sel, segments=max(1, segs))
+        return G.Bevel(w, subj, sel=sel, segments=segs,
+                       flat=call.head == "bevel" and segs > 1)
     _xf_round = _xf_bevel
 
     def _xf_shell(self, subj, call):

@@ -374,8 +374,11 @@ class Bevel:
     #                                  selector → bevel ONLY its edges (resolved against
     #                                  this solid's bmesh by exact position match).
     segments: int = 1                # cut count across the edge: 1 = a single flat 45°
-    #                                  chamfer (sharp, the `bevel` default); higher =
-    #                                  more facets → a rounded edge (the `round` default).
+    #                                  chamfer (the `bevel` default); higher = the facets
+    #                                  of a `round`, or the flat cuts of a `bevel`.
+    flat: bool = field(default=False, metadata={"wire": "nondefault"})
+    #                                  a `bevel` with more than one cut: each cut is a flat
+    #                                  face with sharp edges, never a sample of an arc.
     #                                  Author-set via `segments:`/`cuts:`.
 
 
@@ -606,6 +609,10 @@ class Edges:                         # a solid's edges as PATH geometry (a Group
     index: object = None             # vec: direction/normal filter (by=direction|normal)
     #                                  other: the 2nd Edges for by=shared (∂A ∩ ∂B)
     #                                  index: None → all paths; int → the k-th (for `map`)
+    span: object = field(default=None, metadata={"wire": "nondefault"})
+    #                                  `edge @ lo..hi`: the part of each path between two
+    #                                  fractions of its length, from the end that is first
+    #                                  in x, then in y, then in z
 
 
 @dataclass

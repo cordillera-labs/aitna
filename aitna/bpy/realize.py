@@ -1559,11 +1559,17 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     bevel runs along those and terminates cleanly at the vertex)."""
     # selector edges as world segments = consecutive points of the assembled paths (so
     # `shared`/`index`/family filtering all flow through the one assembler).
-    segs = [(path[i], path[i + 1])
-            for path in _edges_paths(sel, mat) for i in range(len(path) - 1)]
+    paths = _edges_paths(sel, mat)
+    segs = [(path[i], path[i + 1]) for path in paths for i in range(len(path) - 1)]
     if not segs:
         return obj
     bm = bmesh.new(); bm.from_mesh(obj.data)
+    if getattr(sel, "span", None) is not None:
+        # A cut that ends inside an edge has a plain stop: past the end of the range, a flat
+        # facet as long as the cut is wide goes up to the edge. It must fit on the edge.
+        for path in paths:
+            for p, back in ((path[0], path[1]), (path[-1], path[-2])):
+                width = min(width, 0.999 * _split_edge(bm, Vector(p), Vector(back)))
     key = lambda co: (round(co[0], 5), round(co[1], 5), round(co[2], 5))
     emap = {frozenset((key(e.verts[0].co), key(e.verts[1].co))): e for e in bm.edges}
     chosen = {emap[k] for k in (frozenset((key(a), key(b))) for a, b in segs) if k in emap}
@@ -1578,6 +1584,20 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     bm.normal_update()
     bm.to_mesh(obj.data); bm.free()
     return obj
+
+
+def _split_edge(bm, p, back):
+    """Put a vertex at `p`, inside an edge that goes on past `p` from `back`. Return the
+    length of the edge past `p`, or infinity when `p` is a vertex already."""
+    near = 1e-6 * max((max(c) - min(c) for c in zip(*(v.co for v in bm.verts))), default=0.0)
+    if any((v.co - p).length <= near for v in bm.verts):
+        return math.inf
+    e = min(bm.edges, key=lambda e: _seg_dist(p, e.verts[0].co, e.verts[1].co))
+    a, b = e.verts
+    far = a if (a.co - p).dot(p - back) > 0.0 else b
+    rest = (far.co - p).length
+    bmesh.utils.edge_split(e, a, 0.5)[1].co = p
+    return rest
 
 
 def _bevel_limit(bm, chosen):
@@ -2400,6 +2420,10 @@ def _edges_paths(g, mat=None):
     """The public assembler: `Edges` node → list of world-space polyline point-lists.
     Handles `shared` (∂A ∩ ∂B = edges in both sets) and `index` (the k-th path)."""
     mat = mat or G.Mat4()
+    if getattr(g, "span", None) is not None:
+        # the ends of an edge are named in the frame of its solid, not in a later pose
+        whole = _edges_paths(dataclasses.replace(g, span=None))
+        return [[mat.xform_point(p) for p in _part_of(path, *g.span)] for path in whole]
     if g.by == "shared":
         A = {frozenset((_seg_key(a), _seg_key(b))): (a, b)
              for a, b in _raw_segments(g.child, mat)}
@@ -2412,6 +2436,27 @@ def _edges_paths(g, mat=None):
     if getattr(g, "index", None) is not None and paths:
         return [paths[int(g.index) % len(paths)]]
     return paths
+
+
+def _part_of(path, lo, hi):
+    """The part of an open polyline between two fractions of its length. Fraction 0 is the
+    end that is first in x, then in y, then in z."""
+    if _seg_key(path[0]) == _seg_key(path[-1]):
+        raise ValueError("`edge @ lo..hi`: a closed rim has no start, so a range has no "
+                         "meaning on it. Select one open edge, `(∂ a) ∩ (∂ b)`")
+    if _seg_key(path[-1]) < _seg_key(path[0]):
+        path = path[::-1]
+    at = [0.0]
+    for a, b in zip(path, path[1:]):
+        at.append(at[-1] + math.dist(a, b))
+    lo, hi, near = lo * at[-1], hi * at[-1], 1e-6 * at[-1]
+
+    def point(s):
+        k = next(k for k in range(1, len(at)) if s <= at[k] or k == len(at) - 1)
+        t = (s - at[k - 1]) / (at[k] - at[k - 1])
+        return tuple(x + (y - x) * t for x, y in zip(path[k - 1], path[k]))
+    inside = [tuple(p) for p, s in zip(path, at) if lo + near < s < hi - near]
+    return [point(lo), *inside, point(hi)]
 
 
 def _section(obj, point, normal):
@@ -2838,13 +2883,14 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         if segs > 1 and getattr(g, "sel", None) is None and _mesh_plane(obj) is not None:
             bpy.data.objects.remove(obj, do_unlink=True)
             raise ValueError(_loft.NO_ROUND)
-        claim = _made_faces(obj, g.child, G.MADE_BY[segs > 1])
+        claim = _made_faces(obj, g.child, G.MADE_BY[segs > 1 and not g.flat])
         if getattr(g, "sel", None) is None:
             obj = _bevel(obj, g.width, segs)     # global — all edges
         else:
             obj = _bevel_selective(obj, g.width, g.sel, mat, segs)
         claim(obj)
-        _FIELD.extend(_shade.bevel_field(field, src, _mesh_of(obj), max(1, int(segs))))
+        _FIELD.extend(_shade.bevel_field(field, src, _mesh_of(obj), max(1, int(segs)),
+                                         g.flat))
         return obj
 
     if t == "Op":

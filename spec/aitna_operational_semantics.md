@@ -427,13 +427,24 @@ src @ t        : Path{Framed} | Solid{Spine} → Frame   (arc-length fraction t�
   (the honest centre of a bent tube; its bbox centre can fall off the geometry). A sweep
   Solid is sampled via its intrinsic rail; `@center` stays the bbox centroid for ALL sorts.
 
-bevel sel? r [corner:e taper:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
+bevel sel? r [segments:n corner:mitre] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
+                      n flat faces with sharp edges for each edge (default 1). They touch the
+                      arc of `round(r)` at n + 1 points at equal angles. No setting changes n.
 f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/z, rotate, align,
                       bevel, round, offset, shell, extrude, thicken, revolve
-round/offset sel? r [corner: …] : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
+round/offset sel? r [corner:mitre] : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
                       sel ∈ Path | Group(Path) | radius-number; other sort ⇒ E-SORT
                       a Path|Group selector must carry Incident (a solid edge) ⇒ else E-CAP
-                      corner:/cap:/ends: take enum literals (mitre/round/sphere/flat)
+                      cap:/ends: take enum literals (round/sphere/flat)
+                      `round` is an exact arc: `segments:` or `cuts:` on it ⇒ E-ARG
+                      `corner:` with another word than `mitre`, and `taper:` ⇒ E-ARG
+edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
+                      Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
+                      x, then in y, then in z, in the frame of the solid that the edge is read
+                      from. A closed rim has no start: a range on it is a build error.
+                      A `bevel` or a `round` of width w on it is complete from lo to hi. Past an end
+                      inside the edge it has a plain stop: a facet w long goes up to the edge. When
+                      the edge has less room than w past an end, w gets smaller.
 
 Incident propagation (a face/edge ON a solid; the bevel/round selector requirement):
   planar/cylindrical/conical/spherical on s · faces s · faces from X  →  +Incident
@@ -591,7 +602,7 @@ boolean, the bounds, the chart, `∂` and the shading normal. `loft.section` and
 `loft::section` are the one function.
 
 - A joint with no turn gets no arc. So a `disc`, an `annulus` and a region that is already
-  rounded are their own result. A cut count (`segments:`, `cuts:`) has no influence.
+  rounded are their own result. It takes no cut count.
 - `round(0)` puts arcs of no length at the corners. The shape does not change, but a `loft`
   can pair it corner to corner with a rounded region.
 - `round` of a `Group` of regions rounds each region.

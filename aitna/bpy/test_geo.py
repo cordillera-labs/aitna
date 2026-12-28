@@ -6326,6 +6326,39 @@ def test_bevel_after_flat_boolean():
             f"bevel after a flat boolean: {nm}: the chamfer is {min(below)} high, want 0.002")
 
 
+def test_bevel_cuts():
+    """`bevel(r, segments: n)` is n flat faces, and `edge @ lo..hi` is a part of an edge with
+    a plain stop. `rust/aitna-core/tests/bevel_cuts.rs` holds the same cases."""
+    def make(part):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            "t = shape {\n  let post: Solid = box((-0.6, -0.1, -0.1), (0.3, 0.1, 0.1))\n"
+            "  surface top = planar(normal: (0, 0, 1)) on post\n"
+            f"  surface front = planar(normal: (0, -1, 0)) on post\n  part p = {part}\n}}"), {})
+        return objs[0].data
+    brow = "((∂ top) ∩ (∂ front))"
+    for cut, vol, area in (
+            (f"bevel({brow} @ 0.0..0.7, radius: 0.06)", 0.036 - 0.0018 * 0.65, 0.775575),
+            (f"round({brow} @ 0.3..0.7, radius: 0.05)", 0.0357693, 0.791186),
+            (f"bevel({brow} @ 0.3..0.95, radius: 0.08)", 0.0353786, 0.784053),
+            (f"bevel({brow} @ 0.0..0.7, radius: 0.06) |> rotz(pi)", 0.036 - 0.0018 * 0.65,
+             0.775575)):
+        me = make(f"post |> {cut}")
+        me.calc_loop_triangles()
+        got = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        a = sum(p.area for p in me.polygons)
+        (PASS if abs(got - vol) < 1e-6 and abs(a - area) < 2e-5 else FAIL).append(
+            f"{cut}: volume {got}, want {vol}; area {a}, want {area}")
+    side = "(edges(post, direction: (1, 0, 0)), radius: 0.03"
+    for op, want in (("bevel" + side + ")", 10), ("bevel" + side + ", segments: 3)", 18),
+                     ("round" + side + ")", 18)):
+        me = make(f"post |> {op}")
+        seen = {tuple(round(x, 3) + 0.0 for x in n.vector) for n in me.corner_normals}
+        (PASS if len(seen) == want else FAIL).append(
+            f"{op}: {len(seen)} directions of the normals, want {want}")
+
+
 def test_texture_space_follows_placement():
     # R13/R18: an instance pose is a PLACEMENT, so the `aitna_tex` attribute
     # (the texture-space position every texture mapping reads) leaves it out.
@@ -6442,6 +6475,7 @@ def main():
     test_scale_lengths()
     test_made_selector()
     test_bevel_after_flat_boolean()
+    test_bevel_cuts()
     test_texture_space_follows_placement()
     test_charted_marks()
     test_relief_fuzz()

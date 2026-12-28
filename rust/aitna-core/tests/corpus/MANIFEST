@@ -57,6 +57,7 @@ eval__programs__beacon_plinth.aitna ACCEPT
 eval__programs__beacon_tower.aitna ACCEPT
 eval__programs__beam_scanner.aitna ACCEPT
 eval__programs__bench_grinder.aitna ACCEPT
+eval__programs__bevel_cuts_probe.aitna ACCEPT
 eval__programs__block_and_tackle.aitna ACCEPT
 eval__programs__book_stand.aitna ACCEPT
 eval__programs__boom_crane.aitna ACCEPT

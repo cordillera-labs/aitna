@@ -296,6 +296,17 @@ fn assemble(segs: &[(Vec3, Vec3)]) -> Vec<Vec<Vec3>> {
 /// The public assembler: an `Edges` node to world-space polylines. Handles
 /// `by:"shared"` (the segments in BOTH sets) and `index` (the k-th path).
 pub fn edges_paths(g: &Geo, mat: &Mat4) -> Result<Vec<Vec<Vec3>>, String> {
+    if let Geo::Edges { span: Some(span), .. } = g {
+        // the ends of an edge are named in the frame of its solid, not in a later pose
+        let mut whole = g.clone();
+        if let Geo::Edges { span, .. } = &mut whole {
+            *span = None;
+        }
+        return edges_paths(&whole, &Mat4::IDENT)?
+            .into_iter()
+            .map(|p| Ok(part_of(p, *span)?.into_iter().map(|q| mat.xform_point(q)).collect()))
+            .collect();
+    }
     let Geo::Edges {
         by,
         child,
@@ -346,6 +357,47 @@ pub fn edges_paths(g: &Geo, mat: &Mat4) -> Result<Vec<Vec<Vec3>>, String> {
         }
     }
     Ok(paths)
+}
+
+/// The part of an open polyline between two fractions of its length. Fraction 0 is the
+/// end that is first in x, then in y, then in z.
+fn part_of(mut path: Vec<Vec3>, [lo, hi]: [f64; 2]) -> Result<Vec<Vec3>, String> {
+    let ends = (seg_key(path[0]), seg_key(path[path.len() - 1]));
+    if ends.0 == ends.1 {
+        return Err("`edge @ lo..hi`: a closed rim has no start, so a range has no meaning \
+                    on it. Select one open edge, `(∂ a) ∩ (∂ b)`".into());
+    }
+    if ends.1 < ends.0 {
+        path.reverse();
+    }
+    let dist = |a: Vec3, b: Vec3| (0..3).map(|k| (b[k] - a[k]).powi(2)).sum::<f64>().sqrt();
+    let mut at = vec![0.0];
+    for k in 1..path.len() {
+        at.push(at[k - 1] + dist(path[k - 1], path[k]));
+    }
+    let total = at[at.len() - 1];
+    let (lo, hi, near) = (lo * total, hi * total, 1e-6 * total);
+    let point = |s: f64| {
+        let k = (1..at.len()).find(|&k| s <= at[k]).unwrap_or(at.len() - 1);
+        let t = (s - at[k - 1]) / (at[k] - at[k - 1]);
+        [0, 1, 2].map(|i| path[k - 1][i] + (path[k][i] - path[k - 1][i]) * t)
+    };
+    let mut out = vec![point(lo)];
+    out.extend((0..path.len()).filter(|&k| lo + near < at[k] && at[k] < hi - near).map(|k| path[k]));
+    out.push(point(hi));
+    Ok(out)
+}
+
+/// The ends of the parts that a range selects, each with the point before it on the path.
+/// Empty for a selector with no range.
+pub fn selector_ends(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
+    if !matches!(g, Geo::Edges { span: Some(_), .. }) {
+        return Ok(Vec::new());
+    }
+    Ok(edges_paths(g, mat)?
+        .into_iter()
+        .flat_map(|p| [(p[0], p[1]), (p[p.len() - 1], p[p.len() - 2])])
+        .collect())
 }
 
 /// The world-space segments a selective bevel's selector names — every

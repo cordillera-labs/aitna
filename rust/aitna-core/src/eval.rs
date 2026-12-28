@@ -1721,6 +1721,7 @@ impl<'a> Env<'a> {
                                 vec: None,
                                 other: None,
                                 index: None,
+                                span: None,
                             })))
                         }
                         other => Ok(other),
@@ -1981,6 +1982,27 @@ impl<'a> Env<'a> {
                     }
                 }
             }
+        }
+        // `edge @ lo..hi` — a part of an edge of a solid
+        if let (Val::Geo(g), ExprKind::Range(lo, hi)) = (&baseval, &coord.kind) {
+            if let Geo::Edges { child, by, vec, other, index, span: None } = &**g {
+                let (lo, hi) = (self.eval(lo)?.as_f64()?, self.eval(hi)?.as_f64()?);
+                if !(0.0 <= lo && lo < hi && hi <= 1.0) {
+                    return Err(format!(
+                        "`@ {lo}..{hi}` of an edge: the range goes up, inside 0..1"
+                    ));
+                }
+                return Ok(Val::Geo(Box::new(Geo::Edges {
+                    child: child.clone(),
+                    by: by.clone(),
+                    vec: *vec,
+                    other: other.clone(),
+                    index: *index,
+                    span: Some([lo, hi]),
+                })));
+            }
+            return Err("`@ lo..hi` takes a part of an EDGE of a solid, one time \
+                        (`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)".into());
         }
         Err(format!(
             "`@` on this value is outside the flat-chart slice: {baseval:?}"
@@ -3683,6 +3705,7 @@ impl<'a> Env<'a> {
                     vec: None,
                     other: Some(Box::new(b)),
                     index: None,
+                    span: None,
                 })));
             }
             return Ok(Val::Geo(Box::new(Geo::Op {
@@ -3895,12 +3918,13 @@ impl<'a> Env<'a> {
                         v => (None, v.as_f64()?),
                     },
                 };
-                // Cut count: `bevel` is a chamfer (1 flat cut default); `round` a
-                // fillet (multi-segment). `segments:`/`cuts:` overrides either.
+                // A `bevel` is one flat cut, or `segments:` (`cuts:`) flat cuts. A `round`
+                // is an arc, and it takes no count: the checker refuses one.
+                let count = |k: &str| head == "bevel" && (k == "segments" || k == "cuts");
                 let default_seg: i64 = if head == "bevel" { 1 } else { 4 };
                 let segments = match named
                     .iter()
-                    .find(|(k, _)| k == "segments" || k == "cuts")
+                    .find(|(k, _)| count(k))
                     .map(|(_, e)| e)
                 {
                     Some(e) => (self.eval(e)?.as_f64()?.round_ties_even() as i64).max(1),
@@ -3922,6 +3946,7 @@ impl<'a> Env<'a> {
                     child: Some(Box::new(subj)),
                     sel,
                     segments,
+                    flat: head == "bevel" && segments > 1,
                 })))
             }
             "extrude" => {
@@ -4166,6 +4191,7 @@ impl<'a> Env<'a> {
             vec,
             other: None,
             index: None,
+            span: None,
         })))
     }
 

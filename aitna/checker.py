@@ -7045,7 +7045,8 @@ class Checker:
             t = parg(0)
             sel = parg(1) if len(e.pos) > 1 else None
             for p in e.pos[1:]: self.infer(p)
-            self._infer_named_policy(e)   # radius:, corner:mitre|round|sphere, taper:
+            self._infer_named_policy(e)   # radius:, corner:mitre
+            self._edge_words(e)
             selective = sel is not None and sel.sort in (PATH, GROUP)
             if sel is not None and sel.sort not in (PATH, GROUP, SCALAR, "Any", EMPTY, *NUMERIC):
                 self.err("E-SORT",
@@ -7124,7 +7125,9 @@ class Checker:
             t = parg(0)
             sel = parg(1) if len(e.pos) > 1 else None
             for p in e.pos[1:]: self.infer(p)
-            self._infer_named_policy(e)   # radius:, corner:/taper: policy (selective form)
+            self._infer_named_policy(e)   # radius:, corner:mitre
+            if h == "round":
+                self._edge_words(e)
             # selective `round <edge-selector> radius:r` rounds just those edges
             # (the selector is a Path/Group from ∂/∩/edges); result row unchanged.
             if sel is not None and sel.sort not in (PATH, GROUP, SCALAR, "Any", EMPTY, *NUMERIC):
@@ -7831,6 +7834,18 @@ class Checker:
             self.infer(v)
         for v in e.clause_expr.values():
             self.infer(v)
+
+    def _edge_words(self, e: A.Call):
+        """The named arguments of `bevel` and `round` that the realizers cannot obey."""
+        if e.head == "round" and ("segments" in e.named or "cuts" in e.named):
+            self.err("E-ARG", "`round` is an exact arc, so it takes no count of faces. For "
+                     "flat faces write `bevel(r, segments: n)`", e)
+        if "taper" in e.named:
+            self.err("E-ARG", f"`{e.head}` has no `taper:` yet: a cut keeps one width along "
+                     "its edge", e)
+        c = e.named.get("corner")
+        if c is not None and not (isinstance(c, A.Name) and c.id == "mitre"):
+            self.err("E-ARG", f"`{e.head}` has one corner, `corner: mitre`", e)
 
     def _scale_uniform(self, e: A.Call) -> bool:
         vecs = [p for p in e.pos if isinstance(p, A.VecLit)]

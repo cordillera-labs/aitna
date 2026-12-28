@@ -707,7 +707,7 @@ fancy = shape {
   let body: Solid = box((0, 0, 0), (1, 1, 2))
   # directional edge family → selective chamfer with corner/taper policy
   let verticals = edges(body, direction: (0, 0, 1))
-  part b = body |> bevel(verticals, radius: 0.03, corner: mitre, taper: 0.1)
+  part b = body |> bevel(verticals, radius: 0.03, corner: mitre, segments: 3)
   # face family filter, and a provenance set narrowed by axis
   let caps = faces(body, normal: (0, 0, 1))
   let notch: Solid = cyl(0.2, 0.5) |> move((0.5, 0.5, 1.5))
@@ -2305,6 +2305,12 @@ thing = shape {
 }
 """)
 
+for _w, _e in (("a count on a round", "round(0.05, segments: 3)"),
+               ("cuts on a round", "round(0.05, cuts: 3)"),
+               ("a taper on a bevel", "bevel(0.05, taper: 0.1)"),
+               ("a taper on a round", "round(0.05, taper: 0.1)"),
+               ("a corner that no kernel makes", "bevel(0.05, corner: sphere)")):
+    NEG["E-ARG " + _w] = ("E-ARG", f"g = shape {{\n  part p = cube(1) |> {_e}\n}}\n")
 NEG["E-ARG made: takes the name of an op"] = ("E-ARG", """
 rig = shape {
   part a = cube(1) |> bevel(0.05)

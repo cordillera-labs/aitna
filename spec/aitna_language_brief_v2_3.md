@@ -1239,10 +1239,10 @@ edges, the global form) or an **edge selector** (a `Path` or `Group(Path)`) plus
 part rail = body |> bevel leading radius:0.06              -- one edge, chamfered
 part nut  = blank |> round (∂ top_face) radius:0.04        -- the whole top rim, filleted
 part box  = body |> bevel 0.02                             -- global (all edges)
-part post = body |> bevel verticals radius:0.03 corner:mitre taper:0.1  -- corner/end policy
+part post = body |> bevel verticals radius:0.03 segments:3   -- three flat faces per edge
 ```
-`corner:` (`mitre`/`round`/`sphere`/`flat`) and `taper:` are policy enums for how
-coincident bevels meet and how a partial bevel feathers its ends.
+`bevel` makes flat faces, and `round` makes an exact arc. Bevels meet at a corner in a
+mitre, and `corner: mitre` is the one value of `corner:`.
 
 The selector must be a **solid edge** — a `Path` carrying `Incident` (it lies on
 the solid's boundary). Edges from `edges`/`∂`/`∩` of a solid or its faces qualify;

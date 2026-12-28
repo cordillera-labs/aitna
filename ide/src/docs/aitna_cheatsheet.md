@@ -389,7 +389,10 @@ does not apply. A cube/sphere/boolean has NO construction cap — `planar` (or
 tubular on (sweep(disc(r)) along rail) the wall of a SOLID swept tube (filled section) → mount around a pipe/torus
 (∂ top) ∩ (∂ front)               the one edge two faces share  (Path ∩ Path → Path)
 ∂ top                             a whole face's rim loop
-edge @ 0.3..0.7                   a partial edge (sub-path)
+edge @ 0.3..0.7                   a part of ONE open edge of a solid, as a selector: `post |> bevel(((∂ top)
+                                  ∩ (∂ front)) @ 0.3..0.7, radius: 0.02)`. 0 is the end first in x, then y,
+                                  then z. The cut is complete over the range, and past each end a flat
+                                  facet as long as the cut is wide goes up to the edge (a plain stop).
 edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) → Group(Path)
 faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / axis:(…) NARROWS a provenance
                                   set to X's faces that also face that normal — e.g. an additive `panel`'s
@@ -397,11 +400,12 @@ faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / 
 ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
 s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = all edges
-s |> round(SEL, radius:r, corner:mitre)   fillet SEL; corner:/taper: = how bevels meet/feather
-s |> bevel(r, segments:n)         cut count across the edge (alias `cuts:`): 1 = single flat
-                                  45° chamfer (sharp — the `bevel` default), higher = rounder.
-                                  `round` defaults to a multi-segment fillet. Applies to the
-                                  global and selective forms: `bevel(r, segments:3)`, `round(r, cuts:6)`.
+s |> round(SEL, radius:r)         round just SEL; round(r) alone = all edges. `round` is an exact ARC,
+                                  so it takes no count of faces (`segments:` on it is E-ARG).
+s |> bevel(r, segments:n)         n FLAT faces with sharp edges across the edge (alias `cuts:`), as on
+                                  a gem: 1 = the 45° chamfer (the default). Never shaded smooth, and no
+                                  quality setting changes the count. Also `bevel(SEL, radius:r, segments:n)`.
+                                  Corners are always `corner: mitre`; there is no `taper:` yet.
 ```
 Selectors must survive parameterization: prefer `faces from <operand>` for
 boolean-made faces (it alone tells two equal cuts apart), the shape selectors for

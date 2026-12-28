@@ -1157,6 +1157,16 @@ fn region_round_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// The keys `Bevel.flat` and `Edges.span`, byte-exact.
+#[test]
+fn bevel_cuts_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__bevel_cuts_probe.aitna",
+        "bevel_cuts_probe",
+        "aitna/eval/programs/bevel_cuts_probe.aitna",
+    );
+}
+
 /// `faces(s, made: bevel)`: the key `made` of a provenance target, byte-exact.
 #[test]
 fn made_faces_probe_full_ir_matches_golden_modulo_provenance() {

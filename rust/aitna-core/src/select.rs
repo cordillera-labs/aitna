@@ -169,9 +169,12 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
         Geo::Weld { fillet, .. } => h.f64(*fillet),
         Geo::Smin { k, .. } => h.f64(*k),
         Geo::Offset { distance, .. } => h.f64(*distance),
-        Geo::Bevel { width, segments, .. } => {
+        Geo::Bevel { width, segments, flat, .. } => {
             h.f64(*width);
             h.u64(*segments as u64);
+            if *flat {
+                h.byte(1);
+            }
         }
         Geo::Op { op, .. } => h.str(op),
         Geo::Extrude { height, .. } => h.f64(*height),
@@ -182,7 +185,10 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             h.f64(*angle);
             h.str(axis);
         }
-        Geo::Edges { by, vec, index, .. } => {
+        Geo::Edges { by, vec, index, span, .. } => {
+            for x in span.iter().flatten() {
+                h.f64(*x);
+            }
             h.str(by);
             for x in vec.iter().flatten() {
                 h.f64(*x);
