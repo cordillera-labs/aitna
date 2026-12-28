@@ -2552,7 +2552,7 @@ fn finish_advisories(
     parts: &[(String, Mesh)],
     locals: &[(usize, Mesh)],
 ) -> FinishReview {
-    use crate::finish::{export_name, is_group_part, resolve};
+    use crate::finish::{export_name, resolve};
 
     let mut out = Vec::new();
     let mut errs: BTreeMap<String, String> = BTreeMap::new();
@@ -2583,29 +2583,6 @@ fn finish_advisories(
             }
         }
     };
-    // A plain-array `with:[…]` cycle paints per copy BEFORE the join, and this
-    // port does not reproduce that path (`finish.rs::apply_finishes` marks the
-    // part unanswerable). The set is that function's own: a GROUP part named by
-    // a `part`-kind finish that carries a cycle.
-    let mut pre_join: HashSet<usize> = HashSet::new();
-    for f in &ir.finishes {
-        let cycle = f.get("cycle").and_then(|v| v.as_array());
-        let t = f.get("target").and_then(|v| v.as_array());
-        if let (Some(c), Some(t)) = (cycle, t) {
-            if c.is_empty() || t.first().and_then(|v| v.as_str()) != Some("part") {
-                continue;
-            }
-            let Some(n) = t.get(1).and_then(|v| v.as_str()) else {
-                continue;
-            };
-            if let Some(&i) = index.get(export_name(n).as_str()) {
-                if is_group_part(geo_of(i)) {
-                    pre_join.insert(i);
-                }
-            }
-        }
-    }
-
     let mut ordered: Vec<&serde_json::Value> = ir.finishes.iter().collect();
     ordered.sort_by_key(|f| f.get("specificity").and_then(|v| v.as_i64()).unwrap_or(0));
 
@@ -2637,15 +2614,6 @@ fn finish_advisories(
         let mut ambiguous = 0usize;
         let mut refused = false;
         for i in targets {
-            if pre_join.contains(&i) {
-                errs.entry(parts[i].0.clone()).or_insert_with(|| {
-                    "a plain-array `with:[…]` cycle paints per copy BEFORE the join — \
-                     not ported"
-                        .into()
-                });
-                refused = true;
-                continue;
-            }
             let idxs = match resolve(&locals[i].1, geo_of(i), kind, &sel) {
                 Ok(v) => v,
                 Err(why) => {

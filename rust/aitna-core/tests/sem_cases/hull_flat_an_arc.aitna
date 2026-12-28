@@ -1,0 +1,5 @@
+s = shape {
+  param w: distance in 0..2 = 1
+  let ends = [disc(1), disc(1) |> move((1, 0, 0))]
+  part a = hull([disc(1), arc((0, 0, 0), 2, 0, 1)]) |> extrude(0.1)
+}

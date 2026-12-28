@@ -72,7 +72,7 @@ fn a_wrong_number_of_operands_gives_the_text_of_the_checker() {
         "bridge(cube(1), cube(1), cube(1))",
         "bridge(cube(1))",
         "smoothmin()",
-        "hull(cube(1), cube(2))",
+        "hull()",
         "cube(1) |> shell(0.1, 0.2)",
         "quad(1) |> extrude(1, 2)",
         "cube(1) |> round(0.1, 0.2)",
