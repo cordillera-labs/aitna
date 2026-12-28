@@ -23,6 +23,31 @@ things from the RATIFIED plan
 
 Then a furniture showcase: curved and bevelled parts, whose grain follows from the cut.
 
+**Chamfer stops** belong to that showcase: the shape in which a chamfer ends before the end
+of its edge. A plain stop, a rounded stop and a lamb's tongue can be cut today, each from an
+outline of the cut depth along the edge. Queued by Alex: `bevel(edge @ a..b, radius: r,
+stop: S)`, where `S` is such an outline. Plain is the default, and the library holds the
+others. It needs a partial edge that builds, and an eval round for the spelling.
+
+## 2026-12-28 — QUEUED: a generative test of `@`
+
+`edge @ 0.3..0.7` is in the cheatsheet and passes the checker, and the Rust export then
+stops ("outside the flat-chart slice"). `grammar_freeze/fuzz_sem.py` could not find it: it
+compares the answers of the two CHECKERS, and both accept the program.
+
+Extend the generative suite. Generate each value that has a chart or a length (each prim
+face, a sweep, a loft, a revolve, a path of each kind, an edge, a port), and apply `@` with
+a point and with a range. Then use the result in each consumer that its sort permits: mount,
+layout, `finish`, `bevel`, `sweep`, joint. Four laws:
+
+1. **Accepted means built.** A program that the checker accepts gives a mesh in each kernel.
+   If a kernel cannot build it, the CHECKER refuses it, with a reason.
+2. **A piece is the same kind of thing.** `S @ (a..b, c..d)` keeps the sort of `S`.
+3. **The full range changes nothing.** `x @ 0..1` gives the result of `x`.
+4. **Pieces compose.** `(p @ a..b) @ t` is the frame of `p @ (a + (b − a)·t)`.
+
+Law 1 applies to each construct, so the generator should then grow past `@`.
+
 ## 2026-12-28 — the naming law (branch `fix/naming-law`)
 
 `aitna.test_naming_law` rewrites the corpus: `f(e)` and `let v = e` with `f(v)` must
