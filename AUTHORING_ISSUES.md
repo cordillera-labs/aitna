@@ -3592,3 +3592,36 @@ before it showed the error. The pill said nothing, and the model stayed marked s
 
 Repro: open a design that has a build advisory (`B-*`), then replace the whole source
 with `rig = shape {`.
+
+---
+
+## AF-112 — a clip closes on its first key, so a conveyor runs backwards
+
+**Kind:** wrong motion in the export, silent · found on the track of the hexapod
+(2026-12-28) · Rust `export glb`; the Blender export is not measured
+
+**STATUS — DONE for the Rust export (2026-12-28).** The closing key has the value at the end
+of the domain, and a jump inside a clip has two keys (DECISIONS, "A jump in an exported clip
+is two keys"). The Blender export writes no closing key, so it does not run back there. Its
+jumps inside a clip, and those of the live view, are open (TECH_DEBT, "Two places do not have
+the keys at a jump").
+
+```
+d = shape {
+  param drive: angle in 0..tau = 0
+  part belt = cube(0.1)
+  let run: distance = drive / tau
+  joint go = slide belt to:(segment((0, 0, 0), (0, 1, 0))) -> s = run
+  animate drive loop period: 4
+}
+```
+
+The 25 keys of the GLB go 0, 0.042, … 0.958, 0. `sample_channel_closed` reads the last key
+at phase 1, and the sweep wraps to the value of phase 0. For a full turn both are one pose.
+For a slide they are not: the belt goes back by its whole travel in the last 1/24 of the
+loop. A repeated pattern (slats, a chain, a texture) needs the value at the END of the
+domain there. The IDE viewport is right, because its table ends at the end of the domain.
+
+**Proposed fix.** Evaluate the closing key of a `loop` channel at `hi`, not at `lo`. Where
+the two poses are equal nothing changes, and where they differ the player jumps at the loop
+point, which is what `loop` says.

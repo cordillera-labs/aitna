@@ -2915,3 +2915,16 @@ kernels. Op-sem §3.4 says that `@ center` of a Solid is its centroid. Both eval
 call each `Loft` a surface value, and read the middle of its chart. A loft through three
 or more filled sections (`LoftN`) gives the centroid. **Exit:** use the same test,
 `is_solid_loft`, for `Loft` in both kernels, and review the goldens that move.
+
+## Two places do not have the keys at a jump (2026-12-28)
+
+The Rust GLB export writes two keys at a jump of a channel (DECISIONS, "A jump in an exported
+clip is two keys"). Two other places do not:
+
+* **`aitna/bpy/export.py`.** The glTF exporter of Blender samples whole frames at one rate, so
+  a jump inside a clip still slides across one frame. Its clip has no closing key, so the
+  loop point is not wrong. It has no 30° rule either. **Exit:** give the scene one frame for
+  each moment of the timeline, and write the real times into the GLB after the export.
+* **The live view of the IDE.** It draws a line between the samples of the channel tables,
+  so a jump slides across one sample. The staged preview and the export are right.
+  **Exit:** put the jumps beside the tables (`ChannelTracks::browser_json`).

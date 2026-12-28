@@ -6976,3 +6976,14 @@ the table that poses the coupled joints (`tracks`). Four things follow.
   params. `rigShape` names what the two assets must share.
 - **A build that stops also stops the motion of the build before it**, because the worker
   drops the older generation. `recompile` clears the badge in its `finally`.
+
+## A kept result hides which branch an evaluation took (2026-12-28)
+
+`branch.rs` finds a jump of a DOF from the branch that each `mod` or `floor` took. A memo
+that answers a call makes no notes, so the same expression at two keys had two different
+records. `Env::memo_key` therefore gives no key while `branch::recording()` is true. A new
+cache on the path of a DOF expression must do the same.
+
+The first value of `joint_rests_begin` goes through the whole compile, with the notes of the
+geometry in it. `PhaseMemo::step` passes that value a second time, so that its record comes
+from a lane like the others.

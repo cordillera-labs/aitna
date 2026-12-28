@@ -5347,7 +5347,14 @@ export takes 24 keys for each second of a clip, and 24 at least. `--keys-per-sec
 changes the rate and keeps the minimum. `--keys N` is an exact count for each clip. The two
 together are refused. The wasm exporter takes the same option as JSON, and the Blender
 exporter has the same flags. A clip has 2400 keys at most (100 s at the default rate), and
-`W-ANIM-KEYS` names a clip that the limit cuts. The key that closes the loop comes on top.
+`W-ANIM-KEYS` names a clip that the limit cuts. The key that closes the loop comes on top,
+and so do the keys of the jumps (next entry).
+
+A RATE ALSO KEEPS EACH TURN BELOW 30° (2026-12-28). A player turns the short way, so above
+180° between two keys it turns backward, and an eased turn is wrong well before that. The
+bake multiplies the keys of a clip until no joint turns more than 30° between two of them.
+Three corpus conveyors, `block_and_tackle` and `solar_concentrator` need it. An exact count
+stays as the author gave it.
 
 A RATE GOES UP TO THE GRID when that costs a quarter more at most. The grid is the least
 count with a key on each extreme of each channel: a `pingpong` with `c` cycles turns at
@@ -5365,6 +5372,31 @@ keys (#83): the crane exports in 4.6 s at 24 keys per second, 4.4 s at 12 and 5.
 WHY 24 AND NOT 12. Over 80 assets with a continuous motion, against 60 keys per second, the
 largest error is 0.70 % of the size of the asset at 24, 1.36 % at 12 and 2.45 % at 8 (median
 0.003 %, 0.013 % and 0.031 %). The time and the size give no reason to take less.
+
+## A jump in an exported clip is two keys (2026-12-28)
+
+**Ruled:** at a jump of a channel the clip has one key with the value before and one with
+the value after, as close in time as f32 key times permit. The rule reads the denotation and
+no threshold on the sampled motion (AF-112).
+
+- **The end of a loop.** The closing key has the value at the END of the domain, not the one
+  at its start. Where both are one pose (a full turn) nothing changes. Where they differ the
+  player jumps at the loop point, which is what `loop` says.
+- **Inside a clip** a jump can be in three places only: a `loop` that starts its next cycle, a
+  function that changes its branch, and a corner of a `travel` rail. `branch.rs` notes the
+  branch that each `mod`, `floor`, `ceil`, `tan`, `atan2`, comparison and stepped ease takes.
+  Where two neighbour keys have different notes, `anim.rs::find_jumps` cuts the stretch
+  between them down to neighbouring f64 moments and compares the poses there. A continuous
+  motion has one pose at that distance, whatever its speed.
+- **A rail corner** counts from 30° up. A smaller one is a facet of a sampled curve, and a
+  line through it is nearer to the curve.
+- `hash` and `rand` are noise, so they note nothing.
+
+The largest error of eleven assets, in % of their size, against a clip with 240 keys per
+second: `belt_curve` 91 to 2.3, `cleat_belt` 51 to 0, `orbital_dock` 41 to 0.04,
+`conveyor_straight` 41 to 0, `gantry_dolly` 40 to 0.005, `block_and_tackle` 79 to 0.8,
+`planetary_gearbox` 15 to 0, `conveyor_tee` 15 to 0, `hexapod` 10 to 0.008, `conveyor_curved`
+7.7 to 0.9, `radar_sentry` 0.004 to 0. The other 97 animated assets export the same bytes.
 
 ## The kernel's own output skips the crossing test, and a review rule reports it (RATIFIED by Alex 2026-12-28)
 

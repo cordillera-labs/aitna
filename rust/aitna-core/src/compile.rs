@@ -4251,7 +4251,8 @@ fn dof_lanes(rows: &mut [JointRow], env: &mut Env) -> bool {
         return true;
     }
     let kept = env.kept_entries(&l);
-    for values in &l.more {
+    for (k, values) in l.more.iter().enumerate() {
+        crate::branch::lane(Some(k));
         env.rebind(&l, values);
         for (expr, r) in &mut driven {
             let mut v = dof_num(&env.eval(expr));
@@ -4263,6 +4264,7 @@ fn dof_lanes(rows: &mut [JointRow], env: &mut Env) -> bool {
             r.lanes.push(v);
         }
     }
+    crate::branch::lane(None);
     env.rebind(&l, &l.first);
     env.kept_entries(&l) == kept
 }
@@ -7611,7 +7613,8 @@ fn argument_lanes<'s>(
     }
     let kept = env.kept_entries(&l);
     let mut saved: Vec<Option<Val>> = Vec::new();
-    let ok = l.more.iter().all(|values| {
+    let ok = l.more.iter().enumerate().all(|(k, values)| {
+        crate::branch::lane(Some(k));
         env.rebind(&l, values);
         for (i, (frame, name, value)) in block.iter().enumerate() {
             let Ok(v) = env.eval_in(Scope::Locals(frame + 1), value) else { return false };
@@ -7624,6 +7627,7 @@ fn argument_lanes<'s>(
             args.iter().map(|e| env.eval_in(inst.at, e).and_then(val_numx).ok()).collect();
         at.map(|v| out.more.push(v)).is_some()
     });
+    crate::branch::lane(None);
     env.rebind(&l, &l.first);
     for ((frame, name, _), old) in block.iter().zip(saved) {
         env.rebind_local(*frame, name, old?);

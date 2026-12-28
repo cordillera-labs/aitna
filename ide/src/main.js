@@ -3949,7 +3949,8 @@ try {
 } catch { /* the default stands */ }
 
 // Show the option in both controls, and the count that it gives the open design.
-// The core counts, so the number is the one the file will hold.
+// The core counts. A jump and a fast turn add keys, and only the bake sees those: the
+// review of the export states the count that the file holds.
 let keyCountReq = 0;
 async function syncKeyControls() {
   const mode = KEY_MODES.find((m) => m in exportKeys);

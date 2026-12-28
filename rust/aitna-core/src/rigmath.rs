@@ -367,6 +367,22 @@ pub fn sweep_value(meta: &ChannelMeta, phase: f64, ease: Option<&dyn Fn(f64) -> 
     lo + (hi - lo) * u
 }
 
+/// Does the channel start again at the end of each cycle ([`sweep_value`])? Its
+/// value at the end is then the one at progress 1, and the next cycle begins at 0.
+pub fn restarts(meta: &ChannelMeta) -> bool {
+    match meta.mode.as_deref().unwrap_or_default() {
+        "" => meta.kind.as_deref() == Some("angle"),
+        mode => mode != "once" && mode != "pingpong",
+    }
+}
+
+/// The value of a channel that [`restarts`] at the END of a cycle: the limit of
+/// [`sweep_value`] from the left.
+pub fn sweep_end(meta: &ChannelMeta, ease: Option<&dyn Fn(f64) -> f64>) -> f64 {
+    let once = ChannelMeta { mode: Some("once".into()), ..meta.clone() };
+    sweep_value(&once, 1.0, ease)
+}
+
 /// The least sample count from `n` up that shares no factor with any of `cycles`.
 ///
 /// A channel that runs `c` cycles in a shared loop, read at `n` even samples,
