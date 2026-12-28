@@ -106,8 +106,7 @@ def build(src, base):
 
 def surface_points(obj, count):
     """Every vertex, plus about `count` area-weighted points on the REAL
-    triangulation. (`render._surface_probes` fans a polygon, which puts points
-    in the hole of a bored face.)"""
+    triangulation. A fan of a polygon puts points in the hole of a bored face."""
     mesh = obj.data
     mesh.calc_loop_triangles()
     co = [v.co.copy() for v in mesh.vertices]
@@ -240,20 +239,13 @@ def measure(obj):
 
 
 def problems(src, base=T.LIB):
-    """Everything wrong with one assembly: the review, the pieces, the probe.
-
-    The review runs on `surface_points`, not on its own `_surface_probes`, whose
-    points in the hole of a bored face make `B-CLASH` both miss and invent."""
+    """Everything wrong with one assembly: the review, the pieces, the probe."""
     sd, objs = build(src, base)
     found = [f"{s} {p}: {e}" for s, p, e in E.EVAL_SKIPS]
-    shipped, Rnd._surface_probes = Rnd._surface_probes, surface_points
-    try:
-        found += [f"{a['code']} {a['parts']}"
-                  for a in Rnd.geo_review(sd, src, objs, "mechanism")
-                  if not (a["code"] == "B-SEAT"
-                          and a["parts"][0].endswith(ABOUT_AN_ARC))]
-    finally:
-        Rnd._surface_probes = shipped
+    found += [f"{a['code']} {a['parts']}"
+              for a in Rnd.geo_review(sd, src, objs, "mechanism")
+              if not (a["code"] == "B-SEAT"
+                      and a["parts"][0].endswith(ABOUT_AN_ARC))]
     for o in objs:
         count, open_edges = pieces(o)
         if (count, open_edges) != (1, 0):

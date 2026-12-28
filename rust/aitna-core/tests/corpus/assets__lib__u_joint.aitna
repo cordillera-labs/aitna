@@ -9,17 +9,17 @@
 # `rock`/`sway`:
 #
 #     import "u_joint" as uj
-#     attach uj.cardan(rock: sin(w) * 0.4, sway: cos(w) * 0.4, pin_radius: 0.012)
+#     attach uj.cardan(rock: sin(w) * 0.39, sway: cos(w) * 0.4, pin_radius: 0.012)
 #         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
 #
 # SIZES. Every value inside a declared domain works with every other one: the
 # bosses, the ears and the forks scale with the pin.
 # BEND. The shape derives the clear bend from the forks and holds `rock` and
-# `sway` inside it. `sway` stops at 0.45 rad for the default forks, `rock` at 0.4,
+# `sway` inside it. `sway` stops at 0.45 rad for the default forks, `rock` at 0.395,
 # and `fork_room` deepens both forks and so widens the range. At a sway of 0.5
 # the ears leave 0.31 rad of rock.
-# At `fork_room` 1 a boss grazes the lower fork by 0.7 % of its radius (0.15 mm
-# at the default size) over the last 0.005 rad of `rock`. From 1.01 up it clears.
+# A `rock` or a `sway` outside the clear bend stops at its limit, and the drive can
+# go on past it.
 # CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
 # MATERIALS. Finish the parts of an instance: `finish my_joint.spider
 # with:brass`; the forks are `lower_fork` and `upper_fork`.
@@ -53,11 +53,11 @@ cardan = shape {
   let web_top: distance = web_bottom + boss_radius * 0.75
   let pad_height: distance = boss_radius * 0.6
   # the clear bend. (1) The floor corner of one fork swings toward the boss of
-  # the other; `reach_*` is the corner's distance from the cross centre. The floor
-  # of 0.4 keeps the range this joint always had (see `fork_room` above).
+  # the other; `reach_*` is the corner's distance from the cross centre. The bend
+  # stops where the corner meets the boss.
   let reach_lower: distance = sqrt(boss_radius * boss_radius + fork_depth * fork_depth)
   let reach_upper: distance = sqrt(upper_half * upper_half + fork_depth * fork_depth)
-  let floor_rock: angle = max(0.4, atan2(fork_depth, boss_radius) - asin(boss_radius / reach_lower))
+  let floor_rock: angle = atan2(fork_depth, boss_radius) - asin(boss_radius / reach_lower)
   let floor_sway: angle = min(0.5, atan2(fork_depth, upper_half) - asin(boss_radius / reach_upper))
   let held_sway: angle = min(max(sway, -floor_sway), floor_sway)
   # (2) An upper ear swayed by s passes the inner face of the lower ears at the
@@ -108,7 +108,7 @@ cardan = shape {
 u_joint = shape {
   param wobble: angle in 0..tau = 0
   part bench = box((-0.11, -0.11, -0.02), (0.11, 0.11, 0))
-  attach cardan(rock: sin(wobble) * 0.4, sway: cos(wobble) * 0.4) to:((planar(normal: (0, 0, 1)) on bench) @ center) by:foot
+  attach cardan(rock: sin(wobble) * 0.39, sway: cos(wobble) * 0.4) to:((planar(normal: (0, 0, 1)) on bench) @ center) by:foot
   finish bench with:slate
   animate wobble loop period: 4
 }
