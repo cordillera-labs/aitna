@@ -31,7 +31,7 @@ has no result for the part.
 | `B-HIDDEN` | `I-HIDDEN` | A mechanism in a closed housing. |
 | `B-SEAT-APPROX` | `I-SEAT-APPROX` | Each seat on a general curved host. |
 | `B-FLOAT` | `W-FLOAT` | A scene of separate objects. The exemption below covers it. |
-| `B-LOFT-CROSS` | NOT ruled: it came with #74, after the table | The sweep must ask. |
+| `B-LOFT-CROSS` | `W-LOFT-CROSS` | None. The wall of a correct loft does not pass through itself. |
 
 `B-SELECT-EMPTY`, `B-OVERSEAT` and `B-REGION-APPROX` are names in documents only.
 They become `W-SELECT-EMPTY`, `I-OVERSEAT` and `I-REGION-APPROX`.

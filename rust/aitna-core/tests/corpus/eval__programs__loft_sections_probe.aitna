@@ -1,0 +1,31 @@
+# The sections of `loft([a, b, c, …])`: which outlines it takes, and how closed ones
+# line up (op-sem §3.4, "A section" and "Closed sections line up"). The IR carries the
+# matched exact curves: lines and arcs, no samples.
+#
+#   duct      a square, a circle and a square, with no `rotz`: the evaluator turns the
+#             start of the circle, so the duct has no twist.
+#   body      rounded rectangles with different radii: corner goes with corner.
+#   morph     a rounded rectangle, a circle and a sharp square.
+#   bracket   a concave outline, the same one drawn clockwise, and a rounded one.
+#   mixed     a star, a triangle and a square: different vertex counts.
+#   hoop      a circle, one that faces down, and one with another start: a tube.
+#   plinth    two profiles, one of them rounded: `loft(a, b)` reads the same outline.
+#   m_*       a mark on a wall of each kind.
+loft_sections_probe = shape {
+  fn level(z: Scalar, s: Surface): Surface = s |> move((0, 0, z))
+  let ell: Surface = polygon([(-0.4, -0.4), (0.6, -0.4), (0.6, 0), (0, 0), (0, 0.6), (-0.4, 0.6)])
+  let ell_clockwise: Surface = polygon([(0, 0.6), (0, 0), (0.6, 0), (0.6, -0.4), (-0.4, -0.4), (-0.4, 0.6)])
+  let star: Surface = polygon([(0.5, 0), (0.15, 0.15), (0, 0.5), (-0.15, 0.15), (-0.5, 0), (-0.15, -0.15), (0, -0.5), (0.15, -0.15)])
+  let tube: Solid = loft([quad(0.6), level(0.5, disc(0.3)), level(1, quad(0.4))])
+  let hull: Solid = loft([quad(1, 0.6) |> round(0.1), level(0.5, quad(1.2, 0.7) |> round(0.25)), level(1, quad(0.8, 0.5) |> round(0.05))])
+  let stud: Solid = cube((0.04, 0.04, 0.04))
+  part duct = tube
+  part body = hull |> move((2, 0, 0))
+  part morph = loft([quad(1, 0.6) |> round(0.1), level(0.5, disc(0.4)), level(1, quad(0.6))]) |> move((4, 0, 0))
+  part bracket = loft([ell, level(0.4, ell_clockwise), level(0.8, ell |> round(0.08))], ruled: true) |> move((6, 0, 0))
+  part mixed = loft([star, level(0.4, ngon(3, 0.5)), level(0.8, quad(0.5))], ruled: true) |> move((8, 0, 0))
+  part hoop = loft([circle(0.4), circle(0.5) |> rotx(pi) |> move((0, 0, 0.4)), circle(0.3) |> rotz(2) |> move((0, 0, 0.8))]) |> move((10, 0, 0))
+  part plinth = loft(quad(0.8) |> round(0.1), level(0.5, quad(0.5) |> round(0.2))) |> move((12, 0, 0))
+  part m_duct = stud |> move(tube @ (0.3, 0.5))
+  part m_body = stud |> move(hull @ (0.1, 0.4)) |> move((2, 0, 0))
+}
