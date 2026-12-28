@@ -39,7 +39,7 @@
 //!
 //! which [`rest_depth`] brackets by branch and bound: `d` is 1-Lipschitz, so a
 //! box of radius `r` around `m` holds no value over `d(m) + r`. `D(s)` stays a
-//! lower bound, so `D(s) − rest` never states more than the motion created.
+//! lower bound, so a decided `D(s) − rest` states no more than the motion created.
 //! Only a pair that penetrates in motion AND at rest pays for the search.
 //!
 //! ## Each witness is confirmed

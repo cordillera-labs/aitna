@@ -2793,6 +2793,11 @@ The ratchet is `rust/aitna-wasm/check-wasm-size.py`. It reads
 **Exit:** lower the baseline with a measured `opt-level`, or with a split of the
 module (the SDF mesher and the texture bake load on first use). Record each win
 with `AITNA_WASM_SIZE_UPDATE=1`.
+**2026-12-28:** the bundle is 1,355,486 B (+113,720 B, +9.2 %, the same
+toolchain). The IDE now calls the geometry review, so the linker keeps `review.rs`,
+the exact planar kernels and the convex hull, which no export reached before. The
+review worker is the one consumer, so a split of the module can move all of it out
+of the first load.
 **Gap:** `npm test` checks the module that the last `build-wasm.sh` left in
 `ide/src/wasm`. It does not rebuild the module, so a stale module gives a stale
 verdict. A rebuild takes about 3 minutes.
