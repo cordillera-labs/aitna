@@ -3272,3 +3272,35 @@ The corpus nests two or three levels.
 infers it again for the element sort, so each level doubles the work.
 **Proposed fix.** Infer the body once and keep its type. The order of the diagnostics and
 the `Index` sort of the binder (`closure_ordinal`) must not change.
+
+---
+
+## AF-121 — `alpha` does not reach the GLB, so glass is opaque
+
+**Kind:** wrong material, silent · found with AF-120 (2026-12-28) · Rust exporter
+(native and browser)
+
+**STATUS — DONE (2026-12-28).** `alpha` is the fourth number of `baseColorFactor`, and it
+alone sets `alphaMode: BLEND`. `transmission` rides `KHR_materials_transmission`, with `ior`
+in `KHR_materials_ior`. Every `--target` gets both extensions: they are listed as used and
+not as required, so a consumer that does not read them shows the surface without the light.
+A material with `transmission` and no `alpha` was `BLEND` and is now `OPAQUE`, as glTF asks:
+transmission is not coverage. An animated `alpha` still has no channel in the GLB.
+
+```
+top = shape {
+  part pane = cube(1)
+  finish pane with: material(base_colour: (0.7, 0.8, 0.9), alpha: 0.2)
+}
+```
+
+The GLB material is `"alphaMode": "BLEND"` with `"baseColorFactor": [0.7, 0.8, 0.9, 1.0]`.
+The fourth number must be 0.2. `realize.rs` reads `alpha` into a local that only sets
+`alphaMode`. The IDE shows this GLB, so a window there hides what is behind it.
+`transmission` has no effect either (no `KHR_materials_transmission`).
+
+**What the hatch does instead.** The cover of its mechanism is a grating. `cover: 2` is
+the glass, and it is not the default for this reason only.
+
+**Proposed fix.** Write `alpha` into `baseColorFactor[3]`, and write the transmission
+extension.

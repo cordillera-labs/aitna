@@ -2600,8 +2600,10 @@ fn gltf_material(
     if let Some(t) = base_tree {
         tree_records.push(("base_color", t.record));
     }
-    let alpha = scalar("alpha", 1.0);
-    let transmission = scalar("transmission", 0.0);
+    // `alpha:` is the coverage, and the fourth number of the factor holds it.
+    let alpha = scalar("alpha", 1.0).clamp(0.0, 1.0);
+    base_color[3] = serde_json::json!(alpha);
+    let transmission = scalar("transmission", 0.0).clamp(0.0, 1.0);
 
     let mut mat = serde_json::json!({
         "name": slot.name,
@@ -2678,8 +2680,20 @@ fn gltf_material(
             extras.insert("normal".into(), normal_def.clone());
         }
     }
-    if alpha < 1.0 || transmission > 0.0 {
+    if alpha < 1.0 {
         mat["alphaMode"] = serde_json::json!("BLEND");
+    }
+    // Light through the body of the surface, which is not its coverage. Every target
+    // gets the extension: a consumer that does not read it shows the surface without
+    // the light, as it did before.
+    if transmission > 0.0 {
+        mat["extensions"]["KHR_materials_transmission"] =
+            serde_json::json!({ "transmissionFactor": transmission });
+        let ior = scalar("ior", 1.45);
+        // the glTF default is 1.5, and the bend of the light shows only here
+        if (ior - 1.5).abs() > 1e-9 {
+            mat["extensions"]["KHR_materials_ior"] = serde_json::json!({ "ior": ior });
+        }
     }
     // A TEXTURED emission never reaches `pbr.emission_color` — the reference
     // leaves the emission sockets at their factory default for anything but a
@@ -2773,9 +2787,8 @@ fn gltf_material(
             None => {}
         }
         if let Some(x) = strength.filter(|x| (x - 1.0).abs() > 1e-9) {
-            mat["extensions"] = serde_json::json!({
-                "KHR_materials_emissive_strength": { "emissiveStrength": x },
-            });
+            mat["extensions"]["KHR_materials_emissive_strength"] =
+                serde_json::json!({ "emissiveStrength": x });
         }
     }
     // The semantic record of a composed channel is its tree (plan §8.1).
@@ -3014,6 +3027,7 @@ fn build_glb(
     })];
     let mut mat_index: HashMap<String, usize> = HashMap::new();
     let mut emissive_strength_used = false;
+    let mut glass_extensions: Vec<String> = Vec::new();
     let mut triplanar_slots: Vec<String> = Vec::new();
     let mut metric_sets = MetricSets::default();
     // What the pointer pass needs about each emitted material: which slot it
@@ -3126,7 +3140,13 @@ fn build_glb(
                             solid.get(&slot.name),
                             uv_unit.get(&slot.name).copied().unwrap_or(1.0),
                         );
-                        emissive_strength_used |= mat.get("extensions").is_some();
+                        let uses = |ext: &str| !mat["extensions"][ext].is_null();
+                        emissive_strength_used |= uses("KHR_materials_emissive_strength");
+                        for ext in ["KHR_materials_transmission", "KHR_materials_ior"] {
+                            if uses(ext) {
+                                glass_extensions.push(ext.to_string());
+                            }
+                        }
                         mat_mid.push(MatRec {
                             mid: slot.mid.clone(),
                             name: slot.name.clone(),
@@ -3627,6 +3647,8 @@ fn build_glb(
             .extensions
             .push("KHR_materials_emissive_strength".into());
     }
+    // USED, not required, for the same reason.
+    report.extensions.append(&mut glass_extensions);
     // `extensionsUsed` lists what the document actually contains, in a fixed
     // order, and nothing else — an extension declared and never used sends a
     // consumer looking for a feature the file does not have.
@@ -4094,9 +4116,8 @@ fn write_material_animation(
     // drives it.
     for i in needs_strength {
         if doc["materials"][i]["extensions"]["KHR_materials_emissive_strength"].is_null() {
-            doc["materials"][i]["extensions"] = serde_json::json!({
-                "KHR_materials_emissive_strength": { "emissiveStrength": 1.0 },
-            });
+            doc["materials"][i]["extensions"]["KHR_materials_emissive_strength"] =
+                serde_json::json!({ "emissiveStrength": 1.0 });
             report.emissive_strength = true;
         }
     }
