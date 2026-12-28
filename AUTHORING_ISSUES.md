@@ -2320,6 +2320,8 @@ value.
 
 ## AF-48 — `strut(v)` takes the default member
 
+**Superseded by AF-153 (2026-12-28):** the profile of a `strut` is a word, so `strut(v)` is `E-ARG`.
+
 **STATUS — FIXED (2026-12-28), both kernels.** The names of the member and of the `strut(…)` are
 followed. A member that a `fn` receives as a parameter is refused. One spelling
 stays loud and unsupported: a `strut(…)` in a `let` of a BLOCK, because a block
@@ -3902,5 +3904,5 @@ it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
 `E-ARG`. A `connect(…) with` something that is no `strut` is `E-ARG` too; it built the default member.
 The leg struts of `cargo_crane` go from 0.08 to 0.10.
 
-**Open.** `strut(cyl(r, t))` is legal, and only its last argument is read. The first one is dropped.
-`strut(box(t))` is read by both builds and refused by both checkers, because `box` takes two corners.
+A call as the profile, `strut(cyl(r, t))`, is `E-ARG` too (ruled the same day): it used `t` and dropped
+`r`. The same holds for a name of such a call.

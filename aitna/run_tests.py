@@ -2854,6 +2854,16 @@ t = shape {
 }
 """)
 
+for _nm, _spec in (("a cyl", "cyl(0.02, 0.06)"), ("a box", "box(0.1)"), ("a name", "v"),
+                   ("a number", "0.1")):
+    NEG[f"E-ARG strut takes a word, not {_nm}"] = ("E-ARG", f"""
+t = shape {{
+  let a = ring(count: 3, radius: 1)
+  let v = cyl(0.02, 0.06)
+  part p = connect(a, a) with strut({_spec})
+}}
+""")
+
 NEG["E-ARG connect takes a strut"] = ("E-ARG", """
 t = shape {
   let a = ring(count: 3, radius: 1)

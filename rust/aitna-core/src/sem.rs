@@ -9700,22 +9700,12 @@ impl Sem {
                 group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
             }
             "strut" => {
-                // the first positional is a profile WORD, or a name of a profile call
-                let first = match &pos[0].kind {
-                    ExprKind::Name(id) => self.resolve_let_expr(id).unwrap_or(pos[0].clone()),
-                    _ => pos[0].clone(),
-                };
-                let (word, bound) = match &first.kind {
-                    ExprKind::Name(id) => (id.as_str(), self.lookup(id).is_some()),
-                    _ => (call_head(&first).unwrap_or("?"), false),
-                };
-                if let (false, Some(msg)) = (bound, strut_error(word)) {
+                // the first positional is a profile WORD, so it is never resolved
+                if let Some(msg) = strut_error(&pos[0]) {
                     self.err("E-ARG", msg);
                 }
-                for (i, p) in pos.iter().enumerate() {
-                    if i > 0 || !matches!(&p.kind, ExprKind::Name(_)) {
-                        self.infer(p);
-                    }
+                for p in &pos[1..] {
+                    self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
                 t(SOLID, &[FIELD, FACES, EDGES])

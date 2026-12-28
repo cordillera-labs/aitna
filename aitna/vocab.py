@@ -371,10 +371,15 @@ def two_sizes(head):
     return f"`{head}` has two sizes: give it by position or as `radius:`, not both"
 
 
-def strut_error(word):
-    """The E-ARG text for a `strut` whose profile is `word`, or None."""
-    return None if word in ("box", "cyl") else \
-        f"`strut` takes the profile `box` or `cyl`, not `{word}`: `strut(box, 0.1)`"
+def strut_error(profile):
+    """The E-ARG text for the first operand of a `strut`, or None for the word `box` or `cyl`.
+    The word is read as it is written: a call or a name of a call is no profile."""
+    word, head = getattr(profile, "id", None), getattr(profile, "head", None)
+    if word in ("box", "cyl"):
+        return None
+    shown = f"`{word}`" if word else f"`{head}(…)`" if head else "a value"
+    return (f"`strut` takes the word `box` or `cyl` and a thickness, not {shown}: "
+            f"write `strut(cyl, <thickness>)`")
 
 
 # the operand of `connect(…) with` that is no `strut(…)`

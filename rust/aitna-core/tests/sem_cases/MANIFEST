@@ -213,6 +213,8 @@ shell_surface.aitna E-SORT
 smoothstep_shadow_head.aitna E-SHADOW-HEAD
 stamp_by_takes_bare_port_name.aitna E-ARG
 stmt_keyword_as_expr.aitna E-NAME
+strut_of_a_call.aitna E-ARG
+strut_of_a_named_call.aitna E-ARG
 strut_profile.aitna E-ARG
 tex_add_on_normal.aitna E-TEX-CHANNEL
 tex_add_scalar_and_colour.aitna E-SORT

@@ -154,9 +154,7 @@ AXIS_ARG_MSG = ("axis(…) needs a straight line — a `segment(a, b)` or a "
                 "direction `(x, y, z)`")
 
 
-# The twins of `eval::STRUT_ARG_MSG` and `compile::JOINT_TARGET_MSG`.
-STRUT_ARG_MSG = ("strut(…) reads its member from `box(t)` or `cyl(r, t)` — a "
-                 "parameter does not hold one")
+# The twin of `compile::JOINT_TARGET_MSG`.
 JOINT_TARGET_MSG = ("the `to:` target gives no line — it needs an axis, a Frame or "
                     "a Path")
 
@@ -2632,19 +2630,13 @@ class Env:
             if not (isinstance(w, A.Call) and w.head == "strut"):
                 raise EvalError(f"E-ARG: {_vocab.WITH_STRUT}")
             self._check_signature("strut", len(w.pos), w)
-            size, at = w.pos[1] if len(w.pos) > 1 else w.named.get("thickness"), scope
-            spec, scope = scope.follow(w.pos[0])
-            if isinstance(spec, A.Name) and any(spec.id in sc for sc in self.locals):
-                # a value has no profile word
-                raise EvalError(STRUT_ARG_MSG)
-            shape = getattr(spec, "head", getattr(spec, "id", "?"))
-            msg = _vocab.strut_error(shape)
+            msg = _vocab.strut_error(w.pos[0])
             if msg is not None:
                 raise EvalError(f"E-ARG: {msg}")
+            shape = w.pos[0].id
+            size = w.pos[1] if len(w.pos) > 1 else w.named.get("thickness")
             if size is not None:
-                thick = float(at.eval(size))
-            elif isinstance(spec, A.Call) and spec.pos:      # `strut(cyl(r, t))`
-                thick = float(scope.eval(spec.pos[-1]))
+                thick = float(scope.eval(size))
         # a frame position is INEXACT in the first scope of `W-ZFIGHT` Part 2
         # (TECH_DEBT, "frame values are inexact"): an explicit lowering point
         items = [self._strut(XN.lower(fa.pos), XN.lower(fb.pos), thick, shape)

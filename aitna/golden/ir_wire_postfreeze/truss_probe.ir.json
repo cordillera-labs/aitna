@@ -389,7 +389,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 61,
+        "end_col": 55,
         "end_line": 35,
         "kind": "part",
         "line": 35,
@@ -1089,7 +1089,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 66,
+        "end_col": 60,
         "end_line": 43,
         "kind": "part",
         "line": 43,
@@ -1202,7 +1202,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 64,
+        "end_col": 58,
         "end_line": 45,
         "kind": "part",
         "line": 45,
@@ -1347,7 +1347,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 71,
+        "end_col": 65,
         "end_line": 49,
         "kind": "part",
         "line": 49,

@@ -614,6 +614,10 @@ BOUNDARY = [
     ("prim_arity_short", "d = cyl(1)\n", "E-ARG"),
     ("strut_profile", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
      "  part p = connect(a, a) with strut(sphere(0.05))\n}\n", "E-ARG"),
+    ("strut_of_a_call", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  part p = connect(a, a) with strut(cyl(0.02, 0.06))\n}\n", "E-ARG"),
+    ("strut_of_a_named_call", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  let v = cyl(0.02, 0.06)\n  part p = connect(a, a) with strut(v)\n}\n", "E-ARG"),
     ("connect_with_no_strut", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
      "  part p = connect(a, a) with cyl(0.05, 1)\n}\n", "E-ARG"),
     ("prim_unknown_named", "d = cyl(radius:1, height:2, bogus:3)\n", "E-ARG"),

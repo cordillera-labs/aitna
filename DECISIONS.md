@@ -5518,4 +5518,6 @@ the thickness".
 - `strut(box, t)` and `strut(cyl, t)` build a member of the thickness `t`. The cheatsheet had this form,
   and both kernels ignored `t`.
 - A profile other than `box` or `cyl` is `E-ARG`. It was a box, without a message.
-- `strut(cyl(r, t))` stays legal: its last argument is the thickness.
+- A call as the profile is `E-ARG`, and the message names `strut(cyl, <thickness>)`. Alex: "yes, make
+  the strut form an error". `strut(cyl(r, t))` used `t` and dropped `r`.
+- The profile is a word, as it is written. So `let v = cyl(r, t)` and `strut(v)` is `E-ARG` too.

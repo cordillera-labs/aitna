@@ -181,11 +181,22 @@ pub(crate) fn two_sizes(head: &str) -> String {
     format!("`{head}` has two sizes: give it by position or as `radius:`, not both")
 }
 
-/// The E-ARG text for a `strut` whose profile is `word`, or `None` (`vocab.strut_error`).
-pub(crate) fn strut_error(word: &str) -> Option<String> {
-    (!matches!(word, "box" | "cyl")).then(|| {
-        format!("`strut` takes the profile `box` or `cyl`, not `{word}`: `strut(box, 0.1)`")
-    })
+/// The E-ARG text for the first operand of a `strut`, or `None` for the word `box` or `cyl`. The
+/// word is read as it is written: a call or a name of a call is no profile (`vocab.strut_error`).
+pub(crate) fn strut_error(profile: &Expr) -> Option<String> {
+    let shown = match &profile.kind {
+        ExprKind::Name(id) if id == "box" || id == "cyl" => return None,
+        ExprKind::Name(id) => format!("`{id}`"),
+        ExprKind::Call { head, .. } => match &head.kind {
+            ExprKind::Name(h) => format!("`{h}(…)`"),
+            _ => "a value".to_string(),
+        },
+        _ => "a value".to_string(),
+    };
+    Some(format!(
+        "`strut` takes the word `box` or `cyl` and a thickness, not {shown}: write \
+         `strut(cyl, <thickness>)`"
+    ))
 }
 
 /// The operand of `connect(…) with` that is no `strut(…)` (`vocab.WITH_STRUT`).

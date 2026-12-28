@@ -521,16 +521,11 @@ impl FnDecl {
 pub(crate) const AXIS_ARG_MSG: &str =
     "axis(…) needs a straight line — a `segment(a, b)` or a direction `(x, y, z)`";
 
-/// `evaluator.py::STRUT_ARG_MSG`.
-const STRUT_ARG_MSG: &str =
-    "strut(…) reads its member from `box(t)` or `cyl(r, t)` — a parameter does not hold one";
-
 /// Is `err` the refusal of an argument that a site cannot read? The reference raises
 /// each of these with the same text, so the compile drops the part and records a skip
 /// row, as the reference does.
 pub(crate) fn is_argument_refusal(err: &str) -> bool {
-    err == STRUT_ARG_MSG
-        || err.contains("`strut` takes the profile ")
+    err.contains("`strut` takes the word ")
         || err.contains(WITH_STRUT)
         || err == AXIS_ARG_MSG
         || err.contains("(…) needs a plane — ")
@@ -2731,9 +2726,8 @@ impl<'a> Env<'a> {
     /// `_call_connect` (`evaluator.py:1610`): span one strut per index-paired frame
     /// between two `FrameSet`s → a rig-less `Group` of posed member prims.
     ///
-    /// The member is read off the `with` operand through its names ([`Env::follow`]), and its
-    /// profile is a word: `strut(box, t)`, `strut(cyl, t)`. A call `strut(cyl(r, t))` gives the
-    /// profile by its head and the thickness by its LAST positional.
+    /// The member is read off the `with` operand through its names ([`Env::follow`]):
+    /// `strut(box, t)` or `strut(cyl, t)`, a profile WORD and a thickness.
     fn eval_connect(&mut self, pos: &[Expr], with_arg: Option<&Expr>) -> Result<Val, String> {
         let a = self.eval(&pos[0])?;
         let b = self.eval(&pos[1])?;
@@ -2753,24 +2747,15 @@ impl<'a> Env<'a> {
                 return Err(format!("E-ARG: {msg}"));
             }
             let size = wpos.get(1).or(wnamed.first().map(|(_, e)| e));
-            let (spec, spec_at) = self.follow_from(Written::Ast(&wpos[0]), at);
-            let (word, spos): (&str, &[Expr]) = match &spec.kind {
-                // a value has no profile word
-                ExprKind::Name(id) if self.locals.get(id).is_some() => {
-                    return Err(STRUT_ARG_MSG.into());
-                }
-                ExprKind::Name(id) => (id, &[]),
-                ExprKind::Call { head, pos, .. } => (head_name(head)?, pos),
-                _ => ("?", &[]),
-            };
-            if let Some(msg) = strut_error(word) {
+            if let Some(msg) = strut_error(&wpos[0]) {
                 return Err(format!("E-ARG: {msg}"));
             }
-            shape = if word == "cyl" { "cyl" } else { "box" };
+            shape = match &wpos[0].kind {
+                ExprKind::Name(id) if id == "cyl" => "cyl",
+                _ => "box",
+            };
             if let Some(t) = size {
                 thick = self.eval_in(at, t)?.as_f64()?;
-            } else if let Some(last) = spos.last() {
-                thick = self.eval_in(spec_at, last)?.as_f64()?;
             }
         }
         // `zip` stops at the shorter FrameSet.

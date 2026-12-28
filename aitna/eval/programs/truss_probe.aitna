@@ -8,9 +8,9 @@
 #   * `strut(box, 0.1)` is the profile and the thickness. Until 2026-12-28 it
 #     gave the defaults (box, 0.08): NEITHER word was read, without a message
 #     (AF-153).
-#   * `with strut (cyl 0.02 0.06)` parses as `strut(cyl(0.02, 0.06))` — pos[0]
-#     IS a call, so shape = cyl and thickness = the spec's LAST positional
-#     (0.06). Only that last positional is ever evaluated.
+#   * a CALL as the profile, `strut(cyl(0.02, 0.06))`, is E-ARG. Until
+#     2026-12-28 its last argument was the thickness, and the first one was
+#     dropped.
 #   * a profile that is neither `box` nor `cyl` is E-ARG. It was a box until
 #     2026-12-28.
 #   * with no `with` clause at all the defaults stand.
@@ -31,8 +31,8 @@ truss_probe = shape {
   let fine_bot: FrameSet = ring(count: 3, radius: 0.89, at: (0, 0, 0))
   # a profile word and a thickness
   part a_default = connect(top, bot) with strut(box, 0.1)
-  # an explicit CALL spec: cyl members whose thickness is the LAST positional
-  part b_cyl = connect(top, bot) with strut(cyl(0.02, 0.06))
+  # cylinder members; the thickness is their DIAMETER
+  part b_cyl = connect(top, bot) with strut(cyl, 0.06)
   # the thickness by name
   part c_unknown = connect(top, bot) with strut(box, thickness: 0.05)
   # no `with` at all -> the defaults, box and 0.08
@@ -40,11 +40,11 @@ truss_probe = shape {
   # zip truncates to the shorter set: 3 struts, not 4
   part e_short = connect(top, few) with strut(box, 0.04)
   # straight down (d = -Z, the rot(x, pi) branch)
-  part f_down = connect(upper, lower) with strut(cyl(0.01, 0.03))
+  part f_down = connect(upper, lower) with strut(cyl, 0.03)
   # straight up (d = +Z, the identity branch)
-  part g_up = connect(lower, upper) with strut(cyl(0.01, 0.03))
+  part g_up = connect(lower, upper) with strut(cyl, 0.03)
   # a span whose LENGTH diverges in the last ULP between a naive `x²+y²+z²`
   # fold and CPython's Neumaier-compensated builtin `sum()` — the length rides
   # the wire as the member's `h`, so this is the summation gate.
-  part h_ulp = connect(fine_top, fine_bot) with strut(cyl(0.01, 0.02))
+  part h_ulp = connect(fine_top, fine_bot) with strut(cyl, 0.02)
 }

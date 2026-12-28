@@ -7537,17 +7537,12 @@ class Checker:
                 elem = T(SOLID, FIELD, FACES, EDGES)
             return group_of(elem, UNIFORM)
         if h == "strut":
-            # the first positional is a profile WORD (box/cyl), or a name of a profile call
-            spec = e.pos[0]
-            if isinstance(spec, A.Name):
-                spec = self._resolve_let_expr(spec.id) or spec
-            word = getattr(spec, "head", getattr(spec, "id", "?"))
-            msg = vocab.strut_error(word)
-            if msg is not None and not (isinstance(spec, A.Name) and self.lookup(word)):
+            # the first positional is a profile WORD (box/cyl), so it is never resolved
+            msg = vocab.strut_error(e.pos[0])
+            if msg is not None:
                 self.err("E-ARG", msg, e)
-            for i, p in enumerate(e.pos):
-                if i or not isinstance(p, A.Name):
-                    self.infer(p)
+            for p in e.pos[1:]:
+                self.infer(p)
             self._infer_named(e)
             return T(SOLID, FIELD, FACES, EDGES)
         if h == "mirror":
