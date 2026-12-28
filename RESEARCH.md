@@ -6507,6 +6507,21 @@ survives. `mast_platform` moved from 1.8e-5 to 1.1e-6 of the Rust volume. The
 repair skips a quad that bends less than 0.001 rad, because `_clean_coincident`
 fuses its halves after the cut.
 
+## Where an exact number costs time (2026-12-28)
+
+Measured on a 740-line car whose body is about 60 `fn`s, one compile, callgrind
+and CPU time.
+
+- **A literal in a `fn` body is parsed at each call.** The car made 1.47 million
+  parses of 286 texts.
+- **`Ratio`'s `Ord` allocates.** It divides with remainder in a loop, so each
+  `min` and `max` of two fractions cost several bigint divisions.
+- **An exact `sqrt` ran up to 6,542 bigint divisions.** `squarefree_split` tries
+  each prime below 2^16. A call with a large radicand costs more than a hundred
+  additions, so 4,563 calls were 9 % of the instructions.
+- **Compare the PARTS of two rationals in a test, not the values.** The wire
+  writes the numerator and the denominator, and `new_raw` does not reduce them.
+
 ## The corpus spells `axis(…)` in ONE way, so no gate saw a NAMED line fail (2026-12-28)
 
 `let ln: Path = segment(a, b)` then `hinge p to:(axis(ln))` checked clean in both

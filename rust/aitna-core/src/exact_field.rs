@@ -126,23 +126,39 @@ pub fn squarefree_split(n: &BigInt) -> Result<(BigInt, Vec<u64>), NotAlgebraic> 
     let mut s = BigInt::one();
     let mut primes = Vec::new();
     SMALL_PRIMES.with(|sp| {
-        for &p in sp.iter() {
-            let pb = BigInt::from(p);
-            if &pb * &pb > n {
-                break;
+        let mut rest = sp.iter().copied();
+        // A cofactor above 2^64 is above every `p * p`, so no early exit applies.
+        while n.bits() > 64 {
+            let Some(p) = rest.next() else { return };
+            let mut k = 0u32;
+            while (&n % p).is_zero() {
+                n /= p;
+                k += 1;
             }
-            if (&n % &pb).is_zero() {
-                let mut k = 0u32;
-                while (&n % &pb).is_zero() {
-                    n /= &pb;
-                    k += 1;
-                }
-                s *= pb.pow(k / 2);
-                if k & 1 == 1 {
-                    primes.push(p);
-                }
+            s *= BigInt::from(p).pow(k / 2);
+            if k & 1 == 1 {
+                primes.push(p);
             }
         }
+        // The same division on machine words.
+        let Some(mut m) = n.to_u64() else { return };
+        for p in rest {
+            if p * p > m {
+                break;
+            }
+            let mut k = 0u32;
+            while m.is_multiple_of(p) {
+                m /= p;
+                k += 1;
+            }
+            if k > 1 {
+                s *= BigInt::from(p).pow(k / 2);
+            }
+            if k & 1 == 1 {
+                primes.push(p);
+            }
+        }
+        n = m.into();
     });
     if n > BigInt::one() {
         let bound = BigInt::from(TRIAL_BOUND) * BigInt::from(TRIAL_BOUND);
@@ -884,6 +900,28 @@ mod tests {
 
     fn r(n: i64, d: i64) -> BigRational {
         BigRational::new(BigInt::from(n), BigInt::from(d))
+    }
+
+    #[test]
+    fn squarefree_split_of_each_width() {
+        // n = s^2 * prod(primes), the primes distinct and ascending, on machine
+        // words, on wide values, and on a value that narrows during the division
+        let big = |v: &[(u64, u32)]| v.iter().fold(BigInt::one(), |a, &(p, k)| a * BigInt::from(p).pow(k));
+        let cases: Vec<(BigInt, BigInt, Vec<u64>)> = vec![
+            (BigInt::one(), BigInt::one(), vec![]),
+            (big(&[(2, 3)]), big(&[(2, 1)]), vec![2]),
+            (big(&[(3, 3), (65521, 1)]), big(&[(3, 1)]), vec![3, 65521]),
+            (BigInt::from(4_294_967_291u64), BigInt::one(), vec![4_294_967_291]),
+            (big(&[(2, 63)]), big(&[(2, 31)]), vec![2]),
+            (big(&[(2, 64)]), big(&[(2, 32)]), vec![]),
+            (big(&[(2, 65), (7, 30), (65521, 3)]), big(&[(2, 32), (7, 15), (65521, 1)]), vec![2, 65521]),
+            (big(&[(5, 1), (1_000_003, 4)]), big(&[(1_000_003, 2)]), vec![5]),
+        ];
+        for (n, s, p) in cases {
+            assert_eq!(squarefree_split(&n).ok(), Some((s, p)), "{n}");
+        }
+        // two distinct primes above the trial bound: not decided
+        assert!(squarefree_split(&(BigInt::from(1_000_003u64) * BigInt::from(1_000_033u64))).is_err());
     }
 
     #[test]
