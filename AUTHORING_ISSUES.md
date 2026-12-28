@@ -2798,3 +2798,20 @@ line through it.
 (`S @ (a..b, c..d) |> thicken`, step 2 of the smooth-loft plan) cuts both panels from one
 surface with no boolean. Or an optional tangent at the end sections, which §7 of that plan
 leaves out.
+
+## AF-83 — `B-OVERLAP` reads a wheel as deep inside a thin skin
+
+**Kind:** review, both kernels · found in the rebuild of `night_runner` (2026-12-28)
+
+**STATUS — OPEN, untriaged.** The cause is known: RESEARCH, "The parity walk calls a
+point in the air inside when the ray clips a corner", and TECH_DEBT.
+
+The body skin of the car is 12 mm thick, so no point can be more than 6 mm deep in it.
+In 12 of 26 parameter vectors, `aitna review --tier=animation` reports a wheel part 55 to
+274 mm deep in `body_sides`. The ray goes along +Z from a point of the wheel and grazes the
+edge of a cut, where less than 0.1 mm of skin remains. A thin panel with many cuts meets
+such a ray often. For one version of the car, Blender reported the left wheel and Rust the
+right one, and `geo_review_equiv` failed.
+
+**Proposed fix.** Confirm the witness of `B-OVERLAP` with the winding number, as
+`B-CLASH` does (`review/clash.rs::winds`).

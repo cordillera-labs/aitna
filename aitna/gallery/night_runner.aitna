@@ -666,7 +666,8 @@ night_runner = shape {
 
   # ---- wheels and wing: assemblies on ports ----
   let front_y: Scalar = half_w - 0.165
-  let rear_y: Scalar = half_w - 0.195
+  # the longtail body needs room for the spat
+  let rear_y: Scalar = half_w - 0.195 - 0.025 * when_is(body_style, 1)
   anchor front_left_hub = frame(origin: (front_x, front_y, front_r), normal: (0, 1, 0), up: (1, 0, 0))
   anchor front_right_hub = frame(origin: (front_x, -front_y, front_r), normal: (0, -1, 0), up: (1, 0, 0))
   anchor rear_left_hub = frame(origin: (rear_x, rear_y, rear_r), normal: (0, 1, 0), up: (1, 0, 0))
