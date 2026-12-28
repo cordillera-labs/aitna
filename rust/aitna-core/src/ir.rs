@@ -249,6 +249,18 @@ pub struct JointNode {
     /// Mount + provenance detail (`mount_*`, `*_source_ref`) carried verbatim.
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
+    /// Not wire data. `rest` at each further value of a param that
+    /// [`crate::compile::joint_rests`] asks for. Empty when `rest` is the same at
+    /// each of them.
+    #[serde(skip)]
+    pub(crate) lanes: Vec<RestLane>,
+}
+
+/// [`JointNode::rest`] at one lane, with its exact value where it has one.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct RestLane {
+    pub(crate) rest: f64,
+    pub(crate) x: Option<crate::exactnum::Exact>,
 }
 
 /// An anchor — a named point/axis/frame/region.
