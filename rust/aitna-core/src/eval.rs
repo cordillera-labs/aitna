@@ -5181,7 +5181,7 @@ impl<'a> Env<'a> {
             let a = sections.pop().map(Box::new);
             return Ok(Val::Geo(Box::new(Geo::Loft { a, b })));
         }
-        let secs: Vec<_> = sections.iter().map(chart::loft_section).collect();
+        let secs: Vec<_> = sections.iter().map(crate::loft::section).collect();
         let curves = crate::loft::matched(secs)?;
         let ruled = named.iter().any(|(k, v)| {
             k == "ruled" && matches!(&v.kind, ExprKind::Name(id) if id == "true")

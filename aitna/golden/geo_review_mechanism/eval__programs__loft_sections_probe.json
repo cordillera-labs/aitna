@@ -1,0 +1,21 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "body",
+    "bracket",
+    "duct",
+    "hoop",
+    "m_body",
+    "m_duct",
+    "mixed",
+    "morph",
+    "plinth"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/loft_sections_probe.aitna",
+  "shape": "loft_sections_probe",
+  "tier": "mechanism"
+}

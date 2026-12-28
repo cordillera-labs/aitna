@@ -3047,6 +3047,82 @@ Each one is legal, and each one gives a wrong or a surprising result.
 
 ---
 
+## AF-90 — `round(r)` on a flat region gives sharp corners
+
+**Kind:** silent wrong output, both kernels · found while `loft` learned to read rounded
+sections (2026-12-28)
+
+**STATUS — OPEN, untriaged.** `loft` is correct since 2026-12-28. Every other reader is not.
+
+```
+x = shape {
+  part plate = quad(1, 0.6) |> round(0.1) |> extrude(0.05)
+}
+```
+
+The plate has four sharp corners. Op-sem §3.3 gives `round` on a `Surface{Planar}` the
+meaning of a 2-D contour, and the checker accepts it. The realizer sends the flat mesh to
+the edge bevel of a solid, which finds no edge between two faces and changes nothing. No
+diagnostic tells the author.
+
+A scan of 450 corpus shapes found no use of it.
+
+**Proposed fix.** Let the realizer of a flat region read `loft.section`, which has the exact
+outline: lines and arcs. `round` of a region without such an outline must then be `E-CAP`.
+
+---
+
+## AF-91 — Rust: `loft(disc, quad)` had faces that point inward
+
+**Kind:** kernel divergence, silent · found while the two forms of `loft` were compared
+(2026-12-28)
+
+**STATUS — FIXED (2026-12-28).**
+
+```
+x = shape {
+  part a = loft(quad(1), disc(0.5) |> move((0, 0, 1)))
+  part b = loft(disc(0.5) |> move((0, 0, 1)), quad(1))
+}
+```
+
+The two parts are one solid. Blender gave the signed volume 0.928 for both. Rust gave 0.912
+for `a` and 0.697 for `b`, with the same area. `realize::bridge_rings` had two defects.
+
+1. Where a ring rests on one point, it wrote a quad with a repeated corner. Half of that quad
+   is a triangle with no area. It agrees with every neighbour, so `recalc_normals` turned
+   some faces of the wall inward. The bridge now writes a triangle there.
+2. It moved the start of the SECOND ring only. A coarse second ring has too few starts to fit
+   a fine first ring. The ring with more samples now moves.
+
+Rust now gives 0.925 for both. The rest of the difference is the choice of the triangles
+between two rings with different counts, which stays best-effort.
+
+---
+
+## AF-92 — Rust: a two-profile tube that goes down faces inward
+
+**Kind:** kernel divergence, silent · found while AF-91 was fixed (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part a = loft(circle(0.5), circle(0.3) |> move((0, 0, 1)))
+  part b = loft(circle(0.5) |> move((0, 0, 1)), circle(0.3))
+}
+```
+
+`b` has the signed volume 0.251 in Blender and −0.251 in Rust. The realizer in Blender turns
+the faces of the open tube outward. `realize::bm_loft` calls `recalc_normals` for a capped
+loft only, so the wall of a tube keeps the side that `bridge_rings` gives it.
+
+**Proposed fix.** Decide the front first. The list form has the front profile × ruling for a
+tube (op-sem §3.4), and Blender's result for two profiles is the outside. Then make both
+kernels agree.
+
+---
+
 ## AF-160 — an edit that shortens the source can hide its own checker error (2026-12-28)
 
 **Kind:** IDE defect · found while a browser test typed a broken design during a build
