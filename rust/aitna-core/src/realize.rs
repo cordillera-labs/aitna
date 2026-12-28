@@ -1984,6 +1984,56 @@ fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> 
     Ok(out)
 }
 
+/// Realize one operand with its boolean computed in the boolean's OWN frame,
+/// and the placement `mat` applied once to the result. The caller runs this
+/// only after the kernel's input gate refused the operand under `mat`.
+///
+/// **Why the frame matters.** [`realize_in`] pushes `mat` down to the leaves,
+/// so a union below a rotation meets the kernel with rotated leaves. Rounding
+/// to f32 then takes the vertices of one flat cap off their common plane. The
+/// kernel no longer sees the cap as one face, and it keeps a vertex wherever a
+/// cap triangle's edge meets the wall of a boss that stands on the cap. Such a
+/// vertex lies some 1e-9 past the wall, and `csg::check_operand` correctly
+/// reads that as a proper crossing. MEASURED on 2026-12-28: a round boss on a
+/// round cap, turned by a random rotation and then cut, was refused for 32 of
+/// 60 rotations. In the frame of the union the cap is flat, the kernel merges
+/// it, and all 60 pass. The gate is unchanged, on every operand (DECISIONS, "A
+/// same-slab extrusion group composes in 2-D"; RESEARCH, "The boolean kernels
+/// guarantee topological validity, NOT crossing-freedom").
+fn operand_in_own_frame(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    let mut out = match g {
+        Geo::Xf {
+            mat: xm,
+            child: Some(c),
+            place,
+        } => {
+            let inner = match xm.as_ref() {
+                Geo::Mat4 { m, .. } => {
+                    let mut a = Mat4::IDENT.m;
+                    a[..m.len().min(16)].copy_from_slice(&m[..m.len().min(16)]);
+                    Mat4::of(a)
+                }
+                _ => Mat4::IDENT,
+            };
+            let out = operand_in_own_frame(c, &mat.matmul(&inner))?;
+            place_tex(out, *place, mat, &inner)
+        }
+        Geo::Op { .. } => {
+            let mut out = realize_boolean_operand(g, &Mat4::IDENT)?;
+            if let Some(m) = out.as_mut() {
+                m.transform(mat);
+            }
+            out
+        }
+        _ => realize_boolean_operand(g, mat)?,
+    };
+    if let Some(m) = out.as_mut() {
+        m.tex_fill_unclaimed();
+        m.stamp(crate::select::prov_id(g));
+    }
+    Ok(out)
+}
+
 // --------------------------------------------------------------------------- //
 //  the same-slab extrusion route                                               //
 // --------------------------------------------------------------------------- //
@@ -2416,7 +2466,13 @@ fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>,
             if objs.iter().all(|m| crate::csg::mesh_plane(m).is_some()) {
                 return realize_in(g, mat);
             }
-            crate::csg::fold_union(&objs)
+            crate::csg::fold_union(&objs).or_else(|refusal| {
+                let own: Result<Vec<Mesh>, String> = items
+                    .iter()
+                    .filter_map(|it| operand_in_own_frame(it, mat).transpose())
+                    .collect();
+                own.and_then(|o| crate::csg::fold_union(&o)).or(Err(refusal))
+            })
         }
         Geo::Group { items, .. } => {
             // A raw-geo Group (a combinator's `of { <raw geo> }` body — `mirror_geo`
@@ -2682,7 +2738,16 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                      needs both surfaces in ONE plane"
                 ));
             }
-            crate::csg::boolean(&ma, &mb, op)
+            crate::csg::boolean(&ma, &mb, op).or_else(|refusal| {
+                let own = |g: &Option<Box<Geo>>| match g.as_deref() {
+                    Some(g) => operand_in_own_frame(g, mat).ok().flatten(),
+                    None => None,
+                };
+                match (own(a), own(b)) {
+                    (Some(x), Some(y)) => crate::csg::boolean(&x, &y, op).or(Err(refusal)),
+                    _ => Err(refusal),
+                }
+            })
         }
 
         // The solidify family (`crate::solidify`). The reference realizes the
@@ -3320,6 +3385,97 @@ mod tests {
             v1: 1.0,
         };
         assert_eq!(realize(&g).unwrap_err(), "unsupported: Geo::SubSurf");
+    }
+
+    /// `Xf` of a rotation by `a` radians about X.
+    fn turned_about_x(a: f64, child: Geo) -> Geo {
+        let (c, s) = (libm::cos(a), libm::sin(a));
+        let mat = format!(
+            r#"{{"$":"Mat4","m":[1,0,0,0,0,{c},{ms},0,0,{s},{c},0,0,0,0,1]}}"#,
+            ms = -s
+        );
+        Geo::Xf {
+            mat: Box::new(serde_json::from_str(&mat).expect("matrix fixture")),
+            child: Some(Box::new(child)),
+            place: false,
+        }
+    }
+
+    /// A round boss that stands on a round cap: `cyl(1, 2)` unioned with
+    /// `cyl(0.8, 0.2)` at the centre of its top.
+    fn boss_on_a_cap() -> Geo {
+        serde_json::from_str(
+            r#"{"$":"Op","op":"union",
+                "a":{"$":"Prim","kind":"cyl","params":{"r":1.0,"h":2.0}},
+                "b":{"$":"Xf","mat":{"$":"Mat4","m":[1,0,0,0,0,1,0,0,0,0,1,1,0,0,0,1]},
+                     "child":{"$":"Prim","kind":"cyl","params":{"r":0.8,"h":0.2}}}}"#,
+        )
+        .expect("boss fixture")
+    }
+
+    /// REGRESSION (2026-12-28). A union that a rotation turns and a second
+    /// boolean then reads as its operand: the head of the former
+    /// `sensor_tower`, whose pan and tilt made 6 of the 8 `B-DETACH` builds
+    /// fail with "boolean operand b self-intersects". The rotation must not
+    /// decide whether the asset builds, so every angle must build, and every
+    /// angle must give the volume of the unturned solid.
+    #[test]
+    fn a_turned_union_is_a_clean_operand_of_the_next_boolean() {
+        // a tool wholly inside the turned solid at every angle about X
+        let build = |a: f64| {
+            realize(&Geo::Op {
+                op: "diff".into(),
+                a: Some(Box::new(turned_about_x(a, boss_on_a_cap()))),
+                b: Some(Box::new(box_geo([-0.1; 3], [0.1; 3]))),
+            })
+        };
+        let want = build(0.0).unwrap().unwrap().signed_volume();
+        let mut refused_under_mat = 0;
+        for k in 1..=40 {
+            let a = 0.05 * k as f64;
+            // the fixture must hold the defect: under the pushed-down matrix
+            // the gate refuses some of these operands
+            let direct = realize_in(&turned_about_x(a, boss_on_a_cap()), &Mat4::IDENT);
+            if !crate::csg::operand_passes_gate(&direct.unwrap().unwrap()) {
+                refused_under_mat += 1;
+            }
+            let m = build(a)
+                .unwrap_or_else(|e| panic!("turned by {a}: {e}"))
+                .unwrap();
+            let got = m.signed_volume();
+            assert!((got - want).abs() < 1e-5, "turned by {a}: {got}, want {want}");
+        }
+        assert!(refused_under_mat > 0, "the fixture no longer holds the defect");
+    }
+
+    /// The same defect through the fold of a weld: the accumulator is refused
+    /// under the rotation, and the retry gives the volume of the unturned weld.
+    #[test]
+    fn a_turned_union_is_a_clean_item_of_a_welded_operand() {
+        let build = |a: f64| {
+            let weld = Geo::Weld {
+                items: vec![
+                    turned_about_x(a, boss_on_a_cap()),
+                    turned_about_x(a, box_geo([-0.2, -0.2, -3.0], [0.2, 0.2, 0.0])),
+                ],
+                fillet: 0.0,
+            };
+            realize(&Geo::Op {
+                op: "diff".into(),
+                a: Some(Box::new(weld)),
+                b: Some(Box::new(box_geo([-0.1; 3], [0.1; 3]))),
+            })
+        };
+        // the tool turns relative to the weld but stays inside it
+        let want = build(0.0).unwrap().unwrap().signed_volume();
+        for k in 1..=40 {
+            let a = 0.05 * k as f64;
+            let got = build(a)
+                .unwrap_or_else(|e| panic!("turned by {a}: {e}"))
+                .unwrap()
+                .signed_volume();
+            assert!((got - want).abs() < 1e-5, "turned by {a}: {got}, want {want}");
+        }
     }
 
     // ----------------------------------------------------------------- //

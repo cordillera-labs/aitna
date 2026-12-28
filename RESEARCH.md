@@ -4230,6 +4230,22 @@ group of same-slab extrusions composes as an exact 2-D union and extrudes once
 (DECISIONS, "A same-slab extrusion group composes in 2-D, not in the 3-D
 kernel"; `realize::compose_same_slab_group`).
 
+**The frame of a boolean decides how often the seam occurs (2026-12-28).**
+`realize_in` pushes an `Xf` down to the leaves, so a union below a rotation
+meets the kernel with rotated leaves. Rounding to f32 takes the vertices of one
+flat cap off their common plane, and the kernel then keeps the cap as many
+faces. A round boss on a round cap keeps a vertex wherever a cap triangle's edge
+meets the boss wall. That vertex lies about 4e-9 past the wall, and the next
+boolean refuses the operand. MEASURED on 60 random rotations for each of four
+nestings: the boss on the cap was refused for 32 of 60, the other three for
+none. The former `sensor_tower` head is this shape, and 6 of its 8 `B-DETACH`
+builds failed. The exit is the one the same-slab route uses: compute the boolean
+in its OWN frame and place the result once. `realize::operand_in_own_frame` does
+this, only after the gate refused the operand, so no mesh that built before
+changes. All 240 build now. The tests are
+`realize::tests::a_turned_union_is_a_clean_operand_of_the_next_boolean` and its
+weld twin. One case stays open: an operand that is degenerate in its own frame.
+
 ## A strut cap's exact plane key is WITNESS-SENSITIVE, not shape-dependent
 
 Corrected 2026-08-14; the first reading (2026-08-13, "the strut miter cut is
