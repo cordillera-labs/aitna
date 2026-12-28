@@ -2239,6 +2239,38 @@ thing = shape {
 }
 """)
 
+# `loft` takes two profiles by position. A third one used to be dropped with no
+# message, a list passed the check, and an unknown named argument did nothing.
+NEG["E-ARG loft with a third profile"] = ("E-ARG", """
+thing = shape {
+  part p = loft(disc(0.5), disc(0.4) |> move((0, 0, 0.3)), disc(0.2) |> move((0, 0, 0.6)))
+}
+""")
+
+NEG["E-ARG loft with a third profile in pipe position"] = ("E-ARG", """
+thing = shape {
+  part p = disc(0.5) |> loft(disc(0.4) |> move((0, 0, 0.3)), disc(0.2) |> move((0, 0, 0.6)))
+}
+""")
+
+NEG["E-ARG loft with a list of profiles"] = ("E-ARG", """
+thing = shape {
+  part p = loft([disc(0.5), disc(0.4) |> move((0, 0, 0.3)), disc(0.2) |> move((0, 0, 0.6))])
+}
+""")
+
+NEG["E-ARG loft with an unknown named argument"] = ("E-ARG", """
+thing = shape {
+  part p = loft(disc(0.5), disc(0.4) |> move((0, 0, 0.3)), smooth: true)
+}
+""")
+
+NEG["E-SORT loft with a Solid as a profile"] = ("E-SORT", """
+thing = shape {
+  part p = loft(cube(0.5), disc(0.4) |> move((0, 0, 0.6)))
+}
+""")
+
 NEG["E-SORT thicken a filled-profile sweep (it is a Solid)"] = ("E-SORT", """
 thing = shape {
   let rail: Path = catmull([(0, 0, 0), (1, 0, 0), (2, 0, 0)])

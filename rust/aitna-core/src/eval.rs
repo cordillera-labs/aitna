@@ -3664,6 +3664,7 @@ impl<'a> Env<'a> {
             }
             // `a |> loft(b)` (`_build_piped` loft): the piped subject is profile a.
             "loft" => {
+                check_loft_args(pos.len() + 1, named)?;
                 let b = self.eval(&pos[0])?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Loft {
                     a: Some(Box::new(subj.geo()?)),
@@ -4164,8 +4165,9 @@ impl<'a> Env<'a> {
             // `loft(a, b)` — a skinned band/solid between two profiles
             // (`_call_loft`). Two OPEN profiles chart to a ruled ribbon Surface.
             "loft" => {
-                let a = self.parg(pos, named, 0, "a")?.geo()?;
-                let b = self.parg(pos, named, 1, "b")?.geo()?;
+                check_loft_args(pos.len(), named)?;
+                let a = self.eval(&pos[0])?.geo()?;
+                let b = self.eval(&pos[1])?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Loft {
                     a: Some(Box::new(a)),
                     b: Some(Box::new(b)),
@@ -4318,11 +4320,11 @@ impl<'a> Env<'a> {
             // Where it differs: `geo_to_json` writes the reference tuple as the BARE
             // ARRAY `["segment", [ax,ay,az], [bx,by,bz]]`, which serde's internally
             // tagged `Geo` cannot produce. That spelling can only reach the wire
-            // through `Sweep.profile` (a segment is never a part on its own), and no
-            // corpus asset does it — the reference wires of all three `segment` users
+            // through `Sweep.profile` or a section of a `Loft` (a segment is never a
+            // part on its own), and no corpus asset does it — the reference wires of all three `segment` users
             // contain zero `"segment"` literals. A future `part x = sweep (segment …)
             // along …` WOULD diverge here (`{"$":"Path",…}` for `["segment",…]`); that
-            // needs `Sweep.profile` widened to a raw `Value`, not another `Geo` variant.
+            // needs those fields widened to a raw `Value`, not another `Geo` variant.
             "segment" => {
                 let a = self.eval(&pos[0])?.v3()?;
                 let b = self.eval(&pos[1])?.v3()?;
@@ -5541,6 +5543,15 @@ fn num_or_vec(op: &str, a: &Val, b: &Val, f: fn(&Num, &Num) -> Num) -> Result<Va
 /// `evaluator.py::_refuse_callable_head`.
 pub(crate) fn refuse_callable_head<T>(kind: &str, name: &str) -> Result<T, String> {
     Err(format!("E-SHADOW-HEAD: {}", crate::sem::shadow_head_msg(kind, name)))
+}
+
+/// The runtime twin of the checker's E-ARG for `loft`
+/// (`evaluator.py::_check_loft_args`): a third profile is never dropped.
+fn check_loft_args(npos: usize, named: &[(String, Expr)]) -> Result<(), String> {
+    match crate::sem::loft_arg_errors(npos, named).first() {
+        Some(msg) => Err(format!("E-ARG: {msg}")),
+        None => Ok(()),
+    }
 }
 
 /// The declaration half of E-SHADOW-HEAD for one compile: a `fn` at file or

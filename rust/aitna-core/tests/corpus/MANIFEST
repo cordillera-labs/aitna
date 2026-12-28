@@ -185,6 +185,7 @@ eval__programs__linear_probe.aitna ACCEPT
 eval__programs__loader_arm.aitna ACCEPT
 eval__programs__loader_arm_v2.aitna ACCEPT
 eval__programs__loft_probe.aitna ACCEPT
+eval__programs__loft_sheet_probe.aitna ACCEPT
 eval__programs__maintenance_gantry.aitna ACCEPT
 eval__programs__map_probe.aitna ACCEPT
 eval__programs__marker_bollard.aitna ACCEPT

@@ -77,6 +77,7 @@ pub mod ir;
 /// The IR 6.0 wire of exact values: the `$x` side records and their rewrite.
 pub mod wire6;
 pub mod lexer;
+pub mod loft;
 pub mod mat4;
 pub mod modules;
 /// The IDE's authored-structure tree (`/api/outline`) — the structure pane and

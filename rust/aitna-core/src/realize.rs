@@ -47,6 +47,7 @@
 //! Every transcendental goes through `libm::` (ruling Q-e, `DECISIONS.md`).
 
 use crate::geo::{Geo, Piece};
+use crate::loft;
 use crate::mat4::{Mat4, Vec3};
 use serde_json::Value;
 
@@ -1641,21 +1642,67 @@ fn bridge_rings(m: &mut Mesh, ra: &[u32], rb: &[u32], capped: bool) {
     }
 }
 
+/// A `Path` profile under any transforms (`loft.py::path_section`): its samples
+/// and its exact curve. `None` for a region.
+fn path_section(g: Option<&Geo>) -> Option<(Vec<Vec3>, loft::Section)> {
+    let (base, mat) = unwrap_xf(g?);
+    let Some(p @ Geo::Path { pieces, .. }) = base else { return None };
+    let pts = path_points(p).filter(|v| !v.is_empty())?;
+    let pcs = if pieces.is_empty() { loft::lines(&pts) } else { pieces.clone() };
+    let world = pts.iter().map(|&q| mat.xform_point(q)).collect();
+    Some((world, (pcs, mat)))
+}
+
+/// The open sheet between two paired sections (`realize.py::_bm_loft_sheet`): one
+/// quad for each step, wound to the side that the chart calls the front
+/// (`chart::loft_ribbon`, profile × ruling). Two equal consecutive samples share
+/// one vertex.
+fn bm_loft_sheet(pairs: &[loft::Pair]) -> Mesh {
+    let mut m = Mesh::new();
+    let mut col = |side: fn(&loft::Pair) -> Vec3| -> Vec<u32> {
+        let mut out: Vec<u32> = Vec::with_capacity(pairs.len());
+        for (k, pr) in pairs.iter().enumerate() {
+            let p = side(pr);
+            let same = k > 0 && p == side(&pairs[k - 1]);
+            out.push(if same { out[k - 1] } else { m.vert(p) });
+        }
+        out
+    };
+    let (a, b) = (col(|p| p.0), col(|p| p.1));
+    for k in 0..pairs.len().saturating_sub(1) {
+        let mut f = vec![a[k], a[k + 1], b[k + 1], b[k]];
+        f.dedup(); // the two columns share no vertex, so equal ones are adjacent
+        m.face(&f);
+    }
+    m
+}
+
 /// Skin between two profiles (`realize.py::_bm_loft`). Two FILLED regions cap
-/// to a Solid; any `Path` outline gives an uncapped band.
+/// to a Solid; two CLOSED loops with a `Path` outline give an uncapped tube; two
+/// OPEN Paths give a sheet. A profile that has nothing to loft is refused.
 ///
 /// NOT GRADED by `mesh_equiv` today: no corpus part realizes a `Loft` node
 /// directly — every corpus `loft(` is consumed as a Surface chart or folded
 /// into a boolean, so its part SKIPs on the enclosing node. The stitching is
 /// therefore verified only by this module's own tests.
 fn bm_loft(a: Option<&Geo>, b: Option<&Geo>) -> Result<Mesh, String> {
+    let (sa, sb) = (path_section(a), path_section(b));
+    if let (Some((qa, ca)), Some((qb, cb))) = (&sa, &sb) {
+        if loft::topology(qa, qb)? == loft::Kind::Open {
+            return Ok(bm_loft_sheet(&loft::sheet_pairs(ca, cb)));
+        }
+    }
     let (la, lb) = (profile_loops_3d(a)?, profile_loops_3d(b)?);
-    let fallback = || bm_box([-0.025, -0.025, 0.0], [0.025, 0.025, 0.05]);
-    let (Some(pa), Some(pb)) = (la.first(), lb.first()) else {
-        return Ok(fallback());
-    };
-    if pa.len() < 3 || pb.len() < 3 {
-        return Ok(fallback());
+    let pa = la.first().ok_or_else(|| loft::no_outline_msg("first"))?;
+    let pb = lb.first().ok_or_else(|| loft::no_outline_msg("second"))?;
+    // an open Path beside a region
+    if [&sa, &sb].iter().any(|s| s.as_ref().is_some_and(|q| loft::kind(&q.0) == loft::Kind::Open)) {
+        return Err(loft::TOPOLOGY_MSG.into());
+    }
+    for (p, which) in [(pa, "first"), (pb, "second")] {
+        if p.len() < 3 {
+            return Err(loft::short_ring_msg(which));
+        }
     }
     let mut m = Mesh::new();
     let ra: Vec<u32> = pa.iter().map(|&p| m.vert(p)).collect();
@@ -3268,23 +3315,72 @@ mod tests {
         assert!((got - want).abs() < 1e-9, "loft volume {got}, want {want}");
     }
 
+    fn loft_of(a: Geo, b: Geo) -> Geo {
+        Geo::Loft { a: Some(Box::new(a)), b: Some(Box::new(b)) }
+    }
+
+    fn poly(pts: &[Vec3]) -> Geo {
+        Geo::Path { pts: serde_json::json!(pts), pieces: Vec::new() }
+    }
+
     #[test]
-    fn loft_of_two_open_paths_is_an_uncapped_band() {
-        let path = |z: f64| Geo::Path {
-            pts: serde_json::json!([[-0.4, 0.0, z], [0.0, 0.4, z], [0.4, 0.0, z]]),
-            pieces: Vec::new(),
-        };
-        let g = Geo::Loft {
-            a: Some(Box::new(path(0.0))),
-            b: Some(Box::new(path(0.8))),
-        };
+    fn loft_of_two_open_paths_is_an_open_sheet() {
+        // D-a: 3 points give 2 quads. The realizer used to close each chain into a
+        // ring, which added a third quad across the chord.
+        let row = |z: f64| poly(&[[-0.4, 0.0, z], [0.0, 0.4, z], [0.4, 0.0, z]]);
+        let m = realize(&loft_of(row(0.0), row(0.8))).unwrap().unwrap();
+        assert_eq!((m.tris.len(), m.pos.len()), (4, 6));
+        assert!(!is_closed_surface(&m));
+        // both quads face the chart's front, profile × ruling
+        for t in &m.tris {
+            let [p, q, r] = t.map(|i| m.pos[i as usize]);
+            assert!(cross(sub(q, p), sub(r, p))[1] < 0.0, "a triangle faces the back");
+        }
+    }
+
+    #[test]
+    fn loft_of_two_segments_is_one_quad_not_a_stand_in_box() {
+        // D-b: a 2-point pair used to return a 5 cm box.
+        let g = loft_of(
+            poly(&[[-0.4, 0.0, 0.0], [0.4, 0.0, 0.0]]),
+            poly(&[[-0.2, 0.0, 0.8], [0.6, 0.0, 0.8]]),
+        );
         let m = realize(&g).unwrap().unwrap();
-        // An outline lofts to an uncapped BAND. The reference closes the chain
-        // into a ring before it bridges (`_bm_loft`'s else branch links
-        // `(v[i], v[(i+1) % n])`), so 3 points give 3 quads = 6 triangles and
-        // no cap.
-        assert_eq!(m.tris.len(), 6, "band should be 3 quads, no caps");
-        assert_eq!(m.pos.len(), 6);
+        assert_eq!((m.tris.len(), m.pos.len()), (2, 4));
+        assert_eq!(m.pos[2], [-0.2, 0.0, 0.8]);
+    }
+
+    #[test]
+    fn loft_to_a_point_is_a_fan() {
+        let g = loft_of(
+            poly(&[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]]),
+            poly(&[[0.0, 0.0, 1.0], [0.0, 0.0, 1.0]]),
+        );
+        let m = realize(&g).unwrap().unwrap();
+        assert_eq!((m.tris.len(), m.pos.len()), (2, 4));
+    }
+
+    #[test]
+    fn a_profile_that_cannot_be_lofted_is_refused() {
+        // D-b: each of these used to return a 5 cm box.
+        let cube = Geo::Prim {
+            kind: "box".into(),
+            params: serde_json::json!({"min": [0.0, 0.0, 0.0], "max": [1.0, 1.0, 1.0]}),
+            x: None,
+        };
+        let seg = || poly(&[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]);
+        let point = || poly(&[[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]);
+        let there_and_back = poly(&[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]]);
+        for (g, want) in [
+            (loft_of(cube.clone(), disc_at(0.3, 1.0)), "the first `loft` profile has no outline"),
+            (loft_of(disc_at(0.3, 1.0), cube), "the second `loft` profile has no outline"),
+            (loft_of(there_and_back, disc_at(0.3, 1.0)), "fewer than 3 distinct points"),
+            (loft_of(seg(), disc_at(0.3, 1.0)), "must agree topologically"),
+            (loft_of(point(), point()), "collapse to a point"),
+        ] {
+            let err = realize(&g).unwrap_err().to_string();
+            assert!(err.contains(want), "{err}");
+        }
     }
 
     /// The fracture seeds are pinned against the REFERENCE's own `_seeds3d`,
