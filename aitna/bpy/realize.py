@@ -3208,8 +3208,8 @@ def _carry_contact(cand, rotor):
     candidate's underside does not clear the rotor's top.
 
     One half does the whole job, and the OTHER candidate half is redundant. A
-    mesh interpenetration (`BVHTree.overlap` ≥ 2 triangle pairs, the count
-    `attached_pairs` uses) implies a bounding-box intersection, which implies
+    mesh interpenetration (`BVHTree.overlap` ≥ 2 triangle
+    pairs) implies a bounding-box intersection, which implies
     `cmn.z ≤ tmx.z` — so an OR with the triangle count adds no firing. The box
     half is also the only half DEFINED on an exactly flush seat: `overlap`
     decides a coplanar triangle pair by the triangulation, and three zero-gap
@@ -3622,7 +3622,7 @@ def bvh_parity_inside(bvh, p):
     counting the crossings and restarting `1e-4` past each hit.
 
     THE ONE parity walk of this module: `_inside` (a part's own mesh, in the
-    part's local frame) and `render.py::_probe_depth` (a probe against another
+    part's local frame) and `render.py::_overlap_depth` (a candidate against another
     part's world mesh) both call it, so "inside" is one predicate with one
     behavior. The Rust port is `review.rs::inside`.
 
@@ -4077,7 +4077,7 @@ def _all_inside(x, y, cache=None):
         if entry[1] is None:
             # LAZY, and that matters beyond the cost. `tri_soup` fills Blender's
             # own triangulation cache, and a mesh triangulated at a different
-            # point in the pass moves `_probe_depth`'s evidence numbers by an
+            # point in the pass moves `_overlap_depth`'s evidence numbers by an
             # ULP. Only a pair that reaches this line — the parity walk already
             # calls the vertex inside — needs the exact surface at all.
             entry[1] = tri_soup(y, world=False)        # y's OWN frame, as above
@@ -4111,46 +4111,6 @@ def empty_advisories(objs):
                         f"intersecting disjoint solids), a section that misses, or a "
                         f"collapsed op. Check the operands overlap as intended.")})
     return out
-
-
-def _bbox_gap(a, b):
-    """Axis-aligned gap between two parts' world bboxes (0 if they overlap)."""
-    amn, amx = _world_bbox(a)
-    bmn, bmx = _world_bbox(b)
-    dx = max(bmn.x - amx.x, amn.x - bmx.x, 0.0)
-    dy = max(bmn.y - amx.y, amn.y - bmx.y, 0.0)
-    dz = max(bmn.z - amx.z, amn.z - bmx.z, 0.0)
-    return (dx * dx + dy * dy + dz * dz) ** 0.5
-
-
-def attached_pairs(objs, min_overlap=2):
-    """Part-pairs whose meshes interpenetrate at the (rest) pose — presumed
-    mechanically joined. The detach check uses this as the baseline: a pair that
-    starts joined should stay joined through the motion. `min_overlap` triangle
-    -pairs filters a bare tangential graze from a real seated interface."""
-    trees = {o.name: _bvh_world(o) for o in objs}
-    names = list(trees)
-    pairs = []
-    for i in range(len(names)):
-        for k in range(i + 1, len(names)):
-            if len(trees[names[i]].overlap(trees[names[k]])) >= min_overlap:
-                pairs.append((names[i], names[k]))
-    return pairs
-
-
-def pair_contact(objs, pairs):
-    """For each requested pair present in `objs`: (still_overlapping?, bbox_gap).
-    Used by the motion-aware detach check to compare a posed frame against the
-    rest-pose `attached_pairs` baseline."""
-    by = {o.name: o for o in objs}
-    trees, res = {}, {}
-    for a, b in pairs:
-        if a not in by or b not in by:
-            continue
-        ta = trees.setdefault(a, _bvh_world(by[a]))
-        tb = trees.setdefault(b, _bvh_world(by[b]))
-        res[(a, b)] = (bool(ta.overlap(tb)), _bbox_gap(by[a], by[b]))
-    return res
 
 
 def _bbox_gap_axes(a, b):

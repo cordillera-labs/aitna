@@ -2,18 +2,22 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.015724241357490287,
       "parts": [
         "arm",
         "dish"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.039437841385731254,
       "parts": [
         "dish",
         "turntable"
       ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],

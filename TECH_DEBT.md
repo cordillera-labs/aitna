@@ -2864,28 +2864,22 @@ carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases
   reference code does. It needs a mesh that touches itself at one point, with the same
   normal and the same UV there.
 
-## The PYTHON `B-CLASH` has defects that the port does not copy (2026-12-28)
+## The exact motion checks are slow in the Blender reference (2026-12-28)
 
-`render.py::clash_advisories`. `grammar_freeze/clash_divergences.json` pins each
-row they cause, by reason. The port is the reference for the fix.
+`clash_advisories` and `detach_advisories` run the exact measure in pure Python.
+`tower_crane` takes about 60 s at `mechanism`. `millipede_drone` takes about 100 s,
+because `B-DETACH` builds the model 9 times and its legs are an SDF. The bake is
+offline. An IDE session with a Python service pays this cost at the two motion
+tiers, and the static page does not. **Exit:** let the service call the Rust review.
 
-1. **It misses deep clashes.** `_probe_depth` reads about 220 probes for each part.
-   `block_and_tackle` has 150 link pairs 0.008 deep that it does not report.
-2. **It drops a pair that overlaps at rest**, so the motion of that pair is never
-   graded. The ruled baseline is the depth change over rest.
-3. **It under-reads a rest depth**, and then reports a pair whose depth is constant
-   (3 rows at each rung).
-4. **It returns early when the entry shape declares no `animate` line**, so a channel
-   of an instanced sub-shape is never swept (`station_clock`).
-5. **It swallows every exception and returns an empty list**, which reads as clean.
-6. **Its sampling can hold a channel still** (RESEARCH). The port shares this one, and
-   announces it. The fix is one law in both kernels.
-7. **`B-DETACH` runs only for `--geo-check intensive`.** `render.py::main` compares the
-   string, so `animation` (its documented name) and `mechanism` skip it silently.
+## `B-CLASH` reads a lower bound in motion (2026-12-28)
 
-**Exit:** give the reference `_overlap_depth`, the rest depth of
-`review/clash.rs::rest_depth` and the coprime sample count, re-bake the two motion
-trees, and delete the pins.
+The rest depth is the true one, and the depth in motion is `overlap_depth`. The rule
+therefore never overstates a clash, and it can miss one that is near the threshold.
+Two assets show it: Rust misses four true pairs of `hexapod` at the `animation` tier,
+and Python misses one of `chain_tentacle` (`grammar_freeze/clash_divergences.json`).
+**Exit:** ask `rest_depth` at each pose of a pair that overlaps at rest. It costs one
+search for each pose, so it needs its own measurement of the run time.
 
 ## `B-OVERLAP` trusts one parity walk (2026-12-28)
 
