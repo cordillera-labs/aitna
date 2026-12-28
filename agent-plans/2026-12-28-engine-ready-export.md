@@ -1,0 +1,172 @@
+# Engine-ready export: an asset that works in Unity and Godot without repair
+
+**Status: DESIGN STAGE, UNRATIFIED (2026-12-28).** The measurements in §2 are real.
+Nothing in §3 is implemented. Do not build a Part before its question in §6 has a
+ruling. This file retires to `completed/` when the acceptance test in §5 passes.
+
+Related plans, and what each one owns:
+
+- `2026-08-18-static-merge-and-scene-budget-export.md` owns the merge pass. Part 3
+  here gives it numbers and an order. It does not replace it.
+- `2026-08-06-target-consumer-profiles.md` owns what each engine can READ. A profile
+  states a capability. It does not state a quality.
+- `2026-08-01-resolution-invariant-denotation.md` owns the rule that makes Part 2
+  legal: a form does not depend on its sample count.
+
+## 1. The goal
+
+A game developer exports `iris_hatch`, puts the file in the engine, and does no repair.
+The hatch has the correct size and look. It opens. It blocks the player when it is
+shut. It fits the triangle budget and the draw budget that the developer gave.
+
+## 2. What is true today (measured 2026-12-28)
+
+The compiler was the CLI at `f175b680`. The hatch came from `c8dbb4d0`, the hexapod
+from `c4d735ce`, the car and the gearbox from `main`. Textures were 512 pixels.
+
+### 2.1 Godot reads the file
+
+Godot 4.4.1, headless, imported the hatch with no manual step:
+
+| check | result |
+|---|---|
+| parts, with their names | 38 of 38 |
+| triangles | 36,084, equal to the export report |
+| clip `loop` | 4.0 s, 17 tracks, set to repeat |
+| parts that move at half the clip | 12 |
+| nodes with the `aitna_*` record | 55 |
+| surfaces, which are draws | 76 |
+| **collision shapes** | **0** |
+
+The hexapod imported too, with 146 parts and 59 tracks. **Not checked:** the look, the
+frame rate, Unity and Unreal. This machine has no GPU and no Unity licence.
+
+### 2.2 Triangles against detail
+
+A throwaway build divided the default sample counts by 2 and by 4 (a full circle: 48,
+24, 12). The counts that an author wrote did not change.
+
+| asset | full | half | quarter | triangles that remain at a quarter |
+|---|---|---|---|---|
+| NIGHT RUNNER car | 183,428 | 85,686 | 60,212 | 33 % |
+| planetary gearbox | 29,788 | 18,556 | 12,968 | 44 % |
+| iris hatch | 36,084 | 24,152 | 18,292 | 51 % |
+| hexapod | 59,968 | 40,580 | 31,328 | 52 % |
+
+In one render at 760 × 480, the half car looks equal to the full car. The smooth
+normals (`2026-12-28-smooth-normals.md`) hide the facets, and only an outline can show
+them. At a quarter, the tyres and the wheel rings are visibly polygons.
+
+Two conclusions follow:
+
+1. A lower sample count is the cheapest large gain.
+2. One divisor for all parts is the wrong rule. The body panels had triangles to
+   spare when the wheels did not. The rule must measure the ERROR of each curve.
+
+A sample count also has a floor. `vent_blades` and `seams` of the car have 15,528
+triangles at every setting, because they have flat faces or authored counts.
+
+### 2.3 Draws against merging
+
+`main` has no merge pass. The table counts the primitives that remain when one merge
+rule applies inside each rigid-motion group.
+
+| asset | groups that move apart | today | same material | equal material values | plus one palette for plain colours |
+|---|---|---|---|---|---|
+| car | 1 | 58 | 37 | 19 | 10 |
+| iris hatch | 17 | 76 | 70 | 60 | 33 |
+| hexapod | 60 | 154 | 134 | 128 | 66 |
+| gearbox | 11 | 17 | 13 | 13 | 13 |
+
+- A merge by material is strong for a static asset and weak for a machine. A machine
+  has many moving groups, and one group cannot merge with another.
+- The palette is the large gain for a machine. A plain colour needs no texture of its
+  own, so all plain colours of a group can share one material.
+- "Plain" means opaque, with no texture and no emission.
+- The car has no joints, so its wheels merge into its body. A car for a game needs a
+  joint for each wheel first.
+
+## 3. The work
+
+### Part 1 — An engine test in CI
+
+A script exports the hatch, imports it in headless Godot, and asserts the rows of
+§2.1. Godot is one free binary of 62 MB. A person makes the same check in Unity once
+for each release, with a written list, until a licence exists.
+
+This Part is first, because each later Part can break an import.
+
+### Part 2 — A quality setting
+
+**One error, not many counts.** The realizer takes one length `ε`: the largest
+distance between the exact curve and its chord. An arc of radius `r` and angle `θ`
+then needs `n = ⌈θ / (2·acos(1 − ε/r))⌉` segments. A tyre gets many segments and a
+bolt gets few. The functions that hold fixed counts today are the ones that read
+`CYL_SEG`, `SPH_SEG`, `FULL_TURN_SEG`, `ARC_SEG`, `CUBIC_SEG` and the loft `STEPS`.
+
+The setting may also differ from part to part, so a caller can give a wheel more detail
+than a bracket. The export reports the triangle count of each part.
+
+**What can go wrong.** A coarse shaft can touch a coarse bore, because both are
+polygons. So the clash review must run on the mesh that ships, and curves that lie on
+the same circle must have the same samples.
+
+### Part 3 — The merge pass
+
+Build the pass of the static-merge plan, with these additions from §2.3:
+
+1. the group key is the nearest moving ancestor, then the material BY VALUE;
+2. all plain colours of a group share one palette material;
+3. a part with a joint, a port, or a visibility switch never merges away;
+4. the `aitna_*` record states which parts are in each merged mesh.
+
+It is a choice at export (`--merge`), and it is off by default. An author needs the
+named parts. A game needs few draws.
+
+### Part 4 — Collision shapes
+
+Each part gets a simple solid: a box, a cylinder, a sphere, or a convex hull. The
+program already says which one, because the part was built from them. A part with a
+hole gets more than one solid, or the hole closes for the player.
+
+The shape rides its joint, so the hatch blocks the player when it is shut and lets the
+player fall through when it is open. Godot reads a name suffix (`-convcolonly`) as a
+collision shape. The form for Unity needs a survey (Q3).
+
+### Part 5 — Detail levels
+
+A detail level is one more export at a larger `ε`. Godot makes its own levels at import
+(`generate_lods` is on by default), so this Part waits for a consumer that needs it.
+
+## 4. Where a user sets this
+
+The CLI and the IDE use the same names, the same defaults and the same code. The IDE
+export panel shows the triangle count and the draw count before the download.
+
+## 5. The acceptance test
+
+The hatch passes when all of these are true in Godot AND in Unity:
+
+1. It imports with no error, at the correct size, with all parts named.
+2. The clip plays and repeats with no visible jump.
+3. A ball falls on the shut hatch and stays on it. It falls through the open hatch.
+4. It has at most 20,000 triangles and at most 35 draws.
+5. One picture of it, next to a picture from the IDE, shows no difference that a
+   person can name.
+6. One hundred copies run at 60 frames per second on a machine that we name in advance.
+7. A change to 9 blades exports again, and rows 1 to 6 stay true with no manual step.
+
+Row 4 is a proposal. The half setting gives 24,152 triangles, the quarter 18,292, and
+the palette gives 33 draws. Row 7 is the row that a generated mesh cannot pass.
+
+## 6. Open questions
+
+- **Q1 — the default.** Does an export with no option keep today's counts? Proposal:
+  yes. The mesh goldens then stay as they are, and `--quality` is an explicit choice.
+- **Q2 — an authored count.** `bevel(r, segments: 8)` is part of the form, by the
+  2026-08-15 ruling. May a quality setting lower it? Proposal: no.
+- **Q3 — collision in Unity.** Which form do the two common importers read?
+- **Q4 — preset names.** `--quality low | medium | high` as names for three values of
+  `ε`, relative to the size of the asset? A bolt and a crane cannot share a length.
+- **Q5 — the merge questions Q1 and Q2 of the static-merge plan.** §2.3 supports both
+  of its proposals: a separate option, and a merge by material value.
