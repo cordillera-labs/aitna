@@ -1745,6 +1745,19 @@ def _piece_steps(pc):
     return n if isinstance(pc, G.Line) else _scaled(n)
 
 
+def _loft_loops(geo):
+    """`_profile_loops_3d`, and the exact outline for a region with rounded corners
+    (`loft.rounded`): its mesh keeps the sharp corners."""
+    got = _loft.rounded(geo)
+    if got is None:
+        return _profile_loops_3d(geo)
+    pieces, mat = got
+    steps = [_piece_steps(p) for p in pieces]
+    pts = _curve.sample_pieces(pieces, steps)
+    sides = _shade.xform_sides(_shade.path_sides(pieces, pts, steps), mat)
+    return [([Vector(mat.xform_point(p)) for p in pts[:-1]], sides)]
+
+
 def _bm_loft(a_geo, b_geo, field=None):
     """Skin between two profiles. By SORT: two FILLED regions (disc/quad) → a capped
     Solid; two CLOSED loops with a Path outline (circle/…) → an uncapped tube; two OPEN
@@ -1754,7 +1767,7 @@ def _bm_loft(a_geo, b_geo, field=None):
     if sa and sb and _loft.topology(sa[0], sb[0]) == "open":
         return _bm_loft_sheet(_loft.sheet_pairs(sa[1], sb[1], _piece_steps),
                               _loft.sheet_sides(sa[1], sb[1], _piece_steps), field)
-    la, lb = _profile_loops_3d(a_geo), _profile_loops_3d(b_geo)
+    la, lb = _loft_loops(a_geo), _loft_loops(b_geo)
     for loops, which in ((la, "first"), (lb, "second")):
         if not loops:
             raise ValueError(_loft.no_outline_msg(which))

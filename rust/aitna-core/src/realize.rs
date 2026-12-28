@@ -1896,6 +1896,16 @@ fn sheet_normals(m: &Mesh, f: &[u32], p0: loft::Pair, p1: loft::Pair, side: &lof
         .collect()
 }
 
+/// [`profile_loops_3d`], and the exact outline for a region with rounded corners
+/// ([`loft::rounded`]): its mesh keeps the sharp corners (AF-90).
+fn loft_loops(g: Option<&Geo>) -> Result<Vec<(Vec<Vec3>, Sides)>, String> {
+    let Some((pieces, mat)) = g.and_then(loft::rounded) else { return profile_loops_3d(g) };
+    let mut pts = crate::curve::sample_pieces(&pieces);
+    let sides = shade::xform_sides(&shade::path_sides(&pieces, &pts), &mat);
+    pts.pop();
+    Ok(vec![(pts.into_iter().map(|p| mat.xform_point(p)).collect(), sides)])
+}
+
 /// Skin between two profiles (`realize.py::_bm_loft`). Two FILLED regions cap
 /// to a Solid; two CLOSED loops with a `Path` outline give an uncapped tube; two
 /// OPEN Paths give a sheet. A profile that has nothing to loft is refused.
@@ -1911,7 +1921,7 @@ fn bm_loft(a: Option<&Geo>, b: Option<&Geo>) -> Result<Mesh, String> {
             return Ok(bm_loft_sheet(&loft::sheet_pairs(ca, cb), &loft::sheet_sides(ca, cb)));
         }
     }
-    let (la, lb) = (profile_loops_3d(a)?, profile_loops_3d(b)?);
+    let (la, lb) = (loft_loops(a)?, loft_loops(b)?);
     let (pa, sides_a) = la.first().ok_or_else(|| loft::no_outline_msg("first"))?;
     let (pb, sides_b) = lb.first().ok_or_else(|| loft::no_outline_msg("second"))?;
     // an open Path beside a region
