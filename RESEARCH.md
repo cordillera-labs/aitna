@@ -6509,6 +6509,26 @@ still runs there. The `bpy` wheel on PyPI is Blender as a Python module, and
   One asset of `test_render_parity.py` takes about 80 to 110 s, with three
   assets at the same time on 4 cores.
 
+## The IDE compiles a preview that a `where` rule refuses (2026-12-28)
+
+No build stage evaluates a `where` rule. `compile.rs` skips the statement, and the
+checker folds each rule at the param DEFAULTS only (`W-WHERE-REST`, a lint, so it
+does not block). `check_module` takes no params. A preview value from a slider can
+therefore break a rule, and the model still builds with no message.
+
+To test a set of values, write them into a copy of the source with the
+`rewrite_param_defaults` endpoint and check that copy. The variation sheet does this
+for each cell (`ide/src/sheet/engine.js`, `judge`). The two calls take about 6 ms on
+a small asset. A rule of an imported shape at the values that its instance receives
+is not covered: the checker folds that shape at its own defaults.
+
+## An idle callback with no timeout can keep the compiler from loading (2026-12-28)
+
+The IDE loads the wasm bundle from `requestIdleCallback`. A machine that draws the
+viewport in software has no idle period, so the callback never ran and the page
+stayed at "loading compiler…". The browser suite saw it as `openExample` timeouts on
+a loaded machine. The call now has a 1 s timeout.
+
 ## Blender splits a quad at the first corner of its loop (2026-12-28)
 
 "The metrics are triangulation-invariant" is true for planar faces only. The two
