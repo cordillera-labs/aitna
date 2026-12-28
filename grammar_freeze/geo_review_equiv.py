@@ -689,11 +689,14 @@ def bake_goldens(write: bool, only: str | None = None) -> int:
         path = os.path.join(GOLDEN_DIR, slug_of(rel) + ".json")
         body = json.dumps(_golden_of(rec), indent=2, sort_keys=True) + "\n"
         old = open(path).read() if os.path.exists(path) else None
+        # a file from before the rounding is the same golden, and it stays as it is
+        same = old is not None and json.dumps(
+            _round_depths(json.loads(old)), indent=2, sort_keys=True) + "\n" == body
         if old is None:
             new.append(rel)
-        elif old != body:
+        elif not same:
             changed.append(rel)
-        if write:
+        if write and not same:
             with open(path, "w") as fh:
                 fh.write(body)
 
@@ -892,12 +895,31 @@ def seed_cache() -> int:
     return 0
 
 
+# An overlap depth is logged and never graded. Blender gives it in two values from run to run
+# on `raw_stamp_probe` (3.5e-9 relative), so the golden holds six digits.
+DEPTH_SIG = 6
+
+
+def _round_depths(doc: dict) -> dict:
+    """`doc` with each overlap and clash depth at `DEPTH_SIG` digits."""
+    def r(x):
+        return float(f"{x:.{DEPTH_SIG}g}") if isinstance(x, float) else x
+    out = []
+    for a in doc.get("advisories") or []:
+        a = dict(a)
+        if a.get("pairs") is not None:
+            a["pairs"] = [[p, q, r(d)] for p, q, d in a["pairs"]]
+        a.update({k: r(a[k]) for k in ("depth", "rest") if k in a})
+        out.append(a)
+    return dict(doc, advisories=out) if "advisories" in doc else doc
+
+
 def _golden_of(rec: dict) -> dict:
     """The committed shape of one asset's record. Only what a verdict reads,
     plus the diagnosis columns — no timings, no Blender build string per asset."""
     if not rec.get("ok"):
         return {"rel": rec["rel"], "ok": False, "error": rec.get("error", "?")}
-    return {
+    return _round_depths({
         "rel": rec["rel"],
         "ok": True,
         "shape": rec.get("shape"),
@@ -909,7 +931,7 @@ def _golden_of(rec: dict) -> dict:
         "islands": rec.get("islands"),
         "pieces": rec.get("pieces"),
         "eval_skips": rec.get("eval_skips", []),
-    }
+    })
 
 
 def load_goldens() -> dict:
