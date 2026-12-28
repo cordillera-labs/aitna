@@ -1,0 +1,22 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "at2",
+    "deg_more",
+    "inv_trig",
+    "minmax",
+    "misc",
+    "modulo",
+    "modulo2",
+    "tie_zero",
+    "tie_zero2",
+    "trig"
+  ],
+  "pieces": 9,
+  "rel": "aitna/eval/programs/mathfn_probe.aitna",
+  "shape": "mathfn_probe",
+  "tier": "mechanism"
+}

@@ -92,7 +92,7 @@ fn usage() -> ExitCode {
          aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
-         aitna review --json [--tier=T] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (B-* advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism)\n  \
+         aitna review --json [--tier=T] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (B-* advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune B-CLASH)\n  \
          aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--timings[=PATH]]\n  \
                                export glTF 2.0 with geometry, materials, and animation\n  \
                                (--timings: the stage times as JSON, on stderr or in PATH)\n  \
@@ -366,6 +366,31 @@ fn cmd_review(args: &[String]) -> ExitCode {
         eprintln!("aitna: unknown review tier {tier_arg:?}");
         return ExitCode::from(2);
     };
+    let mut opts = aitna_core::review::Options::default();
+    for a in args {
+        // `N` or `N,M`: the samples of the animation, and of the domain box.
+        if let Some(v) = a.strip_prefix("--clash-samples=") {
+            let ns: Option<Vec<usize>> = v.split(',').map(|n| n.trim().parse().ok()).collect();
+            opts.clash_samples = match ns.as_deref() {
+                Some([path]) if *path >= 2 => {
+                    aitna_core::review::ClashSamples { path: *path, ..opts.clash_samples }
+                }
+                Some([path, domain]) if *path >= 2 => {
+                    aitna_core::review::ClashSamples { path: *path, domain: *domain }
+                }
+                _ => {
+                    eprintln!("aitna: --clash-samples={v:?}: write N or N,M with N of at least 2");
+                    return ExitCode::from(2);
+                }
+            };
+        } else if let Some(v) = a.strip_prefix("--clash-ceiling=") {
+            let Ok(n) = v.parse() else {
+                eprintln!("aitna: --clash-ceiling={v:?}: write a whole number of contact triangles");
+                return ExitCode::from(2);
+            };
+            opts.clash_ceiling = Some(n);
+        }
+    }
     let mut sink = args.iter().rev().find_map(|a| TimingsSink::parse(a));
     let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     if paths.is_empty() {
@@ -375,7 +400,7 @@ fn cmd_review(args: &[String]) -> ExitCode {
     // goes to its own sink, never into the envelope.
     let mut one = |file: &Path, rel: &str| {
         let (env, t) = aitna_core::timings::collect(aitna_core::timings::native_clock, || {
-            review_file_envelope(file, rel, tier)
+            review_file_envelope(file, rel, tier, opts)
         });
         if let Some(sink) = sink.as_mut() {
             sink.push("review", rel, &t.to_json());
@@ -408,21 +433,13 @@ fn cmd_review(args: &[String]) -> ExitCode {
 /// The `aitna review --json` envelope for one source file — the candidate side
 /// of `grammar_freeze/geo_review_equiv.py`.
 ///
-/// It carries more than the advisories. `parts` and `part_errors` let the
-/// differential EXCUSE a part the port cannot realize rather than read its
-/// silence as a clean bill, and `islands` / `islands_capped` expose the one
-/// contact-analysis constant that can move a verdict on its own (see
-/// `review.rs`, the island cap).
-///
-/// `finish_errors` is the same excuse one rule narrower: a finish construct the
-/// resolver declines excuses the `B-FINISH-*` codes on that asset alone, because
-/// no geometry code reads a finish. `finish_components` carries the per-region
-/// disjoint-face count `B-FINISH-AMBIGUOUS` decides on, so the differential
-/// grades the NUMBER and not only the `> 1` predicate.
+/// `Review::envelope` owns the fields. Each `not_run` row also goes to stderr as
+/// one line, so a person at a terminal reads "not measured" too.
 fn review_file_envelope(
     path: &Path,
     rel: &str,
     tier: aitna_core::review::Tier,
+    opts: aitna_core::review::Options,
 ) -> serde_json::Value {
     use aitna_core::ast::StmtKind;
 
@@ -473,35 +490,29 @@ fn review_file_envelope(
         Ok(Err(msg)) => return fail(msg),
         Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
     };
+    let params = aitna_core::compile::Params::new();
+    let resolver = aitna_core::modules::Resolver::default();
+    let motion = aitna_core::review::Motion {
+        shape: name,
+        body,
+        src: &src,
+        source: Some(rel),
+        params: &params,
+        program: &prog,
+        base_dir: Some(base_dir),
+        resolver: &resolver,
+    };
     let reviewed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        aitna_core::review::review(&ir, body, tier, &declines)
+        aitna_core::review::review(&ir, body, tier, &declines, Some(&motion), opts)
     }));
     let out = match reviewed {
         Ok(r) => r,
         Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
     };
-    serde_json::json!({
-        "aitna_review": 1,
-        "path": rel,
-        "shape": name,
-        "tier": format!("{tier:?}").to_lowercase(),
-        "parts": out.parts,
-        "part_errors": out.part_errors,
-        "finish_errors": out.finish_errors,
-        "finish_components": out.finish_components.iter()
-            .map(|(o, n)| serde_json::json!([o, n]))
-            .collect::<Vec<_>>(),
-        "islands": out.islands,
-        "islands_capped": out.islands_capped,
-        "overlap_pairs": out.overlap_pairs.iter()
-            .map(|(a, b, d)| serde_json::json!([a, b, d]))
-            .collect::<Vec<_>>(),
-        "advisories": out.advisories.iter().map(|a| serde_json::json!({
-            "code": a.code,
-            "parts": a.parts,
-            "msg": a.msg,
-        })).collect::<Vec<_>>(),
-    })
+    for n in &out.not_run {
+        eprintln!("aitna review: {rel}: {}", n.line());
+    }
+    out.envelope(rel, name, tier)
 }
 
 /// The `aitna realize --json` envelope for one source file. Never panics out:

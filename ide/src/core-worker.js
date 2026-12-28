@@ -1,6 +1,6 @@
 // Web Worker: the whole Aitna core, off the main thread.
 //
-// The IDE runs TWO instances of this file (see `main.js`):
+// The IDE runs THREE instances of this file (see `main.js`):
 //
 //   * the COMPILE worker — `check` (and `ir`, `tracks` when the bundle has no
 //     build session). Every keystroke lands here, so it must never wait
@@ -10,6 +10,11 @@
 //     can run for seconds on a heavy sweep or boolean asset, and a wasm module
 //     is single-threaded, so a build sharing the compile worker would stall
 //     diagnostics for its whole run.
+//
+//   * the REVIEW worker — the geometry review (`review`). It starts after the
+//     final frame of a build, realizes every part again and can run for
+//     seconds, so it must delay neither the diagnostics nor the next build.
+//     Its worker spawns with the first review.
 //
 // One module worker per (re)spawn, `type: "module"` so it can `import` the
 // wasm-bindgen ES-module bundle (rust/aitna-wasm/build-wasm.sh → ide/src/wasm/).
@@ -22,6 +27,9 @@
 //   op "check"    { source, path, overlays, styles }
 //   op "ir"       { source, path, params, overlays }
 //   op "tracks"   { source, path, params, overlays, samples }
+//   op "review"   { source, path, params, overlays, tier } — the
+//                 `aitna review --json` envelope: `advisories`, and `not_run`,
+//                 the rules this core did not complete
 //   op "probe"    { source, line, col }
 //   op "rewrite"  { source, rewriteOp, body }
 //   op "edit"     { source, editOp, body, path, overlays }
@@ -294,6 +302,9 @@ self.onmessage = async (ev) => {
       json = mod.channel_tracks(msg.source, msg.path, JSON.stringify(msg.params || {}),
         JSON.stringify(msg.overlays || {}),
         msg.samples || 0);
+    } else if (op === "review") {
+      json = mod.review_module(msg.source, msg.path, JSON.stringify(msg.params || {}),
+        JSON.stringify(msg.overlays || {}), msg.tier || "standard");
     } else if (op === "outline") {
       // Parse-only, so it takes the source alone: the reference handler
       // (`service.py::_outline`) ignores the `path` the IDE used to send.

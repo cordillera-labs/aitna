@@ -1,0 +1,19 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "p_checker",
+    "p_dots",
+    "p_gradient",
+    "p_grid",
+    "p_noise",
+    "p_voronoi",
+    "p_wave"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/tex_patterns_probe.aitna",
+  "shape": "tex_patterns_probe",
+  "tier": "mechanism"
+}
