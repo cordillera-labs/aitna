@@ -587,21 +587,29 @@ class Checker:
             bodies = ofx.items
         # classify by the FIRST entry: a legible flat profile → a distributed mark;
         # opaque (→ runtime) or a legible Solid (→ seat bank) defers to the seat path.
-        first = bodies[0]
+        def bare(n):                       # `profile |> round(r)` is still a profile
+            while isinstance(n, A.Pipe) and isinstance(n.right, A.Call) \
+                    and n.right.head == "round":
+                n = n.left
+            return n
+        first = bare(bodies[0])
         head0 = vocab.prim_kind(first.head) if isinstance(first, A.Call) else None
         if head0 is None or not vocab.is_flat_surface_kind(head0):
             return None
         # every entry must then be a `disc`/`quad` profile — mixed KINDS are allowed
         # (the runtime carries each mark's own footprint), only non-profiles error.
         for body in bodies:
+            full, body = body, bare(body)
             head = vocab.prim_kind(body.head) if isinstance(body, A.Call) else None
+            if full is not body:
+                head = f"rounded {head}"
             if isinstance(body, A.Call) and "on" in body.clause_expr:
                 self.err("E-CAP", "a mark inside `<layout> on S of {…}` already has its "
                          "own `on <face>` — drop it; the layout hosts it in S's chart "
                          "(§3.9)", e)
             elif head not in ("disc", "quad"):
                 self.err("E-CAP", f"a distributed charted mark takes `disc`/`quad` "
-                         f"profiles for now (an {head} mark is a planned extension) "
+                         f"profiles for now ({head} marks are a planned extension) "
                          f"(§3.9)", e)
         if isinstance(blk, A.Closure):
             self._check_mark_closure_binder(blk, e)
@@ -3936,6 +3944,41 @@ class Checker:
                 return None
         return None
 
+    def _check_region_round(self, e):
+        """E-CAP for a `round(r)` of a flat region that has no exact outline, where the
+        source shows it. `loft.round_region` decides every other case at build time."""
+        n, scaled = e.pos[0] if e.pos else None, False
+        for _ in range(32):
+            if isinstance(n, A.Name):
+                n = self._resolve_let_expr(n.id)
+            elif isinstance(n, A.Pipe) and isinstance(n.right, A.Call) \
+                    and n.right.head in ("move", "rotx", "roty", "rotz", "rotate", "scale"):
+                scaled = scaled or n.right.head == "scale"
+                n = n.left
+            else:
+                break
+        if isinstance(n, A.Bin) and n.op in ("∪", "∩") \
+                or isinstance(n, A.Call) and n.head == "weld":
+            self.err("E-CAP", "`round` of a union or an intersection of regions has no exact "
+                     "outline. Round each region before the boolean (§3.4)", e)
+            return
+        if not isinstance(n, A.Call):
+            return
+        if n.head == "sector":
+            self.err("E-CAP", "`round` of a `sector` has no exact outline: an arc meets "
+                     "another edge at a corner. Only a corner between two straight edges "
+                     "has an exact fillet (§3.4)", e)
+            return
+        if n.head not in ("quad", "square", "plane") or scaled or n.named or len(e.pos) != 2:
+            return
+        size = [self._const(p) for p in n.pos]
+        r = self._const(e.pos[1])
+        if r is not None and size and None not in size \
+                and 2.0 * r > min(size) * (1.0 + 1e-9):
+            self.err("E-CAP", "`round` does not fit this region: two corners need more than "
+                     "the whole length of the edge between them. Use a smaller radius "
+                     "(§3.4)", e)
+
     def _const(self, n):
         """Best-effort constant fold of a literal numeric expr; None if not constant."""
         if n is None:
@@ -5100,6 +5143,8 @@ class Checker:
             appearance = self._appearance_arith("-", t, ANY, e, unary=True)
             return t if appearance is None else appearance
         if e.op == "∂":
+            if isinstance(e.operand, A.VecLit):       # `boundary(a, b)`
+                self.err("E-ARG", vocab.operand_error("boundary", len(e.operand.items)), e)
             t = self.infer(e.operand)
             if t.sort == SOLID:
                 # the solid's own boundary surface — incident by definition
@@ -6609,6 +6654,13 @@ class Checker:
                      f"— the positional value after the subject is dropped silently. "
                      f"Name it: `{h} depth:…` (takes: {allowed})", e)
 
+        # a wrong number of operands. A group is mapped by a second call on the same node.
+        if not (e.pos and id(e.pos[0]) in self._elem_override):
+            msg = vocab.operand_error(h, vocab.operand_count(h, len(e.pos), e.named),
+                                      e.clause_expr)
+            if msg is not None:
+                self.err("E-ARG", msg, e)
+
         # evaluate named args / clauses for name resolution
         def parg(i):
             return self.infer(e.pos[i]) if i < len(e.pos) else ANY
@@ -6969,6 +7021,13 @@ class Checker:
                          "bevel's edge selector must be a solid edge — from `edges`/`∂`/`∩` "
                          "of a Solid or its faces. A free Path (`catmull …`) or a standalone "
                          "Surface's rim isn't on the solid, so there's no edge to bevel (§10)", e)
+            if t.sort == SURFACE and t.has(PLANAR) and not selective:
+                # a bevel cuts the edges of a solid, and a region has none (ruled 2026-12-28)
+                self.err("W-BEVEL-FLAT",
+                         "`bevel` of a flat region has no effect: it cuts the edges of a "
+                         "Solid. For the corners of a flat shape use `|> round(r)`; for the "
+                         "edges of the solid put `bevel` after `extrude` (§3.3)", e)
+                return t
             if t.sort == SOLID and not t.has(EDGES) and t.sort != "Any" and not selective:
                 self.err("E-CAP",
                          "bevel needs Edges (a smoothed/field solid has none) — or pass "
@@ -7053,6 +7112,8 @@ class Checker:
             elif t.sort not in (SOLID, SURFACE, "Any", EMPTY):
                 self.err("E-SORT",
                          f"{h} needs a Solid or Surface, got {t.sort} (§5)", e)
+            elif h == "round" and t.sort == SURFACE:
+                self._check_region_round(e)
             return t
         if h == "revolve":
             t = parg(0)

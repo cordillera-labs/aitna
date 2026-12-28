@@ -1,0 +1,129 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "bracket"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "grown"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "lid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "link"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "stretch"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "turned"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "tyre"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "m_cap",
+        "plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "m_center",
+        "sheet"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "m_edge",
+        "washer"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "plate",
+          "m_cap",
+          0.020000003385396477
+        ],
+        [
+          "washer",
+          "m_edge",
+          0.019999504248522374
+        ]
+      ],
+      "parts": [
+        "m_cap",
+        "m_edge",
+        "plate",
+        "washer"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "bracket",
+    "grown",
+    "lid",
+    "link",
+    "m_cap",
+    "m_center",
+    "m_edge",
+    "plate",
+    "rail",
+    "sheet",
+    "stretch",
+    "turned",
+    "tyre",
+    "washer"
+  ],
+  "pieces": 12,
+  "rel": "aitna/eval/programs/region_round_probe.aitna",
+  "shape": "region_round_probe",
+  "tier": "animation"
+}

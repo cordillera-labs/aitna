@@ -3089,7 +3089,9 @@ down also differs: `upper::arm::service::pin_ax` in Python, and
 **Kind:** silent wrong output, both kernels · found while `loft` learned to read rounded
 sections (2026-12-28)
 
-**STATUS — OPEN, untriaged.** `loft` is correct since 2026-12-28. Every other reader is not.
+**STATUS — FIXED (2026-12-28).** Every reader takes the exact outline, and a region without
+one is `E-CAP` (op-sem §3.4, "Rounded corners of a flat region"; DECISIONS). `bevel` of a flat
+region is a warning (AF-95).
 
 ```
 x = shape {
@@ -3157,6 +3159,125 @@ loft only, so the wall of a tube keeps the side that `bridge_rings` gives it.
 **Proposed fix.** Decide the front first. The list form has the front profile × ruling for a
 tube (op-sem §3.4), and Blender's result for two profiles is the outside. Then make both
 kernels agree.
+
+---
+
+## AF-93 — Blender: `extrude` of a union of a curved region lost volume
+
+**Kind:** silent wrong output in the reference, kernel divergence · found while AF-90 was
+fixed (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).**
+
+```
+x = shape {
+  part a = (disc(0.5) ∪ quad(1.3, 0.3)) |> extrude(0.1)
+}
+```
+
+The volume is 0.08781. Rust gave that, and Blender gave 0.08650. The outline of the union has
+collinear points, and the tessellation of the flat result made a triangle on three of them.
+That triangle has no normal, so a corner of the sheet took a wrong side, and `extrude` moved it
+down. `realize._no_flat_triangles` now removes such triangles.
+
+---
+
+## AF-94 — `hull(a, b)` used `a` only
+
+**Kind:** silent wrong output, both checkers accepted it · found while AF-90 was fixed
+(2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** `hull(a, b)` is `E-ARG` in both checkers and at build, and the
+message shows `hull([a, b])`. Op-sem §3.5 gives `hull` one operand, a `Group`, so a form with
+two operands is not in the language. AF-96 lists the other heads with this defect.
+
+---
+
+## AF-95 — `bevel` of a flat region did nothing, and `round(x, r)` was not built
+
+**Kind:** silent no-op, and a checker that accepted what the build refused · found while AF-90
+was fixed (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** `bevel` of a flat region is `W-BEVEL-FLAT` in both checkers, and the
+region stays as it is (DECISIONS). `round(x, r)`, `bevel(x, r)` and the call form of the transforms
+build in both kernels as the pipe form does.
+
+---
+
+## AF-96 — other heads dropped a surplus argument in silence
+
+**Kind:** silent wrong output, both checkers accepted it · found by a probe of each geometry head
+with one argument too many (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** `vocab.OPERANDS` and its twin `sem.rs::operand_error` hold the fewest
+and the most operands of each head, and its legal form. Both checkers and both builds give `E-ARG`
+with the same text, for a surplus operand and for a missing one. The heads: `group`, `hull`,
+`bridge`, `smoothmin`, `section`, `faces`, `edges`, `boundary`, `fill`, `mesh`, `field`, `sweep`,
+`double_sided`, `extrude`, `thicken`, `shell`, `offset`, `revolve`, `round`, `bevel`.
+
+No program in the corpus, the library, the IDE examples, the README or the cheatsheet used a dropped
+argument. AF-97 was the same defect in the flat primitives.
+
+---
+
+## AF-97 — the flat primitives and some paths dropped a surplus argument
+
+**Kind:** silent wrong output, both checkers accepted it · found by the probe of AF-96 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** `disc`, `quad`, `square`, `plane`, `ngon`, `polygon`, `annulus`, `sector`,
+`circle`, `rect`, `segment`, `arc` and `elbow` are in the table of AF-96. A named parameter counts as an
+operand, so `disc(1, radius: 2)` is `E-ARG` too. `elbow(a, b, c)` put every point at the origin; it takes
+its points by name only.
+
+No program in the corpus, the library or the IDE examples changed its verdict. Five test sources used an
+`arc` without a center, which never built. They have a center now, and their expected codes stay.
+
+---
+
+## AF-98 — an unknown named argument of a geometry head is dropped in silence
+
+**Kind:** silent wrong output, both checkers accept it · found while AF-97 was fixed (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+`disc(1, foo: 2)`, `quad(1, height: 2)`, `cube(1) |> round(0.1, foo: 2)`, `quad(1) |> extrude(1, foo: 2)`,
+`smoothmin(a, b, foo: 2)` and `segment(a, b, foo: 2)` give no diagnostic. So `quad(1, height: 2)` is a
+square of side 1: the parameter is `h`. The solid primitives, `elbow`, `loft` and the frame
+combinators give `E-ARG`.
+
+**Proposed fix.** Add the legal names to the table of AF-96, and refuse every other name. Measure the
+corpus first.
+
+---
+
+## AF-99 — `shell` of a solid with arcs differs between the kernels
+
+**Kind:** kernel divergence, small · found with the probe of AF-90 (2026-12-28) · it does not need
+`round`
+
+**STATUS — OPEN, untriaged.**
+
+`sector(0.4, 0, 2) |> extrude(0.2) |> shell(0.02)` has the volume 0.014598 in Blender and 0.014117 in
+Rust. `quad(1, 0.6) |> round(0.1) |> extrude(0.1) |> shell(0.02)` gives 0.031504 and 0.031729. A box and a
+full cylinder agree. The two kernels differ in the even offset of a vertex where wall steps of
+different angles meet.
+
+**Proposed fix.** Port the weights of Blender's Solidify for such a vertex. `mesh_equiv` then grades a
+hollow rounded plate.
+
+---
+
+## AF-151 — `B-OVERLAP` between a flat part and a solid differs between the kernels
+
+**Kind:** divergence of the review, tier `animation` · found with the probe of AF-90 (2026-12-28) · it
+does not need `round`
+
+**STATUS — OPEN, untriaged.**
+
+A `disc(0.4)` part and a `cube(0.04)` part at the origin cross each other. Rust reports `B-OVERLAP`, and
+Blender does not. For a `quad` part both report it.
+
+**Proposed fix.** Decide whether a flat part can overlap a solid, and give both kernels that rule.
 
 ---
 
@@ -3585,3 +3706,19 @@ before it showed the error. The pill said nothing, and the model stayed marked s
 
 Repro: open a design that has a build advisory (`B-*`), then replace the whole source
 with `rig = shape {`.
+
+---
+
+## AF-152 — CI does not run the texture gate
+
+**Kind:** gap in the gates · found when `texture_equiv --gate` was red on `main` for `sensor_tower`
+(2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+The gate compared 15 textures in Python with 19 in Rust. The product was right. The Python harvest
+compiled an asset without its folder, so an `import` did not resolve and its parts were skipped. The
+harvest now passes `base_dir`. No CI job runs this gate, so nobody saw it.
+
+**Proposed fix.** Run `grammar_freeze/texture_equiv.py --gate` in CI, with numpy installed: without it
+the gate takes more than 10 minutes.
