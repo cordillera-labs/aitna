@@ -38,6 +38,7 @@
     "aitna/eval/programs/harbor_searchlight.aitna",
     "aitna/eval/programs/hexapod.aitna",
     "aitna/eval/programs/hologram_conduit_cube.aitna",
+    "aitna/eval/programs/hull_probe.aitna",
     "aitna/eval/programs/hydraulic_ram.aitna",
     "aitna/eval/programs/idle_beacon.aitna",
     "aitna/eval/programs/indicator_console.aitna",
