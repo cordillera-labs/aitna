@@ -535,6 +535,27 @@ fn the_mesh_cache_changes_no_byte() {
     }
 }
 
+/// The mesh carries the copies of an array, which the paint of a material list reads
+/// after a hit. A build over the copy limit makes no mesh and leaves none.
+#[test]
+fn a_cached_array_keeps_the_materials_of_its_copies() {
+    let src = "x = shape {\n  param n: count in 1..20000 = 5\n  \
+               param w: distance in 0.05..1 = 0.2\n  \
+               part bank = linear(count: n, offset: (1, 0, 0)) of { cube(0.2) }\n  \
+               part keel = hull([disc(0.2), disc(0.1) |> move((0, 0, w))]) |> move((0, 1, 0))\n  \
+               finish bank with:[material(base_color: (1, 0, 0)), material(base_color: (0, 0, 1))]\n}\n";
+    let first = first_frame(src, "x.aitna", "");
+    assert_eq!(first.2, (0, 2));
+    let prims = glb_json(&first.0)["meshes"][0]["primitives"].as_array().unwrap().len();
+    assert_eq!(prims, 2, "one primitive for each material of the list");
+    there_and_back("x.aitna", src, &["{\"w\": 0.3}".into(), "{\"w\": 0.7}".into()]);
+    there_and_back("x.aitna", src, &["{\"n\": 3}".into(), "{\"n\": 6}".into()]);
+    first_frame(src, "x.aitna", "{\"n\": 3}");
+    let over = first_frame(src, "x.aitna", "{\"n\": 20000}");
+    assert_eq!(over.2, (0, 0), "a refused array reaches no realizer");
+    assert_eq!(first_frame(src, "x.aitna", "{\"n\": 3}").2, (2, 0));
+}
+
 #[test]
 #[ignore = "each slider of the whole corpus takes minutes; run it in release with --ignored"]
 fn every_slider_there_and_back_changes_no_byte() {

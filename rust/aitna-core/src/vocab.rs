@@ -52,6 +52,59 @@ pub fn hash01(args: &[f64]) -> f64 {
     (h as f64) / 4294967296.0
 }
 
+/// The most copies that one array makes, the arrays inside it included. The
+/// reference holds the same value (`vocab.MAX_COPIES`). The largest corpus array
+/// has 210. Without a limit `grid(rows: 100000, cols: 100000)` asked for 1.4 TB and
+/// the process ended.
+pub const MAX_COPIES: usize = 10_000;
+
+/// One count argument of a head: its name, its positional slot and its default.
+pub type CopyCount = (&'static str, Option<usize>, f64);
+
+/// The count arguments of each head that makes copies (`vocab.COPY_COUNTS`).
+pub fn copy_counts(head: &str) -> &'static [CopyCount] {
+    match head {
+        "grid" => &[("rows", Some(0), 1.0), ("cols", Some(1), 1.0)],
+        "linear" | "ring" | "radial" | "map" | "chain" => &[("count", Some(0), 0.0)],
+        "scatter" => &[("count", None, 12.0)],
+        _ => &[],
+    }
+}
+
+/// The E-ARG message for a `head` that makes the product of `counts` copies, or
+/// `None` when that is within [`MAX_COPIES`]. Twin of `vocab.copies_over`.
+pub fn copies_over(head: &str, counts: &[f64]) -> Option<String> {
+    const CAP: f64 = 1e15;
+    let mut n: u128 = 1;
+    for &c in counts {
+        let c = if c.is_nan() || c > CAP { CAP + 1.0 } else { c.round_ties_even().max(0.0) };
+        n = (n * c as u128).min(CAP as u128 + 1);
+    }
+    if n <= MAX_COPIES as u128 {
+        return None;
+    }
+    let shown = if n > CAP as u128 { "more than 10^15".to_string() } else { n.to_string() };
+    Some(format!("`{head}` makes {shown} copies, and the limit is {MAX_COPIES} for one array"))
+}
+
+/// [`copies_over`] as a result, for an evaluator.
+pub fn check_copies(head: &str, counts: &[i64]) -> Result<(), String> {
+    let counts: Vec<f64> = counts.iter().map(|&c| c as f64).collect();
+    copies_over(head, &counts).map_or(Ok(()), |m| Err(format!("E-ARG: {m}")))
+}
+
+/// The refusal of an array that is over [`MAX_COPIES`] through the arrays inside it
+/// (`vocab.nested_copies_over`).
+pub fn check_nested_copies(head: &str, total: usize) -> Result<(), String> {
+    if total <= MAX_COPIES {
+        return Ok(());
+    }
+    Err(format!(
+        "E-ARG: `{head}` makes more than {MAX_COPIES} copies with the arrays inside it, and \
+         the limit is {MAX_COPIES} for one array"
+    ))
+}
+
 #[cfg(test)]
 mod hash_tests {
     use super::hash01;

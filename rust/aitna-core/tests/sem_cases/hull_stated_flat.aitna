@@ -1,0 +1,6 @@
+fn slot(a: Surface): Surface = hull(a, a |> move((1, 0, 0)), flat: true)
+s = shape {
+  param w: distance in 0..2 = 1
+  part a = slot(disc(0.2) |> rotx(1)) |> extrude(0.1)
+  part b = disc(1) |> move((0, 0, w)) |> hull((3, 0, w), flat: true) |> extrude(0.1)
+}

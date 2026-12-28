@@ -166,6 +166,7 @@ fn size_of(value: &Realized) -> usize {
                 + heap(&m.field.patches)
                 + heap(&m.field.rims)
                 + heap(&m.quads)
+                + heap(&m.copies)
         }
         Ok(None) => 0,
         Err(msg) => msg.len(),
