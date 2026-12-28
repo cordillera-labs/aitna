@@ -66,7 +66,8 @@ Solid(3)      cube(s) | cube(x,y,z) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) �
               sphere(radius) · superfrustum(…) · halfspace(normal:(0,0,1), at:(0,0,h))
                 (halfspace fills the side the normal points INTO — keeps points p with (p−at)·normal ≥ 0;
                 `∩` it to cap/crop, e.g. sphere → dome, tilt the normal for a slanted shear.
-                Also accepts a plane arg: `halfspace(plane(normal:…, at:…))`)
+                Also accepts a plane arg: `halfspace(plane(normal:…, at:…))`, a
+                `let` name of one, a Frame or an axis; any other arg is refused)
 Surface(2)    disc(radius) · quad(w, h) (square: quad(s)) · ngon(sides, radius) · polygon([a,b,c])   (filled 2-D; disc/quad/ngon are CENTRED on the origin, polygon takes its points verbatim)
               annulus(inner, outer)   (flat ring; sugar for `disc(outer) ∖ disc(inner)`)
               sector(radius, a0, a1)   (filled pie slice; `sector(r, a0, a1) ∖ disc(i)` = annular-sector ray)

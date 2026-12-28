@@ -20,7 +20,9 @@ lists the fields that it does not compare.
 A mutant changes many sites at once. When it fails, the test halves the set of
 sites until one site is left, and reports that site.
 
-Two tables hold the sites where the law does not hold:
+`HOLDS` keeps the minimal pair of each defect that is fixed, and pairs that no
+corpus site makes: two hops, a `let` in a block, a file-level `let`, a binder that
+has the name of a param. Two tables hold the sites where the law does not hold:
 
   SYNTAX  the language needs syntax at the site, and says so (a checker error,
           or a rule in `spec/`).
@@ -646,22 +648,6 @@ PIN = ("pin = shape {\n  let r0 = 0.2\n  param r: distance in 0.1..0.5 = %s\n"
        "  part p = cyl(r, 1)\n}\n")
 
 
-def is_mark(s):
-    """A piece of a selector or of a charted mark. `surface`, `finish`, `emboss`
-    and `engrave` read these pieces by their syntax."""
-    return (s.root in ("surface:expr", "finish:target", "relief:target")
-            and (len(s.path) == 1 or s.slot in ("@base", "body")
-                 or s.slot.endswith(" of") or s.slot.startswith("ListLit#")))
-
-
-def in_closure(s):
-    return s.frame is not s.frames[0] and s.frame.host != "fn:body"
-
-
-def has_instance(s, n=None):
-    return bool(names_in(n or s.node) & s.prog.instances)
-
-
 SYNTAX = [
     Row("seat-subject", "`attach` and a joint seat a PART or an instance call; a `let` is "
         "not a part", BOTH,
@@ -688,6 +674,10 @@ SYNTAX = [
     Row("material-cycle", "`finish … with:[a, b]` is a list literal", BOTH,
         lambda s: s.path == ("finish:material",) and s.kind == "ListLit",
         *pair("  part b = cube(1)\n" + PAINT, "[red, red]", "  finish b with:%s"), "E-SORT"),
+    Row("range-pair", "`surface @ (a..b, c..d)` is a literal pair of ranges", BOTH,
+        lambda s: s.slot == "@coord" and s.kind == "VecLit"
+        and any(isinstance(x, A.Range) for x in s.node.items),
+        *pair(BOX, "(0..1, 0.2..0.5)", "  surface s = top @ %s"), "E-SORT"),
     Row("faces-from-operand", "the operand of `faces from h(normal: …)` is the NAME `h` with "
         "a face filter (GRAMMAR_SPEC §1.4)", BOTH,
         lambda s: s.slot == "faces from",
@@ -696,88 +686,16 @@ SYNTAX = [
 ]
 
 KNOWN = [
-    Row("AF-40", "`let` in the block of a combinator: Rust stamps the result expression and "
-        "drops the `let`s", RS,
-        lambda s: in_closure(s) and (s.frame.host in ("mirror", "scatter", "chain")
-                                     or has_instance(s, s.frame.body)),
-        shape("  part p = mirror(axis: x) of { cube(0.1) |> move((0.3, 0, 0)) }"),
-        shape("  part p = mirror(axis: x) of {\n    let v = (0.3, 0, 0)\n"
-              "    result cube(0.1) |> move(v) }")),
-    Row("AF-41", "Rust finds an instance by the syntax of the `part`, not through a `let`", RS,
-        lambda s: has_instance(s) or "place#0" in s.path,
-        *pair("", "leg()", "  part p = %s", LEG)),
-    Row("AF-42", "`joint … to:` a named port of an instance: Rust takes the default axis", RS,
-        lambda s: s.root in ("hinge:to", "slide:to", "travel:to")
-        and len(s.path) == 1 and s.kind == "FieldAcc",
-        *pair(D + "  part a = leg()\n  part q = cube(0.1)\n", "a.pin",
-              "  joint k = hinge q to:%s -> s = d", LEG)),
-    Row("AF-43", "`halfspace(v)` of a named plane cuts at the origin", BOTH,
-        lambda s: s.slot == "halfspace#0" and s.kind == "plane",
-        *pair("", "plane(normal: (0, 0, 1), at: (0, 0, 0.5))",
-              "  part b = sphere(1) ∩ halfspace(%s)")),
-    Row("AF-43-section", "`section(s, v)` of a named plane cuts through the centre", PY,
-        lambda s: s.slot == "section#1" and s.kind == "plane",
-        *pair("", "plane(normal: (0, 0, 1), at: (0, 0, 0.2))",
-              "  part b = section(cube(1), %s) |> extrude(0.1)")),
-    Row("AF-44", "`@ v` of a named pair", BOTH,
-        lambda s: s.slot == "@coord" and s.kind == "VecLit",
-        *pair(BOX, "(0.2, 0.5)", "  part s = cube(0.1) |> move(top @ %s)")),
-    Row("AF-45", "`anchor a = v` of a named axis: Rust drops the anchor, Python drops its "
-        "exact record", BOTH,
-        lambda s: s.root == "anchor:expr" and len(s.path) == 1 and s.kind == "axis",
-        *pair("  part b = cube(1)\n", "axis(segment((0, 0, 0.36), (0, 0, 0.52)))",
-              "  anchor a = %s")),
-    Row("AF-46", "a named selector or mark: `finish` reads it as a part name", BOTH, is_mark,
-        *pair(PAINT + BOX, "(planar(normal: (0, 0, 1)) on b)", "  finish %s with:red")),
-    Row("AF-47", "a named face of `panel … on`: the panel goes to the top face", BOTH,
-        lambda s: s.slot == "panel on",
-        *pair("  let c = cube((1.2, 0.8, 0.1))\n", "(planar(normal: (0, -1, 0)) on c)",
-              "  part p = c |> (panel(rows: 2, cols: 2, gap: 0.01, depth: 0.02) on %s)")),
-    Row("AF-48", "a named member or a named `strut(…)`: `connect` takes the default member",
-        BOTH, lambda s: s.slot in ("strut#0", "connect with"),
-        *pair(RINGS, "cyl(0.02, 0.06)", "  part p = connect(hi, lo) with strut(%s)")),
     Row("AF-49", "the default of a `param` reads a `let` of its shape: an instance of the "
         "shape cannot find it", BOTH,
         lambda s: s.root == "param:default" and s.shape in s.prog.instanced,
         shape("  part a = pin()", PIN % "0.2"), shape("  part a = pin()", PIN % "r0")),
-    Row("AF-50", "a `let` in a block between a param and an instance: Python loses the "
-        "driver, Rust stops at AF-40", BOTH,
-        lambda s: in_closure(s) and has_instance(s, s.frame.body)
-        and bool(names_in(s.node) & s.prog.driven),
-        shape(D + "  part p = map(count: 2) of { i: index -> leg(t: d + i * 0.1) }", LEG),
-        shape(D + "  part p = map(count: 2) of { i: index ->\n    let v = d + i * 0.1\n"
-              "    result leg(t: v) }", LEG)),
-    Row("AF-51", "a named layout on a port of an instance loses the edge to its host, so it "
-        "stays behind when the port moves", BOTH,
-        lambda s: s.root == "part:expr" and len(s.path) == 1 and isinstance(s.node, A.Call)
-        and (has_instance(s) or isinstance(s.node.clause_expr.get("on"), A.FieldAcc)),
-        *pair(D + "  part a = leg(t: d)\n",
-              "grid(rows: 1, cols: 2) on (a.top) of { cube(0.01) }", "  part p = %s",
-              LEG.replace("  anchor", "  anchor top = planar(normal: (0, 0, 1)) on p\n  anchor"))),
-    Row("AF-52", "a second name for a `halfspace`: `faces from` finds no plane", BOTH,
-        lambda s: s.root == "let:expr" and len(s.path) == 1 and s.kind == "halfspace",
-        *pair("", "halfspace(normal: (1, 0, 0), at: (0.1, 0, 0))",
-              "  let c = %s\n  part b = cube(1) ∩ c\n  surface f = faces from c\n"
-              "  part p = grid(rows: 1, cols: 1) on f of { cube(0.1) }")),
-    Row("AF-53", "a named pair after `gap:` or `spread:` of a charted layout", RS,
-        lambda s: re.search(r"\.(gap|spread)$", " ".join(s.path[-2:]).split(" ")[-1])
-        and s.kind == "VecLit" or len(s.path) > 1 and s.path[-2].endswith(".spread")
-        and s.kind == "Range",
-        *pair(BOX, "(0.2, 0.3)",
-              "  part p = grid(rows: 2, cols: 2, gap: %s) on top of { cube(0.1) }")),
     Row("AF-54", "`joint … to:` a named direction of a Frame: the Python checker refuses it",
         PY, lambda s: s.root == "hinge:to" and len(s.path) == 1 and s.kind == "FieldAcc"
         and s.node.name in ("normal", "up", "right"),
         *pair(D + "  part q = cube(0.1)\n"
               "  let f = frame(origin: (0, 0, 1), normal: (0, 1, 0))\n", "f.normal",
               "  joint k = hinge q to:%s -> s = d")),
-    Row("AF-55", "a `let` in the block of a charted layout of marks: the Python checker no "
-        "longer reads a mark", PY,
-        lambda s: s.root in ("surface:expr", "relief:target") and in_closure(s),
-        shape(BOX + "  surface m = ring(count: 3, radius: 0.2) on top of { disc(0.02) }\n"
-              "  emboss m depth: 0.01"),
-        shape(BOX + "  surface m = ring(count: 3, radius: 0.2) on top of {\n"
-              "    let v = 0.02\n    result disc(v) }\n  emboss m depth: 0.01")),
     Row("AF-25-weld", "`weld(group(v))` of a named list", BOTH,
         lambda s: s.kind == "ListLit" and s.slot == "group#0"
         and ("weld#0" in s.path or "|>left" in s.path),
@@ -790,6 +708,188 @@ KNOWN = [
         *pair("", "[cube(0.1), sphere(0.1)]",
               "  part p = linear(count: 4, offset: (0.3, 0, 0)) of %s")),
 ]
+
+
+PORTED = LEG.replace("  anchor", "  anchor top = planar(normal: (0, 0, 1)) on p\n"
+                     "  anchor fr = frame(origin: (0, 0, 0.1), normal: (0, 1, 0))\n  anchor")
+CUT = "plane(normal: (0, 0, 1), at: (0, 0, %s))"
+CUTTER = "  let v = halfspace(normal: (1, 0, 0), at: (0.1, 0, 0))\n"
+MARK = PAINT + BOX + "  surface m = disc(0.1) on top @ (0.3, 0.3)\n"
+ON_CUT = "  part p = grid(rows: 1, cols: 1) on f of { cube(0.1) }"
+TWO = "  part p = map(count: 2) of { i: index -> %s }"
+
+# A defect that is fixed -> (the inline program, the named program).
+HOLDS = {
+    "AF-40": (shape("  part p = mirror(axis: x) of { cube(0.1) |> move((0.3, 0, 0)) }"),
+              shape("  part p = mirror(axis: x) of {\n    let v = (0.3, 0, 0)\n"
+                    "    result cube(0.1) |> move(v) }")),
+    "AF-40, a binder": (
+        shape("  part p = mirror(axis: x) of { i: index -> cube(0.1 + i * 0.1) }"),
+        shape("  part p = mirror(axis: x) of { i: index ->\n    let v = 0.1 + i * 0.1\n"
+              "    result cube(v) }")),
+    "AF-40, scatter": (
+        shape(BOX + "  part p = scatter(count: 3, seed: 1) on top of { cube(0.05) }"),
+        shape(BOX + "  part p = scatter(count: 3, seed: 1) on top of {\n    let v = 0.05\n"
+              "    result cube(v) }")),
+    "AF-40, chain": (
+        shape(D + "  part p = chain(count: 3, gap: 0.1) of { i: index -> leg(t: d + i * 0.1) }",
+              LEG),
+        shape(D + "  part p = chain(count: 3, gap: 0.1) of { i: index ->\n"
+              "    let v = d + i * 0.1\n    result leg(t: v) }", LEG)),
+    "AF-40, a `fn` in the block": (
+        shape(TWO % "leg(t: i * 0.1)", LEG),
+        shape("  part p = map(count: 2) of { i: index ->\n    fn g(k: index): angle = k * 0.1\n"
+              "    let v = g(i)\n    result leg(t: v) }", LEG)),
+    "AF-41": pair("", "leg()", "  part p = %s", LEG),
+    "AF-41, in a block": (
+        shape(TWO % "leg(t: i * 0.1) |> move((0, 0, i * 0.2))", LEG),
+        shape("  part p = map(count: 2) of { i: index ->\n    let z = i * 0.2\n"
+              "    let u = leg(t: i * 0.1)\n    let v = u |> move((0, 0, z))\n    result v }", LEG)),
+    "AF-41, nested layouts": (
+        shape("  part p = ring(count: 2, radius: 1) of { i: index -> linear(count: 2, "
+              "offset: (0, 0, 1)) of { j: index -> leg(t: i * 0.1 + j * 0.2) } }", LEG),
+        shape("  part p = ring(count: 2, radius: 1) of { i: index ->\n    let a = i * 0.1\n"
+              "    let v = linear(count: 2, offset: (0, 0, 1)) of { j: index ->\n"
+              "      let b = j * 0.2\n      result leg(t: a + b) }\n    result v }", LEG)),
+    "AF-41, the frames of `place`": (
+        shape("  part p = place(ring(count: 3, radius: 1) |> rotx(1)) of { leg() }", LEG),
+        shape("  let r = ring(count: 3, radius: 1)\n  let v = r |> rotx(1)\n"
+              "  let w = place(v) of { leg() }\n  part p = w", LEG)),
+    "AF-41, a file-level `let`": (
+        shape("  param h: angle in 0..1 = 0.1\n  part p = leg(t: 0.5)", LEG),
+        shape("  param h: angle in 0..1 = 0.1\n  part p = v",
+              LEG + "let h = 0.5\nlet v = leg(t: h)\n")),
+    "AF-41, a binder with the name of a param": (
+        shape(D + TWO % "leg(t: d) |> move((i, 0, 0))", LEG),
+        shape(D + "  let v = leg(t: d)\n"
+              "  part p = map(count: 2) of { d: index -> v |> move((d, 0, 0)) }", LEG)),
+    "AF-42": pair(D + "  part a = leg()\n  part q = cube(0.1)\n", "a.pin",
+                  "  joint k = hinge q to:%s -> s = d", LEG),
+    "AF-42, a frame port": pair(D + "  part a = leg()\n  part q = cube(0.1)\n", "a.fr",
+                                "  joint k = hinge q to:%s -> s = d", PORTED),
+    "AF-42, a second name of the instance": (
+        shape(D + "  part a = leg()\n  part q = cube(0.1)\n"
+              "  joint k = hinge q to:a.pin -> s = d", LEG),
+        shape(D + "  part a = leg()\n  part q = cube(0.1)\n  let v = a\n"
+              "  joint k = hinge q to:v.pin -> s = d", LEG)),
+    "AF-42, a file-level axis": (
+        shape(D + "  part q = cube(0.1)\n"
+              "  joint k = hinge q to:(axis(segment((0, 0, 0.36), (1, 0, 0.52)))) -> s = d"),
+        shape(D + "  part q = cube(0.1)\n  joint k = hinge q to:v -> s = d",
+              "let v = axis(segment((0, 0, 0.36), (1, 0, 0.52)))\n")),
+    "AF-43": pair("", CUT % 0.5, "  part b = sphere(1) ∩ halfspace(%s)"),
+    "AF-43, two hops": (
+        shape(f"  part b = sphere(1) ∩ halfspace({CUT % 0.5})"),
+        shape(f"  let u = {CUT % 0.5}\n  let v = u\n  part b = sphere(1) ∩ halfspace(v)")),
+    "AF-43, in a block": (
+        shape("  part b = map(count: 2) of { i: index -> "
+              f"sphere(1) ∩ halfspace({CUT % '(i * 0.1)'}) }}"),
+        shape("  part b = map(count: 2) of { i: index ->\n"
+              f"    let v = {CUT % '(i * 0.1)'}\n    result sphere(1) ∩ halfspace(v) }}")),
+    "AF-43, a binder with the name of a `let`": (
+        shape(f"  let q = 0.3\n  part b = map(count: 2) of {{ i: index -> "
+              f"sphere(1 + i) ∩ halfspace({CUT % 'q'}) }}"),
+        shape(f"  let q = 0.3\n  let v = {CUT % 'q'}\n"
+              "  part b = map(count: 2) of { q: index -> sphere(1 + q) ∩ halfspace(v) }")),
+    "AF-44": pair(BOX, "(0.2, 0.5)", "  part s = cube(0.1) |> move(top @ %s)"),
+    "AF-44, a sum": pair(BOX, "(0.1, 0.2) + (0.1, 0.3)",
+                         "  part s = cube(0.1) |> move(top @ %s)"),
+    "AF-44, a mark": pair(PAINT + BOX, "(0.3, 0.4)",
+                          "  surface m = disc(0.1) on top @ %s\n  finish m with:red"),
+    "AF-45": pair("  part b = cube(1)\n", "axis(segment((0, 0, 0.36), (0, 0, 0.52)))",
+                  "  anchor a = %s"),
+    "AF-46": pair(PAINT + BOX, "(planar(normal: (0, 0, 1)) on b)", "  finish %s with:red"),
+    "AF-46, a part": pair(PAINT + BOX, "b", "  finish %s with:red"),
+    "AF-46, a part of an instance": pair(PAINT + "  part a = leg()\n", "a.p",
+                                         "  finish %s with:red", LEG),
+    "AF-46, the host": pair(PAINT + BOX, "(b |> move((0, 0, 0)))",
+                            "  finish (planar(normal: (0, 0, 1)) on %s) with:red"),
+    "AF-46, a mark": (shape(MARK + "  finish m with:red"),
+                      shape(PAINT + BOX + "  let v = disc(0.1) on top\n"
+                            "  surface m = v @ (0.3, 0.3)\n  finish m with:red")),
+    "AF-46, a raised mark": (
+        shape(MARK + "  emboss m depth: 0.01\n  finish m with:red"),
+        shape(MARK + "  let v = m\n  emboss v depth: 0.01\n  finish m with:red")),
+    "AF-47": pair("  let c = cube((1.2, 0.8, 0.1))\n", "(planar(normal: (0, -1, 0)) on c)",
+                  "  part p = c |> (panel(rows: 2, cols: 2, gap: 0.01, depth: 0.02) on %s)"),
+    "AF-48": pair(RINGS, "cyl(0.02, 0.06)", "  part p = connect(hi, lo) with strut(%s)"),
+    "AF-48, the strut": pair(RINGS, "strut(cyl(0.02, 0.06))",
+                             "  part p = connect(hi, lo) with %s"),
+    "AF-48, in a `fn`": (
+        shape(RINGS + "  part p = connect(hi, lo) with strut(cyl(0.02, 0.06))"),
+        shape(RINGS + "  fn f(t: length): Solid = {\n    let v = cyl(0.02, t)\n"
+              "    result connect(hi, lo) with strut(v) }\n  part p = f(0.06)")),
+    "AF-50": (shape(D + TWO % "leg(t: d + i * 0.1)", LEG),
+              shape(D + "  part p = map(count: 2) of { i: index ->\n    let v = d + i * 0.1\n"
+                    "    result leg(t: v) }", LEG)),
+    "AF-51": pair(D + "  part a = leg(t: d)\n",
+                  "grid(rows: 1, cols: 2) on (a.top) of { cube(0.01) }", "  part p = %s", PORTED),
+    "AF-52": (shape(CUTTER + "  part b = cube(1) ∩ v\n  surface f = faces from v\n" + ON_CUT),
+              shape(CUTTER + "  let c = v\n  part b = cube(1) ∩ c\n  surface f = faces from c\n"
+                    + ON_CUT)),
+    "AF-52, one name for each use": (
+        shape(CUTTER + "  part b = cube(1) ∩ v\n  surface f = faces from v\n" + ON_CUT),
+        shape(CUTTER + "  let c = v\n  part b = cube(1) ∩ v\n  surface f = faces from c\n"
+              + ON_CUT)),
+    "AF-53": pair(BOX, "(0.2, 0.3)",
+                  "  part p = grid(rows: 2, cols: 2, gap: %s) on top of { cube(0.1) }"),
+    "AF-53, a range": pair(BOX, "0.1..0.9", "  part p = grid(rows: 2, cols: 2, "
+                           "spread: (%s, 0.2..0.8)) on top of { cube(0.1) }"),
+    "AF-53, in a `fn`": (
+        shape(BOX + "  part p = grid(rows: 2, cols: 2, spread: (0.1..0.9, 0.2..0.8)) on top of "
+              "{ cube(0.1) }"),
+        shape(BOX + "  fn f(n: count): Solid = {\n    let v = 0.1..0.9\n    result grid(rows: n, "
+              "cols: 2, spread: (v, 0.2..0.8)) on top of { cube(0.1) } }\n  part p = f(2)")),
+    "AF-53, `linear`": pair(BOX, "0.2..0.8",
+                            "  part p = linear(count: 2, spread: %s) on top of { cube(0.1) }"),
+    "AF-55": (shape(BOX + "  surface m = ring(count: 3, radius: 0.2) on top of { disc(0.02) }\n"
+                    "  emboss m depth: 0.01"),
+              shape(BOX + "  surface m = ring(count: 3, radius: 0.2) on top of {\n"
+                    "    let v = 0.02\n    result disc(v) }\n  emboss m depth: 0.01")),
+    "a definition sees its own scope": (
+        shape(D + "  let w = d + 0.2\n" + TWO % "cube(w) |> move((i, 0, 0))"),
+        shape(D + "  let w = d + 0.2\n"
+              "  part p = map(count: 2) of { d: index -> cube(w) |> move((d, 0, 0)) }")),
+}
+
+
+# An argument that its site cannot read -> the text of the skip row. A default in its
+# place would be silent.
+REFUSED = {
+    "a plane that is a number": (
+        shape("  part b = sphere(1) ∩ halfspace(5)"), "halfspace(…) needs a plane"),
+    "a plane that a `fn` receives": (
+        shape("  fn f(p: Solid): Solid = sphere(1) ∩ halfspace(p)\n"
+              f"  part b = f({CUT % 0.5})"), "halfspace(…) needs a plane"),
+    "a panel on a solid": (
+        shape("  let c = cube(1)\n  part p = c |> (panel(rows: 2, cols: 2) on c)"),
+        "panel: `on` needs a face selector"),
+    "a member that a `fn` receives": (
+        shape(RINGS + "  fn f(s: Solid): Solid = connect(hi, lo) with strut(s)\n"
+              "  part p = f(cyl(0.02, 0.06))"), "strut(…) reads its member from"),
+    "a joint on a solid": (
+        shape(D + "  part q = cube(0.1)\n  part r = cube(1)\n"
+              "  joint k = hinge q to:r -> s = d"), "the `to:` target gives no line"),
+}
+
+
+def check_pairs(kernel):
+    """Each pair of `HOLDS`: a fixed defect that came back. Then `REFUSED`."""
+    bad = []
+    res = kernel.run([("aitna/gallery/row.aitna", t) for t, _ in REFUSED.values()])
+    for (name, (_, text)), r in zip(REFUSED.items(), res):
+        x = r.get("x")
+        if not isinstance(x, dict) or not any(text in s for s in x["skips"]):
+            bad.append(f"refusal {name}: no skip row says {text!r}: {show(x)}")
+    res = kernel.run([("aitna/gallery/row.aitna", t) for p in HOLDS.values() for t in p])
+    for i, name in enumerate(HOLDS):
+        base, new = res[2 * i], res[2 * i + 1]
+        if base.get(ERRORS) != [] or any(
+                isinstance(v, str) or k != ERRORS and v["skips"] for k, v in base.items()):
+            bad.append(f"pair {name}: the inline program is not clean: {show(base)}")
+        elif v := verdict(base, new):
+            bad.append(f"pair {name}: {v}")
+    return bad
 
 
 def check_rows(kernel):
@@ -883,7 +983,7 @@ def main(argv=None):
         kernel, depth = PythonKernel(), 1
     how = "--full" if full else f"--seed={seed}"
     print(f"NAMING LAW: {kernel.name}, {how}", flush=True)
-    bad = check_rows(kernel)
+    bad = check_rows(kernel) + check_pairs(kernel)
     fails, counts = sweep(kernel, seed, full, set(filter(None, opts.get("asset", "").split(","))),
                           depth)
     for f, sites, why in fails:
@@ -895,7 +995,7 @@ def main(argv=None):
     for b in bad:
         print("  ✗", b)
     print(f"  {', '.join(f'{v} {k}' for k, v in counts.items())}; {len(SYNTAX)} syntax rows, "
-          f"{len(KNOWN)} known defects; {time.time() - t0:.0f} s")
+          f"{len(KNOWN)} known defects, {len(HOLDS)} pairs; {time.time() - t0:.0f} s")
     print(f"naming law ({kernel.name}): " + ("PASS" if not bad else
           f"{len(bad)} FAILED — replay with {how}"))
     return 1 if bad else 0

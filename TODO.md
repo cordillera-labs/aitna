@@ -10,14 +10,17 @@ backlog, oldest entries last.
 
 ---
 
-## 2026-12-28 — the naming law (branch `test/naming-law`)
+## 2026-12-28 — the naming law (branch `fix/naming-law`)
 
 `aitna.test_naming_law` rewrites the corpus: `f(e)` and `let v = e` with `f(v)` must
-give one result, in each kernel. It found sixteen sites that break the law (AF-40 to
-AF-55). Fix the SILENT ones first: AF-42, AF-43, AF-45 to AF-48, AF-50 and AF-51. A fix makes
-its row in the `KNOWN` table stale, and the test then asks you to delete the row.
+give one result, in each kernel. It found sixteen sites that broke the law (AF-40 to
+AF-55). Fourteen are fixed: each kernel has one resolver from a name to its expression
+and scope (`Env::follow`, `Scope.follow`). What is left waits on a ruling: AF-49 (the
+default of a `param` that reads a `let`), AF-54 (the sort of a named `frame.normal` or
+port) and AF-25 (a named list). AF-36 (a driver in a `fn` body) is open too.
 AF-56 to AF-60 came from the same session: an imported scalar, a boolean after a
-rotation, a missing `B-EMPTY`, a compiler panic, and `at:center`.
+rotation, a missing `B-EMPTY`, a compiler panic, and `at:center`. AF-61 (`connect` of a
+moved FrameSet) came from the fix, and it needs a ruling.
 
 ## 2026-12-28 — shading normals from the denoted surface (`feat/smooth-normals`)
 

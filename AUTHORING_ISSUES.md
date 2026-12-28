@@ -2048,20 +2048,27 @@ A `let` names a value, so `f(e)` and `let v = e` with `f(v)` must agree. At each
 site below a kernel reads the SYNTAX of an argument and does not follow the name.
 AF-25 and AF-29 are the same class. #62 fixed it for `axis(…)`.
 
-The checkers accept the named program unless the entry says otherwise. Each entry
-has one row in the `KNOWN` table of `aitna/test_naming_law.py`. When a fix makes
-the row stale, the test fails: delete the row and close the entry.
+**STATUS — FIXED (2026-12-28), except AF-49 and AF-54**, which wait on a ruling.
 
-**The common fix.** Give each kernel one function that resolves a name to its
-defining expression, through every hop, and call it at each site that reads
-syntax. Then refuse what the site does not know. The SILENT entries are silent
-because an unknown argument takes a default.
+The checkers accept the named program unless the entry says otherwise. An OPEN
+entry has a row in the `KNOWN` table of `aitna/test_naming_law.py`, and a FIXED
+entry has its pair in `HOLDS`. When a fix makes a row stale, the test fails: move
+the pair and close the entry.
+
+**The common fix.** Each kernel has one function that resolves a name to its
+defining expression, through every hop, and gives the scope of that expression:
+`evaluator.py::Scope.follow` and `eval.rs::Env::follow`. A pass that has no
+environment uses `refgraph.follow` / `sem::follow`. Each site that reads syntax
+calls it, and refuses what it does not know. The SILENT entries were silent
+because an unknown argument took a default.
 
 ---
 
 ## AF-40 — a `let` in the block of a combinator is lost
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), Rust.** The harvest opens the block of each copy
+(`compile.rs::StampScope::open`) and binds its `let`s and `fn`s after the binder.
+The raw-geometry tier of `mirror` and `scatter` evaluates the whole block.
 
 ```
 x = shape {
@@ -2085,7 +2092,9 @@ the binders) in the environment that evaluates the result.
 
 ## AF-41 — an instance behind a `let` is not found
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), Rust.** `instance_of` and `combinator_of` follow each
+`let` (`StampScope::follow`), at the shape, in a block and at the top of the file.
+Each argument and each pipe evaluates in the scope that it is written in.
 
 ```
 leg = shape {
@@ -2114,7 +2123,9 @@ match, as #62 did for an anchor.
 
 ## AF-42 — a joint on a named port of an instance takes the default axis
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** Rust looks for the port behind the name
+(`instance_port_geom`). In both kernels a `to:` target that gives no line is now a
+skip row that names the joint, not a silent default axis.
 
 ```
 leg = shape {
@@ -2147,7 +2158,9 @@ whole class.
 
 ## AF-43 — `halfspace(v)` of a named plane cuts at the origin
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** `_plane_arg` / `plane_arg` follows the name. It
+refuses each other value, so a plane that a `fn` receives as a parameter is a skip
+row and not a cut at the origin.
 
 ```
 x = shape {
@@ -2171,7 +2184,9 @@ value.
 
 ## AF-44 — `surface @ v` of a named pair does not evaluate
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** `_coord_pair` / `coord_pair` follows the name and
+accepts a value of two numbers. A literal pair of ranges stays the only spelling of
+a sub-patch: the test has a `range-pair` row for it.
 
 ```
 x = shape {
@@ -2196,7 +2211,9 @@ entry.
 
 ## AF-45 — `anchor a = v` of a named axis loses the anchor or its exact record
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** Each kernel reads the `axis(…)` behind the name.
+The two checkers also read the sort of a port behind its names, so `by:` of a slide
+takes a named axis.
 
 ```
 x = shape {
@@ -2222,7 +2239,10 @@ both kernels.
 
 ## AF-46 — `finish` reads a named selector as a part name
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** A target name stands for its expression
+(`finish_bindings` / `FinishNames`), and `refgraph.mark_call` / `sem::mark_host` is
+the one test of a mark. The name of a solid that reads no part still paints nothing,
+and the build says so.
 
 ```
 x = shape {
@@ -2250,7 +2270,9 @@ is neither a part nor a selector.
 
 ## AF-47 — `panel … on v` goes to the top face
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** A name stands for its selector, and a face that a
+`fn` receives gives its own normal. An operand that is not a face selector is
+refused: the part drops with a skip row.
 
 ```
 x = shape {
@@ -2271,7 +2293,10 @@ value.
 
 ## AF-48 — `strut(v)` takes the default member
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** The names of the member and of the `strut(…)` are
+followed. A member that a `fn` receives as a parameter is refused. One spelling
+stays loud and unsupported: a `strut(…)` in a `let` of a BLOCK, because a block
+evaluates each `let` and `strut` has no value.
 
 ```
 x = shape {
@@ -2322,7 +2347,8 @@ must say which.
 
 ## AF-50 — a driver that goes through a `let` in a block is lost
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** The driver closure reads the `let`s of
+each block around the argument. AF-36 (a `fn` body) stays open.
 
 ```
 leg = shape {
@@ -2352,7 +2378,8 @@ reference closure. One fix closes both entries.
 
 ## AF-51 — a named layout on a port of an instance does not move with the port
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** The site walk of the relation graph follows a
+`let` (`_unwrap_stamp_call` / `unwrap_stamp_call`).
 
 ```
 leg = shape {
@@ -2383,7 +2410,9 @@ also loses its `instance-parent` edge.
 
 ## AF-52 — `faces from` finds no plane behind a second name
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** The walk follows each hop, and two names of one
+cutter are the same cutter (`refgraph.last_name` / `sem::last_name`). A mount on a
+named `faces from` also passes both checkers.
 
 ```
 x = shape {
@@ -2406,7 +2435,8 @@ records the same text as a skip.
 
 ## AF-53 — `gap: v` and `spread: (v, …)` of a charted layout
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), Rust.** `split2_axis`, `axis_item` and `first_axis`
+follow the name, and a computed pair gives one number to each axis.
 
 ```
 x = shape {
@@ -2446,6 +2476,9 @@ accepts it, and both compilers agree on the result.
 
 The Python checker types `f.normal` as an Axis only at the `to:` site itself.
 
+`attach … to:v` has the same fault in BOTH checkers: `to:a.pin` of an axis port is
+`E-DOF` (a bare attach over a line), and `let v = a.pin` with `to:v` is accepted.
+
 **Proposed fix.** Ratify one answer. The two checkers must agree, whichever it
 is.
 
@@ -2453,7 +2486,8 @@ is.
 
 ## AF-55 — the Python checker does not see a mark behind a `let` in a block
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), Python.** The checker and the evaluator share one test
+of a mark, `refgraph.mark_call`, which reads the `result` of the block.
 
 ```
 x = shape {
@@ -2610,3 +2644,33 @@ Both checkers accept it. Rust fails with `unbound name 'center'`. Python leaves
 
 **Proposed fix.** Read `center` as `(0.5, 0.5)`, as `@ center` does, or refuse
 it in the checkers.
+
+---
+
+## AF-61 — a moved FrameSet: `connect` differs between the kernels
+
+**Kind:** kernel divergence, silent · found with the pairs of `test_naming_law`
+(2026-12-28) · not a naming defect
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  let hi = ring(count: 3, radius: 0.3) |> move((0, 0, 1))
+  let lo = ring(count: 3, radius: 0.4)
+  part p = connect(hi, lo) with strut(cyl(0.02, 0.06))
+}
+```
+
+The struts are 1.005 long in Python and 2.002 long in Rust. `_apply_mat` poses a
+frame as `Frame(mat · pos, mat @ rot)`, and `mat @ rot` keeps the translation of
+`mat`. `Frame.mat()` then applies that translation a second time. `connect` reads
+`Frame.pos` in Python, so it sees one move. Rust stores the flattened matrix and
+sees two. `place(hi)` sees two in both kernels.
+
+No corpus asset pipes a `move` into a FrameSet that `connect` reads, so `ir_equiv`
+does not measure it.
+
+**Proposed fix.** Drop the translation of `mat @ rot` in both kernels. `place` of
+a moved FrameSet then lands where the author put it, which changes the result of a
+program that compiles today: it needs a ruling.
