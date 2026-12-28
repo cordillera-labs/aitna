@@ -107,7 +107,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   decision at review time.
 
   Version history: **2.0** `finishes` carries every finish painting the
-  assembly. **2.1** geo `Bevel` nodes carry a `segments` field. **2.2**
+  assembly. **2.1** geo `Bevel` nodes carry a `segments` field. A `Bevel` with
+  `segments` above 1 and no `sel` on a flat region is `round(r)` of that region: a reader
+  takes the exact outline of `aitna_operational_semantics.md` §3.4, and it does not read
+  the cut count. **2.2**
   `AnchorNode` gains the region payload (`kind="region"` + the `region_*`
   fields below). **3.0** `JointNode.path` — a sampled polyline — is REMOVED and
   `JointNode.path_pieces` — the travel rail's exact curve — takes its place

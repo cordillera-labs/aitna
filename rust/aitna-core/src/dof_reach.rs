@@ -4,6 +4,11 @@
 //! of one param. When the answer here is yes, everything the compile builds before
 //! the joint layer is the same at each value, and one compile serves them all.
 //!
+//! The param may also reach an ARGUMENT of an instance, `leg(phase: drive)`. The
+//! question then moves to the param `phase` of `leg`. The compile asks it where it
+//! harvests the instance, because the harvest knows which shape the call names.
+//! [`Reach::carriers`] names the statements that the harvest has to answer for.
+//!
 //! The answer is a static read of the program, and it is CONSERVATIVE: each name
 //! it does not understand is a refusal, and a refusal costs time only. The two
 //! `match`es of [`mentions`] name every node kind, so a new kind does not compile
@@ -11,7 +16,7 @@
 
 use std::collections::HashSet;
 
-use crate::ast::{Block, Dof, Domain, Expr, ExprKind, Stmt, StmtKind};
+use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::fn_memo::PURE_BUILTINS;
 
 /// Why one compile cannot serve every value of a param.
@@ -20,14 +25,15 @@ pub enum Blocker {
     /// The shape does not declare the name as a `param`, or a second declaration
     /// has the name of the param or of a `let` that reads it.
     Declaration,
-    /// A `part` / `anchor` / `surface` value reads it. That includes an argument
-    /// of an instance.
+    /// A `part` / `anchor` / `surface` value reads it, outside the arguments of an
+    /// instance.
     Geometry,
     /// An `emboss` / `engrave` reads it.
     Relief,
-    /// An `attach` reads it.
+    /// An `attach` reads it, outside the arguments of its subject.
     Attach,
-    /// The `of` / `on` / `to` / `by` of a joint reads it.
+    /// The `of` / `on` / `to` / `by` of a joint reads it, outside the arguments of
+    /// a subject that a `by:` seats.
     JointMount,
     /// The domain or the `rest:` of a free DOF reads it.
     FreeDof,
@@ -35,7 +41,7 @@ pub enum Blocker {
     ParamMeta,
     /// A `where` reads it.
     Where,
-    /// A `finish` reads it.
+    /// The subject of a `finish` reads it.
     Finish,
     /// The body of a `fn` of this shape reads it.
     Fn,
@@ -45,17 +51,33 @@ pub enum Blocker {
     Other,
     /// A statement of the FILE, outside its shapes, reads or declares the name.
     FileScope,
-    /// A DOF expression, or a `let` between it and the param, is more than
-    /// arithmetic: a `fn` call, a comparison, a block, a field.
+    /// A DOF expression, or a `let` between it and the param, is more than scalar
+    /// arithmetic: a comparison, a field, a `fn` that builds geometry.
     Arithmetic,
 }
 
-/// The names whose memo entry goes stale when `param` changes: the `let`s that
-/// read it, directly or through another `let`. `Err` when `param` reaches
-/// anything but the DOF expression of a direct coupled joint, or may do so.
-pub fn dof_only(body: &[Stmt], program: &[Stmt], param: &str) -> Result<HashSet<String>, Blocker> {
+/// What the params reach, when that is DOFs, instance arguments and materials alone.
+#[derive(Debug, Default)]
+pub struct Reach {
+    /// The `let`s that read a param, directly or through another `let`. Their memo
+    /// entries go stale when the param changes.
+    pub lets: HashSet<String>,
+    /// [`Reach::lets`] and the params themselves.
+    pub names: HashSet<String>,
+    /// The indices in the shape body of the statements that pass one of the names
+    /// to an instance.
+    pub carriers: Vec<usize>,
+    /// Does the material of a `finish` read one of the names? No joint reads a
+    /// material, but the compile fails at a value that the material refuses.
+    pub paints: bool,
+}
+
+/// What `params` of a shape reach. `Err` when one of them reaches anything but the
+/// DOF expression of a direct coupled joint or the argument of an instance, or may
+/// do so.
+pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reach, Blocker> {
     let mut lets: HashSet<String> = HashSet::new();
-    let mut tainted: HashSet<String> = HashSet::from([param.to_string()]);
+    let mut tainted: HashSet<String> = params.iter().map(|p| p.to_string()).collect();
     loop {
         let before = tainted.len();
         for st in body {
@@ -76,7 +98,8 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], param: &str) -> Result<HashSet<
             return Err(Blocker::Declaration);
         }
     }
-    if !body.iter().any(|st| matches!(&st.kind, StmtKind::Param { name, .. } if name == param)) {
+    let is_param = |p: &&str| body.iter().any(|st| matches!(&st.kind, StmtKind::Param { name, .. } if name == p));
+    if !params.iter().all(is_param) {
         return Err(Blocker::Declaration);
     }
     for st in program.iter().filter(|st| !matches!(st.kind, StmtKind::Shape { .. })) {
@@ -84,31 +107,72 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], param: &str) -> Result<HashSet<
             return Err(Blocker::FileScope);
         }
     }
+    let cx = Decls { body, program };
+    // The `let`s that hold a material, or anything else that is not a number, and the
+    // `let`s that read them. A `finish` may read them, and nothing else may.
+    let mut paint: HashSet<String> = HashSet::new();
+    loop {
+        let before = paint.len();
+        for st in body {
+            if let StmtKind::Let { name, value, .. } = &st.kind {
+                if lets.contains(name) && (expr_mentions(value, &paint) || !cx.scalar(value, &mut Vec::new())) {
+                    paint.insert(name.clone());
+                }
+            }
+        }
+        if paint.len() == before {
+            break;
+        }
+    }
+    let mut paints = false;
     let arith = |e: &Expr| {
-        if !expr_mentions(e, &tainted) || arithmetic(e, body, program) {
+        if !expr_mentions(e, &tainted) || (!expr_mentions(e, &paint) && cx.scalar(e, &mut Vec::new())) {
             Ok(())
         } else {
             Err(Blocker::Arithmetic)
         }
     };
-    for st in body {
+    let none = |es: [Option<&Expr>; 5]| !es.into_iter().flatten().any(|e| expr_mentions(e, &tainted));
+    let mut carriers = Vec::new();
+    for (i, st) in body.iter().enumerate() {
         let blocker = match &st.kind {
-            StmtKind::Let { value, .. } => {
-                arith(value)?;
+            StmtKind::Let { .. } => continue,
+            StmtKind::Finish { subject, material: Some(m), .. } if none([Some(subject), None, None, None, None]) => {
+                paints |= expr_mentions(m, &tainted);
                 continue;
             }
             StmtKind::Joint { of, on, to, by, dof, .. } => {
-                if [Some(of), on.as_ref(), to.as_ref(), by.as_ref()]
-                    .into_iter()
-                    .flatten()
-                    .any(|e| expr_mentions(e, &tainted))
-                {
+                if !none([on.as_ref(), to.as_ref(), by.as_ref(), None, None]) {
                     return Err(Blocker::JointMount);
+                }
+                if expr_mentions(of, &tainted) {
+                    if by.is_none() || expr_mentions(of, &paint) || !cx.instance_args(of, &tainted) {
+                        return Err(Blocker::JointMount);
+                    }
+                    carriers.push(i);
                 }
                 match dof {
                     Some(Dof::Coupled { expr, .. }) => arith(expr)?,
                     Some(d @ Dof::Param { .. }) if dof_mentions(d, &tainted) => return Err(Blocker::FreeDof),
                     Some(Dof::Param { .. }) | None => {}
+                }
+                continue;
+            }
+            StmtKind::Named { tag: NamedTag::Part, value, .. }
+                if !expr_mentions(value, &paint) && cx.instance_args(value, &tainted) =>
+            {
+                if expr_mentions(value, &tainted) {
+                    carriers.push(i);
+                }
+                continue;
+            }
+            StmtKind::Attach { subject, to, by, at, roll, .. }
+                if none([to.as_ref(), by.as_ref(), at.as_ref(), roll.as_ref(), None])
+                    && !expr_mentions(subject, &paint)
+                    && cx.instance_args(subject, &tainted) =>
+            {
+                if expr_mentions(subject, &tainted) {
+                    carriers.push(i);
                 }
                 continue;
             }
@@ -128,26 +192,144 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], param: &str) -> Result<HashSet<
             return Err(blocker);
         }
     }
-    Ok(lets)
+    Ok(Reach { lets, names: tainted, carriers, paints })
 }
 
-/// Is `e` scalar arithmetic over names: `+ - * /`, a sign, an angle unit, and the
-/// builtins that read their arguments and nothing else? A comparison is not. It
-/// can refuse a value (`exactnum`), and no DOF needs one.
-fn arithmetic(e: &Expr, body: &[Stmt], program: &[Stmt]) -> bool {
-    let rec = |x: &Expr| arithmetic(x, body, program);
-    match &e.kind {
-        ExprKind::Num(_) | ExprKind::Name(_) => true,
-        ExprKind::Unary(op, x) => matches!(op.as_str(), "-" | "neg" | "√" | "°" | "◌") && rec(x),
-        ExprKind::Bin(op, l, r) => matches!(op.as_str(), "+" | "-" | "*" | "/") && rec(l) && rec(r),
-        ExprKind::Call { head, pos, named } => {
-            let ExprKind::Name(h) = &head.kind else { return false };
-            named.is_empty()
-                && PURE_BUILTINS.iter().any(|(n, arity)| n == h && arity.is_none_or(|a| a == pos.len()))
-                && !body.iter().chain(program).any(|st| declares(st, h))
-                && pos.iter().all(rec)
+/// The `let`s of a stamp block that read one of `names`, added to `names`.
+pub(crate) fn block_reach(locals: &[Stmt], names: &mut HashSet<String>) {
+    for st in locals {
+        if let StmtKind::Let { name, value, .. } = &st.kind {
+            if expr_mentions(value, names) {
+                names.insert(name.clone());
+            }
         }
-        _ => false,
+    }
+}
+
+/// The declarations that a name in a shape body can reach.
+struct Decls<'a> {
+    body: &'a [Stmt],
+    program: &'a [Stmt],
+}
+
+impl Decls<'_> {
+    /// Is `e` scalar arithmetic over names: `+ - * /`, a sign, an angle unit, a
+    /// block of `let`s, the builtins that read their arguments and nothing else, and
+    /// the `fn`s whose bodies are the same? A comparison is not. It can refuse a
+    /// value (`exactnum`), and no DOF needs one.
+    ///
+    /// `open` holds the `fn`s around `e`: a recursive `fn` is not arithmetic.
+    fn scalar(&self, e: &Expr, open: &mut Vec<String>) -> bool {
+        match &e.kind {
+            ExprKind::Num(_) | ExprKind::Name(_) => true,
+            ExprKind::Unary(op, x) => matches!(op.as_str(), "-" | "neg" | "√" | "°" | "◌") && self.scalar(x, open),
+            ExprKind::Bin(op, l, r) => {
+                matches!(op.as_str(), "+" | "-" | "*" | "/") && self.scalar(l, open) && self.scalar(r, open)
+            }
+            ExprKind::Closure { params, body } if params.is_empty() => {
+                let Block { locals, result } = body.as_ref();
+                locals.iter().all(|st| matches!(&st.kind, StmtKind::Let { value, .. } if self.scalar(value, open)))
+                    && self.scalar(result, open)
+            }
+            ExprKind::Call { head, pos, named } => {
+                let ExprKind::Name(h) = &head.kind else { return false };
+                if !pos.iter().chain(named.iter().map(|(_, x)| x)).all(|x| self.scalar(x, open)) {
+                    return false;
+                }
+                let own: Vec<&Stmt> = self.body.iter().filter(|st| declares(st, h)).collect();
+                let file: Vec<&Stmt> = self.program.iter().filter(|st| declares(st, h)).collect();
+                let decl = match (own.as_slice(), file.as_slice()) {
+                    ([], []) => {
+                        return named.is_empty()
+                            && PURE_BUILTINS
+                                .iter()
+                                .any(|(n, arity)| n == h && arity.is_none_or(|a| a == pos.len()))
+                    }
+                    ([one], _) | ([], [one]) => one,
+                    _ => return false,
+                };
+                let StmtKind::Fn { body: fn_body, .. } = &decl.kind else { return false };
+                if open.contains(h) {
+                    return false;
+                }
+                open.push(h.clone());
+                let ok = self.scalar(fn_body, open);
+                open.pop();
+                ok
+            }
+            _ => false,
+        }
+    }
+
+    /// Does `e` read `names` in the arguments of an instance and nowhere else? `e`
+    /// is a part value: `sub(args)`, a pipe from it, or a stamp `… of { … }` of it.
+    /// The harvest of the compile takes the same forms (`compile::instance_of`,
+    /// `compile::combinator_of`), and it confirms each statement that it harvests.
+    fn instance_args(&self, e: &Expr, names: &HashSet<String>) -> bool {
+        if !expr_mentions(e, names) {
+            return true;
+        }
+        match &e.kind {
+            ExprKind::Pipe(l, r) => !expr_mentions(r, names) && self.instance_args(l, names),
+            ExprKind::Clause { word, head, arg } if word == "of" && !expr_mentions(head, names) => match &arg.kind {
+                ExprKind::List(items) => items.iter().all(|x| self.instance_args(x, names)),
+                ExprKind::Closure { params, body } => {
+                    let Block { locals, result } = body.as_ref();
+                    // Each local name is new, and no `let` reads itself or a later
+                    // one. A second meaning of a name inside the block is not
+                    // decided here.
+                    let mut unbound: HashSet<String> = HashSet::new();
+                    for (n, _) in params {
+                        if names.contains(n) || !unbound.insert(n.clone()) {
+                            return false;
+                        }
+                    }
+                    for st in locals {
+                        let StmtKind::Let { name, .. } = &st.kind else { return false };
+                        if names.contains(name) || !unbound.insert(name.clone()) {
+                            return false;
+                        }
+                    }
+                    for (n, _) in params {
+                        unbound.remove(n);
+                    }
+                    let mut inner = names.clone();
+                    for st in locals {
+                        let StmtKind::Let { name, value, .. } = &st.kind else { return false };
+                        if expr_mentions(value, &unbound)
+                            || (expr_mentions(value, &inner) && !self.scalar(value, &mut Vec::new()))
+                        {
+                            return false;
+                        }
+                        unbound.remove(name);
+                        block_reach(std::slice::from_ref(st), &mut inner);
+                    }
+                    self.instance_args(result, &inner)
+                }
+                _ => false,
+            },
+            ExprKind::Call { head, pos, named } => {
+                self.names_shape(head)
+                    && !expr_mentions(head, names)
+                    && pos
+                        .iter()
+                        .chain(named.iter().map(|(_, x)| x))
+                        .all(|x| !expr_mentions(x, names) || self.scalar(x, &mut Vec::new()))
+            }
+            _ => false,
+        }
+    }
+
+    /// Can the head of a call name a shape of this file or of an import?
+    fn names_shape(&self, head: &Expr) -> bool {
+        match &head.kind {
+            ExprKind::Name(h) => {
+                self.program.iter().any(|st| matches!(&st.kind, StmtKind::Shape { name, .. } if name == h))
+            }
+            ExprKind::Field(base, _) => matches!(&base.kind, ExprKind::Name(a)
+                if self.program.iter().any(|st| matches!(&st.kind, StmtKind::Import { alias: Some(x), .. } if x == a))),
+            _ => false,
+        }
     }
 }
 
@@ -174,14 +356,19 @@ fn declares(st: &Stmt, name: &str) -> bool {
 /// Does any expression of `st` name one of `names`? The channel name of an
 /// `animate` is not an expression, and it drives the param from outside.
 ///
-/// This is wider than `sem::refd_names`, which skips the head of a call and the
-/// statements of a block that bind no value.
+/// This is wider than `sem::refd_names`: it also reads a call head that is more than a
+/// name (`p.f(1)`) and the statements of a block that bind no value.
 fn mentions(st: &Stmt, names: &HashSet<String>) -> bool {
     let e = |x: &Expr| expr_mentions(x, names);
     let o = |x: &Option<Expr>| x.as_ref().is_some_and(|x| expr_mentions(x, names));
     let d = |x: &Option<Domain>| x.as_ref().is_some_and(|x| domain_mentions(x, names));
     match &st.kind {
         StmtKind::Let { value, .. } | StmtKind::Named { value, .. } | StmtKind::Def { value, .. } => e(value),
+        // a parameter hides the name in the body
+        StmtKind::Fn { params, body, .. } if params.iter().any(|(p, _)| names.contains(p)) => {
+            let free = names.iter().filter(|n| !params.iter().any(|(p, _)| p == *n)).cloned().collect();
+            expr_mentions(body, &free)
+        }
         StmtKind::Fn { body, .. } => e(body),
         StmtKind::Param { domain, default, .. } => d(domain) || o(default),
         StmtKind::Where(x) | StmtKind::Emit(x) => e(x),
@@ -216,7 +403,7 @@ fn dof_mentions(d: &Dof, names: &HashSet<String>) -> bool {
     }
 }
 
-fn expr_mentions(e: &Expr, names: &HashSet<String>) -> bool {
+pub(crate) fn expr_mentions(e: &Expr, names: &HashSet<String>) -> bool {
     let rec = |x: &Expr| expr_mentions(x, names);
     match &e.kind {
         ExprKind::Num(_) | ExprKind::Empty(_) => false,
@@ -229,13 +416,31 @@ fn expr_mentions(e: &Expr, names: &HashSet<String>) -> bool {
         | ExprKind::Pipe(l, r)
         | ExprKind::Subscript(l, r) => rec(l) || rec(r),
         ExprKind::Call { head, pos, named } => {
-            rec(head) || pos.iter().any(rec) || named.iter().any(|(_, x)| rec(x))
+            // The name at the head of a call is a builtin, a `fn` or a shape. A param
+            // holds a number, so `sweep(…)` does not read a param `sweep`.
+            (!matches!(head.kind, ExprKind::Name(_)) && rec(head))
+                || pos.iter().any(rec)
+                || named.iter().any(|(_, x)| rec(x))
         }
         ExprKind::Clause { head, arg, .. } => rec(head) || rec(arg),
         ExprKind::Vec(items) | ExprKind::List(items) => items.iter().any(rec),
-        ExprKind::Closure { body, .. } => {
+        ExprKind::Closure { params, body } => {
             let Block { locals, result } = body.as_ref();
-            locals.iter().any(|s| mentions(s, names)) || rec(result)
+            let local = |s: &Stmt| names.iter().any(|n| declares(s, n));
+            if !params.iter().any(|(p, _)| names.contains(p)) && !locals.iter().any(local) {
+                return locals.iter().any(|s| mentions(s, names)) || rec(result);
+            }
+            // A binder hides the name in the block, and a local hides it from the next
+            // statement on. Its own value still reads the outer one.
+            let mut free: HashSet<String> = names.clone();
+            free.retain(|n| !params.iter().any(|(p, _)| p == n));
+            for s in locals {
+                if mentions(s, &free) {
+                    return true;
+                }
+                free.retain(|n| !declares(s, n));
+            }
+            expr_mentions(result, &free)
         }
     }
 }

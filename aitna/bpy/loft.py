@@ -16,6 +16,7 @@ A section is `(pieces, mat)`: exact curve pieces and the transform above them,
 the pair `Evaluator._geo_path_pieces` returns.
 """
 import math
+from dataclasses import replace
 
 from .. import fmath
 from . import geo as G
@@ -27,6 +28,8 @@ from ..vocab import ordinal
 # A classification of rounded fractions, so it cannot be tolerance-free.
 JOINT_EPS = 1e-9
 CLOSED_EPS = 1e-6         # `chart._closed_loop`'s own threshold
+ROUND_SEGMENTS = 4        # `segments` of a `round` node; a region does not read it
+_FLAT_KINDS = ("disc", "quad", "ngon", "polygon", "annulus", "sector")
 
 TOPOLOGY_MSG = ("E-CAP: loft profiles must agree topologically: all open Paths or "
                 "all closed loops — can't loft a closed loop to an open curve (§9.4)")
@@ -317,20 +320,30 @@ def rim_pieces(p):
 
 
 HOLE = "is a region with a hole, so it has two outlines and not one"
-OVERLAP = ("has a `round` that does not fit: two corners need more than the "
-           "whole length of the edge between them. Use a smaller radius")
-MIXED = ("has a `round` at a corner where an arc meets another edge. Only a "
-         "corner between two straight edges has an exact fillet")
 NO_OUTLINE = ("has no exact outline — a loft through three or more sections takes a Path, "
               "or a `disc`, `quad`, `ngon`, `polygon` or `sector`, moved, turned, scaled or "
               "with rounded corners. A boolean of regions is not supported")
 
+# why `round(r)` of a flat region is refused: it has no exact outline
+OVERLAP = ("E-CAP: `round` does not fit this region: two corners need more than the whole "
+           "length of the edge between them. Use a smaller radius (§3.4)")
+MIXED = ("E-CAP: `round` of this region has no exact outline: an arc or a curve meets "
+         "another edge at a corner. Only a corner between two straight edges has an exact "
+         "fillet (§3.4)")
+BOOLEAN = ("E-CAP: `round` of this boolean of regions has no exact outline. Only a region "
+           "less holes that touch no other contour has one. Round each region before the "
+           "boolean (§3.4)")
+NO_ROUND = ("E-CAP: `round` of this region has no exact outline. It takes a `quad`, `ngon`, "
+            "`polygon` or `fill` of a closed Path, moved, turned or scaled (§3.4)")
+ROUND_MARK = ("E-CAP: a distributed charted mark takes a plain `disc` or `quad`. A rounded "
+              "region is a planned extension (§3.9)")
 
-def _corners(pieces, r):
+
+def _corners(pieces, r, whole=False):
     """The closed outline `pieces` with an arc of radius `r` at every corner between two
     lines, tangent to both. The outline starts at the middle of its first arc, where the
     corner was. `r = 0` gives arcs of no length, so a sharp section can pair corner to
-    corner with a rounded one. Returns a sentence (`OVERLAP`, `MIXED`) when it cannot."""
+    corner with a rounded one. Raises ValueError when a corner has no exact arc."""
     pieces = [pc for pc in pieces if not (isinstance(pc, G.Line) and pc.a == pc.b)]
     n = len(pieces)
     cuts, back, ahead = [], [0.0] * n, [0.0] * n      # what each piece loses at its ends
@@ -344,7 +357,7 @@ def _corners(pieces, r):
             cuts.append(None)
             continue
         if not (isinstance(prev, G.Line) and isinstance(pc, G.Line)) or 1.0 + cos <= 1e-9:
-            return MIXED
+            raise ValueError(MIXED)
         t = r * (sin / (1.0 + cos))  # r · tan(turn / 2)
         ahead[j - 1], back[j] = t, t
         q = _shade.sub(pc.a, _shade.muls(a, t))
@@ -360,11 +373,11 @@ def _corners(pieces, r):
             continue
         size = math.dist(pc.a, pc.b)
         if back[j] + ahead[j] > size * (1.0 + 1e-9):
-            return OVERLAP
+            raise ValueError(OVERLAP)
         e = _shade.unit(_shade.sub(pc.b, pc.a))
         out.append(G.Line(_shade.add(pc.a, _shade.muls(e, back[j])),
                           _shade.sub(pc.b, _shade.muls(e, ahead[j]))))
-    if cuts[0] is None:
+    if whole or cuts[0] is None:
         return out
     return [_sub_piece(out[0], 0.5, 1.0)] + out[1:] + [_sub_piece(out[0], 0.0, 0.5)]
 
@@ -380,13 +393,7 @@ def section(geo):
         got = section(geo.child)
         return got if isinstance(got, str) else (got[0], mat @ got[1])
     if isinstance(geo, G.Bevel):
-        got = section(geo.child)
-        if isinstance(got, str):
-            return got
-        if geo.sel is not None or geo.segments <= 1 or geo.width < 0.0 or not capped([geo.child]):
-            return NO_OUTLINE
-        pieces = _corners(_baked(*got), geo.width)
-        return pieces if isinstance(pieces, str) else (pieces, mat)
+        return (_corners(_sharp(geo), geo.width), mat) if is_rounded(geo) else NO_OUTLINE
     pieces = None
     if isinstance(geo, G.Path) and geo.pts:
         pieces = geo.pieces or lines(geo.pts)
@@ -400,17 +407,181 @@ def section(geo):
     return (pieces, mat) if pieces else NO_OUTLINE
 
 
-def rounded(geo):
-    """`section(geo)` for a region with rounded corners, without its pieces of no length,
-    else None. The mesh of such a region has its sharp corners, so `loft(a, b)` reads this
-    instead."""
+def is_region(geo):
+    """Is `geo` a flat filled region? A solid is not one, and neither is a `Path`."""
+    while isinstance(geo, (G.Xf, G.Bevel)):
+        geo = geo.child
+    if isinstance(geo, G.Prim):
+        return geo.kind in _FLAT_KINDS
+    if isinstance(geo, G.Op):
+        return is_region(geo.a) and (geo.op == "diff" or is_region(geo.b))
+    if isinstance(geo, (G.Group, G.Weld)):
+        return bool(geo.items) and all(is_region(g) for g in geo.items)
+    return isinstance(geo, G.Fill) or isinstance(geo, G.Offset) and is_region(geo.child)
+
+
+def is_rounded(geo):
+    """Is `geo` the node of `round(r)` on a flat region? The `round` of a solid has the same
+    node, and `bevel` has one cut."""
+    return isinstance(geo, G.Bevel) and geo.segments > 1 and geo.sel is None \
+        and is_region(geo.child)
+
+
+def _sharp(geo):
+    """The outline that the `round` node `geo` rounds, in the frame of that node."""
+    got = section(geo.child)
+    if isinstance(got, str):
+        raise ValueError(NO_ROUND)
+    return [pc for pc in _baked(*got) if _curve.piece_length(pc) > JOINT_EPS]
+
+
+def round_region(geo, r):
+    """`round(r)` of the flat region `geo`. A region with no corner is its own result.
+    Raises ValueError when the result has no exact outline."""
     base = geo
     while isinstance(base, G.Xf):
         base = base.child
-    got = section(geo) if isinstance(base, G.Bevel) else None
-    if not isinstance(got, tuple):
+    if isinstance(base, G.Prim) and base.kind in ("disc", "annulus"):
+        return geo
+    if isinstance(base, (G.Op, G.Weld)):
+        out, outer, holes = _round_parts(geo, r, lambda g: g)
+        if len(outer) != 1 or not _apart(outer[0], holes):
+            raise ValueError(BOOLEAN)
+        return out
+    if isinstance(geo, G.Group):
+        return replace(geo, items=[round_region(g, r) for g in geo.items])
+    out = G.Bevel(r, geo, segments=ROUND_SEGMENTS)
+    if len(_corners(_sharp(out), r)) == len(_sharp(out)):
+        return geo
+    return out
+
+
+def _round_parts(geo, r, wrap):
+    """`round(r)` of a region less its holes, contour by contour: `(region, outer contours,
+    hole contours)`. A contour is `(its ring before, its ring after)`. `wrap` puts the
+    transforms above `geo` on each part, so that `round` comes after them."""
+    if isinstance(geo, G.Xf):
+        return _round_parts(geo.child, r, lambda g: wrap(replace(geo, child=g)))
+    if isinstance(geo, G.Op) and geo.op == "diff":
+        a, outer, holes = _round_parts(geo.a, r, wrap)
+        b, more, inner = _round_parts(geo.b, r, wrap)
+        if inner:
+            raise ValueError(BOOLEAN)
+        return replace(geo, a=a, b=b), outer, holes + more
+    if isinstance(geo, G.Group) or isinstance(geo, G.Weld) and geo.fillet == 0:
+        got = [_round_parts(g, r, wrap) for g in geo.items]
+        if any(g[2] for g in got):
+            raise ValueError(BOOLEAN)
+        return replace(geo, items=[g[0] for g in got]), [c for g in got for c in g[1]], []
+    if isinstance(geo, (G.Op, G.Weld)):
+        raise ValueError(BOOLEAN)
+    out = round_region(wrap(geo), r)
+    return out, [(_ring(wrap(geo)), _ring(out))], []
+
+
+def _ring(geo):
+    """`(points, how far the outline can be from them)` of a region of lines and arcs."""
+    got = section(geo)
+    if isinstance(got, str):
+        raise ValueError(BOOLEAN)
+    pieces, off = _baked(*got), 0.0
+    for pc in pieces:
+        if isinstance(pc, G.Arc):
+            half = 0.5 * abs(pc.a1 - pc.a0) / _curve.canonical_steps(pc)
+            off = max(off, pc.radius * (1.0 - fmath.cos(half))
+                      * (_shade.length(pc.u) + _shade.length(pc.v)))
+        elif not isinstance(pc, G.Line):
+            raise ValueError(BOOLEAN)
+    return _curve.sample_pieces(pieces), off
+
+
+def _apart(outer, holes):
+    """Are all `holes` inside `outer`, and does no contour touch another one, both before
+    and after `round`? True only when the bounds prove it."""
+    for k in (0, 1):
+        rings = [c[k] for c in [outer] + holes]
+        for i, (p, dp) in enumerate(rings):
+            for q, dq in rings[i + 1:]:
+                if _gap(p, q) <= dp + dq + JOINT_EPS or in_region(p, q[0]) != (i == 0) \
+                        or in_region(q, p[0]):
+                    return False
+    return True
+
+
+def _gap(p, q):
+    """The distance between two polygons in one plane, 0 when they cross."""
+    n = _newell(p)
+    best = math.inf
+    for a, b in zip(p, p[1:]):
+        for c, d in zip(q, q[1:]):
+            side = lambda x, y, z: _shade.dot(                                      # noqa: E731
+                _shade.cross(_shade.sub(y, x), _shade.sub(z, x)), n)
+            if side(a, b, c) * side(a, b, d) <= 0.0 and side(c, d, a) * side(c, d, b) <= 0.0 \
+                    and (side(a, b, c) != 0.0 or side(a, b, d) != 0.0):
+                return 0.0
+            best = min(best, _to_segment(a, c, d), _to_segment(b, c, d),
+                       _to_segment(c, a, b), _to_segment(d, a, b))
+    return best
+
+
+def _to_segment(p, a, b):
+    d, e = _shade.sub(b, a), _shade.sub(p, a)
+    l2 = _shade.dot(d, d)
+    t = min(1.0, max(0.0, _shade.dot(e, d) / l2)) if l2 > 0.0 else 0.0
+    return _shade.length(_shade.sub(e, _shade.muls(d, t)))
+
+
+def rounded(geo, whole=False):
+    """`section(geo)` for a region with rounded corners, without its pieces of no length,
+    else None. With `whole`, the outline starts at the start of its first arc and not at the
+    middle, so each corner is one piece."""
+    base, mat = geo, G.Mat4()
+    while isinstance(base, G.Xf):
+        mat, base = mat @ base.mat, base.child
+    if not is_rounded(base):
         return None
-    return [pc for pc in got[0] if _curve.piece_length(pc) > JOINT_EPS], got[1]
+    pieces = _corners(_sharp(base), base.width, whole)
+    return [pc for pc in pieces if _curve.piece_length(pc) > JOINT_EPS], mat
+
+
+def region_bounds(geo):
+    """The exact box of the rounded region `geo` (a `round` node)."""
+    pieces, _ = rounded(geo)
+    ax = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    ends = [[_curve.piece_linear_range(pc, n) for pc in pieces] for n in ax]
+    return (tuple(min(e[0] for e in k) for k in ends),
+            tuple(max(e[1] for e in k) for k in ends))
+
+
+def region_steps(seg):
+    """The step count of one piece in the mesh of a region: an arc takes its part of the
+    `seg` steps of a whole circle, as a `sector` does."""
+    def steps(pc):
+        if isinstance(pc, G.Arc):
+            return max(2, math.ceil(seg * abs(pc.a1 - pc.a0) / (2 * math.pi) - 1e-9))
+        return _curve.canonical_steps(pc)
+    return steps
+
+
+def _newell(ring):
+    """Twice the area vector of a closed polygon."""
+    n = (0.0, 0.0, 0.0)
+    for a, b in zip(ring, ring[1:]):
+        n = _shade.add(n, _shade.cross(_shade.sub(a, ring[0]), _shade.sub(b, ring[0])))
+    return n
+
+
+def in_region(ring, p):
+    """Is the point `p` inside the closed polygon `ring`? Both lie in one plane."""
+    n = _newell(ring)
+    k = max(range(3), key=lambda i: abs(n[i]))
+    x, y = (k + 1) % 3, (k + 2) % 3
+    odd = False
+    for a, b in zip(ring, ring[1:]):
+        if (a[y] > p[y]) != (b[y] > p[y]) \
+                and p[x] < a[x] + (p[y] - a[y]) / (b[y] - a[y]) * (b[x] - a[x]):
+            odd = not odd
+    return odd
 
 
 # --------------------------------------------------------------------------- #

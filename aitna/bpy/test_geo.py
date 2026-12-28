@@ -9,6 +9,7 @@ normal + exterior test, carry seating, hidden enclosure), the tier scoping, and
 suppression. Exit code 1 on any failure.
 """
 import io
+import math
 import os
 import sys
 from contextlib import redirect_stdout
@@ -932,6 +933,10 @@ def test_shading_normals():
             ("inward shell", "polyline([(0.3, 0, 0), (0.3, 0, 1)]) |> revolve(tau) |> thicken(-0.02)",
              1e-5, lambda p, f: f if abs(f[2]) > 0.9 else
              SH.muls((p[0], p[1], 0), 1 if p[0] * f[0] + p[1] * f[1] > 0 else -1)),
+            # an extruded rounded region: a smooth wall, tangent to the flat ones
+            ("rounded plate", "quad(1, 0.6) |> round(0.1) |> extrude(0.2)", 1e-5, lambda p, f:
+             f if abs(f[2]) > 0.9 else (p[0] - min(0.4, max(-0.4, p[0])),
+                                        p[1] - min(0.2, max(-0.2, p[1])), 0)),
             ("rounded box", "cube(1) |> round(0.1)", 1e-4,
              lambda p, f: SH.sub(p, clamp(p)))):
         try:
@@ -2172,6 +2177,52 @@ def test_loft_sheet_and_chart():
             vol = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
                 me.vertices[t.vertices[2]].co)) for t in me.loop_triangles)
             (PASS if vol > 0 else FAIL).append(f"loft through {nm}: faces outward")
+
+    # `round(r)` of a flat region reaches every mesh (AF-90). 12 steps on a quarter arc:
+    # the outline loses `r² (4 − 24 sin 7.5°)` of the area of the sharp one.
+    cut = lambda r: r * r * (4 - 24 * math.sin(math.pi / 24))                       # noqa: E731
+    face = "quad(1, 0.6) |> round(0.1)"
+    for nm, e, want in (
+            ("extrude", f"{face} |> extrude(0.2)", 0.2 * (0.6 - cut(0.1))),
+            ("thicken", f"{face} |> thicken(0.2)", 0.2 * (0.6 - cut(0.1))),
+            ("sweep", f"sweep({face}) along segment((0, 0, 0), (0, 0, 2))", 2 * (0.6 - cut(0.1))),
+            ("hull", f"hull([{face}, {face} |> move((0, 0, 1))])", 0.6 - cut(0.1)),
+            ("a boolean of regions", f"(({face}) ∖ quad(0.2)) |> extrude(1)", 0.56 - cut(0.1)),
+            ("a mirrored turn", f"{face} |> scale((-2, 1, 1)) |> rotx(0.4) |> extrude(1)", None),
+            ("a reflex corner", "polygon([(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)]) "
+             "|> round(0.2) |> extrude(1)", 3 - cut(0.2))):
+        o = build(f"t = shape {{\n  part p = {e}\n}}")["p"]
+        me = o.data
+        me.calc_loop_triangles()
+        vol = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        want = 2 * (0.6 - cut(0.1)) if want is None else want
+        (PASS if abs(vol - want) < 1e-5 and facts(o)[2] == 0 else FAIL).append(
+            f"region round: {nm}" + f" — {vol}, want {want}")
+    # AF-93: collinear points in the outline of a 2-D boolean gave a triangle with no normal,
+    # and `extrude` then moved a corner the wrong way. The volume is the area times the depth.
+    for nm, e in (("a union", "disc(0.5) ∪ quad(1.3, 0.3)"),
+                  ("a turned union", "(disc(0.5) ∪ quad(1.3, 0.3)) |> rotx(1) |> rotz(0.7)"),
+                  ("a cross", "disc(0.5) ∪ quad(1.3, 0.3) ∪ quad(0.3, 1.3)"),
+                  ("a union less a hole", "(disc(0.5) ∪ quad(1.3, 0.3)) ∖ disc(0.1)")):
+        objs = build(f"t = shape {{\n  part f = {e}\n  part p = ({e}) |> extrude(0.1)\n}}")
+        area = sum(p.area for p in objs["f"].data.polygons)
+        me = objs["p"].data
+        me.calc_loop_triangles()
+        vol = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        (PASS if abs(vol - 0.1 * area) < 1e-6 else FAIL).append(
+            f"extrude of {nm} of regions: {vol}, want {0.1 * area}")
+
+    # a face of a solid has no exact outline, so its `round` is no silent sharp face
+    from aitna.bpy import geo as G
+    try:
+        Rz.realize(G.Bevel(0.1, G.Faces(G.Prim("box", {"min": (0, 0, 0), "max": (1, 1, 1)}),
+                                       normal=(0, 0, 1)), segments=4))
+        FAIL.append("region round: a face of a solid is refused")
+    except ValueError as exc:
+        (PASS if "E-CAP" in str(exc) else FAIL).append(
+            f"region round: a face of a solid is refused — {exc}")
 
     # W-LOFT-CROSS: the wall of a list whose last section goes back through the others
     for nm, r, z, want in (("crosses itself", 0.5, 0.5, True), ("is clean", 0.3, 2, False)):

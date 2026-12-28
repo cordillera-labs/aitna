@@ -5093,12 +5093,65 @@ The choices below fulfil the ruling. Alex has not ruled on them one by one.
 - **`round(r)` of a region is an arc of radius `r`.** The `round` of a SOLID starts `r`
   from the edge (the setback) at every angle. The two agree at 90° and differ at other angles.
   A radius is what a 2-D fillet means in a CAD program.
-- **`bevel` of a region is not a section.** `bevel` has the type Solid → Solid, so the
-  checker refuses it. A `polygon` states the same outline.
+- **`bevel` of a region has no effect**, so a loft takes the outline without it (the ruling
+  "A `bevel` of a flat region is a warning" below). A `polygon` states a cut corner.
 - **A boolean of regions stays `E-CAP`.** An exact outline needs the exact intersection of
   lines, arcs and cubics, and a rule for a result of two pieces.
-- **`loft(a, b)` reads the rounded outline too**, so that the two forms agree. Its other
-  results stay. The realizer still aligns its two rings on their samples.
+- **`loft(a, b)` reads the rounded outline too**, so that the two forms agree. The realizer
+  still aligns its two rings on their samples.
+
+## A geometry head refuses a wrong number of operands (2026-12-28)
+
+Alex approved the fix of `hull(a, b)` (AF-94), so that no argument is ignored in silence. This change
+applies the same rule to the geometry heads of `vocab.OPERANDS` (AF-96) and to the flat primitives and
+paths (AF-97). Alex has not ruled on those one
+by one.
+
+- **One table** gives the fewest operands, the most, and the legal form that the message shows. The
+  checker and the build raise one text, in both kernels.
+- **The subject of a pipe is an operand**, because `x |> f(a)` is `f(x, a)`.
+- **A named parameter is an operand** of a primitive or a path: `disc(1, radius: 2)` has two.
+- **An optional value stays optional**: `thicken(s)`, `shell(s)`, `offset(s)`, `round(s)`,
+  `revolve(p)` and `section(s)` keep their defaults. So `lo` counts operands and not settings.
+
+## A `bevel` of a flat region is a warning, and the region stays (2026-12-28)
+
+Ruled by Alex: a bevel of a flat shape "might just warn that it's doing nothing, and then maybe
+recommend a round" (AF-95).
+
+- **`W-BEVEL-FLAT` in both checkers, and no error.** The type and the value of the region do not
+  change, so the program builds. The message recommends `round(r)` for the corners of the region,
+  and `bevel` after `extrude` for the edges of the solid.
+- **Before, the type became `Solid`.** So `quad(1) |> bevel(0.1) |> extrude(0.1)` and a `loft` of
+  such a region were `E-SORT`, and a part with it was accepted in silence.
+- **A cut count changes nothing.** `bevel(0.1, segments: 3)` of a region also has no effect.
+
+`round(x, r)` and `bevel(x, r)` now build. The checker accepted the call form, because it reads
+`x |> f(…)` as `f(x, …)`, and `offset(x, d)` always built. The same rule now holds for `move`,
+`scale`, `rotx`/`roty`/`rotz`, `rotate` and `align`, which had the same defect.
+
+## `round(r)` of a flat region is one exact outline for every reader (2026-12-28)
+
+Ruled by Alex: `round` works everywhere on a flat shape (AF-90). The rule is op-sem §3.4,
+"Rounded corners of a flat region". Alex has not ruled on the choices below one by one.
+
+- **No exact outline is `E-CAP`.** Before, both kernels kept the sharp corners in silence.
+  No corpus asset used `round` on a region (450 shapes measured), so no result is lost.
+- **The wire does not change.** The `Bevel` node stays, and each reader asks `loft.rounded`
+  for the outline. A lowering to a `polygon` of samples was the other option. It loses the
+  arcs, so the walls get facets and a finer mesh has nothing to refine.
+- **A region with no corner is its own result.** `disc |> round(r)` is that disc, and it can
+  still be a charted mark. A second `round` finds no corner.
+- **The chart takes the box of the rounded outline**, with the axes of the sharp region. A
+  `quad` keeps its chart. The box of an `ngon` or a `polygon` can become smaller.
+- **A region less holes rounds each contour.** The hole must be inside, and no contour can
+  touch another one. The evaluator lowers it to a boolean of rounded regions. Every other
+  boolean stays `E-CAP`: its corners are intersections of arcs, and an author who rounds each
+  region first states which corners get the arc.
+- **The proof of "touches no other contour" is a bound** on sampled outlines. So a gap below
+  the sampling error (about 2e-3 of an arc radius) is refused, and never accepted by mistake.
+- **A distributed charted mark refuses a rounded profile.** Its footprint is a `disc` or a
+  `quad` (§3.9), and a rigid flat seat in its place would be a different thing.
 
 ## The shading normal is the normal of the denoted surface (2026-12-28)
 

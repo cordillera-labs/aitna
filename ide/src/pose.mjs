@@ -279,6 +279,20 @@ export function sweepValue(meta, phase, ease = null) {
   return lo + (hi - lo) * u;
 }
 
+/** The phase in [0, 1) at which `sweepValue(meta, phase)` is `value`: the first
+ *  one, where the sweep passes it twice. A value outside the domain takes the
+ *  phase of the nearer end. An animation that starts here starts at the rest pose. */
+export function phaseOfValue(meta, value) {
+  const lo = sweepValue(meta, 0);
+  const loop = sweepValue({ ...meta, mode: "loop" }, 0.5);
+  const span = 2 * (loop - lo);
+  const u = span ? Math.min(1, Math.max(0, (value - lo) / span)) : 0;
+  const pingpong = Math.abs(sweepValue(meta, 0.5) - (lo + span)) < 1e-9 * (1 + Math.abs(span));
+  const phase = pingpong ? u / 2 : u;
+  // A loop is at its start again at phase 1; a sweep that runs once is at its end.
+  return phase < 1 || sweepValue(meta, 1) !== lo ? phase : 0;
+}
+
 /** lcm loop duration over channel periods — rigmath.loop_timebase (rational
  *  lcm via a small denominator search, mirroring Fraction.limit_denominator). */
 export function loopTimebase(periods) {

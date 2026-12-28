@@ -1066,6 +1066,39 @@ def _mesh_plane(obj):
     return p0, n
 
 
+def _no_flat_triangles(pts, tris):
+    """`tris` with no triangle on three collinear points. Such a triangle has no normal, so
+    its vertices take a wrong side and `extrude` moves them the wrong way (AF-93). Each one
+    is `a b c` with `b` on the edge `a c`: it goes away when the triangle `a c d` on the other
+    side of that edge becomes `a b d` and `b c d`."""
+    def flat(t):
+        """The middle corner of `t` when its three points are collinear, else None."""
+        k = max(range(3), key=lambda i: (pts[t[i - 1]] - pts[t[(i + 1) % 3]]).length)
+        a, b, c = pts[t[k - 1]], pts[t[k]], pts[t[(k + 1) % 3]]
+        long = (c - a).length
+        return k if (b - a).cross(c - a).length <= 1e-6 * long * long else None
+
+    tris = [tuple(t) for t in tris]
+    todo = [t for t in tris if flat(t) is not None]
+    for _ in range(len(todo) ** 2):
+        if not todo:
+            break
+        t = todo.pop(0)
+        k = flat(t)
+        a, b, c = t[k - 1], t[k], t[(k + 1) % 3]
+        for i, s in enumerate(tris):
+            if s != t and a in s and c in s and flat(s) is None:
+                d = next(v for v in s if v not in (a, c))
+                j = s.index(d)
+                p, q = s[(j + 1) % 3], s[(j + 2) % 3]      # the shared edge, as `s` winds
+                tris[i] = (d, p, b)
+                tris[tris.index(t)] = (d, b, q)
+                break
+        else:
+            todo.append(t)                                 # its neighbour goes first
+    return tris
+
+
 def _planar_boolean(a, b, op):
     """2-D set operation for two COPLANAR flat surfaces — the robust route the type
     system steers us to (`disc ∖ disc : Surface{Planar}`): doing this as a 3-D solid
@@ -1102,8 +1135,8 @@ def _planar_boolean(a, b, op):
     if not contours:
         bm.free()
         return _obj_from_bm(bmesh.new(), "planar_csg")
-    tris = mathutils.geometry.tessellate_polygon(contours)
     flat = [p for c in contours for p in c]
+    tris = _no_flat_triangles(flat, mathutils.geometry.tessellate_polygon(contours))
     bm.free()
     nb = bmesh.new()
     verts = [nb.verts.new(p) for p in flat]
@@ -1747,7 +1780,7 @@ def _piece_steps(pc):
 
 def _loft_loops(geo):
     """`_profile_loops_3d`, and the exact outline for a region with rounded corners
-    (`loft.rounded`): its mesh keeps the sharp corners."""
+    (`loft.rounded`), at the canonical step count of a loft (op-sem §3.4)."""
     got = _loft.rounded(geo)
     if got is None:
         return _profile_loops_3d(geo)
@@ -2558,6 +2591,29 @@ def realize(g, mat: G.Mat4 = None, operand: bool = False):
     return obj
 
 
+def _rounded_region(g, mat):
+    """`round(r)` of a flat region: ONE face on its exact outline. It faces the same way as
+    the sharp region. The steps of its arcs carry the tangents of the arcs."""
+    with _own_field():
+        old = realize(g.child, mat)
+    up = _mesh_plane(old)[1]
+    bpy.data.objects.remove(old, do_unlink=True)
+    pieces, _ = _loft.rounded(g, whole=True)
+    steps = [_loft.region_steps(_cyl_seg())(pc) for pc in pieces]
+    pts = _curve.sample_pieces(pieces, steps)
+    field = _shade.NormalField()
+    for a, b, t in zip(pts, pts[1:], _shade.path_sides(pieces, pts, steps)):
+        field.push_rim(a, b, t)
+    _posed_field(field, mat)
+    bm = bmesh.new()
+    face = bm.faces.new([bm.verts.new(p) for p in pts[:-1]])
+    _bake(bm, mat, local=pts[:-1])
+    bm.normal_update()
+    if face.normal.dot(up) < 0.0:
+        face.normal_flip()
+    return _obj_from_bm(bm, "round")
+
+
 def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
     mat = mat or G.Mat4()
     t = type(g).__name__
@@ -2606,12 +2662,19 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
             _place_tex(obj, mat, g.mat)         # a placement carries the grain (R18)
         return obj
 
+    if t == "Bevel" and _loft.is_rounded(g):
+        return _rounded_region(g, mat)
+
     if t == "Bevel":
         with _own_field() as field:
             obj = realize(g.child, mat)
         if obj is None:
             return None
         segs, src = getattr(g, "segments", 1), _mesh_of(obj)
+        # a face of a solid is flat too, and its outline is not known exactly
+        if segs > 1 and getattr(g, "sel", None) is None and _mesh_plane(obj) is not None:
+            bpy.data.objects.remove(obj, do_unlink=True)
+            raise ValueError(_loft.NO_ROUND)
         if getattr(g, "sel", None) is None:
             obj = _bevel(obj, g.width, segs)     # global — all edges
         else:

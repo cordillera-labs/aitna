@@ -9,6 +9,7 @@ the let-graph is acyclic, so a cycle here is a bug, not user error).
 """
 from __future__ import annotations
 from dataclasses import dataclass, field, replace
+import copy
 import math
 from fractions import Fraction
 from .. import fmath
@@ -302,6 +303,8 @@ class BlockScope(dict):
     def __init__(self):
         super().__init__()
         self.lets: Dict[str, A.Node] = {}
+        # `let` name -> the `mid`s that its unit minted (`Env._unit_mids`)
+        self.unit_mids: Dict[str, frozenset] = {}
 
 
 class Scope:
@@ -401,6 +404,9 @@ class Env:
         # written while a resolution is in flight, so it costs nothing on a
         # shape with no derived bindings.
         self.deps: Dict[str, set] = {}
+        # Material identity through a `let`: see `_unit_mids`.
+        self.unit_mids: Dict[str, frozenset] = {}
+        self._shared_mids: set = set()
         self._dep_stack: List[set] = []
         # part -> seat host (`relation_resolution.seat_host_map`), computed on
         # first use and only while an instance-record collector is open — the
@@ -454,12 +460,14 @@ class Env:
     def lookup(self, name: str):
         for sc in reversed(self.locals):
             if name in sc:
-                return sc[name]
+                own = getattr(sc, "unit_mids", {}).get(name)
+                return _own_materials(sc[name], own) if own else sc[name]
         if name in self.params:
             return self.params[name]
         if name in self.cache:
             self._note_dep(name)
-            return self.cache[name]
+            own = self.unit_mids.get(name)
+            return _own_materials(self.cache[name], own) if own else self.cache[name]
         if name in self.defs:
             val = self._resolve_def(name)
             self._note_dep(name)
@@ -488,6 +496,31 @@ class Env:
                 f"sibling sub-shape or a file-level fn/let, evaluate with the program: "
                 f"eval_shape(sd, params, program=<file nodes>).")
         raise EvalError(f"unbound name '{name}'")
+
+    def _unit_mids(self, val, start: int) -> frozenset:
+        """The `mid`s that belong to the UNIT `val`, the value of a `let` whose
+        evaluation began at `_MID_LOG[start]`. Empty when `val` is not a unit.
+
+        To name an expression does not change the result (the naming law). A unit
+        that is written out at each use has materials of its own at each use, so
+        each read of the name gives them new `mid`s (`_own_materials`). The Rust
+        core evaluates the expression again at each use.
+
+        A material that the unit receives from this scope (`m(paint: steel)`) is
+        not the unit's own: every use shares it. Its definition can evaluate for
+        the first time inside this `let`, so `_shared_mids` holds the mints of
+        every definition that is not a unit."""
+        if not (isinstance(val, G.Group) and val.rig is not None and val.rig.finishes):
+            return frozenset()
+        shared, todo, seen = set(), [self], set()
+        while todo:
+            env = todo.pop()
+            if env is None or id(env) in seen:
+                continue
+            seen.add(id(env))
+            shared |= env._shared_mids
+            todo += [env.outer, *env.modules.values()]
+        return frozenset(_MID_LOG[start:]) - shared
 
     def _note_dep(self, name: str):
         """Record `name` (and everything ITS evaluation touched) in every
@@ -525,6 +558,7 @@ class Env:
         # The definition sees its own scope alone. A caller's binder or block `let`
         # can have the name of something that the definition reads.
         callers, self.locals = self.locals, []
+        minted = len(_MID_LOG)
         try:
             if isinstance(st, A.ParamStmt):
                 val = self.params.get(name)
@@ -536,6 +570,9 @@ class Env:
                 if isinstance(val, FnVal):
                     _refuse_callable_head("let", name)
                 self.cache[name] = val
+                own = self._unit_mids(val, minted)
+                if own:
+                    self.unit_mids[name] = own
             elif isinstance(st, A.FnStmt):
                 self.cache[name] = FnVal(st, self)
             elif isinstance(st, A.PartStmt):
@@ -553,6 +590,8 @@ class Env:
             self.locals = callers
             self.deps[name] = self._dep_stack.pop()
             self._resolving.discard(name)
+            if name not in self.unit_mids:
+                self._shared_mids.update(_MID_LOG[minted:])
         return self.cache[name]
 
     # ------------------------------------------------------------------ #
@@ -678,6 +717,8 @@ class Env:
             # Paths). `∂ (planar on s normal:n)` / `∂ (faces s)[k]` → the face's edge
             # loop. Anything else (a closed solid, already-edge value) passes through —
             # the checker forbids `∂` of a closed shell (no single boundary).
+            if isinstance(n.operand, A.VecLit):
+                self._check_operands("boundary", len(n.operand.items))
             v = self.eval(n.operand)
             if isinstance(v, (G.SurfaceSel, G.Faces)):
                 return G.Edges(child=v, by="boundary")
@@ -792,10 +833,12 @@ class Env:
         try:
             for st in n.stmts:
                 if isinstance(st, A.LetStmt):
+                    minted = len(_MID_LOG)
                     val = self.eval(st.expr)
                     if isinstance(val, FnVal):
                         _refuse_callable_head("let", st.name)
                     scope[st.name] = val
+                    scope.unit_mids[st.name] = self._unit_mids(val, minted)
                     scope.lets[st.name] = st.expr
                 elif isinstance(st, A.FnStmt):
                     _refuse_callable_head("fn", st.name)
@@ -924,7 +967,7 @@ class Env:
             return v.kind in _vocab.SURFACE_PRIM_KINDS
         if isinstance(v, G.Revolve):
             return True
-        if isinstance(v, G.Xf):
+        if isinstance(v, G.Xf) or _loft.is_rounded(v):
             return self._is_surface_value(v.child)
         return False
 
@@ -1044,9 +1087,13 @@ class Env:
         if h == "then":
             return _easing.then(self.eval(n.pos[0]), self.eval(n.pos[1]))
         # primitive / combinator / build op
+        self._check_operands(h, _vocab.operand_count(h, len(n.pos), n.named), n.clause_expr)
         meth = getattr(self, "_call_" + h, None)
         if meth is not None:
             return meth(n)
+        # `round(x, r)` is `x |> round(r)`, as `offset(x, d)` is `x |> offset(d)`
+        if h in _vocab.PIPE_HEADS and n.pos:
+            return self.apply_transform(self.eval(n.pos[0]), replace(n, pos=n.pos[1:]))
         raise EvalError(f"unsupported head '{h}'")
 
     def _maybe_fn(self, name: str):
@@ -2097,6 +2144,8 @@ class Env:
             return self._prim_aabb(geo)
         if isinstance(geo, G.Xf):
             return self._aabb_xform(geo.mat, self._geo_aabb(geo.child))
+        if _loft.is_rounded(geo):
+            return _loft.region_bounds(geo)
         if isinstance(geo, G.Bevel):
             return self._geo_aabb(geo.child)
         if isinstance(geo, (G.Group, G.Weld)):
@@ -2210,7 +2259,14 @@ class Env:
                 return None
             return self._pts_aabb(pts)
         if isinstance(geo, G.Bevel):
-            return self._geo_aabb_x(geo.child)
+            bb = self._geo_aabb_x(geo.child)
+            if bb is not None and _loft.is_rounded(geo):
+                # exact when each side of the box keeps a part of a straight edge
+                a, b = _loft.region_bounds(geo), self._geo_aabb(geo.child)
+                size = max(b[1][k] - b[0][k] for k in range(3))
+                if any(abs(p[k] - q[k]) > 1e-12 * size for p, q in zip(a, b) for k in range(3)):
+                    return None
+            return bb
         if isinstance(geo, (G.Group, G.Weld)):
             bbs = [self._geo_aabb_x(it) for it in geo.items]
             if not bbs or any(b is None for b in bbs):
@@ -2315,6 +2371,8 @@ class Env:
         if isinstance(geo, G.Xf):
             pts = self._geo_path_pts(geo.child)
             return [geo.mat.xform_point(p) for p in pts] if pts else None
+        if _loft.is_rounded(geo):
+            return _curve.sample_pieces(_loft.rounded(geo)[0])
         if isinstance(geo, G.Bevel):
             return self._geo_path_pts(geo.child)
         return None
@@ -2382,6 +2440,8 @@ class Env:
         if isinstance(geo, G.Xf):
             got = self._geo_path_pieces(geo.child)
             return (got[0], geo.mat @ got[1]) if got else None
+        if _loft.is_rounded(geo):
+            return _loft.rounded(geo)
         if isinstance(geo, G.Bevel):
             return self._geo_path_pieces(geo.child)
         return None
@@ -2586,6 +2646,8 @@ class Env:
             # built-in and hide it. A `fn` or `shape` of that name never got this
             # far: `Env.__init__` refused it.
             self._maybe_fn(h)
+        self._check_operands(h, _vocab.operand_count(h, len(call.pos) + 1, call.named),
+                             call.clause_expr)
         meth = getattr(self, "_xf_" + h, None)
         if meth is not None:
             # arity from the SAME single source the checker uses (vocab.TRANSFORM_SIG),
@@ -2610,6 +2672,11 @@ class Env:
                                      "sweep", "loft", "fill", "weld", "smoothmin"):
             return self._build_piped(subj, call)
         raise EvalError(f"unsupported transform '{h}'")
+
+    def _check_operands(self, h: str, n: int, clauses=()):
+        msg = _vocab.operand_error(h, n, clauses)
+        if msg is not None:
+            raise EvalError(f"E-ARG: {msg}")
 
     def _check_transform_arity(self, h: str, n: int):
         msg = _vocab.transform_arity_error(h, n)
@@ -3110,6 +3177,21 @@ class Env:
         default_seg = 1 if call.head == "bevel" else 4
         segs = int(round(float(self.named(call, "segments",
                                           self.named(call, "cuts", default_seg)))))
+        base = subj
+        while isinstance(base, G.Xf):
+            base = base.child
+        # `closed path |> fill` is the Path itself
+        flat = G.Fill(subj) if isinstance(base, G.Path) else subj
+        if _loft.is_region(flat):
+            if call.head == "bevel" and sel is None:
+                return subj                  # no edge to cut (W-BEVEL-FLAT)
+            if call.head == "round":
+                if sel is not None or w < 0.0:
+                    raise EvalError(_loft.NO_ROUND)
+                try:
+                    return _loft.round_region(flat, w)
+                except ValueError as exc:
+                    raise EvalError(str(exc))
         return G.Bevel(w, subj, sel=sel, segments=max(1, segs))
     _xf_round = _xf_bevel
 
@@ -4509,6 +4591,8 @@ class Env:
             raise EvalError(
                 "a mark inside a `<layout> on S of {…}` distribution must NOT carry "
                 "its own `on <face>`/`@ (u,v)` — the layout hosts it in S's chart (§3.9)")
+        if _loft.is_rounded(probe):
+            raise EvalError(_loft.ROUND_MARK)
         if self._as_mark_profile(probe) is None:
             return None                       # a Solid/part → rigid seat stamping
         ch = _chart.surface_chart(self, host, self._enum_word(n, "facing", "outward"))
@@ -4991,12 +5075,16 @@ EVAL_SEAT_DECLINES: List[dict] = []
 # only thing the token means — unchanged.
 _MID_MINT: Dict[Tuple[int, int, int, int], int] = {}
 _MID_DEPTH = [0]
+# Every minted token, in order. The slice that one evaluation adds names the
+# materials that it constructed (`Env._unit_mids`).
+_MID_LOG: List[str] = []
 
 
 def reset_material_ids() -> None:
     """Drop the mint table. The top-level compile entry calls this, so the same
     program compiled twice mints the same tokens."""
     _MID_MINT.clear()
+    _MID_LOG.clear()
 
 
 def mint_material_id(span) -> str:
@@ -5004,7 +5092,30 @@ def mint_material_id(span) -> str:
     key = tuple(int(x) for x in span) if span else (0, 0, 0, 0)
     k = _MID_MINT.get(key, 0)
     _MID_MINT[key] = k + 1
-    return "%d:%d:%d:%d#%d" % (key[0], key[1], key[2], key[3], k)
+    mid = "%d:%d:%d:%d#%d" % (key[0], key[1], key[2], key[3], k)
+    _MID_LOG.append(mid)
+    return mid
+
+
+def _own_materials(unit: G.Group, own: frozenset) -> G.Group:
+    """`unit` for one more use of its name: each material in `own` gets a new
+    `mid`, and two finishes that share a material still share it. The geometry is
+    the same object. `Env._unit_mids` states the law."""
+    new: Dict[str, G.MaterialDef] = {}
+
+    def fresh(m):
+        if not isinstance(m, G.MaterialDef) or m.mid not in own:
+            return m
+        if m.mid not in new:
+            span = m.mid.partition("#")[0].split(":")
+            new[m.mid] = replace(m, mid=mint_material_id(span))
+        return new[m.mid]
+
+    out = copy.copy(unit)
+    out.rig = replace(unit.rig, finishes=[
+        replace(f, material=fresh(f.material), cycle=[fresh(c) for c in f.cycle])
+        for f in unit.rig.finishes])
+    return out
 
 
 def _resolve_part_relations(sd: A.ShapeDef):
