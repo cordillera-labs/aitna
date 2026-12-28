@@ -255,6 +255,17 @@ def clip_duration(loop_secs: Optional[float]) -> float:
     return float(loop_secs) if loop_secs else DEFAULT_PERIOD
 
 
+def fair_count(n: int, cycles) -> int:
+    """The least sample count from `n` up that shares no factor with any of
+    `cycles`. A channel that runs `c` cycles in a shared loop, read at `n` even
+    samples, shows `n / gcd(n, c)` phases; at this count each channel shows all
+    of them. The Rust twin is `rigmath::fair_count`."""
+    n = max(1, n)
+    while any(math.gcd(n, max(1, c)) != 1 for c in cycles):
+        n += 1
+    return n
+
+
 def sweep_value(meta, phase: float, ease=None) -> float:
     """The driver's value at total phase `phase` (cycles, may exceed 1) — the
     continuous form of render.sweep_values (which samples this at frame ticks).

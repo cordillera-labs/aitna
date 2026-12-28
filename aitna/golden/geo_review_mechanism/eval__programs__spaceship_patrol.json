@@ -2,10 +2,32 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.027295026625430596,
+      "parts": [
+        "dish__dish",
+        "dish__head"
+      ],
+      "rest": 0.02509669656190087,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.046328677895537324,
+      "parts": [
+        "dish__dish",
+        "dish__pedestal"
+      ],
+      "rest": 0.026812553795848345,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.0016048487459039025,
       "parts": [
         "gun__base",
         "gun__guns"
       ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],

@@ -2,10 +2,12 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.09000003221133768,
       "parts": [
         "crosshead",
         "ram"
       ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],

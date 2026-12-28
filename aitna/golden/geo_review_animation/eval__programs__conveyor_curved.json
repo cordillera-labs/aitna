@@ -2,106 +2,142 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.007553446975430114,
       "parts": [
         "cleat_0",
         "exit_lip"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.01503668442197259,
       "parts": [
         "cleat_0",
         "tile_base"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02762997105957955,
       "parts": [
         "cleat_1",
         "tile_base"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.009921433093382207,
       "parts": [
         "cleat_2",
         "entry_lip"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007553446975430114,
       "parts": [
         "cleat_2",
         "exit_lip"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.01503668442197259,
+      "parts": [
+        "cleat_2",
+        "tile_base"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.02762997105957955,
       "parts": [
         "cleat_3",
         "tile_base"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.009921433093382207,
       "parts": [
         "cleat_4",
         "entry_lip"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007553446975430114,
       "parts": [
         "cleat_4",
         "exit_lip"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02762997105957955,
       "parts": [
         "cleat_5",
         "tile_base"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.009921433093382207,
       "parts": [
         "cleat_6",
         "entry_lip"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007553446975430114,
       "parts": [
         "cleat_6",
         "exit_lip"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.01503668442197259,
       "parts": [
         "cleat_6",
         "tile_base"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02762997105957955,
       "parts": [
         "cleat_7",
         "tile_base"
       ],
+      "rest": 0.00038214772859901955,
       "suppressed": false
     },
     {

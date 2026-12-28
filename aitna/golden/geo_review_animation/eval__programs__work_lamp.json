@@ -2,26 +2,42 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.039752348058775644,
       "parts": [
         "base",
         "head"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.1813373546314058,
       "parts": [
         "base",
         "upper_arm"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.060289777298081944,
+      "parts": [
+        "head",
+        "upper_arm"
+      ],
+      "rest": 0.0371056213350952,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.02327891978275064,
       "parts": [
         "lower_arm",
         "upper_arm"
       ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],

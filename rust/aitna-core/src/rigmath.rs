@@ -367,6 +367,20 @@ pub fn sweep_value(meta: &ChannelMeta, phase: f64, ease: Option<&dyn Fn(f64) -> 
     lo + (hi - lo) * u
 }
 
+/// The least sample count from `n` up that shares no factor with any of `cycles`.
+///
+/// A channel that runs `c` cycles in a shared loop, read at `n` even samples,
+/// shows `n / gcd(n, c)` phases. At this count each channel shows all of them.
+/// The Python twin is `aitna/rigmath.py::fair_count`.
+pub fn fair_count(n: usize, cycles: impl Iterator<Item = i64> + Clone) -> usize {
+    fn gcd(a: i64, b: i64) -> i64 {
+        if b == 0 { a } else { gcd(b, a % b) }
+    }
+    (n.max(1)..)
+        .find(|&k| cycles.clone().all(|c| gcd(k as i64, c.max(1)) == 1))
+        .expect("one more than a multiple of every cycle count is such a count")
+}
+
 /// Seconds per cycle for a channel that declares neither `period:` nor
 /// `rate:` — the ONE authority for a periodless clip's real-time length.
 /// [`clip_duration`] is its only reader, and every export path calls that.
@@ -425,6 +439,13 @@ pub fn loop_timebase(periods: &[f64]) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fair_count_shares_no_factor_with_a_cycle_count() {
+        let at = |n, c: &[i64]| fair_count(n, c.iter().copied());
+        assert_eq!((at(12, &[]), at(12, &[1, 5]), at(12, &[2])), (12, 12, 13));
+        assert_eq!((at(12, &[9, 4, 12, 6]), at(12, &[13, 2]), at(8, &[3])), (13, 15, 8));
+    }
 
     fn jt(kind: JointKind, pivot: Vec3, axis: Vec3) -> Joint {
         Joint {

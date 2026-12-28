@@ -2,18 +2,22 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.13156057493427886,
       "parts": [
         "drum",
         "lid"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.04999999711290438,
       "parts": [
         "lid",
         "pedestal"
       ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],
