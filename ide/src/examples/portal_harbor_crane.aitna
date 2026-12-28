@@ -1,0 +1,1125 @@
+# PORTAL HARBOR CRANE - a level-luffing dockside crane at work.
+#
+# SCALE 1:20. One unit is 20 m, so a 14 m rail gauge is 0.70. The mechanism
+# library is sized for a bench, and at this scale its rams are 8 m rams.
+# AXES. The rails run along X. +Y is the water, +Z is up. The boom points at +Y
+# when the slew angle is 0.
+#
+# THE WORK CYCLE. One param, `cycle`, drives every joint. The grab goes down open
+# into the barge, closes, goes up; the crane slews, luffs in and travels; the grab
+# goes down to the hopper, opens, and all of it goes back.
+#   LEVEL LUFFING  `reach_at` states the radius of the load and `load_z` its
+#                  height. The luffing angle, the length of the ropes, the stroke of
+#                  the rams and the turn of the drums all FOLLOW from these two.
+#   THE RAMS       `ram_span` is the pin-to-pin distance (the cosine rule), so
+#                  the eye of a ram stays on its pin at every luffing angle.
+#   THE ROPES      A rig has rigid parts only, so a rope that changes its
+#                  length is a nest of thin tubes that slide in each other.
+#
+# MECHANISMS FROM THE LIBRARY. Two `clevis` feet carry two `strut` rams. A `guide`
+# moves the ballast back when the boom goes out. A `yoke` points the searchlight at
+# the load. Each payload rides the `pad` of its mechanism.
+#
+# WHY THE POSES ARE `fn`s OF THE CYCLE. A joint names the params that DRIVE it. A
+# size such as `boom_length` changes the pose laws too, but nobody moves it on a
+# built crane. A `fn` that takes the cycle as its argument keeps the two apart.
+# ---- from clevis_hinge.aitna ----
+# clevis_hinge — a reusable, mechanically PLAUSIBLE pin hinge.
+# The pin is fixed in the bracket's ears (one rigid body). The tongue swings
+# on a bored knuckle with real running clearance, so nothing interpenetrates
+# at any size or at any bend. Mount it by `foot`, build onto `pad` (the end of
+# the arm), and drive `bend`:
+#
+#     import "clevis_hinge" as ch
+#     attach ch.clevis(bend: 0.65 + sin(sway) * 0.8, arm_length: 0.3)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one: the
+# sizes below are free, and the shape derives the rest (bore, knuckle, ears,
+# plate, pin length, axis height).
+# SWING. The shape derives the clear range from the sizes and holds `bend`
+# inside it: a long, thick or low arm stops before it reaches the plate or the
+# face the hinge stands on. A payload on `pad` is not in that range.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
+# MATERIALS. Finish the parts of an instance: `finish my_hinge.bracket
+# with:brass`, `finish my_hinge.tongue with:brass`.
+let ch_steel: Material = material(name: "HingeSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+let ch_amber: Material = material(name: "HingeAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
+
+let ch_slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
+
+ch_clevis = shape {
+  param bend: angle in -0.2..1.5 = 0.35
+  param pin_radius: distance in 0.008..0.04 = 0.02
+  param tongue_width: distance in 0.03..0.2 = 0.08  # along the pin
+  param arm_length: distance in 0.1..0.6 = 0.19  # from the pin axis to `pad`
+  param arm_thickness: distance in 0.008..0.06 = 0.03
+  param stock: distance in 0.01..0.04 = 0.02  # plate and ear thickness
+  param clearance: distance in 0.0015..0.006 = 0.003  # radial, bore over pin
+  # derived sizes. The knuckle keeps a wall of 0.6 pin radii around the bore,
+  # and it is never thinner than the arm it carries.
+  let bore_radius: distance = pin_radius + clearance
+  let knuckle_radius: distance = max(pin_radius * 1.6 + clearance, arm_thickness)
+  let side_gap: distance = clearance * 5 / 3  # tongue to ear, per side
+  let ear_inner: distance = tongue_width / 2 + side_gap
+  let ear_outer: distance = ear_inner + stock
+  let plate_half_x: distance = ear_outer + stock * 1.25
+  let plate_half_y: distance = knuckle_radius * 2
+  let axis_rise: distance = knuckle_radius * 10 / 7  # pin axis above the plate
+  let axis_z: distance = stock + axis_rise
+  let pin_end: distance = ear_outer + stock / 2
+  # the clear swing. The arm keeps one clearance off the obstacle. It meets
+  # three: the mounting face (the tip, `to_face`), the plate's top (the tip of
+  # a short arm, `to_plate`) and the plate's rim (the underside of a long arm,
+  # `to_rim`). Past vertical the bracket is symmetric, so one limit gives both.
+  let arm_half: distance = arm_thickness / 2 + clearance
+  let tip_radius: distance = sqrt(arm_length * arm_length + arm_half * arm_half)
+  let rim_radius: distance = sqrt(plate_half_y * plate_half_y + axis_rise * axis_rise)
+  let tip_angle: angle = atan2(arm_half, arm_length)
+  let to_face: angle = asin(min(1, axis_z / tip_radius)) - tip_angle
+  let to_plate: angle = asin(min(1, axis_rise / tip_radius)) - tip_angle
+  let to_rim: angle = atan2(axis_rise, plate_half_y) - asin(arm_half / rim_radius)
+  let dip: angle = min(to_face, max(to_plate, to_rim))
+  let held_bend: angle = min(max(bend, -dip), pi + dip)
+  # everything round lives ON the pin axis: X-aligned, centred at axis_z
+  fn on_pin(r: distance, l: distance): Solid = cyl(r, l) |> roty(pi / 2) |> move((0, 0, axis_z))
+  # bracket: base plate + two eared cheeks + the pin, ONE rigid body (a real
+  # clevis pin is fixed in its ears).
+  let plate: Solid = box((-plate_half_x, -plate_half_y, 0), (plate_half_x, plate_half_y, stock))
+  let boss: Solid = on_pin(knuckle_radius, stock)
+  let ear_mid: distance = (ear_inner + ear_outer) / 2
+  let ear_r: Solid = box((ear_inner, -knuckle_radius, stock), (ear_outer, knuckle_radius, axis_z)) ∪ (boss |> move((ear_mid, 0, 0)))
+  let ear_l: Solid = box((-ear_outer, -knuckle_radius, stock), (-ear_inner, knuckle_radius, axis_z)) ∪ (boss |> move((-ear_mid, 0, 0)))
+  part bracket = plate ∪ ear_l ∪ ear_r ∪ on_pin(pin_radius, pin_end * 2)
+  # tongue: a knuckle bored over the pin, fitting between the ears, carrying a
+  # flat arm that starts inside the knuckle wall.
+  let arm_root: distance = knuckle_radius * 6 / 7
+  let arm: Solid = box((-tongue_width / 2, arm_root, axis_z - arm_thickness / 2), (tongue_width / 2, arm_length, axis_z + arm_thickness / 2))
+  part tongue = on_pin(knuckle_radius, tongue_width) ∪ arm ∖ on_pin(bore_radius, tongue_width * 1.25)
+  anchor pin_ax = axis(segment((-pin_end, 0, axis_z), (pin_end, 0, axis_z)))
+  anchor foot = (planar(normal: (0, 0, -1)) on bracket) @ center
+  anchor pad = (planar(normal: (0, 1, 0)) on tongue) @ center
+  joint swing = hinge tongue to:pin_ax -> a = held_bend
+  finish bracket with:ch_steel
+  finish tongue with:ch_amber
+}
+
+# ---- from piston_ram.aitna ----
+# piston_ram — a reusable telescopic actuator: blind-bored sleeve + rod + eye.
+# The sleeve is REALLY hollow (a blind bore in a barrel — never a solid the rod
+# would sweep through), the rod runs a real radial clearance, and the stroke is
+# bounded both ways: the rod never bottoms in the bore and never leaves it.
+# Mount it by `foot`, build onto `pad` (the top of the rod-end eye) or pin a
+# load through the eye's axis `eye_ax`, and drive `reach`:
+#
+#     import "piston_ram" as pr
+#     attach pr.strut(reach: 0.5 + sin(pump) * 0.5, stroke_length: 0.2)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one. The
+# bore, the barrel and the rod length follow from them: the rod keeps 1.25 rod
+# radii of engagement at full reach.
+# THE EYE is one solid piece with the rod. `eye_sink` is how far it sinks into the
+# rod end, as a fraction of the eye's wall.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
+# MATERIALS. Finish the parts of an instance: `finish my_ram.sleeve
+# with:brass`, `finish my_ram.piston with:brass`.
+let pr_steel: Material = material(name: "RamSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+let pr_amber: Material = material(name: "RodAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
+
+let pr_slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
+
+pr_strut = shape {
+  param reach: ratio in 0..1 = 0.25  # 0 = retracted, 1 = one full stroke out
+  param rod_radius: distance in 0.008..0.05 = 0.024
+  param stroke_length: distance in 0.02..0.4 = 0.08
+  param eye_bore: distance in 0.004..0.03 = 0.017  # radius of the pin hole
+  param eye_sink: ratio in 0.2..0.8 = 0.5
+  param wall: distance in 0.003..0.012 = 0.005  # barrel wall; flange and eye scale with it
+  param clearance: distance in 0.0015..0.005 = 0.003  # radial, bore over rod
+  # derived sizes, bottom to top: flange, bore floor, a cushion under the
+  # retracted rod, the stroke, the engagement that stays in the bore
+  let bore_radius: distance = rod_radius + clearance
+  let barrel_radius: distance = bore_radius + wall
+  let floor_z: distance = wall * 6
+  let rod_bottom: distance = floor_z + wall * 4
+  let barrel_height: distance = rod_bottom + stroke_length + rod_radius * 1.25
+  let rod_top: distance = barrel_height + wall * 10
+  let rod_length: distance = rod_top - rod_bottom
+  let eye_wall: distance = wall * 2.6
+  let eye_radius: distance = eye_bore + eye_wall
+  let eye_z: distance = rod_top + eye_radius - eye_wall * eye_sink
+  let held_reach: ratio = min(max(reach, 0), 1)
+  # sleeve: barrel + base flange, blind-bored from the top
+  let barrel: Solid = cyl(barrel_radius, barrel_height) |> move((0, 0, barrel_height / 2))
+  let flange: Solid = cyl(barrel_radius + eye_wall, wall * 4) |> move((0, 0, wall * 2))
+  let bore: Solid = cyl(bore_radius, barrel_height) |> move((0, 0, floor_z + barrel_height / 2))
+  part sleeve = barrel ∪ flange ∖ bore
+  # piston: rod (authored retracted) + rod-end eye — a washer (extruded
+  # annulus) turned onto the X pin axis
+  let rod: Solid = cyl(rod_radius, rod_length) |> move((0, 0, rod_bottom + rod_length / 2))
+  let eye: Solid = annulus(eye_bore, eye_radius) |> extrude(wall * 4) |> move((0, 0, -wall * 2)) |> roty(pi / 2) |> move((0, 0, eye_z))
+  part piston = rod ∪ eye
+  anchor stroke = segment((0, 0, rod_bottom), (0, 0, rod_bottom + stroke_length))
+  anchor foot = (planar(normal: (0, 0, -1)) on sleeve) @ center
+  anchor pad = (planar(normal: (0, 0, 1)) on piston) @ center
+  anchor eye_ax = axis(segment((-wall * 4, 0, eye_z), (wall * 4, 0, eye_z)))
+  joint extend = slide piston to:stroke -> e = held_reach
+  finish sleeve with:pr_steel
+  finish piston with:pr_amber
+}
+
+# ---- from rail_slide.aitna ----
+# rail_slide — a reusable linear guide: rail + wrapping carriage.
+# The carriage saddles a raised guide rib with real running clearance (groove
+# walls, rib top and ride height off the bed), and end stops retain it — the
+# stroke is bounded so it never strikes them. Mount the rail by its `foot` port,
+# put a payload on the carriage's `pad` port (`saddle` is its older name; the
+# payload rides the slide), and drive `travel`:
+#
+#     import "rail_slide" as rs
+#     attach rs.guide(travel: 0.5 + sin(run) * 0.5, rail_length: 1.2)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one. The
+# stroke is what the rail leaves free between its stops. A payload wider than
+# the carriage passes over the stops, because `pad` is higher than they are.
+# MATERIALS. Finish the parts of an instance: `finish my_guide.rail
+# with:brass`, `finish my_guide.carriage with:brass`.
+let rs_steel: Material = material(name: "RailSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+let rs_amber: Material = material(name: "CarriageAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
+
+let rs_slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
+
+rs_guide = shape {
+  param travel: ratio in 0..1 = 0.15  # 0 and 1 are the two ends of the stroke
+  param rail_length: distance in 0.3..2 = 0.6
+  param rail_width: distance in 0.08..0.3 = 0.1
+  param rib_width: distance in 0.012..0.04 = 0.028
+  param carriage_length: distance in 0.05..0.15 = 0.11
+  param stock: distance in 0.01..0.04 = 0.03  # bed, end stops, carriage plate
+  param clearance: distance in 0.001..0.005 = 0.002  # groove, rib top, ride height
+  # derived sizes
+  let rail_half: distance = rail_length / 2
+  let bed_half: distance = rail_width / 2
+  let rib_half: distance = rib_width / 2
+  let rib_top: distance = stock + rib_width * 8 / 7
+  let stop_face: distance = rail_half - stock  # inner face of an end stop
+  let carriage_half: distance = carriage_length / 2
+  let saddle_half: distance = bed_half * 0.9
+  let plate_bottom: distance = rib_top + clearance
+  let plate_top: distance = plate_bottom + stock + clearance / 2
+  let stop_top: distance = plate_top - stock / 3
+  let stroke_half: distance = stop_face - carriage_half - clearance * 2.5
+  let held_travel: ratio = min(max(travel, 0), 1)
+  # rail: bed + guide rib + two retaining end stops, one rigid body
+  let bed: Solid = box((-rail_half, -bed_half, 0), (rail_half, bed_half, stock))
+  let rib: Solid = box((-rail_half, -rib_half, stock), (rail_half, rib_half, rib_top))
+  let stop_a: Solid = box((-rail_half, -bed_half, 0), (-stop_face, bed_half, stop_top))
+  let stop_b: Solid = box((stop_face, -bed_half, 0), (rail_half, bed_half, stop_top))
+  part rail = bed ∪ rib ∪ stop_a ∪ stop_b
+  # carriage: a saddle wrapping the rib — top plate over two skirts; authored at
+  # the stroke START (the slide segment IS the stroke)
+  let groove_half: distance = rib_half + clearance
+  let ride_z: distance = stock + clearance
+  let plate: Solid = box((-carriage_half, -saddle_half, plate_bottom), (carriage_half, saddle_half, plate_top))
+  let skirt_l: Solid = box((-carriage_half, -saddle_half, ride_z), (carriage_half, -groove_half, plate_top))
+  let skirt_r: Solid = box((-carriage_half, groove_half, ride_z), (carriage_half, saddle_half, plate_top))
+  part carriage = plate ∪ skirt_l ∪ skirt_r |> move((-stroke_half, 0, 0))
+  anchor stroke = segment((-stroke_half, 0, rib_top), (stroke_half, 0, rib_top))
+  anchor foot = (planar(normal: (0, 0, -1)) on rail) @ center
+  anchor pad = (planar(normal: (0, 0, 1)) on carriage) @ center
+  anchor saddle = (planar(normal: (0, 0, 1)) on carriage) @ center
+  joint glide = slide carriage to:stroke -> s = held_travel
+  finish rail with:rs_steel
+  finish carriage with:rs_amber
+}
+
+# ---- from double_clevis.aitna ----
+# double_clevis — the ACTUATED two-axis mount: a vertical-pin clevis stage
+# (yaw) whose swing arm carries a horizontal-pin clevis stage (pitch) at its
+# end. This is real servo-yoke hardware — the mechanically honest hip for a
+# hexapod/octopod leg (a ball joint articulates but cannot be driven; two
+# pinned stages can). Both stages follow the clevis law: pins FIXED in their
+# forks (one rigid body), knuckles bored with a real running clearance. The
+# pitch axis rides the yaw — the same stacked-hinge composition an arthropod hip
+# uses. Mount by `foot`, build the limb off `pad`, drive `swing`/`lift`:
+#
+#     import "double_clevis" as dc
+#     attach dc.yoke(swing: sin(gait) * 0.6, lift: cos(gait) * 0.4, limb_length: 0.2)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one: the
+# post, the lugs and the base scale with the kingpin, the ears with the
+# cross-pin.
+# MOTION. The shape derives both clear ranges and holds `swing` and `lift`
+# inside them. Pitch-down is the short one: the tongue's underside meets the tail
+# of the arm (at -0.406 rad for the default sizes).
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
+# MATERIALS. Finish the parts of an instance: `finish my_yoke.tongue
+# with:brass`; the others are `frame` and `swing_arm`.
+let dc_steel: Material = material(name: "YokeSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+let dc_amber: Material = material(name: "YokeAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
+
+let dc_slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
+
+dc_yoke = shape {
+  param swing: angle in -0.7..0.7 = 0.25  # yaw about the vertical kingpin
+  param lift: angle in -0.5..0.5 = 0.15  # pitch about the cross-pin
+  param pin_radius: distance in 0.008..0.02 = 0.011  # kingpin; the cross-pin is 9/11 of it
+  param arm_length: distance in 0.095..0.4 = 0.11  # kingpin axis to cross-pin axis
+  param limb_length: distance in 0.05..0.4 = 0.11  # cross-pin axis to `pad`
+  param limb_width: distance in 0.012..0.06 = 0.024
+  param stock: distance in 0.012..0.03 = 0.02  # lug thickness; the arm is twice as deep
+  param clearance: distance in 0.0015..0.004 = 0.003  # radial, both bores
+  # derived sizes, stage 1 (the kingpin stage scales with `king_wall`)
+  let king_wall: distance = pin_radius * 10 / 11
+  let king_bore: distance = pin_radius + clearance
+  let king_sleeve: distance = king_bore + king_wall
+  let king_y: distance = king_wall * 2
+  let lug_half: distance = king_wall * 2
+  let base_top: distance = stock * 4 / 5
+  let lug_lo_top: distance = base_top + stock
+  let sleeve_bottom: distance = lug_lo_top + clearance * 2  # end float
+  let sleeve_height: distance = stock * 2.4
+  let lug_hi_bottom: distance = sleeve_bottom + sleeve_height + clearance * 2
+  let post_top: distance = lug_hi_bottom + stock
+  # stage 2 (scales with the cross-pin)
+  let cross_radius: distance = pin_radius * 9 / 11
+  let cross_bore: distance = cross_radius + clearance
+  let cross_sleeve: distance = cross_bore + cross_radius * 2 / 3
+  let limb_half: distance = limb_width / 2
+  let ear_inner: distance = limb_half + clearance * 2 / 3
+  let ear_outer: distance = ear_inner + cross_radius * 4 / 3
+  let ear_half: distance = cross_radius * 5 / 3  # half depth of an ear, along the arm
+  let arm_half: distance = limb_half + cross_radius * 2 / 3
+  let arm_bottom: distance = sleeve_bottom + stock / 5
+  let arm_top: distance = arm_bottom + stock * 2
+  let cross_y: distance = king_y + arm_length
+  let cross_drop: distance = cross_sleeve + clearance * 4 / 3  # cross-pin axis above the arm
+  let cross_z: distance = arm_top + cross_drop
+  let arm_tail: distance = cross_radius * 20 / 9  # the arm past the cross-pin axis
+  let limb_under: distance = cross_radius * 4 / 3  # the stub's underside below the axis
+  let limb_root: distance = cross_bore + cross_radius / 3
+  let king_c: Vec3 = (0, king_y, (base_top + post_top) / 2)  # kingpin axis centre (stage 1)
+  let cross_c: Vec3 = (0, cross_y, cross_z)  # cross-pin axis centre (stage 2)
+  # the clear yaw: the arm's side meets the front corner of the post. It stops at
+  # a quarter turn in any case.
+  let post_front: distance = king_wall * 4  # behind the kingpin axis
+  let post_reach: distance = sqrt(lug_half * lug_half + post_front * post_front)
+  let swing_limit: angle = min(pi / 2, atan2(post_front, lug_half) + pi / 2 - asin(min(1, (arm_half + clearance) / post_reach)))
+  let held_swing: angle = min(max(swing, -swing_limit), swing_limit)
+  # the clear pitch-down: the stub's underside meets the arm's tail, or its tip
+  # meets the base plate. The margin is a tenth of the clearance, because the
+  # range is short.
+  let tail_reach: distance = sqrt(arm_tail * arm_tail + cross_drop * cross_drop)
+  let to_tail: angle = atan2(cross_drop, arm_tail) - asin((limb_under + clearance / 10) / tail_reach)
+  let limb_reach: distance = sqrt(limb_length * limb_length + limb_under * limb_under)
+  let to_base: angle = asin(min(1, (cross_z - base_top - clearance) / limb_reach)) - atan2(limb_under, limb_length)
+  let held_lift: angle = min(max(lift, -min(to_tail, to_base)), pi / 2)
+  # stage 1 frame: base plate + back post + two lugs + the vertical KINGPIN
+  # fixed through them — one rigid body
+  let base: Solid = box((-king_wall * 7, -king_wall * 5, 0), (king_wall * 7, king_wall * 5, base_top))
+  let post: Solid = box((-lug_half, -king_wall * 5, base_top), (lug_half, king_y - post_front, post_top))
+  let lug_lo: Solid = box((-lug_half, king_y - post_front, base_top), (lug_half, king_y + king_wall * 2.5, lug_lo_top))
+  let lug_hi: Solid = box((-lug_half, king_y - post_front, lug_hi_bottom), (lug_half, king_y + king_wall * 2.5, post_top))
+  let kingpin: Solid = cyl(pin_radius, post_top) |> move(king_c)
+  part frame = base ∪ post ∪ lug_lo ∪ lug_hi ∪ kingpin
+  # stage 1 swing arm: a knuckle sleeve (extruded annulus) riding the kingpin
+  # between the lugs, carrying the arm — whose far end IS stage 2's fork: two
+  # ears with the horizontal CROSS-PIN fixed through them
+  let knuckle_y: Solid = annulus(king_bore, king_sleeve) |> extrude(sleeve_height) |> move((0, king_y, sleeve_bottom))
+  let arm: Solid = box((-arm_half, king_y + king_sleeve * 5 / 6, arm_bottom), (arm_half, cross_y + arm_tail, arm_top))
+  let ear_top: distance = cross_z + cross_radius * 22 / 9
+  let ear_l: Solid = box((-ear_outer, cross_y - ear_half, arm_top), (-ear_inner, cross_y + ear_half, ear_top))
+  let ear_r: Solid = box((ear_inner, cross_y - ear_half, arm_top), (ear_outer, cross_y + ear_half, ear_top))
+  let cross_end: distance = ear_outer + cross_radius * 2 / 3
+  let cross_pin: Solid = cyl(cross_radius, cross_end * 2) |> roty(pi / 2) |> move(cross_c)
+  part swing_arm = knuckle_y ∪ arm ∪ ear_l ∪ ear_r ∪ cross_pin
+  # stage 2 tongue: a knuckle sleeve on the cross-pin between the ears,
+  # carrying the limb stub — narrower than the ear gap so it pitches clear
+  let knuckle_p: Solid = annulus(cross_bore, cross_sleeve) |> extrude(limb_width) |> move((0, 0, -limb_half)) |> roty(pi / 2) |> move(cross_c)
+  let stub: Solid = box((-limb_half, cross_y + limb_root, cross_z - limb_under), (limb_half, cross_y + limb_length, cross_z + cross_radius * 2))
+  part tongue = knuckle_p ∪ stub
+  anchor king_ax = axis(segment((0, king_y, base_top + stock / 5), (0, king_y, post_top - stock / 5)))
+  anchor cross_ax = axis(segment((-cross_end, cross_y, cross_z), (cross_end, cross_y, cross_z)))
+  anchor foot = (planar(normal: (0, 0, -1)) on frame) @ center
+  anchor pad = (planar(normal: (0, 1, 0)) on tongue) @ center
+  joint yaw = hinge swing_arm to:king_ax -> y = held_swing
+  joint pitch = hinge tongue on yaw to:cross_ax -> p = held_lift
+  finish frame with:dc_steel
+  finish swing_arm with:dc_steel
+  finish tongue with:dc_amber
+}
+
+# ---- scalar vocabulary ------------------------------------------------------
+fn mixn(a: Scalar, b: Scalar, t: Scalar): Scalar = a + (b - a) * t
+fn ramp(x: Scalar, lo: Scalar, hi: Scalar): Scalar = min(max((x - lo) / (hi - lo), 0), 1)
+fn ease(x: Scalar, lo: Scalar, hi: Scalar): Scalar = {
+  let t: Scalar = min(max((x - lo) / (hi - lo), 0), 1)
+  result t * t * (3 - 2 * t)
+}
+# 1 when an option equals k, else 0: the copy count of an optional part
+fn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))
+
+# ---- steelwork vocabulary ---------------------------------------------------
+# `soft` is 1 as a float. Steelwork does not need the exact tier, and the float tier
+# evaluates in a fraction of the time.
+let soft: Scalar = varpi / varpi
+# A bar starts a hair past a, so two bars that meet at a node share no vertex.
+fn bar(a: Vec, b: Vec, r: Scalar): Solid = sweep(ngon(6, r * soft)) along (segment(a * (0.996 * soft) + b * 0.004, b * soft))
+fn slab(centre: Vec, extent: Vec): Solid = cube(extent * soft) |> move(centre * soft)
+# a post, tapered from a lower section to an upper section
+fn taper(foot: Vec, foot_w: Scalar, foot_d: Scalar, head: Vec, head_w: Scalar, head_d: Scalar): Solid = loft(
+  quad(foot_w, foot_d) |> move(foot), quad(head_w, head_d) |> move(head))
+# a hand rail, a knee rail and the posts from a to b. The end b has no post, so a
+# loop of railings has one post per corner.
+fn railing(a: Vec, b: Vec, posts: Scalar): Group = group([
+  map(count: posts) of { k: index -> bar(a + (b - a) * (k / posts), a + (b - a) * (k / posts) + (0, 0, 0.055), 0.0018) },
+  bar(a + (0, 0, 0.055), b + (0, 0, 0.055), 0.0022),
+  bar(a + (0, 0, 0.029), b + (0, 0, 0.029), 0.0014)])
+# two stiles and the rungs; `across` is half the width as a vector
+fn ladder(a: Vec, b: Vec, across: Vec, rungs: Scalar): Group = group([
+  bar(a - across, b - across, 0.0022), bar(a + across, b + across, 0.0022),
+  map(count: rungs) of { k: index -> bar(a + (b - a) * ((k + 0.5) / rungs) - across, a + (b - a) * ((k + 0.5) / rungs) + across, 0.0014) }])
+# a wheel or a drum on an axis along X or Y
+fn drum_x(r: Scalar, l: Scalar): Solid = cyl(r * soft, l * soft) |> roty(pi / 2)
+fn drum_y(r: Scalar, l: Scalar): Solid = cyl(r * soft, l * soft) |> rotx(pi / 2)
+
+# ---- colour and materials ---------------------------------------------------
+fn hue_chan(h: Scalar, s: Scalar): Scalar = 1 - s * (0.5 - 0.5 * cos(tau * h))
+fn hue_rgb(h: Scalar, s: Scalar, v: Scalar): Vec = {
+  let r: Scalar = hue_chan(h, s)
+  let g: Scalar = hue_chan(h - 1 / 3, s)
+  let b: Scalar = hue_chan(h + 1 / 3, s)
+  result (v * r * r, v * g * g, v * b * b)
+}
+# paint with chips down to the primer and rust; one mask drives colour and gloss
+fn paint(tint: Vec, wear: Scalar): Material = {
+  let chips: Texture = smoothstep(pattern(noise, pitch: 0.035), 0.70 - 0.10 * wear, 0.715 - 0.10 * wear)
+  result material(
+    base_colour: mix(tint, (0.16, 0.055, 0.025), mask: chips),
+    roughness: 0.36 + 0.45 * chips, metallic: 0.05)
+}
+# the same paint with no texture, for small parts: each textured material is one bake
+fn flat_paint(tint: Vec): Material = material(base_colour: tint, roughness: 0.4, metallic: 0.05)
+let house_white: Vec = (0.60, 0.61, 0.58)
+let graphite: Material = material(base_colour: (0.028, 0.031, 0.036), metallic: 0.4, roughness: 0.5)
+let bright_steel: Material = material(base_colour: (0.55, 0.57, 0.6), metallic: 1, roughness: 0.3)
+let rope_steel: Material = material(base_colour: (0.12, 0.12, 0.13), metallic: 0.8, roughness: 0.45)
+let galvanized: Material = material(base_colour: (0.42, 0.44, 0.46), metallic: 0.8, roughness: 0.45)
+let worn_steel: Material = material(base_colour: (0.13, 0.135, 0.14), metallic: 0.75, roughness: 0.42)
+let rubber: Material = material(base_colour: (0.012, 0.012, 0.013), roughness: 0.85)
+let glass: Material = material(base_colour: (0.02, 0.05, 0.07), metallic: 0.3, roughness: 0.06)
+let safety_yellow: Material = material(base_colour: (0.85, 0.50, 0.01), roughness: 0.45)
+let safety_red: Material = material(base_colour: (0.62, 0.02, 0.015), roughness: 0.4)
+let white_coat: Material = material(base_colour: (0.72, 0.72, 0.69), roughness: 0.4)
+
+# Four wheels in two trucks under one equalizer. `foot` mates with the sill.
+bogie_set = shape {
+  param wheel_turn: angle in 0..tau = 0
+  param wheel_radius: distance in 0.02..0.03 = 0.024
+  param paint_hue: ratio in 0..1 = 0.1
+  param paint_value: ratio in 0..1 = 0.8
+  let axle: distance = 0.075  # below the sill
+  part equalizer = group([
+    slab((0, 0, -0.012), (0.17, 0.034, 0.024)),
+    slab((-0.062, 0, -0.03), (0.02, 0.024, 0.02)), slab((0.062, 0, -0.03), (0.02, 0.024, 0.02))])
+  part trucks = group([
+    mirror(axis: x) of { group([
+      slab((0.0645, 0.018, -0.055), (0.112, 0.006, 0.042)), slab((0.0645, -0.018, -0.055), (0.112, 0.006, 0.042)),
+      slab((0.0645, 0, -0.0395), (0.108, 0.03, 0.007))]) }])
+  part motors = group([
+    drum_y(0.013, 0.04) |> move((0.034, 0.043, -axle)), drum_y(0.013, 0.04) |> move((-0.034, 0.043, -axle)),
+    slab((0.146, 0, -0.07), (0.014, 0.03, 0.03)), slab((-0.146, 0, -0.07), (0.014, 0.03, 0.03))])
+  fn wheel(x: Scalar): Solid = (revolve(polyline([
+    (0.004, 0, -0.012), (wheel_radius, 0, -0.012), (wheel_radius, 0, 0.007), (wheel_radius + 0.004, 0, 0.0085),
+    (wheel_radius + 0.004, 0, 0.012), (0.4 * wheel_radius, 0, 0.012), (0.4 * wheel_radius, 0, 0.009), (0.004, 0, 0.009), (0.004, 0, -0.012)]))
+    |> rotx(pi / 2) |> move((x, 0, -axle)))
+  part wheel_a = wheel(-0.095)
+  part wheel_b = wheel(-0.034)
+  part wheel_c = wheel(0.034)
+  part wheel_d = wheel(0.095)
+  joint roll_a = hinge wheel_a to:(axis(segment((-0.095, -0.02, -axle), (-0.095, 0.02, -axle)))) -> a = wheel_turn
+  joint roll_b = hinge wheel_b to:(axis(segment((-0.034, -0.02, -axle), (-0.034, 0.02, -axle)))) -> a = wheel_turn
+  joint roll_c = hinge wheel_c to:(axis(segment((0.034, -0.02, -axle), (0.034, 0.02, -axle)))) -> a = wheel_turn
+  joint roll_d = hinge wheel_d to:(axis(segment((0.095, -0.02, -axle), (0.095, 0.02, -axle)))) -> a = wheel_turn
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, 1), up: (0, 1, 0))
+  finish equalizer with: flat_paint(hue_rgb(paint_hue, 0.95, paint_value))
+  finish trucks with: graphite
+  finish motors with: safety_yellow
+  finish wheel_a with: bright_steel
+  finish wheel_b with: bright_steel
+  finish wheel_c with: bright_steel
+  finish wheel_d with: bright_steel
+}
+
+# What hangs on the ropes: 0 a clamshell grab, 1 a container spreader, 2 a hook
+# block. The origin is the lower end of the ropes. `turn` is the rotator, so the
+# load keeps its heading while the crane slews.
+crane_tool = shape {
+  param tool: index in <0, 1, 2> = 0
+  param jaw: ratio in 0..1 = 0  # 0 closed, 1 open
+  param turn: angle in -3.2..3.2 = 0
+  param loaded: index in <0, 1> = 1
+  param cargo_hue: ratio in 0..1 = 0.55
+  let jaw_z: distance = -0.115
+  part rotator_cap = cyl(0.026, 0.010) |> move((0, 0, -0.005))
+  part swivel = cyl(0.018, 0.020) |> move((0, 0, -0.0205))
+  # one half of the grab, its hinge on the X axis: a curved plate, two cheeks, ribs
+  fn cheek(x: Scalar): Solid = polygon([(0.0035, -0.0125), (0.0125, -0.0035), (0.085, -0.02), (0.097, -0.08), (0.058, -0.135), (0.0035, -0.158)])
+    |> extrude(0.007) |> rotx(pi / 2) |> rotz(pi / 2) |> move((x, 0, 0))
+  fn shell_half(): Group = group([
+    polygon([(0.0125, -0.0035), (0.085, -0.02), (0.097, -0.08), (0.058, -0.135), (0.0035, -0.158), (0.0035, -0.150), (0.053, -0.128), (0.089, -0.079), (0.078, -0.027), (0.0125, -0.012)])
+      |> extrude(0.160) |> rotx(pi / 2) |> rotz(pi / 2) |> move((-0.08, 0, 0)),
+    cheek(-0.087), cheek(0.080),
+    map(count: 3) of { k: index -> polygon([(0.085, -0.02), (0.093, -0.02), (0.106, -0.082), (0.063, -0.144), (0.058, -0.135), (0.097, -0.08)])
+      |> extrude(0.006) |> rotx(pi / 2) |> rotz(pi / 2) |> move((-0.055 + 0.052 * k, 0, 0)) }])
+  fn flipper(x: Scalar, side: Scalar): Solid = slab((x, side * 0.070, jaw_z + 0.006), (0.03, 0.006, 0.05))
+  part head = group([
+    map(count: when_is(tool, 0)) of { k: index -> group([
+      slab((0, 0, -0.045), (0.12, 0.05, 0.03)),
+      slab((-0.096, 0, -0.082), (0.01, 0.026, 0.09)), slab((0.096, 0, -0.082), (0.01, 0.026, 0.09)),
+      slab((0, 0, -0.043), (0.198, 0.022, 0.018)),
+      drum_x(0.008, 0.2) |> move((0, 0, jaw_z))]) },
+    map(count: when_is(tool, 1)) of { k: index -> group([
+      slab((0, 0, -0.045), (0.09, 0.07, 0.03)), slab((0, 0, -0.072), (0.36, 0.05, 0.026)),
+      mirror(axis: x) of { group([
+        slab((0.24, 0.014, -0.072), (0.12, 0.014, 0.018)), slab((0.24, -0.014, -0.072), (0.12, 0.014, 0.018)),
+        slab((0.297, 0, -0.072), (0.018, 0.122, 0.024)),
+        slab((0.297, 0.054, -0.088), (0.012, 0.010, 0.010)), slab((0.297, -0.054, -0.088), (0.012, 0.010, 0.010))]) }]) },
+    map(count: when_is(tool, 2)) of { k: index -> group([
+      slab((-0.017, 0, -0.065), (0.006, 0.06, 0.075)), slab((0.017, 0, -0.065), (0.006, 0.06, 0.075)),
+      slab((0, 0, -0.034), (0.038, 0.03, 0.012)), drum_x(0.026, 0.02) |> move((0, 0, -0.068)),
+      cyl(0.008, 0.03) |> move((0, 0, -0.112)),
+      sweep(disc(0.007)) along (arc((0, 0, 0), 0.022, -pi * 0.9, pi / 2)) |> rotx(pi / 2) |> move((0, 0, -0.148))]) }])
+  part jaw_front = group([
+    map(count: when_is(tool, 0)) of { k: index -> shell_half() |> move((0, 0, jaw_z)) },
+    map(count: when_is(tool, 1)) of { k: index -> group([flipper(-0.297, 1), flipper(0.297, 1)]) }])
+  part jaw_back = group([
+    map(count: when_is(tool, 0)) of { k: index -> shell_half() |> rotz(pi) |> move((0, 0, jaw_z)) },
+    map(count: when_is(tool, 1)) of { k: index -> group([flipper(-0.297, -1), flipper(0.297, -1)]) }])
+  # a forty-foot box with corrugated sides
+  part cargo = group([
+    map(count: when_is(tool, 1) * loaded) of { k: index -> group([
+      slab((0, 0, -0.1585), (0.606, 0.114, 0.126)),
+      map(count: 24) of { i: index -> slab((-0.2875 + 0.025 * i, 0, -0.1585), (0.012, 0.119, 0.106)) }]) },
+    map(count: when_is(tool, 2) * loaded) of { k: index -> annulus(0.032, 0.085) |> extrude(0.13) |> move((0, 0, -0.065)) |> roty(pi / 2, about: origin) |> move((0, 0, -0.30)) }])
+  part cargo_frame = group([
+    map(count: when_is(tool, 1) * loaded) of { k: index -> group([
+      mirror(axis: x) of { mirror(axis: y) of { slab((0.3, 0.056, -0.1585), (0.012, 0.012, 0.132)) } },
+      mirror(axis: y) of { group([slab((0, 0.0565, -0.0985), (0.6, 0.009, 0.010)), slab((0, 0.0565, -0.2180), (0.6, 0.009, 0.012))]) }]) },
+    map(count: when_is(tool, 2) * loaded) of { k: index -> group([
+      slab((0, 0, -0.30), (0.17, 0.016, 0.016)),
+      bar((-0.080, 0, -0.30), (-0.004, 0, -0.166), 0.003), bar((0.080, 0, -0.30), (0.004, 0, -0.166), 0.003)]) }])
+  anchor mount = (planar(normal: (0, 0, 1)) on rotator_cap) @ center
+  anchor spin_axis = axis(segment((0, 0, -0.1), (0, 0, 0)))
+  anchor cargo_axis = axis(segment((0, 0, -0.56), (0, 0, 0)))  # the same line, its middle at the cargo
+  let open_angle: angle = mixn(0.0, 0.85, when_is(tool, 0)) + mixn(0.0, 0.6, when_is(tool, 1))
+  # the jaws of the grab share one pin; the flippers of the spreader have one each
+  let pin_y: Scalar = 0.070 * when_is(tool, 1)
+  let pin_z: Scalar = jaw_z + 0.031 * when_is(tool, 1)
+  joint heading = hinge head to:spin_axis -> a = turn
+  joint cargo_heading = hinge cargo to:cargo_axis -> a = turn
+  joint frame_heading = hinge cargo_frame to:cargo_axis -> a = turn
+  joint open_front = hinge jaw_front on heading to:(axis(segment((-1, pin_y, pin_z), (1, pin_y, pin_z)))) -> a = jaw * open_angle
+  joint open_back = hinge jaw_back on heading to:(axis(segment((-1, -pin_y, pin_z), (1, -pin_y, pin_z)))) -> a = -jaw * open_angle
+  # a painted box, or a coil of bare steel
+  let bare: Scalar = when_is(tool, 2)
+  let cargo_tint: Vec = hue_rgb(cargo_hue, 0.9, 0.55) * (1 - bare) + (0.42, 0.43, 0.45) * bare
+  finish swivel with: bright_steel
+  finish rotator_cap with: graphite
+  finish head with: safety_yellow
+  finish jaw_front with: worn_steel
+  finish jaw_back with: worn_steel
+  finish cargo with: material(base_colour: cargo_tint, roughness: 0.4 - 0.08 * bare, metallic: 0.05 + 0.9 * bare)
+  finish cargo_frame with: material(base_colour: cargo_tint, roughness: 0.4, metallic: 0.05 + 0.6 * bare)
+}
+
+# The operator's cab. The origin is the centre of its floor; +Y looks at the load.
+crane_cab = shape {
+  part shell = group([
+    slab((0, 0, -0.008), (0.122, 0.18, 0.016)),
+    slab((0, -0.055, 0.0655), (0.12, 0.066, 0.129)),
+    slab((0, 0.01, 0.012), (0.116, 0.15, 0.024)),
+    slab((0, 0.004, 0.137), (0.132, 0.20, 0.014))])
+  part trim = group([
+    mirror(axis: x) of { group([
+      bar((0.055, 0.082, 0.0), (0.055, 0.096, 0.13), 0.0032), bar((0.058, 0.03, 0.02), (0.058, 0.03, 0.13), 0.0026)]) },
+    bar((0, 0.0835, 0.02), (0, 0.0965, 0.13), 0.0022),
+    slab((0, -0.055, 0.153), (0.06, 0.05, 0.018)), slab((0, -0.0895, 0.07), (0.045, 0.004, 0.10))])
+  part panes = polygon([(-0.022, 0.024), (0.083, 0.024), (0.095, 0.13), (-0.022, 0.13)]) |> extrude(0.110) |> rotx(pi / 2) |> rotz(pi / 2) |> move((-0.055, 0, 0))
+  part lamp_pad = slab((0, 0.045, 0.1485), (0.108, 0.086, 0.009))
+  anchor lamp_seat = (planar(normal: (0, 0, 1)) on lamp_pad) @ center
+  finish shell with: flat_paint(house_white)
+  finish trim with: graphite
+  finish panes with: glass
+  finish lamp_pad with: graphite
+}
+
+# The machinery house on the rear of the platform. The origin is the centre of its floor.
+machine_house = shape {
+  param paint_hue: ratio in 0..1 = 0.1
+  param paint_value: ratio in 0..1 = 0.8
+  let house_w: Scalar = 0.34
+  let house_l: Scalar = 0.27
+  let house_h: Scalar = 0.19
+  part walls = cube((house_w, house_l, house_h)) |> bevel(0.008) |> move((0, 0, house_h / 2))
+  part roof = group([
+    slab((0, 0, house_h + 0.005), (house_w + 0.018, house_l + 0.018, 0.012)),
+    slab((0, 0, 0.03), (house_w + 0.004, house_l + 0.004, 0.016))])
+  part louvers = mirror(axis: x) of { group([
+    map(count: 16) of { k: index -> slab((0, 0, 0), (0.007, 0.094, 0.0035)) |> roty(0.6) |> move((house_w / 2 + 0.001, -0.062 + 0.118 * mod(k, 2), 0.075 + 0.012 * floor(k / 2))) },
+    slab((house_w / 2, -0.062, 0.117), (0.003, 0.104, 0.108)), slab((house_w / 2, 0.056, 0.117), (0.003, 0.104, 0.108))]) }
+  part roof_kit = group([
+    railing((-0.165, 0.02, house_h + 0.011), (-0.165, -0.13, house_h + 0.011), 4),
+    railing((-0.165, -0.13, house_h + 0.011), (0.165, -0.13, house_h + 0.011), 7),
+    railing((0.165, -0.13, house_h + 0.011), (0.165, 0.02, house_h + 0.011), 4),
+    ladder((0.10, -0.150, -0.01), (0.10, -0.150, house_h + 0.055), (0.015, 0, 0), 14)])
+  part roof_units = group([
+    slab((-0.095, -0.075, house_h + 0.031), (0.095, 0.07, 0.04)),
+    slab((0.02, -0.085, house_h + 0.026), (0.06, 0.05, 0.03)),
+    mirror(axis: x, at: (-0.095, 0, 0)) of { annulus(0.004, 0.019) |> extrude(0.006) |> move((-0.072, -0.075, house_h + 0.051)) },
+    # the winch frame
+    slab((0.100, 0.055, house_h + 0.036), (0.008, 0.08, 0.05)), slab((-0.100, 0.055, house_h + 0.036), (0.008, 0.08, 0.05)),
+    drum_x(0.019, 0.045) |> move((0.128, 0.055, house_h + 0.05))])
+  part stacks = group([
+    cyl(0.0085, 0.10) |> move((0.085, -0.095, house_h + 0.06)), cyl(0.0085, 0.10) |> move((0.115, -0.095, house_h + 0.06)),
+    cyl(0.013, 0.05) |> move((0.085, -0.095, house_h + 0.045)), cyl(0.013, 0.05) |> move((0.115, -0.095, house_h + 0.045))])
+  finish walls with: flat_paint(house_white)
+  finish roof with: flat_paint(hue_rgb(paint_hue, 0.95, paint_value))
+  finish louvers with: graphite
+  finish roof_kit with: safety_yellow
+  finish roof_units with: galvanized
+  finish stacks with: rope_steel
+}
+
+# The searchlight. `foot` is the back of its bracket; the lamp looks down by `dip`,
+# because the pitch range of the yoke is short on that side.
+searchlight = shape {
+  param lamp_power: ratio in 0..1 = 0.6
+  param dip: angle in 0..0.6 = 0.45
+  part bracket = slab((0, 0, 0.006), (0.020, 0.024, 0.012))
+  part housing = cone(r_base: 0.017, height: 0.045, r_top: 0.030) |> move((0, 0, 0.0225)) |> rotx(dip, about: origin) |> move((0, 0, 0.012))
+  part lens = cyl(0.026, 0.003) |> move((0, 0, 0.0455)) |> rotx(dip, about: origin) |> move((0, 0, 0.012))
+  anchor foot = (planar(normal: (0, 0, -1)) on bracket) @ center
+  finish bracket with: graphite
+  finish housing with: graphite
+  finish lens with: material(base_colour: (0.9, 0.9, 0.8), emission: (1, 0.93, 0.75), emission_strength: 14 * lamp_power, roughness: 0.2)
+}
+
+# The quay, its rails, the water, and the two ends of the job: a barge under the
+# boom and a hopper (or a trailer) behind the crane. The origin is the centre of the
+# top of the apron; `to_ground` takes a part there from the crane's own axes.
+harbor_scene = shape {
+  param tool: index in <0, 1, 2> = 0
+  param full: index in <0, 1> = 1
+  param half_gauge: distance in 0.3..0.45 = 0.35
+  param run_half: distance in 0..0.25 = 0.15
+  param pick_y: distance in 1..2.2 = 1.6
+  param drop_x: distance in -1..1 = -0.2
+  param drop_y: distance in -1.2..-0.5 = -0.9
+  param cargo_hue: ratio in 0..1 = 0.55
+  param edge: distance in 0.4..0.7 = 0.55
+  param back: distance in -1.8..-0.7 = -1.2
+  param slab_half: distance in 0.9..1.2 = 1.05
+  let rail_half: Scalar = 0.52 + run_half
+  let to_ground: Vec = (0, -(edge + back) / 2, 0)
+  part crane_rails = mirror(axis: y) of { group([
+    slab((0, half_gauge, 0.0025), (2 * rail_half, 0.03, 0.005)), slab((0, half_gauge, 0.008), (2 * rail_half - 0.004, 0.006, 0.010)),
+    slab((0, half_gauge, 0.0135), (2 * rail_half - 0.002, 0.014, 0.005))]) } |> move(to_ground)
+  part rail_stops = mirror(axis: x) of { mirror(axis: y) of { group([
+    slab((rail_half + 0.02, half_gauge, 0.025), (0.03, 0.05, 0.05)), slab((rail_half + 0.006, half_gauge, 0.036), (0.012, 0.03, 0.02))]) } } |> move(to_ground)
+  part markings = group([
+    slab((0, edge - 0.02, 0.0004), (2 * slab_half, 0.012, 0.0008)),
+    slab((0, half_gauge + 0.075, 0.0004), (2 * rail_half, 0.006, 0.0008)), slab((0, half_gauge - 0.075, 0.0004), (2 * rail_half, 0.006, 0.0008)),
+    slab((0, -half_gauge + 0.075, 0.0004), (2 * rail_half, 0.006, 0.0008)), slab((0, -half_gauge - 0.075, 0.0004), (2 * rail_half, 0.006, 0.0008))]) |> move(to_ground)
+  part bollards = group([map(count: 5) of { k: index -> group([
+    cyl(0.014, 0.034) |> move((-0.84 + 0.42 * k, edge - 0.055, 0.017)),
+    slab((-0.84 + 0.42 * k, edge - 0.055, 0.036), (0.046, 0.022, 0.010))]) }]) |> move(to_ground)
+  part fenders = group([map(count: 6) of { k: index -> group([
+    cyl(0.022, 0.13) |> move((-0.9 + 0.36 * k, edge + 0.0225, -0.085))]) }]) |> move(to_ground)
+  # the barge: a hull with a hold, moored under the boom
+  let barge_half: Scalar = min(0.32, pick_y - edge - 0.05)
+  let hull_in: Scalar = barge_half - 0.035
+  part water = group([map(count: full) of { k: index -> slab((0, (edge + pick_y + 0.5) / 2, -0.1551), (2 * slab_half - 0.02, pick_y + 0.5 - edge, 0.05)) }]) |> move(to_ground)
+  part hull = group([map(count: full) of { k: index -> group([
+    slab((0, pick_y, -0.115), (1.70, 2 * barge_half, 0.09)),
+    mirror(axis: y, at: (0, pick_y, 0)) of { slab((0, pick_y + barge_half - 0.0175, -0.02), (1.70, 0.035, 0.10)) },
+    mirror(axis: x) of { group([slab((0.70, pick_y, -0.02), (0.30, 2 * hull_in, 0.10))]) }]) }]) |> move(to_ground)
+  part hull_trim = group([map(count: full) of { k: index -> group([
+    mirror(axis: y, at: (0, pick_y, 0)) of { group([
+      slab((0, pick_y + hull_in + 0.004, 0.042), (1.12, 0.008, 0.024)),
+      bar((-0.84, pick_y + barge_half - 0.008, 0.075), (0.84, pick_y + barge_half - 0.008, 0.075), 0.0018),
+      map(count: 11) of { i: index -> bar((-0.84 + 0.168 * i, pick_y + barge_half - 0.008, 0.029), (-0.84 + 0.168 * i, pick_y + barge_half - 0.008, 0.075), 0.0018) }]) },
+    mirror(axis: x) of { group([slab((0.555, pick_y, 0.042), (0.008, 2 * hull_in, 0.024)), slab((0.70, pick_y + 0.5 * hull_in, 0.04), (0.08, 0.05, 0.02)), slab((0.70, pick_y - 0.5 * hull_in, 0.04), (0.08, 0.05, 0.02))]) }]) }]) |> move(to_ground)
+  # what the barge carries: heaps of ore, containers, or steel coils
+  part barge_load = group([
+    map(count: full * when_is(tool, 0)) of { k: index -> group([
+      loft(quad(1.08, 2 * hull_in - 0.006) |> move((0, pick_y, -0.069)), quad(0.80, 1.2 * hull_in) |> move((0, pick_y, 0.05))),
+      loft(quad(0.36, 1.25 * hull_in) |> move((-0.32, pick_y, 0.03)), quad(0.10, 0.3 * hull_in) |> move((-0.34, pick_y, 0.105))),
+      loft(quad(0.34, 1.25 * hull_in) |> move((0.33, pick_y, 0.03)), quad(0.08, 0.3 * hull_in) |> move((0.35, pick_y, 0.115)))]) }]) |> move(to_ground)
+  part barge_boxes = group([
+    map(count: 4 * full * when_is(tool, 1)) of { k: index -> group([
+      slab((0, pick_y - 0.1905 + 0.127 * k, -0.0065), (0.606, 0.114, 0.125)),
+      map(count: 24) of { i: index -> slab((-0.2875 + 0.025 * i, pick_y - 0.1905 + 0.127 * k, -0.0065), (0.012, 0.119, 0.104)) }]) }]) |> move(to_ground)
+  part barge_coils = group([
+    map(count: 12 * full * when_is(tool, 2)) of { k: index -> annulus(0.032, 0.085) |> extrude(0.13) |> move((0, 0, -0.065)) |> roty(pi / 2, about: origin)
+      |> move((-0.405 + 0.27 * mod(k, 4), pick_y - 0.178 + 0.178 * floor(k / 4), 0.0155)) }]) |> move(to_ground)
+  finish barge_boxes with: flat_paint((0.42, 0.045, 0.02))
+  finish barge_coils with: bright_steel
+  # the landing: a hopper for the grab, a trailer for a box or a coil
+  let at_drop: Vec = (drop_x, drop_y, 0)
+  part hopper = group([map(count: full * when_is(tool, 0)) of { k: index -> group([
+    mirror(axis: x, at: at_drop) of { loft(quad(0.012, 0.36) |> move(at_drop + (0.176, 0, 0.345)), quad(0.012, 0.10) |> move(at_drop + (0.05, 0, 0.19))) },
+    mirror(axis: y, at: at_drop) of { loft(quad(0.36, 0.012) |> move(at_drop + (0, 0.176, 0.345)), quad(0.10, 0.012) |> move(at_drop + (0, 0.05, 0.19))) },
+    slab(at_drop + (0, 0, 0.165), (0.11, 0.11, 0.05))]) }]) |> move(to_ground)
+  part hopper_frame = group([map(count: full * when_is(tool, 0)) of { k: index -> group([
+    mirror(axis: x, at: at_drop) of { mirror(axis: y, at: at_drop) of { group([
+      slab(at_drop + (0.18, 0.18, 0.171), (0.018, 0.018, 0.338)), slab(at_drop + (0.18, 0.18, 0.004), (0.036, 0.036, 0.008)),
+      bar(at_drop + (0.18, 0.18, 0.03), at_drop + (0.18, 0, 0.19), 0.004), bar(at_drop + (0.18, 0.18, 0.03), at_drop + (0, 0.18, 0.19), 0.004)]) } },
+    mirror(axis: x, at: at_drop) of { slab(at_drop + (0.182, 0, 0.345), (0.014, 0.374, 0.02)) },
+    mirror(axis: y, at: at_drop) of { slab(at_drop + (0, 0.182, 0.345), (0.35, 0.014, 0.02)) }]) }]) |> move(to_ground)
+  part trailer = group([map(count: full * min(1, tool)) of { k: index -> group([
+    slab(at_drop + (0, 0, 0.069), (0.64, 0.05, 0.014)), slab(at_drop + (0, 0, 0.0785), (0.64, 0.116, 0.005)),
+    slab(at_drop + (0.25, 0.03, 0.0315), (0.012, 0.012, 0.063)), slab(at_drop + (0.25, -0.03, 0.0315), (0.012, 0.012, 0.063))]) }]) |> move(to_ground)
+  part trailer_wheels = group([map(count: full * min(1, tool)) of { k: index -> group([
+    map(count: 3) of { i: index -> mirror(axis: y, at: at_drop) of { drum_y(0.0255, 0.026) |> move(at_drop + (-0.27 + 0.058 * i, 0.044, 0.0257)) } }]) }]) |> move(to_ground)
+  # two stacks of boxes on the side that the boom does not cross
+  fn box_at(x: Scalar, y: Scalar, tier: Scalar): Group = group([
+    slab((x, back + y, 0.0665 + 0.1325 * tier), (0.60, 0.112, 0.124)),
+    map(count: 22) of { i: index -> slab((x - 0.273 + 0.026 * i, back + y, 0.0665 + 0.1325 * tier), (0.013, 0.118, 0.104)) },
+    slab((x, back + y, 0.0065 + 0.1325 * tier), (0.606, 0.120, 0.011)), slab((x, back + y, 0.1265 + 0.1325 * tier), (0.606, 0.120, 0.011)),
+    mirror(axis: x, at: (x, 0, 0)) of { mirror(axis: y, at: (0, back + y, 0)) of { slab((x + 0.2977, back + y + 0.0547, 0.0665 + 0.1325 * tier), (0.012, 0.012, 0.1318)) } }])
+  part boxes_a = group([map(count: full) of { k: index -> group([box_at(0.70, 0.07, 0), box_at(0.70, 0.20, 1)]) }]) |> move(to_ground)
+  part boxes_b = group([map(count: full) of { k: index -> box_at(0.70, 0.07, 1) }]) |> move(to_ground)
+  part boxes_c = group([map(count: full) of { k: index -> box_at(0.70, 0.20, 0) }]) |> move(to_ground)
+  finish boxes_a with: flat_paint(hue_rgb(cargo_hue, 0.9, 0.55))
+  finish boxes_b with: flat_paint((0.42, 0.045, 0.02))
+  finish boxes_c with: flat_paint(house_white)
+  let ore: Material = material(base_colour: mix((0.10, 0.030, 0.016), (0.20, 0.075, 0.04), mask: pattern(voronoi, pitch: 0.022)), roughness: 0.95, normal: texture(pattern: voronoi, pitch: 0.018, range: (0, 5)))
+  let sea: Material = material(base_colour: (0.012, 0.06, 0.075), metallic: 0.1, roughness: 0.08, normal: texture(pattern: noise, pitch: 0.12, range: (0, 5)))
+  finish crane_rails with: bright_steel
+  finish rail_stops with: safety_red
+  finish markings with: safety_yellow
+  finish bollards with: graphite
+  finish fenders with: rubber
+  finish water with: sea
+  finish hull with: flat_paint((0.03, 0.05, 0.085))
+  finish hull_trim with: white_coat
+  finish barge_load with: ore
+  finish hopper with: flat_paint((0.30, 0.31, 0.30))
+  finish hopper_frame with: safety_yellow
+  finish trailer with: graphite
+  finish trailer_wheels with: rubber
+}
+
+portal_harbor_crane = shape {
+  param tool: index in <0, 1, 2> = 0
+  param boom_length: distance in 1.35..2.0 = 1.7
+  param tower_height: distance in 0.7..1.0 = 0.85
+  param portal_height: distance in 0.45..0.68 = 0.55
+  param rail_gauge: distance in 0.6..0.9 = 0.7
+  param boom_bays: count in 9..18 = 14
+  param cab_side: index in <0, 1> = 1
+  param outreach: ratio in 0..1 = 0.75
+  param inreach: ratio in 0..1 = 0.4
+  param drop_angle: angle in 2.5..3.14 = 2.7
+  param travel_run: distance in 0..0.5 = 0.3
+  param carry_height: distance in 0.45..0.6 = 0.5
+  param paint_hue: ratio in 0..1 = 0.1
+  param paint_value: ratio in 0.25..0.9 = 0.8
+  param cargo_hue: ratio in 0..1 = 0.55
+  param wear: ratio in 0..1 = 0.4
+  param lamp_power: ratio in 0..1 = 0.6
+  param harbor: index in <0, 1> = 1
+  param loaded: index in <0, 1> = 1
+  param cycle: angle in 0..tau = 0
+  param blink: ratio in 0..1 = 0.25
+
+  # ---- levels ----
+  let rail_top: Scalar = 0.016 * soft
+  let wheel_r: Scalar = 0.024 * soft
+  let sill_z: Scalar = rail_top + wheel_r + 0.0754  # underside of the sill beams
+  let sill_top: Scalar = sill_z + 0.05
+  let half_gauge: Scalar = rail_gauge / 2 * soft
+  let base_half: Scalar = 0.30 * soft
+  let deck_z: Scalar = portal_height * soft
+  let plat_z: Scalar = deck_z + 0.10  # top of the slewing platform
+  let heel_y: Scalar = 0.14 * soft
+  let heel_z: Scalar = plat_z + 0.40
+  let mast_y: Scalar = 0.01 * soft
+  let mast_z: Scalar = plat_z + tower_height + 0.045
+  let sheave_r: Scalar = 0.036 * soft
+
+  # ---- the load path ----
+  # from the end of the ropes to the lowest point of the tool with its load
+  let tool_drop: Scalar = 0.291 * when_is(tool, 0) + 0.2425 * when_is(tool, 1) + 0.403 * when_is(tool, 2)
+  let low_luff: Scalar = 0.42
+  let far_limit: Scalar = heel_y + boom_length * cos(low_luff) + sheave_r
+  let reach_pick: Scalar = mixn(1.10, far_limit, outreach)
+  # the drop is never farther out than the pick, so the ropes are shortest at cycle 0
+  let reach_drop: Scalar = min(mixn(max(0.88, (half_gauge + 0.30) / 0.8), 1.12, inreach), reach_pick)
+  let pick_z: Scalar = 0.13 * when_is(tool, 0) + 0.064 * when_is(tool, 1) + 0.106 * when_is(tool, 2) + tool_drop * soft
+  let drop_z: Scalar = 0.375 * when_is(tool, 0) + 0.085 * (when_is(tool, 1) + when_is(tool, 2)) + tool_drop * soft
+  let carry_z: Scalar = carry_height + tool_drop * soft
+  # Each law reads the clock in 24ths of the cycle. An exported clip holds 24 keys,
+  # so a phase that starts and ends on a key keeps its shape.
+  fn step(c: angle, start: Scalar, stop: Scalar): Scalar = ease(c * 24 / tau, start, stop)
+  fn turn_part(c: angle): Scalar = step(c, 6, 12) - step(c, 16, 22)
+  fn luff_part(c: angle): Scalar = step(c, 7, 12) - step(c, 16, 21)
+  fn slew_at(c: angle): angle = drop_angle * turn_part(c)
+  fn travel_at(c: angle): distance = travel_run * (step(c, 6, 11) - step(c, 17, 22) - 0.5)
+  let travel_shift: distance = travel_at(cycle) - travel_at(0)
+  fn reach_at(c: angle): distance = mixn(reach_pick, reach_drop, luff_part(c))
+  fn load_z(c: angle): distance = carry_z - (carry_z - pick_z) * (step(c, 0, 3) - step(c, 4, 7)) - (carry_z - drop_z) * (step(c, 12, 14) - step(c, 15, 17))
+  fn jaw_at(c: angle): ratio = 1 - step(c, 3, 4) + step(c, 14, 15)
+  fn luff_at(c: angle): angle = acos((reach_at(c) - heel_y - sheave_r) / boom_length)
+  fn tip_z(c: angle): distance = heel_z + boom_length * sin(luff_at(c))
+  fn rope_at(c: angle): distance = tip_z(c) - load_z(c)
+  let luff_0: Scalar = luff_at(0)
+
+  # ---- the rams: pin to pin from the clevis axis to the boom ----
+  let ram_y: Scalar = 0.22 * soft
+  let ram_z: Scalar = plat_z + 0.014 + 0.04 * 10 / 7  # the pin of the clevis
+  let lug_y: Scalar = 0.52 * soft  # the ram pin, along the boom ...
+  let lug_drop: Scalar = 0.12 * soft  # ... and under its axis
+  let ram_wall: Scalar = 0.006
+  let ram_rod: Scalar = 0.022
+  let ram_bore: Scalar = 0.014
+  # foot to eye of a retracted `strut`, less its stroke
+  let ram_dead: Scalar = 21.3 * ram_wall + 1.25 * ram_rod + ram_bore
+  let ram_arm: Scalar = 0.1
+  fn ram_dy(c: angle): distance = heel_y + lug_y * cos(luff_at(c)) + lug_drop * sin(luff_at(c)) - ram_y
+  fn ram_dz(c: angle): distance = heel_z + lug_y * sin(luff_at(c)) - lug_drop * cos(luff_at(c)) - ram_z
+  fn ram_span(c: angle): distance = sqrt(ram_dy(c) * ram_dy(c) + ram_dz(c) * ram_dz(c))
+  fn ram_stroke(): distance = 0.32
+  fn ram_tilt(c: angle): angle = atan2(ram_dz(c), ram_dy(c))
+  fn ram_reach(c: angle): ratio = (ram_span(c) - ram_arm - ram_dead) / ram_stroke() - 1
+
+  # ---- colours ----
+  let coat: Material = paint(hue_rgb(paint_hue, 0.95, paint_value), wear)
+  let thin_coat: Material = flat_paint(hue_rgb(paint_hue, 0.95, paint_value))
+
+  # ======================= the portal, on its rails ==========================
+  part portal_deck = cube((0.5, 0.5, 0.07)) |> bevel(0.012) |> move((travel_at(0), 0, deck_z - 0.035))
+  joint gantry_drive = slide portal_deck to:(segment((0, 0, 0), (1, 0, 0))) -> s = travel_shift
+  surface portal_top = planar(normal: (0, 0, 1)) on portal_deck
+  let down: Vec = (0, 0, -deck_z)  # from the deck to the ground
+  part legs = group([mirror(axis: x) of { mirror(axis: y) of {
+    taper((base_half - 0.03, half_gauge, sill_top) + down, 0.085, 0.06, (0.19, 0.19, -0.068), 0.11, 0.11) } },
+    cone(0.20, 0.035, 0.175) |> move((0, 0, 0.0175))])
+  attach legs to:(portal_top @ center)
+  # foot plates on the sills, collars and a stiffening frame under the deck
+  part leg_trim = group([mirror(axis: x) of { mirror(axis: y) of { group([
+      slab((base_half - 0.03, half_gauge, sill_top + 0.004) + down, (0.115, 0.066, 0.010)),
+      slab((0.19, 0.19, -0.074), (0.126, 0.126, 0.010))]) } },
+    mirror(axis: y) of { slab((0, 0.19, -0.090), (0.30, 0.03, 0.05)) }, mirror(axis: x) of { slab((0.19, 0, -0.090), (0.03, 0.30, 0.05)) }])
+  attach leg_trim to:(portal_top @ center)
+  finish leg_trim with: graphite
+  part sill_front = slab((0, half_gauge, sill_z + 0.025) + down, (2 * base_half + 0.2, 0.07, 0.05))
+  part sill_back = slab((0, -half_gauge, sill_z + 0.025) + down, (2 * base_half + 0.2, 0.07, 0.05))
+  attach sill_front to:(portal_top @ center)
+  attach sill_back to:(portal_top @ center)
+  finish portal_deck with: coat
+  finish legs with: coat
+  finish sill_front with: thin_coat
+  finish sill_back with: thin_coat
+
+  # ======================= the upper works, slewing ==========================
+  part platform = cube((0.42, 1.04, 0.036)) |> bevel(0.006) |> move((travel_at(0), -0.20, plat_z - 0.018))
+  joint slew_drive = hinge platform on gantry_drive to:(axis(segment((travel_at(0), 0, 0), (travel_at(0), 0, 1)))) -> a = slew_at(cycle)
+  surface plat_top = planar(normal: (0, 0, 1)) on platform
+  finish platform with: graphite
+  # the platform's face centre is at y = -0.20: `on_plat` moves a part from the slew axis
+  let on_plat: Vec = (0, 0.20, 0)
+  part tower = group([
+    taper((0, mast_y, 0), 0.17, 0.15, (0, mast_y, tower_height), 0.12, 0.10),
+    mirror(axis: x) of { group([
+      slab((0.055, 0.105, 0.40), (0.02, 0.07, 0.05)), slab((0.034, mast_y, tower_height + 0.03), (0.008, 0.07, 0.07))]) },
+    drum_x(0.013, 0.27) |> move((0, heel_y, 0.40))]) |> move(on_plat)
+  attach tower to:(plat_top @ center)
+  finish tower with: coat
+
+  # ======================= the boom ==========================
+  # half width and half depth of the lattice at station y
+  let knee: Scalar = 0.42
+  let neck: Scalar = boom_length - 0.34
+  let nose: Scalar = boom_length - 0.05
+  fn half_w(y: Scalar): Scalar = mixn(mixn(0.10, 0.062, ramp(y, 0, knee)), 0.046, ramp(y, neck, nose))
+  fn half_d(y: Scalar): Scalar = mixn(mixn(0.012, 0.055, ramp(y, 0, knee)), 0.026, ramp(y, neck, nose))
+  fn node(sx: Scalar, sz: Scalar, y: Scalar): Vec = (sx * half_w(y), y, sz * half_d(y))
+  fn chord(sx: Scalar, sz: Scalar): Solid = sweep(ngon(8, 0.0072)) along (polyline([node(sx, sz, 0.02), node(sx, sz, knee), node(sx, sz, neck)]))
+  fn station(k: Scalar): Scalar = mixn(0.14, neck, k / boom_bays)
+  fn zig(k: Scalar): Scalar = 1 - 2 * mod(k, 2)
+  # The lattice is the part that luffs. All else on the boom is authored in boom
+  # axes (the heel pin is the origin, +Y runs to the tip) and sits on `on_boom`, the
+  # middle of the upper side. The heel knuckles and the neck frame are its outer limits.
+  let boom_seat: Vec = (0, (neck + 0.008 - 0.031) / 2, 0.0665)
+  part lattice = group([
+    chord(1, 1), chord(1, -1), chord(-1, 1), chord(-1, -1),
+    slab((0, 0.056, 0), (0.18, 0.016, 0.016)),
+    slab((0, neck, 0.0605), (0.139, 0.016, 0.012)), slab((0, neck, -0.0605), (0.139, 0.016, 0.012)),
+    slab((0.0635, neck, 0), (0.012, 0.016, 0.110)), slab((-0.0635, neck, 0), (0.012, 0.016, 0.110)),
+    # the knuckles, bored for the heel pin
+    mirror(axis: x) of { group([
+      annulus(0.0165, 0.031) |> extrude(0.028) |> move((0, 0, -0.014)) |> roty(pi / 2, about: origin) |> move((0.1, 0, 0)),
+      slab((0.1, 0.045, 0), (0.024, 0.04, 0.030))]) },
+    map(count: boom_bays) of { k: index -> group([
+      bar(node(1, zig(k), station(k)), node(1, -zig(k), station(k + 1)), 0.0038),
+      bar(node(-1, zig(k), station(k)), node(-1, -zig(k), station(k + 1)), 0.0038),
+      bar(node(zig(k), 1, station(k)), node(-zig(k), 1, station(k + 1)), 0.0034),
+      bar(node(-zig(k), -1, station(k)), node(zig(k), -1, station(k + 1)), 0.0034)]) }]) |> rotx(luff_0) |> move((travel_at(0), heel_y, heel_z))
+  joint luff_drive = hinge lattice on slew_drive to:(axis(segment((travel_at(0) - 0.1, heel_y, heel_z), (travel_at(0) + 0.1, heel_y, heel_z)))) -> a = luff_at(cycle) - luff_0
+  anchor on_boom = (planar(normal: (0, 0, 1)) on lattice) @ center
+  finish lattice with: thin_coat
+  part catwalk = slab((0, (0.14 + nose) / 2, -0.024), (0.036, nose - 0.14, 0.004)) |> move(-1 * boom_seat)
+  attach catwalk to:on_boom
+  finish catwalk with: galvanized
+
+  # ======================= the rams ==========================
+  part ram_foot_a = ch_clevis(bend: ram_tilt(cycle), pin_radius: 0.02, tongue_width: 0.05, arm_length: ram_arm, arm_thickness: 0.04, stock: 0.014)
+  part ram_foot_b = ch_clevis(bend: ram_tilt(cycle), pin_radius: 0.02, tongue_width: 0.05, arm_length: ram_arm * soft, arm_thickness: 0.04, stock: 0.014)
+  attach ram_foot_a to:(plat_top @ (0.5 - 0.07 / 0.42, 0.5 + 0.42 / 1.04)) by:ram_foot_a.foot
+  attach ram_foot_b to:(plat_top @ (0.5 + 0.07 / 0.42, 0.5 + 0.42 / 1.04)) by:ram_foot_b.foot
+  # both rams ride one foot; the feet turn together. An array, because a finish on
+  # ONE part of an instance reaches the parts of an array only.
+  part rams = linear(count: 2, offset: (0.14, 0, 0)) of { pr_strut(reach: ram_reach(cycle), rod_radius: ram_rod, stroke_length: ram_stroke(), eye_bore: ram_bore, wall: ram_wall) }
+  attach rams to:ram_foot_a.pad by:foot
+  finish rams.sleeve with: thin_coat
+  finish rams.piston with: bright_steel
+  finish ram_foot_a with: graphite
+  finish ram_foot_b with: graphite
+
+  part ram_saddle = group([
+    slab((0, lug_y, -0.066), (0.19, 0.03, 0.022)),
+    mirror(axis: x) of { group([
+      slab((0.0515, lug_y + 0.0045, -0.1015), (0.006, 0.035, 0.063)), slab((0.0885, lug_y + 0.0045, -0.1015), (0.006, 0.035, 0.063))]) },
+    drum_x(0.011, 0.19) |> move((0, lug_y, -lug_drop))]) |> move(-1 * boom_seat)
+  attach ram_saddle to:on_boom
+  finish ram_saddle with: graphite
+
+  # ======================= the boom head ==========================
+  # a red and white nose for the airspace
+  fn band(k: Scalar): Scalar = mixn(neck, nose, k / 6)
+  fn nose_band(k: Scalar): Group = group([
+    bar(node(1, 1, band(k)), node(1, 1, band(k + 1)), 0.0072), bar(node(1, -1, band(k)), node(1, -1, band(k + 1)), 0.0072),
+    bar(node(-1, 1, band(k)), node(-1, 1, band(k + 1)), 0.0072), bar(node(-1, -1, band(k)), node(-1, -1, band(k + 1)), 0.0072),
+    bar(node(1, zig(k), band(k)), node(1, -zig(k), band(k + 1)), 0.0034), bar(node(-1, zig(k), band(k)), node(-1, -zig(k), band(k + 1)), 0.0034),
+    bar(node(zig(k), 1, band(k)), node(-zig(k), 1, band(k + 1)), 0.0032)])
+  part nose_red = group([nose_band(1), nose_band(3), nose_band(5)]) |> move(-1 * boom_seat)
+  part nose_white = group([nose_band(0), nose_band(2), nose_band(4)]) |> move(-1 * boom_seat)
+  attach nose_red to:on_boom
+  attach nose_white to:on_boom
+  finish nose_red with: safety_red
+  finish nose_white with: white_coat
+  let guide_y: Scalar = boom_length - 0.05  # the guide sheave of the boom ropes
+  let guide_z: Scalar = 0.05 * soft
+  part boom_head = group([
+    mirror(axis: x) of { group([
+      slab((0.051, boom_length - 0.022, 0), (0.007, 0.095, 0.054)), slab((0.036, guide_y, 0.045), (0.006, 0.04, 0.05)),
+      slab((0.044, guide_y, 0.0245), (0.020, 0.036, 0.007))]) },
+    drum_x(0.008, 0.112) |> move((0, boom_length, 0)), drum_x(0.005, 0.08) |> move((0, guide_y, guide_z)),
+    drum_x(0.0185, 0.05) |> move((0, guide_y, guide_z)), bar((0, guide_y + 0.03, 0.02), (0, guide_y + 0.03, 0.12), 0.0018),
+    slab((0, guide_y + 0.03, 0.021), (0.1, 0.008, 0.012))]) |> move(-1 * boom_seat)
+  attach boom_head to:on_boom
+  finish boom_head with: graphite
+  let lit: Material = material(base_colour: (0.9, 0.9, 0.85), emission: (1, 0.92, 0.75), emission_strength: 12 * lamp_power, roughness: 0.25)
+  fn lamp_y(k: Scalar): Scalar = mixn(knee, neck, 0.30 + 0.28 * k)
+  part flood_cases = map(count: 3) of { k: index -> slab((0, lamp_y(k), -half_d(lamp_y(k)) - 0.014), (0.07, 0.022, 0.012)) } |> move(-1 * boom_seat)
+  part flood_lamps = map(count: 3) of { k: index -> slab((0, lamp_y(k), -half_d(lamp_y(k)) - 0.0205), (0.06, 0.016, 0.002)) } |> move(-1 * boom_seat)
+  attach flood_cases to:on_boom
+  attach flood_lamps to:on_boom
+  finish flood_cases with: graphite
+  finish flood_lamps with: lit
+
+  # ======================= the hoist ropes ==========================
+  let tip: Vec = (travel_at(0), heel_y + boom_length * cos(luff_0), tip_z(0))
+  let rope_min: Scalar = rope_at(0)  # the ropes are shortest at the start of the cycle
+  let rope_shift: distance = (rope_at(cycle) - rope_at(0)) / 3
+  fn falls(inner: Scalar, outer: Scalar, sink: Scalar): Group = map(count: 4) of { k: index ->
+    sweep(annulus(inner, outer)) along (segment(tip + (-0.036 + 0.024 * k, sheave_r, -rope_min - sink), tip + (-0.036 + 0.024 * k, sheave_r, -sink))) }
+  anchor tip_axis = axis(segment(tip + (-0.1, 0, 0), tip + (0.1, 0, 0)))
+  let hoist_way: Path = segment((0, 0, 0), (0, 0, -1))
+  part falls_a = falls(0.0049, 0.0054, 0)
+  part falls_b = falls(0.0041, 0.0046, 0.002)
+  part falls_c = falls(0.0033, 0.0038, 0.004)
+  part crosshead = slab(tip + (0, sheave_r, -rope_min - 0.012), (0.10, 0.030, 0.012))
+  part falls_d = map(count: 4) of { k: index -> cyl(0.003, rope_min) |> move((-0.036 + 0.024 * k, 0, rope_min / 2)) }
+  joint plumb_line = hinge falls_a on luff_drive to:tip_axis -> a = luff_0 - luff_at(cycle)
+  joint hoist_b = slide falls_b on plumb_line to:hoist_way -> s = rope_shift
+  joint hoist_c = slide falls_c on hoist_b to:hoist_way -> s = rope_shift
+  joint hoist_d = slide crosshead on hoist_c to:hoist_way -> s = rope_shift
+  attach falls_d to:((planar(normal: (0, 0, 1)) on crosshead) @ center)
+  finish falls_a with: rope_steel
+  finish falls_b with: rope_steel
+  finish falls_c with: rope_steel
+  finish falls_d with: rope_steel
+  finish crosshead with: safety_yellow
+  # sheaves and the winch turn with the rope: a hub, a rim and six spokes on +Z
+  fn sheave(r: Scalar, thick: Scalar): Group = group([
+    annulus(0.0095 * soft, 0.0145) |> extrude(thick), annulus(0.78 * r, r) |> extrude(thick * soft),
+    place(ring(count: 6, radius: 0)) of { slab((0.44 * r + 0.0060, 0, thick / 2), (0.75 * r - 0.0110, 0.0040, 0.7 * thick)) }])
+  part tip_sheaves = map(count: 4) of { k: index -> sheave(sheave_r - 0.0058, 0.008) |> move((0, 0, -0.004)) |> roty(pi / 2) |> move(tip + (-0.036 + 0.024 * k, 0, 0)) }
+  joint tip_spin = hinge tip_sheaves on luff_drive to:tip_axis -> a = (rope_at(0) - rope_at(cycle)) / sheave_r
+  finish tip_sheaves with: safety_yellow
+
+  # ======================= the load ==========================
+  part load = crane_tool(tool: tool, jaw: jaw_at(cycle), turn: -slew_at(cycle), loaded: loaded, cargo_hue: cargo_hue)
+  attach load to:((planar(normal: (0, 0, -1)) on crosshead) @ center) by:load.mount
+
+  # ======================= the boom ropes: mast to boom head ==========================
+  let mast_x: Scalar = 0.02 * soft
+  let turn_r: Scalar = 0.024 * soft  # the rope runs on the top of both sheaves
+  fn stay_dy(c: angle): distance = heel_y + guide_y * cos(luff_at(c)) - guide_z * sin(luff_at(c)) - mast_y
+  fn stay_dz(c: angle): distance = heel_z + guide_y * sin(luff_at(c)) + guide_z * cos(luff_at(c)) - mast_z
+  fn stay_len(c: angle): distance = sqrt(stay_dy(c) * stay_dy(c) + stay_dz(c) * stay_dz(c))
+  fn stay_tilt(c: angle): angle = atan2(stay_dz(c), stay_dy(c))
+  let stay_shift: distance = stay_len(cycle) - stay_len(0)
+  let stay_min: Scalar = stay_len(pi) - 0.01
+  let mast_head: Vec = (travel_at(0), mast_y, mast_z)
+  # the point at `out` along the rope of the built pose, on the side k
+  fn stay_pt(k: Scalar, out: Scalar): Vec = mast_head + (mast_x * zig(k), cos(stay_tilt(0)) * out - sin(stay_tilt(0)) * turn_r, sin(stay_tilt(0)) * out + cos(stay_tilt(0)) * turn_r)
+  part stays_outer = map(count: 2) of { k: index -> sweep(annulus(0.0034, 0.0040)) along (segment(stay_pt(k, 0), stay_pt(k, stay_min))) }
+  part stays_inner = map(count: 2) of { k: index -> sweep(disc(0.0030)) along (segment(stay_pt(k, stay_len(0) - stay_min), stay_pt(k, stay_len(0)))) }
+  joint stay_swing = hinge stays_outer on slew_drive to:(axis(segment(mast_head + (-0.1, 0, 0), mast_head + (0.1, 0, 0)))) -> a = stay_tilt(cycle) - stay_tilt(0)
+  joint stay_reach = slide stays_inner on stay_swing to:(segment((0, 0, 0), (0, cos(stay_tilt(0)), sin(stay_tilt(0))))) -> s = stay_shift
+  finish stays_outer with: rope_steel
+  finish stays_inner with: rope_steel
+
+  # ======================= on the platform ==========================
+  part mast_kit = group([
+    drum_x(0.0185, 0.056) |> move((0, mast_y, tower_height + 0.045)), drum_x(0.006, 0.084) |> move((0, mast_y, tower_height + 0.045)),
+    mirror(axis: x) of { bar((0.02, mast_y - 0.0195, tower_height + 0.05), (0.02, -0.158, 0.272), 0.0030) },
+    bar((0.035, mast_y, tower_height + 0.06), (0.035, mast_y, tower_height + 0.16), 0.002), cyl(0.005, 0.05) |> move((-0.035, mast_y, tower_height + 0.085))]) |> move(on_plat)
+  attach mast_kit to:(plat_top @ center)
+  finish mast_kit with: graphite
+  let cab_sign: Scalar = 2 * cab_side - 1
+  # collars, two doors and service pipes; `side_x` is the face of the tapered column
+  fn side_x(z: Scalar): Scalar = mixn(0.085, 0.060, z / tower_height)
+  fn side_y(z: Scalar): Scalar = mixn(0.075, 0.050, z / tower_height)
+  fn collar(z: Scalar): Solid = slab((0, mast_y, z), (2 * side_x(z) + 0.014, 2 * side_y(z) + 0.014, 0.008))
+  part tower_trim = group([
+    slab((0, mast_y, 0.007), (0.196, 0.166, 0.012)), collar(0.30), collar(0.52), collar(tower_height - 0.10),
+    slab((cab_sign * 0.0835, mast_y - 0.02, 0.075), (0.008, 0.045, 0.095)),
+    slab((cab_sign * side_x(0.46), mast_y - 0.03, 0.455), (0.008, 0.045, 0.085)),
+    mirror(axis: x) of { bar((0.045, mast_y - 0.079, 0.01), (0.030, mast_y - 0.0525, tower_height - 0.02), 0.0035) }]) |> move(on_plat)
+  attach tower_trim to:(plat_top @ center)
+  finish tower_trim with: graphite
+  part tower_kit = group([
+    ladder((-cab_sign * 0.099, mast_y, 0), (-cab_sign * 0.075, mast_y, tower_height + 0.03), (0, 0.016, 0), 34),
+    # the landing at the cab
+    slab((cab_sign * 0.1475, -0.047, 0.398), (0.13, 0.10, 0.006)),
+    railing((cab_sign * 0.21, -0.093, 0.40), (cab_sign * 0.085, -0.093, 0.40), 4),
+    railing((-0.202, 0.10, 0), (-0.202, -0.71, 0), 13), railing((-0.202, -0.71, 0), (0.202, -0.71, 0), 7), railing((0.202, -0.71, 0), (0.202, 0.10, 0), 13),
+    ladder((cab_sign * 0.15, -0.0965, 0), (cab_sign * 0.15, -0.0965, 0.44), (0.015, 0, 0), 17)]) |> move(on_plat)
+  attach tower_kit to:(plat_top @ center)
+  finish tower_kit with: safety_yellow
+  part cab_arms = group([
+    slab((cab_sign * 0.14, 0.05, 0.387), (0.14, 0.02, 0.018)), slab((cab_sign * 0.14, -0.005, 0.387), (0.14, 0.02, 0.018))]) |> move(on_plat)
+  attach cab_arms to:(plat_top @ center)
+  finish cab_arms with: thin_coat
+  part cab = crane_cab() |> move((cab_sign * 0.2135, 0.09, 0.4121) + on_plat)
+  attach cab to:(plat_top @ center)
+  part house = machine_house(paint_hue: paint_hue, paint_value: paint_value) |> move((0, -0.235, 0) + on_plat)
+  attach house to:(plat_top @ center)
+  # the winch: a grooved drum with three spoked flanges
+  let winch: Vec = (travel_at(0), -0.18, plat_z + 0.24)
+  part winch_drum = group([
+    drum_x(0.026, 0.172) |> move(winch),
+    map(count: 22) of { k: index -> annulus(0.02, 0.0285) |> extrude(0.0045) |> roty(pi / 2) |> move(winch + (-0.0800 + 0.0073 * k, 0, 0)) },
+    map(count: 3) of { k: index -> sheave(0.038, 0.004) |> roty(pi / 2) |> move(winch + (-0.088 + 0.086 * k, 0, 0)) }])
+  joint winch_turn = hinge winch_drum on slew_drive to:(axis(segment(winch + (-0.1, 0, 0), winch + (0.1, 0, 0)))) -> a = (rope_at(0) - rope_at(cycle)) / 0.028
+  finish winch_drum with: rope_steel
+
+  # the ballast moves out when the load moves out
+  part ballast_way = rs_guide(travel: 1 - luff_part(cycle), rail_length: 0.32, rail_width: 0.16, carriage_length: 0.13, stock: 0.03)
+  finish ballast_way with: galvanized
+  attach ballast_way to:(plat_top @ (0.5, 0.5 - 0.33 / 1.04)) by:ballast_way.foot roll:(-pi / 2)
+  part ballast = group([map(count: 4) of { k: index -> slab((0, 0, 0.0205 + 0.0415 * k), (0.135, 0.30, 0.040)) }])
+  attach ballast to:ballast_way.pad
+  # hazard chevrons on the outboard face of the ballast, on its first and third block
+  fn chevron(left: Scalar): Solid = polygon([(left, 0.004), (left + 0.021, 0.004), (left + 0.041, 0.0375), (left + 0.020, 0.0375)]) |> extrude(0.0012)
+  part ballast_marks = group([
+    map(count: 6) of { k: index -> chevron(-0.143 + 0.0445 * k) |> rotx(pi / 2) |> rotz(pi / 2) |> move((0.0671, 0, 0)) },
+    map(count: 6) of { k: index -> chevron(-0.143 + 0.0445 * k) |> rotx(pi / 2) |> rotz(pi / 2) |> move((0.0671, 0, 0.083)) }])
+  attach ballast_marks to:ballast_way.pad
+  finish ballast with: safety_yellow
+  finish ballast_marks with: graphite
+
+  # the searchlight follows the load
+  fn aim_at(c: angle): angle = atan2(load_z(c) - tool_drop / 2 - plat_z - 0.62, reach_at(c) - 0.24) + 0.45
+  part lamp_mount = dc_yoke(swing: atan2(cab_sign * 0.21, reach_at(cycle) - 0.3), lift: aim_at(cycle), pin_radius: 0.008, arm_length: 0.095, limb_length: 0.05, limb_width: 0.02, stock: 0.012, clearance: 0.002)
+  finish lamp_mount with: graphite
+  attach lamp_mount to:cab.lamp_seat by:lamp_mount.foot
+  part lamp = searchlight(lamp_power: lamp_power)
+  attach lamp to:lamp_mount.pad by:lamp.foot
+
+  # ======================= on the portal ==========================
+  let sill_uv: Scalar = 0.5 - (base_half - 0.03) / (2 * base_half + 0.2)
+  fn roll_at(c: angle): angle = (travel_at(c) - travel_at(0)) / wheel_r
+  part bogie_a = bogie_set(wheel_turn: roll_at(cycle), paint_hue: paint_hue, paint_value: paint_value)
+  part bogie_b = bogie_set(wheel_turn: roll_at(cycle), paint_hue: paint_hue, paint_value: paint_value)
+  part bogie_c = bogie_set(wheel_turn: roll_at(cycle), paint_hue: paint_hue, paint_value: paint_value)
+  part bogie_d = bogie_set(wheel_turn: roll_at(cycle), paint_hue: paint_hue, paint_value: paint_value)
+  attach bogie_a to:((planar(normal: (0, 0, -1)) on sill_front) @ (sill_uv, 0.5)) by:bogie_a.foot
+  attach bogie_b to:((planar(normal: (0, 0, -1)) on sill_front) @ (1 - sill_uv, 0.5)) by:bogie_b.foot
+  attach bogie_c to:((planar(normal: (0, 0, -1)) on sill_back) @ (sill_uv, 0.5)) by:bogie_c.foot
+  attach bogie_d to:((planar(normal: (0, 0, -1)) on sill_back) @ (1 - sill_uv, 0.5)) by:bogie_d.foot
+  part ring_gear = group([
+    cyl(0.150, 0.026) |> move((0, 0, 0.0475)),
+    place(ring(count: 30, radius: 0.150, at: (0, 0, 0.0475))) of { cube((0.012, 0.014, 0.016)) }])
+  attach ring_gear to:(portal_top @ center)
+  finish ring_gear with: bright_steel
+  # the cable reel, beside the landward sill
+  let reel: Vec = (0, -half_gauge - 0.075, sill_z + 0.14)
+  part reel_frame = group([
+    slab((0, -half_gauge - 0.045, sill_z + 0.09), (0.05, 0.02, 0.13)), drum_y(0.007, 0.06) |> move(reel),
+    slab((0.16, -half_gauge, sill_top + 0.050), (0.10, 0.05, 0.11)), slab((-0.12, -half_gauge, sill_top + 0.030), (0.07, 0.05, 0.07)),
+    bar(reel + (0.066, 0, 0), (0.066, -half_gauge - 0.075, sill_z - 0.03), 0.0028),
+    slab((0.05, -half_gauge - 0.055, sill_z), (0.06, 0.05, 0.012))]) |> move(down)
+  attach reel_frame to:(portal_top @ center)
+  finish reel_frame with: galvanized
+  let reel_at: Vec = reel + (travel_at(0), 0, 0)
+  part cable_reel = group([
+    map(count: 2) of { k: index -> (annulus(0.075, 0.085) |> extrude(0.004)) |> rotx(pi / 2) |> move(reel_at + (0, 0.013 - 0.022 * k, 0)) },
+    map(count: 16) of { k: index -> slab((0, 0, 0.042), (0.004, 0.003, 0.070)) |> roty(k * tau / 8) |> move(reel_at + (0, 0.011 - 0.022 * floor(k / 8), 0)) },
+    annulus(0.045, 0.0655) |> extrude(0.016) |> rotx(pi / 2) |> move(reel_at + (0, 0.008, 0)),
+    annulus(0.009, 0.016) |> extrude(0.030) |> rotx(pi / 2) |> move(reel_at + (0, 0.015, 0))])
+  joint reel_turn = hinge cable_reel on gantry_drive to:(axis(segment(reel_at + (0, -0.1, 0), reel_at + (0, 0.1, 0)))) -> a = (travel_at(cycle) - travel_at(0)) / 0.066
+  finish cable_reel with: safety_red
+  part portal_kit = group([
+    railing((-0.243, -0.243, 0), (0.243, -0.243, 0), 8), railing((0.243, -0.243, 0), (0.243, 0.15, 0), 7),
+    railing((0.243, 0.243, 0), (-0.243, 0.243, 0), 8), railing((-0.243, 0.243, 0), (-0.243, -0.243, 0), 8),
+    ladder((base_half + 0.034, half_gauge, sill_top - 0.006) + down, (0.262, 0.19, 0.055), (0, 0.016, 0), 26)])
+  part sill_steps = ladder((base_half + 0.105, half_gauge, 0.065) + down, (base_half + 0.105, half_gauge, sill_top) + down, (0, 0.016, 0), 5)
+  attach sill_steps to:(portal_top @ center)
+  finish sill_steps with: safety_yellow
+  attach portal_kit to:(portal_top @ center)
+  finish portal_kit with: safety_yellow
+
+  # ======================= lights ==========================
+  let beacon: Material = material(base_colour: (0.6, 0.02, 0.01), emission: (1, 0.05, 0.02), emission_strength: 1 + 16 * lamp_power * max(0, sin(tau * blink)))
+  part red_lamps = group([
+    sphere(0.008) |> move((0.035, mast_y, tower_height + 0.165)),
+    sphere(0.010) |> move((-0.13, -0.10, 0.216)), sphere(0.010) |> move((0.13, -0.10, 0.216))]) |> move(on_plat)
+  attach red_lamps to:(plat_top @ center)
+  finish red_lamps with: beacon
+
+  # ======================= the harbor ==========================
+  let quay_edge: Scalar = half_gauge + 0.20
+  let quay_back: Scalar = min(reach_drop * cos(drop_angle) - 0.50, -half_gauge - 0.45)
+  let concrete: Material = material(base_colour: mix((0.30, 0.295, 0.28), (0.20, 0.20, 0.195), mask: smoothstep(pattern(noise, pitch: 0.16), 0.42, 0.58)), roughness: 0.85)
+  part apron = slab((0, (quay_edge + quay_back) / 2, -0.09), (2.1, quay_edge - quay_back, 0.18))
+  finish apron with: concrete
+  part dock = harbor_scene(tool: tool, full: harbor, half_gauge: half_gauge, edge: quay_edge, back: quay_back, slab_half: 1.05, run_half: travel_run / 2, pick_y: reach_pick,
+    drop_x: travel_run / 2 - reach_drop * sin(drop_angle), drop_y: reach_drop * cos(drop_angle), cargo_hue: cargo_hue)
+  attach dock to:((planar(normal: (0, 0, 1)) on apron) @ center)
+
+  animate cycle loop period: 24
+  animate blink loop period: 2
+}
