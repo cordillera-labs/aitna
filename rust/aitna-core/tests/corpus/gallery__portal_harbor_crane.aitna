@@ -190,13 +190,14 @@ crane_tool = shape {
       bar((-0.080, 0, -0.30), (-0.004, 0, -0.166), 0.003), bar((0.080, 0, -0.30), (0.004, 0, -0.166), 0.003)]) }])
   anchor mount = (planar(normal: (0, 0, 1)) on rotator_cap) @ center
   anchor spin_axis = axis(segment((0, 0, -0.1), (0, 0, 0)))
+  anchor cargo_axis = axis(segment((0, 0, -0.56), (0, 0, 0)))  # the same line, its middle at the cargo
   let open_angle: angle = mixn(0.0, 0.85, when_is(tool, 0)) + mixn(0.0, 0.6, when_is(tool, 1))
   # the jaws of the grab share one pin; the flippers of the spreader have one each
   let pin_y: Scalar = 0.070 * when_is(tool, 1)
   let pin_z: Scalar = jaw_z + 0.031 * when_is(tool, 1)
   joint heading = hinge head to:spin_axis -> a = turn
-  joint cargo_heading = hinge cargo to:spin_axis -> a = turn
-  joint frame_heading = hinge cargo_frame to:spin_axis -> a = turn
+  joint cargo_heading = hinge cargo to:cargo_axis -> a = turn
+  joint frame_heading = hinge cargo_frame to:cargo_axis -> a = turn
   joint open_front = hinge jaw_front on heading to:(axis(segment((-1, pin_y, pin_z), (1, pin_y, pin_z)))) -> a = jaw * open_angle
   joint open_back = hinge jaw_back on heading to:(axis(segment((-1, -pin_y, pin_z), (1, -pin_y, pin_z)))) -> a = -jaw * open_angle
   # a painted box, or a coil of bare steel
