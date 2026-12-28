@@ -597,6 +597,8 @@ pub fn bevel(
         merged.insert(v, ());
     }
 
+    let first_new = out.tris.len();
+    let mut strips: Vec<crate::shade::Strip> = Vec::new();
     for e in &face_edges {
         if !beveled.contains_key(&(e.a, e.b)) {
             continue;
@@ -630,11 +632,19 @@ pub fn bevel(
         }
         let ra = rings[&((e.a, e.b), e.a)].clone();
         let rb = rings[&((e.a, e.b), e.b)].clone();
+        let first = out.tris.len();
         for k in 0..ra.len() - 1 {
             // WINDING, verified on the measured cube: `r0` traverses a -> b with
             // its interior on the left, so the strip runs r1-side first.
             emit_poly(&mut out, &[ra[k + 1], rb[k + 1], rb[k], ra[k]]);
         }
+        let l = ra.len() - 1;
+        strips.push(crate::shade::Strip {
+            tris: first..out.tris.len(),
+            loop_: [ra[l], rb[l], rb[0], ra[0]],
+            n0,
+            n1,
+        });
     }
 
     // The corner fill: the closed walk of every region's chain and, across a
@@ -705,6 +715,7 @@ pub fn bevel(
     // corpus grades identically either way, so this is an invariant held on
     // purpose rather than a measured fix; `scan_pylon_cluster::dish` is a
     // shelled solid whose cavity survives the bevel unchanged.
+    crate::shade::bevel_field(m, &mut out, first_new, &strips, segs);
     Ok(out)
 }
 

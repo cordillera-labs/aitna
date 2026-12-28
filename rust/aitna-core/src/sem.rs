@@ -4204,65 +4204,12 @@ impl Sem {
         self.pop();
     }
 
-    /// Faithful port of `_charted_binding` (checker.py 4611): is `name` bound to a
-    /// charted-mark construction — a SINGLE `<disc/quad> on <face>` (optionally
-    /// `@ (u,v)`), or a DISTRIBUTED `<grid/linear/ring/radial> on <face> of
-    /// { <disc/quad> }` / `of [<disc/quad>, …]`? The CHARTED type facet alone is
-    /// insufficient (a distributed mark does not carry it), so this inspects the
-    /// DEFINING EXPRESSION structurally through the AST's `At`/`Clause` wrappers.
-    /// `prim_kind ∈ {disc, quad}` covers the heads disc/quad + circle/rect/square/
-    /// plane (their `PRIM_HEAD_ALIASES`).
+    /// `_charted_binding` (`checker.py`): is `name` bound to a charted-mark
+    /// construction ([`mark_host`])? The CHARTED type facet alone is insufficient (a
+    /// distributed mark does not carry it).
     fn is_charted_binding(&self, name: &str) -> bool {
-        let is_dq =
-            |k: &str| matches!(k, "disc" | "quad" | "circle" | "rect" | "square" | "plane");
-        let Some(body) = self.shape_body.as_ref() else {
-            return false;
-        };
-        // The defining expr (last binding wins — the order-independent defmap).
-        let mut def: Option<&Expr> = None;
-        for st in body {
-            match &st.kind {
-                StmtKind::Named { name: n, value, .. } if n == name => def = Some(value),
-                StmtKind::Let { name: n, value, .. } | StmtKind::Def { name: n, value }
-                    if n == name =>
-                {
-                    def = Some(value)
-                }
-                _ => {}
-            }
-        }
-        let Some(mut e) = def else {
-            return false;
-        };
-        // `<mark> @ (u,v)` → the mark itself.
-        if let ExprKind::At(base, _) = &e.kind {
-            e = base;
-        }
-        let (_, _, _, clauses) = peel_clauses(e);
-        if !clauses.iter().any(|(w, _)| w == "on") {
-            return false;
-        }
-        let Some(h) = ref_call_head(e) else {
-            return false;
-        };
-        if is_dq(h) {
-            return true; // single charted mark
-        }
-        if matches!(h, "grid" | "linear" | "ring" | "radial") {
-            // distributed mark: `of { <disc/quad> }`
-            if of_block_result(e).and_then(ref_call_head).is_some_and(is_dq) {
-                return true;
-            }
-            // distributed mark cycle: `of [<disc/quad>, …]`
-            if let Some((_, of_arg)) = clauses.iter().find(|(w, _)| w == "of") {
-                if let ExprKind::List(items) = &of_arg.kind {
-                    if items.first().and_then(ref_call_head).is_some_and(is_dq) {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
+        let dm = self.shape_body.as_ref().map(|b| defmap(b)).unwrap_or_default();
+        dm.get(name).is_some_and(|e| mark_host(e, &dm).is_some())
     }
 
     /// `_relief_host_part` (checker.py 4842): the name of the PART a charted-mark
@@ -4555,16 +4502,14 @@ impl Sem {
     }
 
     /// The head word of a mount host for the holed-flat check: the host's own head
-    /// (`annulus(…)`), resolved through ONE `let`/`surface` binding hop for a bare
-    /// Name (checker.py 454-458). `None` if it is not a headed call.
+    /// (`annulus(…)`), resolved through its `let`/`surface` names (`_mount_host`,
+    /// checker.py). `None` if it is not a headed call.
     fn mount_host_head(&self, host: &Expr) -> Option<String> {
-        let resolved = match &host.kind {
-            ExprKind::Name(id) => self
-                .shape_body
-                .as_ref()
-                .and_then(|b| defmap(b).get(id.as_str()).copied())?,
-            _ => host,
-        };
+        let dm = self.shape_body.as_ref().map(|b| defmap(b)).unwrap_or_default();
+        let resolved = follow(host, &dm);
+        if matches!((&host.kind, &resolved.kind), (ExprKind::Name(_), ExprKind::Name(_))) {
+            return None;
+        }
         peeled_head(resolved).map(str::to_string)
     }
 
@@ -4591,19 +4536,12 @@ impl Sem {
     }
 
     /// Is the mount host a `faces … from …` provenance selector — directly, or
-    /// through one `let`/`surface` binding hop in the current shape body?
-    /// (checker.py 434-440: `refgraph.defmap` one-hop, then `head == "faces"` with
-    /// a `from` clause.) Such a host is a Group(Surface) but charts to its single
+    /// through the `let`/`surface` names of the current shape body?
+    /// (`_mount_host`, checker.py: `head == "faces"` with a `from` clause.) Such a host is a Group(Surface) but charts to its single
     /// provenance face, so it passes the Surface gate.
     fn host_is_faces_prov(&self, host: &Expr) -> bool {
-        let resolved: &Expr = match &host.kind {
-            ExprKind::Name(id) => self
-                .shape_body
-                .as_ref()
-                .and_then(|b| defmap(b).get(id.as_str()).copied())
-                .unwrap_or(host),
-            _ => host,
-        };
+        let dm = self.shape_body.as_ref().map(|b| defmap(b)).unwrap_or_default();
+        let resolved = follow(host, &dm);
         let mut has_from = false;
         let mut cur = resolved;
         while let ExprKind::Clause { word, head, .. } = &cur.kind {
@@ -5860,7 +5798,7 @@ impl Sem {
                             StmtKind::Named { tag: NamedTag::Anchor, name: an, value }
                                 if an == name =>
                             {
-                                anchor_decl_sort(value)
+                                anchor_decl_sort(value, &defmap(&body))
                             }
                             _ => None,
                         }) {
@@ -6410,6 +6348,7 @@ impl Sem {
             StmtKind::Named { tag: NamedTag::Anchor, name, value } if name == port => Some(value),
             _ => None,
         })?;
+        let a = follow(a, &defmap(body));
         let ExprKind::Call { head, .. } = &a.kind else {
             return None;
         };
@@ -8812,18 +8751,8 @@ impl Sem {
                 // reads) — pos[0] is the piped subject, so the arg count is len-1.
                 // Catches `rotate a x y` (incomplete axis) / `move 1 2 3` (3 scalars
                 // where a vector is wanted). world/local are unconstrained.
-                if let Some(ar) = transform_arity(h) {
-                    let n = pos.len() as isize - 1;
-                    if n != ar as isize {
-                        let hint = if h == "rotate" {
-                            "an angle and an axis VECTOR: `rotate a (x,y,z)` (use rotx/roty/rotz for an axis-aligned turn)".to_string()
-                        } else if h == "move" {
-                            format!("{ar} arg(s): `{h} (x,y,z)`")
-                        } else {
-                            format!("{ar} arg(s): `{h} angle`")
-                        };
-                        self.err("E-ARG", format!("`{h}` takes {hint} (got {n})"));
-                    }
+                if let Some(msg) = transform_arity_error(h, pos.len() as isize - 1) {
+                    self.err("E-ARG", msg);
                 }
                 // `rotate(a, F, about: p)` states two pivots — the Frame already
                 // carries one (its origin). Refuse the conflict statically.
@@ -8880,6 +8809,9 @@ impl Sem {
                 let uniform = scale_uniform(pos);
                 for p in pos.iter().skip(1) {
                     self.infer(p);
+                }
+                if let Some(msg) = transform_arity_error(h, pos.len() as isize - 1) {
+                    self.err("E-ARG", msg);
                 }
                 // A NON-UNIFORM scale breaks the exact signed-distance field, so
                 // the reference drops the `Field` facet (`checker.py` 4969-4974,
@@ -8949,6 +8881,9 @@ impl Sem {
                 let subj = self.parg(pos, 0);
                 for p in pos.iter().skip(1) {
                     self.infer(p);
+                }
+                if let Some(msg) = transform_arity_error(h, pos.len() as isize - 1) {
+                    self.err("E-ARG", msg);
                 }
                 if subj.has(crate::types::CHARTED) {
                     self.err("E-CAP", "a charted mark raises into relief with `emboss <mark> depth:…` (or `engrave`), not `extrude`".into());
@@ -9032,29 +8967,49 @@ impl Sem {
                 }
             }
             "loft" => {
-                let a = self.parg(pos, 0);
-                let b = self.parg(pos, 1);
-                for p in pos.iter().skip(2) {
-                    self.infer(p);
+                let list = match pos {
+                    [Expr { kind: ExprKind::List(items), .. }] => Some(items.as_slice()),
+                    _ => None,
+                };
+                for msg in loft_arg_errors(pos.len(), list.map(<[Expr]>::len), named) {
+                    self.err("E-ARG", msg);
                 }
+                let secs = list.unwrap_or(pos);
+                let ts: Vec<Type> = secs.iter().map(|p| self.infer(p)).collect();
                 self.infer_named_and_clauses(named, clauses, &[]);
-                // TOPOLOGY must agree (you bridge like loops): both open chains or
-                // both closed loops. An open chain is an open Path; a closed loop is
+                let mut bad = secs.len() < 2 || (list.is_none() && secs.len() != 2);
+                if !bad {
+                    for (i, (x, p)) in ts.iter().zip(secs).enumerate() {
+                        // a list types as a Group, but a list is no profile
+                        if !matches!(x.sort.as_str(), s if s == PATH || s == SURFACE
+                            || s == GROUP || s == ANY || s == crate::types::EMPTY)
+                            || matches!(p.kind, ExprKind::List(_))
+                        {
+                            bad = true;
+                            let got = if x.sort == GROUP { "a list" } else { x.sort.as_str() };
+                            self.err("E-SORT", format!("loft needs profiles that are each a Path or a flat Surface (got {got} as the {} profile); to join two built solids use bridge", ordinal(i)));
+                        }
+                    }
+                }
+                // TOPOLOGY must agree (you bridge like loops): all open chains or
+                // all closed loops. An open chain is an open Path; a closed loop is
                 // a Surface region OR a closed Path. Mixing them is ill-posed → E-CAP
-                // (checker.py 5279-5288). Unknown (Any/Empty) operands tolerate.
-                let is_open = |x: &Type| x.sort == PATH && !x.has(CLOSED);
-                let unknown = matches!(a.sort.as_str(), s if s == ANY || s == crate::types::EMPTY)
-                    || matches!(b.sort.as_str(), s if s == ANY || s == crate::types::EMPTY);
-                if !unknown && is_open(&a) != is_open(&b) {
+                // (checker.py `loft`). Unknown (Any/Empty) operands tolerate.
+                let mut known = ts
+                    .iter()
+                    .filter(|x| x.sort != ANY && x.sort != crate::types::EMPTY)
+                    .map(|x| x.sort == PATH && !x.has(CLOSED));
+                let first = known.next();
+                if !bad && known.any(|open| Some(open) != first) {
                     self.err(
                         "E-CAP",
-                        "loft profiles must agree topologically: both open Paths or \
-                         both closed loops (a Surface or a closed Path) — can't loft a \
+                        "loft profiles must agree topologically: all open Paths or \
+                         all closed loops (a Surface or a closed Path) — can't loft a \
                          closed loop to an open curve"
                             .into(),
                     );
                     t(SURFACE, &[ONESIDED, EDGES])
-                } else if a.sort == SURFACE && b.sort == SURFACE {
+                } else if ts.len() >= 2 && ts.iter().all(|x| x.sort == SURFACE) {
                     t(SOLID, &[FIELD, EDGES])
                 } else {
                     t(SURFACE, &[ONESIDED, EDGES])
@@ -10628,10 +10583,11 @@ fn solid_edge_ok(sel: &Type) -> bool {
 
 /// `_anchor_decl_sort` (3265): the best-effort syntactic sort of an anchor
 /// declaration's expr — its port's kind as its interface. `None` = opaque.
-fn anchor_decl_sort(expr: &Expr) -> Option<&'static str> {
-    let mut e = expr;
+/// `dm` holds the bindings of the shape that declares the anchor.
+fn anchor_decl_sort(expr: &Expr, dm: &HashMap<&str, &Expr>) -> Option<&'static str> {
+    let mut e = follow(expr, dm);
     while let ExprKind::Pipe(l, _) = &e.kind {
-        e = l; // ports ride pipes; transforms keep sort
+        e = follow(l, dm); // ports ride pipes; transforms keep sort
     }
     if let ExprKind::At(..) = &e.kind {
         return Some(FRAME); // sampling a chart/path → a placement
@@ -10827,6 +10783,55 @@ pub(crate) const OPERATOR_HEADS: &[&str] = &[
     "skin", "smoothmin", "smoothstep", "sphere", "spherical", "square", "superfrustum", "sweep",
     "thicken", "tubular", "union", "weld",
 ];
+
+/// The name of item `i` (from 0) of a list in a message (`vocab.py::ordinal`).
+pub(crate) fn ordinal(i: usize) -> String {
+    const NAMES: [&str; 10] = [
+        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+        "tenth",
+    ];
+    NAMES.get(i).map_or_else(|| format!("no. {}", i + 1), |s| s.to_string())
+}
+
+/// The E-ARG messages for a `loft` call: one text for both checkers and both
+/// evaluators (`vocab.py::loft_arg_errors` is the reference). `npos` counts the
+/// positional arguments (a piped subject counts), and `nlist` is the length of the
+/// list when the ONE argument is a list. Empty when the call is legal.
+pub(crate) fn loft_arg_errors(
+    npos: usize,
+    nlist: Option<usize>,
+    named: &[(String, Expr)],
+) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (k, v) in named {
+        if k != "ruled" {
+            out.push(format!(
+                "`loft` has no argument `{k}:` — its one named argument is `ruled: true`, \
+                 which joins the sections with straight walls: \
+                 `loft([a, b, c], ruled: true)`"
+            ));
+        } else if !matches!(&v.kind, ExprKind::Name(id) if BOOLS.contains(&id.as_str())) {
+            out.push("`ruled:` of a `loft` is the word `true` or `false`".into());
+        }
+    }
+    match (npos, nlist) {
+        (1, None) => out.push(
+            "`loft` needs two profiles, `loft(a, b)`, or ONE list of sections that is \
+             written out, `loft([a, b, c])`. It does not take a computed list such as \
+             `map(…)`"
+                .into(),
+        ),
+        (1, Some(n)) if n < 2 => {
+            out.push(format!("`loft([…])` needs at least two sections; got {n}"))
+        }
+        (1 | 2, _) => {}
+        _ => out.push(format!(
+            "`loft` takes two profiles, `loft(a, b)`; got {npos}. Write more sections as \
+             ONE list: `loft([a, b, c])`"
+        )),
+    }
+    out
+}
 
 /// The E-SHADOW-HEAD message: one text for both checkers and both evaluators
 /// (`vocab.py::shadow_head_msg` is the reference). `kind` names the binding form.
@@ -11589,6 +11594,84 @@ pub(crate) fn defmap(body: &[Stmt]) -> HashMap<&str, &Expr> {
     m
 }
 
+/// `refgraph.letmap` — `name → expression` for the `let`s alone. A walk that must
+/// stop at a part, an anchor or a surface follows this map and not [`defmap`].
+pub(crate) fn letmap(body: &[Stmt]) -> HashMap<&str, &Expr> {
+    body.iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Let { name, value, .. } => Some((name.as_str(), value)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `refgraph.last_name` — the last name of the chain `let a = b`, `let b = …` from
+/// `name`: two names of one value have the same last name.
+pub(crate) fn last_name<'a>(name: &'a str, dm: &HashMap<&'a str, &'a Expr>) -> &'a str {
+    let mut name = name;
+    for _ in 0..64 {
+        let Some(ExprKind::Name(next)) = dm.get(name).map(|e| &e.kind) else { break };
+        name = next;
+    }
+    name
+}
+
+/// `refgraph.follow` — the expression that `e` stands for, through each name that
+/// `dm` maps. The static twin of [`crate::eval::Env::follow`], for a pass that has
+/// no environment.
+pub(crate) fn follow<'a>(e: &'a Expr, dm: &HashMap<&'a str, &'a Expr>) -> &'a Expr {
+    let mut e = e;
+    for _ in 0..64 {
+        let ExprKind::Name(id) = &e.kind else { break };
+        let Some(next) = dm.get(id.as_str()) else { break };
+        e = next;
+    }
+    e
+}
+
+/// `refgraph.mark_call` — the host face (the `on` expression) of the charted mark
+/// that `e` stands for, or `None` if it is not a mark: a single `disc r on <face>
+/// [@ …]`, or a distributed `<layout> on <face> of { disc/quad }` or `of [profiles]`
+/// (§4). It looks through the anchor `@` and through each name in `dm`. The checker
+/// and the finish pass share this test.
+pub(crate) fn mark_host<'a>(e: &'a Expr, dm: &HashMap<&'a str, &'a Expr>) -> Option<&'a Expr> {
+    let mut e = follow(e, dm);
+    for _ in 0..16 {
+        let ExprKind::At(base, _) = &e.kind else { break };
+        e = follow(base, dm);
+    }
+    let (mut on, mut of) = (None, None);
+    while let ExprKind::Clause { word, head, arg } = &e.kind {
+        match word.as_str() {
+            "on" => on = Some(arg.as_ref()),
+            "of" => of = Some(arg.as_ref()),
+            _ => {}
+        }
+        e = head;
+    }
+    let is_profile = |e: &Expr| {
+        ref_call_head(e).and_then(resolve_flat_prim_kind).is_some_and(|k| k == "disc" || k == "quad")
+    };
+    let on = on?;
+    if is_profile(e) {
+        return Some(on);
+    }
+    if !matches!(ref_call_head(e), Some("grid" | "linear" | "ring" | "radial")) {
+        return None;
+    }
+    let profile = match &of?.kind {
+        // the block's own `let`s come first
+        ExprKind::Closure { body, .. } => {
+            let mut dm = dm.clone();
+            dm.extend(letmap(&body.locals));
+            is_profile(follow(&body.result, &dm))
+        }
+        ExprKind::List(items) => items.first().is_some_and(|i| is_profile(follow(i, dm))),
+        _ => false,
+    };
+    profile.then_some(on)
+}
+
 /// `refgraph.ref_closure` — all names transitively referenced by `e`, following
 /// `let`/`part`/`anchor`/`surface` definitions (the symbolic dependency closure).
 pub(crate) fn ref_closure(body: &[Stmt], e: &Expr) -> HashSet<String> {
@@ -11609,7 +11692,15 @@ pub(crate) fn ref_closure_thru_fns(
     e: &Expr,
     fns: &FnMap<'_>,
 ) -> HashSet<String> {
-    let dm = defmap(body);
+    ref_closure_in(&defmap(body), e, fns)
+}
+
+/// [`ref_closure_thru_fns`] over a given `name → expression` map.
+pub(crate) fn ref_closure_in(
+    dm: &HashMap<&str, &Expr>,
+    e: &Expr,
+    fns: &FnMap<'_>,
+) -> HashSet<String> {
     let mut seen: HashSet<String> = HashSet::new();
     let mut frontier: Vec<String> = {
         let mut s = HashSet::new();
@@ -13056,13 +13147,33 @@ fn pipe_op_params(h: &str) -> Option<&'static [&'static str]> {
 
 /// `vocab.transform_arities` (vocab.py 126): the single valid positional arg-count
 /// (EXCLUDING the piped subject) for a transform head, or `None` (`world`/`local`
-/// are unconstrained). `scale` is validated separately (no arity gate).
+/// are unconstrained).
 fn transform_arity(h: &str) -> Option<usize> {
     match h {
-        "move" | "rotx" | "roty" | "rotz" | "align" => Some(1),
+        "move" | "scale" | "rotx" | "roty" | "rotz" | "align" => Some(1),
         "rotate" => Some(2),
         _ => None,
     }
+}
+
+/// The E-ARG text for a transform that gets `n` positional args beside its
+/// subject, or `None` when the count is right (`vocab.transform_arity_error`). The
+/// checker and the evaluator both raise this text.
+pub(crate) fn transform_arity_error(h: &str, n: isize) -> Option<String> {
+    if h == "extrude" {
+        // a build op: a surplus arg is not read
+        return (n < 1).then(|| "`extrude` takes a height: `extrude(0.2)` (got 0)".to_string());
+    }
+    if transform_arity(h)? as isize == n {
+        return None;
+    }
+    let hint = match h {
+        "rotate" => "an angle and an axis VECTOR: `rotate a (x,y,z)` (use rotx/roty/rotz for an axis-aligned turn)".to_string(),
+        "scale" => "one factor or one VECTOR of factors: `scale(2)` or `scale((x,y,z))`".to_string(),
+        "move" => "1 arg(s): `move (x,y,z)`".to_string(),
+        _ => format!("1 arg(s): `{h} angle`"),
+    };
+    Some(format!("`{h}` takes {hint} (got {n})"))
 }
 
 /// The `(min, max)` scalar arity of a variadic math head (`vocab.MATHV`).
@@ -14954,6 +15065,30 @@ mod tests {
             .iter()
             .all(|c| *c != "E-CAP"));
         assert!(codes("d = loft(disc(1), quad(1, 1))").iter().all(|c| *c != "E-CAP"));
+        // two profiles by position, and nothing else: a third profile used to be
+        // dropped, and an unknown named argument used to do nothing (checker.py)
+        for src in [
+            "d = loft(disc(1), disc(2), disc(3))",
+            "d = loft([disc(1)])",
+            "d = loft(disc(1))",
+            "d = loft(disc(1), disc(2), smooth: true)",
+            "d = loft([disc(1), disc(2), disc(3)], ruled: 3)",
+            "d = disc(1) |> loft(disc(2), disc(3))",
+        ] {
+            assert_eq!(codes(src), vec!["E-ARG"], "{src}");
+        }
+        for src in [
+            "d = disc(1) |> loft(disc(2))",
+            "d = loft(disc(1), disc(2), ruled: true)",
+            "d = loft([disc(1), disc(2)])",
+            "d = loft([disc(1), circle(2), disc(3)], ruled: false)",
+        ] {
+            assert_eq!(codes(src), Vec::<&str>::new(), "{src}");
+        }
+        assert_eq!(codes("d = loft([disc(1), disc(1), arc(1, 0, 1)])"), vec!["E-CAP"]);
+        assert_eq!(codes("d = loft([disc(1), disc(1), cube(1)])"), vec!["E-SORT"]);
+        assert_eq!(codes("d = loft(cube(1), disc(1))"), vec!["E-SORT"]);
+        assert_eq!(codes("d = loft(disc(1), [disc(1)])"), vec!["E-SORT"]);
         // an Any/unknown operand tolerates (no false positive).
         assert!(codes("s = shape {\n  fn mk() = arc(1, 0, 1)\n  part b = loft(mk(), disc(1))\n}")
             .iter()
@@ -15371,9 +15506,9 @@ mod tests {
     fn extrude_dimension_by_sort() {
         // Path outline → Surface (no error); Surface fill → Solid (no error);
         // a Solid operand is neither → E-SORT.
-        assert!(codes("d = extrude(circle(1))").is_empty());
-        assert!(codes("d = extrude(disc(1))").is_empty());
-        assert_eq!(codes("d = extrude(cube(1))"), vec!["E-SORT"]);
+        assert!(codes("d = extrude(circle(1), 0.2)").is_empty());
+        assert!(codes("d = extrude(disc(1), 0.2)").is_empty());
+        assert_eq!(codes("d = extrude(cube(1), 0.2)"), vec!["E-SORT"]);
     }
 
     #[test]
@@ -15531,9 +15666,9 @@ mod tests {
     #[test]
     fn extrude_nonplanar_surface_is_ecap() {
         // a curved (non-Planar) Surface has the right SORT but wrong FACET.
-        assert_eq!(codes("d = extrude(cylindrical on cyl(1,2))"), vec!["E-CAP"]);
+        assert_eq!(codes("d = extrude(cylindrical on cyl(1,2), 0.2)"), vec!["E-CAP"]);
         // a planar surface extrudes cleanly.
-        assert!(codes("d = extrude(disc(1))").is_empty());
+        assert!(codes("d = extrude(disc(1), 0.2)").is_empty());
     }
 
     #[test]

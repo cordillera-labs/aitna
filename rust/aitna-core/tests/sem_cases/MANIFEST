@@ -56,6 +56,8 @@ ease_smoothstep_zero_width.aitna E-ARG
 ease_word_beside_let_of_its_name.aitna W-EASE-WORD
 ease_word_in_then_beside_ease_let.aitna W-EASE-WORD
 ease_word_piped_beside_anchor_of_its_name.aitna W-EASE-WORD
+extrude_call_missing_height.aitna E-ARG
+extrude_missing_height.aitna E-ARG
 extrude_nonplanar_surface.aitna E-CAP
 extrude_solid.aitna E-SORT
 faces_from_inline_operand.aitna E-BIND
@@ -77,7 +79,15 @@ let_ann_material_texture.aitna E-SORT
 let_ann_texture_solid.aitna E-SORT
 let_holding_a_fn_named_after_head.aitna E-SHADOW-HEAD
 let_named_head_captures_nothing.aitna CLEAN
+loft_computed_list.aitna E-ARG
+loft_list_solid.aitna E-SORT
+loft_list_topology.aitna E-CAP
+loft_ruled_word.aitna E-ARG
+loft_short_list.aitna E-ARG
+loft_solid_profile.aitna E-SORT
+loft_three_profiles.aitna E-ARG
 loft_topology_mismatch.aitna E-CAP
+loft_unknown_named.aitna E-ARG
 map_on_s.aitna E-ARG
 map_over_frameset.aitna E-SORT
 mark_on_closed_shell.aitna E-CAP
@@ -151,6 +161,8 @@ revolve_flat_disc.aitna W-REVOLVE-FLAT
 revolve_flat_sector.aitna W-REVOLVE-FLAT
 rotz_distance_angle_arg.aitna E-SORT
 round_curved_surface.aitna E-CAP
+scale_missing_factor.aitna E-ARG
+scale_three_scalars.aitna E-ARG
 scatter_scale_3tuple.aitna E-ARG
 shadow_const_name.aitna W-NAME-CONST
 shadow_head_by_block_fn.aitna E-SHADOW-HEAD

@@ -5012,7 +5012,9 @@ its loop:
   A prim walks its vertex indexes down for `disc`, `ngon` and the inner rim of an
   `annulus`, and up for the rest. Any other region follows its face winding.
 - `loft`: the band quad is the one of `bmesh.ops.bridge_loops`, `[b, b_next,
-  a_next, a]`. `realize.rs::bridge_rings` states the direction of the walk.
+  a_next, a]`. `realize.rs::bridge_rings` states the direction of the walk. The
+  sheet between two OPEN paths does not use that operator. Its quad is
+  `[a, a_next, b_next, b]` in both realizers, whatever the direction of the loft.
 
 **A boolean must keep the diagonal.** The EXACT solver removes the diagonal of a
 quad that it cuts. `realize.py::_split_twisted` makes that diagonal an edge of the
@@ -5030,7 +5032,7 @@ and `aitna/bpy/test_geo.py` read it.
 
 Ruled by Alex. The design, its evidence and its build order are in
 [agent-plans/2026-12-28-smooth-loft-and-surface-regions.md](agent-plans/2026-12-28-smooth-loft-and-surface-regions.md).
-Nothing is built yet.
+Step 3, `loft([…])`, is built (IR 7.0; op-sem §3.4).
 
 - **`loft([a, b, c])` denotes one smooth surface through its sections.** At each
   fixed section parameter, the points of the sections are the control points of a
@@ -5048,6 +5050,134 @@ Nothing is built yet.
   evaluates a closed form and needs no arc-length table.
 - **A body panel is a region of one surface** (`S @ (a..b, c..d)`), so two panels
   agree along their shared line with no continuity constraint.
+
+The paragraphs below record choices made while step 3 was built. Alex has not ruled
+on them.
+
+- **The wire carries the matched curves.** `LoftN.curves` holds the exact pieces after
+  the split, in the frame of the node. The evaluator is the compiler of ruling P1, so a
+  reader of the wire needs no arc length. `Path.pieces` is not on the wire, and only
+  points could not say that a section is a curve.
+- **A closed section that starts elsewhere is refused.** `loft(a, b)` lets the realizer
+  select the start and the direction of the second ring. The plan pairs piece `j` with
+  piece `j` and names no alignment. The two rules agree when the best alignment changes
+  nothing, so three or more sections build only then. A later rule can accept more
+  programs, and it cannot change one that builds today.
+- **The front of a closed tube is profile × ruling**, as for a sheet (plan §3.3). A
+  solid faces outward.
+- **`ruled:` takes the word `true` or `false`.** A computed value would let a parameter
+  change the topology of the edges.
+
+## The shading normal is the normal of the denoted surface (2026-12-28)
+
+**Status: RATIFIED by Alex 2026-12-28.** The table of the
+constructors is in
+[agent-plans/2026-12-28-smooth-normals.md](agent-plans/2026-12-28-smooth-normals.md) §2.
+
+**The rule.** A realized mesh samples a surface. The shading normal at a corner of a
+face is the unit normal of the surface that the program describes, at that corner, on
+the piece of the surface that the face samples. It points to the side the face winds
+to. A face of a flat piece has its own geometric normal.
+
+**One definition.** `aitna-core/src/shade.rs` holds it, and `aitna/bpy/shade.py` is the
+twin. The GLB `NORMAL`, the IDE and Blender read it. The planned `facing(…)` and
+curvature fields (composed-surface-appearance plan §7) must read it as well. They are
+not built.
+
+**Smooth is a recorded fact, and sharp is the default.** A constructor records the
+exact normals of the curved surface it samples. A face with no record is flat. So
+`prism(32, …)` keeps 32 flat sides, and `cyl` is round at every segment count. The
+author chooses facets with `prism`, `ngon`, `polygon`, `polyline` and `chamfer`.
+
+**Why not a crease angle.** An angle cutoff reads the mesh and not the program. It
+cannot tell a fine `prism` from a coarse `cyl`, it blends a shallow chamfer into the
+faces beside it, and its answer changes with the resolution. The angle rule remains
+only where an op destroys the source surface: the voxel remesh of `weld fillet:`,
+`smoothmin` and a solid `offset`, the relief meshes, the band of a `bridge`, and a
+`hull` of curved solids. The cutoff there is 28°, so a regular 12-gon stays sharp.
+
+**Why the record is a set of facets and not a normal per vertex.** The boolean kernel
+merges coplanar faces by face id, so a new id for each facet changes the mesh. This
+work moves no vertex. A piece of a cut face still lies in the facet it came from, and
+`shade::corner_normals` finds it there by position.
+
+**A row of lofts is a row of bands.** `map(…) of { i -> loft(ring(i), ring(i + 1)) }`
+denotes ruled bands that meet at an edge, and a `polyline` ring has corners. Both stay
+sharp. The smooth-loft plan of the same date states the same: "a normal from the
+denotation is correctly faceted". The body of the NIGHT RUNNER car is such a row, so
+it stays faceted until it uses `loft([a, b, c])` with smooth sections.
+
+**What the wire does not say.** `Path.pts` does not say whether the points sample a
+curve or are the corners of a polyline. The compiler hands the exact pieces to the
+realizer in memory (`PartNode::curves`). The IR wire format does not change.
+
+## The mechanism library: port names, derived sizes, a held motion (2026-12-28)
+
+**The port names are `foot` and `pad`** (ruled by Alex). `foot` is the end that
+stays put, `pad` is the end that moves. Every mechanism in `aitna/assets/lib` has
+both, so `attach next to:last.pad by:next.foot` joins any two of them. A mechanism
+adds a port only where it needs one. An older port name stays as a second name
+for the same place.
+
+**What you attach to a port rides it** (ruled by Alex, 2026-12-28). A mounting point
+on a mobile part is the point of a port: the author attaches to it and does not think
+about the motion again. The spec said the opposite, because it was written before an
+instance exposed its anchors. The recorded parent stays the instance, so no wire
+record changed; only the joint that carries the member is resolved through the port.
+A port that names no single part belongs to the instance as a whole.
+
+**A joint on a whole assembly carries the joints inside it** (ruled by Alex,
+2026-12-28). It is the same expectation: what is fixed to a moving thing moves with it.
+
+**The ram's eye and its rod are one solid piece** (ruled by Alex, 2026-12-28). The
+default eye used to touch the rod along a line.
+
+The paragraphs below record choices made while the library was built. Alex has not
+ruled on them.
+
+**A mechanism derives, it does not refuse.** Its sizes are `param`s with a
+domain, and every combination inside the domains is a valid mechanism: the bore,
+the walls, the ears and the stroke are `let`s over those sizes. The alternative
+was a `where` per relation. It fails, because a `where` is folded at the shape's
+own defaults only and does not reach a caller (AUTHORING_ISSUES AF-31).
+
+**The shape holds its own motion.** The clear range is a `let` over the sizes, and
+the joint reads the motion parameter clamped into it. The declared domain stays
+the range of the default sizes. The clear range counts the mechanism and the face
+it stands on. It does not count a payload on `pad`, which the shape cannot see.
+
+**A hold may shorten a declared domain.** The declared domains did not change, and
+two of them reach poses where the original parts collided. `double_clevis` now holds
+`lift` at -0.406 (declared -0.5, a 1.5 mm bind). `u_joint` holds `rock` at 0.395 and
+`sway` at 0.45, and gives less `rock` to a large `sway` (declared 0.5 for both, a
+2.1 mm clash). The demos stay inside the new ranges.
+
+**A constant-radius track is a hinge.** `rail_carriage` and `cleat_belt` turn their
+blocks about the arc's centre. An instance with a `travel` joint breaks when it is
+moved or attached (AF-39).
+
+**A material is a composition-site `finish`**, not a parameter: `finish
+my_hinge.tongue with:brass`. The part names are therefore part of the interface.
+The language has no parameter of sort `Material` (AF-33).
+
+**The three fixtures stay as they are.** `hinge_walker`, `rail_carrier` and
+`belt_curve` feed the wire goldens, so `walker_leg`, `two_joint_arm`,
+`rail_carriage` and `cleat_belt` are new files with real pins, bores and stops, and
+not edits of the fixtures.
+
+## The front of a `loft` sheet is profile × ruling (2026-12-28)
+
+Ruled by Alex. Op-sem §3.4 stated `(p₁, p₂)` = (ruling, profile) for `loft`, so the
+front was `(b − a) × T_profile`. Both realizers and both charts build the opposite
+side, `T_profile × (b − a)`. The spec now states the side that the code builds.
+
+- **Example.** `loft(segment((0,0,0), (1,0,0)), segment((0,1,0), (1,1,0)))` has its
+  front on +Z. `thicken(0.1)` puts the material at `z` in `0..0.1`, in both kernels.
+- **Why the spec changes and not the code.** Two independent backends agree, and
+  authored `thicken`, `extrude` and mounted marks depend on that side. The other
+  repair turns each of them inside out.
+- **Scope.** The rule is for a loft of two open Paths. A closed tube has no ruled
+  front yet; RESEARCH records how the two realizers differ there.
 
 ## An exact number is cheaper, not different: literals once, small operands on the stack (2026-12-28)
 

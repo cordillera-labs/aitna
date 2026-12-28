@@ -19,6 +19,7 @@ import math
 from .. import fmath
 from . import geo as G
 from . import curve as _curve
+from . import loft as _loft
 from .. import vocab
 
 TAU = 2 * math.pi
@@ -1014,7 +1015,10 @@ def _cap_chart(ev, base, which):
     """The local (un-transformed) Chart of base's start|end cap, or None if base has
     no such cap. Dispatch over the profile-along-an-axis family."""
     if isinstance(base, G.Loft):
-        return _loft_end_cap(ev, base, which)
+        return _loft_end_cap(ev, base.a, base.b, which)
+    if isinstance(base, G.LoftN):
+        ends = base.sections[:2] if which == "start" else base.sections[-2:]
+        return _loft_end_cap(ev, *ends, which)
     if isinstance(base, G.Sweep):
         return _sweep_end_cap(ev, base, which)
     if isinstance(base, G.Revolve):
@@ -1044,12 +1048,12 @@ def _prim_end_cap(prim, which):
                            (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
 
 
-def _loft_end_cap(ev, loft, which):
-    """A loft's two caps ARE its two profiles: start = a (first), end = b (second),
-    oriented OUTWARD (away from the other profile). A charted profile gives the exact
+def _loft_end_cap(ev, a, b, which):
+    """A loft's two caps ARE its end profiles: start = a (first), end = b (last), each
+    beside its neighbour section, oriented OUTWARD (away from the other profile). A charted profile gives the exact
     plane; a hollow (annulus) profile falls back to its centroid + the profile-to-
     profile axis as the normal (a straight loft's caps are perpendicular to that)."""
-    prof, other = (loft.a, loft.b) if which == "start" else (loft.b, loft.a)
+    prof, other = (a, b) if which == "start" else (b, a)
     other_c = ev._geo_centroid(other)
     pch = surface_chart(ev, prof)
     if pch.charted:
@@ -1773,19 +1777,33 @@ def _loft_ribbon(ev, loft):
     if not a or not b:
         return _uncharted("loft ribbon needs two open profiles")
 
-    def samp(pts, u):
-        # the ribbon's INTERIOR evaluation stays on the sampled profiles: it has
-        # to land on the realized mesh, which the realizer still builds from
-        # those same samples. Only the EXTENT `la` moves to the exact curve
-        # (`exact_or_sampled_length`, and the note there on D5).
-        s = ev._path_sample_at(pts, u)
-        return s[0] if s else pts[0]
+    # The two sections are read through the ONE correspondence the realizer reads
+    # (`loft.py`), on the canonical samples: a point of the chart lies on the segment
+    # between two paired samples of each section, so it lies on the realized quad.
+    try:
+        closed = _loft.topology(a, b) == "closed"
+    except ValueError as exc:
+        return _uncharted(str(exc).removeprefix("E-CAP: "))
+    if closed:
+        pairs = _loft.ring_pairs(a, b)
+        if pairs is None:
+            return _uncharted(
+                "the wall of this loft does not pair its two closed profiles point by "
+                "point (they differ in outline, start or direction), so a (u, v) names "
+                "no one place on it — give both profiles the same outline, start and "
+                "direction")
+    else:
+        pairs = _loft.sheet_pairs(ev._geo_path_pieces(loft.a) or (_loft.lines(a), G.Mat4()),
+                                  ev._geo_path_pieces(loft.b) or (_loft.lines(b), G.Mat4()))
+    walk = _loft.Walk(pairs)
 
     def smp(u, v):
-        pa = samp(a, u)
-        pb = samp(b, u)
+        pa, pb = walk.at(u)
         o = _lerp_dir(pa, pb, v)
-        t_u = _norm(_sub(samp(a, min(1.0, u + 1e-3)), samp(a, max(0.0, u - 1e-3))))
+        # the tangent along the profile AT `v`, not the first profile's tangent
+        a1, b1 = walk.at(min(1.0, u + 1e-3))
+        a0, b0 = walk.at(max(0.0, u - 1e-3))
+        t_u = _norm(_sub(_lerp_dir(a1, b1, v), _lerp_dir(a0, b0, v)))
         t_v = _norm(_sub(pb, pa))
         n = _norm(_cross(t_u, t_v))
         return (o, n, t_u, t_v)
@@ -1794,6 +1812,33 @@ def _loft_ribbon(ev, loft):
     # a closed profile (both rings closed) makes u wrap around the band
     du = DOMAIN_PERIODIC if (_closed_loop(a) and _closed_loop(b)) else DOMAIN_BOUNDED
     return Chart(smp, la, 1.0, metric=False, domain_u=du,
+                 metric_reason="a loft is generally warped — use `spread`")
+
+
+def is_solid_loft(geo):
+    """A loft of three or more FILLED sections: a solid, so `@ center` is its centroid."""
+    base = _peel_xf(geo)[0]
+    return isinstance(base, G.LoftN) and _loft.capped(base.sections)
+
+
+def _loft_through(ev, loft):
+    """The wall of `loft([a, b, c, …])`, read on the exact surface (`loft.Through`). Its
+    front is profile × ruling; the front of a solid is its outside."""
+    walk = _loft.Through(loft.curves, loft.ruled)
+    flip = _loft.capped(loft.sections) and _loft.skin(loft.curves, loft.ruled, True)[3]
+
+    def smp(u, v):
+        o, a, b = walk.at(u, v)
+        t_u, t_v = _norm(a), _norm(b)
+        n = _norm(_cross(t_u, t_v))
+        if flip:                                   # one tangent turns with the normal
+            t_u, n = _mul(t_u, -1.0), _mul(n, -1.0)
+        return (o, n, t_u, t_v)
+    # E_u is the first profile's EXACT arc length (spec §3.7.1)
+    la = exact_or_sampled_length(ev, loft.sections[0],
+                                 _loft.section_samples(loft.curves)[0])
+    return Chart(smp, la, 1.0, metric=False,
+                 domain_u=DOMAIN_PERIODIC if walk.closed else DOMAIN_BOUNDED,
                  metric_reason="a loft is generally warped — use `spread`")
 
 
@@ -1849,6 +1894,8 @@ def surface_chart(ev, geo, facing="outward"):
         return _revolve_shell(ev, geo, facing)
     if isinstance(geo, G.Loft):
         return _loft_ribbon(ev, geo)
+    if isinstance(geo, G.LoftN):
+        return _loft_through(ev, geo)
     if isinstance(geo, G.Faces):
         # `faces from <halfspace>` — the single PLANAR cut face charts analytically
         # (plane clipped to the host bbox). A general cutter has no single planar face.

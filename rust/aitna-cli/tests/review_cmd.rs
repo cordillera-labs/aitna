@@ -65,22 +65,30 @@ fn a_limb_that_slides_off_is_reported() {
     assert_eq!(row["parts"], serde_json::json!(["body", "limb"]));
 }
 
-/// The library hinge, with its `bend` driven past the clear range: the tongue
-/// swings through the bracket and the bench. The unmodified file is clean.
+/// The library hinge holds `bend` inside its clear range, so it is clean although
+/// `bend` is driven past that range. Without the hold, the tongue swings through the
+/// bracket and the bench.
 #[test]
 fn a_clashing_hinge_is_reported_at_both_motion_tiers() {
     let lib = concat!(env!("CARGO_MANIFEST_DIR"), "/../../aitna/assets/lib/clevis_hinge.aitna");
-    let clean = std::fs::read_to_string(lib).unwrap();
-    let driven = clean
-        .replace("param bend: angle in -0.2..1.5", "param bend: angle in -1.5..3.0")
-        .replace("attach clevis(bend: 0.65 + sin(sway) * 0.8)", "attach clevis(bend: 0.75 + sin(sway) * 2.2)");
-    assert_ne!(clean, driven);
+    let edit = |src: &str, from: &str, to: &str| {
+        assert_eq!(src.matches(from).count(), 1, "{from}");
+        src.replace(from, to)
+    };
+    let held = std::fs::read_to_string(lib).unwrap();
+    let held = edit(&held, "param bend: angle in -0.2..1.5", "param bend: angle in -1.5..3.0");
+    let held = edit(
+        &held,
+        "attach clevis(bend: 0.65 + sin(sway) * 0.8)",
+        "attach clevis(bend: 0.75 + sin(sway) * 2.2)",
+    );
+    let free = edit(&held, "-> a = held_bend", "-> a = bend");
     let clashes = |env: &serde_json::Value| -> Vec<serde_json::Value> {
         let rows = env["advisories"].as_array().unwrap();
         rows.iter().filter(|a| a["code"] == "B-CLASH").map(|a| a["parts"].clone()).collect()
     };
     for tier in ["animation", "mechanism"] {
-        let (env, err) = review("hinge", &driven, tier);
+        let (env, err) = review("hinge", &free, tier);
         assert_eq!(
             clashes(&env),
             [
@@ -90,7 +98,7 @@ fn a_clashing_hinge_is_reported_at_both_motion_tiers() {
             "{tier}"
         );
         assert_eq!((&env["not_run"], err.as_str()), (&serde_json::json!([]), ""));
-        let (env, err) = review("hinge-clean", &clean, tier);
+        let (env, err) = review("hinge-held", &held, tier);
         assert_eq!(clashes(&env), [] as [serde_json::Value; 0], "{tier}");
         assert_eq!((&env["not_run"], err.as_str()), (&serde_json::json!([]), ""));
     }
@@ -106,4 +114,30 @@ fn a_bad_knob_is_a_usage_error() {
             .unwrap();
         assert_eq!(out.status.code(), Some(2), "{bad}");
     }
+}
+
+/// AF-58: Blender emits an object with no vertices for a boolean that left
+/// nothing, and none for a bare path. Each row is the verdict of the reference.
+#[test]
+fn a_fully_subtracted_part_is_b_empty() {
+    const SRC: &str = "gone = shape {
+  part keep = cube(0.2)
+  part p = cube(1) ∖ cube(2)
+  part posed = (cube(1) ∩ (cube(1) |> move((5, 0, 0)))) |> bevel(0.02) |> move((0, 0, 1))
+  part flat = (disc(1) ∖ disc(2)) |> extrude(0.2)
+  part rail = polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0)]) |> move((0, 0, 3))
+  part rails = mirror(axis: x) of { polyline([(1, 0, 0), (2, 0, 0)]) }
+}
+";
+    let (env, _) = review("empty", SRC, "standard");
+    assert_eq!(env["parts"], serde_json::json!(["keep", "p", "posed", "flat"]));
+    let empty: Vec<&serde_json::Value> = env["advisories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["code"] == "B-EMPTY")
+        .map(|a| &a["parts"][0])
+        .collect();
+    assert_eq!(empty, ["flat", "p", "posed"]);
+    assert_eq!(env["part_errors"], serde_json::json!({}));
 }

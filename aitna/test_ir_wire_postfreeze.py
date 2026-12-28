@@ -248,6 +248,19 @@ ASSETS = [
         "aitna/eval/programs/loft_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__loft_probe.aitna",
     ),
+    # The section correspondence of a loft of two OPEN paths (op-sem §3.4): equal
+    # piece counts, 3 pieces against 2, and an arc against a line. The `m_*` poses
+    # hold the split points and the chart walk to the bit.
+    (
+        "aitna/eval/programs/loft_sheet_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__loft_sheet_probe.aitna",
+    ),
+    # `loft([a, b, c, …])`: the matched curves on the wire, and the chart of the exact
+    # surface through a sheet, a solid and a cap.
+    (
+        "aitna/eval/programs/loft_through_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__loft_through_probe.aitna",
+    ),
     # P2S5c CAP + PLANAR-CUT(faces) charts + region-finish closure. `cap_probe`:
     # the END cap of each profile-along-an-axis solid (cyl/extrude/sweep/loft/
     # revolve-sector) via `_cap_on_solid`->`_cap_chart`->`_cap_chart_from`
@@ -770,6 +783,13 @@ ASSETS = [
         "aitna/eval/programs/seat_joint_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__seat_joint_probe.aitna",
     ),
+    # `port_carry_probe`: A PORT CARRIES (opsem section 5) — each member mounted on a
+    # port of an instance takes, as its owner or its joint parent, the joint inside
+    # that instance that moves the port. One member per case.
+    (
+        "aitna/assets/lib/port_carry_probe.aitna",
+        "rust/aitna-core/tests/corpus/assets__lib__port_carry_probe.aitna",
+    ),
     # `bare_seat_probe`: THE ONE SEATING LAW (DECISIONS.md, 2026-08-01) — a BARE
     # `joint … to:<Frame>` seats its subject exactly as `attach … to:<Frame>`
     # does, and the four carve-outs that do not. Pins, in one wire:
@@ -1087,11 +1107,12 @@ def check_version_gate() -> int:
     six `TexOp` operations, which a 4.0 reader refuses by name, so a 5.0 reader
     refuses a 4.x wire. The 6.0 release (`B-ZFIGHT` Part 2) made the value
     layer exact and changed the meaning of `Xf` (a `Mat4` writes its chain), so
-    a 6.0 reader refuses a 5.x wire. The major gate turns each into a
+    a 6.0 reader refuses a 5.x wire. The 7.0 release added the node `LoftN`,
+    which a 6.0 reader cannot draw. The major gate turns each into a
     refusal."""
     fails = 0
-    if ir.IR_MAJOR != 6 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 6.0 (the exact value layer), "
+    if ir.IR_MAJOR != 7 or ir.IR_MINOR != 0:
+        print(f"  FAIL  version: the shipped wire is 7.0 (the node `LoftN`), "
               f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):
@@ -1100,16 +1121,17 @@ def check_version_gate() -> int:
     for stale in ({"aitna_ir": 2, "aitna_ir_minor": 2, "shape": "x", "joints": []},
                   {"aitna_ir": 3, "aitna_ir_minor": 2, "shape": "x", "joints": []},
                   {"aitna_ir": 4, "aitna_ir_minor": 0, "shape": "x", "joints": []},
-                  {"aitna_ir": 5, "aitna_ir_minor": 0, "shape": "x", "joints": []}):
+                  {"aitna_ir": 5, "aitna_ir_minor": 0, "shape": "x", "joints": []},
+                  {"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "x", "joints": []}):
         try:
             ir.asset_from_json(stale)
             print(f"  FAIL  version: a v{stale['aitna_ir']}.{stale['aitna_ir_minor']} "
-                  f"wire was ACCEPTED by the v6 reader")
+                  f"wire was ACCEPTED by the v7 reader")
             fails += 1
         except ValueError:
             pass
     if not fails:
-        print("  ok    version: wire 6.0, `path` gone, a v2, v3, v4 or v5 wire is refused")
+        print("  ok    version: wire 7.0, `path` gone, a v2 to v6 wire is refused")
     return fails
 
 

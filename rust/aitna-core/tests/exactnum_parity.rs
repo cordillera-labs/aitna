@@ -342,10 +342,10 @@ fn compile_shape(src: &str, shape: &str) -> aitna_core::ir::AssetIR {
 /// chains and exact prim params, `floor(0.3 / 0.1)` decided on the exact
 /// value, and a 6.0 wire that reads back and writes the same bytes.
 #[test]
-fn the_compiler_emits_and_reads_ir_6() {
+fn the_compiler_emits_and_reads_the_exact_wire() {
     let on = compile_probe();
-    assert_eq!((on.aitna_ir, on.aitna_ir_minor), (6, 0));
-    assert_eq!(aitna_core::ir::IR_MAJOR, 6);
+    assert_eq!((on.aitna_ir, on.aitna_ir_minor), (7, 0));
+    assert_eq!(aitna_core::ir::IR_MAJOR, 7);
     let wire = on.to_wire();
     let v: Value = serde_json::from_str(&wire).unwrap();
     let a = &v["parts"][0]["geo"];
@@ -367,13 +367,13 @@ fn the_compiler_emits_and_reads_ir_6() {
     let g = part("g");
     assert_eq!(g["mat"]["x"], serde_json::json!([["translate", ["rat", "2/5"], ["rat", "0"], ["rat", "0"]]]), "about: center is exact: {g}");
     // the 6.0 wire reads back to the same exact values and writes the same bytes
-    let again = aitna_core::ir::AssetIR::from_wire(&wire).expect("a 6.0 reader reads 6.0").to_wire();
+    let again = aitna_core::ir::AssetIR::from_wire(&wire).expect("the reader reads its own wire").to_wire();
     assert_eq!(again, wire);
-    // the 6.0 reader refuses a 5.x header; `AssetIR::migrate` upgrades it
+    // the reader refuses a 5.x header; `AssetIR::migrate` upgrades it
     let mut old = v.clone();
     old["aitna_ir"] = serde_json::json!(5);
     assert!(aitna_core::ir::AssetIR::from_wire(&serde_json::to_string(&old).unwrap()).is_err());
-    assert_eq!(aitna_core::ir::AssetIR::migrate(&old).unwrap()["aitna_ir"], 6);
+    assert_eq!(aitna_core::ir::AssetIR::migrate(&old).unwrap()["aitna_ir"], 7);
 }
 
 /// The postfix angle units and `turns` (`test_exactnum.py::TURN_SRC`).

@@ -1,0 +1,18 @@
+# mechanism_chain — three library mechanisms in a row, each attached to the `pad` of
+# the one before: a rail guide carries a clevis, and the clevis carries a ram. One
+# `attach` per stage is all it takes. A `pad` sits on the part that moves, so what
+# you attach to it rides along.
+import "rail_slide" as rs
+import "clevis_hinge" as ch
+import "piston_ram" as pr
+
+mechanism_chain = shape {
+  param cycle: angle in 0..tau = 0
+  let run: ratio = 0.5 - 0.5 * cos(cycle)
+  part guide = rs.guide(travel: run, rail_length: 0.8, rail_width: 0.2, carriage_length: 0.15)
+  part arm = ch.clevis(bend: 1.2 * run, pin_radius: 0.01, tongue_width: 0.05, arm_length: 0.2, arm_thickness: 0.05, stock: 0.01)
+  part ram = pr.strut(reach: 0.5 - 0.5 * cos(cycle * 2), rod_radius: 0.01, stroke_length: 0.06, eye_bore: 0.006, wall: 0.003)
+  attach arm to:guide.pad by:arm.foot
+  attach ram to:arm.pad by:ram.foot
+  animate cycle loop period: 4
+}

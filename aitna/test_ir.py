@@ -92,6 +92,8 @@ def test_geo_codec():
         G.Offset(box, distance=0.01),
         G.Hull(items=[box, cyl]),
         G.Loft(G.Prim("disc", {"radius": 0.1}), G.Prim("disc", {"radius": 0.2})),
+        G.LoftN([G.Path(pts=[(0, 0, z), (1, 0, z)]) for z in (0, 1, 2)],
+                [[G.Line((0, 0, z), (1, 0, z))] for z in (0, 1, 2)], ruled=True),
         G.Bridge(box, cyl),
         G.Fracture(box, dist="voronoi", count=7, gap=0.002, seed=3),
         G.Edges(box, by="boundary"),

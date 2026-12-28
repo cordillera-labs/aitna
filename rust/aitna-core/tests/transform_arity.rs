@@ -1,0 +1,65 @@
+//! AF-59: a transform or a build op without its argument is an error with the
+//! text of the checker, and never a panic. `compile` does not run the checker.
+
+use std::collections::BTreeMap;
+
+use aitna_core::ast::StmtKind;
+use aitna_core::compile::compile_static;
+
+fn compile(part: &str) -> Result<(), String> {
+    let src = format!("x = shape {{\n  part p = {part}\n}}\n");
+    let prog = aitna_core::parse(&src).expect("the source parses");
+    let StmtKind::Shape { body, .. } = &prog[0].kind else { panic!("a shape") };
+    compile_static("x", body, &src, None, &BTreeMap::new(), &prog).map(|_| ())
+}
+
+#[test]
+fn a_transform_without_its_argument_gives_the_text_of_the_checker() {
+    for part in [
+        "cube(1) |> move()",
+        "cube(1) |> rotx",
+        "cube(1) |> rotate(axis: (0, 0, 1), angle: 0.5)",
+        "cube(1) |> rotate(0.5)",
+        "cube(1) |> scale()",
+        "cube(1) |> scale(1, 2, 3)",
+        "cube(1) |> align",
+        "disc(1) |> extrude()",
+        "extrude(disc(1))",
+    ] {
+        let src = format!("x = shape {{\n  part p = {part}\n}}\n");
+        let prog = aitna_core::parse(&src).unwrap();
+        let checked: Vec<String> = aitna_core::sem::check(&prog)
+            .into_iter()
+            .filter(|d| d.code == "E-ARG")
+            .map(|d| format!("E-ARG: {}", d.msg))
+            .collect();
+        let got = compile(part).expect_err(part);
+        assert_eq!(checked, [got], "{part}");
+    }
+}
+
+#[test]
+fn a_build_op_without_an_operand_is_an_error() {
+    for part in [
+        "cube(1) |> bridge",
+        "cube(1) |> smoothmin()",
+        "bridge(cube(1))",
+        "smoothmin(cube(1))",
+        "thicken()",
+        "shell()",
+        "offset()",
+        "double_sided()",
+    ] {
+        let got = compile(part).expect_err(part);
+        assert!(got.starts_with("E-ARG: `"), "{part}: {got}");
+    }
+}
+
+#[test]
+fn an_instance_pose_without_its_argument_is_an_error() {
+    let src = "g = shape {\n  part a = cube(1)\n}\nx = shape {\n  part p = g() |> rotx()\n}\n";
+    let prog = aitna_core::parse(src).unwrap();
+    let StmtKind::Shape { body, .. } = &prog[1].kind else { panic!("a shape") };
+    let got = compile_static("x", body, src, None, &BTreeMap::new(), &prog).expect_err("no angle");
+    assert!(got.starts_with("E-ARG: `rotx`"), "{got}");
+}

@@ -86,8 +86,13 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # lowering (ruling Q16). MAJOR because `Xf` changes meaning: a 5.x reader would
 # read no matrix. A 5.x wire IS valid 6.0 content (every number is an INEXACT
 # f64 and a `Mat4` keeps `m`), so `migrate_wire` changes only its header.
-IR_MAJOR = 6
-IR_MINOR = 0   # 6.0: BREAKING — the exact value layer above.
+# v7 (`loft([a, b, c])`; DECISIONS "A loft through three or more sections is
+# smooth"): a new geo node `LoftN` holds the sections of such a loft, their matched
+# exact curves and `ruled`. MAJOR because a 6.x reader cannot draw the node. No other
+# field changes, so a 6.0 wire IS a 7.0 wire under a new header.
+IR_MAJOR = 7
+IR_MINOR = 0   # 7.0: BREAKING — the node `LoftN` above.
+#              6.0: BREAKING — the exact value layer above.
 #              5.0: BREAKING — the six `TexOp` operations above.
 #              4.0: BREAKING — the five texture-sort changes above (R16).
 #              3.2: additive — a SOLITARY relief's `MeshData` carries per-face
@@ -895,7 +900,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             val = env.eval(st.expr)
         except Exception:
             continue
-        vx = E.tup_x(val) if E.exact_anchor_expr(st.expr) else None
+        vx = E.tup_x(val) if E.exact_anchor_expr(env.follow(st.expr)[0]) else None
         fx = E.frame_x(val)
         if isinstance(val, tuple) and len(val) == 3 and val and val[0] == "axis":
             direct_anchors.append(AnchorNode(
@@ -1125,30 +1130,31 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
     part_stmt = {st.name: st for st in sd.body if isinstance(st, A.PartStmt)}
 
     def _resolved_instance_expr(expr):
-        cur = expr
+        """`(node, scope)`: the sub-shape call behind the pipes and the `let` names
+        of a part expression, and the scope that its arguments evaluate in."""
+        cur, scope = expr, E.Scope(env, 0)
         seen = set()
         while True:
             if isinstance(cur, A.Pipe):
                 cur = cur.left
                 continue
-            if isinstance(cur, A.Name):
-                if cur.id in seen:
-                    return cur
+            if isinstance(cur, A.Name) and cur.id not in seen:
                 seen.add(cur.id)
-                resolved, _ = _resolve_name_expr_ref(cur.id)
-                nxt = resolved or (let_stmt.get(cur.id).expr
-                                   if isinstance(let_stmt.get(cur.id), A.LetStmt) else None)
-                if nxt is None:
-                    return cur
-                cur = nxt
-                continue
-            return cur
+                nxt = _resolve_name_expr_ref(cur.id)[0] if scope.env is env else None
+                if nxt is None and env.outer is not None:       # a file-level `let`
+                    st = env.outer.defs.get(cur.id)
+                    if isinstance(st, A.LetStmt):
+                        nxt, scope = st.expr, E.Scope(env.outer, 0)
+                if nxt is not None:
+                    cur = nxt
+                    continue
+            return cur, scope
 
     def _instance_asset(root_name: str):
         st = part_stmt.get(root_name)
         if st is None:
             return None
-        expr = _resolved_instance_expr(st.expr)
+        expr, scope = _resolved_instance_expr(st.expr)
         resolved = env._resolved_subshape_call(expr) if expr is not None else None
         if resolved is None:
             return None
@@ -1167,7 +1173,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 ae = pos[i]
             if ae is None:
                 ae = pst.default
-            bind[pst.name] = env.eval(ae) if ae is not None else 0.0
+            bind[pst.name] = scope.eval(ae) if ae is not None else 0.0
         return compile_ir(sub, bind, program=prog, base_dir=bdir, source=src_path or source,
                           source_root=source_root)
 
@@ -1649,11 +1655,11 @@ _SLOT_DECODE = {"base_colour": "srgb", "emission": "srgb",
 
 
 def migrate_wire(data: dict) -> dict:
-    """A 3.x, 4.x or 5.x wire `data`, upgraded to the current wire (6.0). A new
-    dict; `data` is not changed. A 4.x or 5.x wire gets the new header and
-    nothing else: 5.0 only added `TexOp` operations, and a 5.x wire is valid
-    6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`). A 3.x wire
-    takes the 4.0 changes first:
+    """A 3.x to 6.x wire `data`, upgraded to the current wire (7.0). A new
+    dict; `data` is not changed. A 4.x, 5.x or 6.x wire gets the new header and
+    nothing else: 5.0 only added `TexOp` operations, a 5.x wire is valid
+    6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`), and 7.0 only
+    added the node `LoftN`. A 3.x wire takes the 4.0 changes first:
 
     - The header becomes the current one.
     - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
@@ -1670,14 +1676,14 @@ def migrate_wire(data: dict) -> dict:
       the 3.x reader did (the grain of a placed copy follows the world, not the
       copy; R13).
 
-    A 3.x wire holds no `TexOp`. Readers still REFUSE a 3.x, 4.x or 5.x wire at
-    the header (R16); migration is an explicit call. A wire that is not 3.x, 4.x
-    or 5.x raises."""
+    A 3.x wire holds no `TexOp`. Readers still REFUSE a 3.x to 6.x wire at
+    the header (R16); migration is an explicit call. A wire that is not 3.x to 6.x
+    raises."""
     major = data.get("aitna_ir")
-    if major not in (3, 4, 5) or isinstance(major, bool):
+    if major not in (3, 4, 5, 6) or isinstance(major, bool):
         raise ValueError(f"migrate_wire: wire major {major!r}; "
-                         f"this migration reads 3.x, 4.x and 5.x only")
-    if major in (4, 5):
+                         f"this migration reads 3.x to 6.x only")
+    if major in (4, 5, 6):
         out = copy.deepcopy(data)
         out["aitna_ir"], out["aitna_ir_minor"] = IR_MAJOR, IR_MINOR
         return out
@@ -1883,7 +1889,7 @@ def asset_from_json(data: dict) -> AssetIR:
     speaks = IR_MAJOR
     if major != speaks or isinstance(major, bool):
         hint = (f" — `migrate_wire` upgrades a {major}.x wire"
-                if major in (3, 4, 5) else "")
+                if major in (3, 4, 5, 6) else "")
         raise ValueError(
             f"asset_from_json: wire major {major!r}, this reader speaks aitna_ir "
             f"{speaks}.x (a different major is a breaking change){hint}")

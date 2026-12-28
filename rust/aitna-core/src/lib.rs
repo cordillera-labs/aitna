@@ -37,6 +37,8 @@ pub mod checker;
 pub mod compile;
 pub mod csg;
 pub mod curve;
+/// Whether a `param` reaches a shape through its DOF expressions alone.
+pub mod dof_reach;
 /// Easing curves — the pure `[0,1] → ℝ` shapers an `animate … ease:` names.
 pub mod easing;
 /// Checker-gated structured source edits for the static IDE.
@@ -77,6 +79,7 @@ pub mod ir;
 /// The IR 6.0 wire of exact values: the `$x` side records and their rewrite.
 pub mod wire6;
 pub mod lexer;
+pub mod loft;
 pub mod mat4;
 pub mod modules;
 /// The IDE's authored-structure tree (`/api/outline`) — the structure pane and
@@ -112,6 +115,7 @@ pub mod seat_declines;
 /// `finish` target reads.
 pub mod select;
 pub mod sem;
+pub mod shade;
 pub mod solidify;
 /// Blender-free face-selector synthesis for IDE paint authoring.
 pub mod synthesize;

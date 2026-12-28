@@ -1,0 +1,20 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "bent",
+    "fan",
+    "m_bent",
+    "m_fan",
+    "m_sheet",
+    "m_split",
+    "sheet",
+    "split"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/loft_sheet_probe.aitna",
+  "shape": "loft_sheet_probe",
+  "tier": "mechanism"
+}

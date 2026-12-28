@@ -28,7 +28,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Block, Expr, ExprKind, NamedTag, Stmt, StmtKind};
-use crate::sem::{defmap, expr_children, refd_names};
+use crate::sem::{defmap, expr_children, follow, letmap, refd_names};
 
 /// One relation (an `attach`, or a `by:`-mount `joint`) on a single part.
 #[derive(Clone, Debug)]
@@ -694,78 +694,146 @@ pub fn seat_host_parts(body: &[Stmt], to: Option<&Expr>) -> HashSet<String> {
     attach_host_parts(&part_names, &dm, to, &mut HashSet::new())
 }
 
-/// `_attach_host_parts` (reference 55–103): the host part(s) an attach/seat target
-/// is structurally derived from. Follows `Name` through the defmap (with a seen
-/// set), `At`/`Field` to their base, and the `frame`/`pivot`/`on`/`from`
-/// constructors to their host arguments.
+/// `_attach_host_parts`: the host part(s) an attach/seat target is structurally
+/// derived from. The hosts of [`attach_host_ports`], without their ports.
 fn attach_host_parts(
     parts: &HashSet<&str>,
     dm: &HashMap<&str, &Expr>,
     node: Option<&Expr>,
     seen: &mut HashSet<String>,
 ) -> HashSet<String> {
+    attach_host_ports(parts, dm, node, seen).into_iter().map(|(host, _)| host).collect()
+}
+
+/// A host part, and the first member a target reads off it (`arm.pad.origin` gives
+/// `("arm", Some("pad"))`). The port matters only for a host that is an instance.
+pub(crate) type HostPort = (String, Option<String>);
+
+/// `_attach_host_ports` (`relation_resolution.py`): follows `Name` through the defmap
+/// (with a seen set), `At`/`Field` to their base, and the `frame`/`pivot`/`on`/`from`
+/// constructors to their host arguments.
+fn attach_host_ports(
+    parts: &HashSet<&str>,
+    dm: &HashMap<&str, &Expr>,
+    node: Option<&Expr>,
+    seen: &mut HashSet<String>,
+) -> HashSet<HostPort> {
     let Some(node) = node else {
         return HashSet::new();
     };
     match &node.kind {
         ExprKind::Name(id) => {
-            if seen.contains(id) {
+            if !seen.insert(id.clone()) {
                 return HashSet::new();
             }
-            seen.insert(id.clone());
             if parts.contains(id.as_str()) {
-                return HashSet::from([id.clone()]);
+                return HashSet::from([(id.clone(), None)]);
             }
-            match dm.get(id.as_str()) {
-                Some(bound) => attach_host_parts(parts, dm, Some(bound), seen),
-                None => HashSet::new(),
-            }
+            attach_host_ports(parts, dm, dm.get(id.as_str()).copied(), seen)
         }
-        ExprKind::At(base, _) => attach_host_parts(parts, dm, Some(base), seen),
-        ExprKind::Field(base, _) => attach_host_parts(parts, dm, Some(base), seen),
+        ExprKind::At(base, _) => attach_host_ports(parts, dm, Some(base), seen),
+        ExprKind::Field(base, name) => attach_host_ports(parts, dm, Some(base), seen)
+            .into_iter()
+            .map(|(host, port)| (host, port.or_else(|| Some(name.clone()))))
+            .collect(),
         _ => {
-            if base_call(node).is_none() {
-                // A selector spelled WITHOUT parentheses (`cylindrical on
-                // barrel`) is a `Clause` over a bare `Name` here, where the
-                // reference has a `Call` carrying a `clause_expr`. Its host is
-                // still the `on`/`from` clause, so descend instead of giving
-                // up — the reference resolves that edge and this dropped it.
-                let host = clause_arg(node, "on").or_else(|| clause_arg(node, "from"));
-                return attach_host_parts(parts, dm, host, seen);
-            }
-            let head = base_call_head(node).unwrap_or("");
-            let mut hosts = HashSet::new();
-            if head == "frame" {
-                if let Some(o) = call_named(node, "origin") {
-                    hosts.extend(attach_host_parts(parts, dm, Some(o), &mut seen.clone()));
-                } else if let Some(p0) = call_pos(node).first() {
-                    hosts.extend(attach_host_parts(parts, dm, Some(p0), &mut seen.clone()));
+            // A selector spelled WITHOUT parentheses (`cylindrical on barrel`) is a
+            // `Clause` over a bare `Name` here, where the reference has a `Call` that
+            // carries a `clause_expr`. Its host is the `on`/`from` clause as well.
+            let head = base_call(node).and_then(|_| base_call_head(node)).unwrap_or("");
+            let args = match head {
+                "frame" => vec![
+                    call_named(node, "origin").or_else(|| call_pos(node).first()),
+                    call_named(node, "normal"),
+                    call_named(node, "up"),
+                ],
+                "pivot" => vec![
+                    call_pos(node).first().or_else(|| call_named(node, "origin")),
+                    call_named(node, "about").or_else(|| call_named(node, "normal")),
+                ],
+                // any other call: the host is its `on`/`from` clause.
+                _ => {
+                    let host = clause_arg(node, "on").or_else(|| clause_arg(node, "from"));
+                    return attach_host_ports(parts, dm, host, seen);
                 }
-                if let Some(n) = call_named(node, "normal") {
-                    hosts.extend(attach_host_parts(parts, dm, Some(n), &mut seen.clone()));
-                }
-                if let Some(u) = call_named(node, "up") {
-                    hosts.extend(attach_host_parts(parts, dm, Some(u), &mut seen.clone()));
-                }
-                return hosts;
-            }
-            if head == "pivot" {
-                if let Some(p0) = call_pos(node).first() {
-                    hosts.extend(attach_host_parts(parts, dm, Some(p0), &mut seen.clone()));
-                } else if let Some(o) = call_named(node, "origin") {
-                    hosts.extend(attach_host_parts(parts, dm, Some(o), &mut seen.clone()));
-                }
-                if let Some(a) = call_named(node, "about") {
-                    hosts.extend(attach_host_parts(parts, dm, Some(a), &mut seen.clone()));
-                } else if let Some(n) = call_named(node, "normal") {
-                    hosts.extend(attach_host_parts(parts, dm, Some(n), &mut seen.clone()));
-                }
-                return hosts;
-            }
-            // any other call: the host is its `on`/`from` clause.
-            let host = clause_arg(node, "on").or_else(|| clause_arg(node, "from"));
-            attach_host_parts(parts, dm, host, seen)
+            };
+            args.into_iter()
+                .flat_map(|arg| attach_host_ports(parts, dm, arg, &mut seen.clone()))
+                .collect()
         }
+    }
+}
+
+/// [`attach_host_ports`] over a whole shape body.
+pub(crate) fn host_ports(body: &[Stmt], to: Option<&Expr>) -> HashSet<HostPort> {
+    let dm = crate::sem::defmap(body);
+    attach_host_ports(&part_names(body), &dm, to, &mut HashSet::new())
+}
+
+fn part_names(body: &[Stmt]) -> HashSet<&str> {
+    body.iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `relation_resolution.seat_expressions`: member → the expression that says where it
+/// is mounted. That is the `to:` of its surviving `attach`, else the `to:` of its first
+/// surviving joint, else the host evidence of its distribution site. A joint is only a
+/// CANDIDATE: a joint on an axis or a path does not mount its part, and the caller
+/// keeps the joints that registered a host.
+pub(crate) fn seat_expressions(body: &[Stmt]) -> HashMap<String, &Expr> {
+    let rel = analyze_shape_relations(body);
+    let subjects = attach_subject_names(body);
+    let mut out: HashMap<String, &Expr> = HashMap::new();
+    for attach_pass in [true, false] {
+        for (idx, st) in body.iter().enumerate() {
+            let (part, to) = match &st.kind {
+                StmtKind::Attach { to, .. }
+                    if attach_pass && rel.surviving_attach.contains(&idx) =>
+                {
+                    (subjects.get(&idx).cloned(), to)
+                }
+                StmtKind::Joint { name, of, to, .. }
+                    if !attach_pass && rel.surviving_joint_names.contains(name) =>
+                {
+                    let part = match &of.kind {
+                        ExprKind::Name(id) => Some(id.clone()),
+                        _ => subjects.get(&idx).cloned(),
+                    };
+                    (part, to)
+                }
+                _ => continue,
+            };
+            if let (Some(part), Some(to)) = (part, to.as_ref()) {
+                out.entry(part).or_insert(to);
+            }
+        }
+    }
+    let lets = letmap(body);
+    for st in body {
+        if let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind {
+            if let Some(evidence) = site_evidence(value, &lets) {
+                out.entry(name.clone()).or_insert(evidence);
+            }
+        }
+    }
+    out
+}
+
+/// The expression a stamped part is laid out on (`relation_resolution._site_evidence`):
+/// the `on` clause of a stamping call, or the frames handed to `place`.
+fn site_evidence<'a>(value: &'a Expr, lets: &HashMap<&'a str, &'a Expr>) -> Option<&'a Expr> {
+    let call = unwrap_stamp_call(value, lets);
+    let head = base_call_head(call)?;
+    if STAMP_HOST_HEADS.contains(&head) {
+        clause_arg(call, "on")
+    } else if head == "place" {
+        call_pos(call).first()
+    } else {
+        None
     }
 }
 
@@ -828,16 +896,20 @@ const STAMP_HOST_HEADS: [&str; 5] = ["grid", "linear", "ring", "radial", "scatte
 
 /// Peel `At` / `Field` / `Pipe` wrappers to the expression a stamping call sits
 /// under (`relation_resolution._unwrap_stamp_call`). `part bank = (grid … on S
-/// of {…}) |> move(…)` still counts, and the host is the STAMP's.
-fn unwrap_stamp_call(e: &Expr) -> &Expr {
+/// of {…}) |> move(…)` still counts, and the host is the STAMP's. A `let` name
+/// (`lets`, a [`letmap`]) stands for its expression.
+fn unwrap_stamp_call<'a>(e: &'a Expr, lets: &HashMap<&'a str, &'a Expr>) -> &'a Expr {
     let mut cur = e;
-    loop {
+    // a cyclic `let` must not hang the checker
+    for _ in 0..64 {
+        cur = follow(cur, lets);
         match &cur.kind {
             ExprKind::At(base, _) | ExprKind::Field(base, _) => cur = base,
             ExprKind::Pipe(left, _) => cur = left,
-            _ => return cur,
+            _ => break,
         }
     }
+    cur
 }
 
 /// `part -> the host part(s) its surface mount names`, for a PART statement
@@ -857,12 +929,13 @@ pub fn stamped_host_parts(body: &[Stmt]) -> HashMap<String, HashSet<String>> {
             _ => None,
         })
         .collect();
+    let lets = letmap(body);
     let mut out: HashMap<String, HashSet<String>> = HashMap::new();
     for st in body {
         let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind else {
             continue;
         };
-        let call = unwrap_stamp_call(value);
+        let call = unwrap_stamp_call(value, &lets);
         let Some(head) = base_call_head(call) else { continue };
         if !STAMP_HOST_HEADS.contains(&head) {
             continue;
@@ -895,21 +968,13 @@ pub fn distribution_site_hosts(body: &[Stmt]) -> HashMap<String, String> {
             _ => None,
         })
         .collect();
+    let lets = letmap(body);
     let mut out: HashMap<String, String> = HashMap::new();
     for st in body {
         let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind else {
             continue;
         };
-        let call = unwrap_stamp_call(value);
-        let Some(head) = base_call_head(call) else { continue };
-        let evidence = if STAMP_HOST_HEADS.contains(&head) {
-            clause_arg(call, "on")
-        } else if head == "place" {
-            call_pos(call).first()
-        } else {
-            None
-        };
-        let Some(evidence) = evidence else { continue };
+        let Some(evidence) = site_evidence(value, &lets) else { continue };
         let hosts =
             attach_hidden_host_parts(&part_names, &dm, Some(evidence), &mut HashSet::new());
         if hosts.len() == 1 {

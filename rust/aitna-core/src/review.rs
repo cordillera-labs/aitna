@@ -15,6 +15,7 @@
 //! | `B-FLOAT` | all | `render.py::relation_advisories` |
 //! | `B-ZFIGHT` | all | `realize.py::zfight_advisories` + `_doubled_face_advisories` |
 //! | `B-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
+//! | `B-LOFT-CROSS` | all | `realize.py::loft_cross_advisories` |
 //! | `B-DROP` | all | `ide_worker.py` (the `EVAL_SKIPS` loop) |
 //! | `B-SEAT` | standard | `realize.py::seat_advisories` |
 //! | `B-CARRY` | standard | `realize.py::carry_advisories` |
@@ -68,8 +69,11 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use serde_json::Value;
+
 use crate::ast::Stmt;
 use crate::exact2d::{coincident_region, face_plane, plane_normal, PlaneKey};
+use crate::geo::Piece;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
 use crate::realize::{realize_value, rest_part_worlds, Mesh};
@@ -324,7 +328,10 @@ fn realize_parts(
             Ok(Ok(Some(m))) => m,
             // No mesh of its own (a bare Path/Edges value) — the reference emits
             // no object for it either, so it is not a part of the review.
-            Ok(Ok(None)) => continue,
+            Ok(Ok(None)) if has_no_object(&p.geo) => continue,
+            // A boolean that left nothing. The reference emits an object with no
+            // vertices, and `B-EMPTY` reads it.
+            Ok(Ok(None)) => Mesh::default(),
             Ok(Err(msg)) => {
                 errs.insert(name, msg);
                 continue;
@@ -363,6 +370,24 @@ fn realize_parts(
         out.push((name, mesh));
     }
     (out, errs, boxes, locals, diags, rotors)
+}
+
+/// For a part that realized to NO mesh: does the reference emit no object for it?
+/// The Blender realizer returns `None` for a Path, for an Edges value, for a
+/// `section` that misses and for a `fracture` of nothing, and an operation on such
+/// a value alone passes the `None` on (`realize.py::_realize_dispatch`). Every
+/// other empty value, a boolean that left nothing first of all, is an object with
+/// no vertices.
+fn has_no_object(geo: &serde_json::Value) -> bool {
+    let all = |key: &str| geo[key].as_array().is_some_and(|xs| xs.iter().all(has_no_object));
+    match geo["$"].as_str() {
+        Some("Path" | "Edges" | "Section" | "Fracture") => true,
+        Some("Xf" | "Bevel" | "Shell" | "Offset") => has_no_object(&geo["child"]),
+        Some("Extrude") => has_no_object(&geo["profile"]),
+        Some("Group" | "Weld") => all("items"),
+        Some("Op" | "Smin" | "Bridge") => has_no_object(&geo["a"]) && has_no_object(&geo["b"]),
+        _ => false,
+    }
 }
 
 fn vec3_or_zero(v: &[f64]) -> Vec3 {
@@ -1058,6 +1083,46 @@ fn seat_approx_advisories(declines: &[SeatDecline]) -> Vec<Advisory> {
         .collect()
 }
 
+// ----------------------------------------------------------- B-LOFT-CROSS --
+
+/// `B-LOFT-CROSS` — a loft through three or more sections whose wall passes through
+/// itself (`realize.py::loft_cross_advisories`). The test is the one that refuses a
+/// self-crossing `sweep`, on the canonical mesh of the wall. It is an advisory and
+/// not a refusal (smooth-loft plan, L7).
+fn loft_cross_advisories(ir: &AssetIR) -> Vec<Advisory> {
+    // the section count of the first such loft in a part's serialized geometry
+    fn crossing(g: &Value) -> Option<usize> {
+        let o = match g {
+            Value::Array(a) => return a.iter().find_map(crossing),
+            Value::Object(o) => o,
+            _ => return None,
+        };
+        if o.get("$").and_then(Value::as_str) == Some("LoftN") {
+            let curves: Vec<Vec<Piece>> = serde_json::from_value(o.get("curves")?.clone()).ok()?;
+            let ruled = o.get("ruled").and_then(Value::as_bool).unwrap_or(false);
+            let wall = crate::realize::bm_loft_n(&curves, ruled, false);
+            if crate::csg::self_crosses(&wall) {
+                return Some(curves.len());
+            }
+        }
+        o.values().find_map(crossing)
+    }
+    ir.parts
+        .iter()
+        .filter_map(|p| Some((obj_name(&p.id), crossing(&p.geo)?)))
+        .map(|(name, n)| Advisory {
+            code: "B-LOFT-CROSS".into(),
+            msg: format!(
+                "part '{name}' has a `loft` through {n} sections whose wall passes through \
+                 itself, so it bounds no well-defined solid and has no clean front. Sections \
+                 with very unequal spacing overshoot: space them evenly, move two sections \
+                 that cross apart, or join them with `ruled: true`"
+            ),
+            parts: vec![name],
+        })
+        .collect()
+}
+
 // ----------------------------------------------------------------- B-DROP --
 
 /// `B-DROP` — a part the evaluator dropped, so it never reached the mesh
@@ -1099,25 +1164,18 @@ fn drop_advisories(skips: &[String]) -> Vec<Advisory> {
 /// to gets a part left where it was authored, orbiting a distant anchor.
 ///
 /// The measurement is the reference's exactly: the distance from the pivot to
-/// the part's world bounding box (zero inside it), against half the box
-/// diagonal. Both terms read the box of the module docstring, so the predicate
-/// is triangulation-invariant.
+/// the part's bounding box (zero inside it), against half the box diagonal. Both
+/// terms read a box, so the predicate is triangulation-invariant.
+///
+/// BOTH SIDES ARE READ AT ZERO DOF. `JointNode::pivot` is written in the frame the
+/// author drew the part in, so the box must be too, and that is the box of the LOCAL
+/// mesh. The posed box includes every ancestor's rest DOF.
 ///
 /// The TIER GATE is the reference's too, and it is not on this rule — it is on
 /// the joint list. `render.py::geo_review` narrows the joints to the ANIMATED
 /// ones below the animation tier, so the standard rung asks the question only
 /// of a hinge some `animate` channel drives. Above it, every hinge is asked.
-fn seat_advisories(
-    ir: &AssetIR,
-    parts: &[(String, Mesh)],
-    boxes: &[(Vec3, Vec3)],
-    tier: Tier,
-) -> Vec<Advisory> {
-    let index: HashMap<&str, usize> = parts
-        .iter()
-        .enumerate()
-        .map(|(i, (n, _))| (n.as_str(), i))
-        .collect();
+fn seat_advisories(ir: &AssetIR, locals: &HashMap<String, Mesh>, tier: Tier) -> Vec<Advisory> {
     let chan: HashSet<&str> = ir.channels.iter().map(|c| c.name.as_str()).collect();
     let mut out = Vec::new();
     for j in &ir.joints {
@@ -1134,10 +1192,10 @@ fn seat_advisories(
         let Some(part) = j.part.as_deref().map(obj_name) else {
             continue;
         };
-        let Some(&pi) = index.get(part.as_str()) else {
+        let Some(local) = locals.get(&part).filter(|m| !m.pos.is_empty()) else {
             continue;
         };
-        let (lo, hi) = boxes[pi];
+        let (lo, hi) = aabb(&local.pos);
         let piv = vec3_or_zero(&j.pivot);
         let diag = dist(lo, hi);
         let diag = if diag == 0.0 { 1e-9 } else { diag };
@@ -2596,7 +2654,7 @@ pub fn review(
         )
     });
     // `B-CARRY` reads a rotor on a hinge chain at ZERO DOF, which is its LOCAL
-    // mesh. Keep one per joint subject; nothing else needs it.
+    // mesh, and `B-SEAT` reads every hinge subject there. Keep one per joint subject.
     let rotor_names: HashSet<String> = ir
         .joints
         .iter()
@@ -2642,9 +2700,10 @@ pub fn review(
         &explicit_hosts(ir, body),
         tier,
     ));
-    advisories.extend(seat_advisories(ir, &parts, &boxes, tier));
+    advisories.extend(seat_advisories(ir, &rotor_locals, tier));
     advisories.extend(zfight_advisories(&parts));
     advisories.extend(seat_approx_advisories(declines));
+    advisories.extend(loft_cross_advisories(ir));
     if tier >= Tier::Animation {
         advisories.extend(loose_advisories(&parts, &touch, &artic, &comp));
         advisories.extend(hidden_advisories(&parts, &boxes));
@@ -4084,10 +4143,37 @@ mod tests {
         assert!(drop_advisories(&[]).is_empty());
     }
 
+    #[test]
+    fn a_loft_that_passes_through_itself_is_named() {
+        // four circles; the last one goes back down through the wall, or it does not
+        let ir = |r: f64, z: f64| {
+            let ring = |(r, z): (f64, f64)| {
+                format!(
+                    r#"[{{"$": "Arc", "center": [0.0, 0.0, {z:?}], "radius": {r:?}, "a0": 0.0,
+                         "a1": 6.283185307179586, "u": [1.0, 0.0, 0.0], "v": [0.0, 1.0, 0.0]}}]"#
+                )
+            };
+            let curves = [(0.4, 0.0), (0.4, 1.0), (0.2, 1.02), (r, z)].map(ring).join(",");
+            AssetIR::from_wire(&format!(
+                r#"{{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t", "parts": [
+                     {{"id": "in::pot", "geo": {{"$": "Xf", "mat": {{"$": "Mat4", "m":
+                       [1.0,0.0,0.0,0.0, 0.0,1.0,0.0,0.0, 0.0,0.0,1.0,0.0, 0.0,0.0,0.0,1.0]}},
+                       "child": {{"$": "LoftN", "sections": [], "ruled": false,
+                                  "curves": [{curves}]}}}}}}]}}"#
+            ))
+            .expect("the test wire parses")
+        };
+        let out = loft_cross_advisories(&ir(0.5, 0.5));
+        assert_eq!(out.len(), 1);
+        assert_eq!((out[0].code.as_str(), &out[0].parts[..]), ("B-LOFT-CROSS", &["in__pot".to_string()][..]));
+        assert!(out[0].msg.contains("4 sections"), "{}", out[0].msg);
+        assert!(loft_cross_advisories(&ir(0.3, 2.0)).is_empty());
+    }
+
     /// A minimal wire with the joints and channels a `B-SEAT` test needs.
     fn ir_with(joints: &str, channels: &str) -> AssetIR {
         AssetIR::from_wire(&format!(
-            r#"{{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "t",
+            r#"{{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t",
                  "channels": [{channels}], "joints": [{joints}]}}"#
         ))
         .expect("the test wire parses")
@@ -4095,15 +4181,14 @@ mod tests {
 
     #[test]
     fn a_pivot_far_outside_the_part_is_b_seat() {
-        let parts = vec![("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
-        let boxes = vec![([0.0; 3], [1.0, 1.0, 1.0])];
+        let locals = HashMap::from([("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))]);
         // Half the diagonal is 0.866; the pivot sits 4 away on +X.
         let ir = ir_with(
             r#"{"id": "spin", "kind": "hinge", "part": "wheel", "dof": "turn",
                 "pivot": [5.0, 0.5, 0.5]}"#,
             r#"{"name": "turn", "mode": ""}"#,
         );
-        let out = seat_advisories(&ir, &parts, &boxes, Tier::Standard);
+        let out = seat_advisories(&ir, &locals, Tier::Standard);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].code, "B-SEAT");
         assert_eq!(out[0].parts, vec!["wheel".to_string()]);
@@ -4112,39 +4197,36 @@ mod tests {
 
     #[test]
     fn a_pivot_inside_the_part_is_silent() {
-        let parts = vec![("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
-        let boxes = vec![([0.0; 3], [1.0, 1.0, 1.0])];
+        let locals = HashMap::from([("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))]);
         let ir = ir_with(
             r#"{"id": "spin", "kind": "hinge", "part": "wheel", "dof": "turn",
                 "pivot": [0.5, 0.5, 0.5]}"#,
             r#"{"name": "turn", "mode": ""}"#,
         );
-        assert!(seat_advisories(&ir, &parts, &boxes, Tier::Standard).is_empty());
+        assert!(seat_advisories(&ir, &locals, Tier::Standard).is_empty());
     }
 
     #[test]
     fn the_standard_rung_asks_only_the_animated_hinges() {
-        let parts = vec![("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
-        let boxes = vec![([0.0; 3], [1.0, 1.0, 1.0])];
+        let locals = HashMap::from([("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))]);
         let ir = ir_with(
             r#"{"id": "spin", "kind": "hinge", "part": "wheel", "dof": "turn",
                 "pivot": [5.0, 0.5, 0.5]}"#,
             "",
         );
-        assert!(seat_advisories(&ir, &parts, &boxes, Tier::Standard).is_empty());
-        assert_eq!(seat_advisories(&ir, &parts, &boxes, Tier::Animation).len(), 1);
+        assert!(seat_advisories(&ir, &locals, Tier::Standard).is_empty());
+        assert_eq!(seat_advisories(&ir, &locals, Tier::Animation).len(), 1);
     }
 
     #[test]
     fn a_slide_is_not_a_b_seat_subject() {
-        let parts = vec![("sled".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
-        let boxes = vec![([0.0; 3], [1.0, 1.0, 1.0])];
+        let locals = HashMap::from([("sled".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))]);
         let ir = ir_with(
             r#"{"id": "glide", "kind": "slide", "part": "sled", "dof": "pos",
                 "pivot": [5.0, 0.5, 0.5]}"#,
             r#"{"name": "pos", "mode": ""}"#,
         );
-        assert!(seat_advisories(&ir, &parts, &boxes, Tier::Animation).is_empty());
+        assert!(seat_advisories(&ir, &locals, Tier::Animation).is_empty());
     }
 
     #[test]
@@ -4278,7 +4360,7 @@ mod tests {
         // `roof::body`. All three belong to ONE attach component, so `B-LOOSE`
         // must stay silent on every pair of them.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "stacked_silo_kit",
+            r#"{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "stacked_silo_kit",
                 "parts": [
                   {"id": "base::body", "geo": {"$": "Box"}},
                   {"id": "middle::body", "geo": {"$": "Box"}, "attach_parent": "base"},
@@ -4329,7 +4411,7 @@ mod tests {
         // `radar_head -> mast_pylon`, so all of it is one component and
         // `B-LOOSE` stays silent across the two groups.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "spine", "geo": {"$": "Box"}},
                   {"id": "mast_pylon::boom", "geo": {"$": "Box"}, "attach_parent": "spine"},
@@ -4350,7 +4432,7 @@ mod tests {
         // through their group: `attach_parent` gives a node one host, so the
         // reference cannot merge them either.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "h1", "geo": {"$": "Box"}},
                   {"id": "h2", "geo": {"$": "Box"}},
@@ -4368,7 +4450,7 @@ mod tests {
         // A group nested two deep still takes its edge: both `a` and `a::b`
         // carry the same host, so both prefixes answer.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "deck", "geo": {"$": "Box"}},
                   {"id": "a::b::x", "geo": {"$": "Box"}, "attach_parent": "deck"},
@@ -4386,7 +4468,7 @@ mod tests {
         );
         // A part of the shape itself has no prefix, so it mints no group edge.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "deck", "geo": {"$": "Box"}},
                   {"id": "stud", "geo": {"$": "Box"}, "attach_parent": "deck"}]}"#,
@@ -4732,7 +4814,7 @@ mod tests {
             .map(|n| format!(r#"{{"id": "{n}", "geo": {{"$": "Box"}}}}"#))
             .collect();
         AssetIR::from_wire(&format!(
-            r#"{{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "t",
+            r#"{{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t",
                  "parts": [{}], "finishes": [{finishes}]}}"#,
             ps.join(",")
         ))

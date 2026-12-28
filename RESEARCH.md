@@ -2803,6 +2803,48 @@ surface: membership is decided against the seed triangle's plane, never against
 the last accepted neighbour's. Pairwise growth would swallow a whole sphere at
 any tolerance, because each neighbour is nearly coplanar with the last one.
 
+## A `loft` of two open Paths was a closed tube, and every gate was green
+
+`_bm_loft` and `bm_loft` joined the last point of each profile to its first point, for
+an open profile too. Op-sem §3.4 states a sheet. A two-point profile has no ring at all,
+and both realizers returned a 5 cm box for it. Three things hid the defect:
+
+- The only corpus asset that lofts Paths, `loft_probe`, lofts two segments and keeps the
+  loft in a `let`. It puts marks on the chart and never realizes the loft itself.
+- Both realizers had the same defect, so the differential gates compared equal shapes.
+- A Rust unit test asserted the closed band, with a name that says "uncapped". It pinned
+  the defect.
+
+`loft_sheet_probe` realizes four open sheets and mounts a mark on each one.
+
+**The mesh and the chart had different correspondences.** The realizer paired sample `i`
+with sample `i`. The chart paired equal arc-length fractions. The two agree only for
+sections with proportional edge lengths, so a translated or uniformly scaled copy hid it.
+`loft.py` / `loft.rs` now hold the one correspondence (op-sem §3.4).
+
+**A straight pairing of two CLOSED sections is wrong.** `rect` starts at a corner and
+`circle` starts at angle 0. A pairing by the own parameter turns the wall of
+`loft(circle(…), rect(…))` by 135°, and a disc that faces the other way gives a bow tie.
+The realizers avoid both: they select the start and the direction of the second ring.
+So the closed case keeps that alignment, and the chart refuses a `(u, v)` when the
+alignment is not the identity. A chart for the other cases needs a rule for the seam and
+the direction of closed sections first.
+
+**The two realizers wind a closed tube by different rules.** Blender recalculates the
+normals, so a tube faces outward. Rust keeps profile × ruling, which is the side of the
+chart. The two agree for a counter-clockwise profile that is lofted along its normal.
+`loft(circle(0.5), circle(0.4) |> move((0, 0, -1)))` faces outward in Blender and inward
+in Rust. No gate reads the winding of an open mesh (`quad_split.rs` takes the absolute
+volume), and no corpus asset has such a tube. This difference stays: the front rule of
+op-sem §3.4 is for open profiles, and a closed tube needs its own rule first. An open
+sheet and a capped solid have no such difference.
+
+**A chart point on a twisted quad does not lie on the triangles.** The chart is the
+bilinear patch, and the realizer splits the quad on one diagonal. The gap is at most
+`|a₀ − a₁ + b₁ − b₀| / 4`. It is a sampling error: more samples make it smaller. Do not
+read it as a wrong correspondence. `test_geo.py::test_loft_sheet_and_chart` compares the
+pairing on the two profile edges, where the split has no effect.
+
 ## A `loft` between two COPLANAR profiles is a zero-volume plate, not a wedge
 
 Found while bisecting the bevel port's residual (2026-08-03).
@@ -4240,9 +4282,9 @@ boolean refuses the operand. MEASURED on 60 random rotations for each of four
 nestings: the boss on the cap was refused for 32 of 60, the other three for
 none. The former `sensor_tower` head is this shape, and 6 of its 8 `B-DETACH`
 builds failed. The exit is the one the same-slab route uses: compute the boolean
-in its OWN frame and place the result once. `realize::operand_in_own_frame` does
-this, only after the gate refused the operand, so no mesh that built before
-changes. All 240 build now. The tests are
+in the frame that the author wrote and place the result once
+(`realize::authored_frame`, AF-57). Two sessions found this defect on the same
+day. The tests for the head are
 `realize::tests::a_turned_union_is_a_clean_operand_of_the_next_boolean` and its
 weld twin. One case stays open: an operand that is degenerate in its own frame.
 
@@ -6393,7 +6435,9 @@ a stale build and the progressive render. Five things bit the work.
   removes the three compiles of one source state, not these. A compile is
   pure, so `anim::PhaseMemo` answers a REPEATED value from a memo keyed by the
   f64 bit pattern: the closing key of a seamless loop, and the second half of
-  a ping-pong curve. Removing the rest needs the driver left symbolic in one
+  a ping-pong curve. (Since 2026-12-28 one compile serves every key of a channel
+  that moves the DOFs of direct joints alone: see "One compile for all the keys
+  of a coupled channel".) Removing the rest needs the driver left symbolic in one
   compile (plan step 6) or the stage caches of step 3. (An earlier
   version of this entry said the key compiles bind the channel ALONE. That was
   a defect, fixed in the entry "The animation keys ignored the sliders".)
@@ -6604,6 +6648,31 @@ survives. `mast_platform` moved from 1.8e-5 to 1.1e-6 of the Rust volume. The
 repair skips a quad that bends less than 0.001 rad, because `_clean_coincident`
 fuses its halves after the cut.
 
+## Cycles chooses the axis of a `BOX` image projection from the SHADING normal (2026-12-28)
+
+A smooth-shaded part and its flat-shaded twin sample a `BOX` image differently. The
+normal turns inside a face, so the seam between two projection axes leaves the face
+edges. On a turned `sphere(0.5)` at 200 px, 1208 pixels changed. The GLB writer unwraps
+by face, so the two realizers would disagree. `render.py::_project_by_face` repeats the
+rule of Blender with the `True Normal` of the Geometry node, and 0 pixels change
+(`test_geo.py::test_smooth_normals_do_not_move_a_box_texture`).
+
+Two facts of Blender 5.2 that the repair needs:
+
+- The axis is the largest component of the object-space normal, X on a tie. The
+  projection turns one coordinate, `1 − y` on `−X`, `1 − x` on `+Y`, `1 − y` on `+Z`.
+- A `custom_normal` attribute (`FLOAT_VECTOR`, `CORNER`) is a FREE normal: Blender
+  stores it without compression. It wins over `use_smooth = False`. To get the flat
+  picture back, remove the attribute.
+
+## A sweep past its bend radius has walls that face both ways (2026-12-28)
+
+The inner wall of a tight bend folds back. One wall quad then holds two triangles that
+face nearly opposite sides. The GLB gives each triangle a normal on its own side. A
+Blender polygon has one normal per corner, so it takes the side of the polygon. The two
+realizers therefore differ in SIGN there, and only there. The surface has no correct
+side at such a point. `_check_walls` refuses the worse case, a wall that crosses itself.
+
 ## Where an exact number costs time (2026-12-28)
 
 Measured on a 740-line car whose body is about 60 `fn`s, one compile, callgrind
@@ -6710,3 +6779,128 @@ limit (`Bvh::depth_beyond`) took the `mechanism` sweep of the corpus from 18.8 s
 10.3 s.
 `f64::mul_add` is a software routine in wasm and on baseline x86-64, so
 `two_product` uses Dekker's splitting inside the safe exponent range.
+
+## Byte-exact IR parity needs Python 3.12 or later (2026-12-28)
+
+`math.hypot` and `math.dist` of CPython 3.10 and 3.11 differ from 3.12 in the last bit
+for some inputs. The Rust twin `vecnorm` ports the later algorithm. A chart position, a
+polyline length and each frame that reads one carry the difference. The effect is not
+always small: issue #2 reports a large one in `orbital_ring`, which is exact on 3.12.
+
+Measured on one Rust binary, over the whole corpus with `grammar_freeze.ir_equiv`:
+
+| Python | exact | mismatched |
+|---|---|---|
+| 3.10 | 415 | 18 |
+| 3.11 | 415 | 18 |
+| 3.12, 3.13 | 433 | 0 |
+
+This is the cause of the standing mismatches in the native CLI job (issue #2): the job
+ran the Python 3.10 of Ubuntu 22.04. The job now installs 3.12. A new corpus asset with
+a mark on a curve failed that job before, although both kernels agreed.
+
+## A site that reads syntax needs the SCOPE of the expression, not only the expression (2026-12-28)
+
+AF-40 to AF-55 were one defect: a kernel read the syntax of an argument and did not
+follow a name. To follow the name is half of the fix. The expression behind it was
+written in another scope, and its own names must resolve there:
+
+```
+param d: angle in 0..1 = 0.3
+let v = leg(t: d)
+part p = map(count: 2) of { d: index -> v |> move((d, 0, 0)) }
+```
+
+`v` reads the param `d`. Python evaluated the definition of `v` on the first read,
+with the locals of the reader still open, so `leg` got the copy index. Rust did the
+same for each lazy `let`. Neither checker refuses the shadow, and no corpus asset has
+one, so the two kernels agreed on a wrong result.
+
+So `Env::follow` (`eval.rs`) and `Scope.follow` (`evaluator.py`) return the expression
+AND its scope, and a site evaluates each piece in that scope (`eval_in`, `Scope.eval`).
+`resolve_def` / `_resolve_def` evaluate a definition with no local frame.
+
+A Rust block-local `let` keeps a clone of its expression for this walk
+(`fn_memo.rs::Locals::bind_let`). It keeps a call or a name alone, because a block
+runs for each copy. A parameter has a value and no expression, so a site that needs
+syntax refuses it.
+
+**The gate that covers it:** the `HOLDS` pairs of `aitna/test_naming_law.py`, in both
+kernels.
+
+## A turn breaks the coincident faces of a boolean (2026-12-28)
+
+Two operands often share a plane: the bases of an outer and an inner cone, the caps of
+a tube. In the frame the author wrote, that plane is axis-aligned, and the float32
+operands of the kernel agree on it exactly. After a rotation each vertex rounds on its
+own. The two planes then differ by about 1e-9, and the exact kernel cuts every pair of
+their triangles.
+
+Measured on `cone ∖ cone` with a shared base (AF-57), at seven angles: 958 to 1328
+triangles for 380, 423 to 1174 crossing pairs, and a genus from -13 to 16. The
+volume stays right to 9 digits, the status is `NoError`, and the surface is closed, so
+no other check sees it. The next boolean refuses the mesh as an operand.
+
+The corpus held one case, under a wrong name. `octopod_strider` turns four of its eight
+equal legs, and their volume was 1.6e-3 from the Blender golden, against 7.3e-5 for the
+legs with no turn. Four pins of `mesh_equiv.py` gave the bevel as the cause. In the authored
+frame all eight legs agree, and the pins are gone.
+
+A larger tolerance is not the fix. `manifold-rust` 0.9.2 imports an f32 mesh with the
+f64 epsilon (`from_mesh_gl` passes `use_single = false`). With the float32 tolerance set by hand, the crossings and the genus stay the same.
+
+The fix is the frame: `realize.rs::authored_frame` runs the boolean without the turn and
+poses the result. The uniform scale stays inside, because `extrude`, `offset`, `bevel`
+and `shell` hold a length that the matrix does not scale.
+
+## One compile for all the keys of a coupled channel: where a param hides (2026-12-28)
+
+A bake reads the joint rests at each key of a coupled channel. When the param
+reaches the shape only through the DOF expressions of its direct joints, one
+compile serves all the keys (`compile::joint_rests`). `dof_reach::dof_only` decides
+that from the syntax. `aitna-core/tests/joint_rests.rs` holds a program for each
+point below.
+
+- **`sem::ref_closure` is not a dependency test for a VALUE.** It follows `let`,
+  `part`, `anchor` and `surface`. It does not follow the default of another
+  `param` (`param r = p * 2`) or the body of a shape-level `fn`. In both cases a
+  test with `ref_closure` accepts the shape and the rest is wrong.
+- **A file-level `let` can read a shape's `param`.** `Env::add_file_lets` puts the
+  binding in the shape's own table, and the name resolves there.
+- **`sem::expr_children` skips the head of a call** and the statements of a block
+  that bind no value. The walk in `dof_reach.rs` names every node kind instead.
+- **A joint rest can depend on geometry.** A `slide` with a `ratio` DOF multiplies
+  by the length of its segment, and a `travel` with a distance divides by the
+  length of its path. The mount of a joint therefore counts as a read.
+- **A DOF that fails freezes at 0, and the compile succeeds.** A sample must keep
+  the 0 for that value and must evaluate the next value again.
+- **The other coupled channels are mostly instance arguments.** Of the 65 in the
+  animated corpus assets, 33 share one compile and 31 are an argument of a `part`
+  or an `attach` instance. `orbital_dock` still runs 23 compiles, 20 of them for
+  `attach dock_clamp(grip: cycle)`.
+
+## A new IR major must not switch off the exact wire (2026-12-28)
+
+`AssetIR::try_to_wire` ran `wire6::emit` when `aitna_ir == 6`. The bump to 7 stopped it,
+and the Rust wire then held the in-memory `$x` side records and no matrix chain. The
+wire tests of Python were green, because the Python writer has no such test. The byte
+comparison of the two kernels showed it at once. The test is now `>= 6`. At the next
+major, search for a comparison with the present one before you change the constant.
+
+## `transform_pieces` refuses a `Cubic` under a non-uniform scale (2026-12-28)
+
+A polynomial piece is closed under every affine map, and the refusal is only for an
+`Arc`. But the function tests the whole list for a curved piece, so a `Cubic` or a
+`QuadBez` alone is refused too. Its callers want that: they measure arc length, and a
+non-uniform scale changes the fractions. `loft._baked` needs the map alone, so it has
+its own five lines. An `Arc` keeps its angles there, and `u` and `v` hold the ellipse.
+
+## A non-planar quad has its own normal, and `thicken` reads it (2026-12-28)
+
+The port solidifies a triangle mesh. For a planar face the corner-angle-weighted vertex
+normal is the same on the polygon and on its triangles. For a non-planar quad it is not:
+Blender takes ONE face normal, the cross product of the diagonals, and four corner
+angles of the quad. A `thicken(0.02)` of a sheet through four ribs stood 1.9e-4 off at a
+corner, which is ten times the tolerance of the mesh gate. `Mesh::quads` now records the
+quads that `smooth_face` makes, and `solidify::for_each_corner` reads them. It helps the
+warped quads of a `sweep` ribbon and of a two-section `loft` as well.

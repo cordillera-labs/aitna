@@ -56,6 +56,9 @@ struct PartOut {
     /// The joint that moves this part, or `None` for a static part.
     owner: Option<String>,
     mesh: Option<Mesh>,
+    /// The shading normal at each corner of each triangle of `mesh`
+    /// (`aitna_core::shade::corner_normals`).
+    normals: Vec<[[f64; 3]; 3]>,
     /// The resolved material slots + the slot each triangle carries. `None` when
     /// the finish pass declined to answer for this part, which makes the writer
     /// fall back to the one neutral material.
@@ -502,7 +505,7 @@ fn realize_parts(
                 aitna_core::timings::span_labelled(aitna_core::timings::Stage::Realize, || {
                     p.id.clone()
                 });
-            aitna_core::realize::realize_value(&p.geo)
+            aitna_core::realize::realize_part(&p.geo, &p.curves)
         }))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
         match realized {
@@ -510,6 +513,7 @@ fn realize_parts(
                 name,
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
+                normals: aitna_core::shade::corner_normals(&mesh),
                 mesh: Some(mesh),
                 mats: None,
                 error: None,
@@ -522,6 +526,7 @@ fn realize_parts(
                 part_id: p.id.clone(),
                 owner: p.owner.clone(),
                 mesh: None,
+                normals: Vec::new(),
                 mats: None,
                 error: Some(msg),
             }),
@@ -1511,9 +1516,10 @@ fn normal_from_height_image(img: &image::RgbImage, unit_m: f64) -> aitna_core::t
             // two texels apart: 2/w UV units across, 2/h down
             let dh_du = (r - l) * w as f64 / 2.0;
             let dh_dv = (t - b) * h as f64 / 2.0;
+            // glTF's green axis points UP the image, and `y` counts down
             rgb.extend_from_slice(&texbake::normal_rgb(
                 texbake::slope_of(dh_du, unit_m),
-                texbake::slope_of(dh_dv, unit_m),
+                texbake::slope_of(-dh_dv, unit_m),
             ));
         }
     }
@@ -2742,6 +2748,122 @@ fn gltf_quat(q: [f64; 4]) -> [f64; 4] {
     [q[1], q[2], q[3], q[0]]
 }
 
+/// Append one float vertex attribute: its bytes, its view and its accessor.
+fn push_vertex_attr<const N: usize>(
+    bin: &mut Vec<u8>,
+    views: &mut Vec<serde_json::Value>,
+    accessors: &mut Vec<serde_json::Value>,
+    vals: &[[f32; N]],
+    ty: &str,
+) -> usize {
+    let off = bin.len();
+    for c in vals.iter().flatten() {
+        bin.extend_from_slice(&c.to_le_bytes());
+    }
+    let view = views.len();
+    views.push(serde_json::json!({
+        "buffer": 0, "byteOffset": off, "byteLength": bin.len() - off, "target": 34962,
+    }));
+    accessors.push(serde_json::json!({
+        "bufferView": view, "componentType": 5126, "type": ty, "count": vals.len(),
+    }));
+    accessors.len() - 1
+}
+
+/// One corner of an un-indexed triangle list, for [`tangents`]. `uv` is the
+/// coordinate the normal map reads, in glTF's convention (V down the image), or
+/// `None` for a corner whose material reads no normal map.
+struct TanVert {
+    p: [f32; 3],
+    n: [f32; 3],
+    uv: Option<[f32; 2]>,
+}
+
+/// The glTF `TANGENT` of each corner, by the MikkTSpace rule: the tangent of a
+/// triangle is `∂p/∂u`; each corner projects it on the plane of its normal; the
+/// corners that agree in position, normal, UV and handedness take the mean,
+/// weighted by the corner angle. `w` gives the bitangent `w·(n × t)`, which
+/// points UP the image, the green axis of a glTF normal map.
+///
+/// One difference from the reference code: it splits a vertex whose triangles
+/// meet at that vertex but share no edge, and this function does not.
+fn tangents(vs: &[TanVert]) -> Vec<[f32; 4]> {
+    use std::collections::hash_map::Entry;
+    let v3 = |a: [f32; 3]| a.map(f64::from);
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let unit = |a: [f64; 3]| {
+        let l = dot(a, a).sqrt();
+        (l > 1e-30).then(|| a.map(|x| x / l))
+    };
+    // the part of `a` in the plane normal to `n`, at unit length
+    let flat = |a: [f64; 3], n: [f64; 3]| {
+        let d = dot(a, n);
+        unit([a[0] - d * n[0], a[1] - d * n[1], a[2] - d * n[2]])
+    };
+    type Key = ([u32; 3], [u32; 3], [u32; 2], bool);
+    let mut sum: HashMap<Key, [f64; 3]> = HashMap::new();
+    let mut key_of: Vec<Option<Key>> = vec![None; vs.len()];
+    for (t, c) in vs.chunks_exact(3).enumerate() {
+        let (Some(u0), Some(u1), Some(u2)) = (c[0].uv, c[1].uv, c[2].uv) else {
+            continue;
+        };
+        let p = [v3(c[0].p), v3(c[1].p), v3(c[2].p)];
+        let (e1, e2) = (sub(p[1], p[0]), sub(p[2], p[0]));
+        let d = |a: f32, b: f32| f64::from(a) - f64::from(b);
+        // V points down the image, so the up direction is its negative
+        let (du1, dv1) = (d(u1[0], u0[0]), -d(u1[1], u0[1]));
+        let (du2, dv2) = (d(u2[0], u0[0]), -d(u2[1], u0[1]));
+        let det = du1 * dv2 - du2 * dv1;
+        let s = if det < 0.0 { -1.0 } else { 1.0 };
+        let dir = [0, 1, 2].map(|k| s * (e1[k] * dv2 - e2[k] * dv1));
+        for k in 0..3 {
+            let n = v3(c[k].n);
+            let uv = c[k].uv.expect("checked above");
+            let key: Key = (
+                c[k].p.map(f32::to_bits),
+                c[k].n.map(f32::to_bits),
+                uv.map(f32::to_bits),
+                det < 0.0,
+            );
+            key_of[3 * t + k] = Some(key);
+            let (Some(tan), Some(a), Some(b)) = (
+                flat(dir, n),
+                flat(sub(p[(k + 1) % 3], p[k]), n),
+                flat(sub(p[(k + 2) % 3], p[k]), n),
+            ) else {
+                continue;
+            };
+            let w = dot(a, b).clamp(-1.0, 1.0).acos();
+            let add = tan.map(|x| x * w);
+            match sum.entry(key) {
+                Entry::Occupied(mut e) => {
+                    let e = e.get_mut();
+                    *e = [e[0] + add[0], e[1] + add[1], e[2] + add[2]];
+                }
+                Entry::Vacant(e) => {
+                    e.insert(add);
+                }
+            }
+        }
+    }
+    vs.iter()
+        .zip(&key_of)
+        .map(|(v, key)| {
+            let n = v3(v.n);
+            let t = key
+                .and_then(|k| sum.get(&k))
+                .and_then(|t| flat(*t, n))
+                // no gradient at this corner: any unit vector in the plane
+                .or_else(|| flat([1.0, 0.0, 0.0], n))
+                .or_else(|| flat([0.0, 1.0, 0.0], n))
+                .unwrap_or([1.0, 0.0, 0.0]);
+            let w = if key.is_some_and(|k| k.3) { -1.0 } else { 1.0 };
+            [t[0] as f32, t[1] as f32, t[2] as f32, w]
+        })
+        .collect()
+}
+
 /// Emit a valid glTF 2.0 binary: the JOINT TREE as nodes carrying their rest
 /// TRS, each part mesh parented under the joint that moves it, per-part position
 /// and per-SLOT index accessors, one material per resolved slot, one scene, and
@@ -2794,8 +2916,7 @@ fn gltf_quat(q: [f64; 4]) -> [f64; 4] {
 /// on three different planes, so one UV per VERTEX cannot hold the answer. A
 /// part that carries a texture therefore writes its positions per corner —
 /// `3 · tris` of them — and its indices run `0, 1, 2, …`. A part with no texture
-/// keeps the shared indexed layout unchanged, which is every part in the corpus
-/// that does not name a `texture(…)`.
+/// keeps an indexed layout, with one vertex for each position and shading normal.
 ///
 /// `warm` is the work of a STAGED full bake ([`BakeWarm`]). The writer reads
 /// the SOLID bakes and the memoised rasters from it instead of making them. A
@@ -2971,7 +3092,7 @@ fn build_glb(
 
         // positions, Z-up → glTF Y-up. A textured part writes one position per
         // triangle CORNER, in slot order, so its per-corner UV has somewhere to
-        // live; every other part keeps the shared indexed vertex array.
+        // live; every other part writes an indexed vertex array.
         let mut min = [f32::INFINITY; 3];
         let mut max = [f32::NEG_INFINITY; 3];
         while !bin.len().is_multiple_of(4) {
@@ -2987,19 +3108,48 @@ fn build_glb(
             }
         };
         let corner_order: Vec<usize> = by_slot.iter().flatten().copied().collect();
-        let pos_count = if textured {
-            for t in corner_order.iter().map(|&i| mesh.tris[i]) {
-                for v in t {
+        // The shading normals, one per written vertex. An indexed part writes a
+        // vertex once for each DIFFERENT normal at it, so an edge splits where
+        // the surface is sharp and nowhere else. The split exists in this file
+        // only: every measure of the mesh reads `mesh`. Two facets of one curved
+        // piece compute the same normal with a different rounding, so normals
+        // that differ by less than `SAME_NORMAL` are one, and the first is kept.
+        const SAME_NORMAL: f32 = 1e-4;
+        let corner_normal = |t: usize, k: usize| -> [f32; 3] {
+            // `+ 0.0` folds a negative zero, so the bytes do not depend on it
+            yup(p.normals[t][k]).map(|c| c as f32 + 0.0)
+        };
+        let mut normals: Vec<[f32; 3]> = Vec::with_capacity(corner_order.len() * 3);
+        // the written vertex of each corner of each triangle (indexed layout)
+        let mut vert_of: Vec<[u32; 3]> = Vec::new();
+        if textured {
+            for &t in &corner_order {
+                for (k, v) in mesh.tris[t].into_iter().enumerate() {
                     push_pos(&mut bin, mesh.pos[v as usize]);
+                    normals.push(corner_normal(t, k));
                 }
             }
-            corner_order.len() * 3
         } else {
-            for v in &mesh.pos {
-                push_pos(&mut bin, *v);
+            // per mesh vertex: the written vertices at it
+            let mut seen: Vec<Vec<u32>> = vec![Vec::new(); mesh.pos.len()];
+            for (t, tri) in mesh.tris.iter().enumerate() {
+                vert_of.push([0, 1, 2].map(|k| {
+                    let (v, n) = (tri[k] as usize, corner_normal(t, k));
+                    let same = |&&w: &&u32| {
+                        let m = normals[w as usize];
+                        (0..3).all(|i| (m[i] - n[i]).abs() < SAME_NORMAL)
+                    };
+                    let old = seen[v].iter().find(same).copied();
+                    old.unwrap_or_else(|| {
+                        push_pos(&mut bin, mesh.pos[v]);
+                        normals.push(n);
+                        seen[v].push(normals.len() as u32 - 1);
+                        normals.len() as u32 - 1
+                    })
+                }));
             }
-            mesh.pos.len()
-        };
+        }
+        let pos_count = normals.len();
         let pos_len = bin.len() - pos_off;
         // both element sizes are 4-byte, so the views stay aligned by
         // construction.
@@ -3013,6 +3163,13 @@ fn build_glb(
             "bufferView": pos_view, "componentType": 5126, "type": "VEC3",
             "count": pos_count, "min": min, "max": max,
         }));
+        let nrm_acc = push_vertex_attr(
+            &mut bin,
+            &mut buffer_views,
+            &mut accessors,
+            &normals,
+            "VEC3",
+        );
         // TEXCOORD_0: the chart bake where a slot asked for `uv:chart` and the
         // bake succeeded, the box unwrap everywhere else.
         // The TEXTURE-SPACE positions every position-reading UV source below
@@ -3026,6 +3183,8 @@ fn build_glb(
             Some((p, t)) => (p, t),
             None => (&mesh.pos, &mesh.tris),
         };
+        // the byte offset in `bin` of each UV set, for the tangents below
+        let mut uv_offs: Vec<usize> = Vec::new();
         let uv_acc = if textured {
             use aitna_core::texbake;
             let boxuv = texbake::box_uv(tex_pos, tex_tris);
@@ -3111,6 +3270,7 @@ fn build_glb(
                     }
                 }
             }
+            uv_offs.push(uv_off);
             let uv_view = buffer_views.len();
             buffer_views.push(serde_json::json!({
                 "buffer": 0, "byteOffset": uv_off, "byteLength": bin.len() - uv_off,
@@ -3187,6 +3347,7 @@ fn build_glb(
                         }
                     }
                 }
+                uv_offs.push(off);
                 let view = buffer_views.len();
                 buffer_views.push(serde_json::json!({
                     "buffer": 0, "byteOffset": off, "byteLength": bin.len() - off,
@@ -3200,6 +3361,32 @@ fn build_glb(
             }
         }
 
+        // TANGENT, for the primitives whose material reads a normal map. The
+        // vertices of the other slots get a legal value that nothing reads.
+        let normal_set = |si: usize| -> Option<usize> {
+            let t = materials[mat_of[si]].get("normalTexture")?;
+            Some(t.get("texCoord").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
+        };
+        let tan_acc = (textured
+            && (0..by_slot.len()).any(|si| owned[si] && normal_set(si).is_some()))
+        .then(|| {
+            let f = |o: usize| f32::from_le_bytes([bin[o], bin[o + 1], bin[o + 2], bin[o + 3]]);
+            let mut set_of: Vec<Option<usize>> = Vec::with_capacity(pos_count);
+            for (si, tris) in by_slot.iter().enumerate() {
+                let set = if owned[si] { normal_set(si) } else { None };
+                set_of.resize(set_of.len() + 3 * tris.len(), set);
+            }
+            let verts: Vec<TanVert> = (0..pos_count)
+                .map(|i| TanVert {
+                    p: [0, 1, 2].map(|k| f(pos_off + 12 * i + 4 * k)),
+                    n: normals[i],
+                    uv: set_of[i].map(|s| [0, 1].map(|k| f(uv_offs[s] + 8 * i + 4 * k))),
+                })
+                .collect();
+            let t = tangents(&verts);
+            push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &t, "VEC4")
+        });
+
         let mut primitives = Vec::with_capacity(by_slot.len());
         let mut corner_base = 0u32;
         for (si, tris) in by_slot.iter().enumerate() {
@@ -3209,7 +3396,7 @@ fn build_glb(
                 corner_base += 3 * tris.len() as u32;
                 r
             } else {
-                tris.iter().flat_map(|&i| mesh.tris[i]).collect()
+                tris.iter().flat_map(|&i| vert_of[i]).collect()
             };
             if idx.is_empty() {
                 continue; // an empty primitive is invalid glTF
@@ -3228,7 +3415,10 @@ fn build_glb(
                 "bufferView": idx_view, "componentType": 5125, "type": "SCALAR",
                 "count": idx.len(),
             }));
-            let mut attrs = serde_json::json!({ "POSITION": pos_acc });
+            let mut attrs = serde_json::json!({ "POSITION": pos_acc, "NORMAL": nrm_acc });
+            if let Some(a) = tan_acc.filter(|_| normal_set(si).is_some()) {
+                attrs["TANGENT"] = serde_json::json!(a);
+            }
             if let Some(a) = uv_acc {
                 attrs["TEXCOORD_0"] = serde_json::json!(a);
             }
@@ -4019,6 +4209,51 @@ mini = shape {{
         );
         let (_, bakes, _) = solid_cost(&src);
         assert_eq!(bakes, 2);
+    }
+
+    /// glTF's green axis points UP the image. A height that rises toward the top
+    /// leans the normal DOWN, so green is below its middle; one that rises to the
+    /// right leans it left, so red is.
+    #[test]
+    fn the_green_channel_points_up_the_image() {
+        let ramp = |up: bool| {
+            image::RgbImage::from_fn(64, 64, |x, y| {
+                let h = if up { 63 - y } else { x } as u8 * 4;
+                image::Rgb([h, h, h])
+            })
+        };
+        let mid = 3 * (32 * 64 + 32);
+        let px = |up| normal_from_height_image(&ramp(up), 0.01).rgb[mid..mid + 3].to_vec();
+        let (up, right) = (px(true), px(false));
+        assert!(up[0].abs_diff(128) <= 1 && up[1] < 120, "{up:?}");
+        assert!(right[1].abs_diff(128) <= 1 && right[0] < 120, "{right:?}");
+    }
+
+    /// `tangents` on a square: `t` is the direction of U in space, and `w·(n × t)`
+    /// is the direction that goes UP the image, also under a mirrored U.
+    #[test]
+    fn the_tangent_frame_follows_the_image() {
+        for (mirror, w) in [(false, 1.0), (true, -1.0)] {
+            // the square [0, 1]² in the plane z = 0, seen from +Z, image upright
+            let v = |x: f32, y: f32| TanVert {
+                p: [x, y, 0.0],
+                n: [0.0, 0.0, 1.0],
+                uv: Some([if mirror { 1.0 - x } else { x }, 1.0 - y]),
+            };
+            let c = [
+                v(0.0, 0.0),
+                v(1.0, 0.0),
+                v(1.0, 1.0),
+                v(0.0, 0.0),
+                v(1.0, 1.0),
+                v(0.0, 1.0),
+            ];
+            for t in tangents(&c) {
+                assert_eq!(t, [w, 0.0, 0.0, w]);
+                // the bitangent w·(n × t) = w·(−t.y, t.x, 0) is +Y, up the image
+                assert_eq!(t[3] * t[0], 1.0);
+            }
+        }
     }
 
     #[test]

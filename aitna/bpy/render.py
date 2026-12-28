@@ -33,6 +33,7 @@ from aitna import ast as A                           # noqa: E402
 from aitna.checker import scan_suppressions          # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
+from aitna.bpy import shade as SH                    # noqa: E402
 from aitna.bpy import geo as G                       # noqa: E402
 from aitna.bpy import bake as BK                     # noqa: E402
 from aitna import texfield as TF                     # noqa: E402
@@ -1605,7 +1606,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
         o.data.materials.clear()
         o.data.materials.append(clay)
         for p in o.data.polygons:
-            p.use_smooth = False
+            p.use_smooth = False        # `shade.apply`'s custom normals still win
             p.material_index = 0
 
     def owned(part):       # an object, or instanced copies namespaced part__sub,
@@ -1868,6 +1869,7 @@ def build(nodes, params):
     # flat base colour only, so it skips the pixels (`bake.ALWAYS` forces them).
     global BAKE_ATLASES
     BAKE_ATLASES = BK.bake_pending(objs, pixels=SHADED or BK.ALWAYS)
+    _project_by_face(objs)
     # Material-channel-animation plan: for each finish (indexed by its ORDINAL in the
     # full, value-invariant `finishes` list = sub-shape ++ own), the bpy material(s) it
     # painted and whether it is a cycle. drive_materials re-evals `finishes` per frame
@@ -1898,6 +1900,70 @@ def build(nodes, params):
     # rest: the lint reports geometry the render never shows.
     bpy.context.view_layer.update()
     return objs, rig
+
+
+def _project_by_face(objs):
+    """Make the `BOX` image nodes of the smooth-shaded objects project by the FLAT face
+    normal. Blender chooses the axis of a `BOX` projection from the shading normal, so
+    the smooth normals (`shade.apply`) would move the seam between two axes off the face
+    edges, and the texture with it. The GLB writer unwraps by face (`texbake::box_uv`).
+
+    The nodes repeat Blender's own rule with the Geometry node's `True Normal`: the axis
+    of the largest component, X on a tie, and one turned coordinate on the side where the
+    picture would mirror. A blended (`uv:triplanar`) node keeps `BOX`: it has no seam."""
+    mats = {m.name: m for o in objs if SH.NORMAL_ATTR in o.data.attributes
+            for m in o.data.materials if m is not None and m.node_tree is not None}
+    for mat in mats.values():
+        nt = mat.node_tree
+        boxes = [n for n in nt.nodes if n.type == "TEX_IMAGE" and n.projection == "BOX"
+                 and n.projection_blend == 0.0 and n.inputs["Vector"].is_linked]
+        if not boxes:
+            continue
+
+        def math_(op, a, b, c=None):
+            n = nt.nodes.new("ShaderNodeMath")
+            n.operation = op
+            for sock, v in zip(n.inputs, (a, b, c)):
+                if isinstance(v, (int, float)):
+                    sock.default_value = v
+                elif v is not None:
+                    nt.links.new(v, sock)
+            return n.outputs[0]
+
+        def xyz(sock):
+            n = nt.nodes.new("ShaderNodeSeparateXYZ")
+            nt.links.new(sock, n.inputs[0])
+            return n.outputs
+
+        geo = nt.nodes.new("ShaderNodeNewGeometry")
+        local = nt.nodes.new("ShaderNodeVectorTransform")
+        local.vector_type = "NORMAL"
+        local.convert_from, local.convert_to = "WORLD", "OBJECT"
+        nt.links.new(geo.outputs["True Normal"], local.inputs[0])
+        nx, ny, nz = xyz(local.outputs[0])
+        ax, ay, az = (math_("ABSOLUTE", c, None) for c in (nx, ny, nz))
+        on_y = math_("MULTIPLY", math_("GREATER_THAN", ay, ax), math_("GREATER_THAN", ay, az))
+        on_z = math_("MULTIPLY", math_("GREATER_THAN", az, ax), math_("GREATER_THAN", az, ay))
+        turn = (math_("LESS_THAN", nx, 0.0), math_("GREATER_THAN", ny, 0.0),
+                math_("GREATER_THAN", nz, 0.0))
+
+        def pick(x, y, z):                      # the value of the chosen axis
+            xy = math_("ADD", math_("MULTIPLY", x, math_("SUBTRACT", 1.0, on_y)),
+                       math_("MULTIPLY", y, on_y))
+            return math_("ADD", math_("MULTIPLY", xy, math_("SUBTRACT", 1.0, on_z)),
+                         math_("MULTIPLY", z, on_z))
+
+        for node in boxes:
+            px, py, pz = xyz(node.inputs["Vector"].links[0].from_socket)
+            # `c`, or `1 - c` where the picture is turned
+            u = pick(*(math_("ADD", t, math_("MULTIPLY", c, math_("SUBTRACT", 1.0,
+                             math_("MULTIPLY", 2.0, t))))
+                       for c, t in zip((py, px, py), turn)))
+            uv = nt.nodes.new("ShaderNodeCombineXYZ")
+            nt.links.new(u, uv.inputs[0])
+            nt.links.new(pick(pz, pz, px), uv.inputs[1])
+            node.projection = "FLAT"
+            nt.links.new(uv.outputs[0], node.inputs["Vector"])
 
 
 def lift_seated_parts(sd, objs):
@@ -2804,7 +2870,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
        off       — skip.
        standard  — DEFAULT, "a plausible static model": B-EMPTY (a part built
                    nothing) + B-CARRY on animated joints + B-ZFIGHT (coincident
-                   coplanar faces — a visible defect, motion or not).
+                   coplanar faces — a visible defect, motion or not) +
+                   B-LOFT-CROSS (a loft that passes through itself).
        animation — "a plausible animated model" (legacy alias: intensive):
                    B-CARRY on EVERY joint + B-ZFIGHT + B-HIDDEN + B-OVERLAP
                    (volume interpenetration at rest, pairs named) + B-SEAM
@@ -2836,7 +2903,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     # assembly's `assembly_joints` is the list `aitna/ir.py` writes to
     # `AssetIR.joints`, so the review now reads exactly what the IR publishes
     # and what the Rust port reads.
-    all_joints = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR).assembly_joints
+    graph = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR)
+    all_joints = graph.assembly_joints
     joints = all_joints
     if tier < 2:                                      # standard: animated joints
         chan = {a["name"] for a in E.shape_animations(sd, PROGRAM, BASE_DIR)}
@@ -2851,6 +2919,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.seat_advisories(objs, joints))
     keep(R.zfight_advisories(objs))                   # all tiers
     keep(seat_approx_advisories())                     # all tiers — B-SEAT-APPROX
+    keep(R.loft_cross_advisories(graph.assembly_parts))  # all tiers — B-LOFT-CROSS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # B-FLOAT (+B-LOOSE)
                              analysis=analysis))
     if tier >= 2:

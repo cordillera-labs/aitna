@@ -110,10 +110,18 @@ pub(crate) type Quick = BuildHasherDefault<QuickHasher>;
 /// One local scope: a call frame, a block, or a closure binding.
 pub(crate) type Frame = HashMap<String, Val, Quick>;
 
+/// One frame, and the expression of each `let` in it that a site can need the
+/// SYNTAX of ([`Locals::bind_let`]).
+#[derive(Default)]
+pub(crate) struct Level {
+    vals: Frame,
+    lets: Vec<(String, Rc<Expr>)>,
+}
+
 /// The stack of local scopes, and each name that any scope ever bound.
 #[derive(Default)]
 pub(crate) struct Locals {
-    frames: Vec<Frame>,
+    frames: Vec<Level>,
     /// Grows only. A name outside it is in no frame, so the key of a call needs
     /// a search only for the free names inside it.
     ever: HashSet<String, Quick>,
@@ -124,7 +132,10 @@ impl Locals {
         for name in frame.keys() {
             self.note(name);
         }
-        self.frames.push(frame);
+        self.frames.push(Level { vals: frame, lets: Vec::new() });
+    }
+    pub(crate) fn len(&self) -> usize {
+        self.frames.len()
     }
     pub(crate) fn pop(&mut self) {
         self.frames.pop();
@@ -132,7 +143,31 @@ impl Locals {
     /// Bind `name` in the innermost scope.
     pub(crate) fn bind(&mut self, name: &str, v: Val) {
         self.note(name);
-        self.frames.last_mut().expect("an open scope").insert(name.to_string(), v);
+        self.frames.last_mut().expect("an open scope").vals.insert(name.to_string(), v);
+    }
+    /// [`Locals::bind`] for a `let`. It keeps the expression of a call or a name
+    /// alone: no site reads the syntax of arithmetic, and a block runs for each
+    /// copy, so a kept expression costs a clone.
+    pub(crate) fn bind_let(&mut self, name: &str, v: Val, e: &Expr) {
+        self.bind(name, v);
+        let kept = match &e.kind {
+            ExprKind::Name(_) | ExprKind::Clause { .. } | ExprKind::At(..) => true,
+            ExprKind::Call { head, .. } => !matches!(&head.kind,
+                ExprKind::Name(h) if PURE_BUILTINS.iter().any(|(b, _)| b == h)),
+            _ => false,
+        };
+        if kept {
+            let level = self.frames.last_mut().expect("an open scope");
+            level.lets.push((name.to_string(), Rc::new(e.clone())));
+        }
+    }
+    /// The first `depth` frames, searched from the innermost: the depth that the
+    /// definition of `name` sees, and the expression of its `let`. `None` when no
+    /// frame binds the name.
+    pub(crate) fn definition(&self, name: &str, depth: usize) -> Option<(usize, Option<Rc<Expr>>)> {
+        let i = self.frames[..depth].iter().rposition(|l| l.vals.contains_key(name))?;
+        let e = self.frames[i].lets.iter().rev().find(|(n, _)| n == name);
+        Some((i + 1, e.map(|(_, e)| Rc::clone(e))))
     }
     fn note(&mut self, name: &str) {
         if !self.ever.contains(name) {
@@ -140,15 +175,23 @@ impl Locals {
         }
     }
     pub(crate) fn get(&self, name: &str) -> Option<&Val> {
-        self.frames.iter().rev().find_map(|f| f.get(name))
+        self.frames.iter().rev().find_map(|f| f.vals.get(name))
     }
     /// Take the frames away for the body of a file-level `fn`, which sees none
     /// of them; [`Locals::restore`] puts them back.
-    pub(crate) fn take(&mut self) -> Vec<Frame> {
+    pub(crate) fn take(&mut self) -> Vec<Level> {
         std::mem::take(&mut self.frames)
     }
-    pub(crate) fn restore(&mut self, frames: Vec<Frame>) {
+    pub(crate) fn restore(&mut self, frames: Vec<Level>) {
         self.frames = frames;
+    }
+    /// Take away each frame above the first `depth`; [`Locals::extend`] puts them
+    /// back.
+    pub(crate) fn split_off(&mut self, depth: usize) -> Vec<Level> {
+        self.frames.split_off(depth)
+    }
+    pub(crate) fn extend(&mut self, frames: Vec<Level>) {
+        self.frames.extend(frames);
     }
 }
 

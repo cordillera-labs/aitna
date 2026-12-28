@@ -642,6 +642,23 @@ membrane = shape {
 }
 """
 
+# a list of filled sections is a Solid, and one Path outline makes it a Surface
+POS["loft_through_sections"] = """
+craft = shape {
+  let a: Path = catmull([(0, 0, 1), (1, 0, 1.2), (2, 0, 1)])
+  let b: Path = catmull([(0, 1, 1), (1, 1, 1.4), (2, 1, 1)])
+  let c: Path = catmull([(0, 2, 1), (1, 2, 1.2), (2, 2, 1)])
+  let deck: Surface = loft([a, b, c])
+  part panel = deck |> thicken(0.02)
+  let body: Solid = loft([disc(0.5), disc(0.6) |> move((0, 0, 1)), disc(0.3) |> move((0, 0, 2))])
+  part vase = body |> bevel(0.01)
+  let tube: Surface = loft([circle(0.5), disc(0.6) |> move((0, 0, 1)), circle(0.3) |> move((0, 0, 2))], ruled: true)
+  part shell_part = tube |> thicken(0.01)
+  part pair = loft([disc(0.2), disc(0.1) |> move((0, 0, 1))], ruled: false)
+  part piped = [disc(0.2), disc(0.1) |> move((0, 0, 1)), disc(0.2) |> move((0, 0, 2))] |> loft()
+}
+"""
+
 POS["revolve_open_surface"] = """
 lathe = shape {
   # an OPEN Path generatrix revolves to a Surface of revolution (a lathed shell)
@@ -1528,6 +1545,21 @@ asset = shape {
 }
 """)
 
+NEG["E-ARG scale without its factor"] = ("E-ARG", """
+b = shape {
+  part a = cube(1) |> scale()
+}
+""")
+NEG["E-ARG scale with three scalars for a VECTOR"] = ("E-ARG", """
+b = shape {
+  part a = cube(1) |> scale(1, 2, 3)
+}
+""")
+NEG["E-ARG extrude without its height"] = ("E-ARG", """
+b = shape {
+  part a = disc(1) |> extrude()
+}
+""")
 NEG["E-ARG rotate with a bare-scalar axis (dropped form)"] = ("E-ARG", """
 asset = shape {
   part p = cube(1) |> rotate(0.5, 0, 0, 1)
@@ -2236,6 +2268,62 @@ NEG["E-CAP loft mismatched open + closed profiles"] = ("E-CAP", """
 thing = shape {
   let arc_prof: Path = catmull([(0, 0, 0), (0.5, 0, 0.3), (1, 0, 0)])
   part p = loft(circle(0.5), arc_prof)
+}
+""")
+
+# `loft` takes two profiles by position, or ONE list of sections, and `ruled:`. A
+# third profile used to be dropped with no message.
+NEG["E-ARG loft with a third profile"] = ("E-ARG", """
+thing = shape {
+  part p = loft(disc(0.5), disc(0.4) |> move((0, 0, 0.3)), disc(0.2) |> move((0, 0, 0.6)))
+}
+""")
+
+NEG["E-ARG loft with a third profile in pipe position"] = ("E-ARG", """
+thing = shape {
+  part p = disc(0.5) |> loft(disc(0.4) |> move((0, 0, 0.3)), disc(0.2) |> move((0, 0, 0.6)))
+}
+""")
+
+NEG["E-ARG loft with a list of one section"] = ("E-ARG", """
+thing = shape {
+  part p = loft([disc(0.5)])
+}
+""")
+
+NEG["E-ARG loft with a computed list"] = ("E-ARG", """
+thing = shape {
+  part p = loft(map(count: 3) of { i -> disc(0.5) |> move((0, 0, i)) })
+}
+""")
+
+NEG["E-ARG loft with a number for ruled"] = ("E-ARG", """
+thing = shape {
+  part p = loft([disc(0.5), disc(0.4) |> move((0, 0, 0.3)), disc(0.2) |> move((0, 0, 0.6))], ruled: 3)
+}
+""")
+
+NEG["E-CAP loft with one open section in a list"] = ("E-CAP", """
+thing = shape {
+  part p = loft([circle(0.5), circle(0.4) |> move((0, 0, 1)), arc((0, 0, 2), 0.5, 0, 1)])
+}
+""")
+
+NEG["E-SORT loft with a Solid in the list"] = ("E-SORT", """
+thing = shape {
+  part p = loft([disc(0.5), cube(0.4), disc(0.2) |> move((0, 0, 0.6))])
+}
+""")
+
+NEG["E-ARG loft with an unknown named argument"] = ("E-ARG", """
+thing = shape {
+  part p = loft(disc(0.5), disc(0.4) |> move((0, 0, 0.3)), smooth: true)
+}
+""")
+
+NEG["E-SORT loft with a Solid as a profile"] = ("E-SORT", """
+thing = shape {
+  part p = loft(cube(0.5), disc(0.4) |> move((0, 0, 0.6)))
 }
 """)
 

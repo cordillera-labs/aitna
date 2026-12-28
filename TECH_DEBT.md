@@ -1304,7 +1304,7 @@ Phase D3 of the resolution-invariant thread
 (`agent-plans/2026-08-01-resolution-invariant-denotation.md`) moved the chart
 extents to the exact curve: a swept tube's `E_v` is `2πr`, not the inscribed
 48-gon's perimeter. The chart's INTERIOR samplers — `rail_at`, `sec_at`,
-`mer_at` in `chart.py` / `chart.rs`, and `_loft_ribbon`'s `samp` — still walk
+`mer_at` in `chart.py` / `chart.rs`, and the loft's `Walk` (`loft.py` / `loft.rs`) — still walk
 the sampled polyline, with their own sampled walk totals.
 
 This is deliberate, and it is also a gap. A sampler has to land on the REALIZED
@@ -1709,12 +1709,13 @@ exit:
     (16-bit PNG at least), and smooth the difference over more than two texels
     when the file is 8-bit. Grade the result with a ramp test that checks each
     texel.
-  - **Green-channel sign.** The writer encodes `(-dh/du, -dh/dv, 1)` with `v`
-    increasing down the image. Nobody has checked that against glTF's +Y-up
-    tangent convention in a viewer, so the relief may read inverted along `v`.
-    Exit: render a one-direction ramp in a glTF viewer (the iterate harness,
-    `tools/iterate/`, can do it) and fix the sign if the light falls the wrong
-    way.
+  - ~~**Green-channel sign.**~~ CLOSED 2026-12-28. The green axis of a glTF normal
+    map points UP the image. The atlas and the tile bakes followed that rule. The two
+    others took the slope DOWN the image, so their relief read inverted along `v`:
+    `normal_from_height_image` (every image height) and `texbake::bake_normal` (tests
+    only). Both now negate it. A render of a ridge image in three.js confirms the sign
+    on both axes, with and without `TANGENT`
+    (`the_green_channel_points_up_the_image` pins it).
 * **`pitch:` on a box projection — CLOSED 2026-10-19.** The bake used to write
   `1 / pitch` repeats into one cell over the part's normalized box (or chart)
   span, so the grain was right per bounding box and not per metre. Now a
@@ -2840,6 +2841,34 @@ differ between the two realizers:
 **The exit:** align the first corner of the bevel corner fill with Blender's, and
 carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases.
 
+## Shading normals: what the first version does not cover (2026-12-28)
+
+- **The curves are not on the wire.** `Path.pts` alone cannot say "this is a curve", so
+  the realizer reads the exact pieces from memory (`PartNode::curves`). A consumer that
+  starts from the IR JSON (`realize_value`) shades a `sweep` along a `catmull` as a
+  polyline. Exit: put the pieces on the wire in the next major IR release.
+- **The remeshing ops use an angle.** `weld fillet:`, `smoothmin` and a solid `offset`
+  blend by `shade::CREASE_DEG`. Exit: read the gradient of the distance field at each
+  vertex, which is the exact normal there.
+- **A round corner that is not a ball.** A `round` corner of equal radii and square
+  edges is part of a ball, and `shade::corner_ball` finds it from the rim of the patch.
+  Another corner has no closed form here, so its inner normals are the mean of its
+  facets. We measured an error of up to 0.12 on a unit vector for that mean. The strips
+  and the rim of the patch do not use it.
+- **Vertices are not shared across a texture corner.** A textured part writes one vertex
+  per triangle corner, so `NORMAL` costs 36 bytes per triangle there. Exit: index the
+  textured layout.
+- **Blender and Rust differ where their MESHES differ.** The two boolean and bevel
+  kernels cut some corners into other triangles, so a corner of one has no twin in the
+  other, or lies in another facet. Measured: a chamfer over a dome-and-cheek seam
+  (`lib__turret`, 8 corners), slivers of a boolean, and the voxel remeshes. Blender's
+  bevel also makes crossed quads on two parts of `iris_hatch`, whose normal then has
+  no correct side. They were there before the normals, and the GLB does not have them.
+  Exit: none planned. The GLB is the reference picture.
+- **`tangents` does not split a vertex whose triangles share no edge.** The MikkTSpace
+  reference code does. It needs a mesh that touches itself at one point, with the same
+  normal and the same UV there.
+
 ## The exact motion checks are slow in the Blender reference (2026-12-28)
 
 `clash_advisories` and `detach_advisories` run the exact measure in pure Python.
@@ -2898,5 +2927,12 @@ two holes. That defect can explain the non-manifold result, but nobody measured
 that. **Exit, for a ruling:** let an operand that is the kernel's own output pass
 without the crossing test, keep the test for each other operand, and check that
 the result is closed. Until then `sensor_tower` keeps its cable run out of the
-weld of the mast, and `realize::operand_in_own_frame` covers a turned union.
+weld of the mast.
 
+## `@ center` of a TWO-section solid loft is a point of its wall (2026-12-28)
+
+`loft(disc(0.4), disc(0.4) |> move((0, 0, 1))) @ center` is `(-0.4, 0, 0.5)` in both
+kernels. Op-sem §3.4 says that `@ center` of a Solid is its centroid. Both evaluators
+call each `Loft` a surface value, and read the middle of its chart. A loft through three
+or more filled sections (`LoftN`) gives the centroid. **Exit:** use the same test,
+`is_solid_loft`, for `Loft` in both kernels, and review the goldens that move.

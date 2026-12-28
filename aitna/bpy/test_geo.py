@@ -21,6 +21,7 @@ if SKILL not in sys.path:
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna.bpy import render as Rnd                  # noqa: E402
 from aitna.bpy import realize as Rz                   # noqa: E402
+from mathutils import Vector                          # noqa: E402
 
 PASS, FAIL = [], []
 
@@ -839,6 +840,171 @@ def test_non_planar_quad_split():
         FAIL.append(f"quad split: raised {type(exc).__name__}: {exc}")
 
 
+def _tri_corners(o):
+    """`(position, triangle normal, shading normal)` of each triangle corner of `o`, in
+    the world frame, by the split that both realizers share, and Blender's own split of
+    a polygon with more corners, which can be concave. It skips a triangle with no width: the rounding of a float32 coordinate decides which side that one shows."""
+    from aitna.bpy import shade as SH
+    import numpy as np
+    me = o.data
+    cn = np.empty(3 * len(me.loops), "f4")
+    me.corner_normals.foreach_get("vector", cn)
+    cn = cn.reshape(-1, 3)
+    mw = o.matrix_world
+    rot = mw.to_3x3().inverted().transposed()
+    out, thin = [], 1e-6 * SH.scale_of(v.co for v in me.vertices)
+    me.calc_loop_triangles()
+    many = {}
+    for t in me.loop_triangles:
+        p = me.polygons[t.polygon_index]
+        if len(p.vertices) > 4:
+            many.setdefault(p.index, []).append([i - p.loop_start for i in t.loops])
+    for p in me.polygons:
+        q = [tuple(mw @ me.vertices[i].co) for i in p.vertices]
+        ns = [tuple((rot @ Vector(cn[i])).normalized()) for i in p.loop_indices]
+        for t in many.get(p.index) or SH.split(q):
+            f = SH.face_normal([q[i] for i in t])
+            if f != (0.0, 0.0, 0.0) and not SH._no_width([q[i] for i in t], thin):
+                out.extend((q[i], f, ns[i]) for i in t)
+    return out
+
+
+def test_shading_normals():
+    """The shading normal is the normal of the denoted surface (DECISIONS): the corners
+    of `aitna/golden/shading_normals.json`, which the Rust realizer wrote, and the closed
+    forms that need no golden."""
+    import json
+    import math
+    from aitna.bpy import shade as SH
+    dist = lambda a, b: math.dist(a, b)
+
+    def build(src):
+        Rnd.clear_scene()
+        nodes = parse(src)
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        return Rnd.build(nodes, {})[0]
+
+    with open(os.path.join(SKILL, "aitna", "golden", "shading_normals.json")) as fh:
+        g = json.load(fh)
+    try:
+        got = {o.name: _tri_corners(o) for o in build("\n".join(g["source"]) + "\n")}
+        for name, want in g["corners"].items():
+            cell = {}
+            for r in got.get(name, ()):
+                cell.setdefault(tuple(round(c * 1e3) for c in r[0]), []).append(r)
+            worst, lost = 0.0, 0
+            for p, f, n in want:
+                k = [round(c * 1e3) for c in p]
+                near = [r for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)
+                        for r in cell.get((k[0] + dx, k[1] + dy, k[2] + dz), ())
+                        if dist(r[0], p) < 3e-5 and dist(r[1], f) < 1e-2]
+                if near:
+                    worst = max(worst, min(dist(r[2], n) for r in near))
+                else:
+                    lost += 1
+            (PASS if want and not lost and worst < 1e-3 else FAIL).append(
+                f"shading normals: {name} agrees with Rust "
+                f"({len(want)} corners, worst {worst:.1e}, {lost} not found)")
+        if set(got) != set(g["corners"]):
+            FAIL.append(f"shading normals: parts {sorted(got)} != golden")
+    except Exception as exc:
+        FAIL.append(f"shading normals: raised {type(exc).__name__}: {exc}")
+
+    unit = lambda a: SH.unit(a)
+    clamp = lambda p: tuple(min(0.4, max(-0.4, c)) for c in p)
+    for name, expr, tol, want in (
+            ("sphere", "sphere(0.7)", 1e-5, lambda p, f: p),
+            ("scaled sphere", "sphere(1) |> scale((1, 2, 0.5))", 1e-5,
+             lambda p, f: (p[0], p[1] / 4, p[2] * 4)),
+            ("cylinder", "cyl(0.3, 1)", 1e-5,
+             lambda p, f: (p[0], p[1], 0) if abs(f[2]) < 0.9 else f),
+            ("box", "box((0, 0, 0), (1, 2, 3))", 1e-6, lambda p, f: f),
+            ("prism", "prism(32, 0.3, 1)", 1e-5, lambda p, f: f),
+            ("chamfered box", "cube(1) |> bevel(0.1)", 1e-5, lambda p, f: f),
+            ("pill", "box((0, 0, 0), (1, 1, 0.2)) |> round(0.1)", 2e-3, lambda p, f:
+             SH.sub(p, (min(0.9, max(0.1, p[0])), min(0.9, max(0.1, p[1])), 0.1))),
+            ("inward shell", "polyline([(0.3, 0, 0), (0.3, 0, 1)]) |> revolve(tau) |> thicken(-0.02)",
+             1e-5, lambda p, f: f if abs(f[2]) > 0.9 else
+             SH.muls((p[0], p[1], 0), 1 if p[0] * f[0] + p[1] * f[1] > 0 else -1)),
+            ("rounded box", "cube(1) |> round(0.1)", 1e-4,
+             lambda p, f: SH.sub(p, clamp(p)))):
+        try:
+            rows = _tri_corners(build(f"t = shape {{\n  part a = {expr}\n}}\n")[0])
+            worst = max(dist(n, unit(want(p, f))) for p, f, n in rows)
+            away = sum(SH.dot(n, f) <= 0.0 for _, f, n in rows)
+            (PASS if worst < tol and not away else FAIL).append(
+                f"shading normals: {name} (worst {worst:.1e}, {away} point away)")
+        except Exception as exc:
+            FAIL.append(f"shading normals: {name}: raised {type(exc).__name__}: {exc}")
+
+
+def test_smooth_normals_do_not_move_a_box_texture():
+    """`_project_by_face` renders a smooth-shaded part with the picture that the flat-shaded
+    part has. The material is an emission, so no shading reaches the pixels. The third
+    render omits the repair and must differ, or the test proves nothing."""
+    import bpy
+    import numpy as np
+    from aitna.bpy import shade as SH
+    try:
+        Rnd.clear_scene()
+        src = "t = shape {\n  part a = sphere(0.5) |> rotate(0.4, (1, 0.3, 0.2))\n}\n"
+        nodes = parse(src)
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        o = Rnd.build(nodes, {})[0][0]
+        img = bpy.data.images.new("grid", 64, 64)
+        yy, xx = np.mgrid[0:64, 0:64] / 63.0
+        img.pixels[:] = np.dstack([xx, yy, (xx * 8 % 1 > 0.5) * 1.0, np.ones_like(xx)]).ravel()
+        mat = bpy.data.materials.new("m")
+        mat.use_nodes = True
+        nt = mat.node_tree
+        nt.nodes.clear()
+        tc, tex = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeTexImage")
+        em, out = nt.nodes.new("ShaderNodeEmission"), nt.nodes.new("ShaderNodeOutputMaterial")
+        tex.image, tex.projection, tex.interpolation = img, "BOX", "Closest"
+        nt.links.new(tc.outputs["Object"], tex.inputs["Vector"])
+        nt.links.new(tex.outputs["Color"], em.inputs["Color"])
+        nt.links.new(em.outputs[0], out.inputs["Surface"])
+        o.data.materials.clear()
+        o.data.materials.append(mat)
+        sc = bpy.context.scene
+        cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+        cam.data.type, cam.data.ortho_scale = "ORTHO", 1.1
+        cam.location, cam.rotation_euler = (2, -2, 2), (0.9553, 0, 0.7854)
+        sc.collection.objects.link(cam)
+        sc.camera = cam
+        sc.render.engine, sc.cycles.samples = "CYCLES", 1
+        sc.cycles.use_denoising = False
+        sc.render.resolution_x = sc.render.resolution_y = 200
+        sc.render.resolution_percentage = 100
+        sc.view_settings.view_transform = "Standard"
+        import tempfile
+
+        def shot():
+            path = os.path.join(tempfile.mkdtemp(), "s.png")
+            sc.render.filepath, sc.render.image_settings.file_format = path, "PNG"
+            bpy.ops.render.render(write_still=True)
+            im = bpy.data.images.load(path)
+            return np.array(im.pixels[:]).reshape(-1, 4)[:, :3]
+
+        smooth = shot()                                  # BOX by the smooth normal
+        twin, sm = o.data.copy(), o.data
+        twin.attributes.remove(twin.attributes[SH.NORMAL_ATTR])
+        twin.polygons.foreach_set("use_smooth", [False] * len(twin.polygons))
+        o.data = twin
+        flat = shot()                                    # BOX by the flat normal
+        o.data = sm
+        Rnd._project_by_face([o])
+        fixed = shot()
+        moved = lambda a: int((np.abs(a - flat).max(axis=1) > 0.02).sum())
+        ok = SH.NORMAL_ATTR in o.data.attributes and moved(fixed) == 0 and moved(smooth) > 20
+        (PASS if ok else FAIL).append(
+            f"box texture under smooth normals: {moved(fixed)} pixels moved "
+            f"({moved(smooth)} without the repair)")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        FAIL.append(f"box texture under smooth normals: raised {type(exc).__name__}: {exc}")
+
+
 def _neck(o):
     import bpy
     zs = [(o.matrix_world @ v.co).z for v in o.data.vertices
@@ -1319,6 +1485,25 @@ def test_mechanism_tier():
           CLASH_LADDER, "animation", absent=("B-CLASH",))
     check("mechanism ladder: the DOMAIN reaches the post — mechanism tier fires",
           CLASH_LADDER, "mechanism", present=("B-CLASH",))
+
+
+# --- B-SEAT reads the part and its pivot in ONE frame. The forearm turns about a
+# pivot it touches, and the upper arm it hangs on rests far from 0. The posed bounds
+# of the forearm are a long way from the unposed pivot, and that is no defect.
+SEAT_POSED = """m = shape {
+  part upper = box((-0.05, 0, -0.05), (0.05, 3, 0.05))
+  part fore = box((-0.04, 3, -0.04), (0.04, 3.4, 0.04))
+  joint lift = hinge upper to:axis(segment((-0.1, 0, 0), (0.1, 0, 0))) -> a: angle in 0..2 rest: 1.4
+  joint bend = hinge fore on lift to:axis(segment((-0.1, 3, 0), (0.1, 3, 0))) -> b: angle in 0..1 rest: 0
+}"""
+SEAT_FAR = SEAT_POSED.replace("(-0.1, 3, 0), (0.1, 3, 0)", "(-0.1, 1, 0), (0.1, 1, 0)")
+
+
+def test_seat_zero_dof():
+    check("seat: a pivot the part touches is silent under a posed parent",
+          SEAT_POSED, "animation", absent=("B-SEAT",))
+    check("seat: a pivot far from the part as drawn still fires",
+          SEAT_FAR, "animation", present=("B-SEAT",))
 
 
 # --- instanced idle: a sub-shape's OWN animate channel (here a bare spin's
@@ -1840,6 +2025,142 @@ def test_planar_csg_dispatch():
                         f"flat={flat2}) solid3d={solid_3d}")
     except Exception as exc:
         FAIL.append(f"planar csg dispatch: raised {type(exc).__name__}: {exc}")
+
+
+def test_loft_sheet_and_chart():
+    # A loft of two OPEN Paths is an open sheet, a profile that cannot be lofted is a
+    # refusal, and a mark on a loft sits ON the realized mesh (op-sem §3.4).
+    from aitna.parser_postfreeze import parse as _parse
+    from mathutils import Vector
+    from mathutils.geometry import closest_point_on_tri
+
+    def build(src):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        return {o.name: o for o in Rnd.build(_parse(src), {})[0]}
+
+    def facts(o):
+        me = o.data
+        rims = [0] * len(me.edges)
+        for p in me.polygons:
+            for k in p.edge_keys:
+                rims[me.edge_keys.index(k)] += 1
+        return len(me.vertices), len(me.polygons), sum(1 for n in rims if n == 1)
+
+    row = "catmull([(-0.5, 0, {z}), (0, 0.3, {z}), (0.5, 0, {z})])"
+    for nm, a, b, want in (
+            ("two catmulls", row.format(z=0), row.format(z=1), (42, 20, 42)),
+            ("two segments", "segment((0, 0, 0), (1, 0, 0))",
+             "segment((0, 0, 1), (1, 0, 1))", (4, 1, 4)),
+            ("two 2-point polylines", "polyline([(0, 0, 0), (1, 0, 0)])",
+             "polyline([(0, 0, 1), (1, 0, 1)])", (4, 1, 4))):
+        try:
+            got = facts(build(f"t = shape {{\n  part p = loft({a}, {b})\n}}")["p"])
+        except Exception as exc:
+            got = f"{type(exc).__name__}: {exc}"
+        (PASS if got == want else FAIL).append(
+            f"loft of {nm}: one open sheet" + ("" if got == want else f" — {got}, want {want}"))
+
+    # closed loops stay a tube, and filled regions stay a capped solid
+    for nm, a, b, want in (("circles", "circle(0.5)", "circle(0.3)", (96, 48, 96)),
+                           ("discs", "disc(0.5)", "disc(0.3)", (96, 50, 0))):
+        got = facts(build(f"t = shape {{\n  part p = loft({a}, {b} |> move((0, 0, 1)))\n}}")["p"])
+        (PASS if got == want else FAIL).append(f"loft of two {nm}: {got}, want {want}")
+
+    # three sections: ONE sheet, tube or solid, with no cap inside it; a list of two is
+    # the pair; `ruled: true` has one band for each pair of sections
+    d = lambda k: f"{k}(0.5), {k}(0.3) |> move((0, 0, 1)), {k}(0.4) |> move((0, 0, 2))"    # noqa: E731
+    for nm, e, want in (
+            ("three catmulls", "loft([%s, %s, %s])" % tuple(row.format(z=z) for z in (0, 1, 2)),
+             (21 * 21, 20 * 20, 80)),
+            ("three circles", f"loft([{d('circle')}])", (48 * 21, 48 * 20, 96)),
+            ("three discs", f"loft([{d('disc')}])", (48 * 21, 48 * 20 + 2, 0)),
+            ("three discs, ruled", f"loft([{d('disc')}], ruled: true)", (48 * 3, 48 * 2 + 2, 0)),
+            ("a list of two discs", "loft([disc(0.5), disc(0.3) |> move((0, 0, 1))])", (96, 50, 0)),
+            ("a tube that ends in a point",
+             "loft([circle(0.5), circle(0.3) |> move((0, 0, 1)), circle(0) |> move((0, 0, 2))])",
+             (48 * 20 + 1, 48 * 20, 48))):
+        o = build(f"t = shape {{\n  part p = {e}\n}}")["p"]
+        got = facts(o)
+        (PASS if got == want else FAIL).append(f"loft through {nm}: {got}, want {want}")
+        if "discs" in nm:
+            me = o.data
+            me.calc_loop_triangles()
+            vol = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+                me.vertices[t.vertices[2]].co)) for t in me.loop_triangles)
+            (PASS if vol > 0 else FAIL).append(f"loft through {nm}: faces outward")
+
+    # B-LOFT-CROSS: the wall of a list whose last section goes back through the others
+    for nm, r, z, want in (("crosses itself", 0.5, 0.5, True), ("is clean", 0.3, 2, False)):
+        src = ("t = shape {\n  part p = loft([disc(0.4), disc(0.4) |> move((0, 0, 1)), "
+               f"disc(0.2) |> move((0, 0, 1.02)), disc({r}) |> move((0, 0, {z}))])\n}}")
+        objs = build(src)
+        Rnd.PROGRAM = _parse(src)
+        got = "B-LOFT-CROSS" in {a["code"] for a in Rnd.geo_review(
+            Rnd.main_shape(Rnd.PROGRAM), src, list(objs.values()), "standard")}
+        (PASS if got == want else FAIL).append(f"loft: the review says that the wall {nm}")
+
+    # a profile with nothing to loft: no part, and never a stand-in box
+    from aitna.bpy import geo as G
+    for nm, a, b, msg in (
+            ("a Solid", G.Prim("box", {"min": (0, 0, 0), "max": (1, 1, 1)}),
+             G.Prim("disc", {"r": 0.3}), "no outline"),
+            ("a 2-point loop", G.Path([(0, 0, 0), (1, 0, 0), (0, 0, 0)]),
+             G.Prim("disc", {"r": 0.3}), "fewer than 3 distinct points"),
+            ("an open Path and a region", G.Path([(0, 0, 0), (1, 0, 0)]),
+             G.Prim("disc", {"r": 0.3}), "topologically")):
+        try:
+            Rz.realize(G.Loft(a, b), G.Mat4())
+            FAIL.append(f"loft of {nm}: built a shape instead of a refusal")
+        except ValueError as exc:
+            (PASS if msg in str(exc) else FAIL).append(f"loft of {nm} is refused: {msg}"
+                                                       + ("" if msg in str(exc) else f" — {exc}"))
+
+    # a mark cannot leave the mesh. Between the joints a twisted quad is realized as
+    # two triangles, so the chart's bilinear point may stand off by |w|/4 at most,
+    # where w = a0 − a1 + b1 − b0 is the twist of the quad.
+    sheets = {
+        "equal counts, unequal lengths": (
+            "polyline([(0, 0, 0), (0.1, 0.3, 0), (1, 0, 0)])",
+            "polyline([(0, 0, 1), (0.9, 0.3, 1), (1, 0, 1)])"),
+        "2 pieces against 3": (
+            "polyline([(0, 0, 0), (0.2, 0.4, 0), (1, 0.5, 0)])",
+            "polyline([(0, 0, 1), (0.3, 0.5, 1), (0.6, 0.1, 1), (1, 0.5, 1)])"),
+        "a line against an arc": ("segment((1, 0, 0), (-1, 0, 0))", "arc((0, 0, 1), 1, 0, 3)"),
+    }
+    for nm, (a, b) in sheets.items():
+        marks = [(u, v) for u in (0.1, 0.25, 0.4, 0.6, 0.85) for v in (0.0, 0.5, 1.0)]
+        src = f"t = shape {{\n  let r = loft({a}, {b})\n  part s = r\n" + "".join(
+            f"  part m{i} = cube(0.01) |> move(r @ ({u}, {v}))\n"
+            for i, (u, v) in enumerate(marks)) + "}"
+        objs = build(src)
+        me = objs["s"].data
+        quads = [[me.vertices[i].co for i in p.vertices] for p in me.polygons
+                 if len(p.vertices) == 4]
+        me.calc_loop_triangles()
+        tris = [[me.vertices[i].co for i in t.vertices] for t in me.loop_triangles]
+        cen = {}
+        for i, uv in enumerate(marks):
+            vs = objs[f"m{i}"].data.vertices
+            cen[uv] = sum((q.co for q in vs), Vector()) / len(vs)
+
+        def pairing_error(c0, c1):
+            # c0 on the edge a0→a1 of a quad at fraction f: c1 must sit at the SAME
+            # fraction of the opposite edge b0→b1. Quads wind (a0, a1, b1, b0).
+            best = float("inf")
+            for a0, a1, b1, b0 in quads:
+                e = a1 - a0
+                f = min(1.0, max(0.0, (c0 - a0).dot(e) / e.dot(e)))
+                best = min(best, max((c0 - a0 - f * e).length,
+                                     (c1 - b0 - f * (b1 - b0)).length))
+            return best
+        pair = max(pairing_error(cen[u, 0.0], cen[u, 1.0]) for u, v in marks if v == 0.0)
+        off = max(min((c - closest_point_on_tri(c, *t)).length for t in tris)
+                  for c in cen.values())
+        twist = max(((a0 - a1 + b1 - b0).length for a0, a1, b1, b0 in quads), default=0.0)
+        good = pair < 1e-6 and off <= twist / 4 + 1e-6
+        (PASS if good else FAIL).append(
+            f"loft chart on the mesh, {nm}: pairing error {pair:.6f}, off the two-triangle "
+            f"split of a twisted quad {off:.4f} (twist/4 = {twist / 4:.4f})")
 
 
 def test_annulus_subsumed_by_csg():
@@ -5902,6 +6223,7 @@ def main():
     test_sweep_no_self_intersection()
     test_planar_csg_dispatch()
     test_annulus_subsumed_by_csg()
+    test_loft_sheet_and_chart()
     test_realizer_ops()
     test_materials_finish()
     test_material_name_slot()
@@ -5964,9 +6286,12 @@ def main():
     test_clash_baseline()
     test_detach()
     test_mechanism_tier()
+    test_seat_zero_dof()
     test_instanced_idle_channel()
     test_polygon_realizes()
     test_non_planar_quad_split()
+    test_shading_normals()
+    test_smooth_normals_do_not_move_a_box_texture()
     test_smoothmin_bulges()
     test_weld_coplanarity()
     test_weld_operand_unions()
