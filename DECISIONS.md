@@ -5112,9 +5112,9 @@ that they already share: a pair is joined when it interpenetrates at rest by
 `B-OVERLAP`'s measure and threshold, and it is apart when `B-FLOAT`'s contact test
 finds nothing. The contract is the module note of `review/detach.rs`.
 
-- **Flush contact is not a joint.** A lift that stands on the floor leaves it by
-  design, and a correct model must reach zero warnings.
+- **Flush contact is not a joint (RATIFIED by Alex 2026-12-28).** A lift that stands
+  on the floor leaves it by design, and a correct model must reach zero warnings. The
+  seat law supports the test: it gives a seated part a specific depth in its host.
 - **The rule belongs to the tier.** Python ran it only for `--geo-check intensive`,
   the old name of `animation`, and only when no joint moved. It now runs at both
   motion tiers, for every geometry channel.
-- **Alex has not ruled on these two points.**
