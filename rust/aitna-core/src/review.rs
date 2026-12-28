@@ -2746,7 +2746,7 @@ pub fn review(
         if tier >= Tier::Mechanism {
             out.not_run.extend(clash::open_domains(ir));
         }
-        match crate::part_memo::with(|| clash::plan(ir, m, ch, opts.clash_samples, tier)) {
+        match clash::plan(ir, m, ch, opts.clash_samples, tier) {
             Ok(plan) => {
                 let ceiling = opts.clash_ceiling.unwrap_or(tier.clash_ceiling());
                 let swept = clash::sweep(ir, &locals, &plan, tier, ceiling);

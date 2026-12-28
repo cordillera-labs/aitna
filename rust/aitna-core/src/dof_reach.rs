@@ -131,37 +131,6 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], param: &str) -> Result<HashSet<
     Ok(lets)
 }
 
-/// The declared names that `param` of a shape reaches, itself included: each
-/// binding whose expression mentions one of them, in the shape and in the file
-/// around it. A name with two declarations counts for both. A part that is not in
-/// the set has the same value at each value of the param.
-pub(crate) fn reached(body: &[Stmt], program: &[Stmt], param: &str) -> HashSet<String> {
-    let bindings: Vec<(&String, &Stmt)> = body
-        .iter()
-        .chain(program)
-        .filter_map(|st| match &st.kind {
-            StmtKind::Let { name, .. }
-            | StmtKind::Named { name, .. }
-            | StmtKind::Def { name, .. }
-            | StmtKind::Fn { name, .. }
-            | StmtKind::Param { name, .. } => Some((name, st)),
-            _ => None,
-        })
-        .collect();
-    let mut out: HashSet<String> = HashSet::from([param.to_string()]);
-    loop {
-        let before = out.len();
-        for (name, st) in &bindings {
-            if !out.contains(*name) && mentions(st, &out) {
-                out.insert(name.to_string());
-            }
-        }
-        if out.len() == before {
-            return out;
-        }
-    }
-}
-
 /// Is `e` scalar arithmetic over names: `+ - * /`, a sign, an angle unit, and the
 /// builtins that read their arguments and nothing else? A comparison is not. It
 /// can refuse a value (`exactnum`), and no DOF needs one.

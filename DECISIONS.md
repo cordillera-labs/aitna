@@ -5316,7 +5316,7 @@ stroke that stretches a hose still clashes. The contract is in `review/clash.rs`
 
 THE COST is counted per shape of a part, not per pose. Over the 328 corpus and library files
 the mechanism review took the same time (260 s and 261 s of one core). The harbor crane is
-the one file that got slower, from 10.5 s to 15 s: with AF-36 its sizes are swept for the
+the one file that got slower, from 10.5 s to 17 s: with AF-36 its sizes are swept for the
 first time, and 2546 part shapes are built. No limit on the number of sizes is set. An asset
 with a slow part whose size also drives a joint would need one, and the review must then
 name what it left out in `not_run`.

@@ -6920,11 +6920,3 @@ of a key as `frame / (fps * fps_base)` (`io_scene_gltf2`, Blender 5.2). The two 
 `fps_base = 1`. `export.py` set the base for Blender's own law, so a clip whose rate is not a
 whole number had the wrong length: 30 keys over 8 s became 7.03 s. `_set_rate` sets it for the
 exporter, because that scene is only exported.
-
-## Most of a repeated compile is not evaluation (2026-12-28)
-
-A bake of a coupled channel compiles the asset once for each key. Of the 140 ms of one key of
-the harbor crane, 35 % found the line and column of statements with a scan from the top of the
-source, for each statement. A third converted geometry to JSON and back in the seat pass.
-`byte_to_linecol` now keeps the line starts of the last sources, keyed by their TEXT, and an
-instance part takes its seat as JSON. Profile before you make the evaluator faster.
