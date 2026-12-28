@@ -195,8 +195,6 @@ declared domains: continuous uniform within a finite range, uniform inclusive
 integers for count ranges, and uniform selection among explicit choices.
 An unbounded or non-varying parameter is deliberately not randomized; its dice
 button is disabled. Randomize all batches the chosen overrides into one rebuild.
-This first iteration uses fresh exploratory randomness; a reproducible,
-seeded/constraint-aware generator remains part of the parameter-space sampling plan.
 
 The Rust and Python compilers carry `choice_labels` in param metadata for
 explicit choice domains, so the IDE need not infer syntax from values or parse
@@ -231,9 +229,49 @@ incorrectly continuous version of geometry parameter controls. Animated
 channels still use their existing posing controls; non-animated parameters
 that drive joints are also available in Variants.
 
-This is a manual parameter editor, **not** the planned seeded random sampler,
-saved-variant gallery, or constraint-aware exploration from
-`agent-plans/2026-08-18-parameter-space-sampling.md`.
+The dice buttons use fresh randomness. The seeded sampler is the variation sheet,
+below. A saved-variant gallery and constraint-aware exploration
+(`agent-plans/2026-08-18-parameter-space-sampling.md`) are not built.
+
+## The variation sheet
+
+**Explore**, at the top of the Variants tab, builds a grid of variants of the open
+design. All the cells share one camera, fitted to all the models together, so a size
+difference stays visible. The camera looks from the side that the live viewport
+shows. Each cell shows its model in the rest pose.
+
+- **Random** gives each unlocked parameter a random value from its domain.
+  **Extremes** moves one parameter at a time to each end of its domain. With more
+  parameters than cells, the sheet states how many it shows, and a new seed picks
+  others. A choice set has no order: its ends are its first and last options.
+- **The seed** is visible. The same seed and source give the same values in every
+  browser. **New sheet** takes a new seed. `src/sheet/sampler.js` holds the one
+  generator: a hash of the seed, the cell index and the parameter NAME. A new
+  parameter therefore does not change the values of the others. A unit test pins it.
+- **A locked parameter** keeps its live value in every cell. So does a parameter
+  with no finite domain. An animated channel stays at its source default.
+- **A click on a cell** puts its values in the live model, as the sliders do. LOCK
+  IN then writes them to the source. A click never moves a locked parameter.
+- **≈** makes a sheet of small changes around a cell, which stays as cell 1. **✓**
+  keeps a cell in the strip below the grid, also after a new sheet. **✕** dims it.
+  These marks live until the page closes or another design opens. Nothing is saved.
+- **A cell that fails stays in the sheet with its reason**: the `where` rule that
+  refuses the values, or the diagnostic. A cell with a missing part shows its image
+  and names the part.
+- **A source edit marks the sheet as stale.** The sheet does not rebuild by itself.
+
+The build does not enforce a `where` rule: the checker folds each rule at the param
+defaults (`W-WHERE-REST`). For each cell the sheet writes the values into a private
+copy of the source, checks that copy, and then builds. The slider path does not do
+this check, so a click on a refused cell can still show a model.
+
+`src/sheet/engine.js` starts a pool of core workers (half the cores, 1 to 3) and
+one render worker, and stops them with the sheet. The live compile and build
+workers never wait behind a sheet. The render worker draws every cell on ONE
+`OffscreenCanvas` and sends images: a WebGL context for each cell would pass the
+browser's limit. It keeps the models until the sheet is complete, because a later
+variant can change the shared framing, and then releases them all. A cell has four
+times the time limit of a live build, because the cells share the machine.
 
 ## Export
 
@@ -334,7 +372,10 @@ would stall diagnostics for its whole run.
 
 - `src/main.js` — app: editor (CodeMirror 6), viewport (three), controls.
 - `src/core-worker.js` — the wasm boundary, in a Web Worker. Two instances: the
-  compile worker and the build worker.
+  compile worker and the build worker. A variation sheet starts more, for itself.
+- `src/sheet/` — the variation sheet: `sampler.js` (pure: a seed to values),
+  `engine.js` (the workers), `render-worker.js` (the images) and `panel.js` (the
+  view).
 - `src/workspace.js` — the browser-storage seam for designs.
 - `src/share.js` — share-by-URL encode/decode (deflate-raw + base64url); plain
   JS over Web Streams, so it runs unchanged under node
