@@ -2,34 +2,82 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.038780857060563306,
+      "parts": [
+        "legs_a__0__limb",
+        "legs_b__0__limb"
+      ],
+      "rest": 0.01999999974737875,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.03878086897425376,
       "parts": [
         "legs_a__0__limb",
         "legs_b__3__limb"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0387808637796025,
       "parts": [
         "legs_a__1__limb",
         "legs_b__0__limb"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.038780857060563306,
+      "parts": [
+        "legs_a__1__limb",
+        "legs_b__1__limb"
+      ],
+      "rest": 0.01999999974737875,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.03878086897425376,
       "parts": [
         "legs_a__2__limb",
         "legs_b__1__limb"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.038780857060563306,
+      "parts": [
+        "legs_a__2__limb",
+        "legs_b__2__limb"
+      ],
+      "rest": 0.01999999974737875,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.0387808637796025,
       "parts": [
         "legs_a__3__limb",
         "legs_b__2__limb"
       ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.038780857060563306,
+      "parts": [
+        "legs_a__3__limb",
+        "legs_b__3__limb"
+      ],
+      "rest": 0.01999999974737875,
       "suppressed": false
     }
   ],

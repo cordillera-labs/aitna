@@ -9,8 +9,7 @@ export const EXAMPLE_ORDER = [
   "gear_spinner_beacon.aitna",
   "hazard_bollard.aitna",
   "chalice.aitna",
-  "iris_hatch.aitna",
-  "portal_harbor_crane.aitna"
+  "iris_hatch.aitna"
 ];
 
 export const EXAMPLE_CAPTIONS = {
@@ -22,6 +21,5 @@ export const EXAMPLE_CAPTIONS = {
   "gear_spinner_beacon.aitna": "Two joints, three kinds of motion, periods chosen to seam at 4.8 s.",
   "hazard_bollard.aitna": "The materials slot: a surface on a body, a seam-correct uv chart, a channel-valued roughness.",
   "chalice.aitna": "A closed XZ polyline revolved into a thin-walled bowl.",
-  "iris_hatch.aitna": "One aperture param opens six blades; animate … pingpong loops it.",
-  "portal_harbor_crane.aitna": "A dockside crane at work: one clock drives travel, slew, level luffing, hoist and grab, on rams from the mechanism library."
+  "iris_hatch.aitna": "One aperture param opens six blades; animate … pingpong loops it."
 };

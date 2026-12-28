@@ -6569,6 +6569,31 @@ survives. `mast_platform` moved from 1.8e-5 to 1.1e-6 of the Rust volume. The
 repair skips a quad that bends less than 0.001 rad, because `_clean_coincident`
 fuses its halves after the cut.
 
+## Cycles chooses the axis of a `BOX` image projection from the SHADING normal (2026-12-28)
+
+A smooth-shaded part and its flat-shaded twin sample a `BOX` image differently. The
+normal turns inside a face, so the seam between two projection axes leaves the face
+edges. On a turned `sphere(0.5)` at 200 px, 1208 pixels changed. The GLB writer unwraps
+by face, so the two realizers would disagree. `render.py::_project_by_face` repeats the
+rule of Blender with the `True Normal` of the Geometry node, and 0 pixels change
+(`test_geo.py::test_smooth_normals_do_not_move_a_box_texture`).
+
+Two facts of Blender 5.2 that the repair needs:
+
+- The axis is the largest component of the object-space normal, X on a tie. The
+  projection turns one coordinate, `1 − y` on `−X`, `1 − x` on `+Y`, `1 − y` on `+Z`.
+- A `custom_normal` attribute (`FLOAT_VECTOR`, `CORNER`) is a FREE normal: Blender
+  stores it without compression. It wins over `use_smooth = False`. To get the flat
+  picture back, remove the attribute.
+
+## A sweep past its bend radius has walls that face both ways (2026-12-28)
+
+The inner wall of a tight bend folds back. One wall quad then holds two triangles that
+face nearly opposite sides. The GLB gives each triangle a normal on its own side. A
+Blender polygon has one normal per corner, so it takes the side of the polygon. The two
+realizers therefore differ in SIGN there, and only there. The surface has no correct
+side at such a point. `_check_walls` refuses the worse case, a wall that crosses itself.
+
 ## Where an exact number costs time (2026-12-28)
 
 Measured on a 740-line car whose body is about 60 `fn`s, one compile, callgrind
@@ -6659,10 +6684,11 @@ number (`review/clash.rs::winds`). `B-OVERLAP` still has the walk alone (TECH_DE
 
 ## A channel that runs `c` cycles in the shared loop is sampled at `n / gcd(n, c)` phases (2026-12-28)
 
-`harbor_crane` runs `spreader_extend` 12 times in its loop. The 12 samples of
-`B-CLASH` read it at ONE phase, so the spreader holds still in the sweep. 7 corpus
-assets have a channel that 12 samples read at fewer than 6 phases. This is the mechanism of the note on
-`W-ANIM-DEAD` in `anim.rs`. 13 samples read each channel at 13 phases.
+`harbor_crane` runs `spreader_extend` 12 times in its loop. 12 samples of `B-CLASH`
+read it at ONE phase, so the spreader held still in the sweep. 7 corpus assets had a
+channel that 12 samples read at fewer than 6 phases. This is the mechanism of the
+note on `W-ANIM-DEAD` in `anim.rs`. `fair_count` (`rigmath`, both kernels) takes the
+next count that shares no factor with any cycle count.
 
 ## Two costs that made the exact measure slow, and neither moved a verdict (2026-12-28)
 

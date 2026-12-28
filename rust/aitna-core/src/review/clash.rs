@@ -62,12 +62,13 @@
 //!    Kronecker sequence with the golden ratio fill the box.
 //!
 //! THE COUNTS ARE PARAMETERS OF THE CONTRACT. Both kernels must give the same
-//! verdict at ANY count, so a new default is a tuning choice. The plan of the
-//! reference is copied sample for sample for that reason, and that includes its
-//! weak point: a channel that runs `c` cycles in the shared loop is read at
-//! `n / gcd(n, c)` phases only. `harbor_crane` runs one channel 12 times, so 12
-//! samples hold it still. [`undersampled`] ANNOUNCES such a channel, because its
-//! silence is not a clean bill.
+//! verdict at ANY count, so a new default is a tuning choice.
+//!
+//! `n` is the least count, from [`ClashSamples::path`] up, that shares no factor
+//! with the cycle count of any channel ([`rigmath::fair_count`]). A channel that
+//! runs `c` cycles in the shared loop is read at `n / gcd(n, c)` phases, so a
+//! shared factor hides a part of its motion. `harbor_crane` runs one channel 12
+//! times: 12 samples hold it still, and 13 samples read 13 phases of it.
 //!
 //! TIME IS SAMPLED. A thin part can pass through another between two samples
 //! (DEFERRED, "Continuous-time animation interference").
@@ -109,8 +110,8 @@ use super::{
 /// parameters of the contract, and these defaults are the reference's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClashSamples {
-    /// Samples of the declared animation over one shared loop. At least 2: one
-    /// pose holds no motion.
+    /// The least number of samples of the declared animation over one shared
+    /// loop. At least 2: one pose holds no motion.
     pub path: usize,
     /// Interior samples of the DOF domain box (`mechanism` only).
     pub domain: usize,
@@ -221,18 +222,8 @@ impl Poser<'_> {
         let mut dofs = if drivers.is_empty() {
             self.rest.clone()
         } else {
-            let m = self.motion;
-            let mut binding = m.params.clone();
-            for (name, v) in drivers {
-                binding.insert(name.to_string(), crate::exactnum::Num::from(*v));
-            }
-            crate::compile::compile_static_with_params(
-                m.shape, m.body, m.src, m.source, &binding, m.program, m.base_dir, m.resolver,
-            )?
-            .joints
-            .iter()
-            .map(|j| (j.id.clone(), j.rest))
-            .collect()
+            let ir = self.motion.compile(drivers)?;
+            ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect()
         };
         for (j, v) in joints {
             dofs.insert(j.to_string(), *v);
@@ -257,11 +248,12 @@ pub(super) fn plan(
     let mut out = Vec::new();
 
     let movers = movers(ir, channels);
+    let n = rigmath::fair_count(samples.path, movers.iter().map(|m| m.cycles));
     let tracks: Vec<Vec<f64>> = movers
         .iter()
-        .map(|m| anim::sample_channel(m.channel, m.cycles, samples.path))
+        .map(|m| anim::sample_channel(m.channel, m.cycles, n))
         .collect();
-    for i in 0..if movers.is_empty() { 0 } else { samples.path } {
+    for i in 0..if movers.is_empty() { 0 } else { n } {
         let (mut drivers, mut joints, mut label) = (Vec::new(), Vec::new(), Vec::new());
         for (m, t) in movers.iter().zip(&tracks) {
             match m.joint {
@@ -298,72 +290,29 @@ pub(super) fn plan(
     Ok(out)
 }
 
-/// The holes in the plan itself: motion that the tier asks about and that no
-/// pose shows. One row for the channels the sample count aliases, and one for
-/// the DOFs that declare no domain.
-pub(super) fn undersampled(
-    ir: &AssetIR,
-    channels: &[Channel],
-    samples: ClashSamples,
-    tier: Tier,
-) -> Vec<NotRun> {
-    fn gcd(a: usize, b: usize) -> usize {
-        if b == 0 { a } else { gcd(b, a % b) }
-    }
-    let mut out = Vec::new();
-    let movers = movers(ir, channels);
-    let n = samples.path;
-    // Fewer than half of the promised phases: the channel is not swept at the
-    // count that the review claims.
-    let thin: Vec<String> = movers
-        .iter()
-        .map(|m| (m, n / gcd(n, m.cycles as usize)))
-        .filter(|(_, phases)| phases * 2 < n)
-        .map(|(m, phases)| format!("'{}' at {phases}", m.channel.name))
+/// The DOFs that declare no domain: the `mechanism` tier asks for their whole
+/// reachable range, and only the declared animation moves them.
+pub(super) fn open_domains(ir: &AssetIR) -> Option<NotRun> {
+    let axes = domain_box(ir);
+    let mut open: Vec<&str> = ir
+        .drivers
+        .keys()
+        .filter(|d| ir.params.get(*d).is_none_or(|p| p.get("choice_labels").is_none()))
+        .chain(ir.joints.iter().filter(|j| j.drivers.is_empty()).map(|j| &j.id))
+        .filter(|n| !axes.contains_key(*n))
+        .map(String::as_str)
         .collect();
-    if !thin.is_empty() {
-        let fair = (n..)
-            .find(|&k| movers.iter().all(|m| gcd(k, m.cycles as usize) == 1))
-            .expect("a count of one more than a multiple of every cycle count exists");
-        out.push(NotRun {
-            code: "B-CLASH".into(),
-            reason: Reason::Sampling,
-            msg: format!(
-                "{n} samples of the shared loop read channel(s) {} phase(s) of their cycle, \
-                 because they run several cycles in one loop; {fair} samples read each \
-                 channel at {fair}",
-                thin.join(", ")
-            ),
-            pairs: Vec::new(),
-        });
-    }
-    if tier >= Tier::Mechanism {
-        let axes = domain_box(ir);
-        let mut open: Vec<&str> = ir
-            .drivers
-            .keys()
-            .filter(|d| {
-                ir.params.get(*d).is_none_or(|p| p.get("choice_labels").is_none())
-            })
-            .chain(ir.joints.iter().filter(|j| j.drivers.is_empty()).map(|j| &j.id))
-            .filter(|n| !axes.contains_key(*n))
-            .map(String::as_str)
-            .collect();
-        open.sort_unstable();
-        if !open.is_empty() {
-            out.push(NotRun {
-                code: "B-CLASH".into(),
-                reason: Reason::NoDomain,
-                msg: format!(
-                    "{} declare(s) no domain, so the reachable range is unknown and only \
-                     the declared animation moved it",
-                    open.join(", ")
-                ),
-                pairs: Vec::new(),
-            });
-        }
-    }
-    out
+    open.sort_unstable();
+    (!open.is_empty()).then(|| NotRun {
+        code: "B-CLASH".into(),
+        reason: Reason::NoDomain,
+        msg: format!(
+            "{} declare(s) no domain, so the reachable range is unknown and only the declared \
+             animation moved it",
+            open.join(", ")
+        ),
+        pairs: Vec::new(),
+    })
 }
 
 // --------------------------------------------------------------- the sweep --
@@ -1006,11 +955,10 @@ mod tests {
         assert!(row.line().contains("NOT FULLY MEASURED (budget)"));
     }
 
-    /// Two channels, one of 12 cycles in the shared loop: 12 samples read it at
-    /// one phase, so the arm holds still and the clash is not seen. The review
-    /// says so, and names a count that sees it.
+    /// Two channels, one of 12 cycles in the shared loop: 12 samples would
+    /// read it at one phase and hold the arm still, so the sweep takes 13.
     #[test]
-    fn an_aliased_channel_is_announced() {
+    fn a_channel_of_many_cycles_is_not_held_still() {
         let src = "t = shape {
   param swing: angle in 0..pi = 0
   param slow: angle in 0..tau = 0
@@ -1025,14 +973,6 @@ mod tests {
   animate slow loop period: 12
 }";
         let r = run(src, Tier::Animation, true);
-        assert_eq!(pairs(&r), []);
-        assert_eq!(reasons(&r), [Reason::Sampling]);
-        assert!(r.not_run[0].msg.contains("13 samples"), "{}", r.not_run[0].msg);
-        let opts = Options {
-            clash_samples: ClashSamples { path: 13, domain: 16 },
-            ..Default::default()
-        };
-        let r = run_with(src, Tier::Animation, true, opts);
         assert_eq!((pairs(&r), reasons(&r)), (vec![("arm", "post")], vec![]));
     }
 

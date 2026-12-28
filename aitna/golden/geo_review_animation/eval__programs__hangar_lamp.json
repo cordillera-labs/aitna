@@ -1,14 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
-      "parts": [
-        "arms__0__arm_assembly",
-        "arms__1__arm_assembly"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-LOOSE",
       "parts": [
         "base",

@@ -2040,12 +2040,15 @@ path's frame). It needs a ruling, because the part's geometry on the wire change
 
 ---
 
-## AF-40 — the native kernel loses a library part whose rest pose is tilted
+## AF-62 — the native kernel loses a library part whose rest pose is tilted
 
 **Kind:** a part that builds in one pose and fails in another · found while
 `portal_harbor_crane` was written (2026-12-28) · Rust realizer (native and browser)
 
-**STATUS — OPEN, untriaged. The costliest entry of this round.**
+**STATUS — OPEN on `main`, fixed on the branch `fix/rust-kernel-defects` (its AF-57: the
+boolean runs in the authored frame).** Measured on that branch with the same 60 poses:
+0 failures for each unit. Close this entry when the branch lands. It was the costliest
+entry of this round.
 
 ```
 import "piston_ram" as pr
@@ -2079,9 +2082,9 @@ do the tilt: the realizer applies a joint after the boolean.
 
 ---
 
-## AF-41 — `finish instance.part with:` does nothing on a plain instance
+## AF-63 — `finish instance.part with:` does nothing on a plain instance
 
-**Kind:** a documented override that is silent and has no effect · found with AF-40
+**Kind:** a documented override that is silent and has no effect · found with AF-62
 (2026-12-28) · BOTH kernels
 
 **STATUS — OPEN, untriaged.**
@@ -2109,9 +2112,9 @@ mechanism library, and AF-33, tell the author to write the form that fails.
 
 ---
 
-## AF-42 — the mechanism tier moves a SIZE as if it were a pose
+## AF-64 — the mechanism tier moves a SIZE as if it were a pose
 
-**Kind:** false positive · found with AF-40 (2026-12-28) · BOTH kernels
+**Kind:** false positive · found with AF-62 (2026-12-28) · BOTH kernels
 
 **STATUS — OPEN, untriaged.** The other side of AF-36.
 
@@ -2141,9 +2144,9 @@ again for a param that does.
 
 ---
 
-## AF-43 — `B-OVERLAP` reports a deep overlap between parts that do not touch
+## AF-65 — `B-OVERLAP` reports a deep overlap between parts that do not touch
 
-**Kind:** false positive on thin tubes · found with AF-40 (2026-12-28) · measured in
+**Kind:** false positive on thin tubes · found with AF-62 (2026-12-28) · measured in
 the Rust review; the reference has the same parity walk, not measured
 
 **STATUS — OPEN, untriaged.**
@@ -2169,9 +2172,9 @@ moves, so `B-CLASH` grades it.
 
 ---
 
-## AF-44 — a param that drives a joint cannot also animate a material
+## AF-66 — a param that drives a joint cannot also animate a material
 
-**Kind:** silent loss of a channel · found with AF-40 (2026-12-28) · measured in Rust;
+**Kind:** silent loss of a channel · found with AF-62 (2026-12-28) · measured in Rust;
 the Python checker is silent too
 
 **STATUS — OPEN, untriaged.**
@@ -2194,9 +2197,9 @@ of their own.
 
 ---
 
-## AF-45 — a baked clip has 24 keys, whatever its length
+## AF-67 — a baked clip has 24 keys, whatever its length
 
-**Kind:** quality limit with no message · found with AF-40 (2026-12-28) · Rust
+**Kind:** quality limit with no message · found with AF-62 (2026-12-28) · Rust
 
 **STATUS — OPEN, untriaged.** `anim.rs` bakes `DEFAULT_KEYS` = 24 keys per loop, and the
 IDE asks for 24 samples (`main.js`, `op: "tracks"`). A loop of 24 s gets one key per second,
@@ -2208,21 +2211,20 @@ each phase on a 24th of the cycle.
 
 ---
 
-## AF-46 — an asset that imports the library cannot open in the browser IDE
+## AF-68 — an asset that imports the library cannot open in the browser IDE
 
-**Kind:** missing path between two features · found with AF-40 (2026-12-28) · IDE
+**Kind:** missing path between two features · found with AF-62 (2026-12-28) · IDE
 
-**STATUS — PARTIAL.** The workspace of the browser is flat (`workspace.js`,
-`safeName`), so `import "../assets/lib/piston_ram" as pr` has no spelling there, and a
-bundled example or a share link is one file. `ide/tools/inline-imports.mjs` now folds the
-imports of a BUNDLED example into one source. **OPEN:** an author who writes a new design
-in the IDE still cannot use the mechanism library, except by a copy of the file.
+**STATUS — OPEN, untriaged.** The workspace of the browser is flat (`workspace.js`,
+`safeName`), so `import "../assets/lib/piston_ram" as pr` has no spelling there. A
+bundled example and a share link are one file each. An author who writes a design in the IDE
+cannot use the mechanism library, except by a copy of the file.
 
 ---
 
-## AF-47 — `Point + (x, y, z)` is refused with a message about a scalar
+## AF-69 — `Point + (x, y, z)` is refused with a message about a scalar
 
-**Kind:** misleading message · found with AF-40 (2026-12-28) · BOTH checkers
+**Kind:** misleading message · found with AF-62 (2026-12-28) · BOTH checkers
 
 **STATUS — OPEN, untriaged.**
 
@@ -2237,7 +2239,7 @@ with a literal.
 
 ---
 
-## AF-48 — a flat region with three round holes extrudes the wrong way
+## AF-70 — a flat region with three round holes extrudes the wrong way
 
 **Kind:** wrong geometry, silent · found by `mesh_equiv` on `portal_harbor_crane`
 (2026-12-28) · Rust realizer (native and browser)
@@ -2259,9 +2261,9 @@ spokes.
 
 ---
 
-## AF-49 — the reference bends a thin `extrude(annulus)` that is moved in x and y
+## AF-71 — the reference bends a thin `extrude(annulus)` that is moved in x and y
 
-**Kind:** a small error in the reference mesh · found with AF-48 (2026-12-28) · Blender
+**Kind:** a small error in the reference mesh · found with AF-70 (2026-12-28) · Blender
 backend
 
 **STATUS — OPEN, untriaged.**
@@ -2280,7 +2282,7 @@ is right in both kernels, and the crane uses it for its ropes.
 
 ---
 
-## AF-50 — `I-LET` does not see a repeated call of an imported shape
+## AF-72 — `I-LET` does not see a repeated call of an imported shape
 
 **Kind:** checker divergence · found by `diag_surface` on `portal_harbor_crane`
 (2026-12-28) · Rust only
@@ -2292,7 +2294,7 @@ calls are not one expression.
 
 ---
 
-## AF-51 — an attach inside an instance loses its host when the instance is attached
+## AF-73 — an attach inside an instance loses its host when the instance is attached
 
 **Kind:** IR divergence · found by `ir_equiv` on `portal_harbor_crane` (2026-12-28) ·
 Rust only
@@ -2319,7 +2321,7 @@ crane gives each turning part of its tool a hinge of its own on one driver.
 
 ---
 
-## AF-52 — an axis that a `fn` returns loses its exact value
+## AF-74 — an axis that a `fn` returns loses its exact value
 
 **Kind:** IR divergence · found by `ir_equiv` on `portal_harbor_crane` (2026-12-28) ·
 Rust only

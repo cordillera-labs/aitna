@@ -2,18 +2,12 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.08590073435745339,
       "parts": [
         "dock_pylon__boom",
         "tram"
       ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "spoke_x",
-        "tram"
-      ],
+      "rest": 0.0,
       "suppressed": false
     },
     {

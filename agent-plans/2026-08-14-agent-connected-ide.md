@@ -97,11 +97,11 @@ keys (`exact2d`), and the reference's contact tolerance.
 | B-SEAM | animation | a static part a hand-alignment gap off another's face | **PORTED 2026-08-15** | S | yes |
 | B-FINISH-EMPTY | standard | a finish region that matched no face | **PORTED 2026-08-15** | S–M | yes |
 | B-FINISH-AMBIGUOUS | standard | a `planar` finish that matched more than one disjoint face | **PORTED 2026-08-15** | M | yes |
-| B-DECAL-DIST-CYL | standard | a distributed texture decal on a cylinder wall | PORTABLE, SEQUENCED | S | yes |
+| B-DECAL-DIST-CYL | standard | a distributed texture decal on a cylinder wall | **PORTED 2026-12-28** | S | yes |
 | B-OVERLAP | animation | volumes that interpenetrate at rest, with the depth | **PORTED 2026-08-15** | M | yes |
 | B-CARRY | standard | a part seated on a rotor that the joint does not carry | **PORTED 2026-08-15** | L | yes |
 | B-CLASH | animation + mechanism | parts that sweep through each other under motion | **PORTED 2026-12-28** | L | yes, with a cost budget |
-| B-DETACH | animation (geom channels) | a pair that touches at rest and loses contact under a rebuild sweep | PORTABLE | L | yes, on request only |
+| B-DETACH | animation (geom channels) | a pair that is joined at rest and loses contact under a rebuild sweep | **PORTED 2026-12-28** | L | yes, in the review worker |
 
 Per-code rationale, portable codes with a recipe sketch:
 
@@ -214,7 +214,7 @@ B-LOOSE, B-SEAM, B-HIDDEN~~ (**DONE 2026-08-15**) → ~~B-FINISH-EMPTY and
 B-FINISH-AMBIGUOUS~~ (**DONE 2026-08-15**) →
 ~~B-OVERLAP (which mints the nearest-with-normal query)~~
 (**DONE 2026-08-15**) → ~~B-CARRY (which
-mints the hull)~~ (**DONE 2026-08-15**) → ~~B-CLASH~~ (**DONE 2026-12-28**) → B-DETACH.
+mints the hull)~~ (**DONE 2026-08-15**) → ~~B-CLASH~~ → ~~B-DETACH~~ → ~~B-DECAL-DIST-CYL~~ (**DONE 2026-12-28**).
 B-DECAL-DIST-CYL waits on the Rust decal bake. The coordinator sequences this; nothing here is filed in
 TODO or DECISIONS yet.
 

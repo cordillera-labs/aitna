@@ -2,10 +2,12 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.0009999871520719144,
       "parts": [
         "gauge__housing_body",
         "gauge__needle"
       ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],

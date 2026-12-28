@@ -43,7 +43,6 @@ geometry's arc-length U.
     every combination clears its own quay.
   - The review at the `mechanism` tier raises nothing, at the default and at 240 seeded random
     settings (`rust/aitna-cli/tests/portal_harbor_crane.rs` holds the ends of the domains).
-  - The IDE copy is one file: `ide/tools/sync-examples.mjs` folds the library units in.
 
 ## Textured surfaces + data-vis (charted-elements steps 3–4a, 2026-07-10)
 

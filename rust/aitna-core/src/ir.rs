@@ -191,6 +191,11 @@ pub struct PartNode {
     pub attach_parent: Option<String>,
     #[serde(default)]
     pub instance: Option<String>,
+    /// The exact curves that the `Path` nodes of `geo` sample. This field is NOT
+    /// on the wire, exactly like `Path.pieces`; the shading normals read it
+    /// (`realize::realize_part`).
+    #[serde(skip)]
+    pub curves: Vec<crate::geo::Curve>,
     /// Placement + provenance detail (`placement_*`, `rotate_*`, `scale_*`,
     /// `source_ref`, …) carried verbatim.
     #[serde(flatten)]

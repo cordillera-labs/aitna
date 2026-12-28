@@ -1,5 +1,46 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "depth": 0.016576766858042186,
+      "parts": [
+        "legs__1__shin",
+        "legs__1__thigh"
+      ],
+      "rest": 0.010104268628651745,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.016882419310086123,
+      "parts": [
+        "legs__2__shin",
+        "legs__2__thigh"
+      ],
+      "rest": 0.010101825076227453,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.01688239000353129,
+      "parts": [
+        "legs__4__shin",
+        "legs__4__thigh"
+      ],
+      "rest": 0.009940058052757312,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.016576766858068973,
+      "parts": [
+        "legs__5__shin",
+        "legs__5__thigh"
+      ],
+      "rest": 0.010104298512327026,
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 13,
   "ok": true,
