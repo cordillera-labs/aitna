@@ -361,7 +361,7 @@ night_runner = shape {
   let lens_a: Scalar = 0.86
   fn clip_top(a: Scalar): Scalar = top_z(plan_x(a, front_x, crown_in(a, front_x)), plan_y(a, front_x, crown_in(a, front_x)))
   fn lens_z(a: Scalar, f: Scalar): Scalar =
-    mixn(clip_top(0) - 0.058, clip_top(a) - 0.042, ease(a, 0.26, 0.92)) - f * (0.004 + 0.034 * ease(-a, -0.86, -0.60) + 0.064 * hump(a, 0.56, 0.32))
+    mixn(clip_top(0) - 0.058, clip_top(a) - 0.038, ease(a, 0.26, 0.92)) - f * (0.004 + 0.034 * ease(-a, -0.86, -0.60) + 0.064 * hump(a, 0.56, 0.32))
   fn lens_t(a: Scalar, f: Scalar): Scalar = unfall((clip_top(a) - lens_z(a, f)) / (clip_top(a) - sill_z))
   fn lens_pt(q: Scalar, f: Scalar, grow: Scalar, lift: Scalar): Point =
     clip_pt(abs(q), 1 + 4 * (lens_t(abs(q), f) + grow), q / max(abs(q), 0.0001), lift)
