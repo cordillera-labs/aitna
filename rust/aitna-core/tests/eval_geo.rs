@@ -1143,6 +1143,20 @@ fn loft_sections_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// `round(r)` of a flat region: the seats on its chart, its cap and its center, byte-exact.
+#[test]
+fn region_round_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__region_round_probe.aitna", "region_round_probe");
+}
+#[test]
+fn region_round_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__region_round_probe.aitna",
+        "region_round_probe",
+        "aitna/eval/programs/region_round_probe.aitna",
+    );
+}
+
 /// P2S5c CAP charts: `cap_probe` — the END cap of each profile-along-an-axis solid
 /// (cyl/extrude/sweep/loft/revolve-sector) via `_cap_on_solid`->`_cap_chart`
 /// dispatch->`_cap_chart_from`, `_profile_extent` (recursive flat chart / `_geo_aabb`

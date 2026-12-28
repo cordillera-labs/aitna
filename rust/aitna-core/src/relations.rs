@@ -919,7 +919,7 @@ fn unwrap_stamp_call<'a>(e: &'a Expr, lets: &HashMap<&'a str, &'a Expr>) -> &'a 
 /// The surface-mount half of AF-2: `part bank = grid rows:3 cols:2 on (planar on
 /// frame …) of { bolt_hex }` mounts a bank on a host and registers NO
 /// `attach_parent` edge, so nothing else resolves its host. The geometry review
-/// reads this edge, so `B-FLOAT` stays silent on a bank that rides a surface.
+/// reads this edge, so `W-FLOAT` stays silent on a bank that rides a surface.
 pub fn stamped_host_parts(body: &[Stmt]) -> HashMap<String, HashSet<String>> {
     let dm = defmap(body);
     let part_names: HashSet<&str> = body

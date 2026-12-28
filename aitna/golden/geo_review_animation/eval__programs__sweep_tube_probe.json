@@ -1,70 +1,21 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "band__1__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "band__2__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "band__3__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "band__5__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "band__6__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "band__7__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "wall_dot"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "band__0__stud"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "band__4__stud"
       ],
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "band__0__stud",
         "v0"
@@ -72,7 +23,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "band__4__stud",
         "vhalf"
@@ -80,7 +31,14 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-FLOAT",
+      "parts": [
+        "wall_dot"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "band__4__stud",

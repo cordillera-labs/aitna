@@ -44,7 +44,7 @@ use serde_json::Value;
 // one: a new operation takes a new major. No other field changes, so a 4.0
 // wire IS a 5.0 wire under a new header; [`AssetIR::migrate`] upgrades 3.x and
 // 4.x alike.
-// v6 (`B-ZFIGHT` Part 2, the exact value layer; DECISIONS "The value layer is
+// v6 (`W-ZFIGHT` Part 2, the exact value layer; DECISIONS "The value layer is
 // EXACT; a float is a lowering"): an exact value is a tagged expression over
 // the closed node set of opsem §7.1 (`crate::wire6`). A `Mat4` writes its
 // CHAIN of factors (`x`) in place of `m`, a prim's params, an extrude's height
@@ -240,7 +240,7 @@ pub struct JointNode {
     /// sampling of spec §3.7.1 (`curve::sample_pieces`).
     #[serde(default)]
     pub path_pieces: Option<Vec<crate::geo::Piece>>,
-    /// IR 6.0 (`B-ZFIGHT` Part 2, ruling Q16): the EXACT `pivot` / `axis` /
+    /// IR 6.0 (`W-ZFIGHT` Part 2, ruling Q16): the EXACT `pivot` / `axis` /
     /// `rest`, beside their lowering in the fields above, in its wire form
     /// (`{"pivot": [e, e, e], "axis": [e, e, e], "rest": e}`, the exact
     /// members only). `None` when nothing is exact.

@@ -1,5 +1,5 @@
 {
-  "_": "The travel samples that the IR 6.0 exact lowering (B-ZFIGHT Part 2) moves off the pre-D4 wire polyline: each point's frozen bits and the bits of the canonical sampling of the 6.0 pieces. Written ONCE at the 6.0 release; it does not regenerate. Read by aitna/test_ir_wire_postfreeze.py::check_path_migration.",
+  "_": "The travel samples that the IR 6.0 exact lowering (W-ZFIGHT Part 2) moves off the pre-D4 wire polyline: each point's frozen bits and the bits of the canonical sampling of the 6.0 pieces. Written ONCE at the 6.0 release; it does not regenerate. Read by aitna/test_ir_wire_postfreeze.py::check_path_migration.",
   "aitna/golden/ir_wire_postfreeze/circle_rail_probe.ir.json": {
     "bead_ride": {
       "1": {

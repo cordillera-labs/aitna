@@ -1,4 +1,4 @@
-"""B-CARRY contact-rule measurement. Runs under Blender:
+"""I-CARRY contact-rule measurement. Runs under Blender:
 
     blender -b -P tools/measure_carry.py -- . OUT.jsonl \\
         aitna/eval/programs/*.aitna aitna/assets/lib/*.aitna aitna/gallery/*.aitna
@@ -6,7 +6,7 @@
 It enumerates EVERY (joint, unparented candidate part) pair in each asset and
 records the geometry each candidate rule reads. It changes no shipped code.
 
-WHY THIS IS COMMITTED. `TECH_DEBT.md` ("B-CARRY still reads two hosts as
+WHY THIS IS COMMITTED. `TECH_DEBT.md` ("I-CARRY still reads two hosts as
 riders") obliges any replacement predicate to be graded on the SAME 661-pair
 table this produces, and to keep all 5 true positives. An acceptance rule that
 names an artifact nobody can rebuild is not an acceptance rule.
@@ -34,7 +34,7 @@ removed, and false negatives introduced, per candidate rule. Two rules were
 killed by exactly this table on 2026-08-08 — a z-span fraction and a
 dimensionless ratio against a local length — because the true-positive band
 lies INSIDE the false-positive band. See `RESEARCH.md`, "A scale-relative
-contact ratio does not separate B-CARRY's populations".
+contact ratio does not separate I-CARRY's populations".
 """
 import json
 import os
@@ -155,7 +155,7 @@ def _explicit_hosts(sd):
 # `vol_frac` is the column the 2026-08-13 exemption was read off: a box cannot
 # express "the rotor turns INSIDE the candidate" when either part protrudes on
 # one axis, and every residual false positive did protrude. Five of the seven
-# are now silent (DECISIONS.md, "B-CARRY reads the rotor's solid, not its
+# are now silent (DECISIONS.md, "I-CARRY reads the rotor's solid, not its
 # box"); `TECH_DEBT.md` holds the two that stay. These columns are CONTINUOUS
 # on purpose — a threshold must be read off the table as a gap between two
 # populations, not fitted to the false positives.
@@ -428,7 +428,7 @@ def measure(path, sink):
                 "mounted": hosts.get(o.name),
                 "af12_straddle": straddle, "af12_axisym": axisym,
                 "af12_chain": chain,
-                "suppressed": bool(sup.covers("B-CARRY", ln)),
+                "suppressed": bool(sup.covers("I-CARRY", ln)),
             }) + "\n")
 
 

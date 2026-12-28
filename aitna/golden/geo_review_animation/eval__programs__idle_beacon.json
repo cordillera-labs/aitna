@@ -1,14 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "stem"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "cowl"
       ],

@@ -119,7 +119,7 @@ class Chart:
         self.seat = seat
         # `seat_reason` — WHY `seat` is None, when the decline is nameable at
         # mint time (a `revolve` that fails the axial-plane gate). Empty when
-        # the host kind never attempts a seat descriptor at all — the B-SEAT-
+        # the host kind never attempts a seat descriptor at all — the W-SEAT-
         # APPROX lint (evaluator.py `_seat_inset`) falls back to a generic
         # reason there (DECISIONS.md, "§F.1 closed").
         self.seat_reason = seat_reason
@@ -282,7 +282,7 @@ def seat_inset(seat, v, w_u, w_v, e_uu, e_vu, e_uv, e_vv, report=None):
     loop — so tier 1 keeps its bytes and the corner rule is single-sourced.
 
     `report` — an optional list. When a DECLINE drops the inset to 0 (tier 2's
-    window/gate, or W2), this appends one sentence naming why (B-SEAT-APPROX,
+    window/gate, or W2), this appends one sentence naming why (I-SEAT-APPROX,
     DECISIONS.md "§F.1 closed"). A legitimate zero inset (a `plane` host, or a
     rectangle that sits flush) never appends — `report` names only a DECLINE,
     never a computed value. Passing `report` never changes the returned float."""
@@ -331,7 +331,7 @@ def _revolve_ctx(seat, v, W, report=None):
     seat, so the window it cuts cannot lose a corner's hit.
 
     `report` — see `seat_inset`: an optional list a decline appends its reason
-    to (B-SEAT-APPROX)."""
+    to (I-SEAT-APPROX)."""
     pieces, sigma, v0, v1 = seat[1], seat[2], seat[3], seat[4]
     lens = [_curve.piece_length(p) for p in pieces]
     L = sum(lens)
@@ -1441,7 +1441,7 @@ _REVOLVE_SEAT_DECLINE = ("the profile is off the +x axial half-plane, or "
 def _revolve_seat(ev, prof, sigma):
     """The tier-2 host descriptor of a `revolve` profile (opsem §5.4): a pair
     `(seat, reason)` — `seat` is None and `reason` names the decline
-    (B-SEAT-APPROX, DECISIONS.md "§F.1 closed") when this profile does not
+    (I-SEAT-APPROX, DECISIONS.md "§F.1 closed") when this profile does not
     mint one.
 
     THE AXIAL-PLANE GATE. `Φ(x, y, z) = (hypot(x, y), z)` maps any profile to a
@@ -1852,6 +1852,31 @@ def _loft_through(ev, loft):
 # --------------------------------------------------------------------------- #
 #  Dispatch                                                                   #
 # --------------------------------------------------------------------------- #
+def _rounded_chart(ch, pieces):
+    """The chart of a rounded region, from the chart `ch` of the sharp one: the same axes,
+    and the box of the rounded outline `pieces`. The chart of a region is affine."""
+    if not ch.charted:
+        return ch
+
+    def corner(c):
+        o, a, b = (c.sample(u, v)[0] for u, v in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0)))
+        return o, _sub(a, o), _sub(b, o)
+    o, du, dv = corner(ch)
+    n = _cross(du, dv)
+    box = []
+    for w in (_cross(dv, n), _cross(n, du)):           # the dual axes: u and v of a point
+        w = _mul(w, 1.0 / _dot(n, n))
+        ends = [_curve.piece_linear_range(pc, w, -_dot(o, w)) for pc in pieces]
+        box += [min(e[0] for e in ends), max(e[1] for e in ends)]
+    if any(abs(x - y) > 1e-12 for x, y in zip(box, (0.0, 1.0, 0.0, 1.0))):
+        ch = _subrange(ch, G.SubSurf(None, *box))
+        o, du, dv = corner(ch)
+    ring = _curve.sample_pieces(pieces)
+    ch._contains = lambda u, v: _loft.in_region(
+        ring, _add(o, _add(_mul(du, u), _mul(dv, v))))
+    return ch
+
+
 def surface_chart(ev, geo, facing="outward"):
     """Resolve a surface value to its Chart (opsem §3.8).  `ev` is the evaluator
     (for its analytic geometry measurers). `facing` is the inner/outer side asked for
@@ -1865,7 +1890,12 @@ def surface_chart(ev, geo, facing="outward"):
     if isinstance(geo, G.SideRef):
         parent = surface_chart(ev, geo.base, facing)
         return _side(parent, geo.side)
+    if _loft.is_rounded(geo):
+        return _rounded_chart(surface_chart(ev, geo.child, facing), _loft.rounded(geo)[0])
     if isinstance(geo, (G.Xf, G.Bevel)):
+        if _loft.rounded(geo) is not None:
+            ch = surface_chart(ev, geo.child, facing)
+            return ch.transformed(geo.mat) if ch.charted else ch
         # peel transforms AND a cosmetic bevel/round off a surface VALUE (`quad |> bevel`,
         # `face |> move`), same as the solid-host resolvers do — else a beveled surface
         # silently drops its mounted parts (the bevel is an edge treatment, not a new chart).
