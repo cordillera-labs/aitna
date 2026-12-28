@@ -3163,7 +3163,13 @@ fn build_glb(
             "bufferView": pos_view, "componentType": 5126, "type": "VEC3",
             "count": pos_count, "min": min, "max": max,
         }));
-        let nrm_acc = push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &normals, "VEC3");
+        let nrm_acc = push_vertex_attr(
+            &mut bin,
+            &mut buffer_views,
+            &mut accessors,
+            &normals,
+            "VEC3",
+        );
         // TEXCOORD_0: the chart bake where a slot asked for `uv:chart` and the
         // bake succeeded, the box unwrap everywhere else.
         // The TEXTURE-SPACE positions every position-reading UV source below
@@ -3361,24 +3367,25 @@ fn build_glb(
             let t = materials[mat_of[si]].get("normalTexture")?;
             Some(t.get("texCoord").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
         };
-        let tan_acc = (textured && (0..by_slot.len()).any(|si| owned[si] && normal_set(si).is_some()))
-            .then(|| {
-                let f = |o: usize| f32::from_le_bytes([bin[o], bin[o + 1], bin[o + 2], bin[o + 3]]);
-                let mut set_of: Vec<Option<usize>> = Vec::with_capacity(pos_count);
-                for (si, tris) in by_slot.iter().enumerate() {
-                    let set = if owned[si] { normal_set(si) } else { None };
-                    set_of.resize(set_of.len() + 3 * tris.len(), set);
-                }
-                let verts: Vec<TanVert> = (0..pos_count)
-                    .map(|i| TanVert {
-                        p: [0, 1, 2].map(|k| f(pos_off + 12 * i + 4 * k)),
-                        n: normals[i],
-                        uv: set_of[i].map(|s| [0, 1].map(|k| f(uv_offs[s] + 8 * i + 4 * k))),
-                    })
-                    .collect();
-                let t = tangents(&verts);
-                push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &t, "VEC4")
-            });
+        let tan_acc = (textured
+            && (0..by_slot.len()).any(|si| owned[si] && normal_set(si).is_some()))
+        .then(|| {
+            let f = |o: usize| f32::from_le_bytes([bin[o], bin[o + 1], bin[o + 2], bin[o + 3]]);
+            let mut set_of: Vec<Option<usize>> = Vec::with_capacity(pos_count);
+            for (si, tris) in by_slot.iter().enumerate() {
+                let set = if owned[si] { normal_set(si) } else { None };
+                set_of.resize(set_of.len() + 3 * tris.len(), set);
+            }
+            let verts: Vec<TanVert> = (0..pos_count)
+                .map(|i| TanVert {
+                    p: [0, 1, 2].map(|k| f(pos_off + 12 * i + 4 * k)),
+                    n: normals[i],
+                    uv: set_of[i].map(|s| [0, 1].map(|k| f(uv_offs[s] + 8 * i + 4 * k))),
+                })
+                .collect();
+            let t = tangents(&verts);
+            push_vertex_attr(&mut bin, &mut buffer_views, &mut accessors, &t, "VEC4")
+        });
 
         let mut primitives = Vec::with_capacity(by_slot.len());
         let mut corner_base = 0u32;
@@ -4233,7 +4240,14 @@ mini = shape {{
                 n: [0.0, 0.0, 1.0],
                 uv: Some([if mirror { 1.0 - x } else { x }, 1.0 - y]),
             };
-            let c = [v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0), v(0.0, 0.0), v(1.0, 1.0), v(0.0, 1.0)];
+            let c = [
+                v(0.0, 0.0),
+                v(1.0, 0.0),
+                v(1.0, 1.0),
+                v(0.0, 0.0),
+                v(1.0, 1.0),
+                v(0.0, 1.0),
+            ];
             for t in tangents(&c) {
                 assert_eq!(t, [w, 0.0, 0.0, w]);
                 // the bitangent w·(n × t) = w·(−t.y, t.x, 0) is +Y, up the image
