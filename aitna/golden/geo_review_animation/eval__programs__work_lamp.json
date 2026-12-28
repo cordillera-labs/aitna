@@ -23,6 +23,13 @@
         "upper_arm"
       ],
       "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "head"
+      ],
+      "suppressed": false
     }
   ],
   "eval_skips": [],

@@ -1927,13 +1927,20 @@ not follow. The root joints of an instance now ride the joint on the instance. T
 goldens moved, with Alex's approval: `maintenance_gantry` (joint parents) and
 `parts_drawer` (the `parent_joint` record).
 
-**OPEN: eight `geo_review` goldens wait for approval** — `maintenance_gantry` in each of
-the three tiers, and `chain_tentacle`, `frigate`, `mining_crawler`, `tentacle_lash` and
-`work_lamp` in the animation tier (AF-34, point 4). Until then the animation and
-mechanism rungs of `geo_review_equiv` are red. The kernels disagree on one gantry pair,
-and Rust is right: the flap is 0.035 deep in `bracket_stem` at rest and 0.038 at the end
-of its swing, and the reference drops a pair that overlaps at rest. It is pinned as
-`clash-rest-dropped`.
+Eight `geo_review` goldens moved too, with Alex's approval: `maintenance_gantry` in each
+of the three tiers, and `chain_tentacle`, `frigate`, `mining_crawler`, `tentacle_lash` and
+`work_lamp` in the animation tier (AF-34, point 4). The kernels disagree on one gantry
+pair, and Rust is right: the flap is 0.035 deep in `bracket_stem` at rest and 0.038 at the
+end of its swing, and the reference drops a pair that overlaps at rest. It is pinned as
+`clash-rest-dropped`, which raises the known count of the mechanism tier to 153.
+
+**OPEN: one `mesh_equiv` golden waits for approval** — `maintenance_gantry`, the part
+`upper__arm__service__inspection_flap`. The golden holds the flap 1.2 above its bracket,
+where the defect left it. Both kernels now put it on the bracket. `mesh_equiv` is red
+until then.
+
+**OPEN: the head of `work_lamp` is 0.37 from its hinge.** `B-SEAT` now reports it. The
+asset is not repaired.
 
 **OPEN, and silent:** a port that is hand-built from literals names no part, so
 its payload stays with the instance as a whole. No diagnostic says so.

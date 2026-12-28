@@ -7,14 +7,6 @@
         "upper__arm__boom"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "upper__arm__service__front_rail",
-        "upper__arm__service__inspection_flap"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],
@@ -41,7 +33,7 @@
     "upper__arm__service__side_rail_r",
     "upper__slewing_head"
   ],
-  "pieces": 3,
+  "pieces": 1,
   "rel": "aitna/eval/programs/maintenance_gantry.aitna",
   "shape": "maintenance_gantry",
   "tier": "mechanism"
