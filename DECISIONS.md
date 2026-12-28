@@ -4967,3 +4967,24 @@ animation belong to a different design than the one on screen.
 ## The fixed wasm budget is replaced by a size ratchet (RATIFIED by Alex 2026-10-25)
 
 Ruling Q-f of the realizer port set a soft budget of 1 MiB brotli for the IDE wasm bundle. The bundle sits at 1,241,766 B, and the first frame under 1 s at p95 has priority over the download size. A budget that is always exceeded guards nothing. The ratchet replaces it: `rust/aitna-wasm/wasm-size-baseline.json` holds the measured size, and `check-wasm-size.py` fails a build that grows by more than the larger of 1 % and 8 KiB. The same tree gives the same bytes, so the margin only has to absorb honest change, and a growth is then a reviewed number in the PR diff. A change of toolchain makes the sizes not comparable, so the check warns and does not fail.
+
+## A loft through three or more sections is smooth; `ruled: true` is the straight one (2026-12-28)
+
+Ruled by Alex. The design, its evidence and its build order are in
+[agent-plans/2026-12-28-smooth-loft-and-surface-regions.md](agent-plans/2026-12-28-smooth-loft-and-surface-regions.md).
+Nothing is built yet.
+
+- **`loft([a, b, c])` denotes one smooth surface through its sections.** At each
+  fixed section parameter, the points of the sections are the control points of a
+  `catmull`. `loft([a, b])` equals `loft(a, b)`, which stays ruled.
+- **Why smooth is the default.** Open CASCADE, CadQuery and build123d smooth a loft
+  by default and call the other choice `ruled`. An author who knows one of them
+  reads our form correctly.
+- **Why not a chain of two-section lofts.** The author must then choose a strip
+  count, and an authored count is denotation, so no resolution setting refines it.
+- **`skin` retires.** No corpus file uses it, and glTF uses the word for bone
+  deformation.
+- **The spacing is uniform**, as in `catmull`. Sections with equal piece counts pair
+  piece by piece, and other sections pair by arc length.
+- **A body panel is a region of one surface** (`S @ (a..b, c..d)`), so two panels
+  agree along their shared line with no continuity constraint.

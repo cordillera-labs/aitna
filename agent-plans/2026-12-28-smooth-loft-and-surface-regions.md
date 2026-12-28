@@ -1,8 +1,8 @@
 # Smooth loft through N sections, and regions of a surface as parts
 
-**Status:** DESIGN, UNRATIFIED. Alex approved the direction and the spelling
-`loft([a, b, c])` on 2026-12-28. The rulings of §9 are open. Do not implement
-from this file before they are taken.
+**Status:** RATIFIED 2026-12-28 (Alex): the direction, the spelling
+`loft([a, b, c])`, and L1 to L7 as recommended in §9. L6 is a procedure (measure,
+then choose), so its outcome is still open. Nothing is built.
 **Spawned by:** the NIGHT RUNNER showcase (PR #54). Its body panels are rows of
 flat strips, because no construct denotes a surface that curves in two
 directions.
@@ -82,7 +82,8 @@ Properties that follow:
 
 1. **It passes through every section.** `S(i/(n−1), v) = C_i(v)`.
 2. **It is C¹ in `u`** for `n ≥ 3`. The sections decide the smoothness in `v`.
-3. **It is a finite closed form.** If the sections are cubic, each span is a
+3. **It is a finite closed form for matched sections** (§3.2; §7.1 gives the
+   unmatched case). If the sections are cubic, each span is a
    bicubic patch. If a section holds an `Arc`, the span is still a finite sum of
    the exact piece formulas. No sample count enters.
 4. **It is affine-invariant,** because `Σ b_k = 1`. A transform of the surface
@@ -161,7 +162,7 @@ empty part is a defect.
 
 ## 5. Worked example: a hood
 
-`loft([…])` is PROPOSED. The other constructs exist.
+`loft([…])` and a region as a solid part are not built yet. The other constructs exist.
 
 ```aitna
 hood_demo = shape {
@@ -221,6 +222,36 @@ says how far a small number of sections can go, not what an author must write.
 - **A crease at one section only.** `ruled: true` creases every section. Two lofts
   that share a section give one crease today.
 
+### 7.1 The shader targets
+
+The architectural north star (`agent-plans/aitna-architectural-north-star.md`, on
+the unmerged branch of PR #47) wants geometry that a GPU program evaluates, beside
+standard export. No such backend exists, and this plan does not build one. This is
+the check that the denotation does not block it.
+
+| Part of the design | On a GPU |
+|---|---|
+| Matched sections | Direct. A span is a weighted sum of four curve pieces. The control points can be buffer data, so a change of a parameter needs no new shader. |
+| Normal | Direct: the cross product of two closed-form derivatives. |
+| Region | Direct: a smaller `(u, v)` window. |
+| `thicken` of a region | Direct for the two faces: `S + t·n̂`. The rim is a strip along the window edge. |
+| `ruled: true` | Direct: the linear blend of two sections. |
+| Unmatched sections | NOT direct. The inverse of arc length has no closed form for a cubic. |
+| Boolean, `bevel` or `weld` on a loft solid | NOT direct. A bicubic patch has no simple exact distance function. These use a mesh, or an approximate field with a stated error. |
+
+The natural route is a vertex or compute shader that evaluates a `(u, v)` grid,
+with a density chosen for the view. WebGL 2 and WebGPU have no tessellation stage,
+so the program supplies the grid. A ray march is a poor fit for this surface.
+
+**Open point P1, before step 3: unmatched sections.** Pairing by arc length needs a
+numeric table in every backend. The alternative keeps L4 at the joints: the
+compiler splits each section at the arc-length fractions of the other sections'
+joints. All sections then have equal piece counts, and pieces pair by their own
+parameter. The result is a closed form everywhere. The split points are numbers
+that the evaluator computes once, so the two evaluators must share one
+algorithm. Points between joints move a little against pure arc-length pairing.
+This refines L4, so it needs Alex's ruling.
+
 ## 8. Work breakdown
 
 Each step has its own test, and each ships in both realizers.
@@ -237,7 +268,8 @@ Each step has its own test, and each ships in both realizers.
    maximum deviation. If step 3 lands first, it uses the canonical count of
    `catmull`, 10 steps per span.
 6. **Docs and an eval round:** cold authors write a boat hull, a helmet, a chair
-   shell and a hood from the cheatsheet alone.
+   shell and a hood from the cheatsheet alone. The round records whether they expect
+   the curve, and whether they find `ruled:`.
 7. **Rebuild the car's body** on one or a few lofts, and compare its renders, its
    size and its evaluation time with the strips.
 
@@ -246,9 +278,9 @@ surface passes through each section. The two realizers agree within the
 `mesh_equiv` tolerances. Two resolutions denote one IR hash. A lathe-like stack
 of circles converges to its exact surface as the mesh refines.
 
-## 9. Rulings needed
+## 9. Rulings (all taken 2026-12-28, as recommended)
 
-| # | Question | Recommendation |
+| # | Question | Ruling |
 |---|---|---|
 | **L1** | Is `loft([a, b, c])` smooth by default, with `ruled: true` for straight joins? | YES to both (§3.4). It is the CAD convention, and `ruled` is the name that the CAD libraries use. |
 | **L2** | Retire `skin`? | YES, with an error that names `loft([…])`. No corpus file uses it, and glTF uses "skin" for bone deformation. |
