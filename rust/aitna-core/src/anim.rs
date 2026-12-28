@@ -1879,17 +1879,33 @@ fn channel_at(c: &Channel, cycles: i64, m: Moment) -> (f64, u64) {
 /// The node pose of the joint of each DOF that `c` drives, at one value of `c`.
 struct Poses<'a> {
     by: HashMap<&'a str, &'a Joint>,
+    /// The sampled rail of each `travel` joint. [`rigmath::joint_local_trs`] samples it
+    /// at each call, and the search for the jumps makes thousands of calls.
+    rails: HashMap<&'a str, Vec<[f64; 3]>>,
 }
 
 impl<'a> Poses<'a> {
     fn of(joints: &'a [Joint]) -> Poses<'a> {
-        Poses { by: joints.iter().map(|j| (j.id.as_str(), j)).collect() }
+        let rails = joints
+            .iter()
+            .filter(|j| j.kind == JointKind::Travel)
+            .filter_map(|j| Some((j.id.as_str(), crate::curve::sample_pieces(j.path_pieces.as_deref()?))))
+            .collect();
+        Poses { by: joints.iter().map(|j| (j.id.as_str(), j)).collect(), rails }
     }
 
+    /// The pose for a COMPARISON of two DOFs of one joint.
     fn trs(&self, joint: &str, dof: f64) -> Option<([f64; 3], rigmath::Quat)> {
         let j = self.by.get(joint).copied()?;
         let parent = j.parent.as_deref().and_then(|p| self.by.get(p).copied());
-        Some(node_local_trs(j, dof, parent))
+        let Some((at, tangent)) =
+            self.rails.get(joint).and_then(|r| crate::pathmath::sample_polyline(r, dof))
+        else {
+            return Some(node_local_trs(j, dof, parent));
+        };
+        // the parent moves every point of the rail by one amount, so no comparison of
+        // two poses needs it
+        Some((at, rigmath::track_z_y(tangent)))
     }
 
     /// The angle in radians that the joint turns between two DOF values with no jump
