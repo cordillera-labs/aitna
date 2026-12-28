@@ -6855,13 +6855,24 @@ were too small by 1.1e-5 and 5.6e-5. The Rust hull holds every point of its oper
 (`tests/hull_op.rs`). The mesh gate allows 1e-4, so both pass. If a hull part fails the gate
 on its volume, compare the vertex counts before you look for a defect in `hull.rs`.
 
-## A full bake moves goldens that a bake of one asset reproduces (2026-12-28)
+## `--bake-check` says "reproduces exactly" and compares within the tolerance (2026-12-28)
 
-Two full bakes on one branch each changed about 45 mesh, material and animation goldens, and
-nearly the same files both times. None of these assets uses the changed code. Most moves were
-below 1e-5, but some were large: another Euler number in `fuel_depot`, other slot areas in
-`tower_crane`, another sampled pose in `maintenance_gantry`. `--bake-check --only <asset>`
-gave the committed file for each one that was tested alone. So the result of an asset depends
-on the assets before it in the batch, and the cause in the bake worker is not known. Read
-`git diff` after a full bake, and check each moved file with `--only` before you commit it or
-blame the change.
+A full bake moved about 45 mesh, material and animation goldens of assets that no change had
+touched, and `--bake-check --only <asset>` then said that each committed file "reproduces
+exactly". That looked like state that leaks from one asset to the next. It is not.
+`mesh_equiv.py` and `material_equiv.py` print that text when `compare_part` finds nothing
+outside the GATE tolerance, and the material gate does not grade `area` at all. An exact
+comparison gave these results:
+
+- **No order effect was found.** Each tested asset gives its moved value as the first asset of
+  a fresh process, again after itself and after other assets, and on the code before the change.
+- **The goldens are old.** The oldest commit of the shallow clone (`b56f4c5b`) gives the moved
+  mesh and material values too. Rust agrees with the new areas and not with the committed
+  ones: 34.2272 and not 46.9472 for `tower_crane::base_static`. The rest pose of
+  `maintenance_gantry` in `anim_equiv` moved with a later code change.
+- **Two assets really change from run to run:** the tangent unions of `fuel_depot` (see the
+  entry on the EXACT boolean) and one overlap depth of `raw_stamp_probe` at the `animation`
+  tier, in the ninth decimal.
+
+So a green `--bake-check` does not mean that the file is current. Read `git diff` after a bake,
+and compare a moved file with a bake of the code before the change.
