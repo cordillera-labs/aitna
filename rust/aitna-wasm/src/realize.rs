@@ -2194,7 +2194,10 @@ impl SolidPlan {
 /// broken body gives a GLB that no viewer can show.
 fn image_problem(def: &serde_json::Value, base_dir: Option<&Path>) -> Option<String> {
     use aitna_core::texbake;
-    let spec = def.get("image").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty())?;
+    let spec = def
+        .get("image")
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.is_empty())?;
     let why = match texbake::embedded_image(spec, base_dir) {
         Some((bytes, _)) => match image::load_from_memory(&bytes) {
             Ok(_) => return None,
