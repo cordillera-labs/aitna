@@ -6507,6 +6507,30 @@ survives. `mast_platform` moved from 1.8e-5 to 1.1e-6 of the Rust volume. The
 repair skips a quad that bends less than 0.001 rad, because `_clean_coincident`
 fuses its halves after the cut.
 
+## The corpus spells `axis(…)` in ONE way, so no gate saw a NAMED line fail (2026-12-28)
+
+`let ln: Path = segment(a, b)` then `hinge p to:(axis(ln))` checked clean in both
+kernels. Rust compiled the joint about +Z through the origin, with no diagnostic.
+`compile::eval_anchor_both` matched a LITERAL `segment(…)` argument only, and
+`eval_direct_joints` drops a target error. Python read the segment.
+
+Both kernels also shared a fault: `axis(<solid>)`, `axis(<curve>)` and
+`axis(<number>)` gave a default or a meaningless direction. A differential gate
+cannot see a fault that both sides have.
+
+**Why the harness was green:** each `axis(…)` in the corpus holds an inline
+`segment(…)`. A differential gate covers the spellings of its inputs, not the
+language.
+
+**The gate that covers it:** `rust/aitna-core/tests/axis_named_line.rs` moves each
+line of the corpus into a `let` and requires the same joints and anchors. To give
+an expression a name does not change its value. This law needs no second kernel, so
+it also finds a fault that both kernels have.
+
+**The rule now:** `axis(…)` takes a straight line or a direction. The checker gives
+`E-SORT` for a solid, a surface, a number or a known curve. A value that only
+evaluation can see gives a skip row that names the joint.
+
 ## A depth measured on a mesh moves when the solid does not (2026-12-28)
 
 `overlap_depth` takes the maximum over vertices and chord midpoints. Its value is
