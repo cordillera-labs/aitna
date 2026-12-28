@@ -5,7 +5,7 @@ A typed, declarative 3D geometry language where **a file denotes a bounded param
 <p align="center">
   <a href="docs/hypercar-sheet.md"><img src="docs/images/hypercars.webp" width="830" alt="Four different hypercars from one Aitna file. On light: a short yellow coupe and a long blue car with a tail fin. On dark: a red racer with tiger stripes and a high wing, and a violet car with green light lines."></a>
   <br>
-  <sub>Every car is <a href="aitna/gallery/night_runner.aitna">one Aitna file</a> with different parameters. <a href="docs/hypercar-sheet.md">See 24 of them, on light and on dark →</a></sub>
+  <sub>Every car is <a href="aitna/gallery/night_runner.aitna">one Aitna file</a> with different parameters. <a href="docs/hypercar-sheet.md">See 24 of them, on light and on dark</a></sub>
 </p>
 
 Aitna is a small algebra of shapes and transforms with first-class typed parameters, named parts, frames, anchors, surfaces, and field-driven materials, so authored structure survives lowering instead of being flattened to anonymous CSG geometry.
