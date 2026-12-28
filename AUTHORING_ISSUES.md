@@ -3183,3 +3183,36 @@ random sample picks that site, so the Python gate fails on some runs. Replay:
 **Probable cause, not proved.** Python evaluates the `let` once and reuses the value,
 materials included. **Proposed fix.** Decide which grouping `spec/aitna_asset_ir.md`
 means, then make the two kernels agree.
+
+---
+
+## AF-200 — Rust: a part that reuses an instanced part loses its parts and its finish
+
+**Kind:** Rust compiler, silent · (2026-12-28)
+
+**STATUS — OPEN.**
+
+```
+m = shape {
+  part a = cube(0.1)
+  part b = cube(0.1) |> move((0, 0, 1))
+  finish a with: material(base_colour: (1, 0, 0))
+}
+x = shape {
+  part p = m()
+  part q = p |> move((1, 0, 0))
+}
+```
+
+Python gives `q::a` and `q::b`, and `q::a` has the finish of `p::a`. Rust gives one plain
+part `q` with no finish. The checker accepts the program, and neither kernel writes a skip
+row. The same occurs for `part q = p`, for a `let` of the part, and for `mirror` and
+`linear` over `p`. With `let v = m()` in place of `part p`, both kernels agree.
+
+**Cause.** `compile.rs::instance_of` finds the call to the shape through
+`StampScope::follow`, which follows the name of a `let` and not the name of a `part`.
+
+**Proposed fix.** Follow the name of a part in `instance_of` and in `combinator_of`. Two
+points need care. Python evaluates a part once, so `p::a` and `q::a` share one `mid`, and
+Rust mints a `mid` for each harvest. A part that has a seat can also move before `q` reads
+it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
