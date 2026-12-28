@@ -52,6 +52,7 @@ eval__programs__iris_vent.aitna I-PIVOT:1
 eval__programs__keypad_grid_probe.aitna I-RATIO:1
 eval__programs__landing_halo.aitna I-DOUBLE-SIDED:1
 eval__programs__lib__radar.aitna I-LET:1
+eval__programs__lib__sensor.aitna I-DOUBLE-SIDED:1,I-LET:1
 eval__programs__lib__turret.aitna I-LET:1
 eval__programs__loft_probe.aitna I-LET:1
 eval__programs__map_probe.aitna I-UNIFORM:1
@@ -81,6 +82,7 @@ eval__programs__seat_inset_probe.aitna I-ARRAY:1,I-LET:1
 eval__programs__semaphore_signal.aitna I-LET:1
 eval__programs__sensor_boom.aitna I-SEAT-TANGENT:2
 eval__programs__sensor_mast_array.aitna I-LET:3
+eval__programs__sensor_tower.aitna I-LET:1
 eval__programs__signal_board.aitna I-PIVOT:1
 eval__programs__solar_tracker.aitna I-PIVOT:1
 eval__programs__spaceship_patrol.aitna I-LET:2

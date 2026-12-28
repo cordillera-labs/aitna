@@ -21,9 +21,9 @@
     "known": 16,
     "known_asset": 9,
     "no_golden": 0,
-    "no_shape": 4,
+    "no_shape": 3,
     "overlap_depth_logged": 0,
-    "pass": 297,
+    "pass": 298,
     "ref_fail": 0,
     "skip": 0,
     "stale_known": 0

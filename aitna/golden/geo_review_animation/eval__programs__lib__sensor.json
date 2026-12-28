@@ -1,5 +1,25 @@
 {
-  "error": "no top-level shape (a library module)",
-  "ok": false,
-  "rel": "aitna/eval/programs/lib/sensor.aitna"
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base",
+        "base_bolts"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 11,
+  "ok": true,
+  "parts": [
+    "base",
+    "base_bolts",
+    "camera",
+    "yoke"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/lib/sensor.aitna",
+  "shape": "sensor_head",
+  "tier": "animation"
 }
