@@ -11,6 +11,8 @@ one profile-gated lowering: the **static-merge / scene-budget pass**.
 
 Draw counts for four assets, and the case for one palette of plain colours, are in
 `2026-12-28-engine-ready-export.md` §2.3 (2026-12-28).
+Q1 and Q2 below are RULED there (§6, Q5): a separate option, off by default, and
+materials with equal values combine.
 
 ## The problem
 

@@ -1,7 +1,7 @@
 # Engine-ready export: an asset that works in Unity and Godot without repair
 
-**Status: DESIGN STAGE, UNRATIFIED (2026-12-28).** The measurements in §2 are real.
-Nothing in §3 is implemented. Do not build a Part before its question in §6 has a
+**Status: DESIGN STAGE (2026-12-28). Q1, Q2 and Q5 of §6 are RULED; the rest is
+UNRATIFIED.** The measurements in §2 are real. Nothing in §3 is implemented. Do not build a Part before its question in §6 has a
 ruling. This file retires to `completed/` when the acceptance test in §5 passes.
 
 Related plans, and what each one owns:
@@ -165,15 +165,14 @@ the palette gives 33 draws. Row 7 is the row that a generated mesh cannot pass.
   detail. A lower detail is an option, and a HIGHER detail is an option too: a final
   render of a CGI scene can use a very high triangle count. So `ε` has no upper limit on
   detail by design; the export reports the count and the file size before a large write.
-- **Q2 — remove `segments:` and its alias `cuts:`?** They set a facet count on `bevel`
-  and `round`, and they are the only sample counts in the language. Detail does not
-  belong in the denotation, and no program in `aitna/` uses either word. Proposal:
-  remove both. `bevel` is then one flat cut, `round` is the exact arc, and the export
-  chooses its facets. The `sides` of a `prism` or an `ngon` stay, because a hexagon is a
-  form and not a detail level. This replaces the 2026-08-15 rider that an authored
-  count is denotation.
+- **Q2 — a facet count that an author writes. RULED 2026-12-28 (Alex).** It is a form and
+  not a detail level. `bevel` always means flat faces, and `round` always means the exact
+  arc. `bevel(r, segments: 3)` is three flat faces with sharp edges, at every quality
+  setting. `round(r, segments: 3)` is an error that names `bevel`. DECISIONS, "`bevel` is
+  flat faces and `round` is the exact arc". Not built.
 - **Q3 — collision in Unity.** Which form do the two common importers read?
 - **Q4 — preset names.** `--quality low | medium | high` as names for three values of
   `ε`, relative to the size of the asset? A bolt and a crane cannot share a length.
-- **Q5 — the merge questions Q1 and Q2 of the static-merge plan.** §2.3 supports both
-  of its proposals: a separate option, and a merge by material value.
+- **Q5 — how a user asks for the merge. RULED 2026-12-28 (Alex).** The merge is a separate
+  option, off by default. It also combines materials with equal values. This answers Q1
+  and Q2 of the static-merge plan.
