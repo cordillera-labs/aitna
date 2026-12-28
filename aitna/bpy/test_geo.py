@@ -6465,20 +6465,29 @@ def test_edge_selectors():
         (PASS if abs(got - removed) < 2e-6 else FAIL).append(
             f"{part}: removes {got}, want {removed}")
 
+    def advisory(code, s, part):
+        src = f"t = shape {{\n  let s = {s}\n  part p = s |> {part}\n}}"
+        Rnd.clear_scene()
+        Rnd.PROGRAM = _parse_src(src)
+        objs, _ = Rnd.build(Rnd.PROGRAM, {})
+        return [a["msg"] for a in Rnd.geo_review(Rnd.main_shape(Rnd.PROGRAM), src, objs, "standard")
+                if a["code"] == code]
     # W-CUT-WIDE names the largest width that fits beside the hole (AF-216)
     for cut, fits in (("bevel(edges(s, direction: (1, 0, 0)), radius: 0.16)", "0.1492"),
                       ("round(edges(s, direction: (1, 0, 0)), radius: 0.16) |> rotx(1)", "0.1492"),
                       ("bevel(edges(s, direction: (1, 0, 0)), radius: 0.149)", None),
                       ("bevel(0.05)", "0.0411"), ("bevel(0.04)", None)):
-        src = ("t = shape {\n  let s = cube((0.34, 0.44, 0.34)) ∖ (cube((0.1, 0.1, 3)) |> "
-               f"rotz(pi / 4))\n  part p = s |> {cut}\n}}")
-        Rnd.clear_scene()
-        Rnd.PROGRAM = _parse_src(src)
-        objs, _ = Rnd.build(Rnd.PROGRAM, {})
-        got = [a["msg"] for a in Rnd.geo_review(Rnd.main_shape(Rnd.PROGRAM), src, objs, "standard")
-               if a["code"] == "W-CUT-WIDE"]
+        got = advisory("W-CUT-WIDE", "cube((0.34, 0.44, 0.34)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))",
+                       cut)
         (PASS if len(got) == (fits is not None) and all(fits in m for m in got) else FAIL).append(
             f"{cut}: the review says that {fits} fits: {got}")
+    # W-CUT-MISS: two cuts in a chain whose edges meet, and two whose edges do not (AF-219)
+    for b, c, want in (("(1, 0, 0)", "(0, -1, 0)", True), ("(0, 0, -1)", "(0, 1, 0)", False)):
+        got = advisory("W-CUT-MISS", "cube(1)",
+                       f"bevel({rim('s')}, radius: 0.1) |> round((∂ (planar(normal: {b}) on s)) ∩ "
+                       f"(∂ (planar(normal: {c}) on s)), radius: 0.05)")
+        (PASS if want == any("1 of the 1" in m for m in got) else FAIL).append(
+            f"a second cut on {b}, {c}: {got}")
 
 
 def test_texture_space_follows_placement():

@@ -18,6 +18,7 @@
 //! | `I-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
 //! | `W-LOFT-CROSS` | all | `realize.py::loft_cross_advisories` |
 //! | `W-CUT-WIDE` | all | `realize.py::cut_wide_advisories` |
+//! | `W-CUT-MISS` | all | `realize.py::cut_miss_advisories` |
 //! | `E-DROP` | all | `ide_worker.py` (the `EVAL_SKIPS` loop) |
 //! | `W-SEAT` | standard | `realize.py::seat_advisories` |
 //! | `I-CARRY` | standard | `realize.py::carry_advisories` |
@@ -347,10 +348,12 @@ fn realize_parts(
             let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || p.id.clone());
             crate::csg::take_admitted_crossing();
             crate::bevel::take_wide_cut();
+            crate::bevel::take_missed();
             realize_value(&p.geo)
         }));
         if let Ok(Ok(Some(m))) = &realized {
             wide.extend(crate::bevel::take_wide_cut().map(|c| cut_wide_advisory(&name, c)));
+            wide.extend(crate::bevel::take_missed().map(|c| cut_miss_advisory(&name, c)));
             let left = m.is_kernel_output().then(|| crate::csg::crossing(m)).flatten();
             let admitted = crate::csg::take_admitted_crossing();
             if let Some(c) = [left, admitted].into_iter().flatten().max_by(|a, b| a.depth.total_cmp(&b.depth)) {
@@ -1219,6 +1222,24 @@ fn cut_wide_advisory(part: &str, (width, fits): (f64, f64)) -> Advisory {
              a hole of the same face, so the surface folds. The largest width that fits \
              between the edge and the hole is {fits:.df$}. Make the cut smaller, or cut the \
              hole after it."
+        ),
+    }
+}
+
+// ------------------------------------------------------------- W-CUT-MISS --
+
+/// `W-CUT-MISS` — the selector of a `bevel` or a `round` names an edge that the solid does
+/// not have, so that edge gets no cut (`realize.py::cut_miss_advisories`). An earlier cut
+/// that ends at the same corner makes the edge shorter.
+fn cut_miss_advisory(part: &str, (missed, asked): (usize, usize)) -> Advisory {
+    Advisory {
+        code: "W-CUT-MISS".into(),
+        parts: vec![part.to_string()],
+        msg: format!(
+            "part '{part}' has a selective `bevel` or `round` that does not cut {missed} of the \
+             {asked} edge(s) that it selects, because the solid that it cuts does not have \
+             them. An earlier cut or boolean changed them. Put edges that meet in one \
+             selector, `group([e1, e2])`, or select on the solid as it is now."
         ),
     }
 }

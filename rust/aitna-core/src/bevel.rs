@@ -254,6 +254,8 @@ pub fn bevel(
                 let (kp, kq) = (key5(at(*p)), key5(at(*q)));
                 want.insert(if kp <= kq { [kp, kq] } else { [kq, kp] }, ());
             }
+            let asked: Vec<_> = want.keys().copied().collect();
+            let mut found: HashMap<[[i64; 3]; 2], ()> = HashMap::new();
             want.extend(stops.keys().map(|k| (*k, ())));
             for e in &face_edges {
                 let kp = key5(r.pos[e.a as usize]);
@@ -261,7 +263,12 @@ pub fn bevel(
                 let k = if kp <= kq { [kp, kq] } else { [kq, kp] };
                 if want.contains_key(&k) {
                     beveled.insert((e.a, e.b), ());
+                    found.insert(k, ());
                 }
+            }
+            let missed = asked.iter().filter(|k| !found.contains_key(*k)).count();
+            if missed > 0 {
+                MISSED.with(|c| c.set(c.get().max((missed, asked.len()))));
             }
         }
     }
@@ -945,6 +952,18 @@ thread_local! {
     /// The `(width, largest width that fits)` of the worst cut that goes through a hole since
     /// the last [`take_wide_cut`].
     static WIDE_CUT: std::cell::Cell<Option<(f64, f64)>> = const { std::cell::Cell::new(None) };
+}
+
+thread_local! {
+    /// `(edges that the solid does not have, edges that the selector names)` of the worst
+    /// selective cut since the last [`take_missed`].
+    static MISSED: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// Take, and clear, the count of the selected edges that a cut of this thread did not find.
+/// `W-CUT-MISS` reads it for each part.
+pub(crate) fn take_missed() -> Option<(usize, usize)> {
+    Some(MISSED.with(std::cell::Cell::take)).filter(|m| m.0 > 0)
 }
 
 /// Take, and clear, the worst cut of this thread that is wider than the wall between an edge

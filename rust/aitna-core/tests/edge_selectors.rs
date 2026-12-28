@@ -45,10 +45,32 @@ fn a_selector_names_an_edge_of_the_solid() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// The message of `code` in the review of `t`, whose part is `part`.
+fn advisory(code: &str, lets: &str, part: &str) -> Option<String> {
+    use aitna_core::review::{review, Options, Tier};
+    let src = format!("t = shape {{\n  {lets}\n  part p = {part}\n}}\n");
+    let prog = aitna_core::parse(&src).expect("the source parses");
+    let StmtKind::Shape { body, .. } = &prog[0].kind else { panic!("a shape") };
+    let ir = compile_static("t", body, &src, None, &BTreeMap::new(), &prog).unwrap();
+    let out = review(&ir, body, Tier::Standard, &[], None, Options::default());
+    out.advisories.into_iter().find(|a| a.code == code).map(|a| a.msg)
+}
+
+/// `W-CUT-MISS`: two cuts in a chain whose edges meet, and two whose edges do not (AF-219).
+#[test]
+fn a_cut_of_an_edge_that_is_gone_speaks() {
+    let edge = |a: &str, b: &str| format!("((∂ (planar(normal: {a}) on s)) ∩ (∂ (planar(normal: {b}) on s)))");
+    let brow = edge("(0, 0, 1)", "(0, -1, 0)");
+    let said = |second: &str| {
+        advisory("W-CUT-MISS", "let s = cube(1)", &format!("s |> bevel({brow}, radius: 0.1) |> round({second}, radius: 0.05)"))
+    };
+    assert!(said(&edge("(1, 0, 0)", "(0, -1, 0)")).is_some_and(|m| m.contains("1 of the 1")));
+    assert_eq!(said(&edge("(0, 0, -1)", "(0, 1, 0)")), None);
+}
+
 /// `W-CUT-WIDE` and the width that it names (AF-216).
 #[test]
 fn a_cut_that_goes_through_a_hole_speaks() {
-    use aitna_core::review::{review, Options, Tier};
     let hole = "cube((0.34, 0.44, 0.34)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))";
     for (cut, fits) in [
         ("bevel(edges(self, direction: (1, 0, 0)), radius: 0.16)", Some("0.1492")),
@@ -57,13 +79,8 @@ fn a_cut_that_goes_through_a_hole_speaks() {
         ("bevel(0.05)", Some("0.0411")), // the hole has a bevel too
         ("bevel(0.04)", None),
     ] {
-        let src = format!("t = shape {{\n  let s = {hole}\n  part p = s |> {}\n}}\n", cut.replace("self", "s"));
-        let prog = aitna_core::parse(&src).expect("the source parses");
-        let StmtKind::Shape { body, .. } = &prog[0].kind else { panic!("a shape") };
-        let ir = compile_static("t", body, &src, None, &BTreeMap::new(), &prog).unwrap();
-        let out = review(&ir, body, Tier::Standard, &[], None, Options::default());
-        let msg = out.advisories.iter().find(|a| a.code == "W-CUT-WIDE").map(|a| a.msg.as_str());
+        let msg = advisory("W-CUT-WIDE", &format!("let s = {hole}"), &format!("s |> {}", cut.replace("self", "s")));
         assert_eq!(msg.is_some(), fits.is_some(), "{cut}: {msg:?}");
-        assert!(fits.is_none_or(|f| msg.unwrap().contains(f)), "{cut}: {msg:?}");
+        assert!(fits.is_none_or(|f| msg.as_ref().unwrap().contains(f)), "{cut}: {msg:?}");
     }
 }

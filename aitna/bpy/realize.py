@@ -1579,7 +1579,10 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
         segs = [(at(a), at(b)) for a, b in segs]
     key = lambda co: (round(co[0], 5), round(co[1], 5), round(co[2], 5))
     emap = {frozenset((key(e.verts[0].co), key(e.verts[1].co))): e for e in bm.edges}
-    chosen = {emap[k] for k in (frozenset((key(a), key(b))) for a, b in segs) if k in emap}
+    asked = {frozenset((key(a), key(b))) for a, b in segs}
+    chosen = {emap[k] for k in asked if k in emap}
+    if len(chosen) < len(asked):
+        _MISSED.append((len(asked) - len(chosen), len(asked)))
     if not chosen:
         bm.free(); return obj
     bm.normal_update()
@@ -1612,6 +1615,8 @@ def _split_edge(bm, p, back, ends):
 
 
 _WIDE = []           # the `(width, largest width that fits)` of the cuts that go through a hole
+_MISSED = []         # `(edges that the solid does not have, edges that the selector names)`
+MISSED_CUTS = []     # the worst of them for each part, with its name
 WIDE_CUTS = []       # the worst of them for each part of the last `realize_parts`, with its name
 
 
@@ -4634,6 +4639,19 @@ def cut_wide_advisories():
             for name, width, fits in WIDE_CUTS]
 
 
+def cut_miss_advisories():
+    """W-CUT-MISS — the selector of a `bevel` or a `round` names an edge that the solid does
+    not have, so that edge gets no cut. An earlier cut that ends at the same corner makes
+    the edge shorter. The last `realize_parts` found them (`_bevel_selective`)."""
+    return [{"code": "W-CUT-MISS", "parts": [name],
+             "msg": (f"part '{name}' has a selective `bevel` or `round` that does not cut "
+                     f"{missed} of the {asked} edge(s) that it selects, because the solid that "
+                     f"it cuts does not have them. An earlier cut or boolean changed them. "
+                     f"Put edges that meet in one selector, `group([e1, e2])`, or select on "
+                     f"the solid as it is now.")}
+            for name, missed, asked in MISSED_CUTS]
+
+
 def loft_cross_advisories(parts):
     """W-LOFT-CROSS — a loft through three or more sections whose wall passes through
     itself. `parts` is the assembly's `(name, geo)` list. The test is the one that
@@ -4923,9 +4941,11 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
     materials can be keyframed (material-channel animation on an instrument panel)."""
     objs = []
     WIDE_CUTS.clear()
+    MISSED_CUTS.clear()
     for name, g in parts:
         _FIELD.__init__()                 # the smooth surfaces of this part alone
         _WIDE.clear()
+        _MISSED.clear()
         try:
             grp, base = unwrap_group(g) if (cycles and name in cycles and mat_for) else (None, None)
             if grp is not None:
@@ -4940,6 +4960,8 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
             continue
         if _WIDE:
             WIDE_CUTS.append((name, *min(_WIDE, key=lambda c: c[1])))
+        if _MISSED:
+            MISSED_CUTS.append((name, *max(_MISSED)))
         if o is not None:
             o.name = name
             tex_frame(o)

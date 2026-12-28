@@ -4068,6 +4068,18 @@ solids in the two kernels. `bevel_cuts.rs` and `test_geo.py::test_bevel_cuts` ho
 
 ---
 
+## AF-219 — a second selective cut at the same corner did nothing, silent
+
+**Kind:** silent no-op in both kernels · found with AF-218 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28): it speaks.** In `post |> bevel(e, radius: 0.05) |> round(f, radius: 0.03)`, with `e`
+and `f` two edges of `post` that meet at a corner, the first cut makes `f` shorter. The second cut looks for the
+whole `f`, does not find it, and cuts nothing. The review of both kernels now gives `W-CUT-MISS` with the count of
+the edges. No corpus asset has it. An edge that follows its solid through an earlier cut is a feature that nobody
+asked for yet.
+
+---
+
 ## AF-217 — a turn after a selective bevel removed the bevel, or moved it to another edge
 
 **Kind:** wrong geometry in both kernels, silent · found with AF-214 (2026-12-28)

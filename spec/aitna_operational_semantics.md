@@ -442,7 +442,8 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       a Path|Group selector must carry Incident (a solid edge) ⇒ else E-CAP
                       cap:/ends: take enum literals (round/sphere/flat)
                       a Group(Path) cuts all its members in one pass. Ranges of one edge that
-                      overlap or touch are one range
+                      overlap or touch are one range. The solid must have each edge that sel names:
+                      one that it does not have gets no cut, and the review gives `W-CUT-MISS`
                       `round` is an exact arc: `segments:` or `cuts:` on it ⇒ E-ARG
                       `corner:` on `round` (its arcs meet in a ball), another word than `mitre` on
                       `bevel`, and `taper:` ⇒ E-ARG
