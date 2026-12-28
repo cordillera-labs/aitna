@@ -6,477 +6,476 @@
     "column": {
       "slots": [
         {
-          "area": 2.50065996,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "area": 3.15846131,
+          "area_fraction": 0.915807243,
+          "name": "GantryGraphite.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.0450000018,
+              0.0520000011,
+              0.061999999,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
+            "ior": 1.45000005,
             "metallic": 0.0,
             "roughness": 0.5,
             "transmission": 0.0
           }
+        },
+        {
+          "area": 0.239739452,
+          "area_fraction": 0.0695133183,
+          "name": "GantryYellow.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.360000014,
+              0.0120000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.3,
+                  0.52
+                ],
+                "scale": 8.33333333
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0506268526,
+          "area_fraction": 0.0146794384,
+          "name": "GantrySteel.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.319999993,
+            "transmission": 0.0
+          }
         }
       ],
-      "total_area": 2.50065996
+      "total_area": 3.44882762
     },
     "footing": {
       "slots": [
         {
-          "area": 3.04260978,
+          "area": 2.95539384,
           "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "name": "PlinthConcrete",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.340000004,
+              0.330000013,
+              0.310000002,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
+            "ior": 1.45000005,
             "metallic": 0.0,
-            "roughness": 0.5,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.75,
+                  0.95
+                ],
+                "scale": 20.0
+              }
+            },
             "transmission": 0.0
           }
         }
       ],
-      "total_area": 3.04260978
+      "total_area": 2.95539384
     },
     "upper__arm__boom": {
       "slots": [
         {
-          "area": 2.2725016,
+          "area": 2.15716764,
           "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "name": "GantryYellow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
               0.800000012,
-              0.800000012,
-              0.800000012,
+              0.360000014,
+              0.0120000001,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
+            "ior": 1.45000005,
             "metallic": 0.0,
-            "roughness": 0.5,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.3,
+                  0.52
+                ],
+                "scale": 8.33333333
+              }
+            },
             "transmission": 0.0
           }
         }
       ],
-      "total_area": 2.2725016
-    },
-    "upper__arm__root_collar": {
-      "slots": [
-        {
-          "area": 0.316183011,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.316183011
-    },
-    "upper__arm__service__back_post_l": {
-      "slots": [
-        {
-          "area": 0.0576001697,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0576001697
-    },
-    "upper__arm__service__back_post_r": {
-      "slots": [
-        {
-          "area": 0.0576001697,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0576001697
-    },
-    "upper__arm__service__back_rail": {
-      "slots": [
-        {
-          "area": 0.0688001412,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0688001412
-    },
-    "upper__arm__service__bracket_pad": {
-      "slots": [
-        {
-          "area": 0.094799951,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.094799951
-    },
-    "upper__arm__service__bracket_stem": {
-      "slots": [
-        {
-          "area": 0.0592001322,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0592001322
+      "total_area": 2.15716764
     },
     "upper__arm__service__floor": {
       "slots": [
         {
-          "area": 0.534000175,
+          "area": 1.85108603,
           "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "name": "CageTread",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.200000003,
+              0.209999993,
+              0.230000004,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
             "roughness": 0.5,
             "transmission": 0.0
           }
         }
       ],
-      "total_area": 0.534000175
+      "total_area": 1.85108603
     },
-    "upper__arm__service__front_post_l": {
+    "upper__arm__service__frame": {
       "slots": [
         {
-          "area": 0.0575998032,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "area": 1.4434839,
+          "area_fraction": 0.883085569,
+          "name": "GantryYellow.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
               0.800000012,
-              0.800000012,
-              0.800000012,
+              0.360000014,
+              0.0120000001,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
+            "ior": 1.45000005,
             "metallic": 0.0,
-            "roughness": 0.5,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.3,
+                  0.52
+                ],
+                "scale": 8.33333333
+              }
+            },
             "transmission": 0.0
           }
-        }
-      ],
-      "total_area": 0.0575998032
-    },
-    "upper__arm__service__front_post_r": {
-      "slots": [
+        },
         {
-          "area": 0.0575998032,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "area": 0.171233742,
+          "area_fraction": 0.10475631,
+          "name": "GantryGraphite.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.0450000018,
+              0.0520000011,
+              0.061999999,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
+            "ior": 1.45000005,
             "metallic": 0.0,
             "roughness": 0.5,
             "transmission": 0.0
           }
-        }
-      ],
-      "total_area": 0.0575998032
-    },
-    "upper__arm__service__front_rail": {
-      "slots": [
+        },
         {
-          "area": 0.0687997079,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "area": 0.00625251251,
+          "area_fraction": 0.00382512306,
+          "name": "WarningRed",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.620000005,
+              0.0199999996,
+              0.0120000001,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0136210452,
+          "area_fraction": 0.00833299797,
+          "name": "WorkLight",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              1.0,
+              0.949999988,
+              0.819999993,
+              1.0
+            ],
+            "emission_color": [
+              1.0,
+              0.920000017,
+              0.720000029
+            ],
+            "emission_strength": 4.0,
+            "ior": 1.45000005,
             "metallic": 0.0,
             "roughness": 0.5,
             "transmission": 0.0
           }
         }
       ],
-      "total_area": 0.0687997079
+      "total_area": 1.6345912
     },
     "upper__arm__service__inspection_flap": {
       "slots": [
         {
-          "area": 0.150399903,
+          "area": 0.34163585,
           "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "name": "WarningRed",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.620000005,
+              0.0199999996,
+              0.0120000001,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
+            "ior": 1.45000005,
             "metallic": 0.0,
-            "roughness": 0.5,
+            "roughness": 0.400000006,
             "transmission": 0.0
           }
         }
       ],
-      "total_area": 0.150399903
+      "total_area": 0.34163585
     },
-    "upper__arm__service__mid_rail_l": {
+    "upper__arm__service__tool_bracket": {
       "slots": [
         {
-          "area": 0.0704000133,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "area": 0.153075793,
+          "area_fraction": 0.948832525,
+          "name": "GantryGraphite.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.0450000018,
+              0.0520000011,
+              0.061999999,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
+            "ior": 1.45000005,
             "metallic": 0.0,
             "roughness": 0.5,
             "transmission": 0.0
           }
+        },
+        {
+          "area": 0.00825488336,
+          "area_fraction": 0.0511674752,
+          "name": "GantrySteel.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.319999993,
+            "transmission": 0.0
+          }
         }
       ],
-      "total_area": 0.0704000133
+      "total_area": 0.161330676
     },
-    "upper__arm__service__mid_rail_r": {
+    "upper__ram_barrel": {
       "slots": [
         {
-          "area": 0.0704000133,
+          "area": 0.252556547,
           "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "name": "GantryGraphite",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.0450000018,
+              0.0520000011,
+              0.061999999,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
+            "ior": 1.45000005,
             "metallic": 0.0,
             "roughness": 0.5,
             "transmission": 0.0
           }
         }
       ],
-      "total_area": 0.0704000133
+      "total_area": 0.252556547
     },
-    "upper__arm__service__side_rail_l": {
+    "upper__ram_rod": {
       "slots": [
         {
-          "area": 0.0703999156,
+          "area": 0.0898038391,
           "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "name": "RamChrome",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.819999993,
+              0.829999983,
+              0.850000024,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.119999997,
             "transmission": 0.0
           }
         }
       ],
-      "total_area": 0.0703999156
-    },
-    "upper__arm__service__side_rail_r": {
-      "slots": [
-        {
-          "area": 0.0703999156,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0703999156
+      "total_area": 0.0898038391
     },
     "upper__slewing_head": {
       "slots": [
         {
-          "area": 1.00321541,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "area": 1.67660688,
+          "area_fraction": 0.751826416,
+          "name": "GantryGraphite",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.0450000018,
+              0.0520000011,
+              0.061999999,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
+            "ior": 1.45000005,
             "metallic": 0.0,
             "roughness": 0.5,
             "transmission": 0.0
           }
+        },
+        {
+          "area": 0.553438307,
+          "area_fraction": 0.248173584,
+          "name": "GantryYellow.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.360000014,
+              0.0120000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.3,
+                  0.52
+                ],
+                "scale": 8.33333333
+              }
+            },
+            "transmission": 0.0
+          }
         }
       ],
-      "total_area": 1.00321541
+      "total_area": 2.23004519
+    },
+    "upper__tie_rod": {
+      "slots": [
+        {
+          "area": 0.220017191,
+          "area_fraction": 1.0,
+          "name": "GantrySteel",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.319999993,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.220017191
     }
   },
   "shape": "maintenance_gantry"
