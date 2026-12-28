@@ -71,7 +71,7 @@ use crate::ast::Stmt;
 use crate::exact2d::{coincident_region, face_plane, plane_normal, PlaneKey};
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
-use crate::realize::{realize_value, rest_part_worlds, Mesh};
+use crate::realize::{realize_value, rest_joint_worlds, rest_part_worlds, Mesh};
 use crate::seat_declines::SeatDecline;
 use crate::synthesize::point_tri_dist2;
 
@@ -242,6 +242,24 @@ fn obj_name(id: &str) -> String {
     id.replace("::", "__")
 }
 
+/// The joints of `ir` as the pose math reads them.
+fn rig_joints(ir: &AssetIR) -> Vec<crate::rigmath::Joint> {
+    use crate::rigmath::{Joint, JointKind};
+
+    ir.joints
+        .iter()
+        .map(|j| Joint {
+            id: j.id.clone(),
+            kind: JointKind::from(j.kind.as_str()),
+            pivot: vec3_or_zero(&j.pivot),
+            axis: vec3_or_zero(&j.axis),
+            path_pieces: j.path_pieces.clone(),
+            parent: j.parent.clone(),
+            rest: j.rest,
+        })
+        .collect()
+}
+
 /// Realize every part of `ir` into WORLD space at the rest pose, exactly as
 /// `aitna realize --json` does.
 ///
@@ -276,21 +294,7 @@ fn realize_parts(
     Vec<f64>,
     HashMap<String, Mesh>,
 ) {
-    use crate::rigmath::{Joint, JointKind};
-
-    let joints: Vec<Joint> = ir
-        .joints
-        .iter()
-        .map(|j| Joint {
-            id: j.id.clone(),
-            kind: JointKind::from(j.kind.as_str()),
-            pivot: vec3_or_zero(&j.pivot),
-            axis: vec3_or_zero(&j.axis),
-            path_pieces: j.path_pieces.clone(),
-            parent: j.parent.clone(),
-            rest: j.rest,
-        })
-        .collect();
+    let joints = rig_joints(ir);
     let owner: HashMap<String, String> = ir
         .parts
         .iter()
@@ -1085,6 +1089,9 @@ fn drop_advisories(skips: &[String]) -> Vec<Advisory> {
 /// diagonal. Both terms read the box of the module docstring, so the predicate
 /// is triangulation-invariant.
 ///
+/// The box is of the part at the REST POSE, so the pivot is too: the joints above
+/// this one carry it.
+///
 /// The TIER GATE is the reference's too, and it is not on this rule — it is on
 /// the joint list. `render.py::geo_review` narrows the joints to the ANIMATED
 /// ones below the animation tier, so the standard rung asks the question only
@@ -1101,6 +1108,7 @@ fn seat_advisories(
         .map(|(i, (n, _))| (n.as_str(), i))
         .collect();
     let chan: HashSet<&str> = ir.channels.iter().map(|c| c.name.as_str()).collect();
+    let worlds = rest_joint_worlds(&rig_joints(ir));
     let mut out = Vec::new();
     for j in &ir.joints {
         if j.kind != "hinge" {
@@ -1120,7 +1128,7 @@ fn seat_advisories(
             continue;
         };
         let (lo, hi) = boxes[pi];
-        let piv = vec3_or_zero(&j.pivot);
+        let piv = worlds.get(&j.id).map_or([0.0; 3], |w| w.xform_point([0.0; 3]));
         let diag = dist(lo, hi);
         let diag = if diag == 0.0 { 1e-9 } else { diag };
         let mut sq = 0.0;
@@ -4097,6 +4105,27 @@ mod tests {
         );
         assert!(seat_advisories(&ir, &parts, &boxes, Tier::Standard).is_empty());
         assert_eq!(seat_advisories(&ir, &parts, &boxes, Tier::Animation).len(), 1);
+    }
+
+    #[test]
+    fn b_seat_reads_the_pivot_where_the_parent_joint_puts_it() {
+        // The parent lifts the wheel by 10, so the box is up there. The pivot of the
+        // wheel's own hinge rides with it.
+        let parts = vec![("wheel".to_string(), bm_box([0.0, 0.0, 10.0], [1.0, 1.0, 11.0]))];
+        let boxes = vec![([0.0, 0.0, 10.0], [1.0, 1.0, 11.0])];
+        let ir = |rest: f64| {
+            ir_with(
+                &format!(
+                    r#"{{"id": "lift", "kind": "slide", "part": "arm", "dof": "up",
+                         "axis": [0.0, 0.0, 1.0], "pivot": [0.0, 0.0, 0.0], "rest": {rest}}},
+                       {{"id": "spin", "kind": "hinge", "part": "wheel", "dof": "turn",
+                         "pivot": [0.5, 0.5, 0.5], "parent": "lift"}}"#
+                ),
+                "",
+            )
+        };
+        assert!(seat_advisories(&ir(10.0), &parts, &boxes, Tier::Animation).is_empty());
+        assert_eq!(seat_advisories(&ir(0.0), &parts, &boxes, Tier::Animation).len(), 1);
     }
 
     #[test]

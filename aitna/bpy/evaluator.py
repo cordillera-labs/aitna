@@ -6369,11 +6369,11 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
             # site host changes no joint parentage and no geometry.
             seat_host = graph.attach_parent.get(st_name)
             host_part = seat_host or graph.site_host.get(st_name)
-            host_owner = graph.part_owner.get(seat_host or "")
-            if st_name in graph.port_carriers:
-                # mounted on a port that moves: `part_owner` names the joint on
-                # the instance itself, or the joint inside its host
-                host_owner = graph.part_owner[st_name]
+            # the joint that moves the instance as a whole: its own joint, the joint
+            # inside its host, or the joint that moves the host (an anonymous
+            # subject has no `part_owner` row, so its seat host gives it)
+            host_owner = (graph.part_owner.get(st_name)
+                          or graph.part_owner.get(seat_host or ""))
             instances.append(_AssemblyInstance(
                 name=st_name,
                 rig=val.rig,

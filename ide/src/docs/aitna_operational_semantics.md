@@ -1845,6 +1845,8 @@ parentage.
 This carry rule composes with articulated membership:
 
 - a jointed host carries its attached static descendants,
+- a joint on a whole instance (`joint slew = spin crane to:…`) carries the joints
+  inside it: the root joints of the instance nest under that joint, at each depth,
 - an attached host carries its own jointed descendants,
 - an attached rigged subassembly rides the owning joint of its attached host (for a
   port of an instance: the joint that moves the part the port sits on),
@@ -2283,7 +2285,8 @@ the child's world seat is the composed seat of all surviving ancestor attaches.
 For an articulated host, attached static children ride the host joint transitively.
 For an attached rigged subassembly, harvested root joints are nested under the
 owning joint of the attached host, while the subassembly keeps its own internal
-joint/owner structure.
+joint/owner structure. When the subassembly is itself the subject of a joint, its
+root joints are nested under that joint.
 
 `anchor`/`surface`/`joint` annotate nodes; `let`/`fn`/`param`/`where` vanish at
 lowering (substituted / checked away). The checker does **not** evaluate geometry;

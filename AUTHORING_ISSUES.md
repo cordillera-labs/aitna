@@ -1906,7 +1906,7 @@ mechanism was attached to the `pad` of another (2026-12-28) · BOTH kernels
 **STATUS — FIXED (2026-12-28) for every mount on a port.** Alex ruled that a payload
 rides the port it is attached to. The law is in the operational semantics (section 5,
 "A port carries"), the reason in DECISIONS. `port_carry_probe.aitna` holds one
-member per case. **OPEN: the assembly half below.**
+member per case. The assembly half below is fixed too.
 
 ```
 import "rail_slide" as rs
@@ -1918,14 +1918,13 @@ top = shape {
 }
 ```
 
-**OPEN — a joint on a whole assembly leaves the assembly's own joints behind.** In
-`joint r = slide arm to:rail -> s = run`, with `arm` an instance that has a hinge
-inside, the bracket slides and the tongue stays. The corpus shows it:
-`maintenance_gantry`'s `slew` turns the crane's head, and the boom hinge inside the
-head has `"parent": null`, so the boom does not slew. The fix is one line per
-kernel (the root joints of an instance ride the joint on the instance). It moves two
-goldens, `maintenance_gantry` (`parent`) and `parts_drawer` (the `parent_joint`
-record), so it waits for a ruling.
+**FIXED (2026-12-28) — a joint on a whole assembly left the assembly's own joints
+behind.** In `joint r = slide arm to:rail -> s = run`, with `arm` an instance that has
+a hinge inside, the bracket slid and the tongue stayed. `maintenance_gantry` had the
+defect: `slew` turned the head of the crane, and the boom did not turn with it. Alex
+approved the change on 2026-12-28. The root joints of an instance now nest under the
+joint on the instance. `test_mechanisms.py` poses an assembly on a `spin` and one on a
+`slide`.
 
 **Also open, and silent:** a port that is hand-built from literals names no part, so
 its payload stays with the instance as a whole. No diagnostic says so.

@@ -2827,7 +2827,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(list(FINISH_MISS))                           # all tiers — a finish that painted nothing
     keep(R.carry_advisories(objs, joints, mounted=_explicit_hosts(sd),
                             all_joints=all_joints))
-    keep(R.seat_advisories(objs, joints))
+    keep(R.seat_advisories(objs, joints, all_joints))
     keep(R.zfight_advisories(objs))                   # all tiers
     keep(seat_approx_advisories())                     # all tiers — B-SEAT-APPROX
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # B-FLOAT (+B-LOOSE)

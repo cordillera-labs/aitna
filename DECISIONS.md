@@ -5061,6 +5061,12 @@ instance exposed its anchors. The recorded parent stays the instance, so no wire
 record changed; only the joint that carries the member is resolved through the port.
 A port that names no single part belongs to the instance as a whole.
 
+**A joint on a whole assembly carries the joints inside it** (ruled by Alex,
+2026-12-28). `joint slew = hinge crane to:…` turns the crane, so the boom hinge inside
+the crane nests under `slew`. Before, only the parts with no inner joint rode,
+and the assembly came apart. `parent_joint` of an instance record now names the joint
+on the instance itself, where it was null.
+
 **The ram's eye and its rod are one solid piece** (ruled by Alex, 2026-12-28). The
 default eye used to touch the rod along a line.
 

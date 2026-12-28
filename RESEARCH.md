@@ -4825,6 +4825,16 @@ is not a tolerance on that gap but the question the rule already asks: is the
 probe inside? Both kernels compute a ray parity walk already, so "inside" costs
 one cast and no new constant.
 
+## The pivot of a nested joint is not where the joint record says (2026-12-28)
+
+`JointNode.pivot` is a point in the ASSEMBLED frame at zero DOF. A review rule reads
+the parts at the REST pose. The two agree only while each joint above has a rest value
+of zero. `B-SEAT` compared them directly, so a hinge on the lifted boom of
+`maintenance_gantry` read as "1.26 away from the part". Take the origin of the joint's
+WORLD matrix (`rigmath.joint_worlds`, `realize::rest_joint_worlds`) when you compare a
+pivot with a posed part. A root joint gives the same point either way, so a test with
+one joint cannot find the mistake.
+
 ## `geo_review` sees DIRECT joints only — an instanced sub-shape's hinge is invisible to `B-SEAT`, `B-SEAM` and `B-CARRY` (FIXED)
 
 Measured 2026-08-15 when the animation-rung differential first graded `B-SEAT`

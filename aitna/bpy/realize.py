@@ -2820,7 +2820,7 @@ def _world_bbox(o):
     return mn, mx
 
 
-def seat_advisories(objs, joints, part_owner=None):
+def seat_advisories(objs, joints, all_joints=None):
     """B-SEAT — a hinge/spin subject that was never SEATED (no attach, no `by:`
     mount) pivoting about an anchor far outside its own bounds: the classic
     "I expected the joint to place it" trap (r38: a valve wheel authored at
@@ -2829,8 +2829,12 @@ def seat_advisories(objs, joints, part_owner=None):
     steer is to mount (`by:<port>`) or author the part at its pivot. A distant
     pivot on a seated/authored-in-place part is legitimate (a crank) — this
     only fires when the pivot lies OUTSIDE the part's bbox by more than half
-    its diagonal."""
+    its diagonal.
+
+    The bbox is of the part at the REST POSE, so the pivot is too: the joints above
+    this one carry it. `all_joints` holds them (`joints` can be a narrowed list)."""
     by = {o.name: o for o in objs}
+    worlds = _rigmath.joint_worlds(joints if all_joints is None else all_joints)
     out = []
     for j in joints:
         if j.get("kind") not in ("hinge",):
@@ -2839,7 +2843,7 @@ def seat_advisories(objs, joints, part_owner=None):
         if tgt is None:
             continue
         mn, mx = _world_bbox(tgt)
-        piv = Vector(j["pivot"])
+        piv = Vector(worlds[j["name"]].xform_point((0.0, 0.0, 0.0)))
         diag = (mx - mn).length or 1e-9
         # distance from the pivot to the bbox (0 inside)
         dx = max(mn.x - piv.x, 0, piv.x - mx.x)

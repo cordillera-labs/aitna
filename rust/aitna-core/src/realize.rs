@@ -2948,13 +2948,10 @@ fn rest_joint_local(j: &crate::rigmath::Joint) -> Mat4 {
     }
 }
 
-/// WORLD matrix per PART in the rest pose the reference realizer bakes — the
-/// composition law of [`crate::rigmath::part_worlds`] over
-/// [`rest_joint_local`]. A part absent from `owner` is static: its transform is
-/// already baked into its vertices, so it poses at the identity.
-pub fn rest_part_worlds(
+/// WORLD matrix per JOINT in the rest pose the reference realizer bakes — the
+/// composition law of [`crate::rigmath::joint_worlds`] over [`rest_joint_local`].
+pub fn rest_joint_worlds(
     joints: &[crate::rigmath::Joint],
-    owner: &std::collections::HashMap<String, String>,
 ) -> std::collections::HashMap<String, Mat4> {
     use crate::rigmath::JointKind;
     use std::collections::HashMap;
@@ -2997,6 +2994,22 @@ pub fn rest_part_worlds(
     for j in joints {
         world(&j.id, &by, &mut jw, &[]);
     }
+    jw
+}
+
+/// WORLD matrix per PART in the rest pose, over [`rest_joint_worlds`]. A part absent
+/// from `owner` is static: its transform is already baked into its vertices, so it
+/// poses at the identity.
+pub fn rest_part_worlds(
+    joints: &[crate::rigmath::Joint],
+    owner: &std::collections::HashMap<String, String>,
+) -> std::collections::HashMap<String, Mat4> {
+    use crate::rigmath::JointKind;
+    use std::collections::HashMap;
+
+    let by: HashMap<&str, &crate::rigmath::Joint> =
+        joints.iter().map(|j| (j.id.as_str(), j)).collect();
+    let jw = rest_joint_worlds(joints);
     let mut out: HashMap<String, Mat4> = HashMap::new();
     for (part, jid) in owner {
         let (Some(j), Some(w)) = (by.get(jid.as_str()), jw.get(jid)) else {

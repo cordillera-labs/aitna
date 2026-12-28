@@ -150,6 +150,32 @@ fixture = shape {{
 }}
 '''
 
+# a joint on a whole assembly carries the assembly's own joints, at each depth. The
+# inner hinges hold still, so every part must keep its place on the first one.
+ASSEMBLY = f'''import "{os.path.join(LIB, "clevis_hinge")}" as ch
+double = shape {{
+  part lower = ch.clevis(bend: 0.4)
+  part upper = ch.clevis(bend: 0.2)
+  attach upper to:lower.pad by:upper.foot
+}}
+fixture = shape {{
+  param run: ratio in 0..1 = 0
+  param turn: angle in 0..3 = 0
+  part ground = box((-1, -1, -0.05), (1, 1, 0))
+  part unit = double()
+  joint slew = spin unit to:axis(segment((0.3, 0, 0), (0.3, 0, 1))) -> a = turn
+  part car = ch.clevis(bend: 0.3)
+  joint shift = slide car to:segment((0, 0.5, 0), (0.6, 0.5, 0)) -> s = run
+}}
+'''
+
+
+def _in_frame(host, m):
+    """The rigid pose `m` in the frame of the rigid pose `host`, as 12 numbers."""
+    d = [m[r][3] - host[r][3] for r in range(3)]
+    return ([sum(host[k][r] * m[k][c] for k in range(3)) for r in range(3) for c in range(3)]
+            + [sum(host[k][r] * d[k] for k in range(3)) for r in range(3)])
+
 
 def drift(src, rides, samples=12):
     """[text] for each payload that leaves its host. The pose of the payload in the
@@ -160,7 +186,7 @@ def drift(src, rides, samples=12):
     drivers = E.shape_params(shape, nodes, LIB)
     out = []
     for payload, host in rides:
-        moved = 0.0
+        moved, held = 0.0, None
         for i in range(samples):
             at = {k: d["domain"][0] + (d["domain"][1] - d["domain"][0])
                   * ((i + 1) * (n + 1) * 0.6180339887 % 1)
@@ -172,7 +198,9 @@ def drift(src, rides, samples=12):
                 break
             a, b = worlds[payload].rows(), worlds[host].rows()
             moved = max(moved, *(abs(a[r][3]) for r in range(3)))
-            if max(abs(x - y) for p, q in zip(a, b) for x, y in zip(p, q)) > 1e-9:
+            seat = _in_frame(b, a)
+            held = held or seat
+            if max(abs(x - y) for x, y in zip(seat, held)) > 1e-9:
                 out.append(f"{payload} leaves {host}")
                 break
         else:
@@ -212,6 +240,11 @@ def main():
              for path, rides in RIDES]
     rows.append(("rides: a forwarded port",
                  drift(NESTED, (("tip", "unit__upper__tongue"),))))
+    rows.append(("rides: an assembly on a joint", drift(ASSEMBLY, (
+        ("unit__lower__tongue", "unit__lower__bracket"),
+        ("unit__upper__bracket", "unit__lower__bracket"),
+        ("unit__upper__tongue", "unit__lower__bracket"),
+        ("car__tongue", "car__bracket")))))
     rows.append(("a hand-built port stays with its instance",
                  [] if drift(NESTED, (("stays", "unit__upper__tongue"),)) ==
                  ["stays or unit__upper__tongue has no joint"] else ["it moved"]))
