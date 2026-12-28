@@ -1306,6 +1306,9 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         The band flows continuously across an assembled
         loop (M1). For a coarser edge-by-edge CHASE instead, `map(edges(s)) of { e -> sweep(p) along
         e }` then a material CYCLE `finish w with:[m0,m1,m2,…]` staggers a pulse copy-to-copy.
+        A param that picks a DESIGN (a tooth count, a number of planets) takes a choice set:
+        `param teeth: count in <13, 17, 21> = 17`. A range `lo..hi` is a value that a hand can sweep, so the
+        `mechanism` review moves it through the range as if it were a motion. It does not move a choice.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —
@@ -1505,6 +1508,10 @@ let scuffed: Material = material(base_colour:(0.6,0.62,0.65), metallic:0.9,
 # SAME physical grain whatever its size — `scale:` is per-region (right for bands/
 # decals, wrong for grain). Smooth patterns (wave/voronoi/noise) need a LARGER
 # normal-range swing than stepped ones (dots/grid/checker) to read at equal depth.
+# CUTS: a solid pattern (uv:box, the default) fills the part, so a cut or a bevel shows
+# the inside of the pattern. Use `pitch:` for a part that you cut: a cut never moves
+# the pattern. `scale:` fits the pattern to the part's bounding box, so a cut that
+# makes the part smaller also squashes the pattern.
 # `pitch:` needs a METRIC mapping: under `uv:chart` on a `conical`/`spherical` surface
 # (chart units are angles) it is `E-TEX-METRIC` — use `scale:` there.
 let brushed: Material = material(base_colour:(0.62,0.64,0.68), metallic:1.0,
@@ -1747,6 +1754,9 @@ asset = shape {
   Solid = …` then `faces from peg`), NOT an inline sub-expression. Provenance is
   tracked per-operand across the WHOLE boolean tree, so `faces from pipe` still
   resolves when `pipe` was unioned several ops before a later cut.
+- **Bright worn edges on a coated top:** `finish body with:bare_steel`, then
+  `finish (faces(body, normal:(0,0,1))) with:black_oxide`. A face selector leaves a 45° bevel out, so the
+  edge stays bare. `cylindrical` takes that bevel in, so do not coat the wall the same way.
 - **…and two operands that SHARE a base solid are not distinguishable.** Provenance is
   keyed on the source position of the node that INTRODUCED a face, so
   `let a = base |> move((-0.2,0,0))` and `let b = base |> move((0.2,0,0))` both resolve

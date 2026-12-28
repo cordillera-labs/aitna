@@ -9,6 +9,7 @@ the let-graph is acyclic, so a cycle here is a bug, not user error).
 """
 from __future__ import annotations
 from dataclasses import dataclass, field, replace
+import copy
 import math
 from fractions import Fraction
 from .. import fmath
@@ -302,6 +303,8 @@ class BlockScope(dict):
     def __init__(self):
         super().__init__()
         self.lets: Dict[str, A.Node] = {}
+        # `let` name -> the `mid`s that its unit minted (`Env._unit_mids`)
+        self.unit_mids: Dict[str, frozenset] = {}
 
 
 class Scope:
@@ -401,6 +404,9 @@ class Env:
         # written while a resolution is in flight, so it costs nothing on a
         # shape with no derived bindings.
         self.deps: Dict[str, set] = {}
+        # Material identity through a `let`: see `_unit_mids`.
+        self.unit_mids: Dict[str, frozenset] = {}
+        self._shared_mids: set = set()
         self._dep_stack: List[set] = []
         # part -> seat host (`relation_resolution.seat_host_map`), computed on
         # first use and only while an instance-record collector is open — the
@@ -454,12 +460,14 @@ class Env:
     def lookup(self, name: str):
         for sc in reversed(self.locals):
             if name in sc:
-                return sc[name]
+                own = getattr(sc, "unit_mids", {}).get(name)
+                return _own_materials(sc[name], own) if own else sc[name]
         if name in self.params:
             return self.params[name]
         if name in self.cache:
             self._note_dep(name)
-            return self.cache[name]
+            own = self.unit_mids.get(name)
+            return _own_materials(self.cache[name], own) if own else self.cache[name]
         if name in self.defs:
             val = self._resolve_def(name)
             self._note_dep(name)
@@ -488,6 +496,31 @@ class Env:
                 f"sibling sub-shape or a file-level fn/let, evaluate with the program: "
                 f"eval_shape(sd, params, program=<file nodes>).")
         raise EvalError(f"unbound name '{name}'")
+
+    def _unit_mids(self, val, start: int) -> frozenset:
+        """The `mid`s that belong to the UNIT `val`, the value of a `let` whose
+        evaluation began at `_MID_LOG[start]`. Empty when `val` is not a unit.
+
+        To name an expression does not change the result (the naming law). A unit
+        that is written out at each use has materials of its own at each use, so
+        each read of the name gives them new `mid`s (`_own_materials`). The Rust
+        core evaluates the expression again at each use.
+
+        A material that the unit receives from this scope (`m(paint: steel)`) is
+        not the unit's own: every use shares it. Its definition can evaluate for
+        the first time inside this `let`, so `_shared_mids` holds the mints of
+        every definition that is not a unit."""
+        if not (isinstance(val, G.Group) and val.rig is not None and val.rig.finishes):
+            return frozenset()
+        shared, todo, seen = set(), [self], set()
+        while todo:
+            env = todo.pop()
+            if env is None or id(env) in seen:
+                continue
+            seen.add(id(env))
+            shared |= env._shared_mids
+            todo += [env.outer, *env.modules.values()]
+        return frozenset(_MID_LOG[start:]) - shared
 
     def _note_dep(self, name: str):
         """Record `name` (and everything ITS evaluation touched) in every
@@ -525,6 +558,7 @@ class Env:
         # The definition sees its own scope alone. A caller's binder or block `let`
         # can have the name of something that the definition reads.
         callers, self.locals = self.locals, []
+        minted = len(_MID_LOG)
         try:
             if isinstance(st, A.ParamStmt):
                 val = self.params.get(name)
@@ -536,6 +570,9 @@ class Env:
                 if isinstance(val, FnVal):
                     _refuse_callable_head("let", name)
                 self.cache[name] = val
+                own = self._unit_mids(val, minted)
+                if own:
+                    self.unit_mids[name] = own
             elif isinstance(st, A.FnStmt):
                 self.cache[name] = FnVal(st, self)
             elif isinstance(st, A.PartStmt):
@@ -553,6 +590,8 @@ class Env:
             self.locals = callers
             self.deps[name] = self._dep_stack.pop()
             self._resolving.discard(name)
+            if name not in self.unit_mids:
+                self._shared_mids.update(_MID_LOG[minted:])
         return self.cache[name]
 
     # ------------------------------------------------------------------ #
@@ -792,10 +831,12 @@ class Env:
         try:
             for st in n.stmts:
                 if isinstance(st, A.LetStmt):
+                    minted = len(_MID_LOG)
                     val = self.eval(st.expr)
                     if isinstance(val, FnVal):
                         _refuse_callable_head("let", st.name)
                     scope[st.name] = val
+                    scope.unit_mids[st.name] = self._unit_mids(val, minted)
                     scope.lets[st.name] = st.expr
                 elif isinstance(st, A.FnStmt):
                     _refuse_callable_head("fn", st.name)
@@ -4992,12 +5033,16 @@ EVAL_SEAT_DECLINES: List[dict] = []
 # only thing the token means — unchanged.
 _MID_MINT: Dict[Tuple[int, int, int, int], int] = {}
 _MID_DEPTH = [0]
+# Every minted token, in order. The slice that one evaluation adds names the
+# materials that it constructed (`Env._unit_mids`).
+_MID_LOG: List[str] = []
 
 
 def reset_material_ids() -> None:
     """Drop the mint table. The top-level compile entry calls this, so the same
     program compiled twice mints the same tokens."""
     _MID_MINT.clear()
+    _MID_LOG.clear()
 
 
 def mint_material_id(span) -> str:
@@ -5005,7 +5050,30 @@ def mint_material_id(span) -> str:
     key = tuple(int(x) for x in span) if span else (0, 0, 0, 0)
     k = _MID_MINT.get(key, 0)
     _MID_MINT[key] = k + 1
-    return "%d:%d:%d:%d#%d" % (key[0], key[1], key[2], key[3], k)
+    mid = "%d:%d:%d:%d#%d" % (key[0], key[1], key[2], key[3], k)
+    _MID_LOG.append(mid)
+    return mid
+
+
+def _own_materials(unit: G.Group, own: frozenset) -> G.Group:
+    """`unit` for one more use of its name: each material in `own` gets a new
+    `mid`, and two finishes that share a material still share it. The geometry is
+    the same object. `Env._unit_mids` states the law."""
+    new: Dict[str, G.MaterialDef] = {}
+
+    def fresh(m):
+        if not isinstance(m, G.MaterialDef) or m.mid not in own:
+            return m
+        if m.mid not in new:
+            span = m.mid.partition("#")[0].split(":")
+            new[m.mid] = replace(m, mid=mint_material_id(span))
+        return new[m.mid]
+
+    out = copy.copy(unit)
+    out.rig = replace(unit.rig, finishes=[
+        replace(f, material=fresh(f.material), cycle=[fresh(c) for c in f.cycle])
+        for f in unit.rig.finishes])
+    return out
 
 
 def _resolve_part_relations(sd: A.ShapeDef):

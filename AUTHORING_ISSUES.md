@@ -1939,8 +1939,8 @@ One `mesh_equiv` golden moved as well, with Alex's approval: `maintenance_gantry
 `upper__arm__service__inspection_flap`. The old golden held the flap 1.2 above its
 bracket, where the defect left it. Both kernels now put it on the bracket.
 
-**OPEN: the head of `work_lamp` is 0.37 from its hinge.** `B-SEAT` now reports it. The
-asset is not repaired.
+The head of `work_lamp` was 0.37 from its hinge, and the flap of `maintenance_gantry` cut
+into its bracket. Both assets have a new design (2026-12-28), and neither fault is left.
 
 **OPEN, and silent:** a port that is hand-built from literals names no part, so
 its payload stays with the instance as a whole. No diagnostic says so.
@@ -2582,6 +2582,13 @@ now runs in the frame the author wrote, and the pose applies to the result
 boolean"). Still open: two operands that EACH carry the turn, `(a |> roty(t)) ∖ (b
 |> roty(t))`, have no common authored frame.
 
+That spelling is PARTLY closed by the exemption for the kernel's own output
+(DECISIONS, "The kernel's own output skips the crossing test"). Seven angles were
+tried with the collar. Five now export a closed mesh, whose volume is that of the
+unturned part to 7 digits, and the review gives `W-SELF-CROSS` (0.7e-6 to 1.3e-6 deep, 564 to 1174
+pairs): the slivers are still there. The angles 0.3 and 1.1 still stop, with `boolean
+operand a is not a closed oriented surface`.
+
 ```
 x = shape {
   let bell = (cone(0.075, 0.1, 0.02) |> move((0, 0, -0.05))) ∖ (cone(0.07, 0.094, 0.0144) |> move((0, 0, -0.053)))
@@ -3054,6 +3061,36 @@ Each one is legal, and each one gives a wrong or a surprising result.
 
 ---
 
+## AF-76 — four things found while two corpus models got a new design
+
+**Kind:** mixed, one repro each · found with `work_lamp` and `maintenance_gantry`
+(2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+**1. `fill` does not realize.** Both checkers accept `part a = fill(∂ cube(1))`, the
+example of the cheatsheet. Rust drops the part (`EvalError: unsupported head 'fill'`), and
+the Python build gives 0 parts. There is also no way to turn a `polyline` meridian into a `Solid`: a
+closed `revolve` is a `Surface`, so no boolean accepts it.
+
+**2. A mount on `@ center` moves when the host grows.** A ring mounted on the underside of a
+lamp base was concentric. A cord joined to the base on one side then moved the ring by
+0.05, because `planar(…) on base @ center` is the centre of the bounding box. No
+diagnostic said so. Only a render showed it.
+
+**3. A lens through a tilted face is refused in Rust.** A cone and a coaxial cylinder that
+passes through its end face, both turned by `roty(pi / 2 + 0.45)`: the union of two such
+pairs with other solids gives `boolean operand a self-intersects` at 7 of 11 positions
+along Z. The kernel stores float32, so the tilted end face is not flat. The same pair on a
+cardinal axis passes at all 11.
+
+**4. Two rules do not see a relation inside a nested instance.** `B-LOOSE` reports two parts
+that an `attach` or a joint of the sub-shape relates. The id of an anchor two instances
+down also differs: `upper::arm::service::pin_ax` in Python, and
+`upper::arm__service__pin_ax` in Rust. `ir_equiv` fails on it.
+
+---
+
 ## AF-90 — `round(r)` on a flat region gives sharp corners
 
 **Kind:** silent wrong output, both kernels · found while `loft` learned to read rounded
@@ -3130,25 +3167,428 @@ kernels agree.
 
 ---
 
-## AF-140 — a `let` for an instance in the crane moves a material token
+## AF-150 — Python shares one material between the copies of a named sub-assembly
 
-**Kind:** the naming law broken · found by the sample of `test_naming_law` (2026-12-28) ·
-PYTHON
+**Kind:** Python evaluator, silent · (2026-12-28)
 
-**STATUS — OPEN, untriaged.** Not from the branch that files it: main at `9063ab67` fails too.
+```
+import "lib/piston_ram" as pr
+x = shape {
+  let v = pr.strut()
+  part p = linear(count: 2, offset: (0.5, 0, 0)) of { v }
+}
+```
 
-`python3 -m aitna.test_naming_law --seed=3544025611` names the body of a `linear … of` in
-`portal_harbor_crane`, `pr.strut(reach: ram_reach(cycle), …)`, with a `let`. The wire then
-has `m4` for `m6` at `finishes[6].material.mid`. The gate draws a new seed for each run, so it
-is green most of the time. Nobody measured whether two materials share one token after it.
+With `of { pr.strut() }`, both kernels give each copy its own `mid`. With the `let`,
+Python gives both copies the `mid` of the first, and Rust does not. The colours are
+the same. The difference is the number of GLB material slots.
+
+`test_naming_law` finds it on `portal_harbor_crane` (`part rams`), but only when the
+random sample picks that site, so the Python gate fails on some runs. Replay:
+`python3 -m aitna.test_naming_law --seed=3430152730`.
+
+**STATUS — FIXED (2026-12-28).** Python evaluated the `let` once and reused the value, the
+`mid` of each material included. Each read of the name now gives the unit's own materials a
+new `mid` (`evaluator.py::Env._unit_mids`). A material that the unit receives from the scope
+around it stays shared. Three pairs hold it (`HOLDS`, "AF-150").
 
 ---
 
-## AF-141 — the texture gate finds 15 textures of `sensor_tower` in Python and 19 in Rust
+## AF-80 — `scale` after `extrude` does not scale the height
 
-**Kind:** a gate that is red on main · found with AF-64 (2026-12-28)
+**Kind:** both kernels, SILENT · found in the rebuild of `night_runner` (2026-12-28)
 
-**STATUS — OPEN, untriaged.** `grammar_freeze/texture_equiv.py --gate` reports
-`coverage-fail 1` for `sensor_tower`. The binary of `6ccf1786` gives the same, so the rebuild
-of the asset (#76) brought it. The 362 textures that both kernels list agree. Nobody
-measured which kernel is right about the other four.
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part a = quad(1, 1) |> extrude(1) |> scale(0.1)
+  part b = quad(1, 1) |> extrude(1) |> scale((1, 1, 0.1))
+  part c = cyl(0.5, 1) |> scale((1, 1, 0.1))
+}
+```
+
+`a` is 0.1 × 0.1 × 1, and its volume is 0.01, not 0.001. `b` keeps its height of 1.
+`c` is correct. The scale reaches the profile of the extrude, and nothing scales the
+extrude distance. The Blender reference gives the same meshes, so no
+differential gate can see it. The checker reports nothing.
+
+**Proposed fix.** Apply a scale to the solid that `extrude` makes, in both kernels.
+Until then, scale the profile and write the distance.
+
+## AF-81 — `finish part.front` on a curved panel paints a part of the front
+
+**Kind:** Rust realizer, SILENT · found in the rebuild of `night_runner` (2026-12-28)
+
+**STATUS — OPEN, untriaged.** Not checked in the Blender reference.
+
+```
+x = shape {
+  fn rib(x: Scalar): Path = catmull([(x, -0.8, 0), (x, -0.5, 0.6), (x, 0, 0.8), (x, 0.5, 0.6), (x, 0.8, 0)])
+  part hood = loft([rib(0), rib(0.4), rib(0.8), rib(1.2)]) |> double_sided(front: outer, back: inner) |> thicken(0.012)
+  finish hood with: material(base_colour: (0, 0, 0))
+  finish hood.front with: material(base_colour: (1, 0, 0))
+}
+```
+
+The front face of the slab has about 2.9 m² of area, and 1.6 m² gets the red
+material. `select.rs::side` finds the one axis that the faces look along most, and it
+keeps a face only when its normal is within 60° of that axis. This is right for a flat
+slab. A curved panel has no such axis, so its steep flanks keep the base material, and
+the border follows the mesh facets.
+
+An author wants this for a painted panel: only the outer skin needs the texture. The
+inner skin of the car takes one half of the texture atlas for nothing.
+
+**Proposed fix.** Let `thicken` record the side of each face, and let `.front` read
+the record. Until then, `.front` on a curved slab should be a refusal with a message.
+
+## AF-82 — the first and the last span of a smooth loft are flatter than the design
+
+**Kind:** language gap · found in the rebuild of `night_runner` (2026-12-28)
+
+**STATUS — OPEN, untriaged.** The result is correct per the spec (op-sem §3.4, doubled
+end sections). It is a design cost, not a kernel defect.
+
+```
+x = shape {
+  fn row(x: Scalar): Path = catmull([(x, -0.5, x * x), (x, 0, x * x), (x, 0.5, x * x)])
+  part near = loft([row(0), row(0.3), row(0.6), row(0.9)])
+}
+```
+
+The sections lie on `z = x²`. The surface is up to 11 mm away from it, in the last span.
+At an end section the tangent is the chord to the next section. So two panels that
+sample ONE surface meet at a shut line with two different normals, and a highlight
+breaks there.
+
+**The workaround in the car.** Give a panel one section more than it needs at an edge,
+and cut that span away with a boolean. Or make one loft of both panels, and cut the shut
+line through it.
+
+**Proposed fix.** Two candidates. A region of a surface as a part
+(`S @ (a..b, c..d) |> thicken`, step 2 of the smooth-loft plan) cuts both panels from one
+surface with no boolean. Or an optional tangent at the end sections, which §7 of that plan
+leaves out.
+
+## AF-83 — `B-OVERLAP` reads a wheel as deep inside a thin skin
+
+**Kind:** review, both kernels · found in the rebuild of `night_runner` (2026-12-28)
+
+**STATUS — FIXED on main by #77**, which confirms the witness. On the default car four false
+overlaps are gone, and `body_shell` in `body_sides` falls from 173 mm to 6 mm. The cause was known: RESEARCH, "The parity walk calls a
+point in the air inside when the ray clips a corner", and TECH_DEBT.
+
+The body skin of the car is 12 mm thick, so no point can be more than 6 mm deep in it.
+In 12 of 26 parameter vectors, `aitna review --tier=animation` reports a wheel part 55 to
+274 mm deep in `body_sides`. The ray goes along +Z from a point of the wheel and grazes the
+edge of a cut, where less than 0.1 mm of skin remains. A thin panel with many cuts meets
+such a ray often. For one version of the car, Blender reported the left wheel and Rust the
+right one, and `geo_review_equiv` failed.
+
+**Proposed fix.** Confirm the witness of `B-OVERLAP` with the winding number, as
+`B-CLASH` does (`review/clash.rs::winds`).
+
+---
+
+## AF-130 — a face selector that a `fn` returns is refused as a mount
+
+**Kind:** the checker refuses a program that the kernel builds · found while
+`planetary_gearbox` was cut to one page (2026-12-28) · BOTH checkers
+
+**STATUS — OPEN, untriaged.** A relative of AF-46 and AF-47: a name for an expression
+must not change the result.
+
+```
+fn top(s: Solid): Surface = planar(normal: (0, 0, 1)) on s
+d = shape {
+  part plate = cube((1, 1, 0.1))
+  part studs = radial(count: 4, radius: 0.3) on top(plate) of { disc(0.05) |> extrude(0.1) }
+}
+```
+
+`E-CAP`: "a closed shell (`∂ solid`) has no single chart — select one face to mount on".
+`aitna realize` seats the four studs on the plate. With the selector written in place of
+`top(plate)`, both checkers accept the program. The message is wrong too: the
+author did select one face. `attach stud to:(top(plate) @ center)` is accepted, but
+`W-REL-OPAQUE` says that the stud does not ride the plate.
+
+**What it costs.** `planar(normal: (0, 0, 1)) on X` is the most frequent selector, and an
+author cannot give it a short name that takes the solid as an argument.
+
+**Proposed fix.** Read the body of a `fn` that is one selector, as each kernel reads a `let`.
+
+---
+
+## AF-131 — a layout on the face of a moving part does not ride that part
+
+**Kind:** two spellings of one seat, with different motion · found with AF-130
+(2026-12-28) · BOTH checkers give the advisory; the motion itself was not measured
+
+**STATUS — OPEN, untriaged.** AF-2 is the general form.
+
+```
+d = shape {
+  param turn: angle in 0..tau = 0
+  part wheel = cyl(0.5, 0.1)
+  part studs = radial(count: 4, radius: 0.3) on (planar(normal: (0, 0, 1)) on wheel) of { disc(0.05) |> extrude(0.1) }
+  joint turning = spin wheel to:axis((0, 0, 1)) -> a = turn
+}
+```
+
+`I-CARRY`: the studs "won't ride with the rig". The author wrote the layout ON the wheel.
+The spelling that rides is a bare `radial` and one more statement,
+`attach studs to:((planar(normal: (0, 0, 1)) on wheel) @ center)`. The gearbox pays this
+line two times.
+
+**Proposed fix.** `on <face of a part>` states membership, as `attach` does.
+
+---
+
+## AF-132 — the reference needs minutes for a flat boolean with many overlaps
+
+**Kind:** cost in the reference, no wrong result seen · found with AF-130 (2026-12-28) ·
+Blender backend
+
+**STATUS — OPEN, untriaged.** A gear can be cut as a machine cuts it: a straight rack
+tooth rolls along the pitch circle, and the blank loses the union of its positions. The
+source is short, and it gives the exact involute, with the undercut of a small gear.
+
+```
+fn gear(z: Count): Surface = {
+  let r = z / 2
+  fn half(x: Scalar): Scalar = pi / 4 + (x - r) * tan(25°)
+  let rack: Surface = polygon([(r - 1.25, -half(r - 1.25)), (r + 2, -half(r + 2)),
+    (r + 2, half(r + 2)), (r - 1.25, half(r - 1.25))])
+  let space: Surface = weld(map(count: 13) of { k: index ->
+    let roll = (k - 6) / z
+    result rack |> move((0, r * roll, 0)) |> rotz(-roll) })
+  result disc(r + 1) ∖ weld(radial(count: z, radius: 0) of { space })
+}
+d = shape { part g = gear(14) |> extrude(2) }
+```
+
+The Rust kernel needs about 0.1 s. Blender did not finish one gear of 14 teeth in 55 s.
+`_planar_boolean` makes a slab of each of the 182 overlapping cutters and gives all of them
+to the EXACT solver in one call. No golden can hold such an asset, so the gearbox writes
+the points of the involute instead.
+
+**Proposed fix.** Do the flat boolean in 2-D in the reference, or fold the weld in steps.
+
+---
+
+## AF-133 — the reference skips a bevel after a flat boolean, and says nothing
+
+**Kind:** wrong geometry in the reference, silent · found by a trial bake of
+`planetary_gearbox` (2026-12-28) · Blender backend
+
+**STATUS — OPEN, untriaged.**
+
+```
+d = shape {
+  let plan: Surface = disc(0.489) ∪ weld(radial(count: 8, radius: 0.489) of { disc(0.055) })
+  part body = plan |> extrude(0.16) |> bevel(0.004)
+}
+```
+
+The volume in Blender is 0.12617, which is the volume with NO bevel. Rust cuts the bevel
+and gives 0.12614. On a gear profile, some corners also get a spike: one sun gear with
+a tip radius of 0.119 reached y = -0.309. The probable cause: the flat boolean leaves
+very short edges where two outlines cross, and Blender limits the width of ALL the bevels
+of an object to its shortest edge. A bevel of a plain disc agrees in both kernels.
+
+**What it costs.** `profile |> extrude(h) |> bevel(r)` is the natural spelling of a machined
+part, and no golden can hold it. The gearbox bevels a round blank first and cuts the teeth
+after that. This costs 4 lines (`blank`, `cog` and `boss`).
+
+**Proposed fix.** Merge the points of the flat outline that are nearer than a tolerance, or
+report the limited width as a build error.
+
+---
+
+## AF-134 — Rust refuses a boolean on the result of a boolean
+
+**Kind:** a part that builds at one size and fails at another · found with AF-133
+(2026-12-28) · Rust realizer (native and browser)
+
+**STATUS — FIXED by #81 (2026-12-28), Rust.** An operand that the kernel itself made skips the
+crossing test. This program now builds with 17, 23, 25 and 29. The review gives `I-SELF-CROSS`
+with a depth below 1e-9. AF-57 and AF-62 had the same message and another cause.
+
+```
+d = shape {
+  let star: Surface = disc(0.09) ∪ weld(radial(count: 17, radius: 0.1) of { quad(0.05, 0.012) })
+  part a = ((disc(0.11) |> extrude(0.2) |> bevel(0.004)) ∩ (star |> extrude(1))) ∖ cyl(0.05, 1)
+}
+```
+
+"boolean operand a self-intersects". With 11, 13, 15, 19 or 21 in place of 17, Rust builds
+it. With 23, 25 or 29 it fails also. In one version of the gearbox, 23 of 25 designs had a
+part that failed this way, and Blender built the parts of the default design.
+The probable cause: the result of the first boolean goes to float32, two edges then cross by
+a rounding error, and the test of the second boolean refuses its operand.
+
+**What it costs.** The checker is silent, and the default design can build while the next
+value of a slider does not. An author must test the full domain.
+
+**What the gearbox does instead.** Each gear takes one solid boolean, with the bore cut in
+the flat profile. The housing needs two. Its bosses sit 0.006 higher than the flange, and
+with that offset all 25 designs build.
+
+**Proposed fix.** Keep the exact points between two booleans of one part, or repair the
+operand before the test.
+
+---
+
+## AF-135 — the reference does not weld a mirrored flat region
+
+**Kind:** wrong geometry in the reference, silent · found with AF-133 (2026-12-28) ·
+Blender backend
+
+**STATUS — OPEN, untriaged.**
+
+```
+d = shape {
+  let half: Surface = polygon([(0.1, -0.01, 0), (0.1, 0.03, 0), (0.2, 0.02, 0), (0.2, -0.01, 0)])
+  part a = weld(mirror(axis: y) of { half }) |> extrude(0.1)
+}
+```
+
+The two halves overlap by 0.02. Rust gives one component with the volume 0.0005. Blender
+gives two components with the volume 0.0007, so the overlap counts two times. A `∪` with
+one more region corrects the union. But a crown of 57 such teeth with a core disc extruded
+DOWN in place of up, and with 15, 21 or 40 teeth it did not.
+
+**What it costs.** `mirror` cannot make a tooth from one flank, so the gearbox writes the
+points of both flanks (1 line).
+
+---
+
+## AF-136 — the bevel faces belong to `faces from X` in one kernel only
+
+**Kind:** the kernels paint different faces, silent · found by `material_equiv` on
+`planetary_gearbox` (2026-12-28) · Rust against the reference
+
+**STATUS — OPEN, untriaged.**
+
+```
+let red: Material = material(base_colour: (0.8, 0.02, 0.02))
+let blue: Material = material(base_colour: (0.02, 0.1, 0.8))
+d = shape {
+  let raw: Solid = cyl(0.3, 0.2)
+  part body = raw |> bevel(0.02)
+  finish body with: red
+  finish (faces from raw) with: blue
+}
+```
+
+Rust leaves the bevels red. Blender paints them blue. The spec does not say which face
+set a bevel belongs to.
+
+**What it costs.** With the Rust reading, a bright worn edge on a coated part is one line.
+No other selector gives it: `planar` takes each face up to 33° from the normal, and
+`cylindrical` takes each face more than 30° from the axis, so each bevel between a top
+and a wall is in one of the two sets. The gearbox coats only the top of its housing, and
+the sides stay steel for this reason.
+
+**Proposed fix.** Rule that a bevel face comes from no operand, and give it a selector of
+its own, for example `faces from bevel` or a named bevel.
+
+---
+
+## AF-137 — a `scale` does not scale the length of `extrude`, `thicken`, `shell`, `offset`, `bevel` or `round`
+
+**Kind:** wrong geometry, silent · found with AF-136 (2026-12-28) · measured in Rust; the
+reference gave the same height on the gearbox
+
+**STATUS — OPEN, untriaged.**
+
+```
+d = shape {
+  part a = disc(0.2) |> extrude(1) |> scale((1, 1, 0.5))
+  part b = cyl(0.2, 1) |> scale((1, 1, 0.5))
+}
+```
+
+`a` is 1 high and `b` is 0.5 high. A scale in x and y changes both. A UNIFORM scale has the
+same defect. Measured in Rust with `scale((0.5, 0.5, 0.5))`:
+
+| program | result | correct |
+|---|---|---|
+| `disc(0.2) |> extrude(1)` | 1 high | 0.5 |
+| `disc(0.2) |> thicken(0.4)` | 0.4 thick | 0.2 |
+| `cube(1) |> offset(0.2)` | 0.9 wide | 0.7 |
+| `cube(1) |> bevel(0.2)` | volume 0.0477 | 0.1003 |
+
+`shell` and `round` also keep their length. Both realizers push the matrix down to the leaf
+and then apply the length in the world. RESEARCH says so for the uniform scale ("a length
+that the matrix does not scale"), as a property of the code and not as a rule of the
+language.
+
+**Proposed fix.** When the matrix is not an isometry, build the node in its own frame and
+apply the matrix to the result. This moves each golden that has such a scale.
+
+---
+
+## AF-138 — a joint to `pivot(p)` turns the part by 90°, and nothing says so
+
+**Kind:** a surprising default, silent · found by the mechanism review of all 25 designs of
+`planetary_gearbox` (2026-12-28) · measured in Rust
+
+**STATUS — OPEN, untriaged.**
+
+```
+d = shape {
+  param turn: angle = 0
+  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
+  part b = box((0, -0.05, 0), (1, 0.05, 0.1))
+  joint ja = spin a to:pivot((0, 0, 0.2)) -> qa = turn
+  joint jb = spin b to:axis((0, 0, 1)) -> qb = turn
+}
+```
+
+At `turn` = 0, `b` points along +X as the author drew it, and `a` points along -Y.
+`frame(origin: (0, 0, 0.2), normal: (0, 0, 1), up: (0, 1, 0))` does not turn the part. So the
+default `up` of `pivot` is not +Y for a normal of +Z. The cheatsheet calls `pivot` sugar for
+`frame(origin:, normal:)` and does not name the turn.
+
+**What it costs.** Each gear was a quarter turn off. With 4 planets of 21 teeth, all the
+counts agreed by chance and the default was correct. Other designs had teeth inside teeth.
+
+**Proposed fix.** Let the seat of a default `up` keep +X and +Y for a normal of +Z, or
+report the turn.
+
+---
+
+## AF-139 — what the one-page gearbox pays for in lines
+
+**Kind:** missing features and defects, measured on one asset of 60 lines (2026-12-28)
+
+**STATUS — OPEN, untriaged.** The target was 45 lines. These are the causes, by cost.
+
+1. **A bevel on a cut profile is not reliable** (4 lines): AF-133 and AF-134.
+2. **A seat on a face takes one statement per part** (2 lines): AF-130 and AF-131.
+3. **A computed list of points does not exist** (2 lines): AF-26. The outline of a tooth
+   is eight calls of `flank(…)`, because `polygon` takes no list from `map`. With one, the
+   flank gets as many points as the author wants, for no more text.
+4. **A base coat hides the finishes of a unit** (1 line). `finish all with: steel` in the
+   assembly also paints the parts of each `planet`, so the unit cannot keep its bronze.
+5. **Edge wear has no field and no selector** (0 lines, but a limit on the look): AF-136,
+   and the geometry fields of the composed-appearance plan, step 6.
+
+---
+
+## AF-160 — an edit that shortens the source can hide its own checker error (2026-12-28)
+
+**Kind:** IDE defect · found while a browser test typed a broken design during a build
+
+**STATUS — FIXED (2026-12-28).** `applyDiags` leaves out each marker that lies past the
+end of the document, and `ide/test/browser/live-edit.test.mjs` holds the case. What was
+wrong: `applyDiags` (`ide/src/main.js`) sent the checker markers
+together with the drop markers and the build markers of the LAST build. When the new
+source is shorter, an old marker lies past its end. CodeMirror then threw
+(`RangeError: Invalid position 93 in document of length 13`), and `recompile` stopped
+before it showed the error. The pill said nothing, and the model stayed marked stale.
+
+Repro: open a design that has a build advisory (`B-*`), then replace the whole source
+with `rig = shape {`.

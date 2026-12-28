@@ -3459,7 +3459,8 @@ differential against upstream C++ Manifold v3.5.2 settled it: crossing-freedom
 is not part of EITHER kernel's contract (RESEARCH, "The boolean kernels
 guarantee topological validity, NOT crossing-freedom"). So the gate is right
 and the kernel is right; the input class is what must change. `check_operand`
-stays exactly as it is, on every operand.
+stays exactly as it is, on every operand. **AMENDED 2026-12-28:** see "The kernel's
+own output skips the crossing test".
 
 **The recognition is in the GROUP's frame, and every test is exact.** Each
 leaf must be an `Xf` chain over a `Geo::Extrude`, every matrix in the chain
@@ -5358,7 +5359,40 @@ their own, so a long export does not hold an edit.
 
 What the default costs, over the 88 corpus and gallery assets with a clip: the files grow
 from 35.8 MB to 37.5 MB in total, the median clip goes from 24 to 72 keys, and the harbor
-crane from 24 to 576. The native exports take 87 s in total and took 36 s at 24 keys. Each key
-of a coupled channel can be a compile, and the crane has the most of them: 85 s with that
-count. `part_memo.rs` lets the compiles share each part that the channel does not reach, and
-the crane takes 40 s to 50 s now. In the browser it takes 62 s.
+crane from 24 to 576. The time hardly grows, because one compile gives the rests at all the
+keys (#83): the crane exports in 4.6 s at 24 keys per second, 4.4 s at 12 and 5.9 s at 60.
+
+WHY 24 AND NOT 12. Over 80 assets with a continuous motion, against 60 keys per second, the
+largest error is 0.70 % of the size of the asset at 24, 1.36 % at 12 and 2.45 % at 8 (median
+0.003 %, 0.013 % and 0.031 %). The time and the size give no reason to take less.
+
+## The kernel's own output skips the crossing test, and a review rule reports it (RATIFIED by Alex 2026-12-28)
+
+This amends "A same-slab extrusion group composes in 2-D", which kept
+`csg::check_operand` strict on every operand.
+
+- **The exemption.** An operand that the CSG kernel itself made skips the crossing
+  test. It still must be closed, consistently wound, and not zero-thickness. Every
+  other operand passes the full gate. `Mesh::kernel_mark` holds a fingerprint of the
+  positions and the triangles, so an edit after the boolean ends the exemption.
+- **The result is checked.** `csg::boolean` proves that each result is closed. The
+  next boolean did that before, and a last step has no next boolean.
+- **The evidence.** With `manifold-rust` 0.10.0, 31 of 120 random weld chains were
+  refused. Without the test all 120 gave a closed result, and the volume agreed to
+  1e-5 for two orders of the union. The strict ruling rested on 0.9.2, which also
+  folded each face with two holes.
+- **It is not silent.** Alex asked for a report with the depth or the volume. The
+  review states the depth, an upper bound on the volume, and the number of triangle
+  pairs. The depth is the least move that undoes the crossing.
+- **Two severities (the implementer's choice, not ruled).** A crossing deeper than
+  1e-6 of the part's box diagonal is `W-SELF-CROSS`. A shallower one is rounding, which
+  a correct model can receive, so it is `I-SELF-CROSS` ("Zero errors and warnings is an
+  achievable state"). Six corpus parts have one, and all six are rounding: at most
+  4.6e-8 deep.
+
+## The severity of each `B-` code (RATIFIED by Alex 2026-12-28)
+
+The table is in
+[agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md).
+`B-FLOAT` becomes `W-FLOAT`, with an exemption for a part that stands on the ground
+plane of the scene. The sweep is not built.

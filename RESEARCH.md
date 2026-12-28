@@ -4266,7 +4266,10 @@ with a tolerance. `manifold-rust` carries one real, acknowledged gap in the
 same input class — its port of the gear test is `#[ignore]` pending
 BatchBoolean precision (`src/manifold_tests/complex.rs:283`), and the crate's
 3-way fold output went non-manifold where upstream's stayed valid — so the
-gate stays as the guard against that. The structural fix for the input class
+gate stayed as the guard against that. **Since 2026-12-28, with `manifold-rust`
+0.10.0, the kernel's own output skips the crossing test, and `csg::boolean` proves
+that each result is closed** (DECISIONS, "The kernel's own output skips the crossing
+test, and a review rule reports it"). The structural fix for the input class
 is upstream of the kernel entirely, and it SHIPPED the same day: a weld/union
 group of same-slab extrusions composes as an exact 2-D union and extrudes once
 (DECISIONS, "A same-slab extrusion group composes in 2-D, not in the 3-D
@@ -6856,10 +6859,14 @@ and `shell` hold a length that the matrix does not scale.
 ## One compile for all the keys of a coupled channel: where a param hides (2026-12-28)
 
 A bake reads the joint rests at each key of a coupled channel. When the param
-reaches the shape only through the DOF expressions of its direct joints, one
-compile serves all the keys (`compile::joint_rests`). `dof_reach::dof_only` decides
-that from the syntax. `aitna-core/tests/joint_rests.rs` holds a program for each
-point below.
+reaches the shape only through the DOF expressions of its joints, one compile
+serves all the keys (`compile::joint_rests`). The param can also go into an
+instance as an argument (`leg(phase: drive)`). The question then moves to the param
+`phase` of `leg`, at any depth. `dof_reach::dof_only` answers for one shape from the
+syntax, and `compile::argument_lanes` asks it again where the harvest reaches the
+instance. `JointNode::lanes` carries the rest at each further value through every
+pose. `aitna-core/tests/joint_rests.rs` holds a program for each point below, and it
+compares the rests with one compile per value over the corpus.
 
 - **`sem::ref_closure` is not a dependency test for a VALUE.** It follows `let`,
   `part`, `anchor` and `surface`. It does not follow the default of another
@@ -6874,10 +6881,28 @@ point below.
   length of its path. The mount of a joint therefore counts as a read.
 - **A DOF that fails freezes at 0, and the compile succeeds.** A sample must keep
   the 0 for that value and must evaluate the next value again.
-- **The other coupled channels are mostly instance arguments.** Of the 65 in the
-  animated corpus assets, 33 share one compile and 31 are an argument of a `part`
-  or an `attach` instance. `orbital_dock` still runs 23 compiles, 20 of them for
-  `attach dock_clamp(grip: cycle)`.
+- **A refusal costs nothing.** The compile that finds it is the compile of the
+  first value. So the static read can accept a form in general, and the harvest can
+  refuse a case (`LaneAsk::refused`).
+- **The default of a sub-shape's param evaluates in the scope of the PARENT**
+  (`harvest_copy`). `param x = p` in the sub-shape reads the `p` of the shape that
+  holds the instance. Such an argument refuses the lanes.
+- **A block `let` of a stamp is a VALUE in a local frame**, and no memo holds it. A
+  lane evaluates it again in its own frame and puts the old value back.
+- **A later value must not read a name first.** A name that only a later lane reads
+  goes into the memo in an early phase. The seat pass then moves a part, and the
+  memo keeps the old frame. `Env::kept_entries` refuses the lanes in that case.
+- **A slide in a scaled instance has two laws for its rest:** the f64 product, or
+  the lowering of the exact product where the value has one. A lane carries both
+  numbers (`RestLane`).
+- **A `finish` cannot move a joint, and it can still fail.** The finish pass runs
+  after the joint layer, so a clock that also feeds a material (`emission_strength: 3 +
+  glow(drive)`) shares the compile. A compile at a value that the material refuses
+  gives an error, so `compile::materials_hold` evaluates each such material at each
+  lane, and a failure refuses the lanes.
+- **Each clock of the corpus shares one compile** (2026-12-28), and the test pins
+  that. The `joint_rests` field of the stage record counts the values that shared a
+  compile (`shared`) and the compiles (`alone`).
 
 ## A new IR major must not switch off the exact wire (2026-12-28)
 
@@ -6920,3 +6945,34 @@ of a key as `frame / (fps * fps_base)` (`io_scene_gltf2`, Blender 5.2). The two 
 `fps_base = 1`. `export.py` set the base for Blender's own law, so a clip whose rate is not a
 whole number had the wrong length: 30 keys over 8 s became 7.03 s. `_set_rate` sets it for the
 exporter, because that scene is only exported.
+
+## A cutter whose mesh lines run along those of the skin leaves an open edge in Blender (2026-12-28)
+
+The lamp pocket of `night_runner` cuts a thick smooth loft with another thick loft that
+samples the SAME surface function. Both meshes stepped in multiples of 0.01 of one
+station, so the edges of the cutter ran on the edges of the skin, or crossed them at a
+very small angle. Rust gave a closed solid. The EXACT boolean of Blender gave vertices so
+close together that the weld of `mesh_metrics` merged them, and `mesh_equiv` reported
+`closed ref=False cand=True`. Volume, box and probes agreed.
+
+The cure is in the asset: move the cutter off the lattice. The pocket is 0.0073 of a
+station longer than the lens at each end, and its long edges lie between two mesh lines
+of the skin. Do not read such a report as a defect of the Rust kernel.
+
+## The first frame of the IDE does not wait for the motion (2026-12-28)
+
+`recompileTimed` (`ide/src/main.js`) draws the model at its rest pose and then asks for
+the table that poses the coupled joints (`tracks`). Four things follow.
+
+- **"No table" has two meanings.** `isGeometryChannel` reads a channel with no table as
+  one that rebuilds the mesh. While the table is on its way, that starts a rebuild at
+  8 Hz, and each rebuild cancels the build that makes the table. `awaitsMotion` tells
+  the two apart.
+- **A clock that starts at phase 0 jumps.** The rest pose is the pose at the DEFAULT of
+  the param, and phase 0 is the start of its domain. `solar_concentrator` rests at -0.82
+  of -1.05 to 1.05. A new channel starts at `phaseOfValue(rest)`.
+- **An edit that keeps the rig keeps the old table** until the new one arrives, so a
+  slider drag does not stop the motion. For that time the pose is the pose of the old
+  params. `rigShape` names what the two assets must share.
+- **A build that stops also stops the motion of the build before it**, because the worker
+  drops the older generation. `recompile` clears the badge in its `finally`.
