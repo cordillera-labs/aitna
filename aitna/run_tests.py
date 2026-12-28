@@ -1873,6 +1873,30 @@ thing = shape {
 }
 """
 
+# The depth limits of the parser (AF-146) and the count limit of an array (AF-145).
+# The `parser.rs` test holds the exact depths. A `POS` case at the limits proves that
+# every checker pass takes such a tree.
+_DEEP = "thing = shape {{\n  part slab = cube({})\n}}\n"
+NEG["E-PARSE more than 64 open brackets"] = (
+    "E-PARSE", _DEEP.format("abs(" * 63 + "1" + ")" * 63))
+NEG["E-PARSE more than 500 operators"] = ("E-PARSE", _DEEP.format("1" + " + 0" * 499))
+POS["an expression at both depth limits"] = _DEEP.format(
+    "abs(" * 62 + "1" + ")" * 62 + " + 0" * 436)
+for _why, _layout in [("grid", "grid(rows: 101, cols: 100, gap: 1)"),
+                      ("positional grid", "grid(100000, 100000)"),
+                      ("ring", "ring(count: 10001, radius: 1)"),
+                      ("folded linear", "linear(count: 10 * 1001, offset: (1, 0, 0))")]:
+    NEG[f"E-ARG more than 10000 copies: {_why}"] = ("E-ARG", f"""
+thing = shape {{
+  part a = {_layout} of {{ cube(0.1) }}
+}}
+""")
+POS["an array at the copy limit"] = """
+thing = shape {
+  part a = grid(rows: 100, cols: 100, gap: 1) of { cube(0.1) }
+}
+"""
+
 # F17: a cond-3 continuation word (clause word / word-operator alias) bound as a
 # name is reserved → E-BIND. Fires at any binding site, top-level or nested.
 NEG["E-BIND clause word as binding name"] = ("E-BIND", """
@@ -2990,11 +3014,56 @@ for _nm, _call in (
         ("boundary", "sweep(disc(0.1)) along boundary(quad(1), quad(2))")):
     NEG[f"a wrong number of operands is E-ARG: {_nm}"] = (
         "E-ARG", "asset = shape {\n  part a = " + _call + "\n}\n")
-NEG["hull of two loose shapes is E-ARG"] = ("E-ARG", """
-asset = shape {
-  part a = hull(cube(1), sphere(0.4) |> move((2, 0, 0)))
-}
-""")
+# `hull` (op-sem §3.6). `extrude` takes a flat region and refuses a solid, so it reads the
+# sort that the text gives. The same table is in `tests/hull_op.rs`.
+_HULL = "asset = shape {{\n  param w: distance in 0..2 = 1\n" \
+    "  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n  part a = hull({}){}\n}}\n"
+for _nm, _call in (
+        ("moved in the plane", "[disc(1), disc(1) |> move((w, 0, 0))]"),
+        ("one level above zero", "[disc(1) |> move((0, 0, 0.5)), disc(1) |> move((w, 0, 1 - 0.5))]"),
+        ("a level below zero", "[disc(1) |> move((0, 0, -0.5)), (1, w, -0.5)]"),
+        ("turned and scaled", "[disc(w), quad(1) |> rotz(0.3) |> scale(w)]"),
+        ("2-D points", "[(0, 0), (1, 0), (0, w)]"),
+        ("a closed path", "circle(1)"),
+        ("a weld", "weld([disc(1), disc(1) |> move((1, 0, 0))])"),
+        ("a radial", "radial(6, w) of { disc(0.1) }"),
+        ("a map", "map(4) of { i: index -> disc(0.1) |> move((i, 0, 0)) }"),
+        ("a linear", "linear(4, (w, 0, 0)) of { disc(0.1) }"),
+        ("an arc", "[disc(1), arc((0, 0, 0), 2, 0, 1)]"),
+        ("a hull", "hull([disc(1), disc(1) |> move((1, 0, 0))])"),
+        ("a name", "ends")):
+    POS[f"a flat hull: {_nm}"] = _HULL.format(_call, " |> extrude(0.1)")
+for _nm, _call in (
+        ("a param is the height", "[disc(1), disc(1) |> move((0, 0, w))]"),
+        ("two levels", "[disc(1), disc(1) |> move((0, 0, 1))]"),
+        ("a tilt", "[disc(1), disc(1) |> rotx(0.4)]"),
+        ("a solid in the list", "[disc(1), cube(1)]"),
+        ("a point off the plane", "[(0, 0, 0), (1, 0, 0), (0, 1, w)]"),
+        ("a column", "linear(4, (0, 0, w)) of { disc(0.1) }")):
+    POS[f"a solid hull: {_nm}"] = _HULL.format(_call, "")
+    NEG[f"a solid hull: {_nm}"] = ("E-SORT", _HULL.format(_call, " |> extrude(0.1)"))
+for _nm, _code, _call in (
+        ("a number", "E-SORT", "[cube(1), 3]"),
+        ("a frame", "E-SORT", "frame(origin: (0, 0, 1), normal: (0, 0, 1))"),
+        ("a frame set", "E-SORT", "ring(5, 1)"),
+        ("a halfspace", "E-CAP", "halfspace(normal: (0, 0, 1))"),
+        ("two halfspaces", "E-CAP", "halfspace(normal: (0, 0, 1)) ∩ halfspace(normal: (1, 0, 0))"),
+        ("a face of a solid", "E-CAP", "planar(normal: (0, 0, 1)) on cube(1)")):
+    NEG[f"hull of {_nm}"] = (_code, _HULL.format(_call, ""))
+POS["a hull of bounded, pointed and path operands"] = _HULL.format(
+    "[cube(1) ∩ halfspace(normal: (0, 0, 1)), circle(1), point(0, 0, 2), group([(1, 2, 3)])]", "")
+for _nm, _call in (("loose", "ends, disc(1)"), ("in a pipe", "disc(1)) |> hull((1, 0)")):
+    POS[f"a hull of operands {_nm} is flat"] = _HULL.format(_call, " |> extrude(0.1)")
+# `flat:` states the sort, where the text does not show it
+for _nm, _call in (("a param is the height", "disc(1) |> move((0, 0, w)), (3, 0, w), flat: true"),
+                   ("a tilt", "[disc(w) |> rotx(1), (3, 0, 0)], flat: true"),
+                   ("in a pipe", "disc(w)) |> hull((3, 0, w), flat: true")):
+    POS[f"a hull stated flat: {_nm}"] = _HULL.format(_call, " |> extrude(0.1)")
+NEG["a hull stated solid"] = ("E-SORT", _HULL.format("disc(1), flat: false", " |> extrude(0.1)"))
+NEG["`flat:` of a hull is a word"] = ("E-ARG", _HULL.format("disc(1), flat: 1", ""))
+NEG["a hull has no other argument"] = ("E-ARG", _HULL.format("disc(1), ruled: true", ""))
+NEG["a hull of nothing is E-ARG"] = ("E-ARG", _HULL.format("", ""))
+NEG["a hull checks each loose operand"] = ("E-SORT", _HULL.format("cube(1), 3", ""))
 NEG["a shape named after a head is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
 hull = shape {
   part s = sphere(0.2)

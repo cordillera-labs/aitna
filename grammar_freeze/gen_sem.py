@@ -832,6 +832,95 @@ BOUNDARY = [
     ("revolve_flat_sector", "d = sector(1, 0, pi / 2) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
     # `bevel` of a flat region has no effect (AF-95)
     ("bevel_flat_region", "d = quad(1) |> bevel(0.1) |> extrude(0.1)\n", "W-BEVEL-FLAT"),
+    # `hull(a, b)` is `hull([a, b])` (AF-94)
+    ("hull_two_args", "d = hull(cube(1), sphere(1))\n", "CLEAN"),
+    ("hull_no_args", "d = hull()\n", "E-ARG"),
+    # `hull` (op-sem §3.6): the text decides between a flat region and a solid, and a
+    # value without points is refused. `extrude` reads the sort.
+    ("hull_flat_moved_in_the_plane",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1), disc(1) |> move((w, 0, 0))]) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_one_level_above_zero",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1) |> move((0, 0, 0.5)), disc(1) |> move((w, 0, 1 - 0.5))]) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_level_below_zero",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1) |> move((0, 0, -0.5)), (1, w, -0.5)]) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_turned_and_scaled",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(w), quad(1) |> rotz(0.3) |> scale(w)]) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_2d_points",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([(0, 0), (1, 0), (0, w)]) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_closed_path",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(circle(1)) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_weld",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(weld([disc(1), disc(1) |> move((1, 0, 0))])) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_radial",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(radial(6, w) of { disc(0.1) }) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_map",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(map(4) of { i: index -> disc(0.1) |> move((i, 0, 0)) }) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_linear",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(linear(4, (w, 0, 0)) of { disc(0.1) }) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_an_arc",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1), arc((0, 0, 0), 2, 0, 1)]) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_hull",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(hull([disc(1), disc(1) |> move((1, 0, 0))])) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_name",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(ends) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_stated_flat",
+     "fn slot(a: Surface): Surface = hull(a, a |> move((1, 0, 0)), flat: true)\n"
+     "s = shape {\n  param w: distance in 0..2 = 1\n"
+     "  part a = slot(disc(0.2) |> rotx(1)) |> extrude(0.1)\n"
+     "  part b = disc(1) |> move((0, 0, w)) |> hull((3, 0, w), flat: true) |> extrude(0.1)\n}\n",
+     "CLEAN"),
+    ("hull_stated_solid", "d = hull(disc(1), flat: false) |> extrude(0.1)\n", "E-SORT"),
+    ("hull_flat_is_a_word", "d = hull(disc(1), flat: 1)\n", "E-ARG"),
+    ("hull_no_other_argument", "d = hull(disc(1), ruled: true)\n", "E-ARG"),
+    ("hull_solid_a_param_is_the_height",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1), disc(1) |> move((0, 0, w))]) |> extrude(0.1)\n}\n", "E-SORT"),
+    ("hull_solid_two_levels",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1), disc(1) |> move((0, 0, 1))]) |> extrude(0.1)\n}\n", "E-SORT"),
+    ("hull_solid_a_tilt",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1), disc(1) |> rotx(0.4)]) |> extrude(0.1)\n}\n", "E-SORT"),
+    ("hull_solid_a_solid_in_the_list",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1), cube(1)]) |> extrude(0.1)\n}\n", "E-SORT"),
+    ("hull_solid_a_point_off_the_plane",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([(0, 0, 0), (1, 0, 0), (0, 1, w)]) |> extrude(0.1)\n}\n", "E-SORT"),
+    ("hull_solid_a_column",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(linear(4, (0, 0, w)) of { disc(0.1) }) |> extrude(0.1)\n}\n", "E-SORT"),
+    ("hull_of_a_number",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([cube(1), 3])\n}\n", "E-SORT"),
+    ("hull_of_a_frame",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(frame(origin: (0, 0, 1), normal: (0, 0, 1)))\n}\n", "E-SORT"),
+    ("hull_of_a_frame_set",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(ring(5, 1))\n}\n", "E-SORT"),
+    ("hull_of_a_halfspace",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(halfspace(normal: (0, 0, 1)))\n}\n", "E-CAP"),
+    ("hull_of_two_halfspaces",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(halfspace(normal: (0, 0, 1)) ∩ halfspace(normal: (1, 0, 0)))\n}\n", "E-CAP"),
+    ("hull_of_a_face_of_a_solid",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull(planar(normal: (0, 0, 1)) on cube(1))\n}\n", "E-CAP"),
     # the default `up` of a pivot turns the part (AF-138)
     ("seat_turn", "d = shape {\n  part a = cube(1)\n  joint j = hinge a to:pivot((0, 0, 0.2)) "
      "-> q: angle in 0..1 rest: 0\n}\n", "W-SEAT-TURN"),
