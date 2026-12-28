@@ -28,7 +28,7 @@ Step 3 of the smooth-loft plan: one smooth surface through N sections, `ruled: t
 IR 7.0 (#74). On `feat/loft-sections`: rounded regions and any polygon are sections, and
 closed sections line up automatically (both ruled 2026-12-28; plan §11). `round(r)`
 of a flat region is one exact outline for every reader (`feat/region-round`, AF-90). AF-92,
-AF-98, AF-99 and AF-100 wait for triage. Next: regions as geometry (step 2), the end of `skin` (step 4), an eval round
+AF-98, AF-99 and AF-151 wait for triage. Next: regions as geometry (step 2), the end of `skin` (step 4), an eval round
 (step 6), the car (step 7).
 
 ## 2026-12-28 — shading normals from the denoted surface (`feat/smooth-normals`)
@@ -404,7 +404,7 @@ all until `B-OVERSEAT` is built.
    also takes `grammar_freeze/clash_divergences.json` and the `not_run` rows.
    The severity table is proposed in
    [agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md)
-   and waits for a ruling (one open question: `B-FLOAT`).
+   and RATIFIED 2026-12-28 (`B-FLOAT` becomes `W-FLOAT`). Next: the sweep.
 1. ~~**`B-CLASH`**~~ **BUILT 2026-12-28** (`review/clash.rs`; DECISIONS,
    "`B-CLASH` in the Rust core"). The CLI, the wasm
    module and the IDE run it at both motion tiers, and `Review::not_run` announces

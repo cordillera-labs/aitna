@@ -4266,7 +4266,10 @@ with a tolerance. `manifold-rust` carries one real, acknowledged gap in the
 same input class — its port of the gear test is `#[ignore]` pending
 BatchBoolean precision (`src/manifold_tests/complex.rs:283`), and the crate's
 3-way fold output went non-manifold where upstream's stayed valid — so the
-gate stays as the guard against that. The structural fix for the input class
+gate stayed as the guard against that. **Since 2026-12-28, with `manifold-rust`
+0.10.0, the kernel's own output skips the crossing test, and `csg::boolean` proves
+that each result is closed** (DECISIONS, "The kernel's own output skips the crossing
+test, and a review rule reports it"). The structural fix for the input class
 is upstream of the kernel entirely, and it SHIPPED the same day: a weld/union
 group of same-slab extrusions composes as an exact 2-D union and extrudes once
 (DECISIONS, "A same-slab extrusion group composes in 2-D, not in the 3-D
@@ -6912,3 +6915,16 @@ a wall thinner than that counts one hit of two, so a point in the AIR behind the
 as inside. A ray that clips the corner of a thin tube does the same at any wall thickness.
 `B-CLASH`, `B-OVERLAP` and `B-HIDDEN` therefore confirm a witness with the winding number
 before they report. A new rule that asks "is this point inside" must do so too.
+
+## A cutter whose mesh lines run along those of the skin leaves an open edge in Blender (2026-12-28)
+
+The lamp pocket of `night_runner` cuts a thick smooth loft with another thick loft that
+samples the SAME surface function. Both meshes stepped in multiples of 0.01 of one
+station, so the edges of the cutter ran on the edges of the skin, or crossed them at a
+very small angle. Rust gave a closed solid. The EXACT boolean of Blender gave vertices so
+close together that the weld of `mesh_metrics` merged them, and `mesh_equiv` reported
+`closed ref=False cand=True`. Volume, box and probes agreed.
+
+The cure is in the asset: move the cutter off the lattice. The pocket is 0.0073 of a
+station longer than the lens at each end, and its long edges lie between two mesh lines
+of the skin. Do not read such a report as a defect of the Rust kernel.

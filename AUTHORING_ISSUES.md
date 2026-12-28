@@ -1939,8 +1939,8 @@ One `mesh_equiv` golden moved as well, with Alex's approval: `maintenance_gantry
 `upper__arm__service__inspection_flap`. The old golden held the flap 1.2 above its
 bracket, where the defect left it. Both kernels now put it on the bracket.
 
-**OPEN: the head of `work_lamp` is 0.37 from its hinge.** `B-SEAT` now reports it. The
-asset is not repaired.
+The head of `work_lamp` was 0.37 from its hinge, and the flap of `maintenance_gantry` cut
+into its bracket. Both assets have a new design (2026-12-28), and neither fault is left.
 
 **OPEN, and silent:** a port that is hand-built from literals names no part, so
 its payload stays with the instance as a whole. No diagnostic says so.
@@ -2580,6 +2580,13 @@ now runs in the frame the author wrote, and the pose applies to the result
 boolean"). Still open: two operands that EACH carry the turn, `(a |> roty(t)) ∖ (b
 |> roty(t))`, have no common authored frame.
 
+That spelling is PARTLY closed by the exemption for the kernel's own output
+(DECISIONS, "The kernel's own output skips the crossing test"). Seven angles were
+tried with the collar. Five now export a closed mesh, whose volume is that of the
+unturned part to 7 digits, and the review gives `W-SELF-CROSS` (0.7e-6 to 1.3e-6 deep, 564 to 1174
+pairs): the slivers are still there. The angles 0.3 and 1.1 still stop, with `boolean
+operand a is not a closed oriented surface`.
+
 ```
 x = shape {
   let bell = (cone(0.075, 0.1, 0.02) |> move((0, 0, -0.05))) ∖ (cone(0.07, 0.094, 0.0144) |> move((0, 0, -0.053)))
@@ -3047,6 +3054,36 @@ Each one is legal, and each one gives a wrong or a surprising result.
 
 ---
 
+## AF-76 — four things found while two corpus models got a new design
+
+**Kind:** mixed, one repro each · found with `work_lamp` and `maintenance_gantry`
+(2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+**1. `fill` does not realize.** Both checkers accept `part a = fill(∂ cube(1))`, the
+example of the cheatsheet. Rust drops the part (`EvalError: unsupported head 'fill'`), and
+the Python build gives 0 parts. There is also no way to turn a `polyline` meridian into a `Solid`: a
+closed `revolve` is a `Surface`, so no boolean accepts it.
+
+**2. A mount on `@ center` moves when the host grows.** A ring mounted on the underside of a
+lamp base was concentric. A cord joined to the base on one side then moved the ring by
+0.05, because `planar(…) on base @ center` is the centre of the bounding box. No
+diagnostic said so. Only a render showed it.
+
+**3. A lens through a tilted face is refused in Rust.** A cone and a coaxial cylinder that
+passes through its end face, both turned by `roty(pi / 2 + 0.45)`: the union of two such
+pairs with other solids gives `boolean operand a self-intersects` at 7 of 11 positions
+along Z. The kernel stores float32, so the tilted end face is not flat. The same pair on a
+cardinal axis passes at all 11.
+
+**4. Two rules do not see a relation inside a nested instance.** `B-LOOSE` reports two parts
+that an `attach` or a joint of the sub-shape relates. The id of an anchor two instances
+down also differs: `upper::arm::service::pin_ax` in Python, and
+`upper::arm__service__pin_ax` in Rust. `ir_equiv` fails on it.
+
+---
+
 ## AF-90 — `round(r)` on a flat region gives sharp corners
 
 **Kind:** silent wrong output, both kernels · found while `loft` learned to read rounded
@@ -3230,7 +3267,7 @@ hollow rounded plate.
 
 ---
 
-## AF-100 — `B-OVERLAP` between a flat part and a solid differs between the kernels
+## AF-151 — `B-OVERLAP` between a flat part and a solid differs between the kernels
 
 **Kind:** divergence of the review, tier `animation` · found with the probe of AF-90 (2026-12-28) · it
 does not need `round`
@@ -3241,3 +3278,124 @@ A `disc(0.4)` part and a `cube(0.04)` part at the origin cross each other. Rust 
 Blender does not. For a `quad` part both report it.
 
 **Proposed fix.** Decide whether a flat part can overlap a solid, and give both kernels that rule.
+
+---
+
+## AF-150 — Python shares one material between the copies of a named sub-assembly
+
+**Kind:** Python evaluator, silent · (2026-12-28)
+
+```
+import "lib/piston_ram" as pr
+x = shape {
+  let v = pr.strut()
+  part p = linear(count: 2, offset: (0.5, 0, 0)) of { v }
+}
+```
+
+With `of { pr.strut() }`, both kernels give each copy its own `mid`. With the `let`,
+Python gives both copies the `mid` of the first, and Rust does not. The colours are
+the same. The difference is the number of GLB material slots.
+
+`test_naming_law` finds it on `portal_harbor_crane` (`part rams`), but only when the
+random sample picks that site, so the Python gate fails on some runs. Replay:
+`python3 -m aitna.test_naming_law --seed=3430152730`.
+
+**Probable cause, not proved.** Python evaluates the `let` once and reuses the value,
+materials included. **Proposed fix.** Decide which grouping `spec/aitna_asset_ir.md`
+means, then make the two kernels agree.
+
+## AF-80 — `scale` after `extrude` does not scale the height
+
+**Kind:** both kernels, SILENT · found in the rebuild of `night_runner` (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part a = quad(1, 1) |> extrude(1) |> scale(0.1)
+  part b = quad(1, 1) |> extrude(1) |> scale((1, 1, 0.1))
+  part c = cyl(0.5, 1) |> scale((1, 1, 0.1))
+}
+```
+
+`a` is 0.1 × 0.1 × 1, and its volume is 0.01, not 0.001. `b` keeps its height of 1.
+`c` is correct. The scale reaches the profile of the extrude, and nothing scales the
+extrude distance. The Blender reference gives the same meshes, so no
+differential gate can see it. The checker reports nothing.
+
+**Proposed fix.** Apply a scale to the solid that `extrude` makes, in both kernels.
+Until then, scale the profile and write the distance.
+
+## AF-81 — `finish part.front` on a curved panel paints a part of the front
+
+**Kind:** Rust realizer, SILENT · found in the rebuild of `night_runner` (2026-12-28)
+
+**STATUS — OPEN, untriaged.** Not checked in the Blender reference.
+
+```
+x = shape {
+  fn rib(x: Scalar): Path = catmull([(x, -0.8, 0), (x, -0.5, 0.6), (x, 0, 0.8), (x, 0.5, 0.6), (x, 0.8, 0)])
+  part hood = loft([rib(0), rib(0.4), rib(0.8), rib(1.2)]) |> double_sided(front: outer, back: inner) |> thicken(0.012)
+  finish hood with: material(base_colour: (0, 0, 0))
+  finish hood.front with: material(base_colour: (1, 0, 0))
+}
+```
+
+The front face of the slab has about 2.9 m² of area, and 1.6 m² gets the red
+material. `select.rs::side` finds the one axis that the faces look along most, and it
+keeps a face only when its normal is within 60° of that axis. This is right for a flat
+slab. A curved panel has no such axis, so its steep flanks keep the base material, and
+the border follows the mesh facets.
+
+An author wants this for a painted panel: only the outer skin needs the texture. The
+inner skin of the car takes one half of the texture atlas for nothing.
+
+**Proposed fix.** Let `thicken` record the side of each face, and let `.front` read
+the record. Until then, `.front` on a curved slab should be a refusal with a message.
+
+## AF-82 — the first and the last span of a smooth loft are flatter than the design
+
+**Kind:** language gap · found in the rebuild of `night_runner` (2026-12-28)
+
+**STATUS — OPEN, untriaged.** The result is correct per the spec (op-sem §3.4, doubled
+end sections). It is a design cost, not a kernel defect.
+
+```
+x = shape {
+  fn row(x: Scalar): Path = catmull([(x, -0.5, x * x), (x, 0, x * x), (x, 0.5, x * x)])
+  part near = loft([row(0), row(0.3), row(0.6), row(0.9)])
+}
+```
+
+The sections lie on `z = x²`. The surface is up to 11 mm away from it, in the last span.
+At an end section the tangent is the chord to the next section. So two panels that
+sample ONE surface meet at a shut line with two different normals, and a highlight
+breaks there.
+
+**The workaround in the car.** Give a panel one section more than it needs at an edge,
+and cut that span away with a boolean. Or make one loft of both panels, and cut the shut
+line through it.
+
+**Proposed fix.** Two candidates. A region of a surface as a part
+(`S @ (a..b, c..d) |> thicken`, step 2 of the smooth-loft plan) cuts both panels from one
+surface with no boolean. Or an optional tangent at the end sections, which §7 of that plan
+leaves out.
+
+## AF-83 — `B-OVERLAP` reads a wheel as deep inside a thin skin
+
+**Kind:** review, both kernels · found in the rebuild of `night_runner` (2026-12-28)
+
+**STATUS — FIXED on main by #77**, which confirms the witness. On the default car four false
+overlaps are gone, and `body_shell` in `body_sides` falls from 173 mm to 6 mm. The cause was known: RESEARCH, "The parity walk calls a
+point in the air inside when the ray clips a corner", and TECH_DEBT.
+
+The body skin of the car is 12 mm thick, so no point can be more than 6 mm deep in it.
+In 12 of 26 parameter vectors, `aitna review --tier=animation` reports a wheel part 55 to
+274 mm deep in `body_sides`. The ray goes along +Z from a point of the wheel and grazes the
+edge of a cut, where less than 0.1 mm of skin remains. A thin panel with many cuts meets
+such a ray often. For one version of the car, Blender reported the left wheel and Rust the
+right one, and `geo_review_equiv` failed.
+
+**Proposed fix.** Confirm the witness of `B-OVERLAP` with the winding number, as
+`B-CLASH` does (`review/clash.rs::winds`).
