@@ -42,7 +42,8 @@ fn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))
 # `soft` is 1 as a float. Steelwork does not need the exact tier, and the float tier
 # evaluates in a fraction of the time.
 let soft: Scalar = varpi / varpi
-fn bar(a: Vec, b: Vec, r: Scalar): Solid = sweep(ngon(6, r * soft)) along (segment(a * soft, b * soft))
+# A bar starts a hair past a, so two bars that meet at a node share no vertex.
+fn bar(a: Vec, b: Vec, r: Scalar): Solid = sweep(ngon(6, r * soft)) along (segment(a * (0.996 * soft) + b * 0.004, b * soft))
 fn slab(centre: Vec, extent: Vec): Solid = cube(extent * soft) |> move(centre * soft)
 # a post, tapered from a lower section to an upper section
 fn taper(foot: Vec, foot_w: Scalar, foot_d: Scalar, head: Vec, head_w: Scalar, head_d: Scalar): Solid = loft(
@@ -554,8 +555,8 @@ portal_harbor_crane = shape {
 
   # ======================= the rams ==========================
   fn foot_uv(x: Scalar): Scalar = 0.5 + x / 0.42
-  part ram_foot_a = ch.clevis(bend: ram_tilt(cycle), pin_radius: 0.02, tongue_width: 0.05, arm_length: 0.1, arm_thickness: 0.04, stock: 0.014)
-  part ram_foot_b = ch.clevis(bend: ram_tilt(cycle), pin_radius: 0.02, tongue_width: 0.05, arm_length: 0.1, arm_thickness: 0.04, stock: 0.014)
+  part ram_foot_a = ch.clevis(bend: ram_tilt(cycle), pin_radius: 0.02, tongue_width: 0.05, arm_length: ram_arm, arm_thickness: 0.04, stock: 0.014)
+  part ram_foot_b = ch.clevis(bend: ram_tilt(cycle), pin_radius: 0.02, tongue_width: 0.05, arm_length: ram_arm * soft, arm_thickness: 0.04, stock: 0.014)
   attach ram_foot_a to:(plat_top @ (0.5 - 0.07 / 0.42, 0.5 + 0.42 / 1.04)) by:ram_foot_a.foot
   attach ram_foot_b to:(plat_top @ (0.5 + 0.07 / 0.42, 0.5 + 0.42 / 1.04)) by:ram_foot_b.foot
   # both rams ride one foot; the feet turn together. An array, because a finish on
@@ -601,7 +602,7 @@ portal_harbor_crane = shape {
   attach boom_head to:on_boom
   finish boom_head with: graphite
   let lit: Material = material(base_colour: (0.9, 0.9, 0.85), emission: (1, 0.92, 0.75), emission_strength: 12 * lamp_power, roughness: 0.25)
-  fn lamp_y(k: Scalar): Scalar = mixn(knee, neck, 0.2 + 0.32 * k)
+  fn lamp_y(k: Scalar): Scalar = mixn(knee, neck, 0.30 + 0.28 * k)
   part flood_cases = map(count: 3) of { k: index -> slab((0, lamp_y(k), -half_d(lamp_y(k)) - 0.014), (0.07, 0.022, 0.012)) } |> move(-1 * boom_seat)
   part flood_lamps = map(count: 3) of { k: index -> slab((0, lamp_y(k), -half_d(lamp_y(k)) - 0.0205), (0.06, 0.016, 0.002)) } |> move(-1 * boom_seat)
   attach flood_cases to:on_boom
@@ -614,7 +615,7 @@ portal_harbor_crane = shape {
   let rope_min: Scalar = rope_at(0)  # the ropes are shortest at the start of the cycle
   let rope_shift: distance = (rope_at(cycle) - rope_at(0)) / 3
   fn falls(inner: Scalar, outer: Scalar, sink: Scalar): Group = map(count: 4) of { k: index ->
-    annulus(inner, outer) |> extrude(rope_min) |> move(tip + (-0.036 + 0.024 * k, sheave_r, -rope_min - sink)) }
+    sweep(annulus(inner, outer)) along (segment(tip + (-0.036 + 0.024 * k, sheave_r, -rope_min - sink), tip + (-0.036 + 0.024 * k, sheave_r, -sink))) }
   anchor tip_axis = axis(segment(tip + (-0.1, 0, 0), tip + (0.1, 0, 0)))
   let hoist_way: Path = segment((0, 0, 0), (0, 0, -1))
   part falls_a = falls(0.0049, 0.0054, 0)
@@ -632,9 +633,11 @@ portal_harbor_crane = shape {
   finish falls_c with: rope_steel
   finish falls_d with: rope_steel
   finish crosshead with: safety_yellow
-  # sheaves and the winch turn with the rope
-  fn sheave(r: Scalar): Surface = annulus(0.0095, r) ∖ (disc(0.18 * r) |> move((0.62 * r, 0, 0))) ∖ (disc(0.18 * r) |> move((-0.31 * r, 0.537 * r, 0))) ∖ (disc(0.18 * r) |> move((-0.31 * r, -0.537 * r, 0)))
-  part tip_sheaves = map(count: 4) of { k: index -> sheave(sheave_r - 0.0058) |> extrude(0.008) |> move((0, 0, -0.004)) |> roty(pi / 2) |> move(tip + (-0.036 + 0.024 * k, 0, 0)) }
+  # sheaves and the winch turn with the rope: a hub, a rim and six spokes on +Z
+  fn sheave(r: Scalar, thick: Scalar): Group = group([
+    annulus(0.0095 * soft, 0.0145) |> extrude(thick), annulus(0.78 * r, r) |> extrude(thick * soft),
+    place(ring(count: 6, radius: 0)) of { slab((0.44 * r + 0.0060, 0, thick / 2), (0.75 * r - 0.0110, 0.0040, 0.7 * thick)) }])
+  part tip_sheaves = map(count: 4) of { k: index -> sheave(sheave_r - 0.0058, 0.008) |> move((0, 0, -0.004)) |> roty(pi / 2) |> move(tip + (-0.036 + 0.024 * k, 0, 0)) }
   joint tip_spin = hinge tip_sheaves on luff_drive to:tip_axis -> a = (rope_at(0) - rope_at(cycle)) / sheave_r
   finish tip_sheaves with: safety_yellow
 
@@ -652,8 +655,10 @@ portal_harbor_crane = shape {
   let stay_shift: distance = stay_len(cycle) - stay_len(0)
   let stay_min: Scalar = stay_len(pi) - 0.01
   let mast_head: Vec = (travel_at(0), mast_y, mast_z)
-  part stays_outer = map(count: 2) of { k: index -> annulus(0.0034, 0.0040) |> extrude(stay_min) |> rotx(-pi / 2) |> move((mast_x * zig(k), 0, turn_r)) |> rotx(stay_tilt(0), about: origin) |> move(mast_head) }
-  part stays_inner = map(count: 2) of { k: index -> cyl(0.0030, stay_min) |> rotx(pi / 2) |> move((mast_x * zig(k), stay_len(0) - stay_min / 2, turn_r)) |> rotx(stay_tilt(0), about: origin) |> move(mast_head) }
+  # the point at `out` along the rope of the built pose, on the side k
+  fn stay_pt(k: Scalar, out: Scalar): Vec = mast_head + (mast_x * zig(k), cos(stay_tilt(0)) * out - sin(stay_tilt(0)) * turn_r, sin(stay_tilt(0)) * out + cos(stay_tilt(0)) * turn_r)
+  part stays_outer = map(count: 2) of { k: index -> sweep(annulus(0.0034, 0.0040)) along (segment(stay_pt(k, 0), stay_pt(k, stay_min))) }
+  part stays_inner = map(count: 2) of { k: index -> sweep(disc(0.0030)) along (segment(stay_pt(k, stay_len(0) - stay_min), stay_pt(k, stay_len(0)))) }
   joint stay_swing = hinge stays_outer on slew_drive to:(axis(segment(mast_head + (-0.1, 0, 0), mast_head + (0.1, 0, 0)))) -> a = stay_tilt(cycle) - stay_tilt(0)
   joint stay_reach = slide stays_inner on stay_swing to:(segment((0, 0, 0), (0, cos(stay_tilt(0)), sin(stay_tilt(0))))) -> s = stay_shift
   finish stays_outer with: rope_steel
@@ -700,7 +705,7 @@ portal_harbor_crane = shape {
   part winch_drum = group([
     drum_x(0.026, 0.172) |> move(winch),
     map(count: 22) of { k: index -> annulus(0.02, 0.0285) |> extrude(0.0045) |> roty(pi / 2) |> move(winch + (-0.0800 + 0.0073 * k, 0, 0)) },
-    map(count: 3) of { k: index -> sheave(0.038) |> extrude(0.004) |> roty(pi / 2) |> move(winch + (-0.088 + 0.086 * k, 0, 0)) }])
+    map(count: 3) of { k: index -> sheave(0.038, 0.004) |> roty(pi / 2) |> move(winch + (-0.088 + 0.086 * k, 0, 0)) }])
   joint winch_turn = hinge winch_drum on slew_drive to:(axis(segment(winch + (-0.1, 0, 0), winch + (0.1, 0, 0)))) -> a = (rope_at(0) - rope_at(cycle)) / 0.028
   finish winch_drum with: rope_steel
 
@@ -763,7 +768,7 @@ portal_harbor_crane = shape {
   part portal_kit = group([
     railing((-0.243, -0.243, 0), (0.243, -0.243, 0), 8), railing((0.243, -0.243, 0), (0.243, 0.15, 0), 7),
     railing((0.243, 0.243, 0), (-0.243, 0.243, 0), 8), railing((-0.243, 0.243, 0), (-0.243, -0.243, 0), 8),
-    ladder((base_half + 0.034, half_gauge, sill_top) + down, (0.262, 0.19, 0.055), (0, 0.016, 0), 26)])
+    ladder((base_half + 0.034, half_gauge, sill_top - 0.006) + down, (0.262, 0.19, 0.055), (0, 0.016, 0), 26)])
   part sill_steps = ladder((base_half + 0.105, half_gauge, 0.065) + down, (base_half + 0.105, half_gauge, sill_top) + down, (0, 0.016, 0), 5)
   attach sill_steps to:(portal_top @ center)
   finish sill_steps with: safety_yellow

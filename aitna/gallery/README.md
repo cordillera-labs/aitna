@@ -26,6 +26,25 @@ geometry's arc-length U.
   along every fracture edge — `sweep (disc) along (edges <fractured group>)` traced with a
   travelling `flow`. Fracture + edge geometry + emission compose.
 
+## Working machine
+
+- **portal_harbor_crane** — a level-luffing dockside crane at 1:20 (one unit is 20 m) that
+  unloads a barge into a hopper, or sets a container or a coil on a trailer.
+  - **One clock, `cycle`, drives 38 joints.** The author states the radius and the
+    height of the load; the luffing angle, the rope length, the stroke of the rams, and the turn of
+    the winch, the sheaves, the wheels and the cable reel follow from them.
+  - **Mechanisms from `assets/lib`:** two `clevis` feet carry two `strut` rams, a
+    `guide` moves the ballast outboard with the load, a `yoke` points the searchlight at it. Each
+    payload rides a `pad`. The rams close a loop with the boom (the cosine rule), so their eyes
+    stay on the boom's pin at every angle.
+  - **19 build params:** the tool (grab, container spreader, hook block), boom, tower, portal
+    and gauge sizes, lattice bays, cab side, outreach and inreach, drop angle, travel, carry
+    height, paint, wear, lamps, and the harbor on or off. The load path derives from the sizes, so
+    every combination clears its own quay.
+  - The review at the `mechanism` tier raises nothing, at the default and at 240 seeded random
+    settings (`rust/aitna-cli/tests/portal_harbor_crane.rs` holds the ends of the domains).
+  - The IDE copy is one file: `ide/tools/sync-examples.mjs` folds the library units in.
+
 ## Textured surfaces + data-vis (charted-elements steps 3–4a, 2026-07-10)
 
 Pieces for the chart-UV substrate (`uv:chart`) and channel-valued textures. These need an
