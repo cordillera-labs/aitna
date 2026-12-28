@@ -169,10 +169,10 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
         Geo::Weld { fillet, .. } => h.f64(*fillet),
         Geo::Smin { k, .. } => h.f64(*k),
         Geo::Offset { distance, .. } => h.f64(*distance),
-        Geo::Bevel { width, segments, flat, .. } => {
+        Geo::Bevel { width, segments, faces, .. } => {
             h.f64(*width);
             h.u64(*segments as u64);
-            if *flat {
+            if faces.is_some() {
                 h.byte(1);
             }
         }

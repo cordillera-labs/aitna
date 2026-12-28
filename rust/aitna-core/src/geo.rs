@@ -20,6 +20,15 @@ use serde_json::Value;
 
 /// Default cut count for a `Bevel` whose wire omits `segments` (pre-2.1 IR):
 /// a single flat chamfer, matching the `bevel` op default.
+/// What the cuts of a `Bevel` are, when they are not samples of an arc. A reader refuses
+/// another word.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CutFaces {
+    /// Each cut is a flat face with sharp edges.
+    Flat,
+}
+
 fn bevel_segments_default() -> i64 {
     1
 }
@@ -336,8 +345,8 @@ pub enum Geo {
         segments: i64,
         /// A `bevel` with more than one cut: each cut is a flat face with sharp edges,
         /// and not a sample of an arc. Absent for a `round` and for one cut (IR 7.0).
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        flat: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        faces: Option<CutFaces>,
     },
 
     /// A boolean (`union` / `diff` / `intersect`).

@@ -405,7 +405,8 @@ s |> round(SEL, radius:r)         round just SEL; round(r) alone = all edges. `r
 s |> bevel(r, segments:n)         n FLAT faces with sharp edges across the edge (alias `cuts:`), as on
                                   a gem: 1 = the 45° chamfer (the default). Never shaded smooth, and no
                                   quality setting changes the count. Also `bevel(SEL, radius:r, segments:n)`.
-                                  Corners are always `corner: mitre`; there is no `taper:` yet.
+                                  The corners of a `bevel` are `corner: mitre`, and those of a `round` are
+                                  balls (no `corner:` on it). There is no `taper:` yet.
 ```
 Selectors must survive parameterization: prefer `faces from <operand>` for
 boolean-made faces (it alone tells two equal cuts apart), the shape selectors for

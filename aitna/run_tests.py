@@ -2309,6 +2309,7 @@ for _w, _e in (("a count on a round", "round(0.05, segments: 3)"),
                ("cuts on a round", "round(0.05, cuts: 3)"),
                ("a taper on a bevel", "bevel(0.05, taper: 0.1)"),
                ("a taper on a round", "round(0.05, taper: 0.1)"),
+               ("a mitre on a round", "round(0.05, corner: mitre)"),
                ("a corner that no kernel makes", "bevel(0.05, corner: sphere)")):
     NEG["E-ARG " + _w] = ("E-ARG", f"g = shape {{\n  part p = cube(1) |> {_e}\n}}\n")
 NEG["E-ARG made: takes the name of an op"] = ("E-ARG", """

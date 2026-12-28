@@ -3827,5 +3827,42 @@ A range on another path (`sweep(…) along (rail @ 0.2..0.7)`) is now an error i
 
 **Kind:** a silent ignore · found with the CLI (2026-12-28)
 
-**STATUS — FIXED (2026-12-28).** `taper:` is `E-ARG`. `corner: mitre` stays, because it names what both
-kernels do (`faceted_gem` and `chamfered_hex_nut` write it), and each other word is `E-ARG`.
+**STATUS — FIXED (2026-12-28).** `taper:` is `E-ARG`. `corner: mitre` stays on `bevel`, because it names what both
+kernels do (`faceted_gem` and `chamfered_hex_nut` write it), and each other word is `E-ARG`. `round` takes
+no `corner:`, because its arcs meet in a ball.
+
+---
+
+## AF-214 — `∂ (planar(…) on s)` takes the facets of a bore that face the same way
+
+**Kind:** a wrong selection in both kernels, silent · found with 200 random partial edges (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+t = shape {
+  let b: Solid = cube((0.68, 0.4, 0.7)) ∖ cyl(0.1, 3)
+  part p = b |> bevel((∂ (planar(normal: (0, 0, 1)) on b)) ∩ (∂ (planar(normal: (0, -1, 0)) on b)), radius: 0.057)
+}
+```
+
+The chamfer is 0.0018 wide and not 0.057. `planar(normal: (0, -1, 0))` names one flat face, but `∂` of
+it reads every facet within 15° of that normal, and the wall of the bore has some. The selector then
+holds short edges of the rim of the bore, and the clamp follows the shortest one.
+
+**Proposed fix.** Let `∂` of a `planar` selector take the ONE face that the chart of the selector names,
+as `finish` does (`planarplane`).
+
+## AF-215 — Blender ends a round on an inner edge of a triangulated flat face
+
+**Kind:** the kernels differ, small · the reference is wrong · found with AF-214 (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+`(cube((0.35, 0.47, 0.7)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))) |> bevel(SEL, radius: 0.034, segments: 4)`
+on the top front edge. A boolean returns the top as triangles, and one inner edge meets the end of the
+bevel. Blender slides the arc along that inner edge, so its end leaves the plane of the side face. Rust ends the
+arc in that plane. The volumes differ by 1e-4, and the areas by up to 9e-3. `_bevel_limit` found the same
+cause for the width (AF-133).
+
+**Proposed fix.** Give Blender a flat face with no inner edge at the ends of the cut.

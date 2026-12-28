@@ -3107,7 +3107,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             child,
             sel,
             segments,
-            flat,
+            faces,
         } => {
             let c = match child.as_deref() {
                 Some(g) => realize_in(g, mat)?,
@@ -3126,7 +3126,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 &m,
                 *width,
                 *segments,
-                *flat,
+                faces.is_some(),
                 picked.as_deref(),
                 &match sel.as_deref() {
                     Some(s) => crate::edges::selector_ends(s, mat)?,
@@ -3134,7 +3134,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 },
                 child
                     .as_deref()
-                    .map(|c| crate::select::Owners::new(c, crate::select::MADE_BY[usize::from(*segments > 1 && !flat)]))
+                    .map(|c| crate::select::Owners::new(c, crate::select::MADE_BY[usize::from(*segments > 1 && faces.is_none())]))
                     .as_ref(),
             )?))
         }
@@ -3865,7 +3865,7 @@ mod tests {
             })),
             sel: None,
             segments: 4,
-            flat: false,
+            faces: None,
         };
         let area = |g: &Geo| {
             let m = realize(g).unwrap().unwrap();

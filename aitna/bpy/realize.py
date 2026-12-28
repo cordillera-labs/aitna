@@ -1570,6 +1570,10 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
         for path in paths:
             for p, back in ((path[0], path[1]), (path[-1], path[-2])):
                 width = min(width, 0.999 * _split_edge(bm, Vector(p), Vector(back)))
+        # the range is read in the frame of the solid and posed after that, so its points are
+        # a rounding away from the vertices, and a rounded key can miss them
+        at = lambda p: tuple(min(bm.verts, key=lambda v: (v.co - Vector(p)).length).co)  # noqa: E731
+        segs = [(at(a), at(b)) for a, b in segs]
     key = lambda co: (round(co[0], 5), round(co[1], 5), round(co[2], 5))
     emap = {frozenset((key(e.verts[0].co), key(e.verts[1].co))): e for e in bm.edges}
     chosen = {emap[k] for k in (frozenset((key(a), key(b))) for a, b in segs) if k in emap}
@@ -1640,7 +1644,7 @@ def _bevel_limit(bm, chosen):
         """How far the corner between two steps moves: along `lp`, and back along `before`."""
         ahead, back = dirs(lp)[0], -dirs(before)[0]
         s = lp.face.normal.dot(ahead.cross(back))
-        if abs(s) < 1e-9:
+        if abs(s) < 1e-4:                        # one line: a vertex is a float32 rounding off it
             return 0.0, 0.0
         c = ahead.dot(back)
         p, n = before.edge in chosen, lp.edge in chosen
@@ -2883,14 +2887,14 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         if segs > 1 and getattr(g, "sel", None) is None and _mesh_plane(obj) is not None:
             bpy.data.objects.remove(obj, do_unlink=True)
             raise ValueError(_loft.NO_ROUND)
-        claim = _made_faces(obj, g.child, G.MADE_BY[segs > 1 and not g.flat])
+        claim = _made_faces(obj, g.child, G.MADE_BY[segs > 1 and g.faces != "flat"])
         if getattr(g, "sel", None) is None:
             obj = _bevel(obj, g.width, segs)     # global — all edges
         else:
             obj = _bevel_selective(obj, g.width, g.sel, mat, segs)
         claim(obj)
         _FIELD.extend(_shade.bevel_field(field, src, _mesh_of(obj), max(1, int(segs)),
-                                         g.flat))
+                                         g.faces == "flat"))
         return obj
 
     if t == "Op":

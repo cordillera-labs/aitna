@@ -376,7 +376,7 @@ class Bevel:
     segments: int = 1                # cut count across the edge: 1 = a single flat 45°
     #                                  chamfer (the `bevel` default); higher = the facets
     #                                  of a `round`, or the flat cuts of a `bevel`.
-    flat: bool = field(default=False, metadata={"wire": "nondefault"})
+    faces: object = field(default=None, metadata={"wire": "nondefault"})   # None | "flat"
     #                                  a `bevel` with more than one cut: each cut is a flat
     #                                  face with sharp edges, never a sample of an arc.
     #                                  Author-set via `segments:`/`cuts:`.

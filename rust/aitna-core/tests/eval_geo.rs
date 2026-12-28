@@ -1157,7 +1157,7 @@ fn region_round_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
-/// The keys `Bevel.flat` and `Edges.span`, byte-exact.
+/// The keys `Bevel.faces` and `Edges.span`, byte-exact.
 #[test]
 fn bevel_cuts_probe_provenance_matches_postfreeze_golden_byte_exact() {
     joint_prov_gate(

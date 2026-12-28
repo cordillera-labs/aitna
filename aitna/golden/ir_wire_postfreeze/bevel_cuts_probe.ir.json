@@ -51,7 +51,7 @@
               ]
             }
           },
-          "flat": true,
+          "faces": "flat",
           "segments": 3,
           "sel": null,
           "width": 0.08
@@ -149,7 +149,7 @@
               ]
             }
           },
-          "flat": true,
+          "faces": "flat",
           "segments": 3,
           "sel": null,
           "width": 0.06
@@ -462,7 +462,7 @@
               ]
             }
           },
-          "flat": true,
+          "faces": "flat",
           "segments": 3,
           "sel": {
             "$": "Edges",

@@ -271,7 +271,7 @@ ASSETS = [
         "aitna/eval/programs/region_round_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__region_round_probe.aitna",
     ),
-    # the keys `Bevel.flat` and `Edges.span`
+    # the keys `Bevel.faces` and `Edges.span`
     (
         "aitna/eval/programs/bevel_cuts_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__bevel_cuts_probe.aitna",

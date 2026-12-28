@@ -553,6 +553,9 @@ def geo_from_json(v: Any) -> Any:
                 raise ValueError(
                     f"geo_from_json: unknown texture operation {v.get('op')!r} "
                     f"(this reader knows {', '.join(G.TEX_OPS)})")
+            if tag == "Bevel" and v.get("faces") not in (None, "flat"):
+                raise ValueError(f"geo_from_json: this reader does not know `faces: "
+                                 f"{v['faces']}` of a Bevel")
             names = {f.name for f in dataclasses.fields(cls)}
             kw = {k: geo_from_json(x) for k, x in v.items() if k in names}
             obj = cls(**kw)

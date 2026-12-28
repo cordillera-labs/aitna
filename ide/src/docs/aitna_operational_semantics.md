@@ -432,12 +432,13 @@ bevel sel? r [segments:n corner:mitre] : Solid → Solid{Faces}  (chamfer; globa
                       arc of `round(r)` at n + 1 points at equal angles. No setting changes n.
 f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/z, rotate, align,
                       bevel, round, offset, shell, extrude, thicken, revolve
-round/offset sel? r [corner:mitre] : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
+round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
                       sel ∈ Path | Group(Path) | radius-number; other sort ⇒ E-SORT
                       a Path|Group selector must carry Incident (a solid edge) ⇒ else E-CAP
                       cap:/ends: take enum literals (round/sphere/flat)
                       `round` is an exact arc: `segments:` or `cuts:` on it ⇒ E-ARG
-                      `corner:` with another word than `mitre`, and `taper:` ⇒ E-ARG
+                      `corner:` on `round` (its arcs meet in a ball), another word than `mitre` on
+                      `bevel`, and `taper:` ⇒ E-ARG
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
                       x, then in y, then in z, in the frame of the solid that the edge is read

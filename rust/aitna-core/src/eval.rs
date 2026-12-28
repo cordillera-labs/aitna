@@ -3946,7 +3946,7 @@ impl<'a> Env<'a> {
                     child: Some(Box::new(subj)),
                     sel,
                     segments,
-                    flat: head == "bevel" && segments > 1,
+                    faces: (head == "bevel" && segments > 1).then_some(crate::geo::CutFaces::Flat),
                 })))
             }
             "extrude" => {

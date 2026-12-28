@@ -147,7 +147,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   sections" below). MAJOR because a 6.x reader cannot draw the node. No field
   changes: a 6.0 wire is a 7.0 wire under a new header. 7.0 also has the
   optional key `made` in a provenance target (see "A made face" below), and
-  the optional keys `Bevel.flat` and `Edges.span` (see "Flat cuts" below). They
+  the optional keys `Bevel.faces` and `Edges.span` (see "Flat cuts" below). They
   join 7.0 because no release holds 7.0 yet: incompatible changes gather in
   one major before it ships. The major closes with the CLI release 0.2.0, so a
   later key of this kind needs 8.0.
@@ -162,12 +162,12 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   `"round"`: the target is only the faces that this op made on the edges of X
   (op-sem §10). The key is absent when the source has no `made:`. A reader refuses
   another word, because a reader that dropped it would paint all of X.
-- **Flat cuts** (wire 7.0). `Bevel.flat: true` says that each of the `segments` cuts
+- **Flat cuts** (wire 7.0). `Bevel.faces: "flat"` says that each of the `segments` cuts
   is a flat face with sharp edges (`bevel(r, segments: n)`, `n` above 1). Without
   it, `segments` above 1 is a `round`: samples of an arc. `Edges.span: [lo, hi]` is
   `edge @ lo..hi`, a part of each selected path by its length, from the end that is
   first in x, then in y, then in z (op-sem §5). Each key is absent when the source
-  does not use it.
+  does not use it, and a reader refuses another word for `faces`.
 - **A loft through three or more sections** (wire 7.0). `loft([a, b, c, …])` is
 
   ```json

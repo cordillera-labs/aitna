@@ -3196,7 +3196,7 @@ class Env:
                 except ValueError as exc:
                     raise EvalError(str(exc))
         return G.Bevel(w, subj, sel=sel, segments=segs,
-                       flat=call.head == "bevel" and segs > 1)
+                       faces="flat" if call.head == "bevel" and segs > 1 else None)
     _xf_round = _xf_bevel
 
     def _xf_shell(self, subj, call):

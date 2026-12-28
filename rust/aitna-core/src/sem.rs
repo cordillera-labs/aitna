@@ -10613,8 +10613,13 @@ impl Sem {
         if get("taper").is_some() {
             self.err("E-ARG", format!("`{h}` has no `taper:` yet: a cut keeps one width along its edge"));
         }
-        if get("corner").is_some_and(|c| !matches!(&c.kind, ExprKind::Name(w) if w == "mitre")) {
-            self.err("E-ARG", format!("`{h}` has one corner, `corner: mitre`"));
+        match get("corner") {
+            Some(_) if h == "round" => self.err("E-ARG", "`round` has no `corner:`: arcs meet in \
+                a ball. For a mitre write `bevel(…, corner: mitre)`".into()),
+            Some(c) if !matches!(&c.kind, ExprKind::Name(w) if w == "mitre") => {
+                self.err("E-ARG", "`bevel` has one corner, `corner: mitre`".into());
+            }
+            _ => {}
         }
     }
 

@@ -7844,8 +7844,11 @@ class Checker:
             self.err("E-ARG", f"`{e.head}` has no `taper:` yet: a cut keeps one width along "
                      "its edge", e)
         c = e.named.get("corner")
-        if c is not None and not (isinstance(c, A.Name) and c.id == "mitre"):
-            self.err("E-ARG", f"`{e.head}` has one corner, `corner: mitre`", e)
+        if c is not None and e.head == "round":
+            self.err("E-ARG", "`round` has no `corner:`: arcs meet in a ball. For a mitre "
+                     "write `bevel(…, corner: mitre)`", e)
+        elif c is not None and not (isinstance(c, A.Name) and c.id == "mitre"):
+            self.err("E-ARG", "`bevel` has one corner, `corner: mitre`", e)
 
     def _scale_uniform(self, e: A.Call) -> bool:
         vecs = [p for p in e.pos if isinstance(p, A.VecLit)]

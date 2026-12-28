@@ -198,9 +198,9 @@ pub fn bevel(
     let m = welded.as_ref().unwrap_or(m);
     let (mut split, mut w, mut inner) = (None, w, Vec::new());
     for &(p, back) in ends {
-        if let Some(rest) = room_past(m, p, back) {
-            w = w.min(0.999 * rest); // the stop must fit on the edge
-            inner.push((p, unit(sub(p, back))));
+        if let Some((p, far)) = end_on_edge(m, p, back) {
+            w = w.min(0.999 * norm(sub(far, p))); // the stop must fit on the edge
+            inner.push((p, unit(sub(far, p))));
         }
     }
     let mut stops: HashMap<[[i64; 3]; 2], ()> = HashMap::new();
@@ -231,8 +231,18 @@ pub fn bevel(
         }
         Some(named) => {
             let mut want: HashMap<[[i64; 3]; 2], ()> = HashMap::new();
+            // The range of a part is read in the frame of the solid and posed after that, so
+            // its points are a rounding away from the vertices, and a rounded key can miss
+            // them.
+            let at = |p: Vec3| match ends.is_empty() {
+                true => p,
+                false => {
+                    let far = |q: &Vec3| norm(sub(*q, p));
+                    r.pos.iter().copied().min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(p)
+                }
+            };
             for (p, q) in named {
-                let (kp, kq) = (key5(*p), key5(*q));
+                let (kp, kq) = (key5(at(*p)), key5(at(*q)));
                 want.insert(if kp <= kq { [kp, kq] } else { [kq, kp] }, ());
             }
             want.extend(stops.keys().map(|k| (*k, ())));
@@ -799,9 +809,12 @@ pub fn bevel(
     Ok(out)
 }
 
-/// The length of the edge of `m` past its inner point `p`, seen from `back`. `None` when `p`
-/// is a vertex already.
-fn room_past(m: &Mesh, p: Vec3, back: Vec3) -> Option<f64> {
+/// The inner point `p` of an edge of `m`, moved onto that edge exactly, and the end of the
+/// edge past it, seen from `back`. `None` when `p` is a vertex already.
+///
+/// A vertex of a boolean is an f32, and `p` is not, so `p` is a rounding off the edge. That
+/// bends the edge, and the offset of a corner on a line that is almost straight goes far.
+fn end_on_edge(m: &Mesh, p: Vec3, back: Vec3) -> Option<(Vec3, Vec3)> {
     let near = 1e-6 * extent(m);
     if m.pos.iter().any(|q| norm(sub(*q, p)) <= near) {
         return None;
@@ -810,10 +823,11 @@ fn room_past(m: &Mesh, p: Vec3, back: Vec3) -> Option<f64> {
     m.tris
         .iter()
         .flat_map(|t| (0..3).map(|k| [t[k], t[(k + 1) % 3]].map(|v| m.pos[v as usize])))
-        .filter(|&[a, b]| on_edge(a, b, p, near))
-        .flatten()
-        .map(|q| dot(sub(q, p), dir))
-        .find(|d| *d > 0.0)
+        .find(|&[a, b]| on_edge(a, b, p, near))
+        .map(|[a, b]| {
+            let (d, far) = (sub(b, a), if dot(sub(b, p), dir) > 0.0 { b } else { a });
+            (add(a, muls(d, dot(sub(p, a), d) / dot(d, d))), far)
+        })
 }
 
 /// Is `p` inside the segment `a`–`b`?
