@@ -5437,7 +5437,7 @@ This amends "A same-slab extrusion group composes in 2-D", which kept
   achievable state"). Six corpus parts have one, and all six are rounding: at most
   4.6e-8 deep.
 
-## `bevel` is flat faces and `round` is the exact arc (RATIFIED by Alex 2026-12-28, NOT BUILT)
+## `bevel` is flat faces and `round` is the exact arc (RATIFIED by Alex 2026-12-28)
 
 A facet count that an author writes is a form, not a detail level. An author can want a
 bevel of exactly three flat cuts, as on a gem.
@@ -5451,6 +5451,10 @@ bevel of exactly three flat cuts, as on a gem.
 WHY: today a `bevel` with more than one segment is shaded smooth, so the count means a
 rough arc in one reading and flat faces in the other. This keeps the rider of 2026-08-15
 that an authored count is denotation. No program in `aitna/` writes a count.
+
+BUILT 2026-12-28 for `bevel` and `round`; the detail options of the export are not built. On the wire a
+`Bevel` with more than one flat cut has `faces: "flat"` (IR 7.0). `corner: mitre` stays on `bevel`,
+because it names what both kernels do. `round` takes no `corner:`, because its arcs meet in a ball.
 
 **An export with no option keeps today's detail.** A lower detail and a higher detail are
 both options. The merge of meshes is a separate option, off by default, and it combines
