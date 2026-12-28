@@ -2721,3 +2721,52 @@ does not measure it.
 **Proposed fix.** Drop the translation of `mat @ rot` in both kernels. `place` of
 a moved FrameSet then lands where the author put it, which changes the result of a
 program that compiles today: it needs a ruling.
+
+---
+
+## AF-90 — `round(r)` on a flat region gives sharp corners
+
+**Kind:** silent wrong output, both kernels · found while `loft` learned to read rounded
+sections (2026-12-28)
+
+**STATUS — OPEN, untriaged.** `loft` is correct since 2026-12-28. Every other reader is not.
+
+```
+x = shape {
+  part plate = quad(1, 0.6) |> round(0.1) |> extrude(0.05)
+}
+```
+
+The plate has four sharp corners. Op-sem §3.3 gives `round` on a `Surface{Planar}` the
+meaning of a 2-D contour, and the checker accepts it. The realizer sends the flat mesh to
+the edge bevel of a solid, which finds no edge between two faces and changes nothing. No
+diagnostic tells the author.
+
+A scan of 450 corpus shapes found no use of it.
+
+**Proposed fix.** Let the realizer of a flat region read `loft.section`, which has the exact
+outline: lines and arcs. `round` of a region without such an outline must then be `E-CAP`.
+
+---
+
+## AF-91 — Rust: `loft(disc, quad)` has a twist that `loft(quad, disc)` does not have
+
+**Kind:** kernel divergence, silent · found while the two forms of `loft` were compared
+(2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part a = loft(quad(1), disc(0.5) |> move((0, 0, 1)))
+  part b = loft(disc(0.5) |> move((0, 0, 1)), quad(1))
+}
+```
+
+The two parts are one solid. Blender gives the volume 0.928 for both. Rust gives 0.912 for
+`a` and 0.697 for `b`. `realize::bridge_rings` moves the start of the SECOND ring only. A
+circle has 48 starts, and a square has 4, all of them 45° away from a sample that fits.
+
+**Proposed fix.** Move the start of the ring with more samples. That changes the mesh of a
+program that builds today, so it needs a ruling. The list form with three or more sections
+does not have the defect.
