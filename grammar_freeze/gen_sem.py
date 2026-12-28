@@ -421,12 +421,16 @@ BOUNDARY = [
     # capability site from the surface-op E-CAPs above; surfaced by the fuzz_sem
     # CSG lever (was unported to sem.rs — loft had no topological gate).
     ("loft_topology_mismatch", "d = loft(arc(1, 0, 1), disc(1))\n", "E-CAP"),
-    # `loft` takes two profiles by position and nothing else. A third profile used
+    # `loft` takes two profiles by position, or ONE list of them, and `ruled:`. A third profile used
     # to be dropped with no message, a list passed the check and failed in the
     # realizer, and an unknown named argument did nothing → E-ARG.
     ("loft_three_profiles", "d = loft(disc(1), disc(2), disc(3))\n", "E-ARG"),
-    ("loft_profile_list", "d = loft([disc(1), disc(2), disc(3)])\n", "E-ARG"),
-    ("loft_unknown_named", "d = loft(disc(1), disc(2), ruled:true)\n", "E-ARG"),
+    ("loft_short_list", "d = loft([disc(1)])\n", "E-ARG"),
+    ("loft_computed_list", "d = loft(map(count:3) of { i -> disc(1) })\n", "E-ARG"),
+    ("loft_list_topology", "d = loft([disc(1), circle(1), arc(1, 0, 1)])\n", "E-CAP"),
+    ("loft_list_solid", "d = loft([disc(1), disc(1), cube(1)])\n", "E-SORT"),
+    ("loft_unknown_named", "d = loft(disc(1), disc(2), smooth:true)\n", "E-ARG"),
+    ("loft_ruled_word", "d = loft([disc(1), disc(2), disc(1)], ruled:3)\n", "E-ARG"),
     ("loft_solid_profile", "d = loft(cube(1), disc(1))\n", "E-SORT"),
     # E-BIND (`faces from X` provenance must NAME the operand)
     # `faces from <INLINE constructor>` — an inline `cube(1)` is a distinct object

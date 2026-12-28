@@ -77,7 +77,11 @@ let_ann_material_texture.aitna E-SORT
 let_ann_texture_solid.aitna E-SORT
 let_holding_a_fn_named_after_head.aitna E-SHADOW-HEAD
 let_named_head_captures_nothing.aitna CLEAN
-loft_profile_list.aitna E-ARG
+loft_computed_list.aitna E-ARG
+loft_list_solid.aitna E-SORT
+loft_list_topology.aitna E-CAP
+loft_ruled_word.aitna E-ARG
+loft_short_list.aitna E-ARG
 loft_solid_profile.aitna E-SORT
 loft_three_profiles.aitna E-ARG
 loft_topology_mismatch.aitna E-CAP

@@ -35,7 +35,7 @@ from aitna.bpy import chart as C
 # non-solid (a bare Path/Surface) simply won't share the hit face — forward-test drops
 # it — so the set is permissive; it only prunes obvious non-geometry lets.
 _SOLID_GEO = {"Prim", "Xf", "Bevel", "Op", "Weld", "Smin", "Extrude", "Revolve",
-              "Sweep", "Shell", "Offset", "Hull", "Loft", "Bridge", "Fracture", "Group"}
+              "Sweep", "Shell", "Offset", "Hull", "Loft", "LoftN", "Bridge", "Fracture", "Group"}
 
 
 def _parse_target(sel_text):

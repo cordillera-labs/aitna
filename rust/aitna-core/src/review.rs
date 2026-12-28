@@ -15,6 +15,7 @@
 //! | `B-FLOAT` | all | `render.py::relation_advisories` |
 //! | `B-ZFIGHT` | all | `realize.py::zfight_advisories` + `_doubled_face_advisories` |
 //! | `B-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
+//! | `B-LOFT-CROSS` | all | `realize.py::loft_cross_advisories` |
 //! | `B-DROP` | all | `ide_worker.py` (the `EVAL_SKIPS` loop) |
 //! | `B-SEAT` | standard | `realize.py::seat_advisories` |
 //! | `B-CARRY` | standard | `realize.py::carry_advisories` |
@@ -67,8 +68,11 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use serde_json::Value;
+
 use crate::ast::Stmt;
 use crate::exact2d::{coincident_region, face_plane, plane_normal, PlaneKey};
+use crate::geo::Piece;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
 use crate::realize::{realize_value, rest_part_worlds, Mesh};
@@ -1036,6 +1040,46 @@ fn seat_approx_advisories(declines: &[SeatDecline]) -> Vec<Advisory> {
                     d.reason
                 ),
             }
+        })
+        .collect()
+}
+
+// ----------------------------------------------------------- B-LOFT-CROSS --
+
+/// `B-LOFT-CROSS` — a loft through three or more sections whose wall passes through
+/// itself (`realize.py::loft_cross_advisories`). The test is the one that refuses a
+/// self-crossing `sweep`, on the canonical mesh of the wall. It is an advisory and
+/// not a refusal (smooth-loft plan, L7).
+fn loft_cross_advisories(ir: &AssetIR) -> Vec<Advisory> {
+    // the section count of the first such loft in a part's serialized geometry
+    fn crossing(g: &Value) -> Option<usize> {
+        let o = match g {
+            Value::Array(a) => return a.iter().find_map(crossing),
+            Value::Object(o) => o,
+            _ => return None,
+        };
+        if o.get("$").and_then(Value::as_str) == Some("LoftN") {
+            let curves: Vec<Vec<Piece>> = serde_json::from_value(o.get("curves")?.clone()).ok()?;
+            let ruled = o.get("ruled").and_then(Value::as_bool).unwrap_or(false);
+            let wall = crate::realize::bm_loft_n(&curves, ruled, false);
+            if crate::csg::self_crosses(&wall) {
+                return Some(curves.len());
+            }
+        }
+        o.values().find_map(crossing)
+    }
+    ir.parts
+        .iter()
+        .filter_map(|p| Some((obj_name(&p.id), crossing(&p.geo)?)))
+        .map(|(name, n)| Advisory {
+            code: "B-LOFT-CROSS".into(),
+            msg: format!(
+                "part '{name}' has a `loft` through {n} sections whose wall passes through \
+                 itself, so it bounds no well-defined solid and has no clean front. Sections \
+                 with very unequal spacing overshoot: space them evenly, move two sections \
+                 that cross apart, or join them with `ruled: true`"
+            ),
+            parts: vec![name],
         })
         .collect()
 }
@@ -2616,6 +2660,7 @@ pub fn review(
     advisories.extend(seat_advisories(ir, &parts, &boxes, tier));
     advisories.extend(zfight_advisories(&parts));
     advisories.extend(seat_approx_advisories(declines));
+    advisories.extend(loft_cross_advisories(ir));
     if tier >= Tier::Animation {
         advisories.extend(loose_advisories(&parts, &touch, &artic, &comp));
         advisories.extend(hidden_advisories(&parts, &boxes));
@@ -4051,7 +4096,7 @@ mod tests {
     /// A minimal wire with the joints and channels a `B-SEAT` test needs.
     fn ir_with(joints: &str, channels: &str) -> AssetIR {
         AssetIR::from_wire(&format!(
-            r#"{{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "t",
+            r#"{{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t",
                  "channels": [{channels}], "joints": [{joints}]}}"#
         ))
         .expect("the test wire parses")
@@ -4242,7 +4287,7 @@ mod tests {
         // `roof::body`. All three belong to ONE attach component, so `B-LOOSE`
         // must stay silent on every pair of them.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "stacked_silo_kit",
+            r#"{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "stacked_silo_kit",
                 "parts": [
                   {"id": "base::body", "geo": {"$": "Box"}},
                   {"id": "middle::body", "geo": {"$": "Box"}, "attach_parent": "base"},
@@ -4293,7 +4338,7 @@ mod tests {
         // `radar_head -> mast_pylon`, so all of it is one component and
         // `B-LOOSE` stays silent across the two groups.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "spine", "geo": {"$": "Box"}},
                   {"id": "mast_pylon::boom", "geo": {"$": "Box"}, "attach_parent": "spine"},
@@ -4314,7 +4359,7 @@ mod tests {
         // through their group: `attach_parent` gives a node one host, so the
         // reference cannot merge them either.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "h1", "geo": {"$": "Box"}},
                   {"id": "h2", "geo": {"$": "Box"}},
@@ -4332,7 +4377,7 @@ mod tests {
         // A group nested two deep still takes its edge: both `a` and `a::b`
         // carry the same host, so both prefixes answer.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "deck", "geo": {"$": "Box"}},
                   {"id": "a::b::x", "geo": {"$": "Box"}, "attach_parent": "deck"},
@@ -4350,7 +4395,7 @@ mod tests {
         );
         // A part of the shape itself has no prefix, so it mints no group edge.
         let ir = AssetIR::from_wire(
-            r#"{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "t",
+            r#"{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t",
                 "parts": [
                   {"id": "deck", "geo": {"$": "Box"}},
                   {"id": "stud", "geo": {"$": "Box"}, "attach_parent": "deck"}]}"#,
@@ -4696,7 +4741,7 @@ mod tests {
             .map(|n| format!(r#"{{"id": "{n}", "geo": {{"$": "Box"}}}}"#))
             .collect();
         AssetIR::from_wire(&format!(
-            r#"{{"aitna_ir": 6, "aitna_ir_minor": 0, "shape": "t",
+            r#"{{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t",
                  "parts": [{}], "finishes": [{finishes}]}}"#,
             ps.join(",")
         ))

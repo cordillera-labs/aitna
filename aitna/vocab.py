@@ -371,15 +371,36 @@ def shadow_head_msg(kind, name):
             f"Rename it to what it is (e.g. `body`, `chassis`).")
 
 
-def loft_arg_errors(npos, named):
-    """The E-ARG messages for a `loft` call with `npos` profiles (a piped subject
-    counts) and the named-argument keys `named`: one text for both checkers and both
-    evaluators (`sem.rs::loft_arg_errors` is the Rust twin). Empty when the call is
-    legal."""
-    out = [f"`loft` has no argument `{k}:` — it takes two profiles by position, "
-           f"`loft(a, b)`, and joins them with a straight wall" for k in named]
-    if npos != 2:
-        out.append(f"`loft` takes exactly two profiles by position, `loft(a, b)`; got "
-                   f"{npos}. It takes no list. For more sections, write one `loft` for "
-                   f"each neighbouring pair: `loft(a, b)`, then `loft(b, c)`")
+_ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh",
+             "eighth", "ninth", "tenth")
+
+
+def ordinal(i):
+    """The name of item `i` (from 0) of a list in a message."""
+    return _ORDINALS[i] if i < len(_ORDINALS) else f"no. {i + 1}"
+
+
+def loft_arg_errors(npos, nlist, named):
+    """The E-ARG messages for a `loft` call: one text for both checkers and both
+    evaluators (`sem.rs::loft_arg_errors` is the Rust twin). `npos` counts the
+    positional arguments (a piped subject counts), `nlist` is the length of the list
+    when the ONE argument is a list, else None, and `named` holds the named-argument
+    expressions. Empty when the call is legal."""
+    out = []
+    for k, v in named.items():
+        if k != "ruled":
+            out.append(f"`loft` has no argument `{k}:` — its one named argument is "
+                       f"`ruled: true`, which joins the sections with straight walls: "
+                       f"`loft([a, b, c], ruled: true)`")
+        elif getattr(v, "id", None) not in BOOLS:
+            out.append("`ruled:` of a `loft` is the word `true` or `false`")
+    if npos == 1 and nlist is None:
+        out.append("`loft` needs two profiles, `loft(a, b)`, or ONE list of sections that "
+                   "is written out, `loft([a, b, c])`. It does not take a computed list "
+                   "such as `map(…)`")
+    elif npos == 1 and nlist < 2:
+        out.append(f"`loft([…])` needs at least two sections; got {nlist}")
+    elif npos not in (1, 2):
+        out.append(f"`loft` takes two profiles, `loft(a, b)`; got {npos}. Write more "
+                   f"sections as ONE list: `loft([a, b, c])`")
     return out

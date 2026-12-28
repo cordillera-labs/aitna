@@ -6,6 +6,7 @@ import math
 from .. import fmath
 from .. import exactnum as _XN
 import contextlib
+import dataclasses
 from fractions import Fraction
 import bpy
 import bmesh
@@ -1789,6 +1790,25 @@ def _band_field(field, faces, *rings):
     field.extend(_shade.band_field([[tuple(v.co) for v in f.verts] for f in faces], ring))
 
 
+def _bm_loft_n(g, field):
+    """`loft([a, b, c, …])`: the ONE mesh of `loft.skin`. Its faces carry their side, so
+    `recalc_face_normals` must not run."""
+    return _bm_loft_mesh(_loft.skin(g.curves, g.ruled, _loft.capped(g.sections),
+                                    _piece_steps, _scaled(_loft.STEPS)), field)
+
+
+def _bm_loft_mesh(skin, field=None):
+    verts, faces, normals, _ = skin
+    bm = bmesh.new()
+    vs = [bm.verts.new(p) for p in verts]
+    for f, n in zip(faces, normals):
+        bm.faces.new([vs[i] for i in f])
+        if field is not None and n is not None:
+            field.push_poly([verts[i] for i in f], n)
+    bm.normal_update()
+    return bm
+
+
 def _bm_loft_sheet(pairs, sides=(), field=None):
     """The open sheet between two paired sections: one quad for each step, wound to
     the side that the chart calls the front (`chart._loft_ribbon`, profile × ruling).
@@ -2736,6 +2756,12 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
 
     if t == "Loft":
         bm = _bm_loft(g.a, g.b, field := _shade.NormalField())
+        _posed_field(field, mat)
+        _bake(bm, mat)
+        return _obj_from_bm(bm, "loft")
+
+    if t == "LoftN":
+        bm = _bm_loft_n(g, field := _shade.NormalField())
         _posed_field(field, mat)
         _bake(bm, mat)
         return _obj_from_bm(bm, "loft")
@@ -4110,6 +4136,42 @@ def empty_advisories(objs):
                         f"boolean that removed everything (subtracting a superset, or "
                         f"intersecting disjoint solids), a section that misses, or a "
                         f"collapsed op. Check the operands overlap as intended.")})
+    return out
+
+
+def _loft_nodes(g):
+    """Every `LoftN` node in a part's geometry."""
+    if isinstance(g, (list, tuple)):
+        for x in g:
+            yield from _loft_nodes(x)
+    elif isinstance(g, G.LoftN):
+        yield g
+        yield from _loft_nodes(g.sections)
+    elif dataclasses.is_dataclass(g):
+        for f in dataclasses.fields(g):
+            yield from _loft_nodes(getattr(g, f.name))
+
+
+def loft_cross_advisories(parts):
+    """B-LOFT-CROSS — a loft through three or more sections whose wall passes through
+    itself. `parts` is the assembly's `(name, geo)` list. The test is the one that
+    refuses a self-crossing `sweep` (`_walls_self_cross`), on the canonical mesh of the
+    wall. It is an advisory and not a refusal (smooth-loft plan, L7)."""
+    out = []
+    for name, geo in parts:
+        for g in _loft_nodes(geo):
+            bm = _bm_loft_mesh(_loft.skin(g.curves, g.ruled, False))
+            hit = _walls_self_cross(bm)
+            bm.free()
+            if hit:
+                out.append({
+                    "code": "B-LOFT-CROSS", "parts": [name],
+                    "msg": (f"part '{name}' has a `loft` through {len(g.sections)} sections "
+                            f"whose wall passes through itself, so it bounds no "
+                            f"well-defined solid and has no clean front. Sections with very "
+                            f"unequal spacing overshoot: space them evenly, move two "
+                            f"sections that cross apart, or join them with `ruled: true`")})
+                break
     return out
 
 
