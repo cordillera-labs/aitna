@@ -1,0 +1,27 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 64,
+  "ok": true,
+  "parts": [
+    "a_grid",
+    "a_linear",
+    "a_place",
+    "a_radial",
+    "a_ring",
+    "b_grid_cyl",
+    "b_grid_on",
+    "b_linear_on",
+    "b_ring_on",
+    "bind_frame",
+    "bind_index",
+    "d_place_name",
+    "e_cycle",
+    "plate",
+    "post"
+  ],
+  "pieces": 14,
+  "rel": "aitna/eval/programs/raw_stamp_probe.aitna",
+  "shape": "raw_stamp_probe",
+  "tier": "mechanism"
+}

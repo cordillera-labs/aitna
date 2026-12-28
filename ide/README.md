@@ -293,10 +293,16 @@ The set is PROVISIONAL — plan Q4 in
   `/api/glb` (the warm Blender worker). With no service it does not: the
   refusal is stated in the build pill instead.
 
-Two Web Workers run the same `src/core-worker.js`: a COMPILE worker for
-check/IR/tracks, and a BUILD worker for realize. They are separate because a
-wasm module is single-threaded — a seconds-long build sharing the compile worker
-would stall diagnostics for its whole run.
+- Final frame → wasm `review_module` runs the geometry review (`B-*`) at the
+  selected lint tier. `pill-review` shows "review running…", and then the number
+  of checks that the core did not complete, with the reason of each. No pill means
+  a complete review.
+
+Three Web Workers run the same `src/core-worker.js`: a COMPILE worker for
+check/IR/tracks, a BUILD worker for realize, and a REVIEW worker for the geometry
+review. They are separate because a wasm module is single-threaded — a
+seconds-long build sharing the compile worker would stall diagnostics for its
+whole run. A newer build stops a review that still runs.
 - **Direct modelling**: the right-edge tool rail switches interaction modes —
   select (Q), move (W), rotate (E), scale (R); H toggles the anchor/mount
   handles, Esc deselects. Clicking geometry selects it (amber bbox + props

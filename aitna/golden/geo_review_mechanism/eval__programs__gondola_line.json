@@ -1,0 +1,53 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "gondola",
+        "pylon_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "gondola",
+        "pylon_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "gondola",
+        "sheave_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "gondola",
+        "sheave_right"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "cable",
+    "footing_left",
+    "footing_right",
+    "gondola",
+    "pylon_left",
+    "pylon_right",
+    "sheave_left",
+    "sheave_right"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/gondola_line.aitna",
+  "shape": "gondola_line",
+  "tier": "mechanism"
+}

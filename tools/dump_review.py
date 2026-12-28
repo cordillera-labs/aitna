@@ -40,6 +40,7 @@ COLUMNS, per asset:
   eval_skips   — parts the evaluator dropped. The model is then incomplete, so
                  its advisories describe less than the program denotes.
 """
+import functools
 import json
 import os
 import sys
@@ -56,6 +57,13 @@ from aitna.bpy import evaluator as E                              # noqa: E402
 from aitna.checker import scan_suppressions                       # noqa: E402
 from aitna.parser_postfreeze import parse                         # noqa: E402
 
+
+# `geo_review_equiv.py --clash-samples N` grades the two kernels at another
+# sample count. The shipped rule takes the count as an argument, and `geo_review`
+# passes none, so the name is rebound here and no shipped code changes.
+if os.environ.get("AITNA_CLASH_SAMPLES"):
+    RN.clash_advisories = functools.partial(
+        RN.clash_advisories, samples=int(os.environ["AITNA_CLASH_SAMPLES"]))
 
 NO_SHAPE = "no top-level shape (a library module)"
 

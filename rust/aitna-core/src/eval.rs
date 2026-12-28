@@ -515,6 +515,11 @@ impl FnDecl {
     }
 }
 
+/// The runtime half of the `axis(…)` argument rule; `sem.rs` holds the static
+/// half. The Python twin is `evaluator.py::AXIS_ARG_MSG`.
+pub(crate) const AXIS_ARG_MSG: &str =
+    "axis(…) needs a straight line — a `segment(a, b)` or a direction `(x, y, z)`";
+
 /// A shape's evaluation environment: `let`/`part` bindings, `param` declarations
 /// (resolved to their compile-time binding or default), and a stack of local
 /// scopes, with on-demand resolution and memoization (mirrors `Env`).
@@ -876,7 +881,7 @@ impl<'a> Env<'a> {
     /// the name, since those are values with no syntax tree to follow. The
     /// `texture` arm uses it to reach a bound `colours:` list, which has no
     /// [`Val`] form.
-    fn bound_def_expr(&self, name: &str) -> Option<&'a Expr> {
+    pub(crate) fn bound_def_expr(&self, name: &str) -> Option<&'a Expr> {
         if self.locals.get(name).is_some() {
             return None;
         }
@@ -4351,7 +4356,12 @@ impl<'a> Env<'a> {
                         ],
                         [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
                     ),
-                    _ => ([0.0, 0.0, 0.0], v.v3()?),
+                    _ => match &v {
+                        Val::Vec(_) => ([0.0, 0.0, 0.0], v.v3()?),
+                        // No line can be read here. A default direction would
+                        // turn the joint about the wrong line, silently.
+                        _ => return Err(AXIS_ARG_MSG.into()),
+                    },
                 };
                 Ok(Val::Axis { origin, dir })
             }
