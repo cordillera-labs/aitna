@@ -1933,10 +1933,9 @@ of the three tiers, and `chain_tentacle`, `frigate`, `mining_crawler`, `tentacle
 mechanism record also shows a true overlap: the flap is 0.035 deep in `bracket_stem` at
 rest and 0.038 at the end of its swing. Both kernels report it.
 
-**OPEN: one `mesh_equiv` golden waits for approval** — `maintenance_gantry`, the part
-`upper__arm__service__inspection_flap`. The golden holds the flap 1.2 above its bracket,
-where the defect left it. Both kernels now put it on the bracket. `mesh_equiv` is red
-until then.
+One `mesh_equiv` golden moved as well, with Alex's approval: `maintenance_gantry`, the part
+`upper__arm__service__inspection_flap`. The old golden held the flap 1.2 above its
+bracket, where the defect left it. Both kernels now put it on the bracket.
 
 **OPEN: the head of `work_lamp` is 0.37 from its hinge.** `B-SEAT` now reports it. The
 asset is not repaired.
