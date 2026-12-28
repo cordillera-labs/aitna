@@ -14,7 +14,7 @@
  */
 import { describeVariant } from "../variants.js";
 import { buildSheet } from "./engine.js";
-import { parseSeed, planSheet, SHEET_COUNTS, valueText } from "./sampler.js";
+import { captionOrder, parseSeed, planSheet, SHEET_COUNTS, valueText } from "./sampler.js";
 
 const CELL_W = 512, CELL_H = 384;
 const CAPTION_ROWS = 3;
@@ -188,10 +188,11 @@ export function createSheetPanel(container, host) {
         () => mark(cell, "reject"));
       bar.append(el("b", "", String(cell.index + 1)), flag, more, keep, reject);
       const facts = el("dl", "sheet-facts");
-      // A narrow cell shows the first rows and a count; a wide one shows them all.
+      // A cell shows a few values and a count, so that the pictures stay together.
+      // The tooltip has them all.
       const fits = cell.varied.length > CAPTION_ROWS ? CAPTION_ROWS - 1 : cell.varied.length;
-      for (const [i, { name, value, end }] of cell.varied.entries()) {
-        const row = el("div", i < fits ? "" : "sheet-extra");
+      for (const { name, value, end } of captionOrder(sheet.params, cell.varied).slice(0, fits)) {
+        const row = el("div");
         row.append(el("dt", "", spaced(name)),
           el("dd", "", `${end ? (end === "low" ? "↓ " : "↑ ") : ""}${valueText(variantOf(name), value)}`));
         facts.append(row);

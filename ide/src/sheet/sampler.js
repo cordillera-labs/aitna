@@ -110,6 +110,23 @@ export function refuseValues(params, locked, overrides, values) {
   return "";
 }
 
+/**
+ * The order of the values in a caption that has room for a few. A choice set
+ * comes first, because each option is a different design. Then come the ranges,
+ * the widest first in proportion to their largest value. Equal ones keep their
+ * order. This reads the domains only: it does not measure the picture.
+ */
+export function captionOrder(params, varied) {
+  const weight = ({ name }) => {
+    const { type, min, max } = describeVariant(name, params[name]);
+    if (type === "choice") return Infinity;
+    return (max - min) / Math.max(Math.abs(min), Math.abs(max)) || 0;
+  };
+  const weights = new Map(varied.map((item) => [item, weight(item)]));
+  return [...varied].sort((a, b) =>
+    weights.get(a) === weights.get(b) ? 0 : weights.get(b) - weights.get(a));
+}
+
 /** One value as a caption shows it: an authored choice name, or a short number. */
 export function valueText(variant, value) {
   const named = variant?.options?.find((option) => option.value === value);

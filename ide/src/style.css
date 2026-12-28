@@ -344,12 +344,6 @@ body.resizing #gl { pointer-events: none; }
 .sheet-grid { display: grid; gap: 8px; margin-top: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .sheet-grid[data-count="4"], .sheet-grid[data-mode="extremes"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sheet-grid[data-count="16"]:not([data-mode="extremes"]) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.sheet-facts .sheet-extra { display: none; }
-@container (min-width: 620px) {
-  .sheet-facts .sheet-extra { display: flex; }
-  .sheet-facts .sheet-rest { display: none; }
-  .sheet-grid[data-mode="extremes"]:not([data-count="4"]) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
 @container (max-width: 380px) {
   .sheet .sheet-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -413,6 +407,18 @@ body.resizing #gl { pointer-events: none; }
 .sheet-facts dt { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
 .sheet-facts dd { flex: 0 0 auto; margin: 0; color: var(--text); }
 .sheet-facts .sheet-rest { color: var(--dim); opacity: .75; }
+/* The wide panel: the picture height is limited so that all the rows fit the window. */
+@container (min-width: 620px) {
+  .sheet-grid { --sheet-rows: 3; }
+  .sheet-grid[data-count="4"] { --sheet-rows: 2; }
+  .sheet-grid[data-count="16"] { --sheet-rows: 4; }
+  .sheet-open { max-height: max(110px, calc((100vh - 232px) / var(--sheet-rows) - 64px)); }
+  .sheet-open canvas { object-fit: contain; }
+  .sheet-facts { display: flex; gap: 14px; }
+  .sheet-facts div { min-width: 0; }
+  .sheet-facts .sheet-rest { flex: 0 0 auto; margin-left: auto; }
+  .sheet-grid[data-mode="extremes"]:not([data-count="4"]) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 .sheet-kept { margin-top: 14px; }
 .sheet-kept h3 { margin: 0 0 7px; color: var(--dim); font: 600 11px var(--ui); }
 .sheet-strip { display: flex; flex-wrap: wrap; gap: 7px; }

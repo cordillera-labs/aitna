@@ -250,6 +250,9 @@ shows. Each cell shows its model in the rest pose.
   parameter therefore does not change the values of the others. A unit test pins it.
 - **A locked parameter** keeps its live value in every cell. So does a parameter
   with no finite domain. An animated channel stays at its source default.
+- **The caption** has room for two or three values: first the choice sets, then the
+  ranges that are widest in proportion. The tooltip has all of them. **⤢** widens
+  the panel and limits the picture height, so that the whole grid fits the window.
 - **A click on a cell** puts its values in the live model, as the sliders do. LOCK
   IN then writes them to the source. A click never moves a locked parameter.
 - **≈** makes a sheet of small changes around a cell, which stays as cell 1. **✓**

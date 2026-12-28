@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  parseSeed, planSheet, refuseValues, unitValue, valueText, variantAccepts,
+  parseSeed, captionOrder, planSheet, refuseValues, unitValue, valueText, variantAccepts,
 } from "../../src/sheet/sampler.js";
 import { sheetRequest, sheetRow } from "../../src/sheet/agent.js";
 import { describeVariant } from "../../src/variants.js";
@@ -205,4 +205,15 @@ test("a sheet row states the number, the result, the values and the reason", () 
   assert.equal(sheetRow({ index: 4, state: "refused", overrides: { ribs: 5, height: 1.2 },
     reason: "where a > b\nwhere c > d", warning: "" }),
   "5 refused | ribs=5 height=1.2 | where a > b; where c > d");
+});
+
+test("a caption puts choice sets first, then the widest ranges", () => {
+  const range = (lo, hi) => ({ kind: "distance", domain: [lo, hi], default: lo });
+  const params = { depth: range(1.9, 2.1), gap: range(0, 1), reach: range(-2, 1),
+    style: { kind: "index", domain: [0, 1, 2], choice_labels: [null, null, null], default: 0 },
+    teeth: { kind: "count", domain: [5, 7], choice_labels: [null, null], default: 5 } };
+  const varied = Object.keys(params).map((name) => ({ name, value: 0 }));
+  assert.deepEqual(captionOrder(params, varied).map(({ name }) => name),
+    ["style", "teeth", "reach", "gap", "depth"]);
+  assert.equal(varied[0].name, "depth", "the caption order must not reorder the plan");
 });
