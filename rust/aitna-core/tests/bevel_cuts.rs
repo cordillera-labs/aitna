@@ -51,11 +51,43 @@ fn a_part_of_an_edge_has_a_plain_stop() {
     assert!(!start.pos.contains(&[-0.6, -0.1, 0.1]), "fraction 0 is the end first in x");
 }
 
+/// The end that fraction 0 names, for a transform before and after the cut. The cut goes
+/// from that end to 0.4, so it removes that corner and leaves the other one.
+#[test]
+fn a_transform_after_the_cut_does_not_swap_its_ends() {
+    let half = |s: &str| {
+        format!("{s} |> bevel(((∂ (planar(normal: (0, 0, 1)) on {s})) ∩ (∂ (planar(normal: (0, -1, 0)) on {s}))) @ 0.0..0.4, radius: 0.05)")
+    };
+    let has = |part: &str, p: [f64; 3]| {
+        build(part).unwrap().pos.iter().any(|q| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-9))
+    };
+    let cut = half("post");
+    for (pose, first, last) in [
+        ("", [-0.6, -0.1, 0.1], [0.3, -0.1, 0.1]),
+        (" |> move((2, 1, 0))", [1.4, 0.9, 0.1], [2.3, 0.9, 0.1]),
+        (" |> rotz(pi)", [0.6, 0.1, 0.1], [-0.3, 0.1, 0.1]),
+        (" |> scale((-2, 1, 1))", [1.2, -0.1, 0.1], [-0.6, -0.1, 0.1]),
+    ] {
+        let part = format!("{cut}{pose}");
+        assert!(!has(&part, first) && has(&part, last), "after the cut:{pose}");
+    }
+    // a transform INSIDE the solid of the selector comes first: the order reads its result
+    for (pose, first, last) in [
+        (" |> move((2, 1, 0))", [1.4, 0.9, 0.1], [2.3, 0.9, 0.1]),
+        (" |> rotz(pi)", [-0.3, -0.1, 0.1], [0.6, -0.1, 0.1]),
+        (" |> scale((-2, 1, 1))", [-0.6, -0.1, 0.1], [1.2, -0.1, 0.1]),
+    ] {
+        let part = half(&format!("(post{pose})"));
+        assert!(!has(&part, first) && has(&part, last), "before the cut:{pose}");
+    }
+}
+
 #[test]
 fn a_range_that_has_no_meaning_is_refused() {
     for (part, says) in [
         ("post |> bevel((∂ top) @ 0.2..0.7, radius: 0.02)", "closed rim"),
         ("post |> bevel(((∂ top) ∩ (∂ front)) @ 0.7..0.3, radius: 0.02)", "goes up"),
+        ("post |> move(((∂ top) ∩ (∂ front)) @ 0.5)", "not built"),
         ("sweep(disc(0.1)) along (segment((0, 0, 0), (0, 0, 1)) @ 0.2..0.7)", "an EDGE"),
     ] {
         let e = build(part).err().unwrap_or_else(|| panic!("{part} builds"));

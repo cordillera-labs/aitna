@@ -4004,7 +4004,24 @@ as `finish` does (`planarplane`).
 `(cube((0.35, 0.47, 0.7)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))) |> bevel(SEL, radius: 0.034, segments: 4)`
 on the top front edge. A boolean returns the top as triangles, and one inner edge meets the end of the
 bevel. Blender slides the arc along that inner edge, so its end leaves the plane of the side face. Rust ends the
-arc in that plane. The volumes differ by 1e-4, and the areas by up to 9e-3. `_bevel_limit` found the same
-cause for the width (AF-133).
+arc in that plane. `_bevel_limit` found the same cause for the width (AF-133).
+
+Measured on random cuts of a complete edge of a box with a square hole. The kernels differed on nine, and
+eight of them have an exact area. Rust has that area to 1e-7 in all eight. Blender is 1.0e-4 to 8.1e-4 too
+small. The ninth cut is wider than the wall to the hole (AF-216).
 
 **Proposed fix.** Give Blender a flat face with no inner edge at the ends of the cut.
+
+## AF-216 — a cut that is wider than the wall to a hole folds the face, silent
+
+**Kind:** wrong geometry in both kernels, silent · found with AF-215 (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+`(cube((0.34, 0.44, 0.34)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))) |> round(SEL, radius: 0.114)` on a bottom
+edge. The hole starts 0.099 from the edge, so the new edge of the bottom face crosses it. The clamp reads each
+outline alone, and an edge of one outline does not get shorter here, so nothing limits the width. The two
+kernels then differ by 0.9 % in area. `bevel.rs` finds the crossing (`boundary_is_simple`) and keeps the old
+triangles.
+
+**Proposed fix.** Limit the width by the distance between two outlines of one face, or cut the hole wall.

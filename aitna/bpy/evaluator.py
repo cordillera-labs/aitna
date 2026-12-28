@@ -911,6 +911,10 @@ class Env:
                 return sa
         # `path @ t` / `tube @ t` — a scalar fraction along a spine → an oriented
         # Frame (point + tangent). `@ 0.5` is the midpoint.
+        if isinstance(base, G.Edges) and not isinstance(n.coord, A.Range):
+            raise EvalError("`edge @ t` as a POINT is not built: only the mesh knows where the "
+                            "edge is. A range is a selector, `edge @ 0.3..0.7`; for a point use "
+                            "a face, `top @ (u, v)`")
         if not isinstance(n.coord, A.Range):
             pts = self._geo_path_pts(base)
             if pts:
