@@ -1304,6 +1304,16 @@ t = shape {
 """
 
 
+# --- the parity walk restarts its ray 1e-4 after a hit, so a ray through a roof
+# thinner than that counts one hit of two, and the crate in the AIR reads as inside
+THIN_ROOF = """
+t = shape {
+  part canopy = weld(box((0, 0, 0), (0.1, 1, 1)), box((0, 0, 1), (1, 1, 1.00005)))
+  part crate = cube(0.3) |> move((%s, 0.5, 0.4))
+}
+"""
+
+
 # --- B-OVERLAP means PENETRATION, never contact: a flush stack (the attach-seat
 # geometry) must stay silent; a block half-buried in the floor must be named.
 OV_FLUSH = """
@@ -1358,6 +1368,10 @@ def test_overlap_semantics():
           OV_FLUSH, "intensive", absent=("B-OVERLAP",))
     check("overlap: a half-buried block is penetration",
           OV_BURIED, "intensive", present=("B-OVERLAP",))
+    check("overlap and hidden silent for a part in the air under a thin roof",
+          THIN_ROOF % "0.6", "intensive", absent=("B-OVERLAP", "B-HIDDEN"))
+    check("overlap fires for a part that cuts the wall under the thin roof",
+          THIN_ROOF % "0.2", "intensive", present=("B-OVERLAP",))
     check_coaxial_depth("overlap: coaxial studs with coincident walls overlap")
 
 

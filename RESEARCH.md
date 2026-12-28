@@ -6845,3 +6845,11 @@ contours before each call, and 600 of 600 are right.
 
 The 3-D boolean uses the same clipper for its faces. 480 drilled plates, with 3 to 10
 holes along each of the six axis directions, gave no inverted triangle.
+
+## A ray that restarts after each hit misses the second face of a thin wall (2026-12-28)
+
+`inside` casts a ray and restarts it `1e-4` after each hit, in both kernels. A ray through
+a wall thinner than that counts one hit of two, so a point in the AIR behind the wall reads
+as inside. A ray that clips the corner of a thin tube does the same at any wall thickness.
+`B-CLASH`, `B-OVERLAP` and `B-HIDDEN` therefore confirm a witness with the winding number
+before they report. A new rule that asks "is this point inside" must do so too.
