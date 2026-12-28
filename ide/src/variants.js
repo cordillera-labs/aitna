@@ -67,7 +67,8 @@ export function describeVariant(name, meta = {}, overrides = {}) {
  * Sampling interprets the compiled domain, never source strings. A null result
  * means "no finite varying domain", so unbounded numeric params are untouched.
  * The RNG argument makes boundary behavior testable; ordinary UI calls use
- * Math.random. This is exploratory randomness, not the future seeded sampler.
+ * Math.random. The seeded sampler of the variation sheet
+ * (`sheet/sampler.js`) passes its own numbers.
  */
 export function canRandomizeVariant(variant) {
   if (variant.error) return false;

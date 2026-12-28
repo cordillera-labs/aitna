@@ -42,6 +42,9 @@ import { legacyMaterialArgEdits } from "./legacy-material-args.js";
 import {
   describeVariant, pendingVariantValues, renderVariants, sampleVariant,
 } from "./variants.js";
+import { createSheetPanel } from "./sheet/panel.js";
+import { sampleSheet } from "./sheet/agent.js";
+import { refuseValues, variantAccepts } from "./sheet/sampler.js";
 import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
@@ -268,6 +271,7 @@ const targetHighlightTheme = EditorView.baseTheme({
 });
 
 let suppress = false;
+let sheetPanel = null;     // the variation sheet (`sheet/panel.js`), set at boot
 const editor = new EditorView({
   parent: $("source-view"),
   state: EditorState.create({
@@ -293,6 +297,7 @@ const editor = new EditorView({
           if (sharedUntrusted) { sharedUntrusted = false; buildClient.timeoutMs = WASM_WORKER_TIMEOUT_MS; }
           scheduleCompile();
         }
+        if (u.docChanged) sheetPanel?.sourceChanged();
         if (u.selectionSet && !suppressSourcePick) syncSelectionFromEditor();
       }),
     ],
@@ -1118,6 +1123,7 @@ async function openSharedDesign(payload) {
   const path = SHARE_PREFIX + name;
   sharedBuffer = { path, name, source: payload.src };
   scenePath = path;
+  sheetPanel?.reset();
   curPath = path;
   bufferSources.set(path, payload.src);
   dirty = false;
@@ -1208,6 +1214,7 @@ function hideUpdateBanner() {
 async function openFile(path, { skipStash = false } = {}) {
   if (!skipStash) stashCurrentBuffer();
   scenePath = path;
+  sheetPanel?.reset();
   hideSharedBanner();   // leaving the shared buffer for any other design
   // Opening an example or a shared link must NOT change the design a
   // returning visitor lands back on (plan §6.7, point 4) — both are
@@ -3750,11 +3757,11 @@ function spawnClient(c) {
 // Kill the worker (if any), fail every request still waiting on it, then spawn
 // a fresh one. `gen` guards against a reply from the OLD worker racing in after
 // the respawn and resolving the wrong pending entry.
-function respawnClient(c) {
+function respawnClient(c, reason = `${c.name} worker restarted`) {
   if (c.worker) { try { c.worker.terminate(); } catch { /* already dead */ } }
   for (const pending of c.pending.values()) {
     clearTimeout(pending.timer);
-    pending.resolve({ ok: false, error: `${c.name} worker restarted` });
+    pending.resolve({ ok: false, error: reason });
   }
   c.pending.clear();
   if (!wasmDisabled || c !== buildClient) spawnClient(c);
@@ -3770,7 +3777,8 @@ function callWorker(c, msg, transfer) {
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       console.warn(`aitna ${c.name} worker timed out after ${c.timeoutMs}ms — respawning`);
-      respawnClient(c);        // resolves this (and every other pending) request
+      // resolves this (and every other pending) request
+      respawnClient(c, `the ${c.name} took more than ${c.timeoutMs / 1000} s and was stopped`);
     }, c.timeoutMs);
     c.pending.set(id, { gen, timer, resolve });
     try {
@@ -4680,6 +4688,7 @@ function changeVariantParam(name, value) {
   // Update the preview warning and LOCK IN state without destroying a
   // slider while the pointer is dragging it. Recompile refreshes the full UI.
   refreshVariantPreviewStatus();
+  sheetPanel?.refresh();
   scheduleVariantCompile();
 }
 function refreshVariantPreviewStatus() {
@@ -4753,6 +4762,24 @@ function resetAllVariantParams() {
   renderVariantPane();
   scheduleVariantCompile();
 }
+// Put one sheet cell in the live model: every unlocked parameter takes the
+// cell's value, in ONE batch and ONE rebuild. Answers the locked parameters that
+// differ from the cell, or null when the model cannot change now.
+function applyVariantOverrides(overrides) {
+  if (variantCommitting || !asset) return null;
+  const heldBack = [];
+  for (const [name, meta] of Object.entries(variantParams())) {
+    const value = overrides[name];
+    if (value === paramVals[name]) continue;
+    if (variantLockSet().has(name)) { heldBack.push(name); continue; }
+    const variant = describeVariant(name, meta);
+    if (value === undefined || value === variant.defaultValue) delete paramVals[name];
+    else if (variantAccepts(variant, value)) paramVals[name] = value;
+  }
+  renderVariantPane();
+  scheduleVariantCompile();
+  return heldBack;
+}
 async function lockInVariantDefaults() {
   if (variantCommitting) return false;
   const values = pendingVariants();
@@ -4816,7 +4843,8 @@ async function lockInVariantDefaults() {
 // animated values, which the pane does not show, so the key omits them.
 let variantPaneKey = null;
 function renderVariantPane() {
-  const container = $("variants-view");
+  sheetPanel?.refresh();
+  const container = $("variant-params");
   if (!container) return;
   const params = variantParams();
   const overrides = Object.keys(params).map((name) => paramVals[name] ?? null);
@@ -5920,6 +5948,27 @@ const agentHost = {
     return { ok: false, error: "give either a channel with a phase, or a joint with a value" };
   },
 
+  // The preview values, on the sliders' own path: no source edit, and a lock of
+  // the user holds. All the values apply, or none.
+  async setParams(values) {
+    const model = sheetHost.model();
+    if (!model.ok) return { ok: false, error: model.reason };
+    const refusal = refuseValues(model.params, model.locked, paramVals, values);
+    if (refusal) return { ok: false, error: refusal };
+    if (applyVariantOverrides({ ...paramVals, ...values }) === null)
+      return { ok: false, error: "the model cannot change now" };
+    clearTimeout(variantCompileTimer);
+    variantCompileTimer = null;
+    await recompile();
+    if (renderState.failed) return { ok: false, error: `the values are set, but the model did not build: ${$("pill-build").textContent}` };
+    return { ok: true, params: Object.entries(variantParams()).map(([name, meta]) => {
+      const { value, defaultValue } = describeVariant(name, meta, paramVals);
+      return { name, value, default: defaultValue, locked: variantLockSet().has(name) };
+    }) };
+  },
+
+  sampleSheet: (input) => sampleSheet(sheetPanel, sheetHost.model(), input),
+
   // The parity screenshot path (Part A gap 3), returned as a base64 image block
   // rather than a download.
   async screenshot() {
@@ -5940,6 +5989,52 @@ const agentPanel = installAgentPanel({
     styleLint: styleLintOn,
   }),
 });
+
+// ------------------------------------------------- the variation sheet -----
+// The sheet (`src/sheet/`) builds from a SNAPSHOT of the open design in its own
+// workers. This host is its only door to the live model.
+const SHEET_PANE_FRACTION = 0.6;
+let paneWidthBeforeSheet = null;
+const sheetHost = {
+  model() {
+    const failed = !lastCheck?.parsed || lastCheck.diagnostics.some((d) => d.severity === "error");
+    const reason = !sessionSupported ? "The sheet needs the browser realizer."
+      : !asset ? "The design is not compiled yet."
+      : failed ? "Fix the checker errors first." : "";
+    return { ok: !reason, reason, params: variantParams(), overrides: paramVals,
+      locked: variantLockSet(), busy: variantCommitting };
+  },
+  snapshot() {
+    const root = scenePath || curPath;
+    const eye = camera.position.clone().sub(controls3d.target);
+    return {
+      job: { source: getSourceForPath(root), path: corePath(root), overlays: getOverlays(),
+        shape: asset.shape, target: STAGED_PROFILE },
+      direction: eye.toArray(),            // the sheet looks from the visitor's own side
+      // The budget of one cell. The cells share the machine with each other and
+      // with the live build, so a cell takes longer than the same live build. The
+      // base is tighter for an unvetted shared design.
+      timeoutMs: buildClient.timeoutMs * 4,
+    };
+  },
+  sourceIsCurrent(job) {
+    const root = scenePath || curPath;
+    return getSourceForPath(root) === job.source
+      && (curPath === root || currentSource() === job.overlays[corePath(curPath)]);
+  },
+  apply: applyVariantOverrides,
+  toggleWide() {
+    const full = $("layout").clientWidth;
+    const wide = Math.min(full * SHEET_PANE_FRACTION, full - 440);
+    if (layout.editorW < wide - 1) {
+      paneWidthBeforeSheet = layout.editorW;
+      layout.editorW = wide;
+    } else layout.editorW = Math.min(paneWidthBeforeSheet ?? 480, wide);
+    applyLayout();
+    persistLayout();
+  },
+};
+sheetPanel = createSheetPanel($("variant-sheet"), sheetHost);
 
 // ------------------------------------------------------------ boot ---------
 sizeViewport();
@@ -6332,6 +6427,7 @@ window.__ideTest = {
   // The agent panel's tool host, so a headless smoke can drive the SAME surface
   // the model drives — without a provider credential.
   agentHost,
+  sheetState: () => sheetPanel.state(),
   agentPanelState: () => (agentPanel ? {
     settings: agentPanel.getSettings(), budget: agentPanel.getBudget(),
     webmcp: agentPanel.webmcp, turns: agentPanel.getMessages().length,
@@ -6762,7 +6858,9 @@ requestAnimationFrame(tick);
   await openStartFile();
 })().catch((e) => pill("pill-check", `workspace: ${e.message}`, "err"));
 detectService();
-(window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => { loadCore(); });
+// The timeout is necessary: a machine that draws the viewport slowly (a software
+// renderer) has no idle period, and without it the compiler never loads.
+(window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => { loadCore(); }, { timeout: 1000 });
 $("save-btn").onclick = exportSource;
 updateSaveButton();
 $("export-glb-btn").onclick = exportGlb;
