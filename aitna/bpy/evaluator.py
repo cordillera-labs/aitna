@@ -280,6 +280,15 @@ def _require_finite_uv(u: float, v: float) -> None:
         raise EvalError(ERR_CHART_COORD_NONFINITE)
 
 
+# The CALL SITE under which a `fn` body runs: `()` outside each call, else a
+# one-element tuple with a number for the chain of calls. `Env.eval` appends it to
+# the provenance span. Without it, `let a = tube(1)` and `let b = tube(2)` carry
+# one identity, the span inside the body of `tube`, and `finish (faces from a)`
+# paints both. A name of the enclosing scope is evaluated outside the chain
+# (`Env._resolve_def`), so its identity does not depend on who reads it first.
+_CALL_SITE = [()]
+
+
 class FnVal:
     def __init__(self, stmt: A.FnStmt, env: "Env"):
         self.stmt = stmt
@@ -512,6 +521,7 @@ class Env:
         st = self.defs[name]
         self._resolving.add(name)
         self._dep_stack.append(set())
+        call_site, _CALL_SITE[0] = _CALL_SITE[0], ()      # see `_CALL_SITE`
         # The definition sees its own scope alone. A caller's binder or block `let`
         # can have the name of something that the definition reads.
         callers, self.locals = self.locals, []
@@ -539,6 +549,7 @@ class Env:
             else:
                 raise EvalError(f"cannot resolve '{name}' ({type(st).__name__})")
         finally:
+            _CALL_SITE[0] = call_site
             self.locals = callers
             self.deps[name] = self._dep_stack.pop()
             self._resolving.discard(name)
@@ -553,7 +564,7 @@ class Env:
         # produced it, INNERMOST-wins (a `let`/pipe/paren pass-through leaves the leaf's
         # own tag intact because it's already set). Rides into faces at realize time.
         if type(v) in _GEO_SET and getattr(v, "_prov", None) is None and node is not None:
-            v._prov = (node.line, node.col, node.end_line, node.end_col)
+            v._prov = (node.line, node.col, node.end_line, node.end_col) + _CALL_SITE[0]
         return v
 
     def _eval_dispatch(self, node: A.Node) -> Any:
@@ -1082,9 +1093,12 @@ class Env:
         # For a same-scope fn this `env` is `self`, so behaviour is unchanged.
         env = fn.env
         env.push(scope)
+        outer = _CALL_SITE[0]
+        _CALL_SITE[0] = (G.prov_id((n.line, n.col, n.end_line, n.end_col) + outer),)
         try:
             return env.eval(fn.stmt.body)
         finally:
+            _CALL_SITE[0] = outer
             env.pop()
 
     # -- scalars/vectors -------------------------------------------------
@@ -2340,31 +2354,8 @@ class Env:
         return None
 
     def _prim_rim_pieces(self, p):
-        """The EXACT rim of a planar Prim — the pieces `_prim_rim` samples, in the
-        prim's LOCAL frame. `None` where `_prim_rim` is `None`.
-
-        Same rim convention: a disc/ngon starts at angle 0, a sector at `a0` and
-        closes through the centre."""
-        k, q = p.kind, p.params
-        if k == "disc":
-            return [G.Arc((0.0, 0.0, 0.0), q["r"], 0.0, 2 * math.pi)]
-        if k == "quad":
-            w, h = q["w"] / 2.0, q["h"] / 2.0
-            return _line_pieces([(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0),
-                                 (-w, h, 0.0), (-w, -h, 0.0)])
-        if k == "ngon":
-            # a regular polygon is EXACTLY its own edges — the vertices sit on the
-            # circumcircle, so the rim is a line piece per side, not an arc.
-            r, seg = q["r"], max(3, int(q["sides"]))
-            return _line_pieces([(r * fmath.cos(2 * math.pi * i / seg),
-                                  r * fmath.sin(2 * math.pi * i / seg), 0.0)
-                                 for i in range(seg + 1)])
-        if k == "sector":
-            r, a0, a1 = q["r"], q["a0"], q["a1"]
-            o = (0.0, 0.0, 0.0)
-            rim = lambda a: (r * fmath.cos(a), r * fmath.sin(a), 0.0)   # noqa: E731
-            return [G.Arc(o, r, a0, a1), G.Line(rim(a1), o), G.Line(o, rim(a0))]
-        return None
+        """`loft.rim_pieces`: the exact rim of a planar Prim, in its local frame."""
+        return _loft.rim_pieces(p)
 
     def _geo_path_pieces(self, geo):
         """The EXACT curve of a path-like value: `(pieces, mat)`, where `pieces`
@@ -3312,27 +3303,6 @@ class Env:
         for msg in _vocab.loft_arg_errors(npos, nlist, n.named):
             raise EvalError(f"E-ARG: {msg}")
 
-    def _loft_section(self, geo):
-        """`(pieces, mat)`: the exact outline of one `loft` section under any transforms.
-        None for a value whose outline the language does not state exactly."""
-        mat = G.Mat4()
-        while isinstance(geo, G.Xf):
-            mat = mat @ geo.mat
-            geo = geo.child
-        if isinstance(geo, G.Fill):
-            got = self._loft_section(geo.child)
-            return got and (got[0], mat @ got[1])
-        if isinstance(geo, G.Path) and geo.pts:
-            pieces = geo.pieces or _line_pieces(geo.pts)
-        elif isinstance(geo, G.Prim) and geo.kind == "polygon":
-            pts = [tuple(p) for p in geo.params["pts"]]
-            pieces = _line_pieces(pts + [pts[0]] if pts[0] != pts[-1] else pts)
-        elif isinstance(geo, G.Prim):
-            pieces = self._prim_rim_pieces(geo)
-        else:
-            pieces = None
-        return (pieces, mat) if pieces else None
-
     def _loft_through(self, n: A.Call, secs: list):
         """`loft([a, b, c, …])`. A list of two IS `loft(a, b)`."""
         self._check_loft_args(n, 1, len(secs))
@@ -3343,7 +3313,7 @@ class Env:
                 if isinstance(s, tuple) and len(s) == 3 and s[0] == "segment" else s
                 for s in secs]
         try:
-            curves = _loft.matched([self._loft_section(s) for s in secs])
+            curves = _loft.matched([_loft.section(s) for s in secs])
         except ValueError as exc:
             raise EvalError(str(exc))
         ruled = "ruled" in n.named and n.named["ruled"].id == "true"
@@ -7540,7 +7510,8 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
                     continue
         except EvalError:
             continue
-        tgt = _finish_target(st.target, parts, bindings, env, seat_mats, reliefs)
+        with _irec.suspended():
+            tgt = _finish_target(st.target, parts, bindings, env, seat_mats, reliefs)
         out.append(G.Finish(target=tgt, material=mat, uv=st.uv,
                             specificity=SPEC.get(tgt[0], 0), cycle=cycle))
     return out

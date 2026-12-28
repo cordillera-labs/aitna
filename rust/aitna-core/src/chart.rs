@@ -264,7 +264,7 @@ fn peel_xf(geo: &Geo) -> (&Geo, Mat4) {
     (cur, mat)
 }
 
-fn as_mat4(node: &Geo) -> Mat4 {
+pub(crate) fn as_mat4(node: &Geo) -> Mat4 {
     if let Geo::Mat4 { m, .. } = node {
         if m.len() == 16 {
             let mut arr = [0.0f64; 16];
@@ -743,7 +743,7 @@ fn closed_loop3(pts: &[V3]) -> bool {
 }
 
 /// Path pts `Value` (a JSON array of `[x,y,z]`) → world-space vec3 list.
-fn path_pts_to_v3(pts: &Value) -> Vec<V3> {
+pub(crate) fn path_pts_to_v3(pts: &Value) -> Vec<V3> {
     pts.as_array()
         .map(|arr| {
             arr.iter()
@@ -832,7 +832,7 @@ fn prim_rim(kind: &str, params: &Value) -> Option<Vec<V3>> {
 /// pieces [`prim_rim`] samples, in the prim's LOCAL frame. `None` where
 /// `prim_rim` is `None`. Same rim convention: a disc/ngon starts at angle 0, a
 /// sector at `a0` and closes through the centre.
-fn prim_rim_pieces(kind: &str, params: &Value) -> Option<Vec<Piece>> {
+pub(crate) fn prim_rim_pieces(kind: &str, params: &Value) -> Option<Vec<Piece>> {
     use std::f64::consts::PI;
     let (ux, vy) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
     match kind {
@@ -1572,8 +1572,13 @@ fn revolve_shell(profile: Option<&Geo>, angle: f64, facing: &str) -> Chart {
 /// exact arc length, `E_v = 1`, `metric = false`, PERIODIC-u iff BOTH profiles
 /// close.
 fn loft_ribbon(a: Option<&Geo>, b: Option<&Geo>) -> Chart {
-    let a_pts: Vec<V3> = a.and_then(geo_path_pts).unwrap_or_default();
-    let b_pts: Vec<V3> = b.and_then(geo_path_pts).unwrap_or_default();
+    // the samples of one profile, with its rounded corners
+    let rim = |g: &Geo| match loft::rounded(g) {
+        Some((p, m)) => Some(curve::sample_pieces(&p).iter().map(|&q| m.xform_point(q)).collect()),
+        None => geo_path_pts(g),
+    };
+    let a_pts: Vec<V3> = a.and_then(rim).unwrap_or_default();
+    let b_pts: Vec<V3> = b.and_then(rim).unwrap_or_default();
     if a_pts.is_empty() || b_pts.is_empty() {
         return uncharted("loft ribbon needs two open profiles");
     }
@@ -1654,32 +1659,6 @@ fn loft_through(sections: &[Geo], curves: &[Vec<Piece>], ruled: bool) -> Chart {
     ch.metric_reason = "a loft is generally warped — use `spread`".into();
     ch.domain_u = du;
     ch
-}
-
-/// `_loft_section` (`evaluator.py`): the exact outline of one `loft` section under
-/// any transforms, or `None` for a value whose outline the language does not state
-/// exactly.
-pub(crate) fn loft_section(geo: &Geo) -> Option<loft::Section> {
-    let mut mat = Mat4::IDENT;
-    let mut cur = geo;
-    while let Geo::Xf { mat: m, child: Some(c), .. } = cur {
-        mat = mat.matmul(&as_mat4(m));
-        cur = c;
-    }
-    let pieces = match cur {
-        Geo::Path { pts, pieces } if pieces.is_empty() => line_pieces(&path_pts_to_v3(pts)),
-        Geo::Path { pieces, .. } => pieces.clone(),
-        Geo::Prim { kind, params, .. } if kind == "polygon" => {
-            let mut pts = path_pts_to_v3(params.get("pts")?);
-            if pts.first() != pts.last() {
-                pts.push(pts[0]);
-            }
-            line_pieces(&pts)
-        }
-        Geo::Prim { kind, params, .. } => prim_rim_pieces(kind, params)?,
-        _ => return None,
-    };
-    (!pieces.is_empty()).then_some((pieces, mat))
 }
 
 // --------------------------------------------------------------------------- //
@@ -2272,7 +2251,7 @@ mod piece_coherence {
 
     fn parts(g: &Geo) -> (Vec<V3>, Vec<Piece>) {
         match g {
-            Geo::Path { pts, pieces } => (super::path_pts_to_v3(pts), pieces.clone()),
+            Geo::Path { pts, pieces, .. } => (super::path_pts_to_v3(pts), pieces.clone()),
             other => panic!("not a Path: {other:?}"),
         }
     }
@@ -2438,7 +2417,7 @@ mod planar_on_lathe_and_loft_tests {
     use serde_json::json;
 
     fn polyline(pts: serde_json::Value) -> Geo {
-        Geo::Path { pts, pieces: Vec::new() }
+        Geo::Path { pts, pieces: Vec::new(), seg: None }
     }
 
     fn disc(r: f64) -> Geo {

@@ -240,6 +240,12 @@ fn night_runner_exports_default_and_topology_changing_variants() {
         "small-racer",
         r#"{"body_style":2,"wheelbase":2.56,"body_width":1.94,"ride_height":0.085,"wheel_scale":0.94,"nose_length":0.85,"tail_length":0,"roof_height":1.04,"cabin_shift":0,"aggression":0,"paint_style":2,"neon_style":0,"lamp_style":2,"tail_style":2,"wheel_style":3,"spoke_count":5,"wing_style":0,"vent_count":3}"#,
     );
+    // Here the cutter of the air slash grazed the lamp pocket under the skin,
+    // and the kernel refused the union of the two.
+    assert_glb_variant(
+        "slash-by-lamp",
+        r#"{"body_width":2.079,"ride_height":0.145,"wheel_scale":0.943,"nose_length":0.939,"aggression":0.132}"#,
+    );
     assert!(large.0 > base.0, "the longtail adds spats and a fin");
     assert!(base.1 != large.1 && base.1 != small.1, "variant geometry did not affect the export");
 }

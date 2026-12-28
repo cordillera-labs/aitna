@@ -20,21 +20,6 @@
         "side_flange"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "pipe_body",
-          "side_flange",
-          0.01999999647321972
-        ]
-      ],
-      "parts": [
-        "pipe_body",
-        "side_flange"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

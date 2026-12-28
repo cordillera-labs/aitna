@@ -4134,7 +4134,7 @@ z-fight, and two that point opposite ways are a stacked interface.
 **1. A doubled coincident face is a fact about the MESH, not the solid.** The
 within-part half asks whether one face lies exactly on another. A boolean leaves
 such a pair in one kernel and not in another, on identical solids. Measured on
-`sensor_tower`: Blender builds `sensor_low` as 124 polygons carrying ONE doubled
+the former `sensor_tower` (replaced 2026-12-28): Blender builds `sensor_low` as 124 polygons carrying ONE doubled
 `+Z` face at `z = 1.95`, centroid `(0, 0, 1.95)` — the union of the base plate
 and the yoke left it — and the port builds the same solid as 780 triangles with
 no coincident pair at all. Measured on `tower_crane`: the reference's
@@ -4271,6 +4271,83 @@ is upstream of the kernel entirely, and it SHIPPED the same day: a weld/union
 group of same-slab extrusions composes as an exact 2-D union and extrudes once
 (DECISIONS, "A same-slab extrusion group composes in 2-D, not in the 3-D
 kernel"; `realize::compose_same_slab_group`).
+
+**The frame of a boolean decides how often the seam occurs (2026-12-28).**
+`realize_in` pushes an `Xf` down to the leaves, so a union below a rotation
+meets the kernel with rotated leaves. Rounding to f32 takes the vertices of one
+flat cap off their common plane, and the kernel then keeps the cap as many
+faces. A round boss on a round cap keeps a vertex wherever a cap triangle's edge
+meets the boss wall. That vertex lies about 4e-9 past the wall, and the next
+boolean refuses the operand. MEASURED on 60 random rotations for each of four
+nestings: the boss on the cap was refused for 32 of 60, the other three for
+none. The former `sensor_tower` head is this shape, and 6 of its 8 `B-DETACH`
+builds failed. The exit is the one the same-slab route uses: compute the boolean
+in the frame that the author wrote and place the result once
+(`realize::authored_frame`, AF-57). Two sessions found this defect on the same
+day. The tests for the head are
+`realize::tests::a_turned_union_is_a_clean_operand_of_the_next_boolean` and its
+weld twin. One case stays open: an operand that is degenerate in its own frame.
+
+## `manifold-rust` before 0.10.0 folds a face that has two or more holes
+
+Found 2026-12-28, on the perforated deck of the new `sensor_tower`. A face with
+holes is filled in two steps: a bridge joins each hole to the outline, and an ear
+clipper fills the result. The C++ kernel joins the holes in order of their
+rightmost point, from right to left, so no bridge crosses an earlier one.
+Version 0.9.2 of the port joined them in contour order. A bridge then crossed
+another hole, and the fill folded over itself and covered holes.
+
+**No volume gate can see it.** The signed areas of a folded pair cancel, so the
+volume of the solid is correct. This is the identity of "A bevel's face
+substitution breaks over a HOLE" again. The test that works compares the sum of
+the ABSOLUTE areas of a face with its signed area.
+
+MEASURED with 0.9.2: a plate cut by a 6 by 6 grid of drills had one face with 3.03
+times its own area. A flat disc with a ring of holes was wrong for 115 of 120
+random rings, and its extrusion could have twice its volume, because a folded
+triangle also turns a vertex normal over. With 0.10.0 all 120 are correct, and
+the ε mesh gate moved no other part of the corpus. The 2-D route now refuses a
+folded fill by name (`csg::fill_contours`). The tests are
+`a_drilled_plate_has_no_folded_face` and `a_perforated_region_has_no_folded_fill`.
+
+**A second trap of the same import.** The kernel drops degenerate slivers when it
+imports an operand. `csg::per_face_ids` paired the triangles of the two sides and
+gave up when the counts differed, so ONE dropped sliver discarded the provenance
+of the whole operand. Each `finish (faces from …)` on it then painted nothing,
+with a `B-FINISH-EMPTY`. Now only a triangle without a partner falls back.
+
+## Two calls of one `fn` shared one face identity
+
+Found 2026-12-28, by the material differential. `Env.eval` stamps a node with the
+source span that made it. A node of a `fn` body has the span inside the body, so
+each call gave the same identity, and `finish (faces from a)` with `a = tube(1)`
+also painted `b = tube(2)`. On `sensor_tower` the reference painted the whole shaft
+with the colour of the marking band, and each camera barrel with the light of the
+status lamp. The identity now includes the call site (`evaluator._CALL_SITE`). The
+new vector agreed with the Rust vector to six digits, and Rust had never seen the
+fix. A name of the enclosing scope is evaluated outside the chain of calls, or its
+identity would depend on who reads it first.
+
+## The first corner of a non-convex face can point the wrong way
+
+Found 2026-12-28. `coplanar.face_plane` took the normal of a polygon from its
+first three vertices that are not on one line. On a non-convex face that triple
+can stand at a reflex corner, and the key then faces INTO the solid. The underside
+of the perforated deck of `sensor_tower` keyed as a face that looks up, and
+`B-ZFIGHT` reported the hidden joint below it. The witness now gives the line of
+the normal, and the area vector of the whole loop gives its sense. The Rust twin
+reads triangles only, so it never had the defect, and only the differential could
+see it. The test is `_reflex_face_fails` in `aitna/test_coplanar.py`.
+
+## Blender's exact solver drops faces on some placements, and says nothing
+
+Measured on the new `sensor_tower`, 2026-12-28. The mesh differential found ten
+parts where the two kernels disagreed. Rust was right on each one. Blender lost a
+barrel of the camera at ONE position and had it again 2 mm to the side. The
+causes were edges that almost coincide: a barrel that ends on the start of a
+rounded corner, a beam that ends 3 mm inside a rim, a hole that a patch fills and
+a cut opens again. Compare the volume and the open edges of each part in the two
+kernels before you trust a render of a new asset.
 
 ## A strut cap's exact plane key is WITNESS-SENSITIVE, not shape-dependent
 
@@ -6827,6 +6904,14 @@ angles of the quad. A `thicken(0.02)` of a sheet through four ribs stood 1.9e-4 
 corner, which is ten times the tolerance of the mesh gate. `Mesh::quads` now records the
 quads that `smooth_face` makes, and `solidify::for_each_corner` reads them. It helps the
 warped quads of a `sweep` ribbon and of a two-section `loft` as well.
+
+## A ray that restarts after each hit misses the second face of a thin wall (2026-12-28)
+
+`inside` casts a ray and restarts it `1e-4` after each hit, in both kernels. A ray through
+a wall thinner than that counts one hit of two, so a point in the AIR behind the wall reads
+as inside. A ray that clips the corner of a thin tube does the same at any wall thickness.
+`B-CLASH`, `B-OVERLAP` and `B-HIDDEN` therefore confirm a witness with the winding number
+before they report. A new rule that asks "is this point inside" must do so too.
 
 ## A cutter whose mesh lines run along those of the skin leaves an open edge in Blender (2026-12-28)
 

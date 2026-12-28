@@ -3,8 +3,8 @@
   "counts": {
     "fail": 0,
     "no_golden": 0,
-    "no_shape": 4,
-    "pass": 698,
+    "no_shape": 3,
+    "pass": 754,
     "ref_fail": 0,
     "skip": 0
   },

@@ -1771,9 +1771,16 @@ def _meridian_pts(ev, prof):
     return []
 
 
+def _loft_rim(ev, geo):
+    """The samples of one `loft(a, b)` profile, with its rounded corners."""
+    got = _loft.rounded(geo)
+    if got is None:
+        return ev._geo_path_pts(geo)
+    return [got[1].xform_point(p) for p in _curve.sample_pieces(got[0])]
+
+
 def _loft_ribbon(ev, loft):
-    a = ev._geo_path_pts(loft.a)
-    b = ev._geo_path_pts(loft.b)
+    a, b = _loft_rim(ev, loft.a), _loft_rim(ev, loft.b)
     if not a or not b:
         return _uncharted("loft ribbon needs two open profiles")
 
