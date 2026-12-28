@@ -2835,8 +2835,9 @@ normals, so a tube faces outward. Rust keeps profile × ruling, which is the sid
 chart. The two agree for a counter-clockwise profile that is lofted along its normal.
 `loft(circle(0.5), circle(0.4) |> move((0, 0, -1)))` faces outward in Blender and inward
 in Rust. No gate reads the winding of an open mesh (`quad_split.rs` takes the absolute
-volume), and no corpus asset has such a tube. The front side of a loft is an open ruling,
-so this difference stays. An open sheet and a capped solid have no such difference.
+volume), and no corpus asset has such a tube. This difference stays: the front rule of
+op-sem §3.4 is for open profiles, and a closed tube needs its own rule first. An open
+sheet and a capped solid have no such difference.
 
 **A chart point on a twisted quad does not lie on the triangles.** The chart is the
 bilinear patch, and the realizer splits the quad on one diagonal. The gap is at most

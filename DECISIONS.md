@@ -5045,3 +5045,17 @@ Nothing is built yet.
   evaluates a closed form and needs no arc-length table.
 - **A body panel is a region of one surface** (`S @ (a..b, c..d)`), so two panels
   agree along their shared line with no continuity constraint.
+
+## The front of a `loft` sheet is profile × ruling (2026-12-28)
+
+Ruled by Alex. Op-sem §3.4 stated `(p₁, p₂)` = (ruling, profile) for `loft`, so the
+front was `(b − a) × T_profile`. Both realizers and both charts build the opposite
+side, `T_profile × (b − a)`. The spec now states the side that the code builds.
+
+- **Example.** `loft(segment((0,0,0), (1,0,0)), segment((0,1,0), (1,1,0)))` has its
+  front on +Z. `thicken(0.1)` puts the material at `z` in `0..0.1`, in both kernels.
+- **Why the spec changes and not the code.** Two independent backends agree, and
+  authored `thicken`, `extrude` and mounted marks depend on that side. The other
+  repair turns each of them inside out.
+- **Scope.** The rule is for a loft of two open Paths. A closed tube has no ruled
+  front yet; RESEARCH records how the two realizers differ there.

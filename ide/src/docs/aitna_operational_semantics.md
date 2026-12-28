@@ -419,7 +419,7 @@ direction is set by an already-oriented input — so the choice bottoms out, no
 backend discretion:
 
     sweep   : p₁ = rail travel (Framed rail's direction) ; p₂ = profile param (open Path)
-    loft a b: p₁ = ruling a→b (argument order)           ; p₂ = shared profile param
+    loft a b: p₁ = shared profile param                  ; p₂ = ruling a→b (argument order)
     revolve : p₁ = sweep angle (right-hand about oriented axis, +Z default) ; p₂ = generatrix param
 
 This is the same right-hand rule as the planar/winding case (one principle).
