@@ -323,7 +323,8 @@ loft a b : dimension by SORT: both Surface regions → Solid{Field} (capped); bo
            (ruled, uncapped); one of each → E-CAP (a loop can't rule onto an arc)
            TWO profiles by position, or ONE list; the one named argument is `ruled:`
            (`true` | `false`), and it changes nothing for two profiles. Another count,
-           a computed list, another named argument → E-ARG; a profile that is no Path
+           a list that is not written out in the call (a name for one, `map(…)`),
+           another named argument → E-ARG; a profile that is no Path
            and no Surface → E-SORT
            which point of `b` goes with which point of `a`: the section rule below
 loft [a, b] = loft a b
@@ -1926,7 +1927,8 @@ This carry rule composes with articulated membership:
 - a jointed host carries its attached static descendants,
 - an attached host carries its own jointed descendants,
 - an attached rigged subassembly rides the owning joint of its attached host (for a
-  port of an instance: the joint that moves the part the port sits on),
+  port of an instance: the joint that moves the part the port sits on). A joint whose
+  subject IS the subassembly comes first: it moves the whole of it,
   with the subassembly's own root joints nested under that host joint.
 
 The carry model is therefore one unified assembly graph with two edge kinds:
