@@ -29,10 +29,14 @@ const OUT = join(HERE, "..", "src", "examples");
 
 /** `[source path under the repo root, the name the IDE shows, one-line caption]` */
 const EXAMPLES = [
+  ["aitna/gallery/night_runner.aitna", "night_runner.aitna",
+    "NIGHT RUNNER: a procedural cyberpunk hypercar: three bodies, four liveries, and wheels, wings, lamps and neon in families."],
   ["aitna/gallery/faceted_gem.aitna", "faceted_gem.aitna",
     "Eleven lines: one solid, two chained bevels on a planar face set."],
   ["aitna/gallery/gyro_gimbal.aitna", "gyro_gimbal.aitna",
     "Three rings swept along exact circles, each with a flow charge racing it."],
+  ["aitna/gallery/planetary_gearbox.aitna", "planetary_gearbox.aitna",
+    "One page: choose a planet count and a tooth count, and involute gears, bearings and bolts follow."],
   ["aitna/eval/programs/hexapod.aitna", "hexapod.aitna",
     "One drive clock, a coupled hip/knee chain, a per-copy phase offset — it walks."],
   ["aitna/eval/programs/solar_concentrator.aitna", "solar_concentrator.aitna",

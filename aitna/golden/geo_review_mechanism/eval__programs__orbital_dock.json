@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.08732562187499239,
       "parts": [
         "dock_pylon_2__boom",
@@ -11,7 +11,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.0300000438831136,
       "parts": [
         "dock_pylon_2__boom",
@@ -21,7 +21,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.02994453623384765,
       "parts": [
         "dock_pylon_2__brace_a",
@@ -31,7 +31,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.030000033211766062,
       "parts": [
         "dock_pylon_2__brace_a",
@@ -41,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.030000031756531303,
       "parts": [
         "dock_pylon_2__brace_b",
@@ -51,7 +51,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.03000004291298524,
       "parts": [
         "dock_pylon_2__brace_b",
@@ -61,7 +61,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.04999999536667053,
       "parts": [
         "dock_pylon_2__collar",
@@ -71,7 +71,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.030000054554521642,
       "parts": [
         "dock_pylon_2__collar",
@@ -81,7 +81,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.08590073435745339,
       "parts": [
         "dock_pylon__boom",
@@ -91,7 +91,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.004755242631712941,
       "parts": [
         "dock_pylon__brace_a",
@@ -101,7 +101,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.004757578006314427,
       "parts": [
         "dock_pylon__brace_b",
@@ -111,7 +111,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.49357236139718913,
       "parts": [
         "spine",
@@ -121,7 +121,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.398957682539826,
       "parts": [
         "spine",
@@ -131,7 +131,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.48794914622200336,
       "parts": [
         "spine",
@@ -141,7 +141,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.3989577216408458,
       "parts": [
         "spine",
@@ -151,7 +151,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.002271807535327195,
       "parts": [
         "spoke_x",
@@ -161,7 +161,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.04974201036638294,
       "parts": [
         "spoke_x",
@@ -171,7 +171,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.048510108239275845,
       "parts": [
         "spoke_x",
@@ -181,7 +181,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.03492498040734817,
       "parts": [
         "wings__0__sail",
@@ -191,7 +191,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.04435205576224075,
       "parts": [
         "wings__0__sail",
@@ -201,7 +201,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.03248477170662847,
       "parts": [
         "wings__0__sail",
@@ -211,7 +211,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.029999992396105794,
       "parts": [
         "wings__0__sail",
@@ -221,7 +221,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05799991560636917,
       "parts": [
         "wings__0__spar",
@@ -231,7 +231,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.03248467296276396,
       "parts": [
         "wings__0__spar",
@@ -241,7 +241,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.029999971608858426,
       "parts": [
         "wings__0__yoke",
@@ -251,7 +251,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.03492498040734817,
       "parts": [
         "wings__1__sail",
@@ -261,7 +261,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.04436129409972845,
       "parts": [
         "wings__1__sail",
@@ -271,7 +271,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.059264455589049685,
       "parts": [
         "wings__1__spar",

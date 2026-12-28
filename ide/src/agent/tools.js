@@ -105,7 +105,7 @@ export const TOOL_SPECS = [
     name: "realize",
     description:
       "Build the mesh and report a SUMMARY: one row per realized part with its "
-      + "rest-pose world bounding box, plus the physical-review advisories (B-* codes: "
+      + "rest-pose world bounding box, plus the physical-review advisories (`stage` is \"review\" or \"build\": "
       + "floating parts, z-fighting, dropped parts, parts that clash in motion). `not_run` "
       + "names each rule that was NOT measured: do not read its silence as clean. Call it to verify that the form "
       + "you authored has the size, position and contact you intended. It never "

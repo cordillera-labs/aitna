@@ -18,7 +18,9 @@
  * edit debounce) to the first frame that draws the new mesh
  * (`main.js`, `beginPipelineRecord` / `tick`). The row `full` is the second
  * number: the time to the frame that draws the full-quality GLB, which a
- * progressive build (plan §4 step 2) draws after one or two preview frames.
+ * progressive build (plan §4 step 2) draws after one or two preview frames. The
+ * row `motion` covers the programs with a coupled joint: the time to the first
+ * frame that the tracks pose.
  *
  * Options:
  *   --limit-s N         the time limit per program (default 30). A program
@@ -75,7 +77,7 @@ const STAGES = ["parse", "check", "evaluate", "realize", "sdf", "finish", "bake"
   "glb_write", "review"];
 // The worker calls of a progressive render that run after its first frame
 // (`main.js`, `rebuildMeshes`).
-const LATER_CALLS = ["realize_preview", "realize_full"];
+const LATER_CALLS = ["tracks", "realize_clip", "realize_preview", "realize_full"];
 
 // ------------------------------------------------------------ arguments ----
 function parseArgs(argv) {
@@ -331,7 +333,11 @@ async function runBrowser(opt) {
           for (;;) {
             const recs = mine();
             const frame = recs.filter((r) => r.outcome === "frame");
-            if (frame.length) return frame[frame.length - 1];
+            // The motion of the program arrives after its first frame.
+            if (frame.length && !t.motionState().pending) {
+              await new Promise((r) => setTimeout(r, 50));
+              return frame[frame.length - 1];
+            }
             if (opened && settledAt == null) settledAt = performance.now();
             if (settledAt != null && performance.now() - settledAt > 1000) {
               return recs.length ? recs[recs.length - 1] : { outcome: "no-record" };
@@ -383,6 +389,7 @@ async function runBrowser(opt) {
       ide.ide_other = status === "ok"
         ? Math.max(0, rec.first_frame_ms - coreTotal - ide.gltf_parse - ide.scene_swap) : 0;
       programs.push({ path: file, status, ms, full_ms: fullMs, full_stop: rec?.full_stop,
+        motion_ms: status === "ok" && rec.motion_ms != null ? Math.min(rec.motion_ms, limit) : undefined,
         stages: status === "timeout" ? null : { ...sums.ms, ...ide },
         later_stages: laterCores.length ? later.ms : undefined,
         calls: { ...Object.fromEntries(STAGES.map((s) => [s, sums.calls[s] + later.calls[s]])) },
@@ -461,6 +468,7 @@ function summarize(programs, classesFrom = null) {
     // full-quality GLB. A native export is full quality, so it is `ms`. A
     // browser build that a newer one stopped after its preview has none.
     full: dist(timed.map((p) => (p.full_ms === undefined ? p.ms : p.full_ms)).filter((v) => v != null)),
+    motion: dist(timed.map((p) => p.motion_ms).filter((v) => v != null)),
     classes,
     stage_split: stageSplit,
     later_split: later,
@@ -486,6 +494,7 @@ function printSummary(rep) {
     .map((v) => sec(v).padStart(8)).join(" ")} ${String(d.over_1s).padStart(7)}`);
   row("corpus", s.corpus);
   if (s.full) row("full", s.full);
+  if (s.motion?.n) row("motion", s.motion);
   for (const [c, d] of Object.entries(s.classes)) row(c, d);
   out.push("");
   out.push("stage split (self time summed over the corpus):");

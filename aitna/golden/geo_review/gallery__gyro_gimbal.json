@@ -1,16 +1,9 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "hub"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "rings"
       ],
       "suppressed": false
     }

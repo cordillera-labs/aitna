@@ -1,21 +1,14 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "brace"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "pipe"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "riser"
       ],

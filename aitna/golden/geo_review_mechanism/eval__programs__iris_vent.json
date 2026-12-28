@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007500000178174652,
       "parts": [
         "blades__0__vent_panel",
@@ -11,7 +11,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007500000178130243,
       "parts": [
         "blades__1__vent_panel",
@@ -21,7 +21,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007500000178189455,
       "parts": [
         "blades__2__vent_panel",
@@ -31,7 +31,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007500000178174652,
       "parts": [
         "blades__3__vent_panel",
@@ -41,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007500000178130243,
       "parts": [
         "blades__4__vent_panel",
@@ -51,7 +51,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007500000178189455,
       "parts": [
         "blades__5__vent_panel",

@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.02999998021851167,
       "parts": [
         "pods__0__dish",
@@ -11,7 +11,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.029999978884581495,
       "parts": [
         "pods__1__dish",
@@ -21,14 +21,14 @@
       "suppressed": false
     },
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "pods__0__fork"
       ],
       "suppressed": false
     },
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "pods__1__fork"
       ],

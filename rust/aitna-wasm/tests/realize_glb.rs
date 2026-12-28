@@ -881,7 +881,7 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// nothing else — the binary chunk is byte-identical to the previous pin.
 /// `weld_probe` has no texture and kept its pin then.
 ///
-/// Re-pinned a second time, deliberately, at the IR 6.0 release (`B-ZFIGHT`
+/// Re-pinned a second time, deliberately, at the IR 6.0 release (`W-ZFIGHT`
 /// Part 2): `weld_probe`'s geometry carries the LOWERING of exact values, and
 /// 9 of its values round once where the 5.x path rounded at each step (at most
 /// 1.8e-16; the plan's §J.6). The byte length is unchanged; the two textured

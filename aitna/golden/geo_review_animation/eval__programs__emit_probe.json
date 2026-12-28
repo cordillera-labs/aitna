@@ -1,17 +1,17 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
+      "code": "I-LOOSE",
       "parts": [
-        "hidden"
+        "base",
+        "mast"
       ],
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "W-FLOAT",
       "parts": [
-        "base",
-        "mast"
+        "hidden"
       ],
       "suppressed": false
     }

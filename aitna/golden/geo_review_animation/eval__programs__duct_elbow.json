@@ -1,21 +1,14 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "bottom_flange"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "pipe_body"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "side_flange"
       ],

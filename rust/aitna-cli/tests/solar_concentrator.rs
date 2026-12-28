@@ -14,10 +14,18 @@ use std::process::Command;
 type V3 = [f64; 3];
 type M4 = [[f64; 4]; 4];
 
-fn sub(a: V3, b: V3) -> V3 { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
-fn dot(a: V3, b: V3) -> f64 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn dot(a: V3, b: V3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
 fn cross(a: V3, b: V3) -> V3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 fn source() -> PathBuf {
@@ -36,11 +44,28 @@ fn local(node: &Value) -> M4 {
         }
         return m;
     }
-    let [x, y, z, w] = [num("rotation", 0, 0.0), num("rotation", 1, 0.0), num("rotation", 2, 0.0), num("rotation", 3, 1.0)];
+    let [x, y, z, w] = [
+        num("rotation", 0, 0.0),
+        num("rotation", 1, 0.0),
+        num("rotation", 2, 0.0),
+        num("rotation", 3, 1.0),
+    ];
     let q = [
-        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w)],
-        [2.0 * (x * y + z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - x * w)],
-        [2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y)],
+        [
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y - z * w),
+            2.0 * (x * z + y * w),
+        ],
+        [
+            2.0 * (x * y + z * w),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z - x * w),
+        ],
+        [
+            2.0 * (x * z - y * w),
+            2.0 * (y * z + x * w),
+            1.0 - 2.0 * (x * x + y * y),
+        ],
     ];
     for r in 0..3 {
         for c in 0..3 {
@@ -84,25 +109,46 @@ impl Glb {
         let node = &self.doc["nodes"][index];
         let m = mul(parent, &local(node));
         if let Some(mesh) = node["mesh"].as_u64() {
-            for p in self.doc["meshes"][mesh as usize]["primitives"].as_array().unwrap() {
+            for p in self.doc["meshes"][mesh as usize]["primitives"]
+                .as_array()
+                .unwrap()
+            {
                 // the file is Y-up: (x, y, z) goes back to (x, -z, y)
                 let points: Vec<V3> = self
                     .view(&p["attributes"]["POSITION"], 12)
                     .chunks_exact(12)
                     .map(|b| {
-                        let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap()) as f64;
-                        let w = |r: usize| m[r][0] * f(0) + m[r][1] * f(1) + m[r][2] * f(2) + m[r][3];
+                        let f = |i: usize| {
+                            f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap()) as f64
+                        };
+                        let w =
+                            |r: usize| m[r][0] * f(0) + m[r][1] * f(1) + m[r][2] * f(2) + m[r][3];
                         [w(0), -w(2), w(1)]
                     })
                     .collect();
-                let wide = self.doc["accessors"][p["indices"].as_u64().unwrap() as usize]["componentType"] == 5125;
+                let wide = self.doc["accessors"][p["indices"].as_u64().unwrap() as usize]
+                    ["componentType"]
+                    == 5125;
                 let ids: Vec<usize> = if wide {
-                    self.view(&p["indices"], 4).chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize).collect()
+                    self.view(&p["indices"], 4)
+                        .chunks_exact(4)
+                        .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize)
+                        .collect()
                 } else {
-                    self.view(&p["indices"], 2).chunks_exact(2).map(|b| u16::from_le_bytes(b.try_into().unwrap()) as usize).collect()
+                    self.view(&p["indices"], 2)
+                        .chunks_exact(2)
+                        .map(|b| u16::from_le_bytes(b.try_into().unwrap()) as usize)
+                        .collect()
                 };
-                let tris = ids.chunks_exact(3).map(|t| [points[t[0]], points[t[1]], points[t[2]]]).collect();
-                out.push((node["name"].as_str().unwrap_or("").to_string(), p["material"].as_u64(), tris));
+                let tris = ids
+                    .chunks_exact(3)
+                    .map(|t| [points[t[0]], points[t[1]], points[t[2]]])
+                    .collect();
+                out.push((
+                    node["name"].as_str().unwrap_or("").to_string(),
+                    p["material"].as_u64(),
+                    tris,
+                ));
             }
         }
         for c in node["children"].as_array().into_iter().flatten() {
@@ -114,7 +160,8 @@ impl Glb {
         let a = &self.doc["accessors"][accessor.as_u64().unwrap() as usize];
         let v = &self.doc["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
         assert!(v["byteStride"].is_null(), "an interleaved view");
-        let at = (v["byteOffset"].as_u64().unwrap_or(0) + a["byteOffset"].as_u64().unwrap_or(0)) as usize;
+        let at = (v["byteOffset"].as_u64().unwrap_or(0) + a["byteOffset"].as_u64().unwrap_or(0))
+            as usize;
         &self.bin[at..at + a["count"].as_u64().unwrap() as usize * item]
     }
 }
@@ -129,11 +176,18 @@ fn export(label: &str, params: &Value) -> Glb {
         .args(["--texture-size", "256", "--params", &params.to_string()])
         .output()
         .expect("launch aitna");
-    assert!(run.status.success(), "{label}: {}", String::from_utf8_lossy(&run.stderr));
+    assert!(
+        run.status.success(),
+        "{label}: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
     let bytes = std::fs::read(&out).unwrap();
     std::fs::remove_file(&out).unwrap();
     let n = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
-    Glb { doc: serde_json::from_slice(&bytes[20..20 + n]).unwrap(), bin: bytes[28 + n..].to_vec() }
+    Glb {
+        doc: serde_json::from_slice(&bytes[20..20 + n]).unwrap(),
+        bin: bytes[28 + n..].to_vec(),
+    }
 }
 
 /// The sizes that the assertions need, at their defaults.
@@ -157,13 +211,26 @@ fn each_facet_hits(label: &str, over: Value) {
     let (h, lat) = (n("drive"), n("latitude"));
     let sun = [lat.sin() * h.cos(), h.sin(), lat.cos() * h.cos()];
     let height = |part: &str, high: bool| {
-        let zs = prims.iter().filter(|x| x.0 == part).flat_map(|x| x.2.iter().flatten()).map(|v| v[2]);
-        if high { zs.fold(f64::MIN, f64::max) } else { zs.fold(f64::MAX, f64::min) }
+        let zs = prims
+            .iter()
+            .filter(|x| x.0 == part)
+            .flat_map(|x| x.2.iter().flatten())
+            .map(|v| v[2]);
+        if high {
+            zs.fold(f64::MIN, f64::max)
+        } else {
+            zs.fold(f64::MAX, f64::min)
+        }
     };
-    let (sill, lintel) = (height("cover", true).max(height("receiver_tubes", false)), height("receiver_tubes", true));
+    let (sill, lintel) = (
+        height("cover", true).max(height("receiver_tubes", false)),
+        height("receiver_tubes", true),
+    );
     assert!(lintel - sill > 0.7, "{label}: the window");
     // a facet is a gap of 0.008 smaller than its share of the mirror
-    let half = 0.5 * (n("mirror_width") / n("facet_columns") - 0.008) * (n("mirror_height") / n("facet_rows") - 0.008);
+    let half = 0.5
+        * (n("mirror_width") / n("facet_columns") - 0.008)
+        * (n("mirror_height") / n("facet_rows") - 0.008);
     let mut rays = 0;
     for (part, _, tris) in prims.iter().filter(|x| x.0.ends_with("reflector")) {
         for t in tris {
@@ -186,18 +253,33 @@ fn each_facet_hits(label: &str, over: Value) {
             let d = b * b - a * (from[0] * from[0] + from[1] * from[1] - r * r);
             assert!(d > 0.0, "{label}: {part} sends a ray beside the receiver");
             let z = from[2] + to[2] * (-b - d.sqrt()) / a;
-            assert!(sill < z && z < lintel, "{label}: {part} hits z = {z:.3}, the window is {sill:.3}..{lintel:.3}");
+            assert!(
+                sill < z && z < lintel,
+                "{label}: {part} hits z = {z:.3}, the window is {sill:.3}..{lintel:.3}"
+            );
             rays += 1;
         }
     }
-    let mirrors: f64 = (0..n("row_count") as i32).map(|k| n("mirrors_per_row") + n("row_growth") * k as f64).sum();
-    assert_eq!(rays, (2.0 * mirrors * n("facet_columns") * n("facet_rows")) as usize, "{label}: two triangles per facet");
+    let mirrors: f64 = (0..n("row_count") as i32)
+        .map(|k| n("mirrors_per_row") + n("row_growth") * k as f64)
+        .sum();
+    assert_eq!(
+        rays,
+        (2.0 * mirrors * n("facet_columns") * n("facet_rows")) as usize,
+        "{label}: two triangles per facet"
+    );
 }
 
 #[test]
 #[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
 fn each_facet_sends_the_sun_into_the_receiver_at_each_hour() {
-    for (label, drive) in [("dawn", -1.05), ("morning", -0.82), ("forenoon", -0.31), ("noon", 0.0), ("dusk", 1.05)] {
+    for (label, drive) in [
+        ("dawn", -1.05),
+        ("morning", -0.82),
+        ("forenoon", -0.31),
+        ("noon", 0.0),
+        ("dusk", 1.05),
+    ] {
         each_facet_hits(label, json!({ "drive": drive }));
     }
 }
@@ -206,32 +288,69 @@ fn each_facet_sends_the_sun_into_the_receiver_at_each_hour() {
 #[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
 fn the_optics_hold_at_the_ends_of_the_domains() {
     // the steepest rays: the largest mirror close to the tallest tower, with a low sun
-    each_facet_hits("steep", json!({ "drive": 1.05, "tower_height": 7, "mirrors_per_row": 8, "row_growth": 0,
-        "mirror_height": 0.85, "latitude": 0.8, "facet_rows": 3 }));
+    each_facet_hits(
+        "steep",
+        json!({ "drive": 1.05, "tower_height": 7, "mirrors_per_row": 8, "row_growth": 0,
+        "mirror_height": 0.85, "latitude": 0.8, "facet_rows": 3 }),
+    );
     // the longest rays: five rows of the widest mirror round the lowest tower
-    each_facet_hits("far", json!({ "drive": -1.05, "tower_height": 4.6, "row_count": 5, "mirrors_per_row": 16,
-        "row_growth": 6, "mirror_width": 1.1, "latitude": 0.35, "facet_columns": 6 }));
+    each_facet_hits(
+        "far",
+        json!({ "drive": -1.05, "tower_height": 4.6, "row_count": 5, "mirrors_per_row": 16,
+        "row_growth": 6, "mirror_width": 1.1, "latitude": 0.35, "facet_columns": 6 }),
+    );
 }
 
 /// A clean review at the mechanism tier: no part passes through another at any `drive`.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "slow in debug: run with --release")]
 fn both_ends_of_the_domains_review_clean() {
-    let low = [("row_count", "2"), ("mirrors_per_row", "8"), ("row_growth", "0"), ("mirror_width", "0.7"),
-        ("mirror_height", "0.55"), ("tower_height", "4.6"), ("storage", "0"), ("latitude", "0.35")];
+    let low = [
+        ("row_count", "2"),
+        ("mirrors_per_row", "8"),
+        ("row_growth", "0"),
+        ("mirror_width", "0.7"),
+        ("mirror_height", "0.55"),
+        ("tower_height", "4.6"),
+        ("storage", "0"),
+        ("latitude", "0.35"),
+    ];
     // the ring law and not the tower sets the first radius here
-    let dense = [("row_count", "2"), ("mirrors_per_row", "16"), ("row_growth", "6"), ("mirror_width", "1.1"),
-        ("mirror_height", "0.85"), ("tower_height", "7"), ("storage", "1"), ("latitude", "0.8")];
+    let dense = [
+        ("row_count", "2"),
+        ("mirrors_per_row", "16"),
+        ("row_growth", "6"),
+        ("mirror_width", "1.1"),
+        ("mirror_height", "0.85"),
+        ("tower_height", "7"),
+        ("storage", "1"),
+        ("latitude", "0.8"),
+    ];
     for (label, params) in [("low", low), ("dense", dense)] {
-        let lib = source().parent().unwrap().join("../../assets/lib").canonicalize().unwrap();
-        let mut text = std::fs::read_to_string(source()).unwrap().replace("\"../../assets/lib/", &format!("\"{}/", lib.display()));
+        let lib = source()
+            .parent()
+            .unwrap()
+            .join("../../assets/lib")
+            .canonicalize()
+            .unwrap();
+        let mut text = std::fs::read_to_string(source())
+            .unwrap()
+            .replace("\"../../assets/lib/", &format!("\"{}/", lib.display()));
         let shape = format!("solar_{label}_{}", std::process::id());
-        let at = text.find("\nsolar_concentrator = shape {").expect("the main shape");
+        let at = text
+            .find("\nsolar_concentrator = shape {")
+            .expect("the main shape");
         let mut main = text.split_off(at).replacen("solar_concentrator", &shape, 1);
         for (name, value) in params {
-            let from = main.find(&format!("  param {name}: ")).unwrap_or_else(|| panic!("no param {name}"));
+            let from = main
+                .find(&format!("  param {name}: "))
+                .unwrap_or_else(|| panic!("no param {name}"));
             let end = from + main[from..].find('\n').unwrap();
-            let decl = main[from..end].rsplit_once(" = ").expect("a default").0.to_string();
+            let decl = main[from..end]
+                .rsplit_once(" = ")
+                .expect("a default")
+                .0
+                .to_string();
             main.replace_range(from..end, &format!("{decl} = {value}"));
         }
         let path = std::env::temp_dir().join(format!("{shape}.aitna"));
@@ -243,8 +362,16 @@ fn both_ends_of_the_domains_review_clean() {
             .expect("launch aitna");
         std::fs::remove_file(&path).unwrap();
         let review: Value = serde_json::from_slice(&out.stdout).expect("review JSON");
-        assert!(review["parts"].as_array().unwrap().len() > 60, "{label}: parts are missing");
-        for (key, empty) in [("advisories", json!([])), ("not_run", json!([])), ("part_errors", json!({})), ("finish_errors", json!({}))] {
+        assert!(
+            review["parts"].as_array().unwrap().len() > 60,
+            "{label}: parts are missing"
+        );
+        for (key, empty) in [
+            ("advisories", json!([])),
+            ("not_run", json!([])),
+            ("part_errors", json!({})),
+            ("finish_errors", json!({})),
+        ] {
             assert_eq!(review[key], empty, "{label}: {key}");
         }
     }

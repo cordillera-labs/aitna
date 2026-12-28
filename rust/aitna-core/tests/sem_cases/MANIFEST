@@ -23,11 +23,14 @@ bare_at_2tuple.aitna E-ARG
 bare_builtin_head_as_value.aitna E-NAME
 bare_grid_3tuple_gap.aitna E-ARG
 bare_grid_gap_ratio.aitna E-SORT
+bevel_flat_region.aitna W-BEVEL-FLAT
 bevel_smoothed_solid.aitna E-CAP
 bezier_arity.aitna E-ARG
 block_let_named_head_captures_nothing.aitna CLEAN
 body_let_holding_a_fn_named_after_head.aitna E-SHADOW-HEAD
 boolean_surface_solid.aitna E-SORT
+boundary_two_args.aitna E-ARG
+bridge_one_arg.aitna E-ARG
 cap_at_enum.aitna E-ARG
 cap_binding_without_host.aitna CLEAN
 cap_call_without_host_beside_let_cap.aitna E-SORT
@@ -43,6 +46,7 @@ closure_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD
 combinator_bad_key.aitna E-ARG
 const_one_element_choice.aitna W-CONST
 const_single_value_range.aitna W-CONST
+disc_two_args.aitna E-ARG
 distributed_mark_nested_on.aitna E-CAP
 distributed_mark_non_disc_quad.aitna E-CAP
 dof_driver_names_sibling_dof.aitna E-DOF-DRIVER
@@ -60,6 +64,7 @@ extrude_call_missing_height.aitna E-ARG
 extrude_missing_height.aitna E-ARG
 extrude_nonplanar_surface.aitna E-CAP
 extrude_solid.aitna E-SORT
+extrude_two_heights.aitna E-ARG
 faces_from_inline_operand.aitna E-BIND
 faces_from_let_named_cube.aitna CLEAN
 faces_from_part_named_scale.aitna CLEAN
@@ -72,7 +77,9 @@ fn_named_after_transform_head.aitna E-SHADOW-HEAD
 fn_value_ret_sort_inshape.aitna E-SORT
 fn_value_ret_sort_toplevel.aitna E-SORT
 frameset_part_ring.aitna W-FRAMESET-PART
+group_two_args.aitna E-ARG
 hinge_distance_dof.aitna E-DOF
+hull_two_args.aitna E-ARG
 inset_size_3tuple.aitna E-ARG
 joint_to_region_port.aitna E-SORT
 let_ann_material_texture.aitna E-SORT
@@ -164,6 +171,7 @@ round_curved_surface.aitna E-CAP
 scale_missing_factor.aitna E-ARG
 scale_three_scalars.aitna E-ARG
 scatter_scale_3tuple.aitna E-ARG
+segment_three_points.aitna E-ARG
 shadow_const_name.aitna W-NAME-CONST
 shadow_head_by_block_fn.aitna E-SHADOW-HEAD
 shadow_head_by_shape.aitna E-SHADOW-HEAD

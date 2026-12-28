@@ -1,1 +1,1 @@
-d = loft(arc(1, 0, 1), disc(1))
+d = loft(arc((0, 0, 0), 1, 0, 1), disc(1))

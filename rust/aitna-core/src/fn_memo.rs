@@ -145,6 +145,10 @@ impl Locals {
         self.note(name);
         self.frames.last_mut().expect("an open scope").vals.insert(name.to_string(), v);
     }
+    /// Give `name` another value in the frame `at`, and return the old one.
+    pub(crate) fn rebind(&mut self, at: usize, name: &str, v: Val) -> Option<Val> {
+        self.frames.get_mut(at)?.vals.insert(name.to_string(), v)
+    }
     /// [`Locals::bind`] for a `let`. It keeps the expression of a call or a name
     /// alone: no site reads the syntax of arithmetic, and a block runs for each
     /// copy, so a kept expression costs a clone.
