@@ -3678,11 +3678,11 @@ function spawnClient(c) {
 // Kill the worker (if any), fail every request still waiting on it, then spawn
 // a fresh one. `gen` guards against a reply from the OLD worker racing in after
 // the respawn and resolving the wrong pending entry.
-function respawnClient(c) {
+function respawnClient(c, reason = `${c.name} worker restarted`) {
   if (c.worker) { try { c.worker.terminate(); } catch { /* already dead */ } }
   for (const pending of c.pending.values()) {
     clearTimeout(pending.timer);
-    pending.resolve({ ok: false, error: `${c.name} worker restarted` });
+    pending.resolve({ ok: false, error: reason });
   }
   c.pending.clear();
   if (!wasmDisabled || c !== buildClient) spawnClient(c);
@@ -3698,7 +3698,8 @@ function callWorker(c, msg, transfer) {
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       console.warn(`aitna ${c.name} worker timed out after ${c.timeoutMs}ms — respawning`);
-      respawnClient(c);        // resolves this (and every other pending) request
+      // resolves this (and every other pending) request
+      respawnClient(c, `the ${c.name} took more than ${c.timeoutMs / 1000} s and was stopped`);
     }, c.timeoutMs);
     c.pending.set(id, { gen, timer, resolve });
     try {

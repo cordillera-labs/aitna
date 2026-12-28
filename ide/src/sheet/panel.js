@@ -221,10 +221,13 @@ export function createSheetPanel(container, host) {
     } else if (cell.state === "building") note.textContent = "building…";
     else if (cell.warning) note.textContent = `⚠ ${cell.warning}`;
     flag.textContent = cell.origin ? "base" : "";
-    open.title = [`Put cell ${cell.index + 1} in the model`, cell.reason || cell.warning,
+    // The sliders do not check a `where` rule, so a refused cell must not reach them.
+    open.disabled = cell.state === "refused";
+    open.title = [open.disabled ? `Cell ${cell.index + 1} breaks a rule of the design`
+      : `Put cell ${cell.index + 1} in the model`, cell.reason || cell.warning,
       ...captionOf(cell)].filter(Boolean).join("\n");
     open.setAttribute("aria-label", `Cell ${cell.index + 1}, ${cell.state}: `
-      + `${captionOf(cell).join(", ")}. Put these values in the model.`);
+      + `${captionOf(cell).join(", ")}.${open.disabled ? "" : " Put these values in the model."}`);
     keep.setAttribute("aria-pressed", String(cell.mark === "keep"));
     reject.setAttribute("aria-pressed", String(cell.mark === "reject"));
     keep.disabled = more.disabled = cell.state !== "built";

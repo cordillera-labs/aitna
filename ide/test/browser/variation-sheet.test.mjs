@@ -111,6 +111,8 @@ test("a where refusal stays in its cell with the rule, and a source edit marks t
     // Keep survives a new sheet; the marks live in the page only.
     const built = cells.find((cell) => cell.state === "built");
     await page.click(`.sheet-cell[data-cell="${built.index}"] .sheet-keep`);
+    assert.equal(await page.locator(`.sheet-cell[data-cell="${refused.index}"] .sheet-open`).isDisabled(),
+      true, "a refused cell must not reach the model");
     await page.click(`.sheet-cell[data-cell="${refused.index}"] .sheet-reject`);
     let now = await sheet(page);
     assert.equal(now.cells[built.index].mark, "keep");
