@@ -28,11 +28,16 @@ OUT = ROOT / "docs/images"
 THEMES = ("light", "dark")
 
 CAR_CAMERA = {"at": [-7.4, -9.3, 1.6], "look": [0.05, 0, 0.52], "lens": 77}
-# README examples: name, model scale, camera, frames of the loop
+# README examples: name, model scale, exposure, camera, size, and the loop:
+# None, a named clip of the GLB, or a material parameter in 0..1. A generic GLB
+# holds no material animation, so each frame of that loop is one export.
 EXAMPLES = [
-    ("control-console", 3.6, {"at": [-4.6, -8.4, 5.2], "look": [0, 0.95, 0.42], "lens": 72}, 0),
-    ("ball-socket", 14, {"at": [-4.6, -9.0, 4.6], "look": [0, 0, 1.4], "lens": 72}, 48),
-    ("shared-wear", 2.2, {"at": [-5.4, -8.6, 4.4], "look": [0, 0, 1.0], "lens": 66}, 0),
+    ("control-console", 3.6, -0.6, {"at": [-1.6, -9.3, 6.2], "look": [0, 1.0, 0.66], "lens": 84},
+     [640, 360], {"param": "wave", "frames": 36, "seconds": 3}),
+    ("ball-socket", 14, -0.9, {"at": [-4.6, -9.0, 4.6], "look": [0, 0, 1.4], "lens": 72},
+     [480, 360], {"clip": "wobble", "frames": 48, "seconds": 4}),
+    ("shared-wear", 2.2, -0.9, {"at": [-5.4, -8.6, 4.4], "look": [0, 0, 1.0], "lens": 66},
+     [1120, 630], None),
 ]
 
 
@@ -92,25 +97,32 @@ def sheet(cli, work):
 def examples(cli, work):
     blocks = re.findall(r"```aitna\n(.*?)```", (ROOT / "README.md").read_text(), re.S)
     jobs = []
-    for (name, scale, camera, frames), code in zip(EXAMPLES, blocks, strict=True):
+    for (name, scale, exposure, camera, size, loop), code in zip(EXAMPLES, blocks, strict=True):
         source, glb = work / f"{name}.aitna", work / f"{name}.glb"
         source.write_text(code)
-        export(cli, source, glb, "--texture-size", "2048", *(["--clip", "loop=wobble"] if frames else []))
-        job = {"glb": str(glb), "theme": "dark", "exposure": -0.9, "scale": scale, "camera": camera}
-        if frames:  # the halves of the loop go to the two Blender processes
-            jobs += [{**job, "out": str(work / f"{name}-{{}}.png"), "size": [480, 360], "samples": 24,
-                      "frames": frames, "from": i, "step": 2} for i in range(2)]
+        job = {"glb": str(glb), "theme": "dark", "exposure": exposure, "scale": scale,
+               "camera": camera, "size": size, "samples": 24 if loop else 64}
+        if not loop:
+            export(cli, source, glb, "--texture-size", "2048")
+            jobs.append({**job, "out": str(work / f"{name}.png")})
+        elif "clip" in loop:  # the halves of the loop go to the two Blender processes
+            export(cli, source, glb, "--clip", f"loop={loop['clip']}")
+            jobs += [{**job, "out": str(work / f"{name}-{{}}.png"), "frames": loop["frames"],
+                      "from": i, "step": 2} for i in range(2)]
         else:
-            jobs.append({**job, "out": str(work / f"{name}.png"), "size": [1120, 630], "samples": 64})
-    jobs.sort(key=lambda j: "frames" in j)
+            for i in range(loop["frames"]):
+                glb = work / f"{name}-{i:03d}.glb"
+                export(cli, source, glb, "--params", json.dumps({loop["param"]: i / loop["frames"]}))
+                jobs.append({**job, "glb": str(glb), "out": str(work / f"{name}-{i:03d}.png")})
     blender(jobs, work, "examples")
-    for name, _, _, frames in EXAMPLES:
-        if not frames:
+    for name, _, _, _, _, loop in EXAMPLES:
+        if not loop:
             Image.open(work / f"{name}.png").convert("RGB").save(OUT / f"{name}.webp", quality=92, method=6)
             continue
-        loop = [Image.open(work / f"{name}-{i:03d}.png").convert("RGB") for i in range(frames)]
-        loop[0].save(OUT / f"{name}.webp", save_all=True, append_images=loop[1:],
-                     duration=4000 // frames, loop=0, quality=78, method=6)
+        n = loop["frames"]
+        shots = [Image.open(work / f"{name}-{i:03d}.png").convert("RGB") for i in range(n)]
+        shots[0].save(OUT / f"{name}.webp", save_all=True, append_images=shots[1:],
+                      duration=round(1000 * loop["seconds"] / n), loop=0, quality=80, method=6)
 
 
 def main():

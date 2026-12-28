@@ -21,29 +21,37 @@ Aitna is a small algebra of shapes and transforms with first-class typed paramet
 
 ## Examples
 
-### 1. Boolean Provenance & Subsurface Distribution
+### 1. Boolean Provenance & an Animated Key Bank
 
-Cut a sloped body with a `halfspace`, select the cut face by provenance (`faces from`), and distribute a 4×6 button array flush onto its near-left UV sub-patch (`@ (0..0.33, 0..0.33)`):
+Cut a sloped body with a `halfspace`, select the cut face by provenance (`faces from`), and seat a 5×9 key bank flush on a centred patch of it (`@ (0.1..0.9, 0.14..0.86)`). One parameter, `wave`, cycles the colour of every key; a list of eight materials gives each key its phase. `--target godot` writes the cycle into the GLB; other targets keep the colours of the first frame:
 
-<p align="center"><img src="docs/images/control-console.webp" width="560" alt="A steel desk with a sloped top. A block of 4 by 6 teal buttons lies flush on the near-left third of the slope."></p>
+<p align="center"><img src="docs/images/control-console.webp" width="560" alt="Animation: a dark console with a sloped top and 45 lit keys in five straight rows. Bands of colour move diagonally across the keys."></p>
 
 ```aitna
+key = shape {
+  part cap = cube((0.07, 0.07, 0.03)) |> bevel(0.008) |> move((0, 0, 0.015))
+}
+
 control_console = shape {
-  param desk_width: distance in 0.6..1.4 = 1
-  param desk_depth: distance in 0.4..0.8 = 0.6
-  param front_height: distance in 0.08..0.2 = 0.12
-  param back_height: distance in 0.24..0.4 = 0.32
+  param wave: ratio in 0..1 = 0
+  param desk_width: distance in 0.9..1.4 = 1
+  param front_height: distance in 0.08..0.2 = 0.1
+  param back_height: distance in 0.24..0.4 = 0.36
 
-  let desk_rise: distance = back_height - front_height
-  let slope_cutter: Solid = halfspace(normal: (0, desk_rise, -desk_depth), at: (0, 0, front_height))
-  part desk = box((-desk_width / 2, 0, 0), (desk_width / 2, desk_depth, back_height)) ∩ slope_cutter
+  let slope_cutter: Solid = halfspace(normal: (0, back_height - front_height, -0.6), at: (0, 0, front_height))
+  part desk = (box((-desk_width / 2, 0, 0), (desk_width / 2, 0.6, back_height)) ∩ slope_cutter) |> bevel(0.012)
   surface console_top = faces from slope_cutter
+  part keys = grid(rows: 5, cols: 9) on (console_top @ (0.1..0.9, 0.14..0.86)) of { key }
 
-  let button_unit: Solid = box((-0.015, -0.015, 0), (0.015, 0.015, 0.015))
-  part button_bank = grid(rows: 4, cols: 6) on (console_top @ (0..0.33, 0..0.33)) of { button_unit }
+  fn glow(phase: Scalar): Scalar = max(0, 0.35 + 0.65 * cos(tau * phase))
+  fn lamp(phase: Scalar): Material = material(
+    base_colour: (0.02, 0.02, 0.02), emission_strength: 1.5,
+    emission: (glow(phase), glow(phase - 1 / 3), glow(phase - 2 / 3)))
 
-  finish desk with: material(base_colour: (0.42, 0.45, 0.5), metallic: 0.8, roughness: 0.4)
-  finish button_bank with: material(base_colour: (0.02, 0.55, 0.65), roughness: 0.35)
+  finish desk with: material(base_colour: (0.05, 0.055, 0.07), metallic: 0.6, roughness: 0.4)
+  finish keys with: [lamp(wave), lamp(wave - 1 / 8), lamp(wave - 2 / 8), lamp(wave - 3 / 8),
+                     lamp(wave - 4 / 8), lamp(wave - 5 / 8), lamp(wave - 6 / 8), lamp(wave - 7 / 8)]
+  animate wave loop period: 3
 }
 ```
 
