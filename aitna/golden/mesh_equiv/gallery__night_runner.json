@@ -272,9 +272,9 @@
         0.245173965,
         0.638021386
       ],
-      "ref_tris": 50384,
-      "ref_verts": 25200,
-      "volume": 0.0740237246
+      "ref_tris": 50366,
+      "ref_verts": 25191,
+      "volume": 0.0740285137
     },
     "canopy_shell": {
       "aabb": [
