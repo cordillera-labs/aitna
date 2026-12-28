@@ -3054,7 +3054,7 @@ Each one is legal, and each one gives a wrong or a surprising result.
 
 ---
 
-## AF-93 — Python shares one material between the copies of a named sub-assembly
+## AF-150 — Python shares one material between the copies of a named sub-assembly
 
 **Kind:** Python evaluator, silent · (2026-12-28)
 
