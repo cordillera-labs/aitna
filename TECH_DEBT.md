@@ -1494,6 +1494,11 @@ matches with the same function, so it is self-consistent. The divergence is
 visible in one place: two structurally IDENTICAL subtrees at two source
 positions carry two ids in the reference and ONE id here.
 
+**Narrowed 2026-12-28.** A shape-wide region finish asks each part, so an equal
+primitive in ANOTHER part took the paint: a lens finish of `lib/sensor` painted
+the anemometer of `sensor_tower`. `finish.rs` now asks first that the part holds
+the operand. Two equal operands in ONE part are still one id here.
+
 One consumer needs more than the port can give today. A `finish` on a MARK
 reaches the IR as a `region` target whose payload is an EMPTY `MeshData` stub
 (`compile.rs`, `{"kind": "provenance", "geo": {"$": "MeshData", "verts": [],

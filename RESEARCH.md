@@ -4274,6 +4274,18 @@ gave up when the counts differed, so ONE dropped sliver discarded the provenance
 of the whole operand. Each `finish (faces from …)` on it then painted nothing,
 with a `B-FINISH-EMPTY`. Now only a triangle without a partner falls back.
 
+## Two calls of one `fn` shared one face identity
+
+Found 2026-12-28, by the material differential. `Env.eval` stamps a node with the
+source span that made it. A node of a `fn` body has the span inside the body, so
+each call gave the same identity, and `finish (faces from a)` with `a = tube(1)`
+also painted `b = tube(2)`. On `sensor_tower` the reference painted the whole shaft
+with the colour of the marking band, and each camera barrel with the light of the
+status lamp. The identity now includes the call site (`evaluator._CALL_SITE`). The
+new vector agreed with the Rust vector to six digits, and Rust had never seen the
+fix. A name of the enclosing scope is evaluated outside the chain of calls, or its
+identity would depend on who reads it first.
+
 ## The first corner of a non-convex face can point the wrong way
 
 Found 2026-12-28. `coplanar.face_plane` took the normal of a polygon from its

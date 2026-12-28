@@ -866,11 +866,15 @@ def prov_id(span) -> int:
     """A deterministic NONZERO 31-bit id for a source span (0 is reserved for
     'unstamped'). Pure function of position, so the same operand hashes the same
     across evaluations — which is what lets the forward selector and the realize
-    pass agree without sharing objects."""
+    pass agree without sharing objects. A fifth element names the call of the `fn`
+    whose body holds the span (`evaluator._CALL_SITE`)."""
     if not span:
         return 0
-    l, c, el, ec = span
-    h = (int(l) * 1_000_003 + int(c) * 1009 + int(el) * 101 + int(ec)) & 0x7FFFFFFF
+    l, c, el, ec, *call = span
+    h = int(l) * 1_000_003 + int(c) * 1009 + int(el) * 101 + int(ec)
+    for site in call:                     # a node of a `fn` body: which call made it
+        h = h * 31 + int(site)
+    h &= 0x7FFFFFFF
     return h or 1
 
 

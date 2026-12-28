@@ -285,6 +285,15 @@ def _require_finite_uv(u: float, v: float) -> None:
         raise EvalError(ERR_CHART_COORD_NONFINITE)
 
 
+# The CALL SITE under which a `fn` body runs: `()` outside each call, else a
+# one-element tuple with a number for the chain of calls. `Env.eval` appends it to
+# the provenance span. Without it, `let a = tube(1)` and `let b = tube(2)` carry
+# one identity, the span inside the body of `tube`, and `finish (faces from a)`
+# paints both. A name of the enclosing scope is evaluated outside the chain
+# (`Env._resolve_def`), so its identity does not depend on who reads it first.
+_CALL_SITE = [()]
+
+
 class FnVal:
     def __init__(self, stmt: A.FnStmt, env: "Env"):
         self.stmt = stmt
@@ -457,6 +466,7 @@ class Env:
         st = self.defs[name]
         self._resolving.add(name)
         self._dep_stack.append(set())
+        call_site, _CALL_SITE[0] = _CALL_SITE[0], ()      # see `_CALL_SITE`
         try:
             if isinstance(st, A.ParamStmt):
                 val = self.params.get(name)
@@ -481,6 +491,7 @@ class Env:
             else:
                 raise EvalError(f"cannot resolve '{name}' ({type(st).__name__})")
         finally:
+            _CALL_SITE[0] = call_site
             self.deps[name] = self._dep_stack.pop()
             self._resolving.discard(name)
         return self.cache[name]
@@ -494,7 +505,7 @@ class Env:
         # produced it, INNERMOST-wins (a `let`/pipe/paren pass-through leaves the leaf's
         # own tag intact because it's already set). Rides into faces at realize time.
         if type(v) in _GEO_SET and getattr(v, "_prov", None) is None and node is not None:
-            v._prov = (node.line, node.col, node.end_line, node.end_col)
+            v._prov = (node.line, node.col, node.end_line, node.end_col) + _CALL_SITE[0]
         return v
 
     def _eval_dispatch(self, node: A.Node) -> Any:
@@ -1006,9 +1017,12 @@ class Env:
         # For a same-scope fn this `env` is `self`, so behaviour is unchanged.
         env = fn.env
         env.push(scope)
+        outer = _CALL_SITE[0]
+        _CALL_SITE[0] = (G.prov_id((n.line, n.col, n.end_line, n.end_col) + outer),)
         try:
             return env.eval(fn.stmt.body)
         finally:
+            _CALL_SITE[0] = outer
             env.pop()
 
     # -- scalars/vectors -------------------------------------------------
