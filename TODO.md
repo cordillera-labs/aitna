@@ -10,6 +10,15 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-28 — the hexapod as a showcase (branch `feat/hexapod-showcase`)
+
+`aitna/eval/programs/hexapod.aitna` is rebuilt: solved leg kinematics, two library rams per
+leg, a moving track. `rust/aitna-cli/tests/hexapod.rs` measures the gait on the meshes. It
+exposed AF-110 to AF-116, all open. Two of them limit the asset:
+- **AF-111**, the IDE needs about 20 s for the first frame, because it compiles the asset
+  once per animation key. The asset cannot fix this.
+- **AF-112**, an exported clip runs the track backwards in the last 1/24 of the loop.
+
 ## 2026-12-28 — the naming law (branch `fix/naming-law`)
 
 `aitna.test_naming_law` rewrites the corpus: `f(e)` and `let v = e` with `f(v)` must

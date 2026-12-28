@@ -34,7 +34,7 @@ const EXAMPLES = [
   ["aitna/gallery/gyro_gimbal.aitna", "gyro_gimbal.aitna",
     "Three rings swept along exact circles, each with a flow charge racing it."],
   ["aitna/eval/programs/hexapod.aitna", "hexapod.aitna",
-    "One drive clock, a coupled hip/knee chain, a per-copy phase offset — it walks."],
+    "A six-legged walker: one clock, six legs from one expression, and the leg solves its joints and its rams from the path of the foot."],
   ["aitna/eval/programs/solar_concentrator.aitna", "solar_concentrator.aitna",
     "One sun-angle drive optically aims a nested, indexed field of live heliostat rigs."],
   ["aitna/gallery/spectrum_ring.aitna", "spectrum_ring.aitna",

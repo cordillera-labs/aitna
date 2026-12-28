@@ -17,7 +17,7 @@ export const EXAMPLE_ORDER = [
 export const EXAMPLE_CAPTIONS = {
   "faceted_gem.aitna": "Eleven lines: one solid, two chained bevels on a planar face set.",
   "gyro_gimbal.aitna": "Three rings swept along exact circles, each with a flow charge racing it.",
-  "hexapod.aitna": "One drive clock, a coupled hip/knee chain, a per-copy phase offset — it walks.",
+  "hexapod.aitna": "A six-legged walker: one clock, six legs from one expression, and the leg solves its joints and its rams from the path of the foot.",
   "solar_concentrator.aitna": "One sun-angle drive optically aims a nested, indexed field of live heliostat rigs.",
   "spectrum_ring.aitna": "Animated per-copy scale sends a wave around eighteen bars.",
   "gear_spinner_beacon.aitna": "Two joints, three kinds of motion, periods chosen to seam at 4.8 s.",

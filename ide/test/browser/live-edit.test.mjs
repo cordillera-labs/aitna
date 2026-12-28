@@ -48,7 +48,7 @@ test("the build session gives the bytes of the one-call realize", { timeout: 240
     assert.notDeepEqual(mesh.bytes, full.bytes);
 
     // An asset with no raster is complete at the mesh stage.
-    await openExample(page, "hexapod.aitna", "hexapod");
+    await openExample(page, "iris_hatch.aitna", "iris_hatch");
     const plain = await page.evaluate(async () => ({
       session: await window.__ideTest.sessionBytesTest(["mesh"]),
       clean: await window.__ideTest.exportGlbBytesTest({ bytes: true }),
