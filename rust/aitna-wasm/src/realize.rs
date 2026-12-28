@@ -370,6 +370,10 @@ pub(crate) fn parse_keys(keys_json: Option<&str>) -> Result<KeyRate, String> {
         return Ok(KeyRate::default());
     };
     let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("keys: {e}"))?;
+    // the clip of a live view, for a caller that compares with a build session
+    if v == serde_json::json!({ "preview": true }) {
+        return Ok(KeyRate::Preview);
+    }
     match (v.get("per_second"), v.get("count")) {
         (Some(r), None) => match r.as_f64() {
             Some(r) if r > 0.0 && r <= 240.0 => Ok(KeyRate::PerSecond(r)),

@@ -3939,7 +3939,7 @@ let exportTarget = "generic";
 // `{ count: N }` (the CLI's `--keys-per-second` and `--keys`). It never reaches the
 // live view, which bakes 24 keys for a clip of any length.
 const KEYS_KEY = "aitna-ide-export-keys";
-const PREVIEW_KEYS = { count: 24 };
+const PREVIEW_KEYS = { preview: true };
 const KEY_MODES = ["per_second", "count"];
 let exportKeys = { per_second: 24 };
 try {

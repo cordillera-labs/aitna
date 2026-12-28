@@ -405,6 +405,9 @@ pub enum KeyRate {
     PerSecond(f64),
     /// This count for each clip, whatever its length.
     Count(usize),
+    /// [`MIN_KEYS`] even keys and nothing for a jump: the clip of a live view, which
+    /// plays its own tables. The search for the jumps would hold the motion back.
+    Preview,
 }
 
 impl Default for KeyRate {
@@ -429,6 +432,7 @@ pub const MAX_KEYS: usize = 2400;
 pub fn clip_keys(rate: KeyRate, duration: f64, grid: usize) -> usize {
     let per_second = match rate {
         KeyRate::Count(n) => return n.clamp(1, MAX_KEYS),
+        KeyRate::Preview => return MIN_KEYS,
         KeyRate::PerSecond(r) => r,
     };
     let n = ((duration * per_second - 1e-9).ceil().max(0.0) as usize).clamp(MIN_KEYS, MAX_KEYS);

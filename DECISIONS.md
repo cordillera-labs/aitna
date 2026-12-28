@@ -5399,7 +5399,8 @@ A RATE GOES UP TO THE GRID when that costs a quarter more at most. The grid is t
 count with a key on each extreme of each channel: a `pingpong` with `c` cycles turns at
 `(2k + 1) / 2c` of the loop. An exact count is never changed.
 
-THE LIVE VIEW KEEPS 24. A build session bakes `PREVIEW_KEYS` for a clip of any length, and
+THE LIVE VIEW KEEPS 24. A build session bakes `PREVIEW_KEYS` for a clip of any length, with
+no search for a jump: the search held the motion of `solar_concentrator` back. The session, and
 the view plays the channel tables. The export and the staged preview run on a worker of
 their own, so a long export does not hold an edit.
 

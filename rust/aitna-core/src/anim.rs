@@ -983,11 +983,6 @@ impl PhaseMemo {
 pub struct Motion {
     /// Each coupled channel, with the values of its track and then of its clip.
     todo: Vec<(String, Vec<f64>)>,
-    /// The coupled channels of the clip whose jumps nobody looked for yet.
-    jumps: Vec<Channel>,
-    joints: Vec<Joint>,
-    t: Option<f64>,
-    n: usize,
     pub memo: PhaseMemo,
 }
 
@@ -1018,9 +1013,7 @@ impl Motion {
                 todo.push((c.name.clone(), values));
             }
         }
-        let mut jumps = channels;
-        jumps.retain(|c| c.bucket == Bucket::Coupled);
-        Motion { todo, jumps, joints: joints_of(ir), t, n, memo: PhaseMemo::default() }
+        Motion { todo, memo: PhaseMemo::default() }
     }
 
     /// Run at most one compile. `false` when nothing is left to do.
@@ -1032,11 +1025,7 @@ impl Motion {
             }
             self.todo.pop();
         }
-        // The search leaves its rests in the memo, so the bake compiles nothing.
-        let Some(c) = self.jumps.pop() else { return Ok(false) };
-        let cycles = channel_cycles(c.period, self.t);
-        find_jumps(&c, cycles, self.n, &Poses::of(&self.joints), a, &mut self.memo)?;
-        Ok(true)
+        Ok(false)
     }
 }
 
@@ -1436,7 +1425,7 @@ fn synth_clips(
 /// both cases the clip emits ONE key more: it closes the seam at `t = duration`,
 /// where the phase has advanced a WHOLE number of cycles and the value equals key 0
 /// again. A player then loops `0 → duration` with no jump.
-pub const PREVIEW_KEYS: KeyRate = KeyRate::Count(24);
+pub const PREVIEW_KEYS: KeyRate = KeyRate::Preview;
 
 /// The length and the key grid of one clip, and the count that `rate` gives it.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
@@ -2135,6 +2124,9 @@ fn bake_from_ctx(
     let mut jumps: Vec<(Moment, Moment)>;
     loop {
         jumps = Vec::new();
+        if keys == KeyRate::Preview {
+            break;
+        }
         let mut turn: f64 = 0.0;
         for c in &timed {
             let seen = find_jumps(c, channel_cycles(c.period, t), n, &poses, args, memo)?;
