@@ -2102,7 +2102,9 @@ fn anchor_source_handle(g: &AnchorGeom) -> seat::SourceHandle {
         AnchorGeom::Frame { origin, normal, up, right } => {
             seat::SourceHandle::Frame(seat::Frame { origin, normal, up, right })
         }
-        AnchorGeom::Region(_) => seat::SourceHandle::Other(String::new()),
+        AnchorGeom::Region(_) | AnchorGeom::Segment { .. } | AnchorGeom::Rail(_) => {
+            seat::SourceHandle::Other(String::new())
+        }
     }
 }
 
@@ -2174,7 +2176,9 @@ fn mate_target<'a>(
         Some(AnchorGeom::Axis { origin, dir }) => {
             return Ok(seat::MateTarget::Axis { origin, dir })
         }
-        Some(AnchorGeom::Point(_)) => return Ok(seat::MateTarget::Other),
+        Some(AnchorGeom::Point(_) | AnchorGeom::Segment { .. } | AnchorGeom::Rail(_)) => {
+            return Ok(seat::MateTarget::Other)
+        }
         Some(AnchorGeom::Region(g)) => Some(g),
         None => None,
     };
@@ -2326,7 +2330,8 @@ fn port_tag(g: &AnchorGeom) -> Option<&'static str> {
         AnchorGeom::Frame { .. } => Some("frame"),
         AnchorGeom::Axis { .. } => Some("axis"),
         AnchorGeom::Point(_) => Some("point"),
-        AnchorGeom::Region(_) => None,
+        AnchorGeom::Segment { .. } => Some("segment"),
+        AnchorGeom::Region(_) | AnchorGeom::Rail(_) => None,
     }
 }
 
@@ -3003,6 +3008,12 @@ pub(crate) enum AnchorGeom {
     /// centre frame and its extent are DERIVED at the consumer, never measured
     /// at the boundary and transported by a second law.
     Region(Box<Geo>),
+    /// A `segment(…)` port, the reference's tagged `("segment", a, b)` tuple. Both
+    /// ends ride the pose.
+    Segment { a: [f64; 3], b: [f64; 3] },
+    /// Any other geometry port: a rail (`arc`, `polyline`, `catmull`, …) or a solid.
+    /// The reference does NOT pose it (`_pose_anchor_value` returns it as it is).
+    Rail(Box<Geo>),
 }
 
 /// One harvested instance's PORT RECORD — the reference's `Group.rig.anchors`
@@ -3104,6 +3115,8 @@ fn pose_anchor_geom(m: &Mat4, g: &AnchorGeom) -> AnchorGeom {
         // surface transport laws over the whole accumulated matrix. This is
         // `_pose_anchor_value`'s `G.Xf(mat, v)` arm, transcribed.
         AnchorGeom::Region(ref g) => AnchorGeom::Region(Box::new(xf_geo(m, (**g).clone(), false))),
+        AnchorGeom::Segment { a, b } => AnchorGeom::Segment { a: m.xform_point(a), b: m.xform_point(b) },
+        AnchorGeom::Rail(ref g) => AnchorGeom::Rail(g.clone()),
     }
 }
 
@@ -3126,7 +3139,7 @@ fn xf_geo(m: &Mat4, child: Geo, place: bool) -> Geo {
 /// A `region` node returns `None` HERE ON PURPOSE. Its port value is the live
 /// `Surface`, and a compiled node is a first-order sample of that surface — the
 /// same lossy projection seating plan §F.0 names. The harvest re-evaluates the
-/// region anchor's own expression instead ([`shape_region_ports`]).
+/// region anchor's own expression instead ([`shape_geo_ports`]).
 fn anchor_node_geom(a: &AnchorNode) -> Option<AnchorGeom> {
     let v3 = |v: &Vec<f64>| (v.len() == 3).then(|| [v[0], v[1], v[2]]);
     let origin = v3(&a.origin)?;
@@ -3177,22 +3190,60 @@ fn copy_ports(
     }
     // A named `surface` is a mount handle too, and only this pass sees it — it
     // emits no anchor node.
-    for (name, g) in shape_region_ports(sub_body, bind, program, imports)? {
+    for (name, g) in shape_geo_ports(sub_body, bind, program, imports)? {
         let posed = mats.iter().fold(g, |acc, m| pose_anchor_geom(m, &acc));
         ports.insert(name, posed);
     }
     Ok(ports)
 }
 
-/// The shape's REGION ports, as LIVE surface values keyed by the declared name —
-/// the reference's `eval_anchors` (`evaluator.py:5675`) restricted to the entries
-/// whose value is a `Surface`.
+/// Does this anchor expression give a `segment` — through a name, a block or a
+/// user `fn`? The reference tags the VALUE; `Env::eval` gives the same `Path` for a
+/// segment and for a two-point `polyline`, so this reads the syntax.
+fn segment_valued(e: &Expr, body: &[Stmt], program: &[Stmt], depth: usize) -> bool {
+    if depth > 32 {
+        return false;
+    }
+    let decl = |name: &str| {
+        body.iter().chain(program).find_map(|s| match &s.kind {
+            StmtKind::Let { name: n, value, .. }
+            | StmtKind::Def { name: n, value }
+            | StmtKind::Named { name: n, value, .. }
+            | StmtKind::Fn { name: n, body: value, .. }
+                if n == name =>
+            {
+                Some(value)
+            }
+            _ => None,
+        })
+    };
+    let follow = |name: &str| {
+        decl(name).is_some_and(|v| segment_valued(v, body, program, depth + 1))
+    };
+    match &e.kind {
+        ExprKind::Name(id) => follow(id),
+        ExprKind::Closure { params, body: b } if params.is_empty() => {
+            segment_valued(&b.result, &b.locals, program, depth + 1)
+                || segment_valued(&b.result, body, program, depth + 1)
+        }
+        ExprKind::Call { .. } => match call_head_name(e) {
+            Some("segment") => true,
+            Some(h) => follow(h),
+            None => false,
+        },
+        _ => false,
+    }
+}
+
+/// The shape's geometry ports, as LIVE values keyed by the declared name — the
+/// reference's `eval_anchors` (`evaluator.py:5675`) restricted to the entries whose
+/// value is a geometry. A `Surface` is a REGION port.
 ///
 /// Both declaration forms reach it, exactly as the reference does: an `anchor`
 /// whose value is a Surface is a region port, and a named `surface` is a mount
 /// handle as well (`attach post to:w.lid at:(u,v)`). Only this pass sees the
 /// `surface` form — it emits no anchor node.
-fn shape_region_ports(
+fn shape_geo_ports(
     body: &[Stmt],
     bind: &Params,
     program: &[Stmt],
@@ -3212,9 +3263,17 @@ fn shape_region_ports(
         // anchor), and the reference drops a `surface` handle the same way — so
         // both forms skip rather than fail the shape.
         if let Ok(Val::Geo(g)) = env.eval(value) {
-            if crate::eval::is_surface_value(&g) {
-                out.insert(name.clone(), AnchorGeom::Region(g));
-            }
+            let port = match &*g {
+                _ if crate::eval::is_surface_value(&g) => AnchorGeom::Region(g),
+                Geo::Path { pieces, .. } if segment_valued(value, body, program, 0) => {
+                    match pieces.as_slice() {
+                        [Piece::Line { a, b }] => AnchorGeom::Segment { a: *a, b: *b },
+                        _ => AnchorGeom::Rail(g),
+                    }
+                }
+                _ => AnchorGeom::Rail(g),
+            };
+            out.insert(name.clone(), port);
         }
         env.take_skips();
     }
@@ -3431,7 +3490,7 @@ fn compile_anchor<'a>(
         // A region anchor returns its node in the Surface arm above, so this
         // matcher never sees one; it exists to keep the match exhaustive. Its
         // node shape is the CENTRE FRAME (the subsumption row, §F.0).
-        AnchorGeom::Region(_) => {
+        AnchorGeom::Region(_) | AnchorGeom::Segment { .. } | AnchorGeom::Rail(_) => {
             return Err(format!("anchor '{name}': a region anchor emits its node above"))
         }
         AnchorGeom::Frame {
@@ -4137,10 +4196,17 @@ fn eval_joint_target_both<'a>(
         // `statement_attach_mat` instead. A LITERAL `to:<region-anchor-name>` is
         // caught statically (`sem.rs::check_joint_dof`); this is the runtime
         // backstop for the cross-instance case the checker cannot see.
-        if let AnchorGeom::Region(_) = g {
-            return Err(REGION_JOINT_TARGET_MSG.to_string());
-        }
-        return Ok((JointTarget::Anchor(g), None));
+        return match g {
+            AnchorGeom::Region(_) => Err(REGION_JOINT_TARGET_MSG.to_string()),
+            AnchorGeom::Segment { a, b } => Ok((JointTarget::Segment { a, b }, None)),
+            AnchorGeom::Rail(g) => match chart::geo_path_pts(&g) {
+                Some(pts) if !pts.is_empty() => {
+                    Ok((JointTarget::Path { pts, exact: chart::geo_path_pieces(&g) }, None))
+                }
+                _ => Err("the port has no path".into()),
+            },
+            g => Ok((JointTarget::Anchor(g), None)),
+        };
     }
     let e = resolve_to_expr(to, dm);
     // A frame-basis selector used as a joint axis — `pf.normal`/`.axis`/`.up`/
@@ -4546,6 +4612,8 @@ fn eval_direct_joints<'a>(
                     // A REGION never reaches here — `eval_joint_target` refuses it.
                     JointTarget::Anchor(AnchorGeom::Point(_))
                     | JointTarget::Anchor(AnchorGeom::Region(_)) => {}
+                    // `eval_joint_target_both` makes these two a `Segment` and a `Path`.
+                    JointTarget::Anchor(AnchorGeom::Segment { .. } | AnchorGeom::Rail(_)) => {}
                     JointTarget::Segment { a, b } => {
                         pivot = mid3(a, b);
                         axis = chord3(a, b);
@@ -4618,10 +4686,17 @@ fn eval_direct_joints<'a>(
         let mut path: Option<Vec<[f64; 3]>> = None;
         let mut path_pieces: Option<Vec<Piece>> = None;
         if travel && to.is_some() {
-            if let Ok(JointTarget::Path { pts, exact }) =
-                eval_joint_target(to.as_ref().unwrap(), env, &dm, ports)
-                    .map(|t| pose_joint_target(pose_mat.as_ref(), t))
-            {
+            let rail = eval_joint_target(to.as_ref().unwrap(), env, &dm, ports)
+                .map(|t| pose_joint_target(pose_mat.as_ref(), t))
+                .map(|t| match t {
+                    // a segment is a path of one line (`_geo_path_pts`)
+                    JointTarget::Segment { a, b } => JointTarget::Path {
+                        pts: vec![a, b],
+                        exact: Some((vec![Piece::Line { a, b }], Mat4::IDENT)),
+                    },
+                    t => t,
+                });
+            if let Ok(JointTarget::Path { pts, exact }) = rail {
                 if dof_units == Some("absolute") {
                     // units → arc-length fraction, over the EXACT curve (spec
                     // §3.7.1); the polyline underestimates every curved rail.
@@ -6294,36 +6369,49 @@ fn instance_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports<'a
     None
 }
 
-/// The `Mat4` for one pipe transform (`move`/`scale`/`rot{x,y,z}`/`rotate`), or
-/// `None` if it is not an affine transform (a fold like `bevel` drops the rig —
-/// out of the unseated subset).
-fn transform_mat(t: &Expr, env: &mut Env) -> Result<Option<Mat4>, String> {
-    let (head, pos): (&str, &[Expr]) = match &t.kind {
-        ExprKind::Name(id) => (id.as_str(), &[]),
-        ExprKind::Call { head, pos, .. } => match &head.kind {
-            ExprKind::Name(h) => (h.as_str(), pos.as_slice()),
-            _ => return Ok(None),
-        },
-        _ => return Ok(None),
+/// The `Mat4`s of an instance's pose, one per `_apply_mat` step of the reference:
+/// an `about:` rotation is three. `Env::apply_transform` poses a stand-in value,
+/// so an instance reads each argument as any other subject does, and the steps
+/// are the `Xf` layers it wrote. The stand-in holds the parts of `sub` only when
+/// a rotation measures the subject (`about: center`). A pipe that is not a pose (a
+/// fold like `bevel` drops the rig) gives no step — out of the unseated subset.
+fn pose_mats(transforms: &[&Expr], sub: &AssetIR, env: &mut Env) -> Result<Vec<Mat4>, String> {
+    let measured = |t: &&Expr| match &t.kind {
+        ExprKind::Call { named, .. } => named.iter().any(|(k, e)| {
+            k == "about" && matches!(&e.kind, ExprKind::Name(n) if n == "center" || n == "centre")
+        }),
+        _ => false,
     };
-    // exact parameters stay exact (`B-ZFIGHT` Part 2), as `_xf_move` & co. keep
-    // them (`_v3x`)
-    Ok(Some(match head {
-        "move" => Mat4::translate_n(&env.eval(&pos[0])?.v3x()?),
-        "rotx" | "roty" | "rotz" => {
-            Mat4::rot_n(head.chars().last().unwrap(), &val_numx(env.eval(&pos[0])?)?)
+    let mut items: Vec<Geo> = Vec::new();
+    if transforms.iter().any(measured) {
+        for p in &sub.parts {
+            items.push(serde_json::from_value(p.geo.clone()).map_err(|e| e.to_string())?);
         }
-        "rotate" => {
-            let a = val_numx(env.eval(&pos[0])?)?;
-            Mat4::axis_angle_n(&env.eval(&pos[1])?.v3x()?, &a)
+    }
+    let mut v = Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: Vec::new() }));
+    for t in transforms {
+        let head = match &t.kind {
+            ExprKind::Name(id) => Some(id.as_str()),
+            _ => call_head_name(t),
+        };
+        if let Some("move" | "rotx" | "roty" | "rotz" | "rotate" | "scale" | "align") = head {
+            v = env.apply_transform(v, t)?;
         }
-        "scale" => match env.eval(&pos[0])? {
-            Val::Vec(t) if t.len() == 3 => Mat4::scale_n(&[t.num(0), t.num(1), t.num(2)]),
-            Val::Num(n) => Mat4::scale_n(&[n.clone(), n.clone(), n]),
-            _ => return Ok(None),
-        },
-        _ => return Ok(None),
-    }))
+    }
+    let mut mats = Vec::new();
+    let Val::Geo(mut g) = v else { return Ok(mats) };
+    while let Geo::Xf { mat, child: Some(c), .. } = *g {
+        if let Geo::Mat4 { m, x } = *mat {
+            let mut a = Mat4::IDENT.m;
+            a.copy_from_slice(&m);
+            let mut step = Mat4::of(a);
+            step.x = x;
+            mats.push(step);
+        }
+        g = c;
+    }
+    mats.reverse();
+    Ok(mats)
 }
 
 /// Push a point through the pose transforms in order (`_pose_rig` pivot law:
@@ -6721,27 +6809,22 @@ fn harvest_copy(
         );
     }
 
+    // 2. compile the sub-shape to its OWN asset (un-posed, full provenance).
+    let sub = compile_static_with_params(
+        sub_name, sub_body, src, source, &bind, program, home.base_dir, home.resolver,
+    )?;
+
     // the imports of the SUB-SHAPE's own file, for its ports and its finishes
     let imports = Imports::load(program, home.base_dir, home.resolver);
 
-    // 2. the pose = the pipe transforms (with the index bound) then `extra_mats`.
-    let mut mats = Vec::new();
-    for t in transforms {
-        if let Some(m) = transform_mat(t, parent_env)? {
-            mats.push(m);
-        }
-    }
+    // 3. the pose = the pipe transforms (with the index bound) then `extra_mats`.
+    let mut mats = pose_mats(transforms, &sub, parent_env)?;
     // The BODY transforms alone — the frame `_stamp_frames` reads the copy's port
     // in (`val = body_at(idx, f)` is posed by its own pipe and by nothing else).
     let body_mats = mats.clone();
     if index.is_some() {
         parent_env.pop_local();
     }
-
-    // 3. compile the sub-shape to its OWN asset (un-posed, full provenance).
-    let sub = compile_static_with_params(
-        sub_name, sub_body, src, source, &bind, program, home.base_dir, home.resolver,
-    )?;
 
     // 3b. the stamping `by:` seat. `extra_mats[0]` is THIS level's layout frame;
     // the seat replaces it with `layout · frame_inv(mate(port))`, pushed into the
@@ -8553,16 +8636,6 @@ fn measure_copy_aabb(
         };
         bind.insert((*pname).to_string(), v);
     }
-    // the body's OWN pipe transforms (index still bound), NOT the chain stamp.
-    let mut mats = Vec::new();
-    for t in &inst.transforms {
-        if let Some(m) = transform_mat(t, parent_env)? {
-            mats.push(m);
-        }
-    }
-    if index.is_some() {
-        parent_env.pop_local();
-    }
     // The sub-shape compiles against ITS OWN file (`inst.home`), which is the
     // module's for an imported shape.
     let sub = compile_static_with_params(
@@ -8575,6 +8648,11 @@ fn measure_copy_aabb(
         inst.home.base_dir,
         inst.home.resolver,
     )?;
+    // the body's OWN pipe transforms (index still bound), NOT the chain stamp.
+    let mats = pose_mats(&inst.transforms, &sub, parent_env)?;
+    if index.is_some() {
+        parent_env.pop_local();
+    }
     let mut bb: Option<Aabb> = None;
     for sp in &sub.parts {
         let posed = pose_geo(&mats, sp.geo.clone());

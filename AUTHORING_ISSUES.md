@@ -1971,7 +1971,19 @@ Rust check does not.
 **Kind:** kernel divergence, silent in Rust · found when `mechanism_chain` failed
 `ir_equiv` (2026-12-28) · Rust only; the Python reference is right
 
-**STATUS — OPEN, untriaged.** No corpus asset uses either spelling, so `ir_equiv`
+**STATUS — FIXED (2026-12-28), with two forms OPEN.** The cause of item 2 was
+wider than the port. `compile.rs::transform_mat` was a second reader of the pose
+pipes. It ignored `align`, and it ignored the pivot of `rotz(a, about: p)` and
+of `rotate(a, <frame>)`. The WHOLE instance stayed un-posed, not the port alone. An
+instance now takes its pose from `Env::apply_transform`, the reader that every
+other subject uses. A path port is now in the port record, and `travel` accepts a
+`segment` (a direct `travel … to:<segment>` had no path either).
+Still open, in Rust: a path port that a second instance forwards (`anchor s =
+g.stroke`, read as `m.s`), and `path(axis(…))`, a head that the Rust evaluator
+does not have. Still open, in BOTH kernels, for a ruling: only a `segment` port
+rides the pose of its instance. An `arc`, `polyline` or `catmull` port stays where
+the sub-shape wrote it (`_pose_anchor_value`), so `guide() |> move(…)` leaves its
+rail behind. Rust now agrees with the reference on this. No corpus asset uses either spelling, so `ir_equiv`
 did not measure them before.
 
 ```

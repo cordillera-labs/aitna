@@ -1585,8 +1585,12 @@ impl<'a> Env<'a> {
                                 right: *right, x: None,
                             })
                         }
-                        Some(crate::compile::AnchorGeom::Region(g)) => {
-                            return Ok(Val::Geo(g.clone()))
+                        Some(
+                            crate::compile::AnchorGeom::Region(g)
+                            | crate::compile::AnchorGeom::Rail(g),
+                        ) => return Ok(Val::Geo(g.clone())),
+                        Some(&crate::compile::AnchorGeom::Segment { a, b }) => {
+                            return Ok(segment_val(a, b))
                         }
                         _ => {}
                     }
@@ -3501,7 +3505,7 @@ impl<'a> Env<'a> {
         }
     }
 
-    fn apply_transform(&mut self, subj: Val, right: &Expr) -> Result<Val, String> {
+    pub(crate) fn apply_transform(&mut self, subj: Val, right: &Expr) -> Result<Val, String> {
         // A trailing clause on the pipe RHS (`x |> panel on <face> rows:…`) is ONE
         // `A.Call` in the reference, with the operand hung on `clause_expr[word]`;
         // the frozen AST wraps the call in a `Clause` node instead. Unwrap it so the
@@ -4395,10 +4399,7 @@ impl<'a> Env<'a> {
             "segment" => {
                 let a = self.eval(&pos[0])?.v3()?;
                 let b = self.eval(&pos[1])?.v3()?;
-                Ok(Val::Geo(Box::new(Geo::Path {
-                    pts: json!([vec_json(a), vec_json(b)]),
-                    pieces: vec![Piece::Line { a, b }],
-                })))
+                Ok(segment_val(a, b))
             }
             // `axis(<segment>|<vec>)` (`_call_axis`, evaluator.py:1129) — a rotation
             // line. A `segment` argument gives the CHORD's midpoint and direction;
@@ -5619,6 +5620,14 @@ fn check_loft_args(npos: usize, named: &[(String, Expr)]) -> Result<(), String> 
         Some(msg) => Err(format!("E-ARG: {msg}")),
         None => Ok(()),
     }
+}
+
+/// The value of `segment(a, b)`: a path of one line.
+fn segment_val(a: [f64; 3], b: [f64; 3]) -> Val {
+    Val::Geo(Box::new(Geo::Path {
+        pts: json!([vec_json(a), vec_json(b)]),
+        pieces: vec![Piece::Line { a, b }],
+    }))
 }
 
 /// The declaration half of E-SHADOW-HEAD for one compile: a `fn` at file or
