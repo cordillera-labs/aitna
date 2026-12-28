@@ -243,9 +243,14 @@ revolve   prof |> revolve(tau)                 lathes the profile about world +Z
             CLOSED loop of points (trace outer wall up, across the rim, inner wall down, floor) lathes a SOLID
             thin wall + floor; an OPEN silhouette lathes a bare shell (add `|> thicken(t)` for a wall). E.g. a cup:
             `polyline([(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)]) |> revolve(tau)`.
-loft      loft(profA, profB)                   two profiles (positional). BOTH filled Surfaces → capped Solid; ANY Path
-            outline → uncapped Surface (band/tube shell). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
-            `loft(disc(0.4), disc(0.2) |> move((0,0,1)))` = solid frustum; `loft(circle(…), circle(…))` = a shell band.
+loft      loft(profA, profB)                   EXACTLY two profiles (positional), joined by a STRAIGHT wall. BOTH filled
+            Surfaces → capped Solid; two closed loops with at least one Path outline → uncapped tube; two OPEN Paths → an open SHEET
+            (`thicken` for a panel). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
+            `loft(disc(0.4), disc(0.2) |> move((0,0,1)))` = solid frustum; `loft(circle(…), circle(…))` = a shell band;
+            `loft(railA, railB) |> thicken(0.02)` = a panel between two curves.
+            A third profile, a list, or a named argument is E-ARG. For more sections, loft each neighbouring pair.
+            WHICH POINTS JOIN (open Paths): give both the same number of pieces and corner k joins corner k. With unequal
+            counts, the corners of each path land on the other one at the same fraction of the length.
 bridge    bridge(solidA, solidB)               ZERO-DOF connector: seals a wall between two BUILT SOLIDS' nearest usable
             flat faces → ONE WATERTIGHT solid spanning both. NO profile/face args (that's the point — the link derives from the two
             solids' poses, adds no tunable DOF). Pipe elbows / linking subassemblies:

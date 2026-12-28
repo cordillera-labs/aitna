@@ -1304,7 +1304,7 @@ Phase D3 of the resolution-invariant thread
 (`agent-plans/2026-08-01-resolution-invariant-denotation.md`) moved the chart
 extents to the exact curve: a swept tube's `E_v` is `2πr`, not the inscribed
 48-gon's perimeter. The chart's INTERIOR samplers — `rail_at`, `sec_at`,
-`mer_at` in `chart.py` / `chart.rs`, and `_loft_ribbon`'s `samp` — still walk
+`mer_at` in `chart.py` / `chart.rs`, and the loft's `Walk` (`loft.py` / `loft.rs`) — still walk
 the sampled polyline, with their own sampled walk totals.
 
 This is deliberate, and it is also a gap. A sampler has to land on the REALIZED
