@@ -1272,4 +1272,24 @@ ASSETS = [
      "bore straight through it from top to bottom. After the anodizing, a "
      "machinist chamfered every edge, but only the chamfers around the top face "
      "were left as bare bright metal; the wall of the bore is bare metal too."),
+    # ---- r54: a cut of n flat faces, and a cut along a part of an edge
+    # (constructs unnamed: no segment count, no edge range) ----
+    ("glass_paperweight", "static",
+     "A heavy rectangular clear-glass paperweight on a thin dark felt pad. The "
+     "edges of the glass are cut like a gem: across each edge there are exactly "
+     "three narrow flat facets with crisp lines between them, not a smooth curve."),
+    ("porch_post", "static",
+     "A square wooden porch post, 2.4 m tall, with a flat square cap on it. The "
+     "four long corners of the post are cut off at 45 degrees along the middle "
+     "part only: the bottom 40 cm and the top 40 cm of the post keep their full "
+     "square corners, as a carpenter's stopped chamfer does."),
+    ("desk_drawer_front", "animated",
+     "A small desk with one drawer that slides out. The drawer has no handle: "
+     "the middle third of the top front edge of its wooden front is rounded over "
+     "generously so that fingers can pull it, and the rest of that edge is "
+     "sharp."),
+    ("timber_trestle", "static",
+     "A trestle: one heavy horizontal beam on two pairs of splayed legs. The two "
+     "lower long edges of the beam have a chamfer that stops short of each end "
+     "of the beam; its two upper long edges are rounded along their whole length."),
 ]

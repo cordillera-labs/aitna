@@ -113,6 +113,7 @@ eval__programs__cyl_band_probe.aitna ACCEPT
 eval__programs__damper_valve.aitna ACCEPT
 eval__programs__debris_field.aitna ACCEPT
 eval__programs__deco_relay_pylon.aitna ACCEPT
+eval__programs__desk_drawer_front.aitna ACCEPT
 eval__programs__desk_fan.aitna ACCEPT
 eval__programs__diced_cargo_ingot.aitna ACCEPT
 eval__programs__dish_sensor_bowl.aitna ACCEPT
@@ -147,6 +148,7 @@ eval__programs__geo_ops_probe.aitna ACCEPT
 eval__programs__geo_prim2d_probe.aitna ACCEPT
 eval__programs__gilded_keepsake_box.aitna ACCEPT
 eval__programs__gimbal_lamp.aitna ACCEPT
+eval__programs__glass_paperweight.aitna ACCEPT
 eval__programs__glowing_bore_bushing.aitna ACCEPT
 eval__programs__gondola_line.aitna ACCEPT
 eval__programs__granite_brass_pedestal.aitna ACCEPT
@@ -232,6 +234,7 @@ eval__programs__pile_driver.aitna ACCEPT
 eval__programs__pipe_gate_valve.aitna ACCEPT
 eval__programs__place_pipe_probe.aitna ACCEPT
 eval__programs__planar_cut_probe.aitna ACCEPT
+eval__programs__porch_post.aitna ACCEPT
 eval__programs__probe.aitna ACCEPT
 eval__programs__progress_sign.aitna ACCEPT
 eval__programs__pulse_beacon.aitna ACCEPT
@@ -318,6 +321,7 @@ eval__programs__tex_patterns_probe.aitna ACCEPT
 eval__programs__tex_ring_probe.aitna ACCEPT
 eval__programs__tex_uv_probe.aitna ACCEPT
 eval__programs__tilted_mount.aitna ACCEPT
+eval__programs__timber_trestle.aitna ACCEPT
 eval__programs__tower_crane.aitna ACCEPT
 eval__programs__traction_plate.aitna ACCEPT
 eval__programs__travel_probe.aitna ACCEPT

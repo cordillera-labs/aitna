@@ -281,6 +281,11 @@ ASSETS = [
         "aitna/eval/programs/bevel_cuts_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__bevel_cuts_probe.aitna",
     ),
+    # a `group` of ranges is the selector of one bevel
+    (
+        "aitna/eval/programs/porch_post.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__porch_post.aitna",
+    ),
     # `faces(s, made: bevel)`: the key `made` of a provenance target
     (
         "aitna/eval/programs/made_faces_probe.aitna",
