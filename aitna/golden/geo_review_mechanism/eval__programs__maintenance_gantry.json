@@ -1,59 +1,20 @@
 {
-  "advisories": [
-    {
-      "code": "B-CLASH",
-      "depth": 0.07357680811628067,
-      "parts": [
-        "column",
-        "upper__arm__boom"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "depth": 0.06666709546586125,
-      "parts": [
-        "column",
-        "upper__arm__root_collar"
-      ],
-      "rest": 0.05001881152886475,
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "depth": 0.03794662190841548,
-      "parts": [
-        "upper__arm__service__bracket_stem",
-        "upper__arm__service__inspection_flap"
-      ],
-      "rest": 0.03504026007971373,
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
-  "islands": 19,
+  "islands": 11,
   "ok": true,
   "parts": [
     "column",
     "footing",
     "upper__arm__boom",
-    "upper__arm__root_collar",
-    "upper__arm__service__back_post_l",
-    "upper__arm__service__back_post_r",
-    "upper__arm__service__back_rail",
-    "upper__arm__service__bracket_pad",
-    "upper__arm__service__bracket_stem",
     "upper__arm__service__floor",
-    "upper__arm__service__front_post_l",
-    "upper__arm__service__front_post_r",
-    "upper__arm__service__front_rail",
+    "upper__arm__service__frame",
     "upper__arm__service__inspection_flap",
-    "upper__arm__service__mid_rail_l",
-    "upper__arm__service__mid_rail_r",
-    "upper__arm__service__side_rail_l",
-    "upper__arm__service__side_rail_r",
-    "upper__slewing_head"
+    "upper__arm__service__tool_bracket",
+    "upper__ram_barrel",
+    "upper__ram_rod",
+    "upper__slewing_head",
+    "upper__tie_rod"
   ],
   "pieces": 1,
   "rel": "aitna/eval/programs/maintenance_gantry.aitna",
