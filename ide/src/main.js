@@ -1958,7 +1958,7 @@ function advisoryToCM(adv) {
   const r = refToRange(ref);
   if (!r) return null;
   const line = editor.state.doc.lineAt(r.from);      // whole-line underline (like dropToCM)
-  const severity = adv.code === "B-DROP" ? "error" : "warning";  // a dropped part is an error
+  const severity = adv.code === "B-DROP" ? "error" : adv.code.startsWith("I-") ? "info" : "warning";  // a dropped part is an error
   return { from: line.from, to: line.to, severity,
            message: `${adv.code}: ${advMsg(adv)}` };
 }
@@ -3494,11 +3494,11 @@ function applyReview(src) {
   catch { rev = null; }
   lastReview = rev;
   const all = (rev && rev.advisories) || [];
-  // The B-* tier grades the MESH; the W-ANIM-* tier grades what the exported
-  // CLIP carries. The header pills and the inline markers speak about parts, so
-  // they take the B-* tier alone. The staged preview reports the W-ANIM-* tier,
+  // The review grades the MESH; the other W-* rows grade what the export carries. The header pills and the inline markers speak about parts, so they
+  // take the review alone. An I-* row is a suggestion: it gets a marker and no pill. The staged preview reports the W-ANIM-* tier,
   // where a channel — not a part — is the subject.
-  const advs = all.filter((a) => !a.code.startsWith("W-"));
+  const marked = all.filter((a) => !a.code.startsWith("W-") || a.code === "W-SELF-CROSS");
+  const advs = marked.filter((a) => !a.code.startsWith("I-"));
   const finishAdvs = advs.filter((a) => a.code.startsWith("B-FINISH"));
   const otherAdvs = advs.filter((a) => !a.code.startsWith("B-FINISH"));
 
@@ -3546,7 +3546,7 @@ function applyReview(src) {
   }
 
   // inline editor markers for EVERY advisory, on its part's declaration line
-  buildDiags = advs.map(advisoryToCM).filter(Boolean);
+  buildDiags = marked.map(advisoryToCM).filter(Boolean);
   applyDiags();
 }
 

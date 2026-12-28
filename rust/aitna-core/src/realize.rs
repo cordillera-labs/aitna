@@ -98,6 +98,10 @@ pub struct Mesh {
     /// corner angles of its own, and `crate::solidify` reads them. An op that
     /// builds a new mesh or concatenates two keeps no entry of its operands.
     pub quads: Vec<u32>,
+    /// The fingerprint of `pos` and `tris` at the moment the CSG kernel returned
+    /// them, or `None`. Read it through [`Mesh::is_kernel_output`] only: the
+    /// fields above are public, so an op can edit the mesh and leave the mark.
+    pub(crate) kernel_mark: Option<u64>,
 }
 
 /// The provenance id of a triangle no node has claimed — the reference's
@@ -447,6 +451,7 @@ impl Mesh {
     /// each map becomes `T' = M·T·M⁻¹`. A singular `M` collapses the mesh, and
     /// then the maps stay as they are.
     pub fn transform(&mut self, mat: &Mat4) {
+        let kernel_output = mat.linear_det().abs() >= 1e-15 && self.is_kernel_output();
         for p in self.pos.iter_mut() {
             *p = mat.xform_point(*p);
         }
@@ -460,6 +465,30 @@ impl Mesh {
         if mat.linear_det() < 0.0 {
             self.flip();
         }
+        if kernel_output {
+            self.mark_kernel_output();
+        }
+    }
+
+    /// The fingerprint of the positions and the triangles (FNV-1a).
+    fn fingerprint(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut put = |v: u64| h = (h ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(23);
+        self.pos.iter().flatten().for_each(|c| put(c.to_bits()));
+        self.tris.iter().flatten().for_each(|&i| put(u64::from(i)));
+        h
+    }
+
+    /// Record that the CSG kernel made this mesh. `csg::boolean` calls it on its
+    /// result, and an invertible [`Mesh::transform`] renews it.
+    pub(crate) fn mark_kernel_output(&mut self) {
+        self.kernel_mark = Some(self.fingerprint());
+    }
+
+    /// Is this mesh, as it is NOW, the output of the CSG kernel up to a pose? An
+    /// edit of a position or a triangle after the boolean makes this false.
+    pub(crate) fn is_kernel_output(&self) -> bool {
+        self.kernel_mark.is_some_and(|k| k == self.fingerprint())
     }
 
     /// Reverse every triangle's winding.
@@ -2468,7 +2497,8 @@ fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// boolean kernels guarantee topological validity, NOT crossing-freedom"), so
 /// the fix sits upstream of the kernel: compose the leaves where the question is
 /// exact — in 2-D, through `CrossSection` — and hand the kernel one prism with
-/// no seam in it. The `check_operand` gate is untouched, on every operand.
+/// no seam in it. Since 2026-12-28 the gate also exempts the kernel's own output from
+/// the crossing test (`Mesh::kernel_mark`); this route still gives the cleaner mesh.
 ///
 /// **The frame.** Recognition runs in the GROUP's frame, under each leaf's own
 /// `Xf` chain and no more. `mat` is common to every leaf, and an affine map
