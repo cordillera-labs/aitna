@@ -445,7 +445,8 @@
    },
    "aitna/eval/programs/maintenance_gantry.aitna": {
     "clash-rest-dropped": [
-     ["column", "upper__arm__root_collar"]
+     ["column", "upper__arm__root_collar"],
+     ["upper__arm__service__bracket_stem", "upper__arm__service__inspection_flap"]
     ]
    },
    "aitna/eval/programs/mining_crawler.aitna": {

@@ -1884,12 +1884,14 @@ With points off `calc_loop_triangles`, the same rule raises nothing.
 and a point far from the solid then reads as inside it (measured: a point 0.37
 below a link, depth 0.00007).
 
-**4. `B-SEAT` compares a POSED part with an UNPOSED pivot.** `seat_advisories`
-takes the part's bounds after the rest pose and `j["pivot"]` before it. A joint
-that rides another joint then fires as soon as the parent rests away from 0.
-`double_clevis` with `arm_length: 0.4` fires at its default `swing: 0.25` and is
-silent at `swing: 0`. It also says "the part carries no seat" without a look at the
-seat, so a part that turns about a far centre on purpose always fires
+**4. `B-SEAT` compared a POSED part with an UNPOSED pivot — FIXED (2026-12-28), both
+kernels.** The rule read the part's bounds after the rest pose and the pivot before it,
+so a joint fired as soon as its parent rested away from 0. Both sides are now read at
+zero DOF. Five false warnings go away in the corpus goldens (`chain_tentacle` 2, `frigate`,
+`mining_crawler`, `tentacle_lash`, and `maintenance_gantry` never gets one). One TRUE
+warning appears: `work_lamp`'s head was drawn at the origin, 0.37 from its hinge, and
+the folded rest pose hid that. The rule still says "the part carries no seat" without
+a look at the seat, so a part that turns about a far centre on purpose always fires
 (`rail_carriage`'s `on_curve`, `cleat_belt`).
 
 `aitna/bpy/test_mechanisms.py` measures every pair itself for these reasons.
@@ -1925,12 +1927,13 @@ not follow. The root joints of an instance now ride the joint on the instance. T
 goldens moved, with Alex's approval: `maintenance_gantry` (joint parents) and
 `parts_drawer` (the `parent_joint` record).
 
-**OPEN: the review goldens of `maintenance_gantry` are stale**, one file per tier
-(`aitna/golden/geo_review*/`). They wait for approval, and the animation and mechanism
-rungs of `geo_review_equiv` stay red until then. The corrected pose removes a false
-`B-CLASH` (the flap no longer passes through `front_rail`) and adds a false `B-SEAT`
-on `inspection_flap` (AF-34, point 4). In the mechanism tier the Rust review also
-reports a `B-CLASH` of the flap with `bracket_stem`, and the reference does not.
+**OPEN: eight `geo_review` goldens wait for approval** — `maintenance_gantry` in each of
+the three tiers, and `chain_tentacle`, `frigate`, `mining_crawler`, `tentacle_lash` and
+`work_lamp` in the animation tier (AF-34, point 4). Until then the animation and
+mechanism rungs of `geo_review_equiv` are red. The kernels disagree on one gantry pair,
+and Rust is right: the flap is 0.035 deep in `bracket_stem` at rest and 0.038 at the end
+of its swing, and the reference drops a pair that overlaps at rest. It is pinned as
+`clash-rest-dropped`.
 
 **OPEN, and silent:** a port that is hand-built from literals names no part, so
 its payload stays with the instance as a whole. No diagnostic says so.
