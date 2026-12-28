@@ -10669,8 +10669,8 @@ const RIG_PRESERVING_UNARY: &[&str] = &["double_sided", "offset", "bevel", "roun
 const RIGID_HEADS: &[&str] = &["move", "rotx", "roty", "rotz", "rotate", "align"];
 
 /// Every built-in operator / combinator / selector head a user calls
-/// (`vocab.OPERATOR_HEADS`, the union of `GEOM_PRIM_HEADS`, `COMBINATOR_PARAMS`,
-/// `PIPE_OP_PARAMS`, `SURFACE_SELECTORS`, plus the explicit boolean / solid-op /
+/// (`vocab.OPERATOR_HEADS`, the union of `GEOM_PRIM_HEADS`, the layout heads,
+/// the detail heads, `SURFACE_SELECTORS`, plus the explicit boolean / solid-op /
 /// selector / combinator / transform literals). A CALLABLE binding may not take
 /// one of these names: E-SHADOW-HEAD in this checker, and a refusal in the
 /// evaluator (`eval.rs::refuse_callable_head`). Frozen from the reference union;

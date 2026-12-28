@@ -591,8 +591,8 @@ def _inject_prim_probe(prog, rng):
 # ---------------------------------------------------- combinator / pipe-op lever
 # Fifth sibling, for the combinator / pipe-op named-arg family (E-ARG, in
 # `_inf_Call`): a frame combinator (ring/radial/linear/grid/map/place, closed set
-# `vocab.COMBINATOR_PARAMS`) with a typo'd `name:`, and a face/solid pipe op
-# (panel/inset/fracture, `vocab.PIPE_OP_PARAMS` — read every knob by NAME) with a
+# `vocab.SIGNATURES`) with a typo'd `name:`, and a face/solid pipe op
+# (panel/inset/fracture, `vocab.SIGNATURES` — read every knob by NAME) with a
 # POSITIONAL-where-named arg or a typo'd `name:`. The evaluator silently DROPS a
 # bad named / stray positional, so the checker's closed-set validation is the only
 # guard. Combinators need an `of { … }` body; pipe ops sit after a `|>` subject.
