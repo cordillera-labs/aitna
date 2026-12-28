@@ -6879,7 +6879,8 @@ class Checker:
             t = parg(0)
             sel = parg(1) if len(e.pos) > 1 else None
             for p in e.pos[1:]: self.infer(p)
-            self._infer_named_policy(e)   # radius:, corner:mitre|round|sphere, taper:
+            self._infer_named(e)
+            self._check_one_size(e, sel)
             selective = sel is not None and sel.sort in (PATH, GROUP)
             if sel is not None and sel.sort not in (PATH, GROUP, SCALAR, "Any", EMPTY, *NUMERIC):
                 self.err("E-SORT",
@@ -6955,7 +6956,8 @@ class Checker:
             t = parg(0)
             sel = parg(1) if len(e.pos) > 1 else None
             for p in e.pos[1:]: self.infer(p)
-            self._infer_named_policy(e)   # radius:, corner:/taper: policy (selective form)
+            self._infer_named(e)
+            self._check_one_size(e, sel)
             # selective `round <edge-selector> radius:r` rounds just those edges
             # (the selector is a Path/Group from ∂/∩/edges); result row unchanged.
             if sel is not None and sel.sort not in (PATH, GROUP, SCALAR, "Any", EMPTY, *NUMERIC):
@@ -7525,14 +7527,13 @@ class Checker:
                 return self._inf_shape_call(e, h)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
-            if e.pos:
-                # a non-callable binding applied to POSITIONAL arguments: the
-                # evaluator has no head for it — a guaranteed silent part
-                # drop. The classic trigger is UNSPACED subtraction: after an
+            if e.pos or e.named or e.clause_expr or e.blocks:
+                # a non-callable binding applied to arguments: the evaluator has
+                # no head for it — a guaranteed silent part drop. The classic trigger is UNSPACED subtraction: after an
                 # identifier `-x` reads as a juxtaposed (negative) call
                 # argument, so `height-wall` parses as `height (-wall)`.
-                # (Named-only forms stay: a selector clause like `faces from
-                # notch axis:(0,0,1)` nests the filter arg under the name.)
+                # (`faces from notch(axis: …)` nests the filter under the name;
+                # the `faces` branch reads that operand and does not come here.)
                 neg = (len(e.pos) == 1 and isinstance(e.pos[0], A.Unary)
                        and e.pos[0].op in ("-", "neg"))
                 hint = (f" Unspaced subtraction parses as a call — `{h}-x` "
@@ -7570,6 +7571,11 @@ class Checker:
         if sel.sort == GROUP:
             return sel.elem is None or sel.elem.sort in ("Any", EMPTY) or sel.elem.has(INCIDENT)
         return True
+
+    def _check_one_size(self, e: A.Call, second):
+        # the second operand of `bevel` and `round` is a size or an edge selector
+        if second is not None and second.sort in NUMERIC and {"radius", "fillet"} & set(e.named):
+            self.err("E-ARG", vocab.two_sizes(e.head), e)
 
     def _suggest_fillet(self, e: A.Call, head: str):
         # `k:` is a deprecated alias for the rounded-seam radius; the canonical name

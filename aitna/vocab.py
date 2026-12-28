@@ -134,13 +134,14 @@ class Signature(NamedTuple):
     clauses: tuple = ()      # `head(…) <word> …`
     blocks: tuple = ()       # `head(…) <word> { … }`
     form: str = ""           # the legal form that a message shows
+    either: tuple = ()       # sets of names that give ONE value: a call takes one name of a set
 
 
-def _sig(operands="", options="", clauses="", blocks="", form=""):
+def _sig(operands="", options="", clauses="", blocks="", form="", either=""):
     # `_` stands for an operand with no name
     ops = tuple(o.replace("_", "", 1) if o[0] == "_" else o for o in operands.split())
     return Signature(ops, tuple(options.split()), tuple(clauses.split()),
-                     tuple(blocks.split()), form)
+                     tuple(blocks.split()), form, tuple(tuple(g.split("|")) for g in either.split()))
 
 
 _LAY = "at facing by"
@@ -177,31 +178,31 @@ SIGNATURES = {
     "arc": _sig("center radius a0 a1",
                 form="a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
     "elbow": _sig("", "from via to fillet k",
-                  form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`"),
+                  form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`", either="fillet|k"),
     "polyline": _sig("_", form="ONE list of points: `polyline([a, b])`"),
     "catmull": _sig("_", form="ONE list of points: `catmull([a, b])`"),
     "point": _sig("*", form="`point(0, 0, 0)`"),
     "frame": _sig("origin?", "normal up", form="`frame(origin: p, normal: n)`"),
-    "pivot": _sig("origin?", "about normal", form="`pivot(p, about: v)`"),
+    "pivot": _sig("origin?", "about normal", form="`pivot(p, about: v)`", either="about|normal"),
     "axis": _sig("_", form="ONE line or direction: `axis(segment(a, b))`"),
     "path": _sig("_", form="ONE axis: `path(a)`"),
     # face selectors
-    "planar": _sig("", "normal axis facing", "on", form="`planar(normal: (0, 0, 1)) on s`"),
+    "planar": _sig("", "normal facing", "on", form="`planar(normal: (0, 0, 1)) on s`"),
     "cylindrical": _sig("", "axis facing", "on", form="`cylindrical on s`"),
     "conical": _sig("", "axis facing", "on", form="`conical on s`"),
     "spherical": _sig("", "axis facing", "on", form="`spherical on s`"),
     "tubular": _sig("", "facing", "on", form="`tubular on s`"),
     "cap": _sig("_?", "at", "on", form="`cap(at: end) on s`"),
-    "caps": _sig("_?", "at", "on", form="`caps on s`"),
-    "faces": _sig("_", "normal axis", "from", form="ONE solid: `faces(s)` or `faces from s`"),
+    "caps": _sig("_?", "", "on", form="`caps on s`"),
+    "faces": _sig("_", "normal axis", "from", form="ONE solid: `faces(s)` or `faces from s`", either="normal|axis"),
     "edges": _sig("_", "direction normal", "from",
-                  form="ONE solid: `edges(s)` or `edges from s`"),
+                  form="ONE solid: `edges(s)` or `edges from s`", either="direction|normal"),
     "boundary": _sig("_", form="ONE shape: `boundary(s)`"),
     # one shape from others
     "group": _sig("_", form="ONE list: `group([a, b])`"),
     "hull": _sig("_", form="ONE group: `hull([a, b])`"),
-    "weld": _sig("*", "fillet k", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`"),
-    "fuse": _sig("*", "fillet k", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`"),
+    "weld": _sig("*", "fillet k", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`", either="fillet|k"),
+    "fuse": _sig("*", "fillet k", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`", either="fillet|k"),
     "bridge": _sig("_ _", form="two solids: `bridge(a, b)`"),
     "smoothmin": _sig("_ _", "k",
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
@@ -219,10 +220,10 @@ SIGNATURES = {
     "shell": _sig("_ _?", form="a solid and one thickness: `s |> shell(0.04)`"),
     "offset": _sig("_ _?", form="a shape and one distance: `s |> offset(0.02)`"),
     "revolve": _sig("_ _?", form="a profile and one angle: `p |> revolve(tau)`"),
-    "round": _sig("_ _?", "radius fillet segments cuts corner taper",
-                  form="a shape and one radius: `s |> round(0.02)`"),
-    "bevel": _sig("_ _?", "radius fillet segments cuts corner taper",
-                  form="a shape and one width: `s |> bevel(0.02)`"),
+    "round": _sig("_ _?", "radius fillet segments cuts",
+                  form="a shape and one radius: `s |> round(0.02)`", either="radius|fillet segments|cuts"),
+    "bevel": _sig("_ _?", "radius fillet segments cuts",
+                  form="a shape and one width: `s |> bevel(0.02)`", either="radius|fillet segments|cuts"),
     # transforms
     "move": _sig("_ _", form="ONE vector: `s |> move((1, 0, 0))`"),
     "scale": _sig("_ _", form="one factor or ONE vector: `s |> scale(2)`"),
@@ -245,8 +246,8 @@ SIGNATURES = {
     "chain": _sig("", "count gap", "of", "of", form="`chain(count: 3) of { … }`"),
     "scatter": _sig("", "count density seed scale yaw dist by", "on of", "of",
                     form="`scatter(count: 9) on s of { … }`"),
-    "mirror": _sig("_? _?", "axis normal at by", "of", "of",
-                   form="`mirror(axis: x) of { … }`"),
+    "mirror": _sig("axis?", "normal at by", "of", "of",
+                   form="`mirror(axis: x) of { … }`", either="axis|normal"),
     "connect": _sig("_ _", clauses="with", blocks="with",
                     form="two frame sets: `connect(a, b) with strut(box(0.1))`"),
     "strut": _sig("*", form="`strut(box(0.1))`"),
@@ -260,8 +261,8 @@ SIGNATURES = {
                      "transmission ior alpha normal flow flow_width",
                      form="`material(base_colour: (1, 0, 0))`"),
     "texture": _sig("", "image pattern colours scale pitch range decode filter",
-                    form="`texture(pattern: checker)`"),
-    "pattern": _sig("_", "scale pitch", form="`pattern(noise, scale: 4)`"),
+                    form="`texture(pattern: checker)`", either="image|pattern scale|pitch"),
+    "pattern": _sig("_", "scale pitch", form="`pattern(noise, scale: 4)`", either="scale|pitch"),
     "mix": _sig("_ _", "mask", form="`mix(a, b, mask: m)`"),
     "smoothstep": _sig("_ _ _", form="`smoothstep(t, 0, 1)`"),
     "clamp": _sig("_ _ _", form="`clamp(t, 0, 1)`"),
@@ -344,6 +345,10 @@ def signature_error(head, npos, named=(), clauses=(), blocks=()):
     for i, o in enumerate(names[:npos]):
         if o and o in named:
             return f"`{head}` has `{o}` twice, by position and by name"
+    for group in sig.either:
+        both = [k for k in group if k in named or k in names[:npos]]
+        if len(both) > 1:
+            return f"`{head}` takes `{both[0]}:` or `{both[1]}:`, not both"
     n = npos + sum(1 for k in named if k in names)
     lo = sum(1 for o in sig.operands if o != "*" and not o.endswith("?"))
     hi = None if "*" in sig.operands else len(sig.operands)
@@ -353,6 +358,11 @@ def signature_error(head, npos, named=(), clauses=(), blocks=()):
         got = f"{n - 1} after the subject" if "|>" in sig.form else f"{n} operands"
         return f"`{head}` takes {sig.form} (got {got})"
     return None
+
+
+def two_sizes(head):
+    """The E-ARG text for a `bevel` or `round` with a size by position and by name."""
+    return f"`{head}` has two sizes: give it by position or as `radius:`, not both"
 
 
 def fn_args_error(name, params, npos, named=(), kind="fn"):

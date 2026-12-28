@@ -116,6 +116,8 @@ pub mod seat_declines;
 pub mod select;
 pub mod sem;
 pub mod shade;
+mod signature_table;
+mod signatures;
 pub mod solidify;
 /// Blender-free face-selector synthesis for IDE paint authoring.
 pub mod synthesize;

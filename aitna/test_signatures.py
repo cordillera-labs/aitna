@@ -1,0 +1,85 @@
+"""The arguments of every built-in head: nothing is silent.
+
+`grammar_freeze/gen_signatures.py` makes the cases from `vocab.SIGNATURES`. A legal call checks and
+builds. The checker and the build both refuse an unknown name, a surplus operand and an unknown
+clause, in the call form and in the piped form. An argument that a row lists changes the result.
+The Rust test `rust/aitna-core/tests/signatures.rs` reads the same cases.
+
+    python3 -m aitna.test_signatures
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import sys
+
+from grammar_freeze import gen_signatures
+
+from . import ast as A
+from . import ir, vocab
+from .checker import check_text
+from .parser_postfreeze import parse
+
+# heads that the checker accepts and no kernel builds; a build of one must say so
+UNBUILT = {"bounds", "field", "mesh", "superfrustum"}
+
+
+def codes(src):
+    return sorted({d.code for d in check_text(src).errors if d.code.startswith("E-")})
+
+
+def build(src):
+    """(the IR of the last shape as text, what the build said)."""
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        try:
+            prog = parse(src)
+            shape = [n for n in prog if isinstance(n, A.ShapeDef)][-1]
+            asset = ir.asset_to_json(ir.compile_ir(shape, {}, program=prog))
+        except Exception as exc:                       # noqa: BLE001 — any refusal is a refusal
+            return "", f"{type(exc).__name__}: {exc}"
+    return json.dumps(asset), said.getvalue() + "".join(f"skipped {s}" for s in asset["skips"])
+
+
+def problem(case):
+    """What is wrong with one case, or None."""
+    src, kind = case["src"], case["kind"]
+    if kind == "reads":
+        one, other = build(src), build(case["other"])
+        bad = codes(src) + codes(case["other"])
+        if bad:
+            return f"a listed argument is refused: {bad}"
+        return "a listed argument changes nothing" if one == other else None
+    found = codes(src)
+    asset, said = build(src)
+    if kind == "legal":
+        if found:
+            return f"the checker refuses a legal call: {found}"
+        if case["head"] in UNBUILT:
+            return None if "unsupported head" in said else "an unbuilt head is silent"
+        return f"the build refuses a legal call: {said.strip()}" if said.strip() else None
+    if not {"E-ARG", "E-CALL", "E-PARSE"} & set(found):
+        return f"the checker accepts it: {found}"
+    if "E-ARG" in found and "E-ARG" not in said:
+        return f"the build accepts it: {said.strip()!r}"
+    return None
+
+
+def main():
+    fails = [f"stale file {p}: run python3 grammar_freeze/gen_signatures.py"
+             for p in gen_signatures.stale()]
+    cases = gen_signatures.cases()
+    for case in cases:
+        why = problem(case)
+        if why:
+            fails.append(f"{case['head']} {case['kind']} {case.get('form') or case['name']}: {why}"
+                         f"\n    {case['src'].strip()}")
+    for f in fails:
+        print("  FAIL", f)
+    print(f"signatures: {len(vocab.SIGNATURES)} heads, {len(cases)} cases, {len(fails)} failed")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

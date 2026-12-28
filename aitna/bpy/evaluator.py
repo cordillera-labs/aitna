@@ -1265,7 +1265,7 @@ class Env:
         return G.Xf(G.Mat4.translate(point) @ rot, slab)
 
     def _call_square(self, n: A.Call):
-        s = self._sx(self.eval(n.pos[0]))
+        s = self._sx(self._parg(n, 0, "size"))
         if "on" in n.clause_expr:
             s = float(s)
             return self._charted_mark(n, "quad", {"w": s, "h": s})
@@ -1499,7 +1499,7 @@ class Env:
         return G.Path(ring, pieces=_line_pieces(ring))
 
     def _call_plane(self, n: A.Call):
-        s = self._sx(self.eval(n.pos[0])) if n.pos else self._sx(1)
+        s = self._sx(self._parg(n, 0, "size")) if n.pos or "size" in n.named else self._sx(1)
         return self._prim("quad", {"w": s, "h": s})
 
     # --- surface selectors (faces of a solid) as MOUNTABLE values (§3.8) -------
@@ -2486,7 +2486,7 @@ class Env:
         # positional OR colon-named form (`arc c radius:0.09 a0:0 a1:4`) via _parg —
         # without this, named args left n.pos short and indexing it IndexError'd
         # (a degenerate path the downstream sweep then choked on).
-        c = self._v3(self.eval(n.pos[0]))
+        c = self._v3(self._parg(n, 0, "center"))
         r = float(self._parg(n, 1, "radius"))
         a0 = float(self._parg(n, 2, "a0"))
         a1 = float(self._parg(n, 3, "a1"))
@@ -2536,7 +2536,7 @@ class Env:
         return _pathmath.catmull_rom(P, spp)
 
     def _call_sweep(self, n: A.Call):
-        prof = self.eval(n.pos[0])
+        prof = self._parg(n, 0, "profile")
         rail = self.eval(n.clause_expr["along"])
         if isinstance(rail, G.Edges):
             # edges as a rail: a multi-path edge value sweeps EACH assembled path (M2 —
@@ -2615,8 +2615,9 @@ class Env:
         meth = getattr(self, "_xf_" + h, None)
         if meth is not None:
             return meth(subj, call)
-        # `x |> f(a)` is `f(x, a)`
-        return self.call(replace(call, pos=[_Lit(subj)] + list(call.pos)))
+        # `x |> f(a)` is `f(x, a)`. The callee of an `@apply` is its first positional.
+        k = 1 if h == "@apply" else 0
+        return self.call(replace(call, pos=call.pos[:k] + [_Lit(subj)] + call.pos[k:]))
 
     def _check_signature(self, h: str, n: int, call=None):
         """The build half of the gate: E-ARG for what the signature of `h` does not list."""
@@ -3103,17 +3104,14 @@ class Env:
         # GLOBAL `bevel r` (all edges) OR SELECTIVE `bevel <edge-selector> radius:r`
         # (only the selector's edges). Dispatch on pos[0]: an `Edges` value → selective
         # (width from radius:/fillet:); a scalar → global width.
-        sel, w = None, 0.02
-        if call.pos:
-            p0 = self.eval(call.pos[0])
-            if isinstance(p0, G.Edges):
-                sel = p0
-                w = float(self.named(call, "radius",
-                                     self.named(call, "fillet", 0.02)))
-            else:
-                w = float(p0)
-        else:
-            w = float(self.named(call, "radius", 0.02))
+        p0 = self.eval(call.pos[0]) if call.pos else None
+        sel = p0 if isinstance(p0, G.Edges) else None
+        size = self.named(call, "radius", self.named(call, "fillet"))
+        if p0 is not None and sel is None:
+            if size is not None:
+                raise EvalError(f"E-ARG: {_vocab.two_sizes(call.head)}")
+            size = p0
+        w = 0.02 if size is None else float(size)
         # Cut count across the edge. `bevel` is a chamfer → 1 flat cut by default;
         # `round` is a fillet → multi-segment by default. `segments:` (alias `cuts:`)
         # overrides either, e.g. `bevel 0.02 segments:3` for a rounded chamfer.
@@ -4810,8 +4808,8 @@ class Env:
         # §3.2.1 pseudovector hinge law fires (the old diagonal-scale spelling
         # produced a det +1 rotation for those and was refused in the interim).
         reflect = None
-        if "axis" in n.named:
-            a = n.named["axis"]
+        a = n.named.get("axis", n.pos[0] if n.pos else None)
+        if a is not None:
             if isinstance(a, A.Name) and a.id in ("x", "y", "z"):
                 reflect = G.Mat4.scale(
                     {"x": (-1, 1, 1), "y": (1, -1, 1), "z": (1, 1, -1)}[a.id])
@@ -7242,6 +7240,8 @@ def _finish_target(node, parts: set, bindings: dict, env=None, seat_mats=None,
       faces from <operand>      → ("region", None,  {kind:provenance, geo:<Geo>})
     (the selector set is vocab.SURFACE_SELECTORS — one source shared with mounting.)
       anything else             → ("region", part, {kind:whole})   whole-part fallback"""
+    if isinstance(node, A.Pipe) and isinstance(node.right, A.Call):   # `s |> faces(…)`
+        node = replace(node.right, pos=[node.left] + node.right.pos)
     if isinstance(node, A.Name):
         if node.id == "all":
             return ("all", None)
@@ -7273,10 +7273,13 @@ def _finish_target(node, parts: set, bindings: dict, env=None, seat_mats=None,
         return _mark_decal_region(node, mexpr, parts, bindings, env, seat_mats, reliefs)
     if isinstance(node, A.Call):
         h = node.head
+        if env is not None and h not in bindings and h not in parts:
+            env._check_signature(h, len(node.pos), node)
         on = node.clause_expr.get("on")
         owner = _finish_owner(on, parts, bindings) if on is not None else None
-        if h == "faces" and "normal" in node.named and "from" not in node.clause_expr:
-            sel = {"kind": "normal", "normal": _sel_vec(env, node.named["normal"]),
+        way = node.named.get("normal", node.named.get("axis"))
+        if h == "faces" and way is not None and "from" not in node.clause_expr:
+            sel = {"kind": "normal", "normal": _sel_vec(env, way),
                    "family": True}
             return ("region", owner if owner else _finish_owner(node, parts, bindings), sel)
         # END cap(s) of a profile-along-an-axis solid, resolved through the SAME chart
@@ -7459,10 +7462,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     for st in sd.body:
         # `emboss <mark> depth:… with:<m>` sugar — finish the relief's own faces
         if isinstance(st, A.ReliefStmt) and st.material is not None:
-            try:
-                mat = _as_material(st.material)
-            except EvalError:
-                mat = None
+            mat = _as_material(st.material)
             if mat is not None:
                 span = (st.line, st.col, st.end_line, st.end_col)
                 # `spans` is the serialized half of the identity — see
@@ -7475,19 +7475,13 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             continue
         if not isinstance(st, A.FinishStmt):
             continue
-        try:
-            if isinstance(st.material, A.ListLit):     # per-element cycle over an array
-                cycle = [_as_material(it) for it in st.material.items]
-                cycle = [m for m in cycle if m is not None]
-                if not cycle:
-                    continue
-                mat = cycle[0]
-            else:
-                cycle = []
-                mat = _as_material(st.material)
-                if mat is None:
-                    continue
-        except EvalError:
+        # an error of a material refuses the build, as in `finish.rs`: a dropped finish is silent
+        cycle = []
+        if isinstance(st.material, A.ListLit):         # per-element cycle over an array
+            cycle = [_as_material(it) for it in st.material.items]
+            cycle = [m for m in cycle if m is not None]
+        mat = cycle[0] if cycle else _as_material(st.material)
+        if mat is None:
             continue
         with _irec.suspended():
             tgt = _finish_target(st.target, parts, bindings, env, seat_mats, reliefs)
@@ -7765,10 +7759,7 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
                 entry["period"] = 1.0 / r if r else None
             # shaping curve: evaluate the Ease expr to a callable applied per-frame
             if st.ease is not None:
-                try:
-                    entry["ease"] = env.eval_ease(st.ease)
-                except EvalError:
-                    pass
+                entry["ease"] = env.eval_ease(st.ease)
             out.append(entry)
     return out
 
