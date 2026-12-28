@@ -1868,7 +1868,8 @@ asks unrelated pairs only. In `clevis_hinge.aitna`, replace the bore radius
 by the pin at every pose, and the mechanism tier raises nothing. A tongue wider
 than its fork is silent for the same reason.
 
-**2. `_surface_probes` puts points where there is no surface.** It fans each
+**2. `_surface_probes` puts points where there is no surface — FIXED by #69,** which
+measures on the real triangles and has no such function. It fanned each
 polygon from its first vertex. The end face of a bored knuckle is one polygon
 with a hole, so some of its "surface" points lie inside the bore, where the pin
 is. `clash_advisories` then measures an overlap at rest that does not exist, and
@@ -1880,7 +1881,8 @@ point in the bore comes near the rail's surface and reads as shallow penetration
 `rail_carriage` at some sizes raises `B-CLASH` with a depth near 0.0004 this way.
 With points off `calc_loop_triangles`, the same rule raises nothing.
 
-**3. `_probe_depth` trusts one parity ray.** A ray that grazes an edge miscounts,
+**3. `_probe_depth` trusts one parity ray — FIXED by #69,** which confirms a point with
+the winding number. A ray that grazes an edge miscounts,
 and a point far from the solid then reads as inside it (measured: a point 0.37
 below a link, depth 0.00007).
 
