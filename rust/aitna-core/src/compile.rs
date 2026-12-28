@@ -3298,44 +3298,6 @@ fn copy_ports(
     Ok(ports)
 }
 
-/// Does this anchor expression give a `segment` — through a name, a block or a
-/// user `fn`? The reference tags the VALUE; `Env::eval` gives the same `Path` for a
-/// segment and for a two-point `polyline`, so this reads the syntax.
-fn segment_valued(e: &Expr, body: &[Stmt], program: &[Stmt], depth: usize) -> bool {
-    if depth > 32 {
-        return false;
-    }
-    let decl = |name: &str| {
-        body.iter().chain(program).find_map(|s| match &s.kind {
-            StmtKind::Let { name: n, value, .. }
-            | StmtKind::Def { name: n, value }
-            | StmtKind::Named { name: n, value, .. }
-            | StmtKind::Fn { name: n, body: value, .. }
-                if n == name =>
-            {
-                Some(value)
-            }
-            _ => None,
-        })
-    };
-    let follow = |name: &str| {
-        decl(name).is_some_and(|v| segment_valued(v, body, program, depth + 1))
-    };
-    match &e.kind {
-        ExprKind::Name(id) => follow(id),
-        ExprKind::Closure { params, body: b } if params.is_empty() => {
-            segment_valued(&b.result, &b.locals, program, depth + 1)
-                || segment_valued(&b.result, body, program, depth + 1)
-        }
-        ExprKind::Call { .. } => match call_head_name(e) {
-            Some("segment") => true,
-            Some(h) => follow(h),
-            None => false,
-        },
-        _ => false,
-    }
-}
-
 /// The shape's geometry ports, as LIVE values keyed by the declared name — the
 /// reference's `eval_anchors` (`evaluator.py:5675`) restricted to the entries whose
 /// value is a geometry. A `Surface` is a REGION port.
@@ -3366,7 +3328,7 @@ fn shape_geo_ports(
         if let Ok(Val::Geo(g)) = env.eval(value) {
             let port = match &*g {
                 _ if crate::eval::is_surface_value(&g) => AnchorGeom::Region(g),
-                Geo::Path { pieces, .. } if segment_valued(value, body, program, 0) => {
+                Geo::Path { pieces, seg: Some(_), .. } => {
                     match pieces.as_slice() {
                         [Piece::Line { a, b }] => AnchorGeom::Segment { a: *a, b: *b },
                         _ => AnchorGeom::Rail(g),
@@ -3724,6 +3686,15 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                     Val::Vec(t) if t.len() == 3 => {
                         ex3n(&[t.num(0), t.num(1), t.num(2)]).map(|d| XAnchor::Axis { o: zero3x(), d })
                     }
+                    // a segment that a `fn` or a parameter gives
+                    Val::Geo(g) => match &**g {
+                        Geo::Path { seg: Some(s), .. } => s
+                            .0
+                            .as_ref()
+                            .and_then(|[a, b]| xmid_chord(a, b))
+                            .map(|(o, d)| XAnchor::Axis { o, d }),
+                        _ => None,
+                    },
                     _ => None,
                 };
                 let dir = match v {
@@ -3734,7 +3705,7 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                         let Val::Axis { origin, dir } = env.eval(expr)? else {
                             unreachable!()
                         };
-                        return Ok((AnchorGeom::Axis { origin, dir }, None));
+                        return Ok((AnchorGeom::Axis { origin, dir }, x));
                     }
                 };
                 Ok((
@@ -3903,7 +3874,7 @@ fn zero3x() -> X3 {
     [Exact::zero(), Exact::zero(), Exact::zero()]
 }
 
-fn ex3n(v: &[Num; 3]) -> Option<X3> {
+pub(crate) fn ex3n(v: &[Num; 3]) -> Option<X3> {
     Some([v[0].ex()?.clone(), v[1].ex()?.clone(), v[2].ex()?.clone()])
 }
 
@@ -4299,7 +4270,7 @@ fn eval_joint_target_both(
                 Some(pts) if !pts.is_empty() => {
                     Ok((JointTarget::Path { pts, exact: chart::geo_path_pieces(&g) }, None))
                 }
-                _ => Err("the port has no path".into()),
+                _ => Err(JOINT_TARGET_MSG.into()),
             },
             g => Ok((JointTarget::Anchor(g), None)),
         };

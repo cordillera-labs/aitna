@@ -89,3 +89,35 @@ fn a_seat_inside_an_instance_keeps_its_host() {
         );
     }
 }
+
+/// AF-74: a segment keeps its exact ends through a `fn`, a block, a name and an
+/// argument, so the joint keeps its exact record.
+#[test]
+fn an_axis_through_a_fn_is_exact() {
+    for to in [
+        "axis(segment((0.1, -0.02, 0), (0.1, 0.02, 0)))",
+        "axis(line(0.1))",
+        "axis(ln)",
+        "axis(block(0.1))",
+        "axis(pick(line(0.1)))",
+    ] {
+        let ir = compile(&format!(
+            "fn line(x: Scalar): Path = segment((x, -0.02, 0), (x, 0.02, 0))
+fn block(x: Scalar): Path = {{
+  let s = line(x)
+  result s
+}}
+fn pick(p: Path): Path = p
+d = shape {{
+  param turn: angle in 0..1 = 0
+  let ln = line(0.1)
+  part wheel = cube(0.1)
+  joint j = hinge wheel to:({to}) -> a = turn
+}}
+"
+        ));
+        let x = ir.joints[0].x.as_ref().unwrap_or_else(|| panic!("{to}: no exact record"));
+        assert_eq!(x["axis"], serde_json::json!([["rat", "0"], ["rat", "1/25"], ["rat", "0"]]), "{to}");
+        assert_eq!(x["pivot"], serde_json::json!([["rat", "1/10"], ["rat", "0"], ["rat", "0"]]), "{to}");
+    }
+}
