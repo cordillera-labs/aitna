@@ -138,6 +138,96 @@ fn same(label: &str, src: &str, path: &str, params: &str, overlays: &str, profil
     );
 }
 
+/// The order of the IDE: the first frame, the motion one compile at a time, the
+/// tracks, and the full GLB. Each output equals the one-call output, and nothing
+/// compiles after the steps, because the tracks and the clip share the rests.
+fn same_after_steps(label: &str, src: &str, path: &str, overlays: &str) {
+    let evaluations = |json: &str| {
+        let v: Value = serde_json::from_str(json).expect("a record is JSON");
+        let stages = v["stages"].as_array().or_else(|| v["timings"]["stages"].as_array());
+        let of = |s: &&Value| s["stage"] == "evaluate";
+        stages.expect("stages").iter().find(of).expect("evaluate")["calls"].as_u64().unwrap()
+    };
+    let old = aitna_wasm::realize_glb_with_overlays(src, path, "", overlays, None, None);
+    let old_tracks = aitna_wasm::channel_tracks(src, path, "", overlays, 24).unwrap();
+    let mut s = aitna_wasm::BuildSession::new(src, path, "", overlays);
+    s.ir_wire().unwrap();
+    let rest = s.realize_rest(None);
+    assert_eq!(evaluations(&rest.timings()), 0, "{label}: the first frame compiles");
+    assert_eq!(rest.glb().is_empty(), old.glb().is_empty(), "{label}: the first frame");
+    let omits = serde_json::from_str::<Value>(&rest.review()).unwrap()["omits"].clone();
+    if omits == serde_json::json!([]) {
+        assert_eq!(rest.glb(), old.glb(), "{label}: the rest GLB omits nothing");
+    }
+    assert!(rest.glb().is_empty() || !rest.is_final(), "{label}: a first frame is no export");
+    let mut steps = 0;
+    while !s.motion_step().is_empty() {
+        steps += 1;
+        assert!(steps < 5000, "{label}: the steps do not end");
+    }
+    let tracks = s.channel_tracks(24).unwrap();
+    let full = s.realize_full(None);
+    if !tracks.contains("\"error\"") {
+        assert_eq!(evaluations(&tracks), 0, "{label}: the tracks compile after the steps");
+        assert_eq!(evaluations(&full.timings()), 0, "{label}: the clip compiles after the steps");
+    }
+    assert_eq!(untimed(&tracks), untimed(&old_tracks), "{label}: the tracks after the steps");
+    assert_eq!(full.glb(), old.glb(), "{label}: the full GLB after the steps");
+    assert_eq!(full.review(), old.review(), "{label}: the full review after the steps");
+}
+
+#[test]
+fn the_motion_steps_change_no_byte() {
+    for name in [
+        "eval__programs__harbor_crane.aitna",
+        "eval__programs__hexapod.aitna",
+        "eval__programs__orbital_dock.aitna",
+        // a texture, no joint
+        "eval__programs__tex_flow_probe.aitna",
+        // neither
+        "eval__programs__chalice.aitna",
+    ] {
+        same_after_steps(name, &corpus(name), name, "{}");
+    }
+    // refusals: a parse error, and a compile error
+    same_after_steps("parse", "shape {", "x.aitna", "{}");
+    same_after_steps("compile", "x = shape {\n  param p = 1\n  part a = cube((q, 1, 1))\n  animate p loop\n}\n", "x.aitna", "{}");
+}
+
+/// A clock that moves a joint AND a mesh needs one compile for each value, and each
+/// step runs one of them.
+#[test]
+fn a_clock_that_moves_a_mesh_takes_one_step_per_value() {
+    let src = "x = shape {\n  param p: ratio in 0..1 = 0\n  part base = cube((1, 1, 0.1 + p))\n  \
+               part arm = cyl(0.1, 1)\n  \
+               joint j = hinge arm to:(segment((0, 0, 0), (0, 0, 1))) -> t = p\n  animate p pingpong period: 1\n}\n";
+    same_after_steps("mesh and joint", src, "x.aitna", "{}");
+    let mut s = aitna_wasm::BuildSession::new(src, "x.aitna", "", "{}");
+    let mut steps = 0;
+    while !s.motion_step().is_empty() {
+        steps += 1;
+    }
+    assert!((24..=48).contains(&steps), "{steps} steps");
+    // the same clock without the mesh takes one step for all of them
+    let mut s = aitna_wasm::BuildSession::new(&src.replace("0.1 + p)", "0.1)"), "x.aitna", "", "{}");
+    assert!(!s.motion_step().is_empty());
+    assert!(s.motion_step().is_empty());
+}
+
+/// A clock that turns a joint and lights a lamp is two channels, and one step makes
+/// the rests of both.
+#[test]
+fn a_clock_that_also_feeds_a_material_takes_one_step() {
+    let src = "x = shape {\n  param p: ratio in 0..1 = 0\n  part arm = cyl(0.1, 1)\n  \
+               let glow = material(emission: (1, 0.5, 0), emission_strength: 1 + 2 * p)\n  finish arm with:glow\n  \
+               joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> t = p\n  \
+               animate p pingpong period: 1\n}\n";
+    same_after_steps("joint and lamp", src, "x.aitna", "{}");
+    let mut s = aitna_wasm::BuildSession::new(src, "x.aitna", "", "{}");
+    assert!(!s.motion_step().is_empty());
+    assert!(s.motion_step().is_empty());
+}
+
 fn same_corpus(name: &str, profile: &str) {
     same(name, &corpus(name), name, "", "{}", profile);
 }
