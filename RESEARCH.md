@@ -6915,3 +6915,16 @@ a wall thinner than that counts one hit of two, so a point in the AIR behind the
 as inside. A ray that clips the corner of a thin tube does the same at any wall thickness.
 `B-CLASH`, `B-OVERLAP` and `B-HIDDEN` therefore confirm a witness with the winding number
 before they report. A new rule that asks "is this point inside" must do so too.
+
+## A golden can be old and green, and one bake cannot prove that it is old (2026-12-28)
+
+**A tolerance hides an old golden.** A realizer change moved 43 mesh and material goldens on
+`main`, and nobody baked again. `--bake-check` graded them with the gate tolerance and said
+"reproduces exactly". It now says "within tolerance", and it names each golden that is not equal
+to the fresh bake, with the largest move.
+
+**Blender is not deterministic on more assets than `fuel_depot`.** Two full bakes of one commit
+on one machine gave different values for `sensor_tower` (area, 9e-5 relative), `water_tower_kit`
+(1e-6), and `hangar_lamp`, `indicator_console` and `smoothmin_probe` (1e-8). `fuel_depot` also
+changed the genus of `tank_left`. So bake twice before you commit a moved golden. When the two
+bakes differ from each other as much as from the golden, the golden is not old: keep it.

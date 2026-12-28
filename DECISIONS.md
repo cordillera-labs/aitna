@@ -5346,3 +5346,15 @@ The table is in
 [agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md).
 `B-FLOAT` becomes `W-FLOAT`, with an exemption for a part that stands on the ground
 plane of the scene. The sweep is not built.
+
+## The material gate grades the total area of a part at 5 % (RATIFIED by Alex 2026-12-28)
+
+This amends R5 (2026-08-06), which removed area from the grading of
+`grammar_freeze/material_equiv.py`.
+
+- **The rule.** `compare_part` fails a part when its total area differs by more than 5 %
+  between the golden and the Rust kernel. The area of one slot stays ungraded, as R5 says.
+- **Why.** R5 removed the area because two correct kernels differ on a curved surface. That
+  difference is at most 2.8 % on the corpus. With no bound at all, `tower_crane::base_static`
+  and `weld_probe::cut` kept goldens that were 27 % wrong, and the gate was green.
+- **What it does not do.** It is a gross check. `mesh_equiv` owns the shape of the mesh.

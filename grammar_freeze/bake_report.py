@@ -3,7 +3,7 @@
 A golden inside the tolerance can still be OLD: a later change of the realizer moved the
 value, and nobody baked again. So the verdict names each golden that is not equal to the
 fresh bake, and the largest move in it. The list does not change the exit code: the
-tolerance is the contract, and two assets are not deterministic (RESEARCH.md)."""
+tolerance is the contract, and some assets are not deterministic (RESEARCH.md)."""
 from __future__ import annotations
 import json
 
