@@ -300,22 +300,19 @@ iris_blade = shape {
   let arm: Solid = capsule(arm_length, 0.017) ∪ ngon(20, 0.027) ∖ ngon(20, 0.012 + clearance / 2) |> extrude(0.010) |> rotz(arm_angle) |> move((0, 0, arm_low))
   # the drive pin runs in a slot of the ring, below the arm
   let drive_pin: Solid = peg(0.012, lever * cos(arm_angle), lever * sin(arm_angle), arm_low - clearance - 0.011, arm_low + 0.005)
-  # a painted tongue on the tip; blade 0 also carries the cap over the point where all
+  # a painted tongue on the tip, 1 mm proud; blade 0 also carries the cap over the point where all
   # the tips meet
-  let tongue_r: Scalar = cap_radius + clearance + 0.002
-  let tongue: Solid = polygon([(tongue_r, 0.12 * pin_step * cap_radius), (tongue_r, -0.12 * pin_step * cap_radius), (cap_radius + 0.10, -0.24 * pin_step * cap_radius - 0.024 * pin_step), (cap_radius + 0.12, 0), (cap_radius + 0.10, 0.12 * pin_step * cap_radius)])
-    |> extrude(0.003 + thickness / 2) |> move((-pin_circle, 0, -thickness / 2))
+  let tongue: Solid = layer(between(-0.2 * pin_step, 0.2 * pin_step, 0, cap_radius + clearance + 0.002, cap_radius + 0.12, pitch_d, swing), -thickness / 2, 0.001)
   let bridge_half: Scalar = min(0.004, 0.2 * pin_step * cap_radius)  # it stays on its own plate
-  let cap: Solid = weld(map(count: capped) of { k: index -> peg(cap_radius, -pin_circle, 0, clearance, clearance + 0.004)
-    ∪ (polygon([(0.8 * cap_radius, bridge_half), (0.8 * cap_radius, -bridge_half), (cap_radius + 0.025, -bridge_half), (cap_radius + 0.025, bridge_half)]) |> extrude(clearance + 0.002 + thickness / 3) |> move((-pin_circle, 0, -thickness / 3))) })
-  let crest: Solid = tongue ∪ cap
-  part leaf = plate ∪ lip ∪ rivets ∪ post ∪ arm ∪ drive_pin ∪ crest
+  let cap: Solid = weld(map(count: capped) of { k: index -> peg(cap_radius, -pin_circle, 0, clearance + 0.001, clearance + 0.005)
+    ∪ (polygon([(0.8 * cap_radius, bridge_half), (0.8 * cap_radius, -bridge_half), (cap_radius + 0.025, -bridge_half), (cap_radius + 0.025, bridge_half)]) |> extrude(clearance + 0.003 + thickness / 3) |> move((-pin_circle, 0, -thickness / 3))) })
+  part leaf = plate ∪ lip ∪ rivets ∪ post ∪ arm ∪ drive_pin ∪ tongue ∪ cap
   anchor pin_axis = axis(segment((0, 0, arm_low), (0, 0, arm_top)))
   joint swing_blade = hinge leaf to:pin_axis -> a = turn
   finish leaf with: dark_steel
   finish (faces from plate) with: brushed
   finish (faces from arm) with: galvanized
-  finish (faces from crest) with: hazard_yellow
+  finish (faces from tongue) with: hazard_yellow
 }
 
 # ---- the shaft below ----------------------------------------------------------
@@ -327,7 +324,7 @@ service_shaft = shape {
   let wall: Scalar = (bore + 0.05) * soft  # inner radius
   let rings: count = floor(shaft_length / 0.42)
   let pitch: Scalar = (shaft_length - 0.2) / rings
-  part tube_wall = group([tube(wall, wall + 0.012, -shaft_length, 0), tube(wall + 0.012, wall + 0.05, -0.014, 0)])
+  part tube_wall = group([tube(wall, wall + 0.012, -shaft_length, 0), tube(wall + 0.008, wall + 0.05, -0.014, 0)])
   let rib_set: Solid = weld(map(count: rings) of { k: index -> tube(wall - 0.022, wall - 0.0005, -0.13 - pitch * k, -0.1 - pitch * k) })
   part hoops = map(count: rings) of { k: index -> tube(wall + 0.0125, wall + 0.03, -0.13 - pitch * k, -0.1 - pitch * k) }
   # a light ring under every rib
@@ -476,7 +473,7 @@ iris_hatch = shape {
 
   # ---- the levels, from the floor down ----
   let glass_low: Scalar = -0.022 * soft
-  let plate_top: Scalar = glass_low - 2 * air - 0.004
+  let plate_top: Scalar = glass_low - 2 * air - 0.005
   let lip_low: Scalar = plate_top - 2 * thick - air
   let arm_top: Scalar = lip_low - air - 0.002
   let ring_top: Scalar = arm_top - 0.010 - air
@@ -536,7 +533,7 @@ iris_hatch = shape {
   let flag_bezel: Solid = weld(group([bezel |> extrude(0.003) |> move((0, 0, ring_top + 0.006)), bezel_leg(lug_mid - ring_travel * 1.25), bezel_leg(lug_mid + ring_travel * 1.25)]))
   # the base plate, with the guard of the hole, the hub of the ring and the pivot pins
   let base: Solid = tube(bore + 0.002, round_r + 0.004, base_low, base_top)
-  let guard: Solid = tube(bore + 0.002, bore + 0.012, 0.006 - housing_depth, lip_low - air)
+  let guard: Solid = tube(bore + 0.003, bore + 0.012, 0.006 - housing_depth, lip_low - air)
   let hub: Solid = tube(ring_in - 0.022, ring_in - air, base_top - 0.004, ring_top)
   let pins: Solid = weld(place(ring(count: blades, radius: pin_circle, start: first_pin)) of { peg(0.012, 0, 0, base_top - 0.004, arm_top + 0.001) })
   part housing = casing ∪ bottom ∪ base ∪ guard ∪ hub ∪ pins ∪ flag_bezel
@@ -639,7 +636,7 @@ iris_hatch = shape {
     polygon([(bore + 0.007, -0.022), (bore + 0.057, 0.010), (bore + 0.057, 0.050), (bore + 0.007, 0.018)]) |> extrude(0.002) |> move((0, 0, 0.0125)) })
   let bolts: Solid = weld(place(ring(count: 16, radius: round_r - 0.002, start: tau / 32)) of { ngon(6, 0.012) |> extrude(0.006) |> move((0, 0, 0.010)) })
   # the edges that wear first: the rim of the hole and the border of the tile
-  let edges: Solid = tube(bore + 0.0005, bore + 0.005, 0.0005, 0.0145) ∪ (tile ∖ quad(2 * tile_half - 0.024, 2 * tile_half - 0.024) |> extrude(0.0125) |> move((0, 0, 0.001)))
+  let edges: Solid = tube(bore + 0.0005, bore + 0.005, 0.0005, 0.0145) ∪ (quad(2 * tile_half - 0.002, 2 * tile_half - 0.002) ∖ quad(2 * tile_half - 0.024, 2 * tile_half - 0.024) |> extrude(0.0125) |> move((0, 0, 0.001)))
   part floor_plate = deck ∪ hazard_base ∪ hazard_marks ∪ bolts ∪ edges
   attach floor_plate to:(housing_top @ center)
   finish floor_plate with: worn((0.055, 0.062, 0.07), 0.45 * wear, 0.06)
