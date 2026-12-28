@@ -227,7 +227,11 @@ laws are an IR/backend obligation:
    tip-minus-origin. Current table: hinge/spin axis = pseudovector; slide
    axis = true vector; travel = its path's points transform as points and the
    follower re-derives orientation from the posed tangent; frame origin =
-   point, frame normal = covector, frame up = true vector.
+   point, frame normal = covector, frame up = true vector. Each frame of a
+   `FrameSet` is a pose, a position and an orientation: the position transforms
+   as a point, and the orientation takes the linear part `M` alone. So a layout
+   that is moved lands where the move puts it, for each reader (`place`,
+   `connect`, a frame binder).
 2. **Re-derive over transport** wherever possible: a quantity recomputed from
    transformed geometry is immune to the law question by construction. This is
    why mesh face normals are recalculated after realize (reflected winding

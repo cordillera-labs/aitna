@@ -93,8 +93,10 @@ fn usage() -> ExitCode {
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
          aitna review --json [--tier=T] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (its advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune W-CLASH)\n  \
-         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--timings[=PATH]]\n  \
+         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--allow-partial] [--timings[=PATH]]\n  \
                                export glTF 2.0 with geometry, materials, and animation\n  \
+                               (a part that cannot be written is an error and no file is\n  \
+                               written; --allow-partial writes the other parts)\n  \
                                (--timings: the stage times as JSON, on stderr or in PATH)\n  \
          aitna dump --json <file|dir>     realize + resolve finishes ONCE per part, emitting\n                                          the union `realize` and `materials` each need — the\n                                          shared-dump input for grammar_freeze's gates (a dir →\n                                          NDJSON)\n"
     );
@@ -2026,7 +2028,7 @@ fn cmd_parse(args: &[String]) -> ExitCode {
 /// launch Blender, Node, a web browser, or a wasm runtime.
 fn cmd_export(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("glb") {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json] [--timings[=PATH]]");
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--allow-partial] [--json] [--timings[=PATH]]");
         return ExitCode::from(2);
     }
     let mut source: Option<&str> = None;
@@ -2036,12 +2038,13 @@ fn cmd_export(args: &[String]) -> ExitCode {
     let mut clips = Vec::<serde_json::Value>::new();
     let mut params = String::new();
     let mut json = false;
+    let mut allow_partial = false;
     let mut timings: Option<TimingsSink> = None;
     let mut i = 1;
     while i < args.len() {
         let a = args[i].as_str();
         if matches!(a, "-h" | "--help") {
-            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json] [--timings[=PATH]]");
+            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--allow-partial] [--json] [--timings[=PATH]]");
             return ExitCode::SUCCESS;
         }
         if matches!(
@@ -2090,6 +2093,8 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
         if a == "--json" {
             json = true;
+        } else if a == "--allow-partial" {
+            allow_partial = true;
         } else if let Some(sink) = TimingsSink::parse(a) {
             timings = Some(sink);
         } else if a.starts_with('-') {
@@ -2186,27 +2191,40 @@ fn cmd_export(args: &[String]) -> ExitCode {
         eprintln!("aitna export glb: exporter returned no parts review");
         return ExitCode::FAILURE;
     };
-    let errors: Vec<_> = parts
+    // Every part that the source declares is in the file, or the export fails and names
+    // it. `--allow-partial` is the author's word that the rest is wanted anyway.
+    let text = |row: &serde_json::Value, k: &str| {
+        row.get(k).and_then(serde_json::Value::as_str).unwrap_or("?").to_string()
+    };
+    let lost: Vec<String> = parts
         .iter()
-        .filter_map(|part| {
-            part.get("error").map(|e| {
-                format!(
-                    "{}: {e}",
-                    part.get("name")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("?")
-                )
-            })
+        .filter(|part| part.get("error").is_some())
+        .map(|part| {
+            let at = match part.get("line").and_then(serde_json::Value::as_u64) {
+                Some(line) => format!(" ({source}:{line})"),
+                None => String::new(),
+            };
+            format!("part `{}`{at} is lost: {}", text(part, "name"), text(part, "error"))
         })
         .collect();
-    if !errors.is_empty() || parts.is_empty() {
-        for error in errors {
-            eprintln!("aitna export glb: part failed: {error}");
-        }
-        if parts.is_empty() {
-            eprintln!("aitna export glb: no parts to export");
-        }
+    let partial = allow_partial && lost.len() < parts.len();
+    for row in &lost {
+        let grade = if partial { "warning E-DROP: " } else { "" };
+        eprintln!("aitna export glb: {grade}{row}");
+    }
+    if parts.is_empty() {
+        eprintln!("aitna export glb: no parts to export");
+    }
+    if parts.is_empty() || !(lost.is_empty() || partial) {
         // Fail CLOSED: do not write a successful-looking but incomplete GLB.
+        if !lost.is_empty() && lost.len() < parts.len() {
+            eprintln!(
+                "aitna export glb: no file is written. Repair the part, or write the rest \
+                 ({} of {} parts) with --allow-partial",
+                parts.len() - lost.len(),
+                parts.len()
+            );
+        }
         return ExitCode::FAILURE;
     }
     let glb = built.glb();
@@ -2261,7 +2279,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
         println!(
             "exported {} ({} parts, {} triangles, {} bytes)",
             output,
-            parts.len(),
+            parts.len() - lost.len(),
             tris,
             glb.len()
         );

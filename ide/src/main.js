@@ -1383,6 +1383,47 @@ function showPreviewExportWarning(format, proceed) {
   showModal(bg, commit);
 }
 
+// The parts that the build could not write. `aitna export glb` fails for them and names
+// each one; here the file is refused in the same way, and the button is the explicit
+// `--allow-partial`.
+const lostParts = (review) => (review?.advisories || []).filter((a) => a.code === "E-DROP");
+let lostPartsModal = null;
+function showLostParts(lost, total, proceed) {
+  if (!lostPartsModal) {
+    const bg = document.createElement("div");
+    bg.id = "lost-parts-modal-bg";
+    bg.className = "pp-modal-bg";
+    bg.hidden = true;
+    bg.innerHTML = `
+      <div class="pp-modal preview-export-modal" aria-labelledby="lost-parts-title">
+        <div class="pp-modal-title" id="lost-parts-title">The export would lose a part</div>
+        <ul class="lost-parts-list"></ul>
+        <div class="pp-modal-actions">
+          <button type="button" class="lost-parts-cancel">Cancel</button>
+          <button type="button" class="lost-parts-anyway"></button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    lostPartsModal = bg;
+    installModalBehavior(bg, () => hideModal(bg));
+    bg.addEventListener("click", (event) => { if (event.target === bg) hideModal(bg); });
+  }
+  const bg = lostPartsModal;
+  bg.querySelector(".lost-parts-list").replaceChildren(...lost.map((a) => {
+    const row = document.createElement("li");
+    row.textContent = `${a.parts[0]}${a.line ? ` (line ${a.line})` : ""}: ${a.msg}`;
+    return row;
+  }));
+  const cancel = bg.querySelector(".lost-parts-cancel");
+  const anyway = bg.querySelector(".lost-parts-anyway");
+  const rest = total - lost.length;
+  anyway.hidden = rest <= 0;
+  anyway.textContent = `Export the other ${rest} part${rest === 1 ? "" : "s"}`;
+  cancel.onclick = () => hideModal(bg);
+  anyway.onclick = () => { hideModal(bg); proceed(); };
+  showModal(bg, cancel);
+}
+
 // Ctrl-S / the save button: export the buffer as a `.aitna` file. Autosave
 // already persisted it, so this is the DURABLE copy — the only one that
 // survives the user clearing site data.
@@ -1406,10 +1447,10 @@ function exportSource({ skipPreviewWarning = false } = {}) {
 // `#target-select`) and download the bytes. Refuses PLAINLY rather than
 // writing a stale or partial file — no fallback exists once this refuses,
 // because a static page has no server to retry against (plan Part 6).
-async function exportGlb({ skipPreviewWarning = false } = {}) {
+async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = {}) {
   if (!curPath) return;
   if (!skipPreviewWarning && Object.keys(pendingVariants()).length) {
-    showPreviewExportWarning("glb", () => exportGlb({ skipPreviewWarning: true }));
+    showPreviewExportWarning("glb", () => exportGlb({ skipPreviewWarning: true, allowPartial }));
     return;
   }
   if (wasmDisabled) {
@@ -1437,6 +1478,13 @@ async function exportGlb({ skipPreviewWarning = false } = {}) {
   if (!r || r.failed) {
     pill("pill-build",
       `glb export refused: ${r?.reason || "the realizer refused this build"}`.slice(0, 90), "err");
+    return;
+  }
+  const lost = lostParts(r.review);
+  if (lost.length && !allowPartial) {
+    pill("pill-build", `glb export refused: ${lost.length} part${lost.length > 1 ? "s" : ""} lost`, "err");
+    showLostParts(lost, r.review.parts,
+      () => exportGlb({ skipPreviewWarning: true, allowPartial: true }));
     return;
   }
   // State the PROFILE THE BYTES ACTUALLY ARE, read from the realizer's own
@@ -6205,7 +6253,7 @@ window.__ideTest = {
   // returns the bytes and the profile the realizer actually used, so a
   // headless smoke can assert against them directly.
   // `{ bytes: true }` adds the bytes themselves, as an array of numbers.
-  async exportGlbBytesTest({ bytes = false } = {}) {
+  async exportGlbBytesTest({ bytes = false, allowPartial = false } = {}) {
     if (!curPath) return { ok: false, reason: "no design open" };
     if (building) return { ok: false, reason: "a build is already running — wait for it to finish" };
     if (!lastCheck || !lastCheck.parsed
@@ -6218,6 +6266,9 @@ window.__ideTest = {
     const path = corePath(scenePath || curPath);
     const r = await wasmRealize(source, path, overlays);
     if (!r || r.failed) return { ok: false, reason: r?.reason || "the realizer refused this build" };
+    const lost = lostParts(r.review);
+    if (lost.length && !allowPartial)
+      return { ok: false, reason: "a part is lost", lost: lost.map((a) => ({ part: a.parts[0], line: a.line, msg: a.msg })) };
     return {
       ok: true,
       byteLength: r.buf.byteLength,

@@ -5473,3 +5473,32 @@ plane of the scene. BUILT 2026-12-28.
 - **`W-FLOAT` stays a warning.** Of the 46, 25 are probes that lay out loose pieces.
   The other 21 have a part that touches nothing and stands on nothing.
 - **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
+
+## A moved layout lands where the author put it (RATIFIED by the user, 2026-12-28)
+
+`F |> M` poses each frame of the `FrameSet` `F` as `(M · pos, linear(M) @ rot)`. Each
+reader (`place`, `connect`, a frame binder) sees one move. Before, `place` of a moved ring
+moved it twice in both kernels, and `connect` in one (AF-61).
+
+WHY a law and not only a comparison: the two kernels had the same defect, so no
+comparison of them could find it. `grammar_freeze/generative_laws.py` checks
+`C(X |> M) = M · C(X)` in each kernel by itself.
+
+## An export that loses a part is an ERROR (RATIFIED by the user, 2026-12-28)
+
+`aitna export glb` writes no file and returns a nonzero status when a part that the source
+declares cannot be written. It names the part, the line and the reason.
+`--allow-partial` permits the other parts, and then each lost part is a warning. The IDE
+refuses the same export, shows the same rows, and has one button for the partial file.
+
+- **∅ is not a loss.** A part that a parameter turns off denotes `∅`, and the author chose
+  that (`night_runner` and `portal_harbor_crane` have eleven such parts). A boolean that
+  leaves no material of two real operands IS a loss.
+- **A part that is a curve is a loss** (the implementer's reading): a file of meshes cannot
+  hold it.
+- **A seat that failed is a warning, `W-SEAT-DROPPED`** (the implementer's reading). The
+  part is in the file, at the place where it was built.
+
+WHY: the export printed nothing and returned 0, so an incomplete model looked finished.
+Two committed assets lose a part: `parts_drawer`, which RESEARCH keeps broken on purpose,
+and `edges_probe`, which declares six curves as parts.

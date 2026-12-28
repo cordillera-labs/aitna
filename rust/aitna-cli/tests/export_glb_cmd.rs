@@ -240,6 +240,74 @@ fn export_reports_a_finish_it_could_not_apply() {
     std::fs::remove_file(out).unwrap();
 }
 
+/// Export `src` as `name.aitna`: `(success, stderr, the bytes of the file if there is one)`.
+fn export_source(name: &str, src: &str, flags: &[&str]) -> (bool, String, Option<Vec<u8>>) {
+    let dir = std::env::temp_dir().join(format!("aitna-lost-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{name}.aitna"));
+    std::fs::write(&file, src).unwrap();
+    let out = dir.join("out.glb");
+    let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["export", "glb"])
+        .arg(&file)
+        .arg("-o")
+        .arg(&out)
+        .args(flags)
+        .output()
+        .expect("launch aitna");
+    let bytes = std::fs::read(&out).ok();
+    std::fs::remove_dir_all(&dir).unwrap();
+    (result.status.success(), String::from_utf8_lossy(&result.stderr).into_owned(), bytes)
+}
+
+/// A part that does not reach the file is an ERROR that names the part, the line and the
+/// reason: a boolean that leaves nothing, and a part that is a curve.
+#[test]
+fn a_lost_part_fails_the_export() {
+    let cases = [
+        ("gone", "cube(0.1) ∩ (cube(0.1) |> move((1, 0, 0)))", "the geometry is empty"),
+        ("wire", "circle(1)", "the part is a curve"),
+    ];
+    for (name, expr, why) in cases {
+        let src = format!("{name} = shape {{\n  part good = cube(0.3)\n  part bad = {expr}\n}}\n");
+        let (ok, stderr, file) = export_source(name, &src, &[]);
+        assert!(!ok && file.is_none(), "{name}: {stderr}");
+        assert!(stderr.contains("part `bad`") && stderr.contains(why), "{stderr}");
+        assert!(stderr.contains(&format!("{name}.aitna:3)")), "names the line: {stderr}");
+
+        let (ok, stderr, file) = export_source(name, &src, &["--allow-partial"]);
+        assert!(ok && file.is_some(), "{name}: {stderr}");
+        assert!(stderr.contains("warning E-DROP: part `bad`"), "{stderr}");
+    }
+}
+
+/// A part that the COMPILE drops never becomes a part of the IR. The export names it too.
+#[test]
+fn a_part_that_the_compile_drops_fails_the_export() {
+    let src = std::fs::read_to_string(asset("parts_drawer.aitna")).unwrap();
+    let (ok, stderr, file) = export_source("parts_drawer", &src, &[]);
+    assert!(!ok && file.is_none(), "{stderr}");
+    assert_eq!(stderr.matches("carcass").count(), 1, "one row for the part: {stderr}");
+}
+
+/// `--allow-partial` permits some parts, not none.
+#[test]
+fn an_export_with_no_part_left_fails() {
+    let src = "none = shape {\n  part bad = circle(1)\n}\n";
+    let (ok, stderr, file) = export_source("none", src, &["--allow-partial"]);
+    assert!(!ok && file.is_none(), "{stderr}");
+}
+
+/// A part that a parameter turns off denotes ∅. The author chose that, so it is not lost.
+#[test]
+fn a_part_that_denotes_nothing_is_not_lost() {
+    let src = "off = shape {\n  part good = cube(0.3)\n  \
+               part extra = map(count: 0) of { k: index -> cube(0.1) } |> move((1, 0, 0))\n}\n";
+    let (ok, stderr, file) = export_source("off", src, &[]);
+    assert!(ok && file.is_some(), "{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
+}
+
 #[test]
 fn export_is_silent_when_every_finish_applies() {
     let out = output("beacon_plinth_silent");

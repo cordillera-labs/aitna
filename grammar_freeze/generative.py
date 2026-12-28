@@ -71,6 +71,8 @@ REFUSALS: tuple[tuple[str, str], ...] = (
      "a boolean needs a solid; the skin of the operand crosses itself"),
     (r"boolean operand [ab] is zero-thickness",
      "a boolean needs a solid; the operand has no volume"),
+    (r"the geometry is empty: no material is left after its booleans",
+     "the booleans of the part leave no material"),
     (r"E-CAP: surface is not charted",
      "the surface has no single (u, v) chart, so a seat on it has no frame"),
     (r"W-LAYOUT: \d+/\d+ frame\(s\) land off the surface",
@@ -173,13 +175,17 @@ def _judge(binary: str, seed: int, src: str, name: str, path: str, check: dict,
     if code == "hang":
         out.append(("gap", f"rust export: {err}"))
     elif code != 0:
-        lines = [ln.removeprefix("aitna export glb: ") for ln in err.splitlines()
-                 if ln.startswith("aitna export glb: ") and ": warning " not in ln]
-        for ln in lines or [f"exit {code} with no message"]:
-            hit = verdict("rust export", re.sub(r"part failed: [\w:]+: ", "", ln))
-            # "no parts to export" is a consequence when the compile dropped them all.
-            if not (hit[1].endswith("no parts to export") and rust["skips"]):
-                out.append(hit)
+        dropped = [k.split(": ", 1)[1] for _, k in out if k.startswith("rust: skipped")]
+        for ln in err.splitlines():
+            ln = ln.removeprefix("aitna export glb: ")
+            if ln.startswith(("warning ", "no file is written", "no parts to export")):
+                continue            # not a cause: the rows of the parts say it
+            why = verdict("rust export", ln.split(" is lost: ", 1)[-1])
+            # a part that the compile dropped is in `skips` already
+            if not any(d.endswith(why[1].split(": ", 1)[1]) for d in dropped):
+                out.append(why)
+        if not out:
+            out.append(("gap", f"rust export: exit {code} with no reason"))
     else:
         built = {p["name"]: p for p in review["parts"]}
         for part in rust["parts"]:
