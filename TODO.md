@@ -14,9 +14,9 @@ backlog, oldest entries last.
 
 The mirror field keeps its idea and its `drive`, and it is now a solar plant at 1:10 with 12
 params. `rust/aitna-cli/tests/solar_concentrator.rs` reflects the sun on each facet of the exported
-GLB and asks that the ray enters the receiver. AF-100 to AF-110 file what the asset exposed.
+GLB and asks that the ray enters the receiver. AF-100 to AF-109 and AF-190 file what the asset exposed.
 The first frame in the browser takes 5.7 s, and the target was 2 s. Open, for a ruling:
-**AF-101**, the still parts of a scene compile 36 times for one edit, and **AF-110**, the
+**AF-101**, the still parts of a scene compile 36 times for one edit, and **AF-190**, the
 glow that reads the clock compiles each key again (2 s of the 5.7 s).
 With the build of `perf/first-frame-before-tracks` the asset draws in 1.0 s, and it moves after 5.2 s. **AF-100** is the cheap one to fix
 first: `max(a, b, c)` drops `c` with no message.

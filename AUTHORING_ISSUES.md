@@ -3195,7 +3195,7 @@ could meet in the sweep. No review of the default can show this.
 36 times: once for the IR, 24 times for the tracks and 11 times for the clip. Each call
 evaluates the whole shape. `drive` reaches the heliostats as an instance argument, so
 `dof_reach::dof_only` refuses the one compile that would serve all the keys. The evaluation
-is 80 % of the time to the first frame (2.4 s of 3.1 s, before the merge of #77; see AF-110). The tower, the tanks and the
+is 80 % of the time to the first frame (2.4 s of 3.1 s, before the merge of #77; see AF-190). The tower, the tanks and the
 roads do not read `drive`, and they cost as much in each key as about 25 heliostats.
 
 **What the asset does instead.** It keeps two parts in the heliostat, it puts the still
@@ -3374,33 +3374,6 @@ equal. The mesh and the materials are equal in both forms.
 
 ---
 
-## AF-110 — a clock that also feeds a material compiles each key a second time
-
-**Kind:** compile time · found by the browser timing of `solar_concentrator` after the merge of
-#77 (2026-12-28) · Rust and browser
-
-**STATUS — OPEN, untriaged.** `drive` turns the mirrors, and the glow of the receiver reads it
-(`emission_strength: 3.4 - 2.2 * shade_at(drive)`). Since #77 such a coupled channel is a
-`material` channel too. `anim::bake_material_clip` then compiles the whole shape at each key,
-and it does not read the phases that the tracks already compiled (`ClipCtx::phase_memo`).
-
-Measured in the browser, `node ide/tools/pipeline-timings.mjs browser`, one machine:
-
-| The glow | First frame | `evaluate` |
-|---|---|---|
-| a constant `3.4` | 3.7 s | 2.9 s |
-| reads `drive` | 5.7 s | 4.7 s |
-
-The GLB does not carry the result: glTF core has no material animation (`W-ANIM-MATERIAL`).
-
-**What the asset does instead.** Nothing. A glow that follows the light is the purpose of the
-clock, so the asset keeps it and pays 2 s.
-
-**Proposed fix.** Read the materials of a key from the same memo as its joints. The material
-pass can also wait until after the first frame.
-
----
-
 ## AF-150 — Python shares one material between the copies of a named sub-assembly
 
 **Kind:** Python evaluator, silent · (2026-12-28)
@@ -3426,3 +3399,30 @@ on the corpus, so a seed is valid for one state of the corpus only. `--full` fin
 **Probable cause, not proved.** Python evaluates the `let` once and reuses the value,
 materials included. **Proposed fix.** Decide which grouping `spec/aitna_asset_ir.md`
 means, then make the two kernels agree.
+
+---
+
+## AF-190 — a clock that also feeds a material compiles each key a second time
+
+**Kind:** compile time · found by the browser timing of `solar_concentrator` after the merge of
+#77 (2026-12-28) · Rust and browser
+
+**STATUS — OPEN, untriaged.** `drive` turns the mirrors, and the glow of the receiver reads it
+(`emission_strength: 3.4 - 2.2 * shade_at(drive)`). Since #77 such a coupled channel is a
+`material` channel too. `anim::bake_material_clip` then compiles the whole shape at each key,
+and it does not read the phases that the tracks already compiled (`ClipCtx::phase_memo`).
+
+Measured in the browser, `node ide/tools/pipeline-timings.mjs browser`, one machine:
+
+| The glow | First frame | `evaluate` |
+|---|---|---|
+| a constant `3.4` | 3.7 s | 2.9 s |
+| reads `drive` | 5.7 s | 4.7 s |
+
+The GLB does not carry the result: glTF core has no material animation (`W-ANIM-MATERIAL`).
+
+**What the asset does instead.** Nothing. A glow that follows the light is the purpose of the
+clock, so the asset keeps it and pays 2 s.
+
+**Proposed fix.** Read the materials of a key from the same memo as its joints. The material
+pass can also wait until after the first frame.
