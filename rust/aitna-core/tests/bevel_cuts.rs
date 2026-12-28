@@ -118,3 +118,23 @@ fn a_cut_of_a_bevel_is_flat_and_a_round_is_smooth() {
     // the band of a `round` has the normals of its two faces at its edges, and 3 between them
     assert_eq!(directions(&format!("{})", edges("round"))), 6 + 4 * 3);
 }
+
+/// A `group` of edges is one selector, and a range does not stop where the next one starts.
+#[test]
+fn a_group_of_edges_is_one_selector() {
+    for (cut, removed) in [
+        ("bevel(group([brow @ 0.1..0.3, brow @ 0.6..0.9]), radius: 0.05)", 0.00125 * (0.45 + 4.0 * 0.05 / 3.0)), // two ranges of one edge
+        ("bevel(group([brow @ 0.1..0.5, brow @ 0.3..0.7]), radius: 0.05)", 0.00125 * (0.54 + 2.0 * 0.05 / 3.0)), // ranges that overlap are one
+        ("bevel(group([brow @ 0.1..0.5, brow @ 0.5..0.7]), radius: 0.05)", 0.00125 * (0.54 + 2.0 * 0.05 / 3.0)), // ranges that touch are one
+        ("bevel(group([brow @ 0.1..0.5, brow @ 0.6..0.7]), radius: 0.05)", 0.0449551 * 0.0449551 / 2.0 * (0.45 + 4.0 * 0.0449551 / 3.0)), // half of the 0.09 between them is the room
+        ("bevel(group([brow @ 0.1..0.3, group([sill])]), radius: 0.05)", 0.00125 * (0.18 + 2.0 * 0.05 / 3.0 + 0.9)), // a range and a whole edge
+        ("bevel(group([brow @ 0.1..0.3, brow]), radius: 0.05)", 0.00125 * 0.9), // the whole edge has the range
+    ] {
+        let cut = cut.replace("brow", "((∂ top) ∩ (∂ front))");
+        let cut = cut.replace("sill", "((∂ (planar(normal: (0, 0, -1)) on post)) ∩ (∂ front))");
+        let got = 0.036 - build(&format!("post |> {cut}")).unwrap().signed_volume();
+        assert!((got - removed).abs() < 1e-7, "{cut}: removes {got}, want {removed}");
+    }
+    let err = build("post |> bevel(group([post]), radius: 0.05)").unwrap_err();
+    assert!(err.contains("cuts the edges of a solid"), "{err}");
+}

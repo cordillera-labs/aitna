@@ -332,6 +332,10 @@ fn assemble(segs: &[(Vec3, Vec3)]) -> Vec<Vec<Vec3>> {
 /// The public assembler: an `Edges` node to world-space polylines. Handles
 /// `by:"shared"` (the segments in BOTH sets) and `index` (the k-th path).
 pub fn edges_paths(g: &Geo, mat: &Mat4) -> Result<Vec<Vec<Vec3>>, String> {
+    if let Geo::Group { items, .. } = g {
+        let each: Result<Vec<_>, _> = items.iter().map(|i| edges_paths(i, mat)).collect();
+        return Ok(each?.concat());
+    }
     if let Geo::Edges { span: Some(span), .. } = g {
         // the ends of an edge are named in the frame of its solid, not in a later pose
         let mut whole = g.clone();
@@ -424,9 +428,44 @@ fn part_of(mut path: Vec<Vec3>, [lo, hi]: [f64; 2]) -> Result<Vec<Vec3>, String>
     Ok(out)
 }
 
+/// Put the members of the selector `g` of a `bevel` or a `round` into `out`: edges of a
+/// solid, or a `group` of them. False for another value. Ranges of one edge that overlap or
+/// touch are one range, because a cut does not stop where the next one starts.
+pub(crate) fn edge_set(g: &Geo, out: &mut Vec<Geo>) -> bool {
+    if let Geo::Group { items, .. } = g {
+        return items.iter().all(|i| edge_set(i, out));
+    }
+    let split = |g: &Geo| {
+        let mut g = g.clone();
+        let part = match &mut g {
+            Geo::Edges { span, .. } => span.take(),
+            _ => return None,
+        };
+        Some((g, part.unwrap_or([0.0, 1.0])))
+    };
+    let Some((mut edge, [mut lo, mut hi])) = split(g) else { return false };
+    let mut whole = matches!(g, Geo::Edges { span: None, .. });
+    out.retain(|e| {
+        let same = split(e).filter(|(b, [a, z])| *b == edge && *a <= hi + 1e-9 && lo <= *z + 1e-9);
+        let Some((_, [a, z])) = same else { return true };
+        (lo, hi) = (lo.min(a), hi.max(z));
+        false
+    });
+    whole |= lo <= 0.0 && hi >= 1.0;
+    if let Geo::Edges { span, .. } = &mut edge {
+        *span = (!whole).then_some([lo, hi]);
+    }
+    out.push(edge);
+    true
+}
+
 /// The ends of the parts that a range selects, each with the point before it on the path.
 /// Empty for a selector with no range.
 pub fn selector_ends(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
+    if let Geo::Group { items, .. } = g {
+        let each: Result<Vec<_>, _> = items.iter().map(|i| selector_ends(i, mat)).collect();
+        return Ok(each?.concat());
+    }
     if !matches!(g, Geo::Edges { span: Some(_), .. }) {
         return Ok(Vec::new());
     }

@@ -1565,12 +1565,14 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     if not segs:
         return obj
     bm = bmesh.new(); bm.from_mesh(obj.data)
-    if getattr(sel, "span", None) is not None:
+    parts = [path for g in _parts_of_edges(sel) for path in _edges_paths(g, mat)]
+    if parts:
         # A cut that ends inside an edge has a plain stop: past the end of the range, a flat
         # facet as long as the cut is wide goes up to the edge. It must fit on the edge.
-        for path in paths:
+        ends = set()
+        for path in parts:
             for p, back in ((path[0], path[1]), (path[-1], path[-2])):
-                width = min(width, 0.999 * _split_edge(bm, Vector(p), Vector(back)))
+                width = min(width, 0.999 * _split_edge(bm, Vector(p), Vector(back), ends))
         # the range is read in the frame of the solid and posed after that, so its points are
         # a rounding away from the vertices, and a rounded key can miss them
         at = lambda p: tuple(min(bm.verts, key=lambda v: (v.co - Vector(p)).length).co)  # noqa: E731
@@ -1591,9 +1593,10 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     return obj
 
 
-def _split_edge(bm, p, back):
+def _split_edge(bm, p, back, ends):
     """Put a vertex at `p`, inside an edge that goes on past `p` from `back`. Return the
-    length of the edge past `p`, or infinity when `p` is a vertex already."""
+    room past `p`, or infinity when `p` is a vertex already: the length of the edge, or half
+    of the way to the end of another cut. `ends` holds the vertices of the ends."""
     near = 1e-6 * max((max(c) - min(c) for c in zip(*(v.co for v in bm.verts))), default=0.0)
     if any((v.co - p).length <= near for v in bm.verts):
         return math.inf
@@ -1601,8 +1604,11 @@ def _split_edge(bm, p, back):
     a, b = e.verts
     far = a if (a.co - p).dot(p - back) > 0.0 else b
     rest = (far.co - p).length
-    bmesh.utils.edge_split(e, a, 0.5)[1].co = p
-    return rest
+    at = bmesh.utils.edge_split(e, a, 0.5)[1]
+    at.co = p
+    room = rest / 2 if far in ends else rest
+    ends.add(at)
+    return room
 
 
 _WIDE = []           # the `(width, largest width that fits)` of the cuts that go through a hole
@@ -2560,10 +2566,19 @@ def _assemble_polylines(segs):
     return paths
 
 
+def _parts_of_edges(g):
+    """The members of the selector `g` that are a part of an edge, `edge @ lo..hi`."""
+    if isinstance(g, G.Group):
+        return [part for item in g.items for part in _parts_of_edges(item)]
+    return [g] if g.span is not None else []
+
+
 def _edges_paths(g, mat=None):
     """The public assembler: `Edges` node → list of world-space polyline point-lists.
     Handles `shared` (∂A ∩ ∂B = edges in both sets) and `index` (the k-th path)."""
     mat = mat or G.Mat4()
+    if isinstance(g, G.Group):
+        return [path for item in g.items for path in _edges_paths(item, mat)]
     if getattr(g, "span", None) is not None:
         # the ends of an edge are named in the frame of its solid, not in a later pose
         whole = _edges_paths(dataclasses.replace(g, span=None))

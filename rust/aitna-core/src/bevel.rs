@@ -199,8 +199,17 @@ pub fn bevel(
     let (mut split, mut w, mut inner) = (None, w, Vec::new());
     for &(p, back) in ends {
         if let Some((p, far)) = end_on_edge(m, p, back) {
-            w = w.min(0.999 * norm(sub(far, p))); // the stop must fit on the edge
-            inner.push((p, unit(sub(far, p))));
+            let dir = unit(sub(far, p));
+            let mut room = norm(sub(far, p)); // the stop must fit on the edge
+            for &(q, back) in &inner {
+                // and beside the stop of another cut of the same edge
+                let gap = norm(sub(q, p));
+                if dot(dir, back) < -0.999 && norm(sub(q, add(p, muls(dir, gap)))) <= 1e-6 * extent(m) {
+                    room = room.min(gap / 2.0);
+                }
+            }
+            w = w.min(0.999 * room);
+            inner.push((p, dir));
         }
     }
     let mut stops: HashMap<[[i64; 3]; 2], ()> = HashMap::new();

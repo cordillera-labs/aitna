@@ -173,7 +173,8 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   is a flat face with sharp edges (`bevel(r, segments: n)`, `n` above 1). Without
   it, `segments` above 1 is a `round`: samples of an arc. `Edges.span: [lo, hi]` is
   `edge @ lo..hi`, a part of each selected path by its length, from the end that is
-  first in x, then in y, then in z (op-sem §5). Each key is absent when the source
+  first in x, then in y, then in z (op-sem §5). `Bevel.sel` is an `Edges` node, or a
+  `Group` of them: one cut of all of them. Each key is absent when the source
   does not use it, and a reader refuses another word for `faces`.
 - **A loft through three or more sections** (wire 7.0). `loft([a, b, c, …])` is
 

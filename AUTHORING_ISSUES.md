@@ -4057,6 +4057,17 @@ triangles.
 
 **Proposed fix.** Limit the width by the distance between two outlines of one face, or cut the hole wall.
 
+## AF-218 — `bevel(group([e1, e2]), radius: r)` passed the checker and did not build
+
+**Kind:** capability gap, an error with no remedy · found by two of four authors in eval round r54 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** Op-sem §5 permits `Path | Group(Path)` as the selector, and the checker takes it.
+Both evaluators took only one `Edges` value, and tried to read the group as a number. Two tests of the fix found
+two more defects: ranges of one edge that overlap or touch gave no cut, and two close ranges gave different
+solids in the two kernels. `bevel_cuts.rs` and `test_geo.py::test_bevel_cuts` hold the volumes.
+
+---
+
 ## AF-217 — a turn after a selective bevel removed the bevel, or moved it to another edge
 
 **Kind:** wrong geometry in both kernels, silent · found with AF-214 (2026-12-28)

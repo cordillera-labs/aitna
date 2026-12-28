@@ -3936,12 +3936,23 @@ impl<'a> Env<'a> {
                 // value → selective, width from `radius:` (alias `fillet:`); a scalar
                 // → the global width. With NO positional at all the width still comes
                 // from `radius:`, so `bevel radius:0.03` is not silently 0.02.
+                let mut picked = Vec::new();
                 let (sel, w) = match pos.first() {
                     None => (None, self.named_num(named, "radius", 0.02)?),
                     Some(e) => match self.eval(e)? {
-                        Val::Geo(g) if matches!(*g, Geo::Edges { .. }) => {
+                        Val::Geo(g) if crate::edges::edge_set(&g, &mut picked) && !picked.is_empty() => {
+                            let sel = Box::new(match picked.len() {
+                                1 => picked.remove(0),
+                                _ => Geo::Group { items: picked, rig: None, stamps: Vec::new() },
+                            });
                             let fillet = self.named_num(named, "fillet", 0.02)?;
-                            (Some(g), self.named_num(named, "radius", fillet)?)
+                            (Some(sel), self.named_num(named, "radius", fillet)?)
+                        }
+                        Val::Geo(_) => {
+                            return Err(format!(
+                                "`{head}` cuts the edges of a solid: its selector is an edge \
+                                 `(∂ a) ∩ (∂ b)`, `edges(s, …)`, `∂ face`, or a `group` of them"
+                            ))
                         }
                         v => (None, v.as_f64()?),
                     },

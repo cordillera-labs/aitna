@@ -403,6 +403,10 @@ edge @ 0.3..0.7                   a part of ONE open edge of a solid, as a selec
                                   ∩ (∂ front)) @ 0.3..0.7, radius: 0.02)`. 0 is the end first in x, then y,
                                   then z. The cut is complete over the range, and past each end a flat
                                   facet as long as the cut is wide goes up to the edge (a plain stop).
+                                  "Wide" is the `radius:`, the distance along each face.
+group([e1, e2 @ 0.1..0.9])        several edges, whole or in part, as ONE selector of `bevel` or `round`.
+                                  Different sizes need two cuts in a chain: `s |> bevel(…) |> round(…)`,
+                                  each with a selector on `s` (their edges must not meet).
 edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) → Group(Path)
 faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / axis:(…) NARROWS a provenance
                                   set to X's faces that also face that normal — e.g. an additive `panel`'s

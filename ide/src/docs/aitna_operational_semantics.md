@@ -441,6 +441,8 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       sel ∈ Path | Group(Path) | radius-number; other sort ⇒ E-SORT
                       a Path|Group selector must carry Incident (a solid edge) ⇒ else E-CAP
                       cap:/ends: take enum literals (round/sphere/flat)
+                      a Group(Path) cuts all its members in one pass. Ranges of one edge that
+                      overlap or touch are one range
                       `round` is an exact arc: `segments:` or `cuts:` on it ⇒ E-ARG
                       `corner:` on `round` (its arcs meet in a ball), another word than `mitre` on
                       `bevel`, and `taper:` ⇒ E-ARG
@@ -456,7 +458,8 @@ edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a soli
                       direction, so that `edge @ 0..t` starts at `edge @ 0`. A closed rim has no start: a range on it is a build error.
                       A `bevel` or a `round` of width w on it is complete from lo to hi. Past an end
                       inside the edge it has a plain stop: a facet w long goes up to the edge. When
-                      the edge has less room than w past an end, w gets smaller.
+                      the edge has less room than w past an end, w gets smaller. Between two ranges of one
+                      edge, each end has half of the room.
 
 Incident propagation (a face/edge ON a solid; the bevel/round selector requirement):
   planar/cylindrical/conical/spherical on s · faces s · faces from X  →  +Incident

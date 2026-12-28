@@ -3174,6 +3174,31 @@ class Env:
         s = self._v3x(v) if isinstance(v, tuple) else self._sx(v)
         return self._apply_mat(subj, G.Mat4.scale(s))
 
+    def _edge_set(self, g):
+        """The members of a selector of `bevel` and `round`: edges of a solid, or a `group`
+        of them. None for another value. Ranges of one edge that overlap or touch are one
+        range, because a cut does not stop where the next one starts."""
+        out, todo = [], [g]
+        while todo:
+            g = todo.pop(0)
+            if isinstance(g, G.Group):
+                todo[:0] = g.items
+                continue
+            if not isinstance(g, G.Edges):
+                return None
+            lo, hi = g.span or (0.0, 1.0)
+            rest = []
+            for e in out:
+                a, b = e.span or (0.0, 1.0)
+                if a <= hi + 1e-9 and lo <= b + 1e-9 \
+                        and replace(e, span=None) == replace(g, span=None):
+                    lo, hi = min(lo, a), max(hi, b)
+                else:
+                    rest.append(e)
+            whole = g.span is None or (lo <= 0.0 and hi >= 1.0)
+            out = [*rest, replace(g, span=None if whole else [lo, hi])]
+        return out
+
     def _xf_bevel(self, subj, call):
         # GLOBAL `bevel r` (all edges) OR SELECTIVE `bevel <edge-selector> radius:r`
         # (only the selector's edges). Dispatch on pos[0]: an `Edges` value → selective
@@ -3181,10 +3206,15 @@ class Env:
         sel, w = None, 0.02
         if call.pos:
             p0 = self.eval(call.pos[0])
-            if isinstance(p0, G.Edges):
-                sel = p0
+            edges = self._edge_set(p0)
+            if edges:
+                sel = edges[0] if len(edges) == 1 else G.Group(edges)
                 w = float(self.named(call, "radius",
                                      self.named(call, "fillet", 0.02)))
+            elif not hasattr(p0, "__float__"):
+                raise EvalError(f"`{call.head}` cuts the edges of a solid: its selector is an "
+                                f"edge `(∂ a) ∩ (∂ b)`, `edges(s, …)`, `∂ face`, or a `group` "
+                                f"of them")
             else:
                 w = float(p0)
         else:

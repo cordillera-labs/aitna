@@ -6392,6 +6392,22 @@ def test_bevel_cuts():
         a = sum(p.area for p in me.polygons)
         (PASS if abs(got - vol) < 1e-6 and abs(a - area) < 2e-5 else FAIL).append(
             f"{cut}: volume {got}, want {vol}; area {a}, want {area}")
+    # a `group` of edges is one selector, and a range does not stop where the next one starts
+    sill = "((∂ (planar(normal: (0, 0, -1)) on post)) ∩ (∂ front))"
+    for cut, removed in (
+            ("bevel(group([brow @ 0.1..0.3, brow @ 0.6..0.9]), radius: 0.05)", 0.00125 * (0.45 + 4 * 0.05 / 3)),  # two ranges of one edge
+            ("bevel(group([brow @ 0.1..0.5, brow @ 0.3..0.7]), radius: 0.05)", 0.00125 * (0.54 + 2 * 0.05 / 3)),  # ranges that overlap are one
+            ("bevel(group([brow @ 0.1..0.5, brow @ 0.5..0.7]), radius: 0.05)", 0.00125 * (0.54 + 2 * 0.05 / 3)),  # ranges that touch are one
+            ("bevel(group([brow @ 0.1..0.5, brow @ 0.6..0.7]), radius: 0.05)", 0.0449551 ** 2 / 2 * (0.45 + 4 * 0.0449551 / 3)),  # half of the 0.09 between them is the room
+            ("bevel(group([brow @ 0.1..0.3, group([sill])]), radius: 0.05)", 0.00125 * (0.18 + 2 * 0.05 / 3 + 0.9)),  # a range and a whole edge
+            ("bevel(group([brow @ 0.1..0.3, brow]), radius: 0.05)", 0.00125 * 0.9),  # the whole edge has the range
+    ):
+        me = make("post |> " + cut.replace("brow", brow).replace("sill", sill))
+        me.calc_loop_triangles()
+        got = 0.036 - sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        (PASS if abs(got - removed) < 1e-6 else FAIL).append(
+            f"{cut}: removes {got}, want {removed}")
     # a transform after the cut does not swap its ends, and one inside the solid comes first
     def half(s):
         return (f"{s} |> bevel(((∂ (planar(normal: (0, 0, 1)) on {s})) ∩ "
