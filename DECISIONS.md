@@ -5020,3 +5020,26 @@ loops: it moved the metrics of parts in 36 assets. The rule above moved two.
 
 `aitna/golden/quad_split.json` pins the rule. `rust/aitna-core/tests/quad_split.rs`
 and `aitna/bpy/test_geo.py` read it.
+
+## A loft through three or more sections is smooth; `ruled: true` is the straight one (2026-12-28)
+
+Ruled by Alex. The design, its evidence and its build order are in
+[agent-plans/2026-12-28-smooth-loft-and-surface-regions.md](agent-plans/2026-12-28-smooth-loft-and-surface-regions.md).
+Nothing is built yet.
+
+- **`loft([a, b, c])` denotes one smooth surface through its sections.** At each
+  fixed section parameter, the points of the sections are the control points of a
+  `catmull`. `loft([a, b])` equals `loft(a, b)`, which stays ruled.
+- **Why smooth is the default.** Open CASCADE, CadQuery and build123d smooth a loft
+  by default and call the other choice `ruled`. An author who knows one of them
+  reads our form correctly.
+- **Why not a chain of two-section lofts.** The author must then choose a strip
+  count, and an authored count is denotation, so no resolution setting refines it.
+- **`skin` retires.** No corpus file uses it, and glTF uses the word for bone
+  deformation.
+- **The spacing is uniform**, as in `catmull`. Sections with equal piece counts pair
+  piece by piece. The compiler first splits other sections at the arc-length
+  fractions of each other's joints, so that every backend, a shader included,
+  evaluates a closed form and needs no arc-length table.
+- **A body panel is a region of one surface** (`S @ (a..b, c..d)`), so two panels
+  agree along their shared line with no continuity constraint.
