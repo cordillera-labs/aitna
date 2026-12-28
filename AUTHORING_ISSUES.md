@@ -2215,10 +2215,11 @@ each phase on a 24th of the cycle.
 
 **Kind:** missing path between two features · found with AF-62 (2026-12-28) · IDE
 
-**STATUS — OPEN, untriaged.** The workspace of the browser is flat (`workspace.js`,
-`safeName`), so `import "../assets/lib/piston_ram" as pr` has no spelling there. A
-bundled example and a share link are one file each. An author who writes a design in the IDE
-cannot use the mechanism library, except by a copy of the file.
+**STATUS — PARTIAL.** The workspace of the browser is flat (`workspace.js`,
+`safeName`), so `import "../assets/lib/piston_ram" as pr` has no spelling there, and a
+bundled example or a share link is one file. `ide/tools/inline-imports.mjs` now folds the
+imports of a BUNDLED example into one source. **OPEN:** an author who writes a new design
+in the IDE still cannot use the mechanism library, except by a copy of the file.
 
 ---
 
