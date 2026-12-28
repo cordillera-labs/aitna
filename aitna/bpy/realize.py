@@ -1581,7 +1581,7 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     if not chosen:
         bm.free(); return obj
     bm.normal_update()
-    width = min(width, _bevel_limit(bm, chosen))
+    width = _bevel_limit(bm, chosen, width)
     bmesh.ops.bevel(bm, geom=list(chosen), offset=width, offset_type="OFFSET",
                     segments=max(1, int(segments)), profile=0.5, affect="EDGES",
                     clamp_overlap=False)         # `_bevel_limit` clamps
@@ -1605,8 +1605,13 @@ def _split_edge(bm, p, back):
     return rest
 
 
-def _bevel_limit(bm, chosen):
-    """The width at which a bevel of the edges `chosen` makes some edge of a face vanish.
+_WIDE = []           # the `(width, largest width that fits)` of the cuts that go through a hole
+WIDE_CUTS = []       # the worst of them for each part of the last `realize_parts`, with its name
+
+
+def _bevel_limit(bm, chosen, width):
+    """`width`, or the least width at which a bevel of the edges `chosen` makes some edge of
+    a face vanish. A cut that goes through a hole of a face also goes to `_WIDE`.
 
     Blender's own `use_clamp_overlap` reads the inner edges of a flat face that a boolean
     returned as triangles, and `bevel(0.004)` of a gear outline came back 2e-4 wide (AF-133).
@@ -1650,13 +1655,82 @@ def _bevel_limit(bm, chosen):
         c = ahead.dot(back)
         p, n = before.edge in chosen, lp.edge in chosen
         return (p + n * c) / s, (n + p * c) / s
-    limit = math.inf
+    limit = width
     for lp, before in step.items():
         length = dirs(lp)[1]
         rate = shift(before, lp)[0] + shift(lp, after(lp))[1]
         if length > 1e-9 and rate > 1e-9:
             limit = min(limit, length / rate)
+
+    def move(before, lp):
+        """How far the corner between two steps moves, for a cut of width 1."""
+        ahead, back, n = dirs(lp)[0], -dirs(before)[0], lp.face.normal
+        s, p, q = n.dot(ahead.cross(back)), before.edge in chosen, lp.edge in chosen
+        if abs(s) < 1e-4:
+            return n.cross(ahead) if p and q else Vector()
+        return (p * ahead + q * back) / s
+    for loops in _outlines(step, inner):
+        old = [[(lp.vert.co.copy(), move(step[lp], lp)) for lp in path] for path in loops]
+        flat_at = _plane_axes(loops[0][0].face.normal)
+
+        def simple(w):
+            return _outlines_simple([[flat_at(p + w * d) for p, d in path] for path in old])
+        if simple(limit):
+            continue
+        lo, hi = 0.0, limit
+        for _ in range(24):
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if simple(mid) else (lo, mid)
+        if lo < limit * (1.0 - 1e-3):   # a cut as wide as the wall is a rounding from a crossing
+            _WIDE.append((width, lo))
     return limit
+
+
+def _outlines(step, inner):
+    """The outlines of each flat region that has a hole: a list of lists of steps."""
+    region, todo = {}, {lp.face for lp in step}
+    while todo:
+        seed = todo.pop()
+        region[seed], stack = seed, [seed]
+        while stack:
+            for e in stack.pop().edges:
+                for g in e.link_faces if e in inner else ():
+                    if g not in region:
+                        region[g] = seed
+                        todo.discard(g)
+                        stack.append(g)
+    left, out = dict.fromkeys(step), {}
+    while left:
+        lp = first = next(iter(left))
+        path = []
+        while lp in left:
+            del left[lp]
+            path.append(lp)
+            lp = step[lp]
+        out.setdefault(region[first.face], []).append(path[::-1])
+    return [loops for loops in out.values() if len(loops) > 1]
+
+
+def _plane_axes(n):
+    """The map from a point to its two coordinates in the plane of the normal `n`."""
+    u = n.orthogonal().normalized()
+    v = n.cross(u)
+    return lambda p: (p.dot(u), p.dot(v))
+
+
+def _outlines_simple(loops):
+    """True when no two edges of the closed 2-D `loops` cross (`bevel.rs::boundary_is_simple`)."""
+    def side(a, b, p):
+        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+    segs = sorted((min(a[0], b[0]), max(a[0], b[0]), a, b)
+                  for path in loops for a, b in zip(path, path[1:] + path[:1]))
+    for i, (_, end, a, b) in enumerate(segs):
+        for start, _, c, d in segs[i + 1:]:
+            if start > end:
+                break
+            if side(a, b, c) * side(a, b, d) < 0.0 and side(c, d, a) * side(c, d, b) < 0.0:
+                return False
+    return True
 
 
 def _bevel(obj, width, segments=1):
@@ -1666,11 +1740,12 @@ def _bevel(obj, width, segments=1):
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     bm.normal_update()
-    most = _bevel_limit(bm, {e for e in bm.edges
-                             if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > limit})
+    width = _bevel_limit(bm, {e for e in bm.edges
+                              if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > limit},
+                         max(1e-4, width))
     bm.free()
     mod = obj.modifiers.new("bevel", "BEVEL")
-    mod.width = min(max(1e-4, width), most)
+    mod.width = width
     mod.use_clamp_overlap = False                # `_bevel_limit` clamps
     mod.segments = max(1, int(segments))
     mod.limit_method = "ANGLE"
@@ -4525,6 +4600,25 @@ def _loft_nodes(g):
             yield from _loft_nodes(getattr(g, f.name))
 
 
+def cut_wide_advisories():
+    """W-CUT-WIDE — a `bevel` or a `round` that is wider than the wall between its edge and
+    a hole of the same face, so the new edge of the face goes through the hole. The last
+    `realize_parts` found the cuts (`_bevel_limit`)."""
+    def digits(x):                               # four digits that are not a leading zero
+        return max(0, 3 - math.floor(math.log10(max(x, 1e-12))))
+
+    def down(x):
+        return f"{math.floor(x * 10 ** digits(x)) / 10 ** digits(x):.{digits(x)}f}"
+    return [{"code": "W-CUT-WIDE", "parts": [name],
+             "msg": (f"part '{name}' has a `bevel` or a `round` of width "
+                     f"{width:.{digits(width)}f}, and it "
+                     f"goes through a hole of the same face, so the surface folds. The "
+                     f"largest width that fits between the edge and the hole is "
+                     f"{down(fits)}. Make the cut smaller, or cut the "
+                     f"hole after it.")}
+            for name, width, fits in WIDE_CUTS]
+
+
 def loft_cross_advisories(parts):
     """W-LOFT-CROSS — a loft through three or more sections whose wall passes through
     itself. `parts` is the assembly's `(name, geo)` list. The test is the one that
@@ -4813,8 +4907,10 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
     filled {part_name: [bpy material per list entry]} so a per-element finish's
     materials can be keyframed (material-channel animation on an instrument panel)."""
     objs = []
+    WIDE_CUTS.clear()
     for name, g in parts:
         _FIELD.__init__()                 # the smooth surfaces of this part alone
+        _WIDE.clear()
         try:
             grp, base = unwrap_group(g) if (cycles and name in cycles and mat_for) else (None, None)
             if grp is not None:
@@ -4827,6 +4923,8 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
         except Exception as exc:
             print(f"  ! part '{name}' realize failed: {exc}")
             continue
+        if _WIDE:
+            WIDE_CUTS.append((name, *min(_WIDE, key=lambda c: c[1])))
         if o is not None:
             o.name = name
             tex_frame(o)

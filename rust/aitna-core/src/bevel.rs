@@ -526,7 +526,19 @@ pub fn bevel(
             // the substituted mesh, and that part PASSES; rebuilding it from a
             // boundary that does not bound would replace a passing face with a
             // hole.
-            crossed = boundary_is_simple(&bounds, n) && substitution_crosses(&faces, &bounds, n);
+            let simple = boundary_is_simple(&bounds, n);
+            crossed = simple && substitution_crosses(&faces, &bounds, n);
+            if !simple && reg.loops.len() > 1 {
+                let old: Vec<Vec<Vec3>> = reg
+                    .loops
+                    .iter()
+                    .map(|lp| {
+                        let of = |v: &u32| vec![r.pos[*v as usize]; chain[&(rid, *v)].len()];
+                        lp.iter().flat_map(of).collect()
+                    })
+                    .collect();
+                note_wide_cut(width, w, w * largest_simple(&old, &bounds, n));
+            }
         }
         if crossed {
             let mut loops: Vec<Vec<u32>> = Vec::with_capacity(reg.loops.len());
@@ -918,6 +930,46 @@ fn drop_noise_edges(m: &Mesh) -> Option<Mesh> {
         }
     }
     Some(out)
+}
+
+thread_local! {
+    /// The `(width, largest width that fits)` of the worst cut that goes through a hole since
+    /// the last [`take_wide_cut`].
+    static WIDE_CUT: std::cell::Cell<Option<(f64, f64)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Take, and clear, the worst cut of this thread that is wider than the wall between an edge
+/// and a hole. `W-CUT-WIDE` reads it for each part.
+pub(crate) fn take_wide_cut() -> Option<(f64, f64)> {
+    WIDE_CUT.with(std::cell::Cell::take)
+}
+
+/// `asked` is the width that the author wrote, and `w` the width that the clamp left of it.
+fn note_wide_cut(asked: f64, w: f64, fits: f64) {
+    // a cut exactly as wide as the wall is a rounding away from a crossing
+    if fits < w * (1.0 - 1e-3) && WIDE_CUT.with(|c| c.get().is_none_or(|(_, f)| fits < f)) {
+        WIDE_CUT.with(|c| c.set(Some((asked, fits))));
+    }
+}
+
+/// The largest `t` in `[0, 1]` for which the outlines `old + t (new − old)` do not cross. An
+/// outline moves in proportion to the width of the cut, so `t` times the width is the largest
+/// cut that fits.
+fn largest_simple(old: &[Vec<Vec3>], new: &[Vec<Vec3>], n: Vec3) -> f64 {
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..24 {
+        let t = 0.5 * (lo + hi);
+        let at = |(o, w): (&Vec<Vec3>, &Vec<Vec3>)| {
+            o.iter().zip(w).map(|(p, q)| add(*p, muls(sub(*q, *p), t))).collect()
+        };
+        let mid: Vec<Vec<Vec3>> = old.iter().zip(new).map(at).collect();
+        if boundary_is_simple(&mid, n) {
+            lo = t;
+        } else {
+            hi = t;
+        }
+    }
+    lo
 }
 
 /// True when the offset boundary loops still BOUND a face — no two of their

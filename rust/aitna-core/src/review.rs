@@ -17,6 +17,7 @@
 //! | `W-ZFIGHT` | all | `realize.py::zfight_advisories` + `_doubled_face_advisories` |
 //! | `I-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
 //! | `W-LOFT-CROSS` | all | `realize.py::loft_cross_advisories` |
+//! | `W-CUT-WIDE` | all | `realize.py::cut_wide_advisories` |
 //! | `E-DROP` | all | `ide_worker.py` (the `EVAL_SKIPS` loop) |
 //! | `W-SEAT` | standard | `realize.py::seat_advisories` |
 //! | `I-CARRY` | standard | `realize.py::carry_advisories` |
@@ -308,6 +309,7 @@ fn realize_parts(
     Vec<f64>,
     HashMap<String, Mesh>,
     Vec<SelfCrossing>,
+    Vec<Advisory>,
 ) {
     use crate::rigmath::{Joint, JointKind};
 
@@ -338,14 +340,17 @@ fn realize_parts(
     let mut rotors: HashMap<String, Mesh> = HashMap::new();
     let mut errs = BTreeMap::new();
     let mut crossings = Vec::new();
+    let mut wide = Vec::new();
     for (pi, p) in ir.parts.iter().enumerate() {
         let name = obj_name(&p.id);
         let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || p.id.clone());
             crate::csg::take_admitted_crossing();
+            crate::bevel::take_wide_cut();
             realize_value(&p.geo)
         }));
         if let Ok(Ok(Some(m))) = &realized {
+            wide.extend(crate::bevel::take_wide_cut().map(|c| cut_wide_advisory(&name, c)));
             let left = m.is_kernel_output().then(|| crate::csg::crossing(m)).flatten();
             let admitted = crate::csg::take_admitted_crossing();
             if let Some(c) = [left, admitted].into_iter().flatten().max_by(|a, b| a.depth.total_cmp(&b.depth)) {
@@ -405,7 +410,7 @@ fn realize_parts(
         boxes.push(aabb(&corners));
         out.push((name, mesh));
     }
-    (out, errs, boxes, locals, diags, rotors, crossings)
+    (out, errs, boxes, locals, diags, rotors, crossings, wide)
 }
 
 /// For a part that realized to NO mesh: does the reference emit no object for it?
@@ -1195,6 +1200,27 @@ fn seat_approx_advisories(declines: &[SeatDecline]) -> Vec<Advisory> {
             }
         })
         .collect()
+}
+
+// ------------------------------------------------------------- W-CUT-WIDE --
+
+/// `W-CUT-WIDE` — a `bevel` or a `round` that is wider than the wall between its edge and a
+/// hole of the same face, so the new edge of the face goes through the hole
+/// (`realize.py::cut_wide_advisories`). `bevel.rs` finds it where it cuts.
+fn cut_wide_advisory(part: &str, (width, fits): (f64, f64)) -> Advisory {
+    let digits = |x: f64| (3.0 - x.max(1e-12).log10().floor()).max(0.0) as usize; // four of them
+    let (dw, df) = (digits(width), digits(fits));
+    let fits = (fits * 10f64.powi(df as i32)).floor() / 10f64.powi(df as i32);
+    Advisory {
+        code: "W-CUT-WIDE".into(),
+        parts: vec![part.to_string()],
+        msg: format!(
+            "part '{part}' has a `bevel` or a `round` of width {width:.dw$}, and it goes through \
+             a hole of the same face, so the surface folds. The largest width that fits \
+             between the edge and the hole is {fits:.df$}. Make the cut smaller, or cut the \
+             hole after it."
+        ),
+    }
 }
 
 // ----------------------------------------------------------- W-LOFT-CROSS --
@@ -2753,7 +2779,7 @@ pub fn review(
         .iter()
         .filter_map(|j| j.part.as_deref().map(obj_name))
         .collect();
-    let (parts, part_errors, boxes, locals, diags, rotor_locals, self_crossings) =
+    let (parts, part_errors, boxes, locals, diags, rotor_locals, self_crossings, wide_cuts) =
         realize_parts(ir, want_local, &rotor_names);
     out.parts = parts.iter().map(|(n, _)| n.clone()).collect();
     out.part_errors = part_errors;
@@ -2799,6 +2825,7 @@ pub fn review(
     advisories.extend(zfight_advisories(&parts));
     advisories.extend(seat_approx_advisories(declines));
     advisories.extend(loft_cross_advisories(ir));
+    advisories.extend(wide_cuts);
     if tier >= Tier::Animation {
         advisories.extend(loose_advisories(&parts, &touch, &artic, &comp));
         advisories.extend(hidden_advisories(&parts, &boxes));

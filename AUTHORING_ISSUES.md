@@ -4013,11 +4013,12 @@ small. The ninth cut is wider than the wall to the hole (AF-216).
 
 **Proposed fix.** Give Blender a flat face with no inner edge at the ends of the cut.
 
-## AF-216 — a cut that is wider than the wall to a hole folds the face, silent
+## AF-216 — a cut that is wider than the wall to a hole folds the face
 
-**Kind:** wrong geometry in both kernels, silent · found with AF-215 (2026-12-28)
+**Kind:** wrong geometry in both kernels · found with AF-215 (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — OPEN, but no longer silent (2026-12-28).** The review of both kernels gives `W-CUT-WIDE`, with the
+largest width that fits. The cut itself did not change.
 
 `(cube((0.34, 0.44, 0.34)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))) |> round(SEL, radius: 0.114)` on a bottom
 edge. The hole starts 0.099 from the edge, so the new edge of the bottom face crosses it. The clamp reads each

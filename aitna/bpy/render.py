@@ -2894,7 +2894,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
        standard  — DEFAULT, "a plausible static model": W-EMPTY (a part built
                    nothing) + I-CARRY on animated joints + W-ZFIGHT (coincident
                    coplanar faces — a visible defect, motion or not) +
-                   W-LOFT-CROSS (a loft that passes through itself).
+                   W-LOFT-CROSS (a loft that passes through itself) +
+                   W-CUT-WIDE (a bevel that goes through a hole).
        animation — "a plausible animated model" (legacy alias: intensive):
                    I-CARRY on EVERY joint + W-ZFIGHT + I-HIDDEN + W-OVERLAP
                    (volume interpenetration at rest, pairs named) + I-SEAM
@@ -2943,6 +2944,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.zfight_advisories(objs))                   # all tiers
     keep(seat_approx_advisories())                     # all tiers — I-SEAT-APPROX
     keep(R.loft_cross_advisories(graph.assembly_parts))  # all tiers — W-LOFT-CROSS
+    keep(R.cut_wide_advisories())                     # all tiers — W-CUT-WIDE
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
     if tier >= 2:

@@ -44,3 +44,26 @@ fn a_selector_names_an_edge_of_the_solid() {
     check(&format!("stepped |> bevel(∂ (planar(normal: (0, 0, 1)) on stepped), radius: {w})"), 4.0 * w * w / 2.0 * l - 4.0 * w * w * w / 3.0);
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// `W-CUT-WIDE` and the width that it names (AF-216).
+#[test]
+fn a_cut_that_goes_through_a_hole_speaks() {
+    use aitna_core::review::{review, Options, Tier};
+    let hole = "cube((0.34, 0.44, 0.34)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))";
+    for (cut, fits) in [
+        ("bevel(edges(self, direction: (1, 0, 0)), radius: 0.16)", Some("0.1492")),
+        ("round(edges(self, direction: (1, 0, 0)), radius: 0.16) |> rotx(1)", Some("0.1492")),
+        ("bevel(edges(self, direction: (1, 0, 0)), radius: 0.149)", None),
+        ("bevel(0.05)", Some("0.0411")), // the hole has a bevel too
+        ("bevel(0.04)", None),
+    ] {
+        let src = format!("t = shape {{\n  let s = {hole}\n  part p = s |> {}\n}}\n", cut.replace("self", "s"));
+        let prog = aitna_core::parse(&src).expect("the source parses");
+        let StmtKind::Shape { body, .. } = &prog[0].kind else { panic!("a shape") };
+        let ir = compile_static("t", body, &src, None, &BTreeMap::new(), &prog).unwrap();
+        let out = review(&ir, body, Tier::Standard, &[], None, Options::default());
+        let msg = out.advisories.iter().find(|a| a.code == "W-CUT-WIDE").map(|a| a.msg.as_str());
+        assert_eq!(msg.is_some(), fits.is_some(), "{cut}: {msg:?}");
+        assert!(fits.is_none_or(|f| msg.unwrap().contains(f)), "{cut}: {msg:?}");
+    }
+}

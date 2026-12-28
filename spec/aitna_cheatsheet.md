@@ -412,6 +412,13 @@ s @ center                        a parameter-robust anchor point of a Solid (al
 s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = all edges
 s |> round(SEL, radius:r)         round just SEL; round(r) alone = all edges. `round` is an exact ARC,
                                   so it takes no count of faces (`segments:` on it is E-ARG).
+                                  A turn after the cut carries it: `post |> bevel(e, radius:0.02) |>
+                                  rotx(pi/2)`, with `e = (∂ (planar(normal:(0,0,1)) on post)) ∩
+                                  (∂ (planar(normal:(0,-1,0)) on post))`, cuts the top front edge of
+                                  `post`, and then turns the post. Each `normal:` is in the own frame of
+                                  the solid, never in the frame after the turn. A cut that is wider than
+                                  the wall beside a hole folds the face: the review gives `W-CUT-WIDE`
+                                  with the largest width that fits.
 s |> bevel(r, segments:n)         n FLAT faces with sharp edges across the edge (alias `cuts:`), as on
                                   a gem: 1 = the 45° chamfer (the default). Never shaded smooth, and no
                                   quality setting changes the count. Also `bevel(SEL, radius:r, segments:n)`.

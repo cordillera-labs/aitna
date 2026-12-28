@@ -444,6 +444,9 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       `round` is an exact arc: `segments:` or `cuts:` on it ⇒ E-ARG
                       `corner:` on `round` (its arcs meet in a ball), another word than `mitre` on
                       `bevel`, and `taper:` ⇒ E-ARG
+                      A width that takes a new edge of a face through a hole of that face makes no
+                      correct face. The build continues, and the review gives `W-CUT-WIDE` with the
+                      largest width that fits.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
                       x, then in y, then in z. The order is taken in the frame of the text that
