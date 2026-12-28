@@ -18,7 +18,7 @@
 //! bytes. Slice 5b adds the `Revolve` shell (`_revolve_shell` + `_meridian_pts`:
 //! `math.hypot`/`math.dist` = `vecnorm`, meridian arc-length `mer_at` + Neumaier;
 //! θ=ang·u cos/sin, naive `_norm`/`_cross` frame) and the `Loft` ribbon
-//! (`_loft_ribbon` + `_path_sample_at`/`sample_polyline`: `math.dist` = `vecnorm`
+//! (`_loft_ribbon` over [`crate::loft`]'s pairs: `math.dist` = `vecnorm`
 //! seglens + Neumaier total, lerp + finite-diff frame). Slice 5c completes the
 //! analytic tier: the CAP family (`cap on X at:start|end` → `_cap_on_solid` →
 //! `_cap_chart` dispatch over loft/sweep/revolve-sector/extrude/prim end caps +
@@ -33,6 +33,7 @@ use serde_json::{json, Value};
 use crate::curve;
 use crate::geo::{line_pieces, Geo, Piece};
 use crate::geom;
+use crate::loft;
 use crate::mat4::{DirLaw, Mat4};
 use crate::pathmath::{neumaier_sum, sample_polyline};
 use crate::vecnorm::{dist2, dist3, hypot2};
@@ -1563,44 +1564,55 @@ fn revolve_shell(profile: Option<&Geo>, angle: f64, facing: &str) -> Chart {
 // reference is `math.dist`), which is exactly the failure mode a second copy
 // invites. Do not re-inline it.
 
-/// The loft's `samp` (`chart.py:912`): the arc-length POINT of a profile at u
-/// (`_path_sample_at(pts, u)[0]`, else `pts[0]`).
-fn loft_samp(pts: &[V3], u: f64) -> V3 {
-    match sample_polyline(pts, u) {
-        Some((p, _)) => p,
-        None => pts[0],
-    }
-}
-
-/// `_loft_ribbon` (`chart.py:906`): a skinned band between two OPEN profiles.
-/// `smp` lerps `samp(a,u) → samp(b,u)` by v; `t_u` a central finite-difference
-/// along a, `t_v = norm(pb − pa)`, `n = norm(t_u × t_v)` (naive `_norm`/`_cross`).
-/// `E_u = Σ math.dist(a)` (`vector_norm` + `neumaier_sum`), `E_v = 1`,
-/// `metric = false`, PERIODIC-u iff BOTH profiles close.
+/// `_loft_ribbon` (`chart.py`): a skinned band between two profiles. The pairs of
+/// profile points come from [`crate::loft`], the ONE correspondence the realizer
+/// reads too. `smp` lerps the pair at `u` by `v`; `t_u` is a central
+/// finite-difference along the profile AT `v`, `t_v = norm(pb − pa)`,
+/// `n = norm(t_u × t_v)` (naive `_norm`/`_cross`). `E_u` is the first profile's
+/// exact arc length, `E_v = 1`, `metric = false`, PERIODIC-u iff BOTH profiles
+/// close.
 fn loft_ribbon(a: Option<&Geo>, b: Option<&Geo>) -> Chart {
     let a_pts: Vec<V3> = a.and_then(geo_path_pts).unwrap_or_default();
     let b_pts: Vec<V3> = b.and_then(geo_path_pts).unwrap_or_default();
     if a_pts.is_empty() || b_pts.is_empty() {
         return uncharted("loft ribbon needs two open profiles");
     }
-    // `E_u` is the first profile's EXACT arc length (spec §3.7.1); the
-    // interior `samp` walk below STAYS sampled — it has to land on the
-    // realized mesh, which the realizer still builds from those samples.
+    let pairs = match loft::topology(&a_pts, &b_pts) {
+        Err(e) => return uncharted(e.trim_start_matches("E-CAP: ")),
+        Ok(loft::Kind::Closed) => match loft::ring_pairs(&a_pts, &b_pts) {
+            Some(p) => p,
+            None => {
+                return uncharted(
+                    "the wall of this loft does not pair its two closed profiles point by \
+                     point (they differ in outline, start or direction), so a (u, v) names \
+                     no one place on it — give both profiles the same outline, start and \
+                     direction",
+                )
+            }
+        },
+        Ok(_) => {
+            let sec = |g: Option<&Geo>, pts: &[V3]| {
+                g.and_then(geo_path_pieces)
+                    .unwrap_or_else(|| (loft::lines(pts), Mat4::IDENT))
+            };
+            loft::sheet_pairs(&sec(a, &a_pts), &sec(b, &b_pts))
+        }
+    };
+    // `E_u` is the first profile's EXACT arc length (spec §3.7.1); the walk below
+    // stays on the canonical samples — it has to land on the realized mesh.
     let la = exact_or_sampled_length(a.unwrap(), &a_pts);
     let du = if closed_loop3(&a_pts) && closed_loop3(&b_pts) {
         Domain::Periodic
     } else {
         Domain::Bounded
     };
-    let (ac, bc) = (a_pts, b_pts);
+    let walk = loft::Walk::new(pairs);
     let sample_fn: SampleFn = Box::new(move |u, v| {
-        let pa = loft_samp(&ac, u);
-        let pb = loft_samp(&bc, u);
+        let (pa, pb) = walk.at(u);
         let o = lerp_dir(pa, pb, v);
-        let t_u = norm(sub(
-            loft_samp(&ac, (u + 1e-3).min(1.0)),
-            loft_samp(&ac, (u - 1e-3).max(0.0)),
-        ));
+        let (a1, b1) = walk.at((u + 1e-3).min(1.0));
+        let (a0, b0) = walk.at((u - 1e-3).max(0.0));
+        let t_u = norm(sub(lerp_dir(a1, b1, v), lerp_dir(a0, b0, v)));
         let t_v = norm(sub(pb, pa));
         let n = norm(cross(t_u, t_v));
         (o, n, t_u, t_v)
