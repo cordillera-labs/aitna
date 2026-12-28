@@ -9,7 +9,8 @@
     "B-DROP",
     "B-FINISH-EMPTY",
     "B-FINISH-AMBIGUOUS",
-    "B-CARRY"
+    "B-CARRY",
+    "B-DECAL-DIST-CYL"
   ],
   "counts": {
     "component_diff": 0,
