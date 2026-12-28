@@ -356,8 +356,8 @@ fn declares(st: &Stmt, name: &str) -> bool {
 /// Does any expression of `st` name one of `names`? The channel name of an
 /// `animate` is not an expression, and it drives the param from outside.
 ///
-/// This is wider than `sem::refd_names`, which skips the head of a call and the
-/// statements of a block that bind no value.
+/// This is wider than `sem::refd_names`: it also reads a call head that is more than a
+/// name (`p.f(1)`) and the statements of a block that bind no value.
 fn mentions(st: &Stmt, names: &HashSet<String>) -> bool {
     let e = |x: &Expr| expr_mentions(x, names);
     let o = |x: &Option<Expr>| x.as_ref().is_some_and(|x| expr_mentions(x, names));
@@ -416,13 +416,31 @@ pub(crate) fn expr_mentions(e: &Expr, names: &HashSet<String>) -> bool {
         | ExprKind::Pipe(l, r)
         | ExprKind::Subscript(l, r) => rec(l) || rec(r),
         ExprKind::Call { head, pos, named } => {
-            rec(head) || pos.iter().any(rec) || named.iter().any(|(_, x)| rec(x))
+            // The name at the head of a call is a builtin, a `fn` or a shape. A param
+            // holds a number, so `sweep(…)` does not read a param `sweep`.
+            (!matches!(head.kind, ExprKind::Name(_)) && rec(head))
+                || pos.iter().any(rec)
+                || named.iter().any(|(_, x)| rec(x))
         }
         ExprKind::Clause { head, arg, .. } => rec(head) || rec(arg),
         ExprKind::Vec(items) | ExprKind::List(items) => items.iter().any(rec),
-        ExprKind::Closure { body, .. } => {
+        ExprKind::Closure { params, body } => {
             let Block { locals, result } = body.as_ref();
-            locals.iter().any(|s| mentions(s, names)) || rec(result)
+            let local = |s: &Stmt| names.iter().any(|n| declares(s, n));
+            if !params.iter().any(|(p, _)| names.contains(p)) && !locals.iter().any(local) {
+                return locals.iter().any(|s| mentions(s, names)) || rec(result);
+            }
+            // A binder hides the name in the block, and a local hides it from the next
+            // statement on. Its own value still reads the outer one.
+            let mut free: HashSet<String> = names.clone();
+            free.retain(|n| !params.iter().any(|(p, _)| p == n));
+            for s in locals {
+                if mentions(s, &free) {
+                    return true;
+                }
+                free.retain(|n| !declares(s, n));
+            }
+            expr_mentions(result, &free)
         }
     }
 }

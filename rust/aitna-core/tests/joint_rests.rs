@@ -221,6 +221,36 @@ fn a_param_that_moves_dofs_alone_needs_one_compile() {
     }
 }
 
+/// The name of the param has another meaning elsewhere: the head of a call, a binder,
+/// a local of a block. None of them reads the param. The value of a local does.
+#[test]
+fn another_thing_with_the_name_of_the_param_is_no_read() {
+    let one = |file: &str, body: &str| {
+        let src = program(file, body, "sweep").replace("param p:", "param sweep:");
+        let prog = prog_of(&src);
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        let full = a.full("sweep", &probe_values());
+        assert!(full.is_ok(), "{full:?}\n{src}");
+        let (got, compiles) = a.sampled("sweep", &probe_values());
+        assert_eq!(got, full, "{src}");
+        compiles
+    };
+    for (file, body) in [
+        ("fn rail(r: Scalar): Solid = sweep(disc(r)) along (segment((0, 0, 0), (0, 0, 1)))", "part g = rail(0.1)"),
+        ("", "part g = sweep(disc(0.1)) along (segment((0, 0, 0), (0, 0, 1)))"),
+        ("fn f(x: Scalar): Scalar = {\n  let sweep = x * 2\n  result sweep + 1\n}", "part g = cube(f(1))"),
+        ("", "part g = map(count: 2) of { sweep: index -> cube(1 + sweep) }"),
+    ] {
+        assert_eq!(one(file, body), 1, "{file}\n{body}");
+    }
+    for body in [
+        "part g = map(count: 2) of { i: index -> let sweep = sweep + 1\n  result cube(2 + sweep) }",
+        "part g = map(count: 2) of { i: index -> let k = sweep\n  let sweep = 1\n  result cube(2 + k + sweep) }",
+    ] {
+        assert_eq!(one("", body) as usize, probe_values().len(), "{body}");
+    }
+}
+
 /// A DOF that fails at SOME values freezes at 0 there and moves at the others.
 #[test]
 fn a_dof_that_fails_at_one_value_moves_at_the_next() {
