@@ -4558,6 +4558,7 @@ fn eval_direct_joints<'a>(
         })
         .chain(subj.values().cloned())
         .collect();
+    let fns = sem::fnmap(body);
     let mut out = Vec::new();
     for (idx, st) in body.iter().enumerate() {
         let StmtKind::Joint {
@@ -4790,7 +4791,7 @@ fn eval_direct_joints<'a>(
         // drivers: params in the coupled dof-expr's ref closure.
         let mut drivers = BTreeSet::new();
         if let Some(e) = dof_expr {
-            for n in sem::ref_closure(body, e) {
+            for n in sem::ref_closure_thru_fns(body, e, &fns) {
                 if pnames.contains(n.as_str()) {
                     drivers.insert(n);
                 }
@@ -6983,6 +6984,7 @@ fn harvest_copy(
     // caller opened a collector.
     let recording = crate::instance_records::active();
     let defs = scope.defs(inst.at);
+    let fns = sem::fnmap(scope.body); // an argument can read a param in a `fn` body
     let mut arg_recs: Vec<crate::ir::ArgBinding> = Vec::new();
     for (i, (pname, pkind, pdefault)) in sub_params.iter().enumerate() {
         let named_ae = named.iter().find(|(n, _)| n == pname).map(|(_, e)| e);
@@ -7019,7 +7021,7 @@ fn harvest_copy(
         let refs: BTreeSet<String> = match ae {
             // a call that is written at the top of the file reads no param
             Some(_) if scope.file || inst.at == Scope::File => BTreeSet::new(),
-            Some(e) => sem::ref_closure_in(&defs, e, &Default::default())
+            Some(e) => sem::ref_closure_in(&defs, e, &fns)
                 .into_iter()
                 .filter(|n| parent_pnames.contains(n.as_str()))
                 .collect(),

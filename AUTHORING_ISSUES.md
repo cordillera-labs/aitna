@@ -1952,7 +1952,9 @@ its payload stays with the instance as a whole. No diagnostic says so.
 **Kind:** silent loss of a driver, the same root as AF-24 · found while
 `cleat_belt` was written (2026-12-28)
 
-**STATUS — OPEN, untriaged.** AF-50 is the same loss for a `let` in a block.
+**STATUS — FIXED (2026-12-28), both kernels.** The driver closure of a joint, of an
+instance argument and of a material reads the body of each `fn` that the shape declares.
+AF-50 is the same loss for a `let` in a block.
 
 ```
 belt = shape {
@@ -2375,7 +2377,7 @@ must say which.
 ## AF-50 — a driver that goes through a `let` in a block is lost
 
 **STATUS — FIXED (2026-12-28), both kernels.** The driver closure reads the `let`s of
-each block around the argument. AF-36 (a `fn` body) stays open.
+each block around the argument. AF-36 is the same loss for a `fn` body, fixed too.
 
 ```
 leg = shape {

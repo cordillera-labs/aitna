@@ -594,9 +594,10 @@ fn material_drivers(body: &[Stmt]) -> BTreeSet<String> {
         })
         .collect();
     let mut out = BTreeSet::new();
+    let fns = crate::sem::fnmap(body);
     for st in body {
         if let StmtKind::Finish { material: Some(m), .. } = &st.kind {
-            for n in crate::sem::ref_closure(body, m) {
+            for n in crate::sem::ref_closure_thru_fns(body, m, &fns) {
                 if params.contains(&n) {
                     out.insert(n);
                 }
