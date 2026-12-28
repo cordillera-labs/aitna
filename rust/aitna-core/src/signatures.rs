@@ -57,7 +57,10 @@ pub(crate) fn call_parts(e: &Expr) -> Option<CallParts<'_>> {
 }
 
 fn lookup(table: &[(&str, &str, &'static str)], head: &str, word: &str) -> Option<&'static str> {
-    table.iter().find(|(h, k, _)| *h == head && *k == word).map(|(_, _, v)| *v)
+    table
+        .iter()
+        .find(|(h, k, _)| *h == head && *k == word)
+        .map(|(_, _, v)| *v)
 }
 
 fn lev(a: &str, b: &str) -> usize {
@@ -76,7 +79,10 @@ fn lev(a: &str, b: &str) -> usize {
 
 /// The legal name that `name` most likely stands for (`vocab.nearest_name`).
 pub(crate) fn nearest_name<'a>(name: &str, names: &[&'a str]) -> Option<&'a str> {
-    if let Some(k) = names.iter().find(|k| k.starts_with(name) || name.starts_with(**k)) {
+    if let Some(k) = names
+        .iter()
+        .find(|k| k.starts_with(name) || name.starts_with(**k))
+    {
         return Some(k);
     }
     let best = names.iter().copied().min_by_key(|k| lev(name, k))?;
@@ -98,8 +104,11 @@ pub(crate) fn signature_error(
 ) -> Option<String> {
     let sig = signature(head)?;
     let names = operand_names(head);
-    let mut legal: Vec<&str> =
-        names.iter().copied().filter(|o| !matches!(*o, "" | "*")).collect();
+    let mut legal: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|o| !matches!(*o, "" | "*"))
+        .collect();
     legal.extend(sig.options);
     for (k, _) in named {
         if legal.contains(&k.as_str()) {
@@ -138,9 +147,21 @@ pub(crate) fn signature_error(
             return Some(format!("`{head}` takes `{a}:` or `{b}:`, not both"));
         }
     }
-    let n = npos + named.iter().filter(|(k, _)| names.contains(&k.as_str())).count();
-    let mut lo = sig.operands.iter().filter(|o| **o != "*" && !o.ends_with('?')).count();
-    let mut hi = if sig.operands.contains(&"*") { usize::MAX } else { sig.operands.len() };
+    let n = npos
+        + named
+            .iter()
+            .filter(|(k, _)| names.contains(&k.as_str()))
+            .count();
+    let mut lo = sig
+        .operands
+        .iter()
+        .filter(|o| **o != "*" && !o.ends_with('?'))
+        .count();
+    let mut hi = if sig.operands.contains(&"*") {
+        usize::MAX
+    } else {
+        sig.operands.len()
+    };
     if matches!(head, "faces" | "edges") && words.contains(&"from") {
         (lo, hi) = (0, 0); // `faces from s`: the clause holds the solid
     }
@@ -178,7 +199,14 @@ pub(crate) struct UserCall<'a> {
 /// The E-ARG text for an argument that has no parameter, that is there twice, or (`fn`) that is
 /// missing; else `None`.
 pub(crate) fn fn_args_error(call: &UserCall) -> Option<String> {
-    let UserCall { kind, name, params, npos, named, .. } = *call;
+    let UserCall {
+        kind,
+        name,
+        params,
+        npos,
+        named,
+        ..
+    } = *call;
     let legal = [params, call.by_name].concat();
     let takes = if legal.is_empty() {
         "It takes no argument.".to_string()
@@ -187,13 +215,19 @@ pub(crate) fn fn_args_error(call: &UserCall) -> Option<String> {
     };
     for k in named {
         if !legal.contains(k) {
-            let hint = nearest_name(k, &legal)
-                .map_or_else(|| ".".to_string(), |near| format!("; did you mean `{near}:`?"));
-            return Some(format!("{kind} `{name}` has no parameter `{k}`{hint} {takes}"));
+            let hint = nearest_name(k, &legal).map_or_else(
+                || ".".to_string(),
+                |near| format!("; did you mean `{near}:`?"),
+            );
+            return Some(format!(
+                "{kind} `{name}` has no parameter `{k}`{hint} {takes}"
+            ));
         }
     }
     if let Some(p) = params.iter().take(npos).find(|p| named.contains(p)) {
-        return Some(format!("{kind} `{name}` has `{p}` twice, by position and by name"));
+        return Some(format!(
+            "{kind} `{name}` has `{p}` twice, by position and by name"
+        ));
     }
     if npos > params.len() {
         return Some(format!("{kind} `{name}` got {npos} arguments. {takes}"));
@@ -201,6 +235,9 @@ pub(crate) fn fn_args_error(call: &UserCall) -> Option<String> {
     if let Some(word) = call.words.first() {
         return Some(format!("{kind} `{name}` takes no `{word}` clause. {takes}"));
     }
-    let missing = params.iter().skip(npos).find(|p| kind == "fn" && !named.contains(p));
+    let missing = params
+        .iter()
+        .skip(npos)
+        .find(|p| kind == "fn" && !named.contains(p));
     missing.map(|p| format!("fn `{name}` needs `{p}`. {takes}"))
 }

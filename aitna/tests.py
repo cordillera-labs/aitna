@@ -84,6 +84,7 @@ SUITES = (
     ("aitna.test_ir_wire_postfreeze",
      "IR wire contract, post-freeze (golden)", []),
     ("aitna.test_import_guard", "import choke-point guard", []),
+    ("aitna.test_signatures", "arguments of the built-in heads", None),
     ("aitna.bpy.test_arrange", "region arrangement (§3.9)", None),
     ("aitna.test_fmath", "fmath (byte-exact transcendentals)", []),
     ("aitna.test_rigmath", "rigmath (pure pose core)", None),

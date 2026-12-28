@@ -11,13 +11,24 @@ use serde_json::Value;
 
 /// Heads that the checker accepts and this kernel does not build: a build of one must say so.
 const UNBUILT: &[&str] = &[
-    "bounds", "field", "fill", "hull", "inset", "mesh", "path", "section", "skin", "superfrustum",
+    "bounds",
+    "field",
+    "fill",
+    "hull",
+    "inset",
+    "mesh",
+    "path",
+    "section",
+    "skin",
+    "superfrustum",
 ];
 
 fn codes(src: &str) -> Vec<String> {
     match aitna_core::parse(src) {
         Ok(prog) => {
-            let all = aitna_core::sem::check(&prog).into_iter().map(|d| d.code.to_string());
+            let all = aitna_core::sem::check(&prog)
+                .into_iter()
+                .map(|d| d.code.to_string());
             all.filter(|c| c.starts_with("E-")).collect()
         }
         Err(_) => vec!["E-PARSE".into()],
@@ -26,7 +37,9 @@ fn codes(src: &str) -> Vec<String> {
 
 /// (the IR of the last shape, what the build refused).
 fn build(src: &str) -> (String, String) {
-    let Ok(prog) = aitna_core::parse(src) else { return (String::new(), "E-PARSE".into()) };
+    let Ok(prog) = aitna_core::parse(src) else {
+        return (String::new(), "E-PARSE".into());
+    };
     let shape = prog.iter().rev().find_map(|st| match &st.kind {
         StmtKind::Shape { name, body, .. } => Some((name, body)),
         _ => None,
@@ -35,7 +48,10 @@ fn build(src: &str) -> (String, String) {
     match compile_static(name, body, src, None, &BTreeMap::new(), &prog) {
         Ok(ir) => {
             let ir = serde_json::to_value(&ir).expect("an IR");
-            let skips = ir["skips"].as_array().filter(|s| !s.is_empty()).map(|s| format!("{s:?}"));
+            let skips = ir["skips"]
+                .as_array()
+                .filter(|s| !s.is_empty())
+                .map(|s| format!("{s:?}"));
             (ir.to_string(), skips.unwrap_or_default())
         }
         Err(e) => (String::new(), e),
@@ -68,7 +84,10 @@ fn problem(case: &Value) -> Option<String> {
             (!said.is_empty()).then(|| format!("the build refuses a legal call: {said}"))
         };
     }
-    if !found.iter().any(|c| matches!(c.as_str(), "E-ARG" | "E-CALL" | "E-PARSE")) {
+    if !found
+        .iter()
+        .any(|c| matches!(c.as_str(), "E-ARG" | "E-CALL" | "E-PARSE"))
+    {
         return Some(format!("the checker accepts it: {found:?}"));
     }
     (found.iter().any(|c| c == "E-ARG") && !said.contains("E-ARG"))
@@ -81,9 +100,18 @@ fn no_argument_is_silent() {
     let fails: Vec<String> = cases
         .iter()
         .filter_map(|c| {
-            let form = c.get("form").or_else(|| c.get("name")).unwrap_or(&Value::Null);
+            let form = c
+                .get("form")
+                .or_else(|| c.get("name"))
+                .unwrap_or(&Value::Null);
             problem(c).map(|why| format!("{} {} {form}: {why}\n{}", c["head"], c["kind"], c["src"]))
         })
         .collect();
-    assert!(fails.is_empty(), "{} of {} failed\n{}", fails.len(), cases.len(), fails.join("\n"));
+    assert!(
+        fails.is_empty(),
+        "{} of {} failed\n{}",
+        fails.len(),
+        cases.len(),
+        fails.join("\n")
+    );
 }
