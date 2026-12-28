@@ -3,8 +3,8 @@
 //!
 //! MEASURED. `aitna realize` gives the meshes at an aperture. The test cuts them with
 //! horizontal planes and measures, without the review: the disc is sealed at 0, the hole
-//! is free at 1, two blades never come closer than the clearance, and each drive pin
-//! stays in the middle of its slot.
+//! is free at 1, two blades never come closer than the clearance, each drive pin stays in
+//! the middle of its slot, and the pin of the ring stays in the eye of the ram.
 //!
 //! REVIEWED. Random settings must review clean at the mechanism tier. The gate takes 24
 //! of them; `AITNA_IRIS_SETTINGS=200` takes 200, in the same four parallel parts.
@@ -217,6 +217,13 @@ fn measure(label: &str, blades: usize, outer: f64, bore: f64, thickness: f64, cl
             pin_lo = pin_lo.min(d);
             pin_hi = pin_hi.max(d);
         }
+        // the pin under the lug of the ring, in the eye of the ram (bore 8 mm, pin 6.5 mm)
+        let eye_level = ring_top - 0.012 - 0.026 + 0.0011;
+        let eye = cut(meshes.iter().find(|m| m.name == "ram__piston").expect("the ram"), eye_level);
+        let pin = cut(ring, eye_level);
+        assert!(!pin.is_empty() && !eye.is_empty(), "{label}: no pin or no eye at the level of the ram");
+        let play = gap(&pin, &eye);
+        assert!((0.0010..=0.0017).contains(&play), "{label}: the pin of the ring is {play} from the eye at {a}");
         if k == 0 {
             // from the hole's rim to the centre, on a grid of 1 mm and of 0.2 mm at the tips
             open = open_share(&leaves, bore, 0.001).max(open_share(&leaves, 0.05, 0.0002));
@@ -317,7 +324,7 @@ fn review_part(part: usize) {
         let review = aitna(&["review", "--json", "--tier=mechanism"], &path);
         std::fs::remove_file(&path).unwrap();
         let parts = review["parts"].as_array().map_or(0, Vec::len);
-        let clean = parts >= 27 + params[0].1.parse::<usize>().unwrap()
+        let clean = parts >= 30 + params[0].1.parse::<usize>().unwrap()
             && review["advisories"] == serde_json::json!([])
             && review["not_run"] == serde_json::json!([])
             && review["part_errors"] == serde_json::json!({})

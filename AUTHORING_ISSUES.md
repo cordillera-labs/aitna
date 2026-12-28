@@ -3200,10 +3200,15 @@ With `n` at 0 the review says "part 'attach@12' dropped at eval — attach must 
 already-declared part". `arms` is declared, and it is empty on purpose. A count of 0 is
 the only spelling for an optional rigged unit.
 
-**What the hatch does instead.** `actuator_bay` holds the ram and the motor, one with a
-count of 1 and one with a count of 0, and the hatch attaches the bay.
+The kernels also disagree on the empty array itself, without an `attach`. For a count of 0
+the reference writes an empty PART `arms`, and Rust writes an INSTANCE record `arms`
+(`ir_equiv`: `$.instances[len]` 1 and 2, `$.parts[len]` 7 and 6, in a shape with two units).
 
-**Proposed fix.** An attach of an empty array does nothing.
+**What the hatch does instead.** The motor is always an instance. Its param `present` empties
+the groups inside it, as the tools of the harbor crane do.
+
+**Proposed fix.** One record for an empty array in both kernels. An attach of it does
+nothing.
 
 ---
 
@@ -3370,3 +3375,26 @@ random settings failed this way. With seven decimals in place of seventeen, it b
 **Proposed fix.** Drop a contour point that is collinear with its neighbours within the
 float32 step, as `csg::drop_noise_vertices` does for the 2-D boolean.
 
+---
+
+## AF-131 — an anchor two instances deep has another name in Rust
+
+**Kind:** IR divergence · found by `ir_equiv` on `iris_hatch` (2026-12-28) · Rust only
+
+**STATUS — OPEN, untriaged.**
+
+```
+import "clevis_hinge" as ch
+unit = shape {
+  part base = cube(0.2)
+  part knuckle = ch.clevis()
+  attach knuckle to:((planar(normal: (0, 0, 1)) on base) @ center) by:knuckle.foot
+}
+top = shape { part drive = unit() }
+```
+
+The reference names the anchor `drive::knuckle::pin_ax`, and Rust names it
+`drive::knuckle__pin_ax`. The `mount` of the joint has the same difference. The poses are
+equal. The hatch keeps its library units one level deep.
+
+**Proposed fix.** Join the levels with `::` in the anchor ids of a harvested instance.
