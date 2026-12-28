@@ -2706,3 +2706,103 @@ does not measure it.
 **Proposed fix.** Drop the translation of `mat @ rot` in both kernels. `place` of
 a moved FrameSet then lands where the author put it, which changes the result of a
 program that compiles today: it needs a ruling.
+
+## AF-80 — `scale` after `extrude` does not scale the height
+
+**Kind:** both kernels, SILENT · found in the rebuild of `night_runner` (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part a = quad(1, 1) |> extrude(1) |> scale(0.1)
+  part b = quad(1, 1) |> extrude(1) |> scale((1, 1, 0.1))
+  part c = cyl(0.5, 1) |> scale((1, 1, 0.1))
+}
+```
+
+`a` is 0.1 × 0.1 × 1, and its volume is 0.01, not 0.001. `b` keeps its height of 1.
+`c` is correct. The scale reaches the profile of the extrude, and nothing scales the
+extrude distance. The Blender reference gives the same meshes, so no
+differential gate can see it. The checker reports nothing.
+
+**Proposed fix.** Apply a scale to the solid that `extrude` makes, in both kernels.
+Until then, scale the profile and write the distance.
+
+## AF-81 — `finish part.front` on a curved panel paints a part of the front
+
+**Kind:** Rust realizer, SILENT · found in the rebuild of `night_runner` (2026-12-28)
+
+**STATUS — OPEN, untriaged.** Not checked in the Blender reference.
+
+```
+x = shape {
+  fn rib(x: Scalar): Path = catmull([(x, -0.8, 0), (x, -0.5, 0.6), (x, 0, 0.8), (x, 0.5, 0.6), (x, 0.8, 0)])
+  part hood = loft([rib(0), rib(0.4), rib(0.8), rib(1.2)]) |> double_sided(front: outer, back: inner) |> thicken(0.012)
+  finish hood with: material(base_colour: (0, 0, 0))
+  finish hood.front with: material(base_colour: (1, 0, 0))
+}
+```
+
+The front face of the slab has about 2.9 m² of area, and 1.6 m² gets the red
+material. `select.rs::side` finds the one axis that the faces look along most, and it
+keeps a face only when its normal is within 60° of that axis. This is right for a flat
+slab. A curved panel has no such axis, so its steep flanks keep the base material, and
+the border follows the mesh facets.
+
+An author wants this for a painted panel: only the outer skin needs the texture. The
+inner skin of the car takes one half of the texture atlas for nothing.
+
+**Proposed fix.** Let `thicken` record the side of each face, and let `.front` read
+the record. Until then, `.front` on a curved slab should be a refusal with a message.
+
+## AF-82 — the first and the last span of a smooth loft are flatter than the design
+
+**Kind:** language gap · found in the rebuild of `night_runner` (2026-12-28)
+
+**STATUS — OPEN, untriaged.** The result is correct per the spec (op-sem §3.4, doubled
+end sections). It is a design cost, not a kernel defect.
+
+```
+x = shape {
+  fn row(x: Scalar): Path = catmull([(x, -0.5, x * x), (x, 0, x * x), (x, 0.5, x * x)])
+  part near = loft([row(0), row(0.3), row(0.6), row(0.9)])
+}
+```
+
+The sections lie on `z = x²`. The surface is up to 11 mm away from it, in the last span.
+At an end section the tangent is the chord to the next section. So two panels that
+sample ONE surface meet at a shut line with two different normals, and a highlight
+breaks there.
+
+**The workaround in the car.** Give a panel one section more than it needs at an edge,
+and cut that span away with a boolean. Or make one loft of both panels, and cut the shut
+line through it.
+
+**Proposed fix.** Two candidates. A region of a surface as a part
+(`S @ (a..b, c..d) |> thicken`, step 2 of the smooth-loft plan) cuts both panels from one
+surface with no boolean. Or an optional tangent at the end sections, which §7 of that plan
+leaves out.
+
+## AF-83 — a named section list breaks `loft([…])`
+
+**Kind:** checker, loud · found by `test_naming_law` in the gate run of the
+`night_runner` rebuild (2026-12-28) · not from the car
+
+**STATUS — OPEN, untriaged.** It is on `feat/smooth-loft` without the car also.
+
+```
+x = shape {
+  let sections = [disc(0.4), disc(0.6) |> move((0, 0, 0.5)), disc(0.3) |> move((0, 0, 1))]
+  part vase = loft(sections)
+}
+```
+
+The checker reports E-ARG. The same list inside the call is correct. The smooth loft
+asks for a list that is written out, and the naming law says that a name does not change
+the result. The two came together in the merge of #72 and #73, so
+`python3 -m aitna.test_naming_law` fails for each seed that samples
+`loft_through_probe.aitna` (for example `--seed=1561772181`).
+
+**Proposed fix.** Read the list through the `let`, as #62 did for `axis(…)`. Or add the
+case to the known rows of `test_naming_law.py`, if L5 (computed lists) covers it.

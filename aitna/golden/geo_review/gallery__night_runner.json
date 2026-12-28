@@ -1,7 +1,7 @@
 {
   "advisories": [],
   "eval_skips": [],
-  "islands": 573,
+  "islands": 220,
   "ok": true,
   "parts": [
     "afterburners",
@@ -28,7 +28,6 @@
     "splitter",
     "tail_lamps",
     "tub",
-    "vent_beds",
     "vent_blades",
     "wells",
     "wheel_front_left__back_plate",
@@ -64,7 +63,7 @@
     "wheel_rear_right__spokes",
     "wheel_rear_right__tire"
   ],
-  "pieces": 5,
+  "pieces": 10,
   "rel": "aitna/gallery/night_runner.aitna",
   "shape": "night_runner",
   "tier": "standard"

@@ -274,7 +274,8 @@ Each step has its own test, and each ships in both realizers.
    shell and a hood from the cheatsheet alone. The round records whether they expect
    the curve, and whether they find `ruled:`.
 7. **Rebuild the car's body** on one or a few lofts, and compare its renders, its
-   size and its evaluation time with the strips.
+   size and its evaluation time with the strips. BUILT on `feat/night-runner-smooth`; AF-80 to AF-82
+   hold what it found.
 
 **Acceptance for step 3.** `loft([a, b])` gives the mesh of `loft(a, b)`. The
 surface passes through each section. The two realizers agree within the

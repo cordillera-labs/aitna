@@ -112,22 +112,6 @@
       "code": "B-LOOSE",
       "parts": [
         "body_shell",
-        "head_lamps"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "body_shell",
-        "intake_blades"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "body_shell",
         "neon"
       ],
       "suppressed": false
@@ -136,7 +120,7 @@
       "code": "B-LOOSE",
       "parts": [
         "body_shell",
-        "pods"
+        "rear_wing__endplates"
       ],
       "suppressed": false
     },
@@ -153,14 +137,6 @@
       "parts": [
         "body_shell",
         "seams"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "body_shell",
-        "vent_beds"
       ],
       "suppressed": false
     },
@@ -192,6 +168,14 @@
       "code": "B-LOOSE",
       "parts": [
         "body_sides",
+        "glazing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_sides",
         "gloss_band"
       ],
       "suppressed": false
@@ -201,6 +185,22 @@
       "parts": [
         "body_sides",
         "head_lamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_sides",
+        "intake"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_sides",
+        "intake_blades"
       ],
       "suppressed": false
     },
@@ -224,6 +224,14 @@
       "code": "B-LOOSE",
       "parts": [
         "body_sides",
+        "pods"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_sides",
         "seams"
       ],
       "suppressed": false
@@ -240,7 +248,15 @@
       "code": "B-LOOSE",
       "parts": [
         "body_sides",
-        "splitter"
+        "tail_lamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_sides",
+        "wells"
       ],
       "suppressed": false
     },
@@ -256,7 +272,7 @@
       "code": "B-LOOSE",
       "parts": [
         "canopy_shell",
-        "vent_beds"
+        "intake"
       ],
       "suppressed": false
     },
@@ -288,6 +304,30 @@
       "code": "B-LOOSE",
       "parts": [
         "carbon_trim",
+        "intake"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "carbon_trim",
+        "intake_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "carbon_trim",
+        "seams"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "carbon_trim",
         "splitter"
       ],
       "suppressed": false
@@ -297,6 +337,14 @@
       "parts": [
         "carbon_trim",
         "tub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "carbon_trim",
+        "wells"
       ],
       "suppressed": false
     },
@@ -328,7 +376,15 @@
       "code": "B-LOOSE",
       "parts": [
         "glazing",
-        "seams"
+        "intake"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "glazing",
+        "vent_blades"
       ],
       "suppressed": false
     },
@@ -344,23 +400,7 @@
       "code": "B-LOOSE",
       "parts": [
         "gloss_band",
-        "intake_blades"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "gloss_band",
         "neon"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "gloss_band",
-        "rear_wing__supports"
       ],
       "suppressed": false
     },
@@ -400,7 +440,7 @@
       "code": "B-LOOSE",
       "parts": [
         "intake",
-        "intake_blades"
+        "rear_wing__supports"
       ],
       "suppressed": false
     },
@@ -433,14 +473,6 @@
       "parts": [
         "intake_core",
         "tub"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "neon",
-        "rear_wing__endplates"
       ],
       "suppressed": false
     },
@@ -488,23 +520,23 @@
       "code": "B-LOOSE",
       "parts": [
         "rear_wing__supports",
-        "tail_lamps"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "seams",
-        "vent_beds"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "seams",
         "vent_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "seams",
+        "skirts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "seams",
+        "wells"
       ],
       "suppressed": false
     },
@@ -519,31 +551,7 @@
     {
       "code": "B-LOOSE",
       "parts": [
-        "splitter",
-        "wells"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
         "tub",
-        "wells"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "vent_beds",
-        "vent_blades"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "vent_beds",
         "wells"
       ],
       "suppressed": false
@@ -840,179 +848,44 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "body_sides",
-          "wheel_front_left__spokes",
-          0.3909302042993495
-        ],
-        [
-          "body_sides",
-          "wheel_front_right__spokes",
-          0.3909302042993495
-        ],
-        [
-          "body_sides",
-          "wheel_front_left__brake_disc",
-          0.31306247663531306
-        ],
-        [
-          "body_sides",
-          "wheel_front_right__brake_disc",
-          0.31306247663531306
-        ],
-        [
-          "body_shell",
-          "wheel_front_left__brake_disc",
-          0.2893930292116282
-        ],
-        [
-          "body_shell",
-          "wheel_front_right__brake_disc",
-          0.2893930292116282
+          "gloss_band",
+          "wheel_front_right__tire",
+          0.23745570766302582
         ],
         [
           "gloss_band",
-          "carbon_trim",
-          0.2796581408422562
-        ],
-        [
-          "body_sides",
-          "wheel_front_left__rim_barrel",
-          0.2555962748431767
-        ],
-        [
-          "body_sides",
-          "wheel_front_right__rim_barrel",
-          0.25559627470796037
-        ],
-        [
-          "gloss_band",
-          "wells",
-          0.2370956376020512
+          "wheel_front_left__tire",
+          0.2374556115718098
         ],
         [
           "body_shell",
           "tail_lamps",
-          0.21579863635783167
+          0.19247936087420567
         ],
         [
           "body_shell",
           "gloss_band",
-          0.19856234361790764
+          0.1089060157644776
         ],
         [
           "body_sides",
-          "wheel_rear_left__tire",
-          0.1829273765260114
-        ],
-        [
-          "body_sides",
-          "wheel_rear_right__tire",
-          0.1829273765260114
-        ],
-        [
-          "body_shell",
-          "glazing",
-          0.17973262186863953
-        ],
-        [
-          "body_sides",
-          "gloss_band",
-          0.16838669241368004
-        ],
-        [
-          "body_sides",
-          "head_lamps",
-          0.14026056847551643
+          "carbon_trim",
+          0.09798544180094061
         ],
         [
           "intake",
-          "tail_lamps",
-          0.13870744853357253
+          "diffuser_fins",
+          0.09084515918090395
         ],
         [
-          "body_shell",
+          "carbon_trim",
+          "diffuser_fins",
+          0.07873890814099664
+        ],
+        [
+          "body_sides",
           "intake_blades",
-          0.13446970496310165
-        ],
-        [
-          "body_shell",
-          "wheel_front_left__tire",
-          0.1317851114730043
-        ],
-        [
-          "body_shell",
-          "wheel_front_right__tire",
-          0.1317851114730043
-        ],
-        [
-          "body_sides",
-          "wheel_front_left__tire",
-          0.12282618851818299
-        ],
-        [
-          "body_sides",
-          "wheel_front_right__tire",
-          0.12282618851818299
-        ],
-        [
-          "body_shell",
-          "body_sides",
-          0.12102406122794715
-        ],
-        [
-          "body_shell",
-          "carbon_trim",
-          0.12014632551960387
-        ],
-        [
-          "gloss_band",
-          "tail_lamps",
-          0.12009306002868604
-        ],
-        [
-          "body_sides",
-          "skirts",
-          0.1192000371165219
-        ],
-        [
-          "body_shell",
-          "head_lamps",
-          0.11779567983335108
-        ],
-        [
-          "carbon_trim",
-          "diffuser_fins",
-          0.08505621337442061
-        ],
-        [
-          "intake",
-          "diffuser_fins",
-          0.07721710148247296
-        ],
-        [
-          "body_sides",
-          "intake_core",
-          0.0689279636602076
-        ],
-        [
-          "gloss_band",
-          "intake",
-          0.06476828888624131
-        ],
-        [
-          "body_shell",
-          "diffuser_fins",
-          0.060052951013627946
-        ],
-        [
-          "skirts",
-          "neon",
-          0.058120939355055655
-        ],
-        [
-          "intake",
-          "exhausts",
-          0.05537484969880063
+          0.06974262637186159
         ],
         [
           "tub",
@@ -1020,19 +893,9 @@
           0.053250014859185874
         ],
         [
-          "gloss_band",
-          "intake_blades",
-          0.03843680411011649
-        ],
-        [
+          "body_shell",
           "intake",
-          "carbon_trim",
-          0.03640358918713622
-        ],
-        [
-          "body_sides",
-          "wells",
-          0.028896035650832055
+          0.037922249807636914
         ],
         [
           "wheel_rear_left__brake_disc",
@@ -1055,9 +918,9 @@
           0.024999976437811974
         ],
         [
-          "gloss_band",
-          "seams",
-          0.023691961829752778
+          "tub",
+          "diffuser_fins",
+          0.02473795382469354
         ],
         [
           "tub",
@@ -1067,32 +930,22 @@
         [
           "tub",
           "splitter",
-          0.019999996109893614
-        ],
-        [
-          "gloss_band",
-          "head_lamps",
-          0.016986909727438344
-        ],
-        [
-          "tub",
-          "carbon_trim",
-          0.016000032721716524
-        ],
-        [
-          "tub",
-          "diffuser_fins",
-          0.014986038086665916
+          0.018000006280974392
         ],
         [
           "body_sides",
           "neon",
-          0.014916732575338773
+          0.017050914630123676
         ],
         [
-          "seams",
-          "neon",
-          0.013827699591625987
+          "tub",
+          "carbon_trim",
+          0.015394329802737087
+        ],
+        [
+          "rear_wing__foils",
+          "rear_wing__supports",
+          0.013875757474811444
         ],
         [
           "wheel_rear_left__tire",
@@ -1105,11 +958,6 @@
           0.011738839565219771
         ],
         [
-          "body_sides",
-          "seams",
-          0.010430562407348408
-        ],
-        [
           "wheel_front_left__tire",
           "wheel_front_left__rim_barrel",
           0.009634707768763906
@@ -1120,34 +968,44 @@
           0.009634707768763906
         ],
         [
-          "intake",
-          "intake_blades",
-          0.007949888877589005
-        ],
-        [
           "gloss_band",
-          "rear_wing__supports",
-          0.007749328245631633
+          "tail_lamps",
+          0.00871484807216034
         ],
         [
           "body_sides",
-          "carbon_trim",
-          0.007724721490494939
+          "seams",
+          0.008456866693292932
         ],
         [
-          "rear_wing__foils",
+          "body_sides",
+          "intake_core",
+          0.007750004627308761
+        ],
+        [
+          "body_shell",
+          "vent_blades",
+          0.0069911704582448254
+        ],
+        [
+          "body_sides",
+          "skirts",
+          0.006819221195808732
+        ],
+        [
+          "intake",
           "rear_wing__supports",
-          0.007207852810181621
+          0.0067804485086055116
+        ],
+        [
+          "vent_blades",
+          "rear_wing__supports",
+          0.006745013231850342
         ],
         [
           "body_shell",
           "rear_wing__supports",
-          0.006830635890261823
-        ],
-        [
-          "skirts",
-          "intake_core",
-          0.006775786086063188
+          0.0067044820073568455
         ],
         [
           "wheel_front_left__hub",
@@ -1160,29 +1018,49 @@
           0.0064583753712496
         ],
         [
-          "vent_beds",
+          "skirts",
           "seams",
-          0.0063125906834717695
+          0.006097575479962546
         ],
         [
           "body_shell",
-          "vent_beds",
-          0.006231316636966985
+          "glazing",
+          0.005999962057909396
         ],
         [
-          "body_shell",
-          "seams",
-          0.006179487075934286
+          "body_sides",
+          "glazing",
+          0.00599986856189623
+        ],
+        [
+          "carbon_trim",
+          "afterburners",
+          0.005999647394938705
         ],
         [
           "body_shell",
           "canopy_shell",
-          0.0059939597510804375
+          0.005996325221408636
+        ],
+        [
+          "body_sides",
+          "pods",
+          0.005994933682749115
         ],
         [
           "body_shell",
-          "pods",
-          0.00597947241146981
+          "body_sides",
+          0.0059925317242568174
+        ],
+        [
+          "carbon_trim",
+          "exhausts",
+          0.005981238016745575
+        ],
+        [
+          "body_sides",
+          "gloss_band",
+          0.005964685109222012
         ],
         [
           "wheel_rear_right__hub",
@@ -1215,6 +1093,11 @@
           0.005541898279849111
         ],
         [
+          "body_shell",
+          "seams",
+          0.005459991830148983
+        ],
+        [
           "wheel_front_left__rim_barrel",
           "wheel_front_left__rim_light",
           0.005434207116055494
@@ -1225,14 +1108,19 @@
           0.0054341937896211345
         ],
         [
-          "carbon_trim",
-          "exhausts",
-          0.0051961542225352235
+          "body_sides",
+          "wells",
+          0.005409849261096731
         ],
         [
-          "vent_beds",
-          "vent_blades",
-          0.005194435788738264
+          "wells",
+          "seams",
+          0.00518403500900855
+        ],
+        [
+          "intake",
+          "exhausts",
+          0.0051364898681640625
         ],
         [
           "wheel_rear_right__rim_barrel",
@@ -1255,29 +1143,44 @@
           0.004999995207558759
         ],
         [
-          "carbon_trim",
-          "afterburners",
-          0.004999995207492146
+          "body_sides",
+          "intake",
+          0.004986361580561802
+        ],
+        [
+          "seams",
+          "neon",
+          0.0047760952861755235
+        ],
+        [
+          "gloss_band",
+          "seams",
+          0.0043719791617900135
+        ],
+        [
+          "glazing",
+          "canopy_shell",
+          0.003990358275653935
+        ],
+        [
+          "glazing",
+          "vent_blades",
+          0.003969402737890182
+        ],
+        [
+          "glazing",
+          "intake",
+          0.0039370415795741374
         ],
         [
           "intake",
           "afterburners",
-          0.0049999952074699415
+          0.003632461877151754
         ],
         [
-          "glazing",
-          "seams",
-          0.0043483855601494205
-        ],
-        [
-          "gloss_band",
-          "neon",
-          0.0035926593744168567
-        ],
-        [
-          "vent_blades",
-          "seams",
-          0.003262121595901467
+          "carbon_trim",
+          "wells",
+          0.0034633287135278235
         ],
         [
           "wheel_rear_left__rim_barrel",
@@ -1300,19 +1203,39 @@
           0.0031967949749322436
         ],
         [
-          "body_shell",
-          "neon",
-          0.0031278520657985597
+          "canopy_shell",
+          "vent_blades",
+          0.002998804269764815
+        ],
+        [
+          "canopy_shell",
+          "intake",
+          0.0029894763962693646
+        ],
+        [
+          "intake_blades",
+          "carbon_trim",
+          0.002751632106226077
         ],
         [
           "rear_wing__foils",
           "rear_wing__wing_light",
-          0.002450351331336477
+          0.002127207202383114
         ],
         [
-          "diffuser_fins",
-          "exhausts",
-          0.0022523148646188054
+          "carbon_trim",
+          "splitter",
+          0.002077743381515103
+        ],
+        [
+          "intake_core",
+          "neon",
+          0.0011110901832580566
+        ],
+        [
+          "skirts",
+          "intake_core",
+          0.0010284648255762655
         ]
       ],
       "parts": [
@@ -1325,7 +1248,6 @@
         "exhausts",
         "glazing",
         "gloss_band",
-        "head_lamps",
         "intake",
         "intake_blades",
         "intake_core",
@@ -1340,7 +1262,6 @@
         "splitter",
         "tail_lamps",
         "tub",
-        "vent_beds",
         "vent_blades",
         "wells",
         "wheel_front_left__back_plate",
@@ -1382,14 +1303,22 @@
       "code": "B-SEAM",
       "parts": [
         "body_shell",
-        "rear_wing__endplates"
+        "diffuser_fins"
       ],
       "suppressed": false
     },
     {
       "code": "B-SEAM",
       "parts": [
-        "body_shell",
+        "canopy_shell",
+        "tub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "carbon_trim",
         "wheel_front_left__rim_light"
       ],
       "suppressed": false
@@ -1397,7 +1326,7 @@
     {
       "code": "B-SEAM",
       "parts": [
-        "body_shell",
+        "carbon_trim",
         "wheel_front_right__rim_light"
       ],
       "suppressed": false
@@ -1405,7 +1334,7 @@
     {
       "code": "B-SEAM",
       "parts": [
-        "body_shell",
+        "carbon_trim",
         "wheel_rear_left__rim_light"
       ],
       "suppressed": false
@@ -1413,7 +1342,7 @@
     {
       "code": "B-SEAM",
       "parts": [
-        "body_shell",
+        "carbon_trim",
         "wheel_rear_right__rim_light"
       ],
       "suppressed": false
@@ -1421,16 +1350,8 @@
     {
       "code": "B-SEAM",
       "parts": [
-        "body_sides",
-        "rear_wing__endplates"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "glazing",
-        "intake"
+        "exhausts",
+        "tail_lamps"
       ],
       "suppressed": false
     },
@@ -1439,46 +1360,6 @@
       "parts": [
         "gloss_band",
         "skirts"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "gloss_band",
-        "wheel_front_left__rim_light"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "gloss_band",
-        "wheel_front_right__rim_light"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "gloss_band",
-        "wheel_rear_left__rim_light"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "gloss_band",
-        "wheel_rear_right__rim_light"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "head_lamps",
-        "neon"
       ],
       "suppressed": false
     },
@@ -1487,22 +1368,6 @@
       "parts": [
         "intake",
         "splitter"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "rear_wing__endplates",
-        "seams"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "seams",
-        "skirts"
       ],
       "suppressed": false
     },
@@ -1556,7 +1421,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 573,
+  "islands": 220,
   "ok": true,
   "parts": [
     "afterburners",
@@ -1583,7 +1448,6 @@
     "splitter",
     "tail_lamps",
     "tub",
-    "vent_beds",
     "vent_blades",
     "wells",
     "wheel_front_left__back_plate",
@@ -1619,7 +1483,7 @@
     "wheel_rear_right__spokes",
     "wheel_rear_right__tire"
   ],
-  "pieces": 5,
+  "pieces": 10,
   "rel": "aitna/gallery/night_runner.aitna",
   "shape": "night_runner",
   "tier": "animation"

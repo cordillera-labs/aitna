@@ -2,18 +2,23 @@
 #
 # +X is the REAR, -X the FRONT, +Y the left side, +Z up. Lengths are metres.
 #
-# HOW THE BODY WORKS. The body is a few CURVES of the station x (plan width,
-# fender crown, valley, waist) and six SURFACES that read them: `top_pt`,
-# `door_pt`, `fender_pt`, `nose_pt`, `tail_pt`, `canopy_pt`. A PANEL is a window
-# of one surface. Its ring (`top_ring`, `door_ring`, ...) runs along the outer
-# skin and back along the inner skin, and a `map` lofts ring to ring, so a panel
-# is a sheet with a real thickness. A lamp, a vent or a neon trace is a smaller
-# window of the SAME surface with a different lift. Every part therefore follows
-# the body for every parameter value.
+# HOW THE BODY WORKS. The body is a few CURVES of the station x (waist, fender
+# crown, valley, foot) and four SURFACES that read them: `skin_pt` (the nose and
+# the sides), `top_pt` (the hood and the deck), `tail_pt` and `canopy_pt`.
+# A panel is ONE smooth `loft([...])` through five to seven sections of a surface,
+# thickened inward. The front clip runs from door to door round the nose, so no
+# highlight stops at a corner or at the centre line.
+#
+# The wheel arches, the lamp pockets, the grille mouth, the vents and the shut
+# lines are CUT through the thick skin. A lamp, a chin or a rocker is a window of
+# the SAME surface with a different lift. Every part therefore follows the body
+# for every parameter value.
+#
+# `front = profile x ruling` decides the side on which `thicken` grows, so the
+# order of the sections matters: the front of each skin panel faces outward.
 
 # ---- scalar vocabulary ------------------------------------------------------
 fn mixn(a: Scalar, b: Scalar, t: Scalar): Scalar = a + (b - a) * t
-fn ramp(x: Scalar, lo: Scalar, hi: Scalar): Scalar = min(max((x - lo) / (hi - lo), 0), 1)
 fn ease(x: Scalar, lo: Scalar, hi: Scalar): Scalar = {
   let t: Scalar = min(max((x - lo) / (hi - lo), 0), 1)
   result t * t * (3 - 2 * t)
@@ -23,14 +28,15 @@ fn rise(x: Scalar, lo: Scalar, hi: Scalar): Scalar = {
   let t: Scalar = 1 - min(max((x - lo) / (hi - lo), 0), 1)
   result 1 - t * t
 }
-# crowds the rows of a panel toward its start, where the shoulder turns
-fn bias(q: Scalar): Scalar = q * (0.40 + 0.60 * q)
-# crowds the columns of a nose or a hood toward s = 1, where the corner turns
-fn crowd(q: Scalar): Scalar = q * (1.9 - 0.9 * q)
 # the height fraction of the side at row t: level at the crown, then straight.
 # It gives the crown a radius. `unfall` is its inverse.
 fn fall(t: Scalar): Scalar = 1.08 * t * t / (t + 0.08)
 fn unfall(c: Scalar): Scalar = (c + sqrt(c * c + 0.3456 * c)) / 2.16
+# the same landing, but it runs on below `lo`: no kink at the start
+fn climb(x: Scalar, lo: Scalar, hi: Scalar): Scalar = {
+  let t: Scalar = 1 - min((x - lo) / (hi - lo), 1)
+  result 1 - t * t
+}
 # a smooth bump of height 1 at `centre`, 0 outside `reach`
 fn hump(x: Scalar, centre: Scalar, reach: Scalar): Scalar = {
   let t: Scalar = min(abs(x - centre) / reach, 1)
@@ -130,12 +136,21 @@ nr_wing = shape {
   param glow_power: ratio in 0..1 = 0.7
   # an aerofoil in XZ at span station y: chord, height, sweep, attack
   fn foil(chord: Scalar, y: Scalar, x: Scalar, z: Scalar, attack: Scalar) = polygon([
-    (-0.50 * chord, 0), (-0.40 * chord, 0.045 * chord), (-0.15 * chord, 0.075 * chord), (0.20 * chord, 0.055 * chord), (0.50 * chord, 0.012 * chord),
-    (0.50 * chord, 0), (0.15 * chord, -0.018 * chord), (-0.25 * chord, -0.030 * chord)]) |> rotx(pi / 2) |> roty(-attack) |> move((x, y, z))
-  # a straight centre plane, and a tip that starts just inside it on each side
-  fn blade(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar) = group([
-    loft(foil(chord, -span * 0.45, 0, height, attack), foil(chord, span * 0.45, 0, height, attack)),
-    mirror(axis: y) of { loft(foil(chord * 0.985, span * 0.445, 0, height, attack), foil(chord * 0.74, span, sweep, height - droop, attack)) }])
+    (-0.50 * chord, 0), (-0.485 * chord, 0.018 * chord), (-0.43 * chord, 0.038 * chord), (-0.33 * chord, 0.058 * chord), (-0.18 * chord, 0.072 * chord), (0.02 * chord, 0.070 * chord), (0.24 * chord, 0.048 * chord), (0.50 * chord, 0.012 * chord),
+    (0.50 * chord, 0), (0.20 * chord, -0.016 * chord), (-0.10 * chord, -0.028 * chord), (-0.32 * chord, -0.028 * chord), (-0.45 * chord, -0.016 * chord)]) |> rotx(pi / 2) |> roty(-attack) |> move((x, y, z))
+  # one smooth plane from tip to tip: q = -1 .. 1, swept back and drooped by q * q
+  fn blade_cut(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar, q: Scalar) =
+    foil(chord * (1 - 0.26 * q * q), span * q, sweep * q * q, height - droop * q * q, attack)
+  fn blade(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar) = loft([
+    blade_cut(chord, span, height, sweep, droop, attack, -1), blade_cut(chord, span, height, sweep, droop, attack, -0.5), blade_cut(chord, span, height, sweep, droop, attack, 0),
+    blade_cut(chord, span, height, sweep, droop, attack, 0.5), blade_cut(chord, span, height, sweep, droop, attack, 1)])
+  # the light strip on the trailing edge of a blade
+  fn edge_pt(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar, q: Scalar): Point = {
+    let c: Scalar = 0.50 * chord * (1 - 0.26 * q * q) + 0.002
+    result (sweep * q * q + c * cos(attack), span * q, height - droop * q * q + c * sin(attack) + 0.004)
+  }
+  fn edge_light(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar) = sweep(ngon(6, 0.005)) along (catmull([
+    edge_pt(chord, span, height, sweep, droop, attack, -0.54), edge_pt(chord, span, height, sweep, droop, attack, -0.27), edge_pt(chord, span, height, sweep, droop, attack, 0), edge_pt(chord, span, height, sweep, droop, attack, 0.27), edge_pt(chord, span, height, sweep, droop, attack, 0.54)]))
   fn pylon(y: Scalar, lean: Scalar, z0: Scalar, z1: Scalar) = loft(
     quad(0.20, 0.014) |> move((-0.10, y, z0)), quad(0.10, 0.012) |> move((lean, y, z1)))
 
@@ -153,11 +168,12 @@ nr_wing = shape {
       quad(0.24, 0.010) |> move((0.10, half_span, 0.09)), quad(0.38, 0.010) |> move((0.07, half_span, 0.31))) },
     map(count: when_is(wing_style, 3)) of { k: index -> loft(
       quad(0.34, 0.012) |> move((0.07, half_span * 0.98, 0.04)), quad(0.24, 0.010) |> move((0.14, half_span * 0.98, 0.29))) }]) }
-  part wing_light = mirror(axis: y) of { group([
-    map(count: when_is(wing_style, 1)) of { k: index -> loft(quad(0.010, 0.010) |> rotx(pi / 2) |> move((0.128, 0, 0.088)), quad(0.008, 0.008) |> rotx(pi / 2) |> move((0.140, half_span * 0.5, 0.080))) },
-    map(count: when_is(wing_style, 2)) of { k: index -> loft(quad(0.012, 0.010) |> rotx(pi / 2) |> move((0.170, 0, 0.291)), quad(0.010, 0.010) |> rotx(pi / 2) |> move((0.178, half_span * 0.54, 0.284))) },
-    map(count: when_is(wing_style, 3)) of { k: index -> loft(quad(0.010, 0.010) |> rotx(pi / 2) |> move((0.095, 0, 0.297)), quad(0.010, 0.010) |> rotx(pi / 2) |> move((0.125, half_span * 0.53, 0.288))) }]) }
-  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (1, 0, 0))
+  part wing_light = group([
+    map(count: when_is(wing_style, 1)) of { k: index -> edge_light(0.26, half_span * 0.96, 0.10, 0.10, 0.05, 0.10) },
+    map(count: when_is(wing_style, 2)) of { k: index -> edge_light(0.34, half_span, 0.27, 0.06, 0.03, 0.12) },
+    map(count: when_is(wing_style, 3)) of { k: index -> edge_light(0.19, half_span * 0.98, 0.275, 0.14, 0.05, 0.22) }])
+  # the up axis is reversed, so that the trailing edge faces the rear of the car
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (-1, 0, 0))
   let satin_carbon: Material = material(base_colour: (0.014, 0.015, 0.018), metallic: 0.3, roughness: 0.34)
   let strip: Material = material(base_colour: (0, 0, 0), emission: (1, 0.02, 0.04), emission_strength: 9 * glow_power)
   finish foils with: satin_carbon
@@ -200,12 +216,12 @@ night_runner = shape {
   let rear_r: Scalar = 0.362 * wheel_scale * soft
   let front_arch: Scalar = front_r + 0.036
   let rear_arch: Scalar = rear_r + 0.038
-  let corner_x: Scalar = front_x - front_arch - 0.215 * nose_length
-  let nose_x: Scalar = corner_x - 0.30
+  let nose_l: Scalar = front_arch + 0.215 * nose_length + 0.30
+  let nose_x: Scalar = front_x - nose_l
   let tail_x: Scalar = rear_x + rear_arch + 0.21 + 0.24 * tail_length + 0.14 * when_is(body_style, 1)
   let half_w: Scalar = body_width / 2 * soft
   let sill_z: Scalar = ride_height * soft + 0.07
-  let nose_z: Scalar = ride_height * soft + 0.33
+  let nose_z: Scalar = ride_height * soft + 0.315
   let front_crown: Scalar = 2 * front_r + 0.095 + 0.03 * aggression
   let door_z: Scalar = ride_height * soft + 0.60
   let rear_crown: Scalar = 2 * rear_r + 0.11 + 0.08 * aggression
@@ -213,373 +229,368 @@ night_runner = shape {
   let rear_cut: Scalar = rear_x - rear_arch - 0.17
   let cowl_x: Scalar = front_x + 0.36 + 0.22 * cabin_shift
 
-  # ---- the curves of the body ----
-  fn plan_w(x: Scalar): Scalar = half_w
-    * (0.70 + 0.30 * rise(x, nose_x, front_x - 0.05))
-    * (0.90 + 0.10 * rise(-x, -tail_x - 0.1, -rear_x - 0.05))
-    * (1 - 0.04 * hump(x, 0, 0.9))
-  fn crown_k(x: Scalar): Scalar = mixn(mixn(0.85, 0.75, ease(x, front_x, front_x + 0.9)), 0.80, ease(x, 0.2, rear_x))
-  fn crown_y(x: Scalar): Scalar = plan_w(x) * crown_k(x)
+  # ---- the curves of the body, by station x ----
+  fn waist_w(x: Scalar): Scalar = half_w * (1 - 0.040 * hump(x, 0.05, 1.20)) * (1 - 0.075 * ease(x, rear_x, tail_x + 0.20))
+  fn crown_y(x: Scalar): Scalar = waist_w(x) * mixn(mixn(0.83, 0.76, ease(x, front_x, front_x + 0.9)), 0.79, ease(x, 0.2, rear_x))
   fn crown_z(x: Scalar): Scalar = mixn(mixn(mixn(
-      mixn(nose_z, front_crown, rise(x, nose_x, front_x)),
-      door_z, ease(x, front_x + 0.02, front_x + 1.0)),
-      rear_crown, ease(x, -0.10, rear_x - 0.05)),
-      rear_crown - 0.02, ease(x, rear_x + 0.05, tail_x))
+      nose_z, front_crown, climb(x, nose_x, front_x + 0.02)),
+      door_z, ease(x, front_x + 0.02, front_x + 1.05)),
+      rear_crown, ease(x, -0.15, rear_x - 0.02))
   fn valley_z(x: Scalar): Scalar = mixn(mixn(
-      nose_z - 0.015, front_crown - 0.085 - 0.035 * aggression, rise(x, nose_x, front_x + 0.1)),
-      rear_crown - 0.08, ease(x, front_x + 0.4, rear_x - 0.2))
-  # the square root turns the nose tangent to the side at s = 1: a round corner
-  fn nose_plan(s: Scalar): Scalar = corner_x - 0.30 * (1 - 0.35 * s * s * (0.45 + 0.55 * s * s) - 0.65 * (1 - sqrt(max(1 - s * s * s * s, 0))))
-  # the hood edge rolls over into the nose between v = 0 and 0.13
-  fn nose_roll(s: Scalar, v: Scalar): Scalar = {
-    let q: Scalar = 1 - min(v / 0.13, 1)
-    result nose_plan(s) + 0.07 * q * q * (1 - s * s * s * s)
-  }
-  fn tail_plan(s: Scalar): Scalar = tail_x + 0.10 * (1 - s * s * s * s)
-
-  # the lower edge: level to the rear wheel, then it climbs to the diffuser
+      nose_z, front_crown - 0.090 - 0.035 * aggression, climb(x, nose_x, front_x + 0.12)),
+      rear_crown - 0.085, ease(x, front_x + 0.4, rear_x - 0.2)) + 0.030 * ease(x, tail_x - 0.35, tail_x + 0.10)
   fn foot_z(x: Scalar): Scalar = sill_z + 0.17 * ease(x, rear_x + rear_arch - 0.02, tail_x + 0.03)
+  # the top of the body: a hood bulge, a valley, a fender crown on each side
+  fn top_z(x: Scalar, y: Scalar): Scalar = {
+    let s: Scalar = abs(y) / (crown_y(x) * (0.80 + 0.20 * rise(x, nose_x, front_x)))
+    result mixn(valley_z(x), crown_z(x), ease(s, 0.28, 1.0)) + 0.030 * hump(x, front_x + 0.1, 1.0) * hump(s, 0, 0.62)
+  }
 
-  # ---- the surfaces ----
-  # the side: t = 0 at the crown, 1 at the sill
-  fn side_y(x: Scalar, t: Scalar): Scalar = {
-    let w: Scalar = plan_w(x)
+  # ---- the skin ----
+  # The plan outline is a rounded nose (p = 0 at the centre line, 1 at the front
+  # axle) and then the waist curve (p = 1, x grows). `inset` moves a point of the
+  # outline inward along its normal.
+  fn nose_c(p: Scalar): Scalar = cos(pi / 2 * p)
+  fn nose_s(p: Scalar): Scalar = sin(pi / 2 * p)
+  fn nose_r(p: Scalar): Scalar = {
+    let c2: Scalar = nose_c(p) * nose_c(p)
+    let s2: Scalar = nose_s(p) * nose_s(p)
+    result 0.35 + 0.65 / sqrt(sqrt(c2 * c2 + s2 * s2))
+  }
+  fn nose_n(p: Scalar): Scalar = {
+    let nx: Scalar = nose_c(p) * nose_c(p) / nose_l
+    let ny: Scalar = nose_s(p) * nose_s(p) / half_w
+    result sqrt(nx * nx + ny * ny)
+  }
+  fn plan_x(p: Scalar, x: Scalar, inset: Scalar): Scalar =
+    x - nose_l * nose_r(p) * nose_c(p) + inset * nose_c(p) * nose_c(p) / nose_l / nose_n(p)
+  fn plan_y(p: Scalar, x: Scalar, inset: Scalar): Scalar =
+    waist_w(x) * nose_r(p) * nose_s(p) - inset * nose_s(p) * nose_s(p) / half_w / nose_n(p)
+  fn crown_in(p: Scalar, x: Scalar): Scalar = mixn(0.08, waist_w(x) - crown_y(x), ease(p, 0.05, 1))
+  # how far the edge of the hood lies inside the crown
+  fn rim_in(p: Scalar): Scalar = mixn(0.055, 0.20, ease(p, 0.1, 0.95))
+  # the section of the side by height fraction t: 0 at the crown, 1 at the sill
+  fn side_in(x: Scalar, t: Scalar): Scalar =
+    (0.045 + 0.075 * aggression) * hump(x, 0.25, 1.15) * hump(t, 0.62, 0.44)
+    - 0.024 * hump(t, 0.32, 0.34) * (hump(x, front_x, 0.65) + 1.3 * hump(x, rear_x, 0.75)) + 0.040 * ease(t, 0.72, 1)
+  fn skin_in(p: Scalar, x: Scalar, t: Scalar, top_in: Scalar, dive: Scalar): Scalar = {
     let k: Scalar = 1 - min(t / 0.48, 1)
-    result w * mixn(crown_k(x), 1, 1 - k * k * k) - (0.07 + 0.11 * aggression) * hump(x, 0.30, 1.05) * hump(t, 0.62, 0.42) - 0.03 * ease(t, 0.75, 1)
+    result top_in * k * k * k + side_in(plan_x(p, x, 0), t) + 0.05 * nose_c(p) * ease(t, 0.35, 1)
+      + dive * (0.10 + 0.04 * aggression) * ease(x, rear_cut - 0.80, rear_cut + 0.06) * hump(t, 0.52, 0.44)
   }
-  # near the crown the skin is almost level, so a lift turns from +Z to +Y
-  fn side_at(x: Scalar, t: Scalar, z: Scalar, sink: Scalar, lift: Scalar): Point = {
+  # A point of the skin. j counts the rows: 0 the inner edge on the top, 1 the
+  # crown, 5 the sill. `dive` pulls the rear of the door in and opens the intake.
+  fn skin_pt(p: Scalar, x: Scalar, j: Scalar, dive: Scalar, side: Scalar, lift: Scalar): Point = {
+    let t: Scalar = max(j - 1, 0) / 4
+    let top_in: Scalar = crown_in(p, x) + rim_in(p) * max(1 - j, 0)
     let q: Scalar = ease(t, 0, 0.32)
-    result (x, side_y(x, t) + sink + lift * q, z + lift * (1 - q))
+    let inset: Scalar = skin_in(p, x, t, top_in, dive) - lift * q
+    result (plan_x(p, x, inset), side * plan_y(p, x, inset),
+      mixn(top_z(plan_x(p, x, top_in), plan_y(p, x, top_in)), foot_z(plan_x(p, x, 0)), fall(t)) + lift * (1 - q))
   }
-  # the top: a valley between two fender crowns, s = 0 at the centre line
-  fn top_z(x: Scalar, s: Scalar): Scalar = mixn(valley_z(x), crown_z(x), ease(s, 0.30, 1.02))
-  fn top_pt(u: Scalar, s: Scalar, lift: Scalar): Point = {
-    let x: Scalar = mixn(nose_roll(s, 0), tail_plan(s), u)
-    result (x, s * crown_y(x), top_z(x, s) + lift)
+  # the same skin by its station x. `nose_p` inverts the nose curve in three steps.
+  fn nose_q(c: Scalar, p: Scalar): Scalar = acos(c / nose_r(p)) * 2 / pi
+  fn nose_p(x: Scalar): Scalar = {
+    let c: Scalar = min(max((front_x - x) / nose_l, 0), 1)
+    result nose_q(c, nose_q(c, nose_q(c, 0.8)))
   }
-  # the door sinks toward its rear edge and opens a side intake
-  fn door_pt(u: Scalar, t: Scalar, lift: Scalar): Point = {
-    let x: Scalar = mixn(front_cut + 0.004, rear_cut + 0.10, u)
-    let scoop: Scalar = (0.10 + 0.04 * aggression) * ease(u, 0.45, 1) * hump(t, 0.50, 0.44)
-    result side_at(x, t, mixn(crown_z(x), sill_z, fall(t)), -scoop, lift)
+  fn crown_at(x: Scalar): Scalar = {
+    let p: Scalar = nose_p(x)
+    let hub: Scalar = max(x, front_x)
+    result top_z(plan_x(p, hub, crown_in(p, hub)), plan_y(p, hub, crown_in(p, hub)))
   }
-  # the shoulder: one strip from the nose corner to the tail, t = 0 .. belt
-  let belt: Scalar = 0.085
-  fn shoulder_pt(u: Scalar, t: Scalar, lift: Scalar): Point = {
-    let x: Scalar = mixn(corner_x, tail_x, u)
-    result side_at(x, t, mixn(crown_z(x), foot_z(x), fall(t)), 0, lift)
+  fn side_y(x: Scalar, t: Scalar): Scalar = {
+    let p: Scalar = nose_p(x)
+    let hub: Scalar = max(x, front_x)
+    result plan_y(p, hub, skin_in(p, hub, t, crown_in(p, hub), 0))
   }
-  # a fender is a set of columns. u walks front foot (0 .. 0.2), over the wheel
-  # (0.2 .. 0.8), rear foot (0.8 .. 1). The rows keep the height fraction t of
-  # the door, so the flow lines run through; over the wheel the arch clips them.
-  fn fender_x(hub_x: Scalar, arch_r: Scalar, x0: Scalar, x1: Scalar, u: Scalar): Scalar =
-    mixn(x0, hub_x - arch_r, ramp(u, 0, 0.2)) + arch_r * (1 - cos(pi * ramp(u, 0.2, 0.8))) + (x1 - hub_x - arch_r) * ramp(u, 0.8, 1)
-  fn fender_pt(hub_x: Scalar, hub_z: Scalar, arch_r: Scalar, x0: Scalar, x1: Scalar, u: Scalar, v: Scalar, lift: Scalar): Point = {
-    let x: Scalar = fender_x(hub_x, arch_r, x0, x1, u)
-    let arched: Scalar = ramp(0.3 - abs(u - 0.5), -0.00005, 0.00005)
-    let top: Scalar = crown_z(x)
-    let low: Scalar = foot_z(x)
-    let edge: Scalar = mixn(low, hub_z + arch_r * sin(pi * ramp(u, 0.2, 0.8)), arched)
-    let t: Scalar = min(mixn(belt + 0.0004, 1, v), unfall((top - edge) / (top - low)))
-    let z: Scalar = mixn(top, low, fall(t))
-    let dx: Scalar = x - hub_x
-    let dz: Scalar = max(z - hub_z, 0)
-    result side_at(x, t, z, 0.020 * hump(sqrt(dx * dx + dz * dz) - arch_r, 0, 0.09), lift)
+  # the height fraction of the side at height z
+  fn side_t(x: Scalar, z: Scalar): Scalar = unfall((crown_at(x) - z) / (crown_at(x) - foot_z(x)))
+  # the front clip runs from door to door in stations a: 0 the centre line, 1 the
+  # front axle, 6 the rear end of the door
+  let door_end: Scalar = rear_cut + 0.09
+  let bay: Scalar = (door_end - front_x) / 5
+  fn clip_pt(a: Scalar, j: Scalar, side: Scalar, lift: Scalar): Point = skin_pt(min(a, 1), front_x + max(a - 1, 0) * bay, j, 1, side, lift)
+  fn clip_row(j: Scalar): Path = catmull([
+    clip_pt(6, j, 1, 0), clip_pt(5, j, 1, 0), clip_pt(4, j, 1, 0), clip_pt(3, j, 1, 0), clip_pt(2, j, 1, 0), clip_pt(1, j, 1, 0), clip_pt(0.8, j, 1, 0), clip_pt(0.6, j, 1, 0), clip_pt(0.4, j, 1, 0), clip_pt(0.2, j, 1, 0),
+    clip_pt(0, j, 1, 0),
+    clip_pt(0.2, j, -1, 0), clip_pt(0.4, j, -1, 0), clip_pt(0.6, j, -1, 0), clip_pt(0.8, j, -1, 0), clip_pt(1, j, -1, 0), clip_pt(2, j, -1, 0), clip_pt(3, j, -1, 0), clip_pt(4, j, -1, 0), clip_pt(5, j, -1, 0), clip_pt(6, j, -1, 0)])
+  # the rear quarter: b runs 0 .. 4 from the intake to the tail
+  fn quarter_pt(b: Scalar, j: Scalar, side: Scalar, lift: Scalar): Point = skin_pt(1, mixn(rear_cut, tail_x, b / 4), j, 0, side, lift)
+  fn quarter_row(j: Scalar): Path = catmull([quarter_pt(0, j, 1, 0), quarter_pt(1, j, 1, 0), quarter_pt(2, j, 1, 0), quarter_pt(3, j, 1, 0), quarter_pt(4, j, 1, 0)])
+
+  # ---- the hood and the deck: long sections, from one fender to the other ----
+  fn deck_y(x: Scalar): Scalar = crown_y(x) - 0.20
+  fn top_pt(x: Scalar, y: Scalar, lift: Scalar): Point = (x, y, top_z(x, y) + lift)
+  # The first and the last span of a smooth loft are flatter than the curve that
+  # they sample. So the hood is one span too long at the nose and one section too
+  # wide on each side, and `hood_shape` cuts these spans away.
+  let hood_a: Scalar = nose_x - 0.24
+  let hood_b: Scalar = cowl_x + 0.42
+  fn hood_pt(u: Scalar, s: Scalar): Point = {
+    let x: Scalar = mixn(hood_a, hood_b, u)
+    result top_pt(x, s * (deck_y(x) + 0.02), 0)
   }
-  fn front_fender_pt(u: Scalar, v: Scalar, lift: Scalar): Point = fender_pt(front_x, front_r, front_arch, corner_x, front_cut, u, v, lift)
-  fn rear_fender_pt(u: Scalar, v: Scalar, lift: Scalar): Point = fender_pt(rear_x, rear_r, rear_arch, rear_cut, tail_x, u, v, lift)
-  # the nose and the tail: s across, v from the top edge down to the sill
-  fn nose_pt(s: Scalar, v: Scalar, lift: Scalar): Point = {
-    let x: Scalar = nose_roll(s, v)
-    let m: Scalar = ease(s, 0.80, 1)
-    let c: Scalar = 1 - s * s * s * s
-    result (x + (0.05 * hump(v, 0.5, 0.5) + 0.07 * v) * c - lift * (1 - m), s * side_y(x, v) + lift * m, mixn(top_z(x, s), sill_z, fall(v)))
+  fn hood_row(s: Scalar): Path = catmull([hood_pt(0, s), hood_pt(1 / 6, s), hood_pt(2 / 6, s), hood_pt(3 / 6, s), hood_pt(4 / 6, s), hood_pt(5 / 6, s), hood_pt(1, s)])
+  fn tail_plan(s: Scalar): Scalar = tail_x + 0.10 * (1 - s * s * s * s)
+  let deck_a: Scalar = 0.45
+  fn deck_pt(u: Scalar, s: Scalar): Point = {
+    let x: Scalar = mixn(deck_a, tail_plan(s * deck_y(tail_x) / crown_y(tail_x)), u)
+    result top_pt(x, s * (deck_y(x) - 0.005), 0)
   }
-  # the front fender ahead of the wheel, by station and row
-  fn flank_pt(x: Scalar, t: Scalar, lift: Scalar): Point = {
-    let z: Scalar = mixn(crown_z(x), foot_z(x), fall(t))
-    let dx: Scalar = x - front_x
-    let dz: Scalar = max(z - front_r, 0)
-    result side_at(x, t, z, 0.020 * hump(sqrt(dx * dx + dz * dz) - front_arch, 0, 0.09), lift)
+  fn deck_row(s: Scalar): Path = catmull([deck_pt(0, s), deck_pt(0.25, s), deck_pt(0.5, s), deck_pt(0.75, s), deck_pt(1, s)])
+
+  # ---- cutters: a flat outline in side view (x, z), plan (x, y) or front view ----
+  fn side_cut(outline: Surface) = outline |> extrude(2.8) |> rotx(pi / 2) |> move((0, 1.4, 0))
+  fn plan_cut(outline: Surface) = outline |> extrude(1.4)
+  # the hood outline: the inner edge of the front clip, less the shut line
+  fn hood_edge(a: Scalar, side: Scalar): Point = {
+    let p: Scalar = min(a, 1)
+    let x: Scalar = front_x + max(a - 1, 0) * bay
+    let inset: Scalar = crown_in(p, x) + rim_in(p) + 0.005
+    result (plan_x(p, x, inset), side * plan_y(p, x, inset))
   }
-  # the lamp lens: one band that starts at the centre line, wraps the nose
-  # corner at q = 1 and tapers to its tip on the fender at q = 2. f runs from
-  # the upper edge to the lower edge. The columns crowd toward the corner.
-  let lens_l: Scalar = 0.30
-  fn lens_w(q: Scalar): Scalar = 1 + (q - 1) * (0.1 + 0.9 * abs(q - 1))
-  fn lens_v(e: Scalar, f: Scalar): Scalar = {
-    let rake: Scalar = e * e * (1.6 - 0.6 * e)
-    result mixn(mixn(0.13, 0.095, rake), mixn(0.36, 0.125, rake), f)
+  fn hood_shape() = polygon([
+    hood_edge(4.5, 1), hood_edge(4, 1), hood_edge(3.5, 1), hood_edge(3, 1), hood_edge(2.5, 1), hood_edge(2, 1), hood_edge(1.75, 1), hood_edge(1.5, 1), hood_edge(1.25, 1), hood_edge(1, 1), hood_edge(0.95, 1), hood_edge(0.9, 1), hood_edge(0.85, 1), hood_edge(0.8, 1), hood_edge(0.75, 1), hood_edge(0.7, 1), hood_edge(0.65, 1), hood_edge(0.6, 1), hood_edge(0.55, 1), hood_edge(0.5, 1), hood_edge(0.45, 1), hood_edge(0.4, 1), hood_edge(0.35, 1), hood_edge(0.3, 1), hood_edge(0.25, 1), hood_edge(0.2, 1), hood_edge(0.15, 1), hood_edge(0.1, 1), hood_edge(0.05, 1), hood_edge(0, 1),
+    hood_edge(0.05, -1), hood_edge(0.1, -1), hood_edge(0.15, -1), hood_edge(0.2, -1), hood_edge(0.25, -1), hood_edge(0.3, -1), hood_edge(0.35, -1), hood_edge(0.4, -1), hood_edge(0.45, -1), hood_edge(0.5, -1), hood_edge(0.55, -1), hood_edge(0.6, -1), hood_edge(0.65, -1), hood_edge(0.7, -1), hood_edge(0.75, -1), hood_edge(0.8, -1), hood_edge(0.85, -1), hood_edge(0.9, -1), hood_edge(0.95, -1), hood_edge(1, -1), hood_edge(1.25, -1), hood_edge(1.5, -1), hood_edge(1.75, -1), hood_edge(2, -1), hood_edge(2.5, -1), hood_edge(3, -1), hood_edge(3.5, -1), hood_edge(4, -1), hood_edge(4.5, -1)])
+  # the head lamp: a band from tip to tip round the nose. a is the station,
+  # f runs from the upper edge to the lower edge.
+  let lens_a: Scalar = 0.80
+  fn lens_t(a: Scalar, f: Scalar): Scalar = {
+    let e: Scalar = ease(a / lens_a, 0.15, 1)
+    result mixn(mixn(0.145, 0.10, e), mixn(0.331, 0.135, e), f)
   }
-  fn lens_nose(s: Scalar, f: Scalar, lift: Scalar): Point = nose_pt(s, lens_v(0, f), lift - 0.014 * (1 - ease(s, 0.80, 1)))
-  fn lens_side(q: Scalar, f: Scalar, lift: Scalar): Point = {
-    let e: Scalar = lens_w(q) - 1
-    result flank_pt(corner_x + lens_l * e, lens_v(e, f), lift)
+  fn lens_pt(q: Scalar, f: Scalar, grow: Scalar, lift: Scalar): Point =
+    clip_pt(abs(q), 1 + 4 * (lens_t(abs(q), f) + grow), q / max(abs(q), 0.0001), lift)
+  fn lens_row(q0: Scalar, q1: Scalar, f: Scalar, grow: Scalar, lift: Scalar): Path = catmull([
+    lens_pt(mixn(q0, q1, 0), f, grow, lift), lens_pt(mixn(q0, q1, 0.0625), f, grow, lift), lens_pt(mixn(q0, q1, 0.125), f, grow, lift), lens_pt(mixn(q0, q1, 0.1875), f, grow, lift), lens_pt(mixn(q0, q1, 0.25), f, grow, lift), lens_pt(mixn(q0, q1, 0.3125), f, grow, lift), lens_pt(mixn(q0, q1, 0.375), f, grow, lift), lens_pt(mixn(q0, q1, 0.4375), f, grow, lift), lens_pt(mixn(q0, q1, 0.5), f, grow, lift),
+    lens_pt(mixn(q0, q1, 0.5625), f, grow, lift), lens_pt(mixn(q0, q1, 0.625), f, grow, lift), lens_pt(mixn(q0, q1, 0.6875), f, grow, lift), lens_pt(mixn(q0, q1, 0.75), f, grow, lift), lens_pt(mixn(q0, q1, 0.8125), f, grow, lift), lens_pt(mixn(q0, q1, 0.875), f, grow, lift), lens_pt(mixn(q0, q1, 0.9375), f, grow, lift), lens_pt(mixn(q0, q1, 1), f, grow, lift)])
+  fn lens_band(q0: Scalar, q1: Scalar, f0: Scalar, f1: Scalar, grow: Scalar, lift: Scalar) = loft(lens_row(q0, q1, f0, -grow, lift), lens_row(q0, q1, f1, grow, lift))
+
+  # the air curtain: a slash in each front corner
+  fn curtain_row(t: Scalar, q0: Scalar, q1: Scalar, lift: Scalar): Path = catmull([clip_pt(q0, 1 + 4 * t, 1, lift), clip_pt(mixn(q0, q1, 0.5), 1 + 4 * t, 1, lift), clip_pt(q1, 1 + 4 * t, 1, lift)])
+  fn curtain(grow: Scalar, lift: Scalar) = loft(curtain_row(0.46 - grow, 0.585 - grow, 0.605 + grow, lift), curtain_row(0.84 + grow, 0.52 - grow, 0.60 + grow, lift))
+  # the grille mouth, in front view: (-z, y)
+  fn mouth_shape() = polygon([
+    (-mouth_top, -0.50 * half_w), (-mouth_top, 0.50 * half_w), (-mouth_top + 0.010, 0.535 * half_w), (-mouth_top + 0.030, 0.555 * half_w),
+    (-mouth_low - 0.040, 0.615 * half_w), (-mouth_low - 0.012, 0.61 * half_w), (-mouth_low, 0.575 * half_w),
+    (-mouth_low, -0.575 * half_w), (-mouth_low - 0.012, -0.61 * half_w), (-mouth_low - 0.040, -0.615 * half_w), (-mouth_top + 0.030, -0.555 * half_w), (-mouth_top + 0.010, -0.535 * half_w)])
+  let mouth_top: Scalar = mixn(nose_z, sill_z, 0.40)
+  let mouth_low: Scalar = mixn(nose_z, sill_z, 0.84)
+
+  let skin_t: Scalar = 0.012
+  let gap: Scalar = 0.0025
+
+  # ---- shut lines, in side view ----
+  # the door: up from the sill behind the front wheel, then back under the shoulder
+  fn door_z_at(x: Scalar): Scalar = mixn(crown_z(x), sill_z, 0.115)
+  fn door_line() = polygon([
+    (front_cut + 0.030 - gap, sill_z - 0.02), (front_cut - 0.030 - gap, mixn(sill_z, door_z, 0.35)), (front_cut - 0.030 - gap, mixn(sill_z, door_z, 0.62)), (front_cut - 0.004 - gap, door_z_at(front_cut) - 0.045), (front_cut + 0.012 - gap, door_z_at(front_cut + 0.01) - 0.018 + gap), (front_cut + 0.040, door_z_at(front_cut + 0.04) - 0.003 + gap), (front_cut + 0.080, door_z_at(front_cut + 0.08) + gap),
+    (mixn(front_cut, rear_cut, 0.25), door_z_at(mixn(front_cut, rear_cut, 0.25)) + gap), (mixn(front_cut, rear_cut, 0.4), door_z_at(mixn(front_cut, rear_cut, 0.4)) + gap), (mixn(front_cut, rear_cut, 0.55), door_z_at(mixn(front_cut, rear_cut, 0.55)) + gap), (mixn(front_cut, rear_cut, 0.7), door_z_at(mixn(front_cut, rear_cut, 0.7)) + gap), (mixn(front_cut, rear_cut, 0.85), door_z_at(mixn(front_cut, rear_cut, 0.85)) + gap), (rear_cut + 0.02, door_z_at(rear_cut) + gap),
+    (rear_cut + 0.02, door_z_at(rear_cut) - gap), (mixn(front_cut, rear_cut, 0.85), door_z_at(mixn(front_cut, rear_cut, 0.85)) - gap), (mixn(front_cut, rear_cut, 0.7), door_z_at(mixn(front_cut, rear_cut, 0.7)) - gap), (mixn(front_cut, rear_cut, 0.55), door_z_at(mixn(front_cut, rear_cut, 0.55)) - gap), (mixn(front_cut, rear_cut, 0.4), door_z_at(mixn(front_cut, rear_cut, 0.4)) - gap), (mixn(front_cut, rear_cut, 0.25), door_z_at(mixn(front_cut, rear_cut, 0.25)) - gap),
+    (front_cut + 0.080, door_z_at(front_cut + 0.08) - gap), (front_cut + 0.040, door_z_at(front_cut + 0.04) - 0.003 - gap), (front_cut + 0.012 + gap, door_z_at(front_cut + 0.01) - 0.018 - gap), (front_cut - 0.004 + gap, door_z_at(front_cut) - 0.047), (front_cut - 0.030 + gap, mixn(sill_z, door_z, 0.62)), (front_cut - 0.030 + gap, mixn(sill_z, door_z, 0.35)), (front_cut + 0.030 + gap, sill_z - 0.02)])
+  # the front clip ends at the rear quarter above the intake
+  fn clip_end() = polygon([(rear_cut - 0.005, door_z_at(rear_cut) - 0.02), (rear_cut + 0.2, door_z_at(rear_cut) - 0.02), (rear_cut + 0.2, 1.3), (rear_cut - 0.005, 1.3)])
+  # the bumper: from the rear tip of the lamp to the wheel arch
+  let tip_x: Scalar = plan_x(0.70, front_x, 0)
+  let tip_z: Scalar = mixn(top_z(tip_x, 0.8 * half_w), foot_z(tip_x), fall(lens_t(0.70, 1)))
+  let arch_px: Scalar = front_x - front_arch * cos(0.50)
+  let arch_pz: Scalar = front_r + front_arch * sin(0.50)
+  fn bumper_line() = polygon([(tip_x, tip_z + 0.004 - gap), (arch_px + 0.02, arch_pz - gap), (arch_px + 0.02, arch_pz + gap), (tip_x, tip_z + 0.004 + gap)])
+  fn arch_cut(x: Scalar, r: Scalar, hub: Scalar) = cyl(r, 3) |> rotx(pi / 2) |> move((x, 0, hub))
+
+  # the skin stops 45 mm over the sill, behind the chin and the rocker
+  fn below(x0: Scalar, x1: Scalar) = box((x0, -1.4, sill_z - 0.1), (x1, 1.4, sill_z + 0.045))
+
+  # ---- vents: an opening in the skin, a dark bed below it, slanted blades in it ----
+  # a window of the top in (x, y / crown_y); the outline leans back outward
+  fn vent_x(x0: Scalar, x1: Scalar, q: Scalar, r: Scalar): Scalar = mixn(x0, x1, q) + 0.05 * r
+  fn vent_pt(x0: Scalar, x1: Scalar, y0: Scalar, y1: Scalar, q: Scalar, r: Scalar): Point =
+    (vent_x(x0, x1, q, r), mixn(y0, y1, r) * crown_y(mixn(x0, x1, q)))
+  fn vent_shape(x0: Scalar, x1: Scalar, y0: Scalar, y1: Scalar) = polygon([
+    vent_pt(x0, x1, y0, y1, 0, 0.06), vent_pt(x0, x1, y0, y1, 0.08, 0), vent_pt(x0, x1, y0, y1, 0.92, 0), vent_pt(x0, x1, y0, y1, 1, 0.06),
+    vent_pt(x0, x1, y0, y1, 1, 0.94), vent_pt(x0, x1, y0, y1, 0.92, 1), vent_pt(x0, x1, y0, y1, 0.08, 1), vent_pt(x0, x1, y0, y1, 0, 0.94)])
+  fn slat_pt(x0: Scalar, x1: Scalar, y0: Scalar, y1: Scalar, q: Scalar, r: Scalar, lift: Scalar): Point = {
+    let x: Scalar = vent_x(x0, x1, q, r)
+    result top_pt(x, mixn(y0, y1, r) * crown_y(mixn(x0, x1, q)), lift)
   }
-  fn lens_pt(q: Scalar, f: Scalar, lift: Scalar): Point = {
-    let s: Scalar = min(lens_w(q), 1)
-    let on_side: Point = lens_side(max(q, 1), f, lift)
-    result lens_nose(s, f, lift) + (on_side - lens_side(1, f, lift))
-  }
+  fn slat_row(x0: Scalar, x1: Scalar, y0: Scalar, y1: Scalar, q: Scalar, lift: Scalar): Path = catmull([
+    slat_pt(x0, x1, y0, y1, q, -0.04, lift), slat_pt(x0, x1, y0, y1, q, 0.32, lift), slat_pt(x0, x1, y0, y1, q, 0.68, lift), slat_pt(x0, x1, y0, y1, q, 1.04, lift)])
+  # one blade: its front edge is low, its rear edge is level with the skin
+  fn slat(x0: Scalar, x1: Scalar, y0: Scalar, y1: Scalar, q0: Scalar, q1: Scalar, lift0: Scalar, lift1: Scalar) =
+    loft(slat_row(x0, x1, y0, y1, q0, lift0), slat_row(x0, x1, y0, y1, q1, lift1)) |> thicken(0.005)
+  fn vent_bed(x0: Scalar, x1: Scalar, y0: Scalar, y1: Scalar) = loft(slat_row(x0, x1, y0, y1, -0.06, -0.050), slat_row(x0, x1, y0, y1, 1.06, -0.050)) |> thicken(0.006)
+  let bonnet_x0: Scalar = front_x + 0.02
+  let bonnet_x1: Scalar = front_x + 0.36
+  let engine_x0: Scalar = rear_x - 0.10
+  let engine_x1: Scalar = tail_x - 0.20
+
+  # ---- painted body ----
+  part body_shell = group([
+    (loft([hood_row(-1.5), hood_row(-1), hood_row(-0.5), hood_row(0), hood_row(0.5), hood_row(1), hood_row(1.5)]) |> thicken(-skin_t))
+      ∩ (plan_cut(hood_shape()) ∖ weld(mirror(axis: y) of { plan_cut(vent_shape(bonnet_x0, bonnet_x1, 0.30, 0.62)) })),
+    (loft([deck_row(-1), deck_row(-0.5), deck_row(0), deck_row(0.5), deck_row(1)]) |> thicken(-skin_t))
+      ∖ weld(mirror(axis: y) of { plan_cut(vent_shape(engine_x0, engine_x1, 0.44, 0.68)) }),
+    tail_wide(0, 0.12, 0) |> thicken(-skin_t),
+    mirror(axis: y) of { tail_side(0.62, 1, 0.46, 0.80, 0) |> thicken(-skin_t) }
+  ])
+  part body_sides = group([
+    (loft([clip_row(5), clip_row(4), clip_row(3), clip_row(2), clip_row(1), clip_row(0)]) |> thicken(-skin_t))
+      ∖ weld(group([
+        arch_cut(front_x, front_arch, front_r),
+        # a little longer than the lens, so that its mesh lines miss those of the skin
+        lens_band(-lens_a - 0.0073, lens_a + 0.0073, 0, 1, 0.0063, 0.03) |> thicken(-0.07),
+        mirror(axis: y) of { curtain(0, 0.03) |> thicken(-0.07) },
+        mouth_shape() |> extrude(0.6) |> roty(pi / 2) |> move((nose_x - 0.1, 0, 0)),
+        below(nose_x - 0.1, door_end + 0.1),
+        side_cut(door_line()), side_cut(clip_end()), side_cut(bumper_line())])),
+    mirror(axis: y) of { (loft([quarter_row(0), quarter_row(1), quarter_row(2), quarter_row(3), quarter_row(4), quarter_row(5)]) |> thicken(-skin_t))
+      ∖ weld(group([arch_cut(rear_x, rear_arch, rear_r), below(rear_cut - 0.1, rear_x)])) }
+  ])
+
+  # ---- the tail: s across, v from the top edge down to the sill ----
   fn tail_pt(s: Scalar, v: Scalar, lift: Scalar): Point = {
     let x: Scalar = tail_plan(s)
     let c: Scalar = 1 - s * s * s * s
-    result (x - (0.05 * hump(v, 0.32, 0.24) + 0.24 * ease(v, 0.50, 1)) * c + lift, s * side_y(x, v), mixn(top_z(x, s), foot_z(x), fall(v)))
+    result (x - (0.05 * hump(v, 0.32, 0.24) + 0.24 * ease(v, 0.50, 1)) * c + lift, s * side_y(x, v), mixn(top_z(x, s * crown_y(x)), foot_z(x), fall(v)))
   }
-  # the canopy: a superellipse bubble that stands in the valley
+  fn tail_row(s0: Scalar, s1: Scalar, v: Scalar, lift: Scalar): Path = catmull([
+    tail_pt(mixn(s0, s1, 0), v, lift), tail_pt(mixn(s0, s1, 0.125), v, lift), tail_pt(mixn(s0, s1, 0.25), v, lift), tail_pt(mixn(s0, s1, 0.375), v, lift), tail_pt(mixn(s0, s1, 0.5), v, lift), tail_pt(mixn(s0, s1, 0.625), v, lift), tail_pt(mixn(s0, s1, 0.75), v, lift), tail_pt(mixn(s0, s1, 0.875), v, lift), tail_pt(mixn(s0, s1, 1), v, lift)])
+  fn tail_side(s0: Scalar, s1: Scalar, v0: Scalar, v1: Scalar, lift: Scalar) = loft([
+    tail_row(s0, s1, v1, lift), tail_row(s0, s1, mixn(v0, v1, 0.5), lift), tail_row(s0, s1, v0, lift)])
+  fn tail_wide(v0: Scalar, v1: Scalar, lift: Scalar) = tail_side(-1, 1, v0, v1, lift)
+  fn tail_band(s0: Scalar, s1: Scalar, v0: Scalar, v1: Scalar, lift: Scalar) = loft(tail_row(s0, s1, v0, lift), tail_row(s0, s1, v1, lift))
+
+  # ---- canopy: one glass bubble that stands in the valley, and a roof skin over it ----
   let canopy_x0: Scalar = cowl_x - 0.05
   let canopy_x1: Scalar = tail_x - 0.22
   let roof_x: Scalar = canopy_x0 + 1.15
   let roof_z: Scalar = roof_height + ride_height - 0.10
   fn canopy_half(x: Scalar): Scalar = half_w * 0.655 * (0.42 + 0.58 * rise(x, canopy_x0, canopy_x0 + 0.95)) * (1 - 0.55 * ease(x, roof_x, canopy_x1))
-  fn canopy_top(x: Scalar): Scalar = mixn(mixn(valley_z(canopy_x0) - 0.01, roof_z, rise(x, canopy_x0, roof_x)), valley_z(canopy_x1) + 0.02, ease(x, roof_x - 0.1, canopy_x1 + 0.35))
+  fn canopy_top(x: Scalar): Scalar = mixn(mixn(valley_z(canopy_x0) + 0.01, roof_z, rise(x, canopy_x0, roof_x)), valley_z(canopy_x1) + 0.02, ease(x, roof_x - 0.1, canopy_x1 + 0.35))
+  # u runs along the car, v across it: -1 the left base, 0 the spine, 1 the right base
   fn canopy_pt(u: Scalar, v: Scalar, lift: Scalar): Point = {
     let x: Scalar = mixn(canopy_x0, canopy_x1, u)
     let w: Scalar = canopy_half(x)
-    let base_z: Scalar = top_z(x, w / crown_y(x)) - 0.035
+    let ends: Scalar = (2 * u - 1) * (2 * u - 1)
+    let base_z: Scalar = top_z(x, w) - 0.035 - 0.07 * ends * ends
     let q: Scalar = sin(pi * v) * sin(pi * v)
     result (x, (w * (1 + 0.14 * q) + lift) * sin(pi / 2 * v), base_z + (max(canopy_top(x) - base_z, 0.01) * (1 + 0.10 * q) + lift) * cos(pi / 2 * v))
   }
-
-  # ---- one ring per surface: out along the skin, back `thick` below it ----
-  fn top_ring(u0: Scalar, u1: Scalar, s: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    top_pt(mixn(u0, u1, 0), s, lift), top_pt(mixn(u0, u1, 0.0417), s, lift), top_pt(mixn(u0, u1, 0.0833), s, lift), top_pt(mixn(u0, u1, 0.125), s, lift),
-    top_pt(mixn(u0, u1, 0.1667), s, lift), top_pt(mixn(u0, u1, 0.2083), s, lift), top_pt(mixn(u0, u1, 0.25), s, lift), top_pt(mixn(u0, u1, 0.2917), s, lift),
-    top_pt(mixn(u0, u1, 0.3333), s, lift), top_pt(mixn(u0, u1, 0.375), s, lift), top_pt(mixn(u0, u1, 0.4167), s, lift), top_pt(mixn(u0, u1, 0.4583), s, lift),
-    top_pt(mixn(u0, u1, 0.5), s, lift), top_pt(mixn(u0, u1, 0.5417), s, lift), top_pt(mixn(u0, u1, 0.5833), s, lift), top_pt(mixn(u0, u1, 0.625), s, lift),
-    top_pt(mixn(u0, u1, 0.6667), s, lift), top_pt(mixn(u0, u1, 0.7083), s, lift), top_pt(mixn(u0, u1, 0.75), s, lift), top_pt(mixn(u0, u1, 0.7917), s, lift),
-    top_pt(mixn(u0, u1, 0.8333), s, lift), top_pt(mixn(u0, u1, 0.875), s, lift), top_pt(mixn(u0, u1, 0.9167), s, lift), top_pt(mixn(u0, u1, 0.9583), s, lift),
-    top_pt(mixn(u0, u1, 1), s, lift), top_pt(mixn(u0, u1, 1), s, lift - thick), top_pt(mixn(u0, u1, 0.9167), s, lift - thick), top_pt(mixn(u0, u1, 0.8333), s, lift - thick),
-    top_pt(mixn(u0, u1, 0.75), s, lift - thick), top_pt(mixn(u0, u1, 0.6667), s, lift - thick), top_pt(mixn(u0, u1, 0.5833), s, lift - thick), top_pt(mixn(u0, u1, 0.5), s, lift - thick),
-    top_pt(mixn(u0, u1, 0.4167), s, lift - thick), top_pt(mixn(u0, u1, 0.3333), s, lift - thick), top_pt(mixn(u0, u1, 0.25), s, lift - thick), top_pt(mixn(u0, u1, 0.1667), s, lift - thick),
-    top_pt(mixn(u0, u1, 0.0833), s, lift - thick), top_pt(mixn(u0, u1, 0), s, lift - thick), top_pt(mixn(u0, u1, 0), s, lift)])
-  fn top_slot(u0: Scalar, u1: Scalar, s: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    top_pt(mixn(u0, u1, 0), s, lift), top_pt(mixn(u0, u1, 0.3333), s, lift), top_pt(mixn(u0, u1, 0.6667), s, lift), top_pt(mixn(u0, u1, 1), s, lift),
-    top_pt(mixn(u0, u1, 1), s, lift - thick), top_pt(mixn(u0, u1, 0.5), s, lift - thick), top_pt(mixn(u0, u1, 0), s, lift - thick), top_pt(mixn(u0, u1, 0), s, lift)])
-  fn door_ring(u0: Scalar, u1: Scalar, t: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    door_pt(mixn(u0, u1, 0), t, lift), door_pt(mixn(u0, u1, 0.05), t, lift), door_pt(mixn(u0, u1, 0.1), t, lift), door_pt(mixn(u0, u1, 0.15), t, lift),
-    door_pt(mixn(u0, u1, 0.2), t, lift), door_pt(mixn(u0, u1, 0.25), t, lift), door_pt(mixn(u0, u1, 0.3), t, lift), door_pt(mixn(u0, u1, 0.35), t, lift),
-    door_pt(mixn(u0, u1, 0.4), t, lift), door_pt(mixn(u0, u1, 0.45), t, lift), door_pt(mixn(u0, u1, 0.5), t, lift), door_pt(mixn(u0, u1, 0.55), t, lift),
-    door_pt(mixn(u0, u1, 0.6), t, lift), door_pt(mixn(u0, u1, 0.65), t, lift), door_pt(mixn(u0, u1, 0.7), t, lift), door_pt(mixn(u0, u1, 0.75), t, lift),
-    door_pt(mixn(u0, u1, 0.8), t, lift), door_pt(mixn(u0, u1, 0.85), t, lift), door_pt(mixn(u0, u1, 0.9), t, lift), door_pt(mixn(u0, u1, 0.95), t, lift),
-    door_pt(mixn(u0, u1, 1), t, lift), door_pt(mixn(u0, u1, 1), t, lift - thick), door_pt(mixn(u0, u1, 0.75), t, lift - thick), door_pt(mixn(u0, u1, 0.5), t, lift - thick),
-    door_pt(mixn(u0, u1, 0.25), t, lift - thick), door_pt(mixn(u0, u1, 0), t, lift - thick), door_pt(mixn(u0, u1, 0), t, lift)])
-  fn shoulder_ring(t: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    shoulder_pt(0, t, lift), shoulder_pt(0.025, t, lift), shoulder_pt(0.05, t, lift), shoulder_pt(0.075, t, lift),
-    shoulder_pt(0.1, t, lift), shoulder_pt(0.125, t, lift), shoulder_pt(0.15, t, lift), shoulder_pt(0.175, t, lift),
-    shoulder_pt(0.2, t, lift), shoulder_pt(0.225, t, lift), shoulder_pt(0.25, t, lift), shoulder_pt(0.275, t, lift),
-    shoulder_pt(0.3, t, lift), shoulder_pt(0.325, t, lift), shoulder_pt(0.35, t, lift), shoulder_pt(0.375, t, lift),
-    shoulder_pt(0.4, t, lift), shoulder_pt(0.425, t, lift), shoulder_pt(0.45, t, lift), shoulder_pt(0.475, t, lift),
-    shoulder_pt(0.5, t, lift), shoulder_pt(0.525, t, lift), shoulder_pt(0.55, t, lift), shoulder_pt(0.575, t, lift),
-    shoulder_pt(0.6, t, lift), shoulder_pt(0.625, t, lift), shoulder_pt(0.65, t, lift), shoulder_pt(0.675, t, lift),
-    shoulder_pt(0.7, t, lift), shoulder_pt(0.725, t, lift), shoulder_pt(0.75, t, lift), shoulder_pt(0.775, t, lift),
-    shoulder_pt(0.8, t, lift), shoulder_pt(0.825, t, lift), shoulder_pt(0.85, t, lift), shoulder_pt(0.875, t, lift),
-    shoulder_pt(0.9, t, lift), shoulder_pt(0.925, t, lift), shoulder_pt(0.95, t, lift), shoulder_pt(0.975, t, lift),
-    shoulder_pt(1, t, lift), shoulder_pt(1, t, lift - thick), shoulder_pt(0.95, t, lift - thick), shoulder_pt(0.9, t, lift - thick),
-    shoulder_pt(0.85, t, lift - thick), shoulder_pt(0.8, t, lift - thick), shoulder_pt(0.75, t, lift - thick), shoulder_pt(0.7, t, lift - thick),
-    shoulder_pt(0.65, t, lift - thick), shoulder_pt(0.6, t, lift - thick), shoulder_pt(0.55, t, lift - thick), shoulder_pt(0.5, t, lift - thick),
-    shoulder_pt(0.45, t, lift - thick), shoulder_pt(0.4, t, lift - thick), shoulder_pt(0.35, t, lift - thick), shoulder_pt(0.3, t, lift - thick),
-    shoulder_pt(0.25, t, lift - thick), shoulder_pt(0.2, t, lift - thick), shoulder_pt(0.15, t, lift - thick), shoulder_pt(0.1, t, lift - thick),
-    shoulder_pt(0.05, t, lift - thick), shoulder_pt(0, t, lift - thick), shoulder_pt(0, t, lift)])
-  fn front_fender_ring(v: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    front_fender_pt(0, v, lift), front_fender_pt(0.05, v, lift), front_fender_pt(0.1, v, lift), front_fender_pt(0.15, v, lift),
-    front_fender_pt(0.1999, v, lift), front_fender_pt(0.2001, v, lift), front_fender_pt(0.23, v, lift), front_fender_pt(0.26, v, lift),
-    front_fender_pt(0.29, v, lift), front_fender_pt(0.32, v, lift), front_fender_pt(0.35, v, lift), front_fender_pt(0.38, v, lift),
-    front_fender_pt(0.41, v, lift), front_fender_pt(0.44, v, lift), front_fender_pt(0.47, v, lift), front_fender_pt(0.5, v, lift),
-    front_fender_pt(0.53, v, lift), front_fender_pt(0.56, v, lift), front_fender_pt(0.59, v, lift), front_fender_pt(0.62, v, lift),
-    front_fender_pt(0.65, v, lift), front_fender_pt(0.68, v, lift), front_fender_pt(0.71, v, lift), front_fender_pt(0.74, v, lift),
-    front_fender_pt(0.77, v, lift), front_fender_pt(0.7999, v, lift), front_fender_pt(0.8001, v, lift), front_fender_pt(0.85, v, lift),
-    front_fender_pt(0.9, v, lift), front_fender_pt(0.95, v, lift), front_fender_pt(1, v, lift), front_fender_pt(1, v, lift - thick),
-    front_fender_pt(0.8001, v, lift - thick), front_fender_pt(0.7999, v, lift - thick), front_fender_pt(0.74, v, lift - thick), front_fender_pt(0.68, v, lift - thick),
-    front_fender_pt(0.62, v, lift - thick), front_fender_pt(0.56, v, lift - thick), front_fender_pt(0.5, v, lift - thick), front_fender_pt(0.44, v, lift - thick),
-    front_fender_pt(0.38, v, lift - thick), front_fender_pt(0.32, v, lift - thick), front_fender_pt(0.26, v, lift - thick), front_fender_pt(0.2001, v, lift - thick),
-    front_fender_pt(0.1999, v, lift - thick), front_fender_pt(0, v, lift - thick), front_fender_pt(0, v, lift)])
-  fn rear_fender_ring(v: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    rear_fender_pt(0, v, lift), rear_fender_pt(0.05, v, lift), rear_fender_pt(0.1, v, lift), rear_fender_pt(0.15, v, lift),
-    rear_fender_pt(0.1999, v, lift), rear_fender_pt(0.2001, v, lift), rear_fender_pt(0.23, v, lift), rear_fender_pt(0.26, v, lift),
-    rear_fender_pt(0.29, v, lift), rear_fender_pt(0.32, v, lift), rear_fender_pt(0.35, v, lift), rear_fender_pt(0.38, v, lift),
-    rear_fender_pt(0.41, v, lift), rear_fender_pt(0.44, v, lift), rear_fender_pt(0.47, v, lift), rear_fender_pt(0.5, v, lift),
-    rear_fender_pt(0.53, v, lift), rear_fender_pt(0.56, v, lift), rear_fender_pt(0.59, v, lift), rear_fender_pt(0.62, v, lift),
-    rear_fender_pt(0.65, v, lift), rear_fender_pt(0.68, v, lift), rear_fender_pt(0.71, v, lift), rear_fender_pt(0.74, v, lift),
-    rear_fender_pt(0.77, v, lift), rear_fender_pt(0.7999, v, lift), rear_fender_pt(0.8001, v, lift), rear_fender_pt(0.85, v, lift),
-    rear_fender_pt(0.9, v, lift), rear_fender_pt(0.95, v, lift), rear_fender_pt(1, v, lift), rear_fender_pt(1, v, lift - thick),
-    rear_fender_pt(0.8001, v, lift - thick), rear_fender_pt(0.7999, v, lift - thick), rear_fender_pt(0.74, v, lift - thick), rear_fender_pt(0.68, v, lift - thick),
-    rear_fender_pt(0.62, v, lift - thick), rear_fender_pt(0.56, v, lift - thick), rear_fender_pt(0.5, v, lift - thick), rear_fender_pt(0.44, v, lift - thick),
-    rear_fender_pt(0.38, v, lift - thick), rear_fender_pt(0.32, v, lift - thick), rear_fender_pt(0.26, v, lift - thick), rear_fender_pt(0.2001, v, lift - thick),
-    rear_fender_pt(0.1999, v, lift - thick), rear_fender_pt(0, v, lift - thick), rear_fender_pt(0, v, lift)])
-  fn nose_col(s0: Scalar, s1: Scalar, q: Scalar, v: Scalar, lift: Scalar): Point = nose_pt(mixn(s0, s1, crowd(q)), v, lift)
-  fn nose_ring(s0: Scalar, s1: Scalar, v: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    nose_col(s0, s1, 0, v, lift), nose_col(s0, s1, 0.0625, v, lift), nose_col(s0, s1, 0.125, v, lift), nose_col(s0, s1, 0.1875, v, lift),
-    nose_col(s0, s1, 0.25, v, lift), nose_col(s0, s1, 0.3125, v, lift), nose_col(s0, s1, 0.375, v, lift), nose_col(s0, s1, 0.4375, v, lift),
-    nose_col(s0, s1, 0.5, v, lift), nose_col(s0, s1, 0.5625, v, lift), nose_col(s0, s1, 0.625, v, lift), nose_col(s0, s1, 0.6875, v, lift),
-    nose_col(s0, s1, 0.75, v, lift), nose_col(s0, s1, 0.8125, v, lift), nose_col(s0, s1, 0.875, v, lift), nose_col(s0, s1, 0.9375, v, lift),
-    nose_col(s0, s1, 1, v, lift), nose_col(s0, s1, 1, v, lift - thick), nose_col(s0, s1, 0.875, v, lift - thick), nose_col(s0, s1, 0.75, v, lift - thick),
-    nose_col(s0, s1, 0.625, v, lift - thick), nose_col(s0, s1, 0.5, v, lift - thick), nose_col(s0, s1, 0.375, v, lift - thick), nose_col(s0, s1, 0.25, v, lift - thick),
-    nose_col(s0, s1, 0.125, v, lift - thick), nose_col(s0, s1, 0, v, lift - thick), nose_col(s0, s1, 0, v, lift)])
-  fn lens_col(q0: Scalar, q1: Scalar, f: Scalar, q: Scalar, lift: Scalar): Point = lens_pt(mixn(q0, q1, q), f, lift)
-  fn lens_in(q0: Scalar, f: Scalar, q: Scalar, lift: Scalar): Point = lens_nose(lens_w(mixn(q0, 1, q)), f, lift)
-  fn lens_out(q1: Scalar, f: Scalar, q: Scalar, lift: Scalar): Point = lens_side(mixn(1, q1, q), f, lift)
-  fn lens_ring(q0: Scalar, q1: Scalar, f: Scalar, lift: Scalar, thick: Scalar): Path = polyline([lens_in(q0, f, 0, lift), lens_in(q0, f, 0.0714, lift), lens_in(q0, f, 0.1429, lift), lens_in(q0, f, 0.2143, lift), lens_in(q0, f, 0.2857, lift), lens_in(q0, f, 0.3571, lift), lens_in(q0, f, 0.4286, lift), lens_in(q0, f, 0.5, lift), lens_in(q0, f, 0.5714, lift), lens_in(q0, f, 0.6429, lift), lens_in(q0, f, 0.7143, lift), lens_in(q0, f, 0.7857, lift), lens_in(q0, f, 0.8571, lift), lens_in(q0, f, 0.9286, lift), lens_in(q0, f, 1, lift), lens_out(q1, f, 0.0714, lift), lens_out(q1, f, 0.1429, lift), lens_out(q1, f, 0.2143, lift), lens_out(q1, f, 0.2857, lift), lens_out(q1, f, 0.3571, lift), lens_out(q1, f, 0.4286, lift), lens_out(q1, f, 0.5, lift), lens_out(q1, f, 0.5714, lift), lens_out(q1, f, 0.6429, lift), lens_out(q1, f, 0.7143, lift), lens_out(q1, f, 0.7857, lift), lens_out(q1, f, 0.8571, lift), lens_out(q1, f, 0.9286, lift), lens_out(q1, f, 1, lift), lens_out(q1, f, 1, lift - thick), lens_out(q1, f, 0.8, lift - thick), lens_out(q1, f, 0.6, lift - thick), lens_out(q1, f, 0.4, lift - thick), lens_out(q1, f, 0.2, lift - thick), lens_in(q0, f, 1, lift - thick), lens_in(q0, f, 0.8, lift - thick), lens_in(q0, f, 0.6, lift - thick), lens_in(q0, f, 0.4, lift - thick), lens_in(q0, f, 0.2, lift - thick), lens_in(q0, f, 0, lift - thick), lens_in(q0, f, 0, lift)])
-  fn lens_tail(q0: Scalar, q1: Scalar, f: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    lens_out(mixn(q0, q1, 0), f, 1, lift), lens_out(mixn(q0, q1, 0.125), f, 1, lift), lens_out(mixn(q0, q1, 0.25), f, 1, lift), lens_out(mixn(q0, q1, 0.375), f, 1, lift),
-    lens_out(mixn(q0, q1, 0.5), f, 1, lift), lens_out(mixn(q0, q1, 0.625), f, 1, lift), lens_out(mixn(q0, q1, 0.75), f, 1, lift), lens_out(mixn(q0, q1, 0.875), f, 1, lift),
-    lens_out(mixn(q0, q1, 1), f, 1, lift), lens_out(mixn(q0, q1, 1), f, 1, lift - thick), lens_out(mixn(q0, q1, 0.6667), f, 1, lift - thick), lens_out(mixn(q0, q1, 0.3333), f, 1, lift - thick),
-    lens_out(mixn(q0, q1, 0), f, 1, lift - thick), lens_out(mixn(q0, q1, 0), f, 1, lift)])
-  fn foot_col(q: Scalar, t: Scalar, lift: Scalar): Point = flank_pt(mixn(corner_x + 0.002, front_x - front_arch - 0.002, q), t, lift)
-  fn foot_ring(t: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    foot_col(0, t, lift), foot_col(0.2, t, lift), foot_col(0.4, t, lift), foot_col(0.6, t, lift),
-    foot_col(0.8, t, lift), foot_col(1, t, lift), foot_col(1, t, lift - thick), foot_col(0.5, t, lift - thick),
-    foot_col(0, t, lift - thick), foot_col(0, t, lift)])
-  fn lens_dash(q0: Scalar, q1: Scalar, f: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    lens_col(q0, q1, f, 0, lift), lens_col(q0, q1, f, 0.5, lift), lens_col(q0, q1, f, 1, lift), lens_col(q0, q1, f, 1, lift - thick),
-    lens_col(q0, q1, f, 0, lift - thick), lens_col(q0, q1, f, 0, lift)])
-  fn tail_ring(s0: Scalar, s1: Scalar, v: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    tail_pt(mixn(s0, s1, 0), v, lift), tail_pt(mixn(s0, s1, 0.0833), v, lift), tail_pt(mixn(s0, s1, 0.1667), v, lift), tail_pt(mixn(s0, s1, 0.25), v, lift),
-    tail_pt(mixn(s0, s1, 0.3333), v, lift), tail_pt(mixn(s0, s1, 0.4167), v, lift), tail_pt(mixn(s0, s1, 0.5), v, lift), tail_pt(mixn(s0, s1, 0.5833), v, lift),
-    tail_pt(mixn(s0, s1, 0.6667), v, lift), tail_pt(mixn(s0, s1, 0.75), v, lift), tail_pt(mixn(s0, s1, 0.8333), v, lift), tail_pt(mixn(s0, s1, 0.9167), v, lift),
-    tail_pt(mixn(s0, s1, 1), v, lift), tail_pt(mixn(s0, s1, 1), v, lift - thick), tail_pt(mixn(s0, s1, 0.9167), v, lift - thick), tail_pt(mixn(s0, s1, 0.8333), v, lift - thick),
-    tail_pt(mixn(s0, s1, 0.75), v, lift - thick), tail_pt(mixn(s0, s1, 0.6667), v, lift - thick), tail_pt(mixn(s0, s1, 0.5833), v, lift - thick), tail_pt(mixn(s0, s1, 0.5), v, lift - thick),
-    tail_pt(mixn(s0, s1, 0.4167), v, lift - thick), tail_pt(mixn(s0, s1, 0.3333), v, lift - thick), tail_pt(mixn(s0, s1, 0.25), v, lift - thick), tail_pt(mixn(s0, s1, 0.1667), v, lift - thick),
-    tail_pt(mixn(s0, s1, 0.0833), v, lift - thick), tail_pt(mixn(s0, s1, 0), v, lift - thick), tail_pt(mixn(s0, s1, 0), v, lift)])
-  fn nose_dash(s0: Scalar, s1: Scalar, v: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    nose_pt(mixn(s0, s1, 0), v, lift), nose_pt(mixn(s0, s1, 0.5), v, lift), nose_pt(mixn(s0, s1, 1), v, lift), nose_pt(mixn(s0, s1, 1), v, lift - thick),
-    nose_pt(mixn(s0, s1, 0), v, lift - thick), nose_pt(mixn(s0, s1, 0), v, lift)])
-  fn tail_dash(s0: Scalar, s1: Scalar, v: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    tail_pt(mixn(s0, s1, 0), v, lift), tail_pt(mixn(s0, s1, 0.5), v, lift), tail_pt(mixn(s0, s1, 1), v, lift), tail_pt(mixn(s0, s1, 1), v, lift - thick),
-    tail_pt(mixn(s0, s1, 0), v, lift - thick), tail_pt(mixn(s0, s1, 0), v, lift)])
-  fn canopy_ring(u0: Scalar, u1: Scalar, v: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    canopy_pt(mixn(u0, u1, 0), v, lift), canopy_pt(mixn(u0, u1, 0.0714), v, lift), canopy_pt(mixn(u0, u1, 0.1429), v, lift), canopy_pt(mixn(u0, u1, 0.2143), v, lift),
-    canopy_pt(mixn(u0, u1, 0.2857), v, lift), canopy_pt(mixn(u0, u1, 0.3571), v, lift), canopy_pt(mixn(u0, u1, 0.4286), v, lift), canopy_pt(mixn(u0, u1, 0.5), v, lift),
-    canopy_pt(mixn(u0, u1, 0.5714), v, lift), canopy_pt(mixn(u0, u1, 0.6429), v, lift), canopy_pt(mixn(u0, u1, 0.7143), v, lift), canopy_pt(mixn(u0, u1, 0.7857), v, lift),
-    canopy_pt(mixn(u0, u1, 0.8571), v, lift), canopy_pt(mixn(u0, u1, 0.9286), v, lift), canopy_pt(mixn(u0, u1, 1), v, lift), canopy_pt(mixn(u0, u1, 1), v, lift - thick),
-    canopy_pt(mixn(u0, u1, 0.75), v, lift - thick), canopy_pt(mixn(u0, u1, 0.5), v, lift - thick), canopy_pt(mixn(u0, u1, 0.25), v, lift - thick), canopy_pt(mixn(u0, u1, 0), v, lift - thick),
-    canopy_pt(mixn(u0, u1, 0), v, lift)])
-
-  # ---- a panel: rings lofted across a window ----
-  fn top_panel(u0: Scalar, u1: Scalar, s0: Scalar, s1: Scalar, lift: Scalar, thick: Scalar, strips: Scalar) =
-    map(count: strips) of { i: index -> loft(top_ring(u0, u1, mixn(s0, s1, crowd(i / strips)), lift, thick), top_ring(u0, u1, mixn(s0, s1, crowd((i + 1) / strips)), lift, thick)) }
-  fn nose_panel(s0: Scalar, s1: Scalar, v0: Scalar, v1: Scalar, lift: Scalar, thick: Scalar, strips: Scalar) =
-    map(count: strips) of { i: index -> loft(nose_ring(s0, s1, mixn(v0, v1, i / strips), lift, thick), nose_ring(s0, s1, mixn(v0, v1, (i + 1) / strips), lift, thick)) }
-  fn lens_panel(q0: Scalar, q1: Scalar, f0: Scalar, f1: Scalar, lift: Scalar, thick: Scalar, strips: Scalar) =
-    map(count: strips) of { i: index -> loft(lens_ring(q0, q1, mixn(f0, f1, i / strips), lift, thick), lens_ring(q0, q1, mixn(f0, f1, (i + 1) / strips), lift, thick)) }
-  fn tail_panel(s0: Scalar, s1: Scalar, v0: Scalar, v1: Scalar, lift: Scalar, thick: Scalar, strips: Scalar) =
-    map(count: strips) of { i: index -> loft(tail_ring(s0, s1, mixn(v0, v1, (i + 1) / strips), lift, thick), tail_ring(s0, s1, mixn(v0, v1, i / strips), lift, thick)) }
-  fn door_panel(u0: Scalar, u1: Scalar, t0: Scalar, t1: Scalar, lift: Scalar, thick: Scalar, strips: Scalar) =
-    map(count: strips) of { i: index -> loft(door_ring(u0, u1, mixn(t0, t1, bias(i / strips)), lift, thick), door_ring(u0, u1, mixn(t0, t1, bias((i + 1) / strips)), lift, thick)) }
-  fn canopy_panel(u0: Scalar, u1: Scalar, v0: Scalar, v1: Scalar, lift: Scalar, thick: Scalar, strips: Scalar) =
-    map(count: strips) of { i: index -> loft(canopy_ring(u0, u1, mixn(v0, v1, i / strips), lift, thick), canopy_ring(u0, u1, mixn(v0, v1, (i + 1) / strips), lift, thick)) }
-
-  let skin_t: Scalar = 0.012
-
-  # ---- painted body ----
-  part body_shell = mirror(axis: y) of { group([
-    top_panel(0, 0.42, 0, 1, 0, skin_t, 20),
-    top_panel(0.4215, 1, 0, 1, 0, skin_t, 14),
-    nose_panel(0, 1, 0, 0.13, 0, skin_t, 7),
-    nose_panel(0.74, 1, 0.36, 0.86, 0, skin_t, 7),
-    tail_panel(0, 1, 0, 0.12, 0, skin_t, 2),
-    tail_panel(0.62, 1, 0.46, 0.80, 0, skin_t, 7)
-  ]) }
-  part body_sides = mirror(axis: y) of { group([
-    map(count: 13) of { i: index -> loft(front_fender_ring(bias(i / 13), 0, skin_t), front_fender_ring(bias((i + 1) / 13), 0, skin_t)) },
-    map(count: 13) of { i: index -> loft(rear_fender_ring(bias(i / 13), 0, skin_t), rear_fender_ring(bias((i + 1) / 13), 0, skin_t)) },
-    door_panel(0, 1, belt + 0.0004, 0.80, 0, skin_t, 13),
-    map(count: 4) of { i: index -> loft(shoulder_ring(belt * (i + 0.08) / 4.08, 0, skin_t), shoulder_ring(belt * (i + 1.08) / 4.08, 0, skin_t)) }
-  ]) }
-
-  # ---- canopy ----
-  part glazing = mirror(axis: y) of { group([
-    canopy_panel(0, 0.375, 0, 1, 0, 0.008, 12),
-    canopy_panel(0.38, 0.68, 0.44, 1, 0, 0.008, 6)
-  ]) }
-  part canopy_shell = mirror(axis: y) of { group([
-    canopy_panel(0.38, 1, 0, 0.425, 0.002, 0.012, 6),
-    canopy_panel(0.685, 1, 0.425, 1, 0.002, 0.012, 7)
-  ]) }
+  fn canopy_arch(u: Scalar, lift: Scalar): Path = catmull([canopy_pt(u, -1, lift), canopy_pt(u, -2 / 3, lift), canopy_pt(u, -1 / 3, lift), canopy_pt(u, 0, lift), canopy_pt(u, 1 / 3, lift), canopy_pt(u, 2 / 3, lift), canopy_pt(u, 1, lift)])
+  fn canopy_skin(lift: Scalar) = loft([canopy_arch(0, lift), canopy_arch(1 / 7, lift), canopy_arch(2 / 7, lift), canopy_arch(3 / 7, lift), canopy_arch(4 / 7, lift), canopy_arch(5 / 7, lift), canopy_arch(6 / 7, lift), canopy_arch(1, lift)])
+  # the roof panel in plan: narrow at the header, then it widens over the side glass
+  let header_x: Scalar = mixn(canopy_x0, canopy_x1, 0.36)
+  let sail_x: Scalar = mixn(canopy_x0, canopy_x1, 0.66)
+  fn roof_shape() = polygon([
+    (header_x + 0.05, -0.50 * canopy_half(header_x)), (header_x - 0.02, -0.25 * canopy_half(header_x)), (header_x - 0.04, 0), (header_x - 0.02, 0.25 * canopy_half(header_x)), (header_x + 0.05, 0.50 * canopy_half(header_x)),
+    (mixn(header_x, sail_x, 0.5), 0.60 * canopy_half(mixn(header_x, sail_x, 0.5))), (sail_x - 0.04, 0.63 * canopy_half(sail_x)), (sail_x + 0.027, 0.71 * canopy_half(sail_x)), (sail_x + 0.07, half_w), (tail_x + 0.2, half_w),
+    (tail_x + 0.2, -half_w), (sail_x + 0.07, -half_w), (sail_x + 0.027, -0.71 * canopy_half(sail_x)), (sail_x - 0.04, -0.63 * canopy_half(sail_x)), (mixn(header_x, sail_x, 0.5), -0.60 * canopy_half(mixn(header_x, sail_x, 0.5)))])
+  # the glass ends under the roof skin
+  part glazing = loft([canopy_arch(0, 0), canopy_arch(1 / 7, 0), canopy_arch(2 / 7, 0), canopy_arch(3 / 7, 0), canopy_arch(4 / 7, 0), canopy_arch(5 / 7, 0), canopy_arch(6 / 7, 0)]) |> thicken(0.008)
+  part canopy_shell = (canopy_skin(0.006) |> thicken(0.005)) ∩ plan_cut(roof_shape())
 
   # ---- dark structure behind and below the skin ----
-  let floor_top: Scalar = sill_z + 0.02
   part tub = group([
     box((front_cut - 0.02, -half_w * 0.72, sill_z - 0.035), (rear_cut + 0.05, half_w * 0.72, door_z - 0.16)),
-    box((corner_x + 0.02, -half_w * 0.56, sill_z - 0.02), (front_cut, half_w * 0.56, nose_z - 0.03)),
+    box((front_x - nose_l + 0.34, -half_w * 0.50, sill_z - 0.02), (front_cut, half_w * 0.50, nose_z - 0.08)),
     box((rear_cut, -half_w * 0.55, sill_z), (rear_x + 0.18, half_w * 0.55, rear_crown - 0.22)),
     box((rear_x + 0.10, -half_w * 0.55, foot_z(tail_x - 0.10)), (tail_x - 0.14, half_w * 0.55, rear_crown - 0.22))
   ])
-  fn arch_ring(hub_x: Scalar, hub_z: Scalar, r: Scalar, y: Scalar): Path = (arc((0, 0, 0), r, -0.42, pi + 0.42)) |> rotx(pi / 2) |> move((hub_x, y, hub_z))
 
   # ---- nose and tail fittings ----
-  part gloss_band = mirror(axis: y) of { group([
-    lens_panel(0, 2, 0, 1, 0.004, 0.010, 3),
-    tail_panel(0, 1, 0.12, 0.46, -0.016, 0.010, 4)
-  ]) }
-  part intake = mirror(axis: y) of { group([
-    nose_panel(0, 0.74, 0.36, 0.90, -0.07, 0.010, 4),
-    tail_panel(0, 0.62, 0.46, 0.80, -0.05, 0.010, 3)
-  ]) }
-  part intake_blades = mirror(axis: y) of { map(count: vent_count) of { i: index ->
-    nose_panel(0, 0.735, 0.38 + 0.46 * i / vent_count, 0.38 + 0.46 * (i + 0.28) / vent_count, -0.012, 0.05, 1) } }
-  part carbon_trim = mirror(axis: y) of { group([
-    nose_panel(0, 1, 0.90, 1, 0.004, 0.02, 1),
-    nose_panel(0.74, 1, 0.86, 0.90, 0.004, 0.02, 1),
-    loft(foot_ring(0.86, 0.004, 0.02), foot_ring(1, 0.004, 0.02)),
-    tail_panel(0, 1, 0.80, 1, -0.004, 0.012, 3)
-  ]) }
+  part gloss_band = group([
+    lens_band(-lens_a + 0.002, lens_a - 0.002, 0, 1, 0.010, -0.010) |> thicken(-0.006),
+    tail_wide(0.12, 0.46, -0.016) |> thicken(-0.010)
+  ])
+  # a window of the nose: full width, f across the mouth
+  fn nose_row(a: Scalar, t: Scalar, lift: Scalar): Path = catmull([
+    clip_pt(a, 1 + 4 * t, 1, lift), clip_pt(0.75 * a, 1 + 4 * t, 1, lift), clip_pt(0.5 * a, 1 + 4 * t, 1, lift), clip_pt(0.25 * a, 1 + 4 * t, 1, lift), clip_pt(0, 1 + 4 * t, 1, lift),
+    clip_pt(0.25 * a, 1 + 4 * t, -1, lift), clip_pt(0.5 * a, 1 + 4 * t, -1, lift), clip_pt(0.75 * a, 1 + 4 * t, -1, lift), clip_pt(a, 1 + 4 * t, -1, lift)])
+  part intake = group([
+    mirror(axis: y) of { curtain(0.02, -0.05) |> thicken(-0.006) },
+    loft(nose_row(0.50, 0.36, -0.09), nose_row(0.50, 0.94, -0.09)) |> thicken(0.010),
+    tail_wide(0.46, 0.80, -0.05) |> thicken(-0.010),
+    mirror(axis: y) of { group([vent_bed(bonnet_x0, bonnet_x1, 0.30, 0.62), vent_bed(engine_x0, engine_x1, 0.44, 0.68)]) }
+  ])
+  part intake_blades = map(count: vent_count) of { i: index ->
+    loft(nose_row(0.46, 0.42 + 0.50 * (i + 0.2) / vent_count, -0.012), nose_row(0.46, 0.42 + 0.50 * (i + 0.42) / vent_count, -0.055)) |> thicken(0.006) }
+  part carbon_trim = group([
+    loft([chin_row(0.056, 0.010), chin_row(0.028, 0.014), chin_row(0, 0.023)]) |> thicken(0.018),
+    tail_wide(0.80, 1, -0.004) |> thicken(-0.012)
+  ])
+  # the chin: level rows at a height over the sill. The skin stops behind it.
+  fn chin_pt(q: Scalar, side: Scalar, high: Scalar, lift: Scalar): Point = {
+    let a: Scalar = 0.735 * q
+    let top_at: Scalar = top_z(plan_x(a, front_x, crown_in(a, front_x)), plan_y(a, front_x, crown_in(a, front_x)))
+    result clip_pt(a, 1 + 4 * unfall((top_at - sill_z - high) / (top_at - sill_z)), side, lift)
+  }
+  fn chin_row(high: Scalar, lift: Scalar): Path = catmull([
+    chin_pt(1, 1, high, lift), chin_pt(0.75, 1, high, lift), chin_pt(0.5, 1, high, lift), chin_pt(0.25, 1, high, lift), chin_pt(0, 1, high, lift), chin_pt(0.25, -1, high, lift), chin_pt(0.5, -1, high, lift), chin_pt(0.75, -1, high, lift), chin_pt(1, -1, high, lift)])
 
-  # ---- lamps: three signatures at each end, all windows of the nose and the tail ----
-  fn lens_chip(q0: Scalar, q1: Scalar, f0: Scalar, f1: Scalar) = loft(lens_dash(q0, q1, f0, 0.006, 0.008), lens_dash(q0, q1, f1, 0.006, 0.008))
-  fn tail_chip(s0: Scalar, s1: Scalar, v0: Scalar, v1: Scalar) = loft(tail_dash(s0, s1, v1, -0.006, 0.012), tail_dash(s0, s1, v0, -0.006, 0.012))
-  part head_lamps = mirror(axis: y) of { group([
+  # ---- lamps: three signatures at each end, all windows of the lens and the tail ----
+  fn blade_lamp(q0: Scalar, q1: Scalar, f0: Scalar, f1: Scalar) = lens_band(q0, q1, f0, f1, 0, -0.003) |> thicken(-0.006)
+  part head_lamps = group([
     # 0: one blade from tip to tip and a second lash
     map(count: when_is(lamp_style, 0)) of { k: index -> group([
-      lens_panel(0, 1.97, 0.34, 0.50, 0.006, 0.008, 1), lens_panel(0.42, 1.62, 0.68, 0.84, 0.006, 0.008, 1)]) },
+      blade_lamp(-0.985 * lens_a, 0.985 * lens_a, 0.30, 0.46), mirror(axis: y) of { blade_lamp(0.30, 0.70, 0.68, 0.84) }]) },
     # 1: three claws
-    map(count: when_is(lamp_style, 1)) of { k: index -> map(count: 3) of { i: index ->
-      lens_panel(0.30 + 0.10 * i, 1.97 - 0.20 * i, 0.16 + 0.27 * i, 0.32 + 0.27 * i, 0.006, 0.008, 1) } },
+    map(count: when_is(lamp_style, 1)) of { k: index -> mirror(axis: y) of { map(count: 3) of { i: index ->
+      blade_lamp(0.18 + 0.07 * i, 0.78 - 0.07 * i, 0.12 + 0.28 * i, 0.30 + 0.28 * i) } } },
     # 2: a pixel matrix that ends in one blade on the fender
-    map(count: when_is(lamp_style, 2)) of { k: index -> group([
-      map(count: 9) of { i: index -> lens_chip(0.30 + 0.105 * i, 0.38 + 0.105 * i, 0.16, 0.44) },
-      map(count: 6) of { i: index -> lens_chip(0.615 + 0.105 * i, 0.695 + 0.105 * i, 0.56, 0.84) },
-      loft(lens_tail(1.26, 1.97, 0.22, 0.006, 0.008), lens_tail(1.26, 1.97, 0.50, 0.006, 0.008))]) }
-  ]) }
-  part tail_lamps = mirror(axis: y) of { group([
-    tail_chip(0, 0.022, 0.55, 0.76),
+    map(count: when_is(lamp_style, 2)) of { k: index -> mirror(axis: y) of { group([
+      map(count: 9) of { i: index -> lens_chip(0.14 + 0.048 * i, 0.175 + 0.048 * i, 0.16, 0.44) },
+      map(count: 6) of { i: index -> lens_chip(0.284 + 0.048 * i, 0.319 + 0.048 * i, 0.56, 0.84) },
+      blade_lamp(0.59, 0.785, 0.24, 0.50)]) } }
+  ])
+  fn chip_row(q0: Scalar, q1: Scalar, f: Scalar): Path = catmull([lens_pt(q0, f, 0, -0.003), lens_pt(mixn(q0, q1, 0.5), f, 0, -0.003), lens_pt(q1, f, 0, -0.003)])
+  fn lens_chip(q0: Scalar, q1: Scalar, f0: Scalar, f1: Scalar) = loft(chip_row(q0, q1, f0), chip_row(q0, q1, f1)) |> thicken(-0.006)
+  fn tail_blade(s0: Scalar, s1: Scalar, v0: Scalar, v1: Scalar) = tail_band(s0, s1, v0, v1, -0.004) |> thicken(0.012)
+  fn tail_chip_row(s0: Scalar, s1: Scalar, v: Scalar): Path = catmull([tail_pt(s0, v, -0.006), tail_pt(mixn(s0, s1, 0.5), v, -0.006), tail_pt(s1, v, -0.006)])
+  fn tail_chip(s0: Scalar, s1: Scalar, v0: Scalar, v1: Scalar) = loft(tail_chip_row(s0, s1, v0), tail_chip_row(s0, s1, v1)) |> thicken(0.012)
+  part tail_lamps = group([
+    tail_chip(-0.022, 0.022, 0.55, 0.76),
     # 0: one blade and two claws
     map(count: when_is(tail_style, 0)) of { k: index -> group([
-      tail_panel(0, 0.96, 0.20, 0.225, -0.008, 0.010, 1), tail_panel(0.45, 0.94, 0.27, 0.295, -0.008, 0.010, 1), tail_panel(0.55, 0.92, 0.34, 0.365, -0.008, 0.010, 1)]) },
+      tail_blade(-0.96, 0.96, 0.20, 0.225), mirror(axis: y) of { group([tail_blade(0.45, 0.94, 0.27, 0.295), tail_blade(0.55, 0.92, 0.34, 0.365)]) }]) },
     # 1: a loop round the whole tail
     map(count: when_is(tail_style, 1)) of { k: index -> group([
-      tail_panel(0, 0.95, 0.175, 0.20, -0.008, 0.010, 1), tail_panel(0, 0.95, 0.38, 0.405, -0.008, 0.010, 1), tail_panel(0.93, 0.95, 0.20, 0.38, -0.008, 0.010, 2)]) },
+      tail_blade(-0.95, 0.95, 0.175, 0.20), tail_blade(-0.95, 0.95, 0.38, 0.405), mirror(axis: y) of { tail_chip(0.93, 0.95, 0.20, 0.38) }]) },
     # 2: a bar code
-    map(count: when_is(tail_style, 2)) of { k: index -> map(count: 13) of { i: index ->
-      tail_chip(0.02 + 0.072 * i, 0.040 + 0.045 * i / 13 + 0.072 * i, 0.18, 0.40) } }
-  ]) }
+    map(count: when_is(tail_style, 2)) of { k: index -> mirror(axis: y) of { map(count: 13) of { i: index ->
+      tail_chip(0.02 + 0.072 * i, 0.040 + 0.045 * i / 13 + 0.072 * i, 0.18, 0.40) } } }
+  ])
 
-  # ---- vents: louvers on the bonnet, the engine deck and the spine ----
-  fn top_louver(u0: Scalar, u1: Scalar, s0: Scalar, s1: Scalar, lift: Scalar) = group([
-    loft(top_slot(u0, u1, s0, lift, 0.012), top_slot(u0, u1, mixn(s0, s1, 0.5), lift, 0.012)),
-    loft(top_slot(u0, u1, mixn(s0, s1, 0.5), lift, 0.012), top_slot(u0, u1, s1, lift, 0.012))])
-  part vent_beds = mirror(axis: y) of { group([
-    top_louver(0.185, 0.275, 0.30, 0.66, 0.003), top_louver(0.80, 0.955, 0.50, 0.80, 0.003)]) }
-  part vent_blades = mirror(axis: y) of { group([
-    map(count: vent_count) of { i: index -> top_louver(0.189 + 0.084 * i / vent_count, 0.189 + 0.084 * (i + 0.42) / vent_count, 0.31, 0.65, 0.011) },
-    map(count: vent_count + 2) of { i: index -> top_louver(0.806 + 0.146 * i / (vent_count + 2), 0.806 + 0.146 * (i + 0.45) / (vent_count + 2), 0.51, 0.79, 0.012) },
-    map(count: vent_count + 1) of { i: index -> canopy_panel(0.60 + 0.34 * i / (vent_count + 1), 0.60 + 0.34 * (i + 0.45) / (vent_count + 1), 0, 0.30, 0.016, 0.012, 2) }
-  ]) }
+  # ---- louvers in the bonnet, the engine deck and the spine ----
+  fn spine_row(u: Scalar, lift: Scalar): Path = catmull([canopy_pt(u + 0.012, -0.30, lift), canopy_pt(u, -0.15, lift), canopy_pt(u - 0.004, 0, lift), canopy_pt(u, 0.15, lift), canopy_pt(u + 0.012, 0.30, lift)])
+  part vent_blades = group([
+    mirror(axis: y) of { group([
+      map(count: vent_count) of { i: index -> slat(bonnet_x0, bonnet_x1, 0.30, 0.62, (i + 0.12) / vent_count, (i + 0.66) / vent_count, -0.018, 0) },
+      map(count: vent_count + 2) of { i: index -> slat(engine_x0, engine_x1, 0.44, 0.68, (i + 0.12) / (vent_count + 2), (i + 0.66) / (vent_count + 2), -0.018, 0) }]) },
+    map(count: vent_count + 1) of { i: index -> loft(spine_row(0.58 + 0.34 * i / (vent_count + 1), 0.007), spine_row(0.58 + 0.34 * (i + 0.62) / (vent_count + 1), 0.026)) |> thicken(0.006) }
+  ])
 
   # ---- floor: splitter, skirts, diffuser ----
-  fn plan_edge(s: Scalar, out: Scalar): Point = point((nose_plan(s) - out * (1 - 0.6 * s * s), s * (side_y(nose_plan(s), 1) + 0.5 * out), 0))
-  part splitter = mirror(axis: y) of {
-    polygon([plan_edge(0, 0.045), plan_edge(0.2, 0.045), plan_edge(0.4, 0.045), plan_edge(0.6, 0.045), plan_edge(0.75, 0.045), plan_edge(0.88, 0.045), plan_edge(0.95, 0.045), plan_edge(0.985, 0.045), plan_edge(1, 0.045),
-      (front_x - front_arch - 0.01, side_y(corner_x + 0.1, 1) + 0.025, 0), (front_x - front_arch - 0.01, 0, 0)]) |> extrude(0.018) |> move((0, 0, sill_z - 0.018)) }
-  fn skirt_y(q: Scalar): Scalar = side_y(mixn(front_x + front_arch, rear_x - rear_arch, q), 1)
-  fn skirt_pt(q: Scalar, out: Scalar): Point = point((mixn(front_x + front_arch + 0.01, rear_x - rear_arch - 0.01, q), skirt_y(q) + out, 0))
+  fn floor_pt(a: Scalar, side: Scalar, out: Scalar): Point = {
+    let inset: Scalar = side_in(plan_x(min(a, 1), front_x, 0), 1) + 0.05 * nose_c(a) - out
+    result (plan_x(a, front_x, inset), side * plan_y(a, front_x, inset))
+  }
+  part splitter = polygon([floor_pt(0.72, 1, 0.045), floor_pt(0.66, 1, 0.055), floor_pt(0.6, 1, 0.055), floor_pt(0.54, 1, 0.055), floor_pt(0.48, 1, 0.055), floor_pt(0.42, 1, 0.055), floor_pt(0.36, 1, 0.055), floor_pt(0.3, 1, 0.055), floor_pt(0.24, 1, 0.055), floor_pt(0.18, 1, 0.055), floor_pt(0.12, 1, 0.055), floor_pt(0.06, 1, 0.055), floor_pt(0, 1, 0.055),
+    floor_pt(0.06, -1, 0.055), floor_pt(0.12, -1, 0.055), floor_pt(0.18, -1, 0.055), floor_pt(0.24, -1, 0.055), floor_pt(0.3, -1, 0.055), floor_pt(0.36, -1, 0.055), floor_pt(0.42, -1, 0.055), floor_pt(0.48, -1, 0.055), floor_pt(0.54, -1, 0.055), floor_pt(0.6, -1, 0.055), floor_pt(0.66, -1, 0.055), floor_pt(0.72, -1, 0.045)]) |> extrude(0.016) |> move((0, 0, sill_z - 0.018))
+  # the rocker: a blade that leaves the door and flares over the floor. A second
+  # one is the foot of the rear quarter.
+  fn rocker_row(x0: Scalar, x1: Scalar, dive: Scalar, t: Scalar, lift: Scalar): Path = catmull([skin_pt(1, mixn(x0, x1, 0), 1 + 4 * t, dive, 1, lift), skin_pt(1, mixn(x0, x1, 0.2), 1 + 4 * t, dive, 1, lift), skin_pt(1, mixn(x0, x1, 0.4), 1 + 4 * t, dive, 1, lift), skin_pt(1, mixn(x0, x1, 0.6), 1 + 4 * t, dive, 1, lift), skin_pt(1, mixn(x0, x1, 0.8), 1 + 4 * t, dive, 1, lift), skin_pt(1, mixn(x0, x1, 1), 1 + 4 * t, dive, 1, lift)])
+  # each end leans from (x0, x1) at the top to (x2, x3) at the floor
+  fn rocker(x0: Scalar, x1: Scalar, x2: Scalar, x3: Scalar, dive: Scalar, flare: Scalar) = loft([
+    rocker_row(x0, x1, dive, 0.82, 0.009), rocker_row(mixn(x0, x2, 0.5), mixn(x1, x3, 0.5), dive, 0.91, 0.009 + 0.3 * flare), rocker_row(x2, x3, dive, 1, 0.009 + flare)]) |> thicken(-0.014)
+  let rocker_x: Scalar = front_x + 0.99 * front_arch
   part skirts = mirror(axis: y) of { group([
-    polygon([skirt_pt(0, -0.20), skirt_pt(0, 0.012), skirt_pt(0.15, 0.03), skirt_pt(0.3, 0.035), skirt_pt(0.45, 0.04), skirt_pt(0.6, 0.045), skirt_pt(0.75, 0.05), skirt_pt(0.9, 0.055), skirt_pt(1, 0.05), skirt_pt(1, -0.20)])
-      |> extrude(0.016) |> move((0, 0, sill_z - 0.018)),
-    door_panel(0, 1, 0.807, 1, 0.002, skin_t, 3)]) }
+    rocker(rocker_x, rear_cut - 0.004, front_x + 0.89 * front_arch, rear_cut - 0.004, 1, 0.055),
+    rocker(rear_cut, rear_x - 0.99 * rear_arch, rear_cut, rear_x - 0.88 * rear_arch, 0, 0.020)]) }
   part diffuser_fins = mirror(axis: y) of { map(count: 5) of { i: index ->
-    tail_panel(0.10 + 0.17 * i, 0.118 + 0.17 * i, 0.80, 1.06, 0.075, 0.09, 1) } }
+    loft([tail_fin(0.10 + 0.17 * i, 0.80), tail_fin(0.10 + 0.17 * i, 0.93), tail_fin(0.10 + 0.17 * i, 1.06)]) } }
+  # a level cut through one fin, from the diffuser to its rear edge
+  fn tail_fin(s: Scalar, v: Scalar) = quad(0.10, 0.012) |> move((tail_plan(s) - (0.24 * ease(v, 0.50, 1)) * (1 - s * s * s * s) + 0.025, s * side_y(tail_x, 0.9), mixn(top_z(tail_x, 0), foot_z(tail_x), fall(v))))
 
   # ---- exhausts ----
   let pipe_x: Scalar = tail_x - 0.03
@@ -591,10 +602,10 @@ night_runner = shape {
   part intake_core = mirror(axis: y) of { map(count: vent_count) of { i: index ->
     box((rear_cut - 0.02, half_w * 0.70, mixn(sill_z + 0.12, door_z - 0.10, i / vent_count)), (rear_cut + 0.092, half_w * 0.90, mixn(sill_z + 0.12, door_z - 0.10, (i + 0.25) / vent_count))) } }
   let pod_x: Scalar = cowl_x + 0.42
+  fn pod_cut(x: Scalar, r: Scalar, z: Scalar) = disc(r) |> roty(pi / 2) |> move((pod_x + x, crown_y(pod_x) + 0.045, crown_z(pod_x) + z))
   part pods = mirror(axis: y) of { group([
-    loft(ngon(6, 0.030) |> roty(pi / 2) |> move((pod_x - 0.08, crown_y(pod_x) + 0.035, crown_z(pod_x) + 0.115)), ngon(6, 0.052) |> roty(pi / 2) |> move((pod_x + 0.02, crown_y(pod_x) + 0.035, crown_z(pod_x) + 0.12))),
-    loft(ngon(6, 0.052) |> roty(pi / 2) |> move((pod_x + 0.02, crown_y(pod_x) + 0.035, crown_z(pod_x) + 0.12)), ngon(6, 0.034) |> roty(pi / 2) |> move((pod_x + 0.11, crown_y(pod_x) + 0.035, crown_z(pod_x) + 0.122))),
-    loft(quad(0.09, 0.012) |> move((pod_x - 0.02, crown_y(pod_x) - 0.05, crown_z(pod_x) - 0.02)), quad(0.06, 0.010) |> move((pod_x + 0.03, crown_y(pod_x) + 0.02, crown_z(pod_x) + 0.10)))]) }
+    loft([pod_cut(-0.09, 0.012, 0.118), pod_cut(-0.045, 0.038, 0.120), pod_cut(0, 0.046, 0.122), pod_cut(0.045, 0.043, 0.122), pod_cut(0.09, 0.034, 0.122)]),
+    loft(quad(0.08, 0.010) |> move((pod_x - 0.02, crown_y(pod_x) - 0.05, crown_z(pod_x) - 0.02)), quad(0.05, 0.008) |> move((pod_x + 0.02, crown_y(pod_x) + 0.03, crown_z(pod_x) + 0.10)))]) }
 
   # ---- wheel wells ----
   fn well(hub_x: Scalar, hub_z: Scalar, r: Scalar, depth: Scalar) = (sector(r + 0.012, -0.42, pi + 0.42) ∖ disc(r + 0.002)) |> extrude(depth) |> rotx(pi / 2) |> move((hub_x, half_w - 0.075, hub_z))
@@ -603,22 +614,10 @@ night_runner = shape {
     box((rear_x - rear_arch, half_w - 0.51, sill_z + 0.006), (rear_x + rear_arch, half_w - 0.49, rear_crown - 0.14))]) }
 
   # ---- body styles: 1 closes the rear wheels and grows a fin, 2 adds race aero ----
-  fn spat_pt(q: Scalar, v: Scalar, lift: Scalar): Point = {
-    let a: Scalar = pi * q
-    let x: Scalar = rear_x - (rear_arch - 0.006) * cos(a)
-    let z: Scalar = mixn(rear_r + (rear_arch - 0.006) * sin(a), rear_r - 0.04, v)
-    result side_at(x, unfall((crown_z(x) - z) / (crown_z(x) - foot_z(x))), z, 0.004, lift)
-  }
-  fn spat_ring(v: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
-    spat_pt(0, v, lift), spat_pt(0.05, v, lift), spat_pt(0.1, v, lift), spat_pt(0.15, v, lift),
-    spat_pt(0.2, v, lift), spat_pt(0.25, v, lift), spat_pt(0.3, v, lift), spat_pt(0.35, v, lift),
-    spat_pt(0.4, v, lift), spat_pt(0.45, v, lift), spat_pt(0.5, v, lift), spat_pt(0.55, v, lift),
-    spat_pt(0.6, v, lift), spat_pt(0.65, v, lift), spat_pt(0.7, v, lift), spat_pt(0.75, v, lift),
-    spat_pt(0.8, v, lift), spat_pt(0.85, v, lift), spat_pt(0.9, v, lift), spat_pt(0.95, v, lift),
-    spat_pt(1, v, lift), spat_pt(1, v, lift - thick), spat_pt(0.875, v, lift - thick), spat_pt(0.75, v, lift - thick),
-    spat_pt(0.625, v, lift - thick), spat_pt(0.5, v, lift - thick), spat_pt(0.375, v, lift - thick), spat_pt(0.25, v, lift - thick),
-    spat_pt(0.125, v, lift - thick), spat_pt(0, v, lift - thick), spat_pt(0, v, lift)])
-  part spats = map(count: when_is(body_style, 1)) of { k: index -> mirror(axis: y) of { map(count: 6) of { i: index -> loft(spat_ring(i / 6, 0, skin_t), spat_ring((i + 1) / 6, 0, skin_t)) } } }
+  # the spat: rows of the rear quarter, cut to the wheel opening
+  fn spat_row(j: Scalar): Path = catmull([skin_pt(1, rear_x + rear_arch * (-1.08), j, 0, 1, 0), skin_pt(1, rear_x + rear_arch * (-0.72), j, 0, 1, 0), skin_pt(1, rear_x + rear_arch * (-0.36), j, 0, 1, 0), skin_pt(1, rear_x + rear_arch * (0), j, 0, 1, 0), skin_pt(1, rear_x + rear_arch * (0.36), j, 0, 1, 0), skin_pt(1, rear_x + rear_arch * (0.72), j, 0, 1, 0), skin_pt(1, rear_x + rear_arch * (1.08), j, 0, 1, 0)])
+  part spats = map(count: when_is(body_style, 1)) of { k: index -> mirror(axis: y) of {
+    (loft([spat_row(1.64), spat_row(2.20), spat_row(2.76), spat_row(3.32), spat_row(3.88)]) |> thicken(-skin_t)) ∩ arch_cut(rear_x, rear_arch - 0.004, rear_r) } }
   let fin_x: Scalar = roof_x + 0.25
   # the fin stops ahead of a tall wing
   let fin_end: Scalar = tail_x - 0.16 - 0.24 * min(max(wing_style - 1, 0), 1)
@@ -632,41 +631,34 @@ night_runner = shape {
     loft(scoop_cut(0.28, 0.11, roof_x + 0.25, canopy_top(roof_x + 0.25) + 0.012), scoop_cut(0.09, 0.04, roof_x + 0.95, canopy_top(roof_x + 0.95) - 0.004))]) }
   part scoop_mouth = map(count: when_is(body_style, 2)) of { k: index -> scoop_cut(0.245, 0.080, roof_x - 0.024, roof_z + 0.014) |> thicken(-0.004) }
   part dive_planes = map(count: when_is(body_style, 2)) of { k: index -> mirror(axis: y) of { map(count: 2) of { i: index ->
-    polygon([(corner_x - 0.10 + 0.05 * i, side_y(corner_x, 0.5) - 0.12), (corner_x - 0.08 + 0.05 * i, side_y(corner_x, 0.5) + 0.02), (corner_x + 0.17, side_y(corner_x + 0.17, 0.5) + 0.05), (corner_x + 0.17, side_y(corner_x + 0.17, 0.5) - 0.02)])
-      |> extrude(0.010) |> roty(0.16) |> move((0, 0, sill_z + 0.11 + 0.13 * i + 0.16 * corner_x)) } } }
+    polygon([floor_pt(0.52 + 0.02 * i, 1, -0.10), floor_pt(0.50 + 0.02 * i, 1, 0.03), floor_pt(0.58 + 0.02 * i, 1, 0.07), floor_pt(0.70 + 0.02 * i, 1, 0.085), floor_pt(0.74 + 0.02 * i, 1, 0.02), floor_pt(0.70 + 0.02 * i, 1, -0.08)])
+      |> extrude(0.008) |> move((-front_x, 0, 0)) |> roty(0.16) |> move((front_x, 0, sill_z + 0.02 + 0.10 * i)) } } }
 
   # ---- seams and neon: thin tubes on the curves of the body ----
-  fn trace(rail: Path, r: Scalar) = sweep(ngon(5, r)) along rail
-  fn crown_at(q: Scalar, x0: Scalar, x1: Scalar, lift: Scalar): Point = {
-    let x: Scalar = mixn(x0, x1, q)
-    result (x, crown_y(x), crown_z(x) + lift)
+  fn trace(rail: Path, r: Scalar) = sweep(ngon(6, r)) along rail
+  # the rim of a wheel opening, on the skin; q runs from one foot to the other
+  fn arch_pt(hub_x: Scalar, hub_z: Scalar, r: Scalar, a: Scalar, lift: Scalar): Point = {
+    let x: Scalar = hub_x - r * cos(a)
+    let z: Scalar = hub_z + r * sin(a)
+    result (x, side_y(x, side_t(x, z)) + lift, z)
   }
-  fn crown_line(x0: Scalar, x1: Scalar, lift: Scalar): Path = catmull([crown_at(0, x0, x1, lift), crown_at(0.1, x0, x1, lift), crown_at(0.2, x0, x1, lift), crown_at(0.3, x0, x1, lift), crown_at(0.4, x0, x1, lift), crown_at(0.5, x0, x1, lift), crown_at(0.6, x0, x1, lift), crown_at(0.7, x0, x1, lift), crown_at(0.8, x0, x1, lift), crown_at(0.9, x0, x1, lift), crown_at(1, x0, x1, lift)])
-  fn front_arch_line(): Path = catmull([front_fender_pt(0.2001, 1, 0), front_fender_pt(0.24, 1, 0), front_fender_pt(0.29, 1, 0), front_fender_pt(0.34, 1, 0), front_fender_pt(0.39, 1, 0), front_fender_pt(0.44, 1, 0), front_fender_pt(0.5, 1, 0), front_fender_pt(0.56, 1, 0), front_fender_pt(0.61, 1, 0), front_fender_pt(0.66, 1, 0), front_fender_pt(0.71, 1, 0), front_fender_pt(0.76, 1, 0), front_fender_pt(0.7999, 1, 0)])
-  fn rear_arch_line(): Path = catmull([rear_fender_pt(0.2001, 1, 0), rear_fender_pt(0.24, 1, 0), rear_fender_pt(0.29, 1, 0), rear_fender_pt(0.34, 1, 0), rear_fender_pt(0.39, 1, 0), rear_fender_pt(0.44, 1, 0), rear_fender_pt(0.5, 1, 0), rear_fender_pt(0.56, 1, 0), rear_fender_pt(0.61, 1, 0), rear_fender_pt(0.66, 1, 0), rear_fender_pt(0.71, 1, 0), rear_fender_pt(0.76, 1, 0), rear_fender_pt(0.7999, 1, 0)])
-  fn bonnet_pt(q: Scalar): Point = top_pt(0.02 + 0.33 * q, 0.62 - 0.36 * q * (1.6 - 0.8 * q), 0)
-  # the hood shut line and the light rail leave the crown behind the wheel and
-  # sweep down the fender into the rear tip of the lamp
-  let tip_x: Scalar = corner_x + lens_l
-  let sweep_x: Scalar = tip_x + 0.62
-  fn sweep_pt(q: Scalar, lift: Scalar): Point = {
-    let x: Scalar = mixn(sweep_x, tip_x - 0.012, q)
-    result flank_pt(x, 0.110 * q * q * (1.5 - 0.5 * q), lift)
-  }
-  fn lamp_link(lift: Scalar): Path = catmull([crown_at(0.01, sweep_x, tail_x, lift), sweep_pt(0, lift), sweep_pt(0.12, lift), sweep_pt(0.25, lift), sweep_pt(0.38, lift), sweep_pt(0.5, lift), sweep_pt(0.62, lift), sweep_pt(0.75, lift), sweep_pt(0.88, lift), sweep_pt(1, lift)])
-  # the bumper cut: from the lower edge of the lamp to the wheel arch
-  fn cut_pt(q: Scalar): Point = {
-    let x: Scalar = mixn(corner_x + 0.55 * lens_l, front_x - front_arch * cos(0.62), q)
-    let z0: Scalar = mixn(crown_z(corner_x + 0.55 * lens_l), foot_z(corner_x), fall(lens_v(0.55, 1)))
-    let z: Scalar = mixn(z0, front_r + front_arch * sin(0.62), q)
-    result flank_pt(x, unfall((crown_z(x) - z) / (crown_z(x) - foot_z(x))), -0.002)
-  }
-  part seams = mirror(axis: y) of { group([trace(catmull([nose_pt(0.592, 0.128, 0.001), nose_pt(0.604, 0.095, 0.002), nose_pt(0.617, 0.065, 0.002), nose_pt(0.636, 0.03, 0.002), nose_pt(0.653, 0.003, 0.002), top_pt(0.006, 0.645, 0.002), top_pt(0.012, 0.634, 0.001), bonnet_pt(0), bonnet_pt(0.12), bonnet_pt(0.25), bonnet_pt(0.4), bonnet_pt(0.55), bonnet_pt(0.7), bonnet_pt(0.85), bonnet_pt(1)]), 0.0045), trace(crown_line(sweep_x, tail_x, -0.007), 0.009), trace(lamp_link(-0.007), 0.009), trace(catmull([cut_pt(0), cut_pt(0.33), cut_pt(0.67), cut_pt(1)]), 0.0045), trace(front_arch_line(), 0.010), trace(rear_arch_line(), 0.010)]) }
+  fn front_arch_pt(q: Scalar, lift: Scalar): Point = arch_pt(front_x, front_r, front_arch, mixn(-0.36, pi + 0.36, q), lift)
+  fn rear_arch_pt(q: Scalar, lift: Scalar): Point = arch_pt(rear_x, rear_r, rear_arch, mixn(-0.36, pi + 0.10, q), lift)
+  fn front_arch_line(lift: Scalar): Path = catmull([front_arch_pt(0, lift), front_arch_pt(0.1, lift), front_arch_pt(0.2, lift), front_arch_pt(0.3, lift), front_arch_pt(0.4, lift), front_arch_pt(0.5, lift), front_arch_pt(0.6, lift), front_arch_pt(0.7, lift), front_arch_pt(0.8, lift), front_arch_pt(0.9, lift), front_arch_pt(1, lift)])
+  fn rear_arch_line(lift: Scalar): Path = catmull([rear_arch_pt(0, lift), rear_arch_pt(0.1, lift), rear_arch_pt(0.2, lift), rear_arch_pt(0.3, lift), rear_arch_pt(0.4, lift), rear_arch_pt(0.5, lift), rear_arch_pt(0.6, lift), rear_arch_pt(0.7, lift), rear_arch_pt(0.8, lift), rear_arch_pt(0.9, lift), rear_arch_pt(1, lift)])
+  # the light rail: along the crown from the tail, over the front wheel, then down
+  # the fender into the rear tip of the lamp. Behind station 3 it runs through the
+  # points of the crown row, so it lies on the skin.
+  fn rail_down(a: Scalar, lift: Scalar): Point = clip_pt(a, 1 + 4 * 0.118 * ease(-a, -2.7, -0.70), 1, lift)
+  fn light_rail(lift: Scalar): Path = catmull([
+    quarter_pt(4, 1, 1, lift), quarter_pt(3, 1, 1, lift), quarter_pt(2, 1, 1, lift), quarter_pt(1, 1, 1, lift), quarter_pt(0, 1, 1, lift),
+    clip_pt(5, 1, 1, lift), clip_pt(4, 1, 1, lift), clip_pt(3, 1, 1, lift), rail_down(2.5, lift), rail_down(2, lift), rail_down(1.5, lift), rail_down(1, lift), rail_down(0.89, lift), rail_down(lens_a - 0.01, lift)])
+  part seams = mirror(axis: y) of { group([trace(light_rail(-0.006), 0.009), trace(front_arch_line(-0.004), 0.009), trace(rear_arch_line(-0.004), 0.009)]) }
   part neon = mirror(axis: y) of { group([
-    loft(quad(rear_cut - front_cut, 0.02) |> move(((front_cut + rear_cut) / 2, skirt_y(0.5) - 0.06, sill_z - 0.030)), quad(rear_cut - front_cut, 0.02) |> move(((front_cut + rear_cut) / 2, skirt_y(0.5) - 0.06, sill_z - 0.020))),
-    door_panel(0.02, 0.97, 0.805, 0.822, 0.004, 0.008, 1),
-    map(count: when_is(neon_style, 1) + when_is(neon_style, 3)) of { k: index -> group([trace(front_arch_line() |> move((0, 0.010, 0)), 0.006), trace(rear_arch_line() |> move((0, 0.010, 0)), 0.006)]) },
-    map(count: when_is(neon_style, 2) + when_is(neon_style, 3)) of { k: index -> group([trace(crown_line(sweep_x, tail_x, 0.004), 0.005), trace(lamp_link(0.004), 0.005)]) }
+    box((front_cut, side_y(0, 1) - 0.07, sill_z - 0.030), (rear_cut, side_y(0, 1) - 0.05, sill_z - 0.020)),
+    loft(rocker_row(rocker_x, rear_cut - 0.004, 1, 0.794, 0.008), rocker_row(rocker_x, rear_cut - 0.004, 1, 0.808, 0.008)) |> thicken(-0.008),
+    map(count: when_is(neon_style, 1) + when_is(neon_style, 3)) of { k: index -> group([trace(front_arch_line(0.005), 0.005), trace(rear_arch_line(0.005), 0.005)]) },
+    map(count: when_is(neon_style, 2) + when_is(neon_style, 3)) of { k: index -> trace(light_rail(0.004), 0.005) }
   ]) }
 
   # ---- wheels and wing: assemblies on ports ----
@@ -676,7 +668,7 @@ night_runner = shape {
   anchor front_right_hub = frame(origin: (front_x, -front_y, front_r), normal: (0, -1, 0), up: (1, 0, 0))
   anchor rear_left_hub = frame(origin: (rear_x, rear_y, rear_r), normal: (0, 1, 0), up: (1, 0, 0))
   anchor rear_right_hub = frame(origin: (rear_x, -rear_y, rear_r), normal: (0, -1, 0), up: (1, 0, 0))
-  anchor rear_wing_mount = frame(origin: (tail_x - 0.12, 0, top_z(tail_x, 0.35)), normal: (0, 0, 1), up: (1, 0, 0))
+  anchor rear_wing_mount = frame(origin: (tail_x - 0.12, 0, top_z(tail_x - 0.12, 0) - 0.02), normal: (0, 0, 1), up: (1, 0, 0))
   let accent: Vec = hue_rgb(accent_hue, 1, 1)
   part wheel_front_left = nr_wheel(radius: front_r, tread: 0.25, wheel_style: wheel_style, spoke_count: spoke_count, accent_hue: accent_hue, glow_power: neon_power)
   part wheel_front_right = nr_wheel(radius: front_r, tread: 0.25, wheel_style: wheel_style, spoke_count: spoke_count, accent_hue: accent_hue, glow_power: neon_power)
@@ -698,12 +690,15 @@ night_runner = shape {
   let field: Texture = pick(0.62, 0, 0, 0.45) * pattern(wave, pitch: pick(9, 9, 9, 0.62 * livery_scale)) + pick(0.38, 0.22, 0, 0) * pattern(dots, pitch: 0.070 * livery_scale) + pick(0, 0.78, 0.20, 0.55) * pattern(noise, pitch: livery_scale * pick(0.5, 0.75, 0.8, 0.5)) + pick(0, 0, 0.80, 0) * pattern(voronoi, pitch: 0.34 * livery_scale)
   let cut: Scalar = pick(0.56, 0.46, 0.66, 0.55)
   let livery: Texture = smoothstep(field, cut, cut + 0.02)
-  let pinstripe: Texture = smoothstep(field, cut - pick(0, 0, 0.060, 0.050), cut - pick(-0.020, -0.020, 0.040, 0.030)) - livery
-  let paint: Material = material(base_colour: mix(mix(coat, coat_b, mask: livery), trim_line, mask: pinstripe), metallic: 0.55, roughness: 0.29)
-  let paint_side: Material = material(base_colour: mix(mix(coat, coat_b, mask: livery), trim_line, mask: pinstripe), metallic: 0.551, roughness: 0.29)
+  # styles 2 and 3 have a pinstripe before the second colour, which then covers
+  # it; in styles 0 and 1 it starts under the second colour, so it does not show
+  let pinstripe: Texture = smoothstep(field, cut - pick(-0.020, -0.020, 0.060, 0.050), cut - pick(-0.040, -0.040, 0.040, 0.030))
+  let coats: Texture = mix(mix(coat, trim_line, mask: pinstripe), coat_b, mask: livery)
+  let paint: Material = material(base_colour: coats, metallic: 0.55, roughness: 0.29)
+  let paint_side: Material = material(base_colour: coats, metallic: 0.551, roughness: 0.29)
   let satin: Material = material(base_colour: (0.018, 0.020, 0.025), metallic: 0.4, roughness: 0.42)
   # a 2 x 2 weave: two crossed waves under a clear coat
-  let weave: Texture = pattern(checker, pitch: 0.028)
+  let weave: Texture = pattern(checker, pitch: 0.020)
   let carbon: Material = material(base_colour: mix((0.010, 0.011, 0.013), (0.050, 0.053, 0.060), mask: weave), metallic: 0.35, roughness: 0.24 + 0.22 * weave)
   let black: Material = material(base_colour: (0.008, 0.009, 0.011), metallic: 0.2, roughness: 0.6)
   let gloss: Material = material(base_colour: (0.006, 0.007, 0.010), metallic: 0.1, roughness: 0.06)
@@ -722,7 +717,6 @@ night_runner = shape {
   finish tail_lamps with: rear_glow
   let neon_glow: Material = material(base_colour: (0, 0, 0), emission: accent, emission_strength: 12 * neon_power)
   let burner: Material = material(base_colour: (0, 0, 0), emission: (1, 0.28, 0.04), emission_strength: 9 * neon_power)
-  finish vent_beds with: black
   finish vent_blades with: satin
   finish splitter with: carbon
   finish skirts with: carbon

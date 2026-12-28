@@ -29,11 +29,13 @@ geometry's arc-length U.
 ## Procedural vehicle generator
 
 - **night_runner** — a procedural cyberpunk hypercar. The body is a few curves
-  of the station `x` (plan width, fender crown, valley, waist) and six surfaces
-  that read them. A panel is a window of one surface, lofted ring to ring, so it
-  has a real thickness. A lamp, a vent or a neon trace is a smaller window of
-  the same surface. The wheel arches come from the wheel radius. Every part
-  follows the body for every parameter value, and no boolean cuts the body.
+  of the station `x` (waist, fender crown, valley, foot) and four surfaces that
+  read them. Each skin panel is ONE smooth `loft([…])` through five to seven
+  sections of a surface, so a highlight flows over it with no bands. The front
+  clip is one surface from door to door round the nose. The wheel arches, the
+  lamp pockets, the vents and the shut lines are cut through the skin. A lamp, a
+  chin or a rocker is a window of the same surface with a different lift, so
+  every part follows the body for every parameter value.
   - Three bodies (coupe, longtail with spats and a fin, racer with a scoop and
     dive planes), four wheels, four wings, three head-lamp and three tail-lamp
     signatures, four neon layouts.
@@ -41,7 +43,7 @@ geometry's arc-length U.
     `noise` and `voronoi`, cut by `smoothstep` into the second colour and a
     pinstripe.
   - The wheels and the wing are separate shapes that mate port to port.
-  - 8 uniform random parameter vectors and 8 vectors with every number at an
+  - 16 uniform random parameter vectors and 10 vectors with every number at an
     end of its range were rendered and reviewed by eye.
 
 The IDE copy comes from `ide/tools/sync-examples.mjs`.
