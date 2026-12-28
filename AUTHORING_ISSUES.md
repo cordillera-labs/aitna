@@ -3979,7 +3979,8 @@ no `corner:`, because its arcs meet in a ball.
 
 **Kind:** a wrong selection in both kernels, silent · found with 200 random partial edges (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28).** `∂` of a `planar` selector takes the ONE face that the chart of the selector
+names: the outermost plane along the normal, in the own frame of the solid.
 
 ```
 t = shape {
@@ -4025,3 +4026,15 @@ kernels then differ by 0.9 % in area. `bevel.rs` finds the crossing (`boundary_i
 triangles.
 
 **Proposed fix.** Limit the width by the distance between two outlines of one face, or cut the hole wall.
+
+## AF-217 — a turn after a selective bevel removed the bevel, or moved it to another edge
+
+**Kind:** wrong geometry in both kernels, silent · found with AF-214 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).**
+
+`post |> bevel(e, radius: 0.06) |> rotz(0.7)` had no bevel at all, and after `rotx(pi / 2)` another edge had
+it. Both kernels found the selected edge on the TURNED solid, and compared its faces with the normal that the
+author wrote for the solid before the turn. The same occurred for `edges(s, direction: …)`. The filter now
+goes through the pose with the solid. No corpus asset changed: each one only moves after such a bevel.
+`edge_selectors.rs` and `test_geo.py::test_edge_selectors` hold the volume that each cut removes.

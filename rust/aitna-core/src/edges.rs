@@ -21,7 +21,7 @@
 //! direction can differ, and every corpus consumer sweeps a `disc` profile,
 //! whose tube is invariant under both.
 
-use crate::mat4::{Mat4, Vec3};
+use crate::mat4::{DirLaw, Mat4, Vec3};
 use crate::geo::Geo;
 use crate::realize::Mesh;
 use crate::region::{self, Regions};
@@ -99,13 +99,47 @@ fn region_centre(r: &Regions, rid: usize) -> Vec3 {
     }
 }
 
+/// `realize.py::_outer_face` — the ONE flat face that `planar(normal: N) on s` names, as
+/// the chart of the selector does: the outermost plane along N, in the own frame of the
+/// solid. The wall of a bore has facets that face the same way, and they lie further in
+/// (AF-214).
+fn outer_face(host: &Geo, nrm: Vec3, r: &Regions, mat: &Mat4) -> Vec<usize> {
+    let pose = mat.matmul(&crate::chart::peel_xf(host).1);
+    let n = pose.xform_dir(nrm, DirLaw::Covector);
+    if norm(n) < 1e-9 {
+        return Vec::new();
+    }
+    let n = unit(n);
+    let along = |i: usize| dot(r.regions[i].normal, n);
+    let best = (0..r.regions.len()).map(along).fold(0.0, f64::max);
+    if best <= 0.966 {
+        return Vec::new();
+    }
+    let flat: Vec<usize> = (0..r.regions.len()).filter(|&i| along(i) > best - 1e-5).collect();
+    let at = |i: usize| dot(r.pos[r.regions[i].loops[0][0] as usize], n);
+    let top = flat.iter().map(|&i| at(i)).fold(f64::NEG_INFINITY, f64::max);
+    let size = (0..3)
+        .map(|k| {
+            let (lo, hi) = r.pos.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, p| {
+                (b.0.min(p[k]), b.1.max(p[k]))
+            });
+            hi - lo
+        })
+        .fold(0.0, f64::max);
+    flat.into_iter().filter(|&i| at(i) > top - 1e-5 * size).collect()
+}
+
 /// `realize.py::_selected_faces` — the regions a `SurfaceSel(planar)` or a
-/// `Faces` selector names, in the reference's canonical order (normal dot
-/// filter at 0.966, then a 3-decimal sort on the normal and the centre).
-fn selected_regions(sel: &Geo, r: &Regions) -> Vec<usize> {
+/// `Faces` selector names, on a solid that `mat` poses. A `Faces` selector takes a
+/// FAMILY, in the reference's canonical order (normal dot filter at 0.966, then a
+/// 3-decimal sort on the normal and the centre).
+fn selected_regions(sel: &Geo, r: &Regions, mat: &Mat4) -> Vec<usize> {
     let (nrm, index) = sel_normal(sel);
+    if let (Geo::SurfaceSel { host: Some(host), .. }, Some(n)) = (sel, nrm) {
+        return outer_face(host, n, r, mat);
+    }
     let mut ids: Vec<usize> = (0..r.regions.len()).collect();
-    if let Some(nv) = nrm {
+    if let Some(nv) = nrm.map(|n| mat.xform_dir(n, DirLaw::Covector)) {
         if norm(nv) > 1e-9 {
             let nv = unit(nv);
             ids.retain(|&i| dot(r.regions[i].normal, nv) > 0.966);
@@ -177,7 +211,9 @@ fn raw_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
         return Err(format!("unsupported: Geo::Edges on {g:?}"));
     };
     let child = child.as_deref();
-    let vecv = vec.map(|v| [v[0], v[1], v[2]]);
+    // the filter names a direction of the solid, and `mat` poses the solid
+    let law = if by == "direction" { DirLaw::Vector } else { DirLaw::Covector };
+    let vecv = vec.map(|v| mat.xform_dir(v, law));
     if by == "boundary" {
         let Some(sel) = child else { return Ok(Vec::new()) };
         let Some(host) = face_host(sel) else {
@@ -187,7 +223,7 @@ fn raw_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
             return Ok(Vec::new());
         };
         let r = region::merge(&m);
-        let chosen = selected_regions(sel, &r);
+        let chosen = selected_regions(sel, &r, mat);
         let inset: std::collections::HashSet<u32> =
             chosen.iter().map(|&i| i as u32).collect();
         // The topological boundary of the SELECTED region set: an edge with

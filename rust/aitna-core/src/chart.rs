@@ -246,7 +246,7 @@ fn mat_is_identity(mat: &Mat4) -> bool {
 
 /// Strip Xf transforms AND cosmetic Bevel wrappers, accumulating the transform
 /// outer→inner (`_peel_xf`, `chart.py:139`).
-fn peel_xf(geo: &Geo) -> (&Geo, Mat4) {
+pub(crate) fn peel_xf(geo: &Geo) -> (&Geo, Mat4) {
     let mut mat = Mat4::IDENT;
     let mut cur = geo;
     loop {

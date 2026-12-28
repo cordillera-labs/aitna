@@ -388,6 +388,11 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       v matching NO face, or TWO (a between-faces bisector / near-tie), is a
       BUILD-TIME ambiguity error — never silent-nearest (that would be param-fragile).
       Not statically checkable (face geometry isn't in the type); realizer rejects ties.
+      Of two parallel faces it is the OUTERMOST one along v, for a mount, a finish and `∂`.
+      v is in the own frame of s: a turn inside s, or after a `bevel` that uses the
+      selector, carries the face with it. `edges(s, direction:|normal:)` and
+      `faces(s, normal:)` read v in the frame of the text that writes them, and a later
+      transform carries the selection too.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
       A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.

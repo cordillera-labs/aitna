@@ -2350,18 +2350,39 @@ def _face_host(facesel):
     return facesel
 
 
-def _selected_faces(facesel, bm):
-    """The bmesh faces named by a SurfaceSel(planar) or a Faces selector — same
-    normal-dot + canonical-order rule the `Faces` realizer uses, so `∂` picks the same
-    faces `faces`/`planar` do."""
+def _outer_face(facesel, bm, mat):
+    """The ONE flat face that `planar(normal: N) on s` names, as `chart._planar_on_solid`
+    does: the outermost plane along N, in the own frame of the solid. A boolean can hold it
+    as more than one polygon. The wall of a bore has facets that face the same way, and they
+    lie further in (AF-214)."""
+    pose, host = mat, facesel.host
+    while isinstance(host, (G.Xf, G.Bevel)):         # `chart._peel_xf`
+        pose, host = pose @ host.mat if isinstance(host, G.Xf) else pose, host.child
+    n = Vector(pose.xform_dir(tuple(facesel.params["normal"]), "covector"))
+    if n.length < 1e-9:
+        return []
+    n.normalize()
+    near = [(f, f.normal.normalized().dot(n)) for f in bm.faces if f.normal.length > 1e-9]
+    best = max((d for _, d in near), default=0.0)
+    if best <= 0.966:
+        return []
+    flat = [f for f, d in near if d > best - 1e-5]
+    at = {f: f.verts[0].co.dot(n) for f in flat}
+    size = max(max(c) - min(c) for c in zip(*(v.co for v in bm.verts)))
+    return [f for f in flat if at[f] > max(at.values()) - 1e-5 * size]
+
+
+def _selected_faces(facesel, bm, mat):
+    """The bmesh faces named by a SurfaceSel(planar) or a Faces selector, on a solid that
+    `mat` poses. A `faces` selector takes a FAMILY: each face within 15° of the normal."""
+    if isinstance(facesel, G.SurfaceSel) and facesel.params.get("normal") is not None:
+        return _outer_face(facesel, bm, mat)
     polys = list(bm.faces)
     nrm = index = None
-    if isinstance(facesel, G.SurfaceSel):
-        nrm = facesel.params.get("normal")
-    elif isinstance(facesel, G.Faces):
+    if isinstance(facesel, G.Faces):
         nrm, index = facesel.normal, facesel.index
     if nrm is not None:
-        nv = Vector(nrm)
+        nv = Vector(mat.xform_dir(tuple(nrm), "covector"))
         if nv.length > 1e-9:
             nv = nv.normalized()
             polys = [f for f in polys if f.normal.length > 1e-9
@@ -2391,7 +2412,7 @@ def _raw_segments(g, mat):
         # every edge (each borders one selected + one side face); a face a prior
         # boolean split into coplanar fragments drops the interior seams (shared
         # by two selected fragments) so only the true rim + hole loops survive.
-        sel = _selected_faces(g.child, bm)
+        sel = _selected_faces(g.child, bm, mat)
         selset = set(sel)
         segs, seen = [], set()
         for f in sel:
@@ -2410,8 +2431,10 @@ def _raw_segments(g, mat):
     if obj is None:
         return []
     bm = bmesh.new(); bm.from_mesh(obj.data); bm.normal_update()
+    # the filter names a direction of the solid, and `mat` poses the solid
+    vec = g.vec and mat.xform_dir(tuple(g.vec), "vector" if g.by == "direction" else "covector")
     segs = [(tuple(e.verts[0].co), tuple(e.verts[1].co))
-            for e in bm.edges if _edge_passes(e, g.by, g.vec)]
+            for e in bm.edges if _edge_passes(e, g.by, vec)]
     bm.free(); bpy.data.objects.remove(obj, do_unlink=True)
     return segs
 

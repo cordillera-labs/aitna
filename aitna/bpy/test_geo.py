@@ -6401,7 +6401,7 @@ def test_bevel_cuts():
             (half("post") + " |> move((2, 1, 0))", (1.4, 0.9, 0.1), (2.3, 0.9, 0.1)),
             (half("post") + " |> rotz(pi)", (0.6, 0.1, 0.1), (-0.3, 0.1, 0.1)),
             (half("post") + " |> scale((-2, 1, 1))", (1.2, -0.1, 0.1), (-0.6, -0.1, 0.1)),
-            (half("(post |> rotz(pi))"), (-0.3, -0.1, 0.1), (0.6, -0.1, 0.1)),
+            (half("(post |> rotz(pi))"), (-0.3, 0.1, 0.1), (0.6, 0.1, 0.1)),
             (half("(post |> scale((-2, 1, 1)))"), (-0.6, -0.1, 0.1), (1.2, -0.1, 0.1))):
         vs = [v.co for v in make(part).vertices]
         at = [any((q - Vector(p)).length < 1e-6 for q in vs) for p in (first, last)]
@@ -6413,6 +6413,41 @@ def test_bevel_cuts():
         seen = {tuple(round(x, 3) + 0.0 for x in n.vector) for n in me.corner_normals}
         (PASS if len(seen) == want else FAIL).append(
             f"{op}: {len(seen)} directions of the normals, want {want}")
+
+
+def test_edge_selectors():
+    """An edge selector names an edge of the solid, in each pose and beside each hole (AF-214,
+    AF-217). `rust/aitna-core/tests/edge_selectors.rs` holds the same table."""
+    def volume(part):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            "t = shape {\n  let post: Solid = box((-0.6, -0.1, -0.1), (0.3, 0.1, 0.1))\n"
+            "  let e = (∂ (planar(normal: (0, 0, 1)) on post)) ∩ "
+            "(∂ (planar(normal: (0, -1, 0)) on post))\n"
+            "  let tilted = post |> rotx(0.5)\n  let holed = cube((0.68, 0.4, 0.7)) ∖ cyl(0.1, 3)\n"
+            "  let stepped = cube(1) ∪ (cube(0.4) |> move((0, 0, 0.5)))\n"
+            f"  part p = {part}\n}}"), {})
+        me = objs[0].data
+        me.calc_loop_triangles()
+        return sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+
+    def rim(s):
+        return f"(∂ (planar(normal: (0, 0, 1)) on {s})) ∩ (∂ (planar(normal: (0, -1, 0)) on {s}))"
+    rows = []
+    for pose in ("", " |> move((1, 2, 3))", " |> rotz(0.7)", " |> rotx(1)", " |> rotx(pi / 2)",
+                 " |> scale((-1, 1, 1))"):
+        rows += [("post |> bevel(e, radius: 0.06)" + pose, 0.0018 * 0.9),
+                 ("post |> bevel(edges(post, direction: (1, 0, 0)), radius: 0.03)" + pose,
+                  4 * 0.00045 * 0.9)]
+    rows += [(f"tilted |> bevel({rim('tilted')}, radius: 0.06)", 0.0018 * 0.9),
+             (f"holed |> bevel({rim('holed')}, radius: 0.057)", 0.057 ** 2 / 2 * 0.68),
+             ("stepped |> bevel(∂ (planar(normal: (0, 0, 1)) on stepped), radius: 0.05)",
+              4 * 0.05 ** 2 / 2 * 0.4 - 4 * 0.05 ** 3 / 3)]
+    for part, removed in rows:
+        got = volume(part.split(" |> bevel")[0]) - volume(part)
+        (PASS if abs(got - removed) < 2e-6 else FAIL).append(
+            f"{part}: removes {got}, want {removed}")
 
 
 def test_texture_space_follows_placement():
@@ -6532,6 +6567,7 @@ def main():
     test_made_selector()
     test_bevel_after_flat_boolean()
     test_bevel_cuts()
+    test_edge_selectors()
     test_texture_space_follows_placement()
     test_charted_marks()
     test_relief_fuzz()

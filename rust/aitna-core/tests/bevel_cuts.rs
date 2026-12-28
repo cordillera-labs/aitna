@@ -74,7 +74,8 @@ fn a_transform_after_the_cut_does_not_swap_its_ends() {
     // a transform INSIDE the solid of the selector comes first: the order reads its result
     for (pose, first, last) in [
         (" |> move((2, 1, 0))", [1.4, 0.9, 0.1], [2.3, 0.9, 0.1]),
-        (" |> rotz(pi)", [-0.3, -0.1, 0.1], [0.6, -0.1, 0.1]),
+        // the front of the post, which the turn put at the back
+        (" |> rotz(pi)", [-0.3, 0.1, 0.1], [0.6, 0.1, 0.1]),
         (" |> scale((-2, 1, 1))", [-0.6, -0.1, 0.1], [1.2, -0.1, 0.1]),
     ] {
         let part = half(&format!("(post{pose})"));
