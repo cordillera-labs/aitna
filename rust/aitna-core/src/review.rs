@@ -22,11 +22,13 @@
 //! | `B-SEAM` | animation | `realize.py::seam_advisories` |
 //! | `B-HIDDEN` | animation | `realize.py::hidden_advisories` |
 //! | `B-OVERLAP` | animation | `render.py::overlap_pairs` + `_overlap_depth` |
+//! | `B-CLASH` | animation | `render.py::clash_advisories` (`review/clash.rs`) |
 //! | `B-FINISH-EMPTY` | all | `render.py::apply_finishes` (the miss list) |
 //! | `B-FINISH-AMBIGUOUS` | all | `render.py::apply_finishes` + `_face_components` |
 //!
-//! The remaining 4 codes of the ladder stay in the Blender back end. The
-//! differential instrument that grades this port is
+//! `B-DETACH` and `B-DECAL-DIST-CYL` stay in the Blender back end.
+//! When the tier asks for one of them and the asset has a subject for it, the
+//! review SAYS that it did not measure it: [`Review::not_run`]. The differential instrument that grades this port is
 //! `grammar_freeze/geo_review_equiv.py`; its Blender side is
 //! `tools/dump_review.py`.
 //!
@@ -73,6 +75,12 @@ use crate::realize::{realize_value, rest_part_worlds, Mesh};
 use crate::seat_declines::SeatDecline;
 use crate::synthesize::point_tri_dist2;
 
+mod clash;
+mod coverage;
+
+pub use clash::{Clash, ClashSamples};
+pub use coverage::{Motion, NotRun, Reason};
+
 /// The reference's island cap (`render.py::_contact_analysis`, `cap=600`).
 /// Above it the reference returns an EMPTY contact graph, which makes every
 /// unrelated part read as floating. Reproduced exactly: it is a verdict, not an
@@ -113,6 +121,27 @@ impl Tier {
             _ => None,
         }
     }
+
+    /// The most work that `B-CLASH` spends at this tier, in contact triangles
+    /// (see `review/clash.rs`, "The ceiling"). A pair over it is refused and named
+    /// in [`Review::not_run`]. The heaviest corpus asset is `block_and_tackle`:
+    /// 126 000 at `animation` and 208 000 at `mechanism`.
+    pub fn clash_ceiling(self) -> u64 {
+        match self {
+            Tier::Off | Tier::Standard => 0,
+            Tier::Animation => 250_000,
+            Tier::Mechanism => 400_000,
+        }
+    }
+}
+
+/// The knobs of one review. The default is the contract of the tier.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options {
+    /// The pose counts of `B-CLASH`.
+    pub clash_samples: ClashSamples,
+    /// A ceiling other than [`Tier::clash_ceiling`].
+    pub clash_ceiling: Option<u64>,
 }
 
 /// One advisory. `parts` is the advisory's SUBJECT set, which is what the
@@ -152,11 +181,59 @@ pub struct Review {
     /// probes area-weighted POLYGONS and the port welded TRIANGLES, so the two
     /// numbers agree in magnitude and not to the last digit.
     pub overlap_pairs: Vec<(String, String, f64)>,
+    /// The pairs that `B-CLASH` reported, with the depth that the verdict rests
+    /// on. The depth is evidence, like the depth of [`Review::overlap_pairs`].
+    pub clashes: Vec<Clash>,
+    /// The rules that the tier asks for and the review did not complete, one row
+    /// each. EMPTY means that every such rule ran: only then is a short
+    /// advisory list a clean bill. See [`NotRun`].
+    pub not_run: Vec<NotRun>,
     /// The island count the contact analysis measured.
     pub islands: usize,
     /// Whether the island count passed [`ISLAND_CAP`], which empties the contact
     /// graph.
     pub islands_capped: bool,
+}
+
+impl Review {
+    /// The `aitna review --json` envelope. The CLI and the wasm crate both send
+    /// this value, so the two front ends cannot disagree about a field name.
+    ///
+    /// It carries more than the advisories. `not_run` is the other half of the
+    /// verdict: the rules that this review did not complete. `parts` and
+    /// `part_errors` let the differential EXCUSE a part the port cannot realize
+    /// rather than read its silence as a clean bill, and `islands` /
+    /// `islands_capped` expose the one contact-analysis constant that can move a
+    /// verdict on its own ([`ISLAND_CAP`]). `finish_errors` is the same excuse
+    /// one rule narrower: a finish construct the resolver declines excuses the
+    /// `B-FINISH-*` codes on that asset alone, because no geometry code reads a
+    /// finish. `finish_components` carries the disjoint-face count of each
+    /// region that `B-FINISH-AMBIGUOUS` decides on, so the differential grades
+    /// the NUMBER and not only the `> 1` predicate.
+    pub fn envelope(&self, path: &str, shape: &str, tier: Tier) -> serde_json::Value {
+        serde_json::json!({
+            "aitna_review": 1,
+            "path": path,
+            "shape": shape,
+            "tier": format!("{tier:?}").to_lowercase(),
+            "parts": self.parts,
+            "part_errors": self.part_errors,
+            "finish_errors": self.finish_errors,
+            "finish_components": self.finish_components,
+            "islands": self.islands,
+            "islands_capped": self.islands_capped,
+            "overlap_pairs": self.overlap_pairs,
+            "clashes": self.clashes.iter().map(|c| serde_json::json!({
+                "parts": c.parts, "depth": c.depth, "rest": c.rest, "at": c.at,
+            })).collect::<Vec<_>>(),
+            "advisories": self.advisories.iter().map(|a| serde_json::json!({
+                "code": a.code,
+                "parts": a.parts,
+                "msg": a.msg,
+            })).collect::<Vec<_>>(),
+            "not_run": self.not_run.iter().map(NotRun::to_json).collect::<Vec<_>>(),
+        })
+    }
 }
 
 /// The reference's object name for an IR part id — `render.build` flattens the
@@ -1766,7 +1843,7 @@ fn hidden_advisories(parts: &[(String, Mesh)], boxes: &[(Vec3, Vec3)]) -> Vec<Ad
 //   contact band, the breakpoints `0 = t₀ < t₁ < … < t_k = 1` are the segment's
 //   proper crossings of `Y`'s triangles ([`seg_crosses_tri`], four `orient3d`
 //   signs), and `M` takes the midpoint of each `[tᵢ, tᵢ₊₁]`.
-// * `d(c, ∂Y)` is the Euclidean distance to `Y`'s surface ([`Bvh::nearest`]),
+// * `d(c, ∂Y)` is the Euclidean distance to `Y`'s surface ([`Bvh::depth_beyond`]),
 //   and `[ c ∈ int Y ]` is `Y`'s own BOX and then the exact STRICT interior
 //   test [`classify`]. The box is part of the predicate — see [`overlap_depth`].
 //
@@ -1869,9 +1946,24 @@ fn plane_param(p: Vec3, q: Vec3, t: [Vec3; 3]) -> Option<f64> {
 /// `d(·, ∂y)` is 1-Lipschitz along the edge. The maximum is the same whatever
 /// order the candidates are read in; only the cost changes, and the reference
 /// does not finish `solar_concentrator` without it.
-fn overlap_depth(x: &Island, y: &Island, band: &HashSet<usize>) -> f64 {
-    let Some(ybvh) = &y.bvh else { return 0.0 };
-    let mut worst = 0.0f64;
+///
+/// `floor` is a depth that the caller already has: the answer is
+/// `max(floor, pen(x, y))`. A candidate deeper than `floor` lies at least
+/// `floor` inside each face of `y`'s box, so a caller with a threshold skips the
+/// shallow candidates before it measures them. `0.0` asks for `pen` itself.
+///
+/// `skip` leaves a candidate out of `C(X, Y)`. It runs only on a candidate that
+/// is strictly inside and deeper than every earlier one. `B-CLASH` uses it to
+/// confirm the parity answer.
+fn overlap_depth(
+    x: &Island,
+    y: &Island,
+    band: &HashSet<usize>,
+    floor: f64,
+    skip: &dyn Fn(Vec3) -> bool,
+) -> f64 {
+    let Some(ybvh) = &y.bvh else { return floor };
+    let mut worst = floor;
     // THE BOX TEST IS PART OF THE PREDICATE, not an optimization. The interior
     // of `y` sits inside `y`'s own box, so a candidate outside that box is
     // outside `y` whatever a parity walk says — and a walk cast from a point on
@@ -1881,17 +1973,24 @@ fn overlap_depth(x: &Island, y: &Island, band: &HashSet<usize>) -> f64 {
     // point 1.62 BELOW the ring inside it and reported a depth larger than the
     // whole ring. This port's own exact walk lost the same way on
     // `beam_scanner`.
-    let strict = |p: Vec3| {
-        (0..3).all(|d| p[d] >= y.lo[d] && p[d] <= y.hi[d]) && classify(y, p) == Side::In
+    //
+    // `d` is the candidate's distance to `∂y`. A point that is clearly off the
+    // surface needs the parity walk alone: a point that [`on_surface`] calls ON
+    // has a computed distance of a few ULP, so the exact test runs only there.
+    let near = 1e-12
+        * (0..3).fold(1.0f64, |m, d| m.max(libm::fabs(y.lo[d])).max(libm::fabs(y.hi[d])));
+    let strict = |p: Vec3, d: f64| {
+        (0..3).all(|k| p[k] >= y.lo[k] && p[k] <= y.hi[k])
+            && if d > near { inside(y, p) } else { classify(y, p) == Side::In }
     };
     // Term 1 — the vertices of `x` strictly inside `y`.
     let mut ranked: Vec<(f64, Vec3)> = Vec::new();
     for &v in &x.verts {
-        if (0..3).any(|d| v[d] < y.lo[d] || v[d] > y.hi[d]) {
+        if (0..3).any(|d| v[d] < y.lo[d] + floor || v[d] > y.hi[d] - floor) {
             continue;
         }
-        if let Some((loc, _)) = ybvh.nearest(y, v) {
-            ranked.push((dist(loc, v), v));
+        if let Some(d) = ybvh.depth_beyond(y, v, floor) {
+            ranked.push((d, v));
         }
     }
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -1899,7 +1998,7 @@ fn overlap_depth(x: &Island, y: &Island, band: &HashSet<usize>) -> f64 {
         if d <= worst {
             break;
         }
-        if strict(v) {
+        if strict(v, d) && !skip(v) {
             worst = d;
             break;
         }
@@ -1918,8 +2017,9 @@ fn overlap_depth(x: &Island, y: &Island, band: &HashSet<usize>) -> f64 {
         let (p, q) = (x.verts[e[0]], x.verts[e[1]]);
         let half = 0.5 * dist(p, q);
         let mid = along(p, q, 0.5);
-        if let Some((loc, _)) = ybvh.nearest(y, mid) {
-            bounded.push((dist(loc, mid) + half, p, q));
+        // An edge whose bound is not over `worst` is never read.
+        if let Some(d) = ybvh.depth_beyond(y, mid, worst - half) {
+            bounded.push((d + half, p, q));
         }
     }
     bounded.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -1947,8 +2047,8 @@ fn overlap_depth(x: &Island, y: &Island, band: &HashSet<usize>) -> f64 {
         here.clear();
         for w in cuts.windows(2) {
             let c = along(p, q, 0.5 * (w[0] + w[1]));
-            if let Some((loc, _)) = ybvh.nearest(y, c) {
-                here.push((dist(loc, c), c));
+            if let Some(d) = ybvh.depth_beyond(y, c, worst) {
+                here.push((d, c));
             }
         }
         here.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -1956,7 +2056,7 @@ fn overlap_depth(x: &Island, y: &Island, band: &HashSet<usize>) -> f64 {
             if d <= worst {
                 break;
             }
-            if strict(c) {
+            if strict(c, d) && !skip(c) {
                 worst = d;
                 break;
             }
@@ -2087,7 +2187,8 @@ fn overlap_pairs(
                 solids[k].as_ref().expect("just built"),
             );
             let depth =
-                overlap_depth(si, sk, &band_i).max(overlap_depth(sk, si, &band_k));
+                overlap_depth(si, sk, &band_i, 0.0, &|_| false)
+                    .max(overlap_depth(sk, si, &band_k, 0.0, &|_| false));
             if depth > eps {
                 out.push((parts[i].0.clone(), parts[k].0.clone(), depth));
             }
@@ -2437,17 +2538,27 @@ fn finish_advisories(
 /// open a collector; the code then stays silent, exactly as the reference stays
 /// silent when `E.EVAL_SEAT_DECLINES` is empty.
 ///
+/// `motion` is the source program behind `ir`, which a rule about motion needs.
+/// Without it such a rule gives a [`Review::not_run`] row, never a silent pass.
+///
 /// The advisories come back sorted by `(code, parts)` — a differential compares
 /// SETS, and a stable order keeps a diff readable.
-pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline]) -> Review {
+pub fn review(
+    ir: &AssetIR,
+    body: &[Stmt],
+    tier: Tier,
+    declines: &[SeatDecline],
+    motion: Option<&Motion<'_>>,
+    opts: Options,
+) -> Review {
     let _t = crate::timings::span(crate::timings::Stage::Review);
     let mut out = Review::default();
     if tier == Tier::Off {
         return out;
     }
-    // A side or region finish resolves on the LOCAL mesh, so keep one only when
-    // the manifest carries such a target.
-    let want_local = ir.finishes.iter().any(|f| {
+    // A side or region finish resolves on the LOCAL mesh, and `B-CLASH` poses it.
+    // Keep one only when the manifest carries such a target or a joint can move.
+    let want_local = (tier >= Tier::Animation && !ir.joints.is_empty()) || ir.finishes.iter().any(|f| {
         matches!(
             f.get("target")
                 .and_then(|t| t.get(0))
@@ -2527,6 +2638,30 @@ pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline])
         pairs.sort_by(|a, b| b.2.total_cmp(&a.2));
         advisories.extend(overlap_advisory(&pairs));
         out.overlap_pairs = pairs;
+    }
+    let channels = motion
+        .filter(|_| tier >= Tier::Animation)
+        .map(|m| m.channels(ir));
+    out.not_run = coverage::unported(ir, tier, channels.as_deref());
+    if let (Some(m), Some(ch)) = (motion, &channels) {
+        let _t = crate::timings::span_labelled(crate::timings::Stage::Review, || "B-CLASH".into());
+        out.not_run.extend(clash::undersampled(ir, ch, opts.clash_samples, tier));
+        match clash::plan(ir, m, ch, opts.clash_samples, tier) {
+            Ok(poses) => {
+                let ceiling = opts.clash_ceiling.unwrap_or(tier.clash_ceiling());
+                let (hits, refused) = clash::sweep(ir, &locals, &poses, tier, ceiling);
+                advisories.extend(hits.iter().map(|c| clash::advisory(c, tier)));
+                out.clashes = hits;
+                out.not_run.extend(clash::refusal(refused, ceiling));
+            }
+            // The reference returns an empty list here, which reads as clean.
+            Err(why) => out.not_run.push(NotRun {
+                code: "B-CLASH".into(),
+                reason: Reason::Error,
+                msg: format!("a pose of the sweep does not compile: {why}"),
+                pairs: Vec::new(),
+            }),
+        }
     }
 
     advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));
@@ -2841,45 +2976,46 @@ impl Bvh {
         out
     }
 
-    /// The point of the island's surface NEAREST to `p`, and the unit winding
-    /// normal of the triangle that carries it — `BVHTree.find_nearest(p)`'s first
-    /// two returns, which the reference reads in `_overlap_depth`.
+    /// The distance from `p` to the island's surface when it is over `lim`, else
+    /// `None`: `BVHTree.find_nearest(p)` of the reference, for a caller that has
+    /// no use for a distance of `lim` or less. A `lim` under zero asks for every
+    /// distance. An island with no triangle answers `None`, and a triangle with
+    /// no area carries no surface and is skipped.
     ///
-    /// This is the boolean [`Bvh::near`] widened into a measurement: `near` asks
-    /// whether a surface is inside a radius, and this answers WHERE the surface
-    /// is and WHICH WAY it faces. A triangle with no area carries no normal and
-    /// is skipped. The answer is `None` only for an island with no triangle.
-    ///
-    /// The traversal prunes a node whose box is strictly farther than the best
-    /// point so far, so the answer does not depend on the tree's shape except
-    /// where two triangles are exactly equidistant.
-    fn nearest(&self, island: &Island, p: Vec3) -> Option<(Vec3, Vec3)> {
+    /// The walk visits the NEARER child first and prunes a node whose box is
+    /// farther than the best point so far. It stops at the first point within
+    /// `lim`, which is what makes a contact cheap: most candidates of a flush
+    /// pair lie on the surface. The answer does not depend on the tree's shape.
+    fn depth_beyond(&self, island: &Island, p: Vec3, lim: f64) -> Option<f64> {
+        let stop = if lim < 0.0 { f64::NEG_INFINITY } else { lim * lim };
         let mut best = f64::INFINITY;
-        let mut out: Option<(Vec3, Vec3)> = None;
-        let mut stack = vec![0usize];
-        while let Some(i) = stack.pop() {
-            let n = &self.nodes[i];
-            if box_dist2(n.lo, n.hi, p) > best {
+        let mut stack = vec![(box_dist2(self.nodes[0].lo, self.nodes[0].hi, p), 0usize)];
+        while let Some((d, i)) = stack.pop() {
+            if d >= best {
                 continue;
             }
+            let n = &self.nodes[i];
             if n.count > 0 {
                 for &t in &self.order[n.start..n.start + n.count] {
                     let tri = tri_of(island, t);
-                    let Some(nrm) = tri_unit_normal(tri) else { continue };
-                    let q = point_tri_closest(p, tri);
-                    let d = sub(q, p);
-                    let d2 = dot(d, d);
-                    if d2 < best {
+                    let q = sub(point_tri_closest(p, tri), p);
+                    let d2 = dot(q, q);
+                    if d2 < best && tri_unit_normal(tri).is_some() {
+                        if d2 <= stop {
+                            return None;
+                        }
                         best = d2;
-                        out = Some((q, nrm));
                     }
                 }
             } else {
-                stack.push(n.left);
-                stack.push(n.right);
+                let at = |c: usize| (box_dist2(self.nodes[c].lo, self.nodes[c].hi, p), c);
+                let (l, r) = (at(n.left), at(n.right));
+                let (near, far) = if l.0 <= r.0 { (l, r) } else { (r, l) };
+                stack.push(far);
+                stack.push(near);
             }
         }
-        out
+        best.is_finite().then(|| best.sqrt())
     }
 
     /// Is `p` within `eps` of the island's surface? (`BVHTree.find_nearest(v,
@@ -3115,36 +3251,57 @@ fn orient2d_exact(a: Vec3, b: Vec3, c: Vec3) -> f64 {
 
 /// `sign · x · y` as an exact pair `(hi, lo)` with `hi + lo == sign·x·y`. The
 /// fused multiply-add is what makes the remainder exact.
+///
+/// A target without a fused instruction (wasm, and x86-64 at its baseline) runs
+/// `mul_add` in software, which is slow. The remainder of a product far from
+/// the ends of the exponent range is the same float by Dekker's splitting, so
+/// that is the usual path, and `mul_add` decides the rest.
 fn two_product(x: f64, y: f64, sign: f64) -> (f64, f64) {
+    const SPLIT: f64 = 134_217_729.0; // 2²⁷ + 1
     let hi = x * y;
-    let lo = x.mul_add(y, -hi);
+    let safe = |v: f64| (1e-120..1e120).contains(&libm::fabs(v));
+    let lo = if safe(x) && safe(y) {
+        let (cx, cy) = (SPLIT * x, SPLIT * y);
+        let (xh, yh) = (cx - (cx - x), cy - (cy - y));
+        let (xl, yl) = (x - xh, y - yh);
+        xl * yl - (((hi - xh * yh) - xl * yh) - xh * yl)
+    } else {
+        x.mul_add(y, -hi)
+    };
     (sign * hi, sign * lo)
 }
 
 /// Grow a non-overlapping expansion by one float, EXACTLY — Shewchuk's
 /// `grow_expansion` with zero elimination. The components stay non-overlapping
 /// and increase in magnitude, so the last one carries the sum's sign.
+///
+/// It writes in place: each step writes at most one component and reads one, so
+/// the write never passes the read. The exact predicates call it 48 times for
+/// one determinant, and an allocation for each call was a third of the cost of a
+/// flush contact.
 fn expansion_add(e: &mut Vec<f64>, b: f64) {
     if b == 0.0 {
         return;
     }
     let mut q = b;
-    let mut out: Vec<f64> = Vec::with_capacity(e.len() + 1);
-    for &ei in e.iter() {
+    let mut kept = 0;
+    for i in 0..e.len() {
+        let ei = e[i];
         // `two_sum`: `s + err == q + ei` exactly, for any two floats.
         let s = q + ei;
         let bv = s - q;
         let av = s - bv;
         let err = (q - av) + (ei - bv);
         if err != 0.0 {
-            out.push(err);
+            e[kept] = err;
+            kept += 1;
         }
         q = s;
     }
+    e.truncate(kept);
     if q != 0.0 {
-        out.push(q);
+        e.push(q);
     }
-    *e = out;
 }
 
 // ------------------------------------- the boundary, decided exactly -------
@@ -3242,7 +3399,7 @@ fn on_surface(solid: &Island, p: Vec3) -> bool {
 /// Does the triangle carry `p`? Exactly: `p` lies in its plane by [`orient3d`],
 /// and inside its edges by three [`orient2d`] signs in a projection the
 /// triangle has area in. A triangle with NO area carries no surface and is
-/// skipped, the same rule [`Bvh::nearest`] applies to a normal.
+/// skipped, the same rule [`Bvh::depth_beyond`] applies.
 fn tri_carries(t: [Vec3; 3], p: Vec3) -> bool {
     if orient3d(t[0], t[1], t[2], p) != 0.0 {
         return false;
@@ -3515,6 +3672,23 @@ fn mul(a: Vec3, s: f64) -> Vec3 {
 
 #[cfg(test)]
 mod tests {
+    /// Dekker's remainder is the fused remainder, bit for bit, inside the range
+    /// that [`two_product`] gives it, and the ends fall back.
+    #[test]
+    fn two_product_matches_the_fused_remainder() {
+        let mut x = 0.734_512_9_f64;
+        for i in 0..20_000 {
+            x = (x * 7919.123).fract() + 1e-9;
+            let y = (x * 104_729.77).fract() - 0.5;
+            let (a, b) = (x * 10f64.powi(i % 60 - 30), y * 10f64.powi(i % 37 - 18));
+            assert_eq!(super::two_product(a, b, 1.0), (a * b, a.mul_add(b, -(a * b))));
+        }
+        for (a, b) in [(0.0, 3.0), (1e-200, 1e-120), (1e200, 1e100), (-0.0, 1.0)] {
+            let (hi, lo) = super::two_product(a, b, -1.0);
+            assert_eq!((hi, lo), (-(a * b), -a.mul_add(b, -(a * b))));
+        }
+    }
+
     use super::*;
     use crate::realize::{bm_box, bm_sphere};
 
@@ -4388,20 +4562,21 @@ mod tests {
         );
     }
 
+    /// The distance query of the depth measure: the distance to the surface from
+    /// either side, and `None` at or under the limit.
     #[test]
-    fn the_nearest_query_answers_the_point_and_its_facing() {
+    fn the_depth_query_answers_the_distance_beyond_a_limit() {
         let solid = solid_of(&bm_box([0.0; 3], [1.0, 1.0, 1.0]));
         let bvh = solid.bvh.as_ref().expect("a box has triangles");
-        // A point inside, just under the +Z face: the nearest surface is that
-        // face, and its outward normal points +Z.
-        let (loc, n) = bvh.nearest(&solid, [0.5, 0.5, 0.9]).expect("a hit");
-        assert!((loc[2] - 1.0).abs() < 1e-12);
-        assert!((n[2] - 1.0).abs() < 1e-12);
-        // So the penetration reads +0.1: the probe is 0.1 UNDER the face.
-        assert!((dot(n, sub(loc, [0.5, 0.5, 0.9])) - 0.1).abs() < 1e-12);
-        // A point outside reads a NEGATIVE penetration, which the depth ignores.
-        let (loc, n) = bvh.nearest(&solid, [0.5, 0.5, 1.1]).expect("a hit");
-        assert!(dot(n, sub(loc, [0.5, 0.5, 1.1])) < 0.0);
+        for p in [[0.5, 0.5, 0.9], [0.5, 0.5, 1.1]] {
+            let d = bvh.depth_beyond(&solid, p, -1.0).expect("a hit");
+            assert!((d - 0.1).abs() < 1e-12, "{d}");
+            assert_eq!(bvh.depth_beyond(&solid, p, 0.05), Some(d));
+            assert_eq!(bvh.depth_beyond(&solid, p, 0.11), None);
+        }
+        // On the surface: a distance of 0 is an answer only below a limit of 0.
+        assert_eq!(bvh.depth_beyond(&solid, [0.5, 0.5, 1.0], -1.0), Some(0.0));
+        assert_eq!(bvh.depth_beyond(&solid, [0.5, 0.5, 1.0], 0.0), None);
     }
 
     /// `depth(a, b)` of the section note, over two whole meshes.
@@ -4412,7 +4587,8 @@ mod tests {
             sb.bvh.as_ref().expect("a triangle"),
         );
         let (band_a, band_b) = ba.overlap_bands(&sa, bb, &sb);
-        overlap_depth(&sa, &sb, &band_a).max(overlap_depth(&sb, &sa, &band_b))
+        overlap_depth(&sa, &sb, &band_a, 0.0, &|_| false)
+            .max(overlap_depth(&sb, &sa, &band_b, 0.0, &|_| false))
     }
 
     /// PROPERTY 3 — flush contact measures EXACTLY zero, on the shared face and

@@ -1,0 +1,22 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "cyl_band__0__stud",
+    "cyl_band__1__stud",
+    "cyl_bot",
+    "cyl_top",
+    "ext_bot",
+    "ext_top",
+    "lft_top",
+    "rev_end",
+    "rev_start",
+    "swp_top"
+  ],
+  "pieces": 9,
+  "rel": "aitna/eval/programs/cap_probe.aitna",
+  "shape": "cap_probe",
+  "tier": "mechanism"
+}

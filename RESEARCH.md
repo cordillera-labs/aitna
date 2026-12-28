@@ -6521,3 +6521,71 @@ and CPU time.
   additions, so 4,563 calls were 9 % of the instructions.
 - **Compare the PARTS of two rationals in a test, not the values.** The wire
   writes the numerator and the denominator, and `new_raw` does not reduce them.
+
+## The corpus spells `axis(…)` in ONE way, so no gate saw a NAMED line fail (2026-12-28)
+
+`let ln: Path = segment(a, b)` then `hinge p to:(axis(ln))` checked clean in both
+kernels. Rust compiled the joint about +Z through the origin, with no diagnostic.
+`compile::eval_anchor_both` matched a LITERAL `segment(…)` argument only, and
+`eval_direct_joints` drops a target error. Python read the segment.
+
+Both kernels also shared a fault: `axis(<solid>)`, `axis(<curve>)` and
+`axis(<number>)` gave a default or a meaningless direction. A differential gate
+cannot see a fault that both sides have.
+
+**Why the harness was green:** each `axis(…)` in the corpus holds an inline
+`segment(…)`. A differential gate covers the spellings of its inputs, not the
+language.
+
+**The gate that covers it:** `rust/aitna-core/tests/axis_named_line.rs` moves each
+line of the corpus into a `let` and requires the same joints and anchors. To give
+an expression a name does not change its value. This law needs no second kernel, so
+it also finds a fault that both kernels have.
+
+**The rule now:** `axis(…)` takes a straight line or a direction. The checker gives
+`E-SORT` for a solid, a surface, a number or a known curve. A value that only
+evaluation can see gives a skip row that names the joint.
+
+## A depth measured on a mesh moves when the solid does not (2026-12-28)
+
+`overlap_depth` takes the maximum over vertices and chord midpoints. Its value is
+exact and order-free for ONE pose, and it is a lower bound of the depth of the two
+solids. Compare it between two poses and the bound itself moves:
+
+- **A turning wheel.** `mining_crawler`'s wheel turns on its own axle inside the
+  bogie beam. The overlap of the solids is constant, and the measure goes from
+  0.020 to 0.047, because the chords of the wheel's caps turn.
+- **A tilting fork.** `solar_concentrator`'s forks are 0.040 deep in the
+  reflectors in every pose. The measure reads 0.023 at rest.
+
+A dense sampling of the intersection volume, on Blender's own meshes, found both.
+The two kernels agreed with each other, because they share the measure. **When two
+kernels share a definition, their agreement does not test the definition.**
+
+## The parity walk calls a point in the air inside when the ray clips a corner (2026-12-28)
+
+`review.rs::inside` and `realize.py::bvh_parity_inside` step `1e-4` past each
+crossing, so that a doubled face counts once. A ray that enters and leaves a corner
+within `1e-4` then counts one crossing where the solid has two, and the point reads
+as inside. Measured on `turbine_intake`: a point of the lip read 0.101 deep in the
+rotor, and the lip is 0.09 thick. `B-OVERLAP` asks few points and meets such a ray
+rarely. `B-CLASH` asks thousands, so it confirms its witness with the winding
+number (`review/clash.rs::winds`). `B-OVERLAP` still has the walk alone (TECH_DEBT).
+
+## A channel that runs `c` cycles in the shared loop is sampled at `n / gcd(n, c)` phases (2026-12-28)
+
+`harbor_crane` runs `spreader_extend` 12 times in its loop. The 12 samples of
+`B-CLASH` read it at ONE phase, so the spreader holds still in the sweep. 7 corpus
+assets have a channel that 12 samples read at fewer than 6 phases. This is the mechanism of the note on
+`W-ANIM-DEAD` in `anim.rs`. 13 samples read each channel at 13 phases.
+
+## Two costs that made the exact measure slow, and neither moved a verdict (2026-12-28)
+
+A flush contact puts most candidates ON the other surface. `expansion_add`
+allocated a vector for each of the 48 terms of an exact `orient3d`, and the
+nearest-point query measured each candidate to the end, although a candidate at a
+depth under the best one cannot count. An in-place expansion and a query with a
+limit (`Bvh::depth_beyond`) took the `mechanism` sweep of the corpus from 18.8 s to
+10.3 s.
+`f64::mul_add` is a software routine in wasm and on baseline x86-64, so
+`two_product` uses Dekker's splitting inside the safe exponent range.

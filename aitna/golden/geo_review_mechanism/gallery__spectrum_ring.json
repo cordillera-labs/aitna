@@ -1,0 +1,31 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 19,
+  "ok": true,
+  "parts": [
+    "bars__0__stem",
+    "bars__10__stem",
+    "bars__11__stem",
+    "bars__12__stem",
+    "bars__13__stem",
+    "bars__14__stem",
+    "bars__15__stem",
+    "bars__16__stem",
+    "bars__17__stem",
+    "bars__1__stem",
+    "bars__2__stem",
+    "bars__3__stem",
+    "bars__4__stem",
+    "bars__5__stem",
+    "bars__6__stem",
+    "bars__7__stem",
+    "bars__8__stem",
+    "bars__9__stem",
+    "dais"
+  ],
+  "pieces": 19,
+  "rel": "aitna/gallery/spectrum_ring.aitna",
+  "shape": "spectrum_ring",
+  "tier": "mechanism"
+}

@@ -1,0 +1,18 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "back_frame",
+    "feet",
+    "front_frame",
+    "panel",
+    "ridge",
+    "stand"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/solar_tracker.aitna",
+  "shape": "solar_tracker",
+  "tier": "mechanism"
+}

@@ -1,0 +1,205 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "hoist_cable_port",
+        "machine_room"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "hoist_cable_port",
+        "spreader_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "hoist_cable_port",
+        "tower_column"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "hoist_cable_stbd",
+        "spreader_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "jib_boom",
+        "spreader_side_b"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "jib_boom",
+        "spreader_side_c"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "machine_room",
+        "trolley_car"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "machine_room",
+        "trolley_wheels"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "spreader_body",
+        "tower_column"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "spreader_body",
+        "twistlock_bl"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "spreader_body",
+        "twistlock_br"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "spreader_body",
+        "twistlock_fl"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "spreader_body",
+        "twistlock_fr"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "spreader_side_a",
+        "tower_column"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "spreader_side_b",
+        "tie_front"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "spreader_side_c",
+        "tie_front"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "spreader_side_c",
+        "tower_column"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "tower_column",
+        "trolley_car"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "tower_column",
+        "trolley_wheels"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "tower_column",
+        "twistlock_bl"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 32,
+  "ok": true,
+  "parts": [
+    "counter_jib",
+    "counterweight",
+    "hoist_cable_port",
+    "hoist_cable_stbd",
+    "jib_boom",
+    "leg_bl",
+    "leg_br",
+    "leg_fl",
+    "leg_fr",
+    "machine_room",
+    "mast_arm",
+    "rail_back",
+    "rail_front",
+    "rail_left",
+    "rail_right",
+    "spreader_body",
+    "spreader_side_a",
+    "spreader_side_b",
+    "spreader_side_c",
+    "tie_back",
+    "tie_front",
+    "tower_column",
+    "trolley_car",
+    "trolley_wheels",
+    "twistlock_bl",
+    "twistlock_br",
+    "twistlock_fl",
+    "twistlock_fr",
+    "wheel_bl",
+    "wheel_br",
+    "wheel_fl",
+    "wheel_fr"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/harbor_crane.aitna",
+  "shape": "harbor_crane",
+  "tier": "mechanism"
+}

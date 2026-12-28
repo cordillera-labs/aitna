@@ -1,0 +1,20 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "base",
+    "collar_high_ring",
+    "collar_low_ring",
+    "finial",
+    "lamp_cage",
+    "lamp_core",
+    "mast_braces",
+    "mast_posts"
+  ],
+  "pieces": 6,
+  "rel": "aitna/eval/programs/beacon_tower.aitna",
+  "shape": "beacon_tower",
+  "tier": "mechanism"
+}

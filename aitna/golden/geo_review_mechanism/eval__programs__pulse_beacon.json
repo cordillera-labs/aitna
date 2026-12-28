@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "collar",
+    "dome",
+    "feet",
+    "housing"
+  ],
+  "pieces": 6,
+  "rel": "aitna/eval/programs/pulse_beacon.aitna",
+  "shape": "pulse_beacon",
+  "tier": "mechanism"
+}

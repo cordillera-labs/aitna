@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "blended",
+    "chained",
+    "default_k",
+    "piped",
+    "zero_k"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/smoothmin_probe.aitna",
+  "shape": "smoothmin_probe",
+  "tier": "mechanism"
+}

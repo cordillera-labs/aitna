@@ -1,0 +1,20 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "corner",
+    "global_named",
+    "nut",
+    "nut_fillet",
+    "nut_round",
+    "posted",
+    "rim_inline",
+    "rim_named"
+  ],
+  "pieces": 8,
+  "rel": "aitna/eval/programs/boundary_probe.aitna",
+  "shape": "boundary_probe",
+  "tier": "mechanism"
+}
