@@ -4204,65 +4204,12 @@ impl Sem {
         self.pop();
     }
 
-    /// Faithful port of `_charted_binding` (checker.py 4611): is `name` bound to a
-    /// charted-mark construction — a SINGLE `<disc/quad> on <face>` (optionally
-    /// `@ (u,v)`), or a DISTRIBUTED `<grid/linear/ring/radial> on <face> of
-    /// { <disc/quad> }` / `of [<disc/quad>, …]`? The CHARTED type facet alone is
-    /// insufficient (a distributed mark does not carry it), so this inspects the
-    /// DEFINING EXPRESSION structurally through the AST's `At`/`Clause` wrappers.
-    /// `prim_kind ∈ {disc, quad}` covers the heads disc/quad + circle/rect/square/
-    /// plane (their `PRIM_HEAD_ALIASES`).
+    /// `_charted_binding` (`checker.py`): is `name` bound to a charted-mark
+    /// construction ([`mark_host`])? The CHARTED type facet alone is insufficient (a
+    /// distributed mark does not carry it).
     fn is_charted_binding(&self, name: &str) -> bool {
-        let is_dq =
-            |k: &str| matches!(k, "disc" | "quad" | "circle" | "rect" | "square" | "plane");
-        let Some(body) = self.shape_body.as_ref() else {
-            return false;
-        };
-        // The defining expr (last binding wins — the order-independent defmap).
-        let mut def: Option<&Expr> = None;
-        for st in body {
-            match &st.kind {
-                StmtKind::Named { name: n, value, .. } if n == name => def = Some(value),
-                StmtKind::Let { name: n, value, .. } | StmtKind::Def { name: n, value }
-                    if n == name =>
-                {
-                    def = Some(value)
-                }
-                _ => {}
-            }
-        }
-        let Some(mut e) = def else {
-            return false;
-        };
-        // `<mark> @ (u,v)` → the mark itself.
-        if let ExprKind::At(base, _) = &e.kind {
-            e = base;
-        }
-        let (_, _, _, clauses) = peel_clauses(e);
-        if !clauses.iter().any(|(w, _)| w == "on") {
-            return false;
-        }
-        let Some(h) = ref_call_head(e) else {
-            return false;
-        };
-        if is_dq(h) {
-            return true; // single charted mark
-        }
-        if matches!(h, "grid" | "linear" | "ring" | "radial") {
-            // distributed mark: `of { <disc/quad> }`
-            if of_block_result(e).and_then(ref_call_head).is_some_and(is_dq) {
-                return true;
-            }
-            // distributed mark cycle: `of [<disc/quad>, …]`
-            if let Some((_, of_arg)) = clauses.iter().find(|(w, _)| w == "of") {
-                if let ExprKind::List(items) = &of_arg.kind {
-                    if items.first().and_then(ref_call_head).is_some_and(is_dq) {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
+        let dm = self.shape_body.as_ref().map(|b| defmap(b)).unwrap_or_default();
+        dm.get(name).is_some_and(|e| mark_host(e, &dm).is_some())
     }
 
     /// `_relief_host_part` (checker.py 4842): the name of the PART a charted-mark
@@ -4555,16 +4502,14 @@ impl Sem {
     }
 
     /// The head word of a mount host for the holed-flat check: the host's own head
-    /// (`annulus(…)`), resolved through ONE `let`/`surface` binding hop for a bare
-    /// Name (checker.py 454-458). `None` if it is not a headed call.
+    /// (`annulus(…)`), resolved through its `let`/`surface` names (`_mount_host`,
+    /// checker.py). `None` if it is not a headed call.
     fn mount_host_head(&self, host: &Expr) -> Option<String> {
-        let resolved = match &host.kind {
-            ExprKind::Name(id) => self
-                .shape_body
-                .as_ref()
-                .and_then(|b| defmap(b).get(id.as_str()).copied())?,
-            _ => host,
-        };
+        let dm = self.shape_body.as_ref().map(|b| defmap(b)).unwrap_or_default();
+        let resolved = follow(host, &dm);
+        if matches!((&host.kind, &resolved.kind), (ExprKind::Name(_), ExprKind::Name(_))) {
+            return None;
+        }
         peeled_head(resolved).map(str::to_string)
     }
 
@@ -4591,19 +4536,12 @@ impl Sem {
     }
 
     /// Is the mount host a `faces … from …` provenance selector — directly, or
-    /// through one `let`/`surface` binding hop in the current shape body?
-    /// (checker.py 434-440: `refgraph.defmap` one-hop, then `head == "faces"` with
-    /// a `from` clause.) Such a host is a Group(Surface) but charts to its single
+    /// through the `let`/`surface` names of the current shape body?
+    /// (`_mount_host`, checker.py: `head == "faces"` with a `from` clause.) Such a host is a Group(Surface) but charts to its single
     /// provenance face, so it passes the Surface gate.
     fn host_is_faces_prov(&self, host: &Expr) -> bool {
-        let resolved: &Expr = match &host.kind {
-            ExprKind::Name(id) => self
-                .shape_body
-                .as_ref()
-                .and_then(|b| defmap(b).get(id.as_str()).copied())
-                .unwrap_or(host),
-            _ => host,
-        };
+        let dm = self.shape_body.as_ref().map(|b| defmap(b)).unwrap_or_default();
+        let resolved = follow(host, &dm);
         let mut has_from = false;
         let mut cur = resolved;
         while let ExprKind::Clause { word, head, .. } = &cur.kind {
@@ -5860,7 +5798,7 @@ impl Sem {
                             StmtKind::Named { tag: NamedTag::Anchor, name: an, value }
                                 if an == name =>
                             {
-                                anchor_decl_sort(value)
+                                anchor_decl_sort(value, &defmap(&body))
                             }
                             _ => None,
                         }) {
@@ -6410,6 +6348,7 @@ impl Sem {
             StmtKind::Named { tag: NamedTag::Anchor, name, value } if name == port => Some(value),
             _ => None,
         })?;
+        let a = follow(a, &defmap(body));
         let ExprKind::Call { head, .. } = &a.kind else {
             return None;
         };
@@ -10646,10 +10585,11 @@ fn solid_edge_ok(sel: &Type) -> bool {
 
 /// `_anchor_decl_sort` (3265): the best-effort syntactic sort of an anchor
 /// declaration's expr — its port's kind as its interface. `None` = opaque.
-fn anchor_decl_sort(expr: &Expr) -> Option<&'static str> {
-    let mut e = expr;
+/// `dm` holds the bindings of the shape that declares the anchor.
+fn anchor_decl_sort(expr: &Expr, dm: &HashMap<&str, &Expr>) -> Option<&'static str> {
+    let mut e = follow(expr, dm);
     while let ExprKind::Pipe(l, _) = &e.kind {
-        e = l; // ports ride pipes; transforms keep sort
+        e = follow(l, dm); // ports ride pipes; transforms keep sort
     }
     if let ExprKind::At(..) = &e.kind {
         return Some(FRAME); // sampling a chart/path → a placement
@@ -11631,6 +11571,84 @@ pub(crate) fn defmap(body: &[Stmt]) -> HashMap<&str, &Expr> {
     m
 }
 
+/// `refgraph.letmap` — `name → expression` for the `let`s alone. A walk that must
+/// stop at a part, an anchor or a surface follows this map and not [`defmap`].
+pub(crate) fn letmap(body: &[Stmt]) -> HashMap<&str, &Expr> {
+    body.iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Let { name, value, .. } => Some((name.as_str(), value)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `refgraph.last_name` — the last name of the chain `let a = b`, `let b = …` from
+/// `name`: two names of one value have the same last name.
+pub(crate) fn last_name<'a>(name: &'a str, dm: &HashMap<&'a str, &'a Expr>) -> &'a str {
+    let mut name = name;
+    for _ in 0..64 {
+        let Some(ExprKind::Name(next)) = dm.get(name).map(|e| &e.kind) else { break };
+        name = next;
+    }
+    name
+}
+
+/// `refgraph.follow` — the expression that `e` stands for, through each name that
+/// `dm` maps. The static twin of [`crate::eval::Env::follow`], for a pass that has
+/// no environment.
+pub(crate) fn follow<'a>(e: &'a Expr, dm: &HashMap<&'a str, &'a Expr>) -> &'a Expr {
+    let mut e = e;
+    for _ in 0..64 {
+        let ExprKind::Name(id) = &e.kind else { break };
+        let Some(next) = dm.get(id.as_str()) else { break };
+        e = next;
+    }
+    e
+}
+
+/// `refgraph.mark_call` — the host face (the `on` expression) of the charted mark
+/// that `e` stands for, or `None` if it is not a mark: a single `disc r on <face>
+/// [@ …]`, or a distributed `<layout> on <face> of { disc/quad }` or `of [profiles]`
+/// (§4). It looks through the anchor `@` and through each name in `dm`. The checker
+/// and the finish pass share this test.
+pub(crate) fn mark_host<'a>(e: &'a Expr, dm: &HashMap<&'a str, &'a Expr>) -> Option<&'a Expr> {
+    let mut e = follow(e, dm);
+    for _ in 0..16 {
+        let ExprKind::At(base, _) = &e.kind else { break };
+        e = follow(base, dm);
+    }
+    let (mut on, mut of) = (None, None);
+    while let ExprKind::Clause { word, head, arg } = &e.kind {
+        match word.as_str() {
+            "on" => on = Some(arg.as_ref()),
+            "of" => of = Some(arg.as_ref()),
+            _ => {}
+        }
+        e = head;
+    }
+    let is_profile = |e: &Expr| {
+        ref_call_head(e).and_then(resolve_flat_prim_kind).is_some_and(|k| k == "disc" || k == "quad")
+    };
+    let on = on?;
+    if is_profile(e) {
+        return Some(on);
+    }
+    if !matches!(ref_call_head(e), Some("grid" | "linear" | "ring" | "radial")) {
+        return None;
+    }
+    let profile = match &of?.kind {
+        // the block's own `let`s come first
+        ExprKind::Closure { body, .. } => {
+            let mut dm = dm.clone();
+            dm.extend(letmap(&body.locals));
+            is_profile(follow(&body.result, &dm))
+        }
+        ExprKind::List(items) => items.first().is_some_and(|i| is_profile(follow(i, dm))),
+        _ => false,
+    };
+    profile.then_some(on)
+}
+
 /// `refgraph.ref_closure` — all names transitively referenced by `e`, following
 /// `let`/`part`/`anchor`/`surface` definitions (the symbolic dependency closure).
 pub(crate) fn ref_closure(body: &[Stmt], e: &Expr) -> HashSet<String> {
@@ -11651,7 +11669,15 @@ pub(crate) fn ref_closure_thru_fns(
     e: &Expr,
     fns: &FnMap<'_>,
 ) -> HashSet<String> {
-    let dm = defmap(body);
+    ref_closure_in(&defmap(body), e, fns)
+}
+
+/// [`ref_closure_thru_fns`] over a given `name → expression` map.
+pub(crate) fn ref_closure_in(
+    dm: &HashMap<&str, &Expr>,
+    e: &Expr,
+    fns: &FnMap<'_>,
+) -> HashSet<String> {
     let mut seen: HashSet<String> = HashSet::new();
     let mut frontier: Vec<String> = {
         let mut s = HashSet::new();

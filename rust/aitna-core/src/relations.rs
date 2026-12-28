@@ -28,7 +28,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Block, Expr, ExprKind, NamedTag, Stmt, StmtKind};
-use crate::sem::{defmap, expr_children, refd_names};
+use crate::sem::{defmap, expr_children, follow, letmap, refd_names};
 
 /// One relation (an `attach`, or a `by:`-mount `joint`) on a single part.
 #[derive(Clone, Debug)]
@@ -812,9 +812,10 @@ pub(crate) fn seat_expressions(body: &[Stmt]) -> HashMap<String, &Expr> {
             }
         }
     }
+    let lets = letmap(body);
     for st in body {
         if let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind {
-            if let Some(evidence) = site_evidence(value) {
+            if let Some(evidence) = site_evidence(value, &lets) {
                 out.entry(name.clone()).or_insert(evidence);
             }
         }
@@ -824,8 +825,8 @@ pub(crate) fn seat_expressions(body: &[Stmt]) -> HashMap<String, &Expr> {
 
 /// The expression a stamped part is laid out on (`relation_resolution._site_evidence`):
 /// the `on` clause of a stamping call, or the frames handed to `place`.
-fn site_evidence(value: &Expr) -> Option<&Expr> {
-    let call = unwrap_stamp_call(value);
+fn site_evidence<'a>(value: &'a Expr, lets: &HashMap<&'a str, &'a Expr>) -> Option<&'a Expr> {
+    let call = unwrap_stamp_call(value, lets);
     let head = base_call_head(call)?;
     if STAMP_HOST_HEADS.contains(&head) {
         clause_arg(call, "on")
@@ -895,16 +896,20 @@ const STAMP_HOST_HEADS: [&str; 5] = ["grid", "linear", "ring", "radial", "scatte
 
 /// Peel `At` / `Field` / `Pipe` wrappers to the expression a stamping call sits
 /// under (`relation_resolution._unwrap_stamp_call`). `part bank = (grid … on S
-/// of {…}) |> move(…)` still counts, and the host is the STAMP's.
-fn unwrap_stamp_call(e: &Expr) -> &Expr {
+/// of {…}) |> move(…)` still counts, and the host is the STAMP's. A `let` name
+/// (`lets`, a [`letmap`]) stands for its expression.
+fn unwrap_stamp_call<'a>(e: &'a Expr, lets: &HashMap<&'a str, &'a Expr>) -> &'a Expr {
     let mut cur = e;
-    loop {
+    // a cyclic `let` must not hang the checker
+    for _ in 0..64 {
+        cur = follow(cur, lets);
         match &cur.kind {
             ExprKind::At(base, _) | ExprKind::Field(base, _) => cur = base,
             ExprKind::Pipe(left, _) => cur = left,
-            _ => return cur,
+            _ => break,
         }
     }
+    cur
 }
 
 /// `part -> the host part(s) its surface mount names`, for a PART statement
@@ -924,12 +929,13 @@ pub fn stamped_host_parts(body: &[Stmt]) -> HashMap<String, HashSet<String>> {
             _ => None,
         })
         .collect();
+    let lets = letmap(body);
     let mut out: HashMap<String, HashSet<String>> = HashMap::new();
     for st in body {
         let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind else {
             continue;
         };
-        let call = unwrap_stamp_call(value);
+        let call = unwrap_stamp_call(value, &lets);
         let Some(head) = base_call_head(call) else { continue };
         if !STAMP_HOST_HEADS.contains(&head) {
             continue;
@@ -962,12 +968,13 @@ pub fn distribution_site_hosts(body: &[Stmt]) -> HashMap<String, String> {
             _ => None,
         })
         .collect();
+    let lets = letmap(body);
     let mut out: HashMap<String, String> = HashMap::new();
     for st in body {
         let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind else {
             continue;
         };
-        let Some(evidence) = site_evidence(value) else { continue };
+        let Some(evidence) = site_evidence(value, &lets) else { continue };
         let hosts =
             attach_hidden_host_parts(&part_names, &dm, Some(evidence), &mut HashSet::new());
         if hosts.len() == 1 {
