@@ -83,8 +83,9 @@ nr_wheel = shape {
   part spokes = group([
     # 0: dished twin blades
     map(count: when_is(wheel_style, 0)) of { k: index -> place(ring(count: spoke_count, radius: 0)) of { group([
-      loft(spoke_cut(hub_r, 0.16, hub_z, 0.050, 0.040), spoke_cut(out_r, 0.13, face_z - 0.02, 0.022, 0.030)),
-      loft(spoke_cut(hub_r, -0.16, hub_z, 0.050, 0.040), spoke_cut(out_r, -0.13, face_z - 0.02, 0.022, 0.030))]) } },
+      # parallel sections keep every face of a blade flat
+      loft(spoke_cut(hub_r, 0, hub_z, 0.050, 0.040), spoke_cut(out_r, 0, face_z - 0.02, 0.022, 0.030) |> move((0, -0.03 * out_r, 0))) |> rotz(0.16),
+      loft(spoke_cut(hub_r, 0, hub_z, 0.050, 0.040), spoke_cut(out_r, 0, face_z - 0.02, 0.022, 0.030) |> move((0, 0.03 * out_r, 0))) |> rotz(-0.16)]) } },
     # 1: a turbine
     map(count: when_is(wheel_style, 1)) of { k: index -> place(ring(count: 2 * spoke_count + 3, radius: 0)) of { group([
       loft(spoke_cut(hub_r, 0, hub_z, 0.050, 0.022), spoke_cut(0.55 * out_r, 0.10, 0.34 * tread, 0.042, 0.022)),
@@ -96,8 +97,8 @@ nr_wheel = shape {
     # 3: split Y
     map(count: when_is(wheel_style, 3)) of { k: index -> place(ring(count: spoke_count, radius: 0)) of { group([
       loft(spoke_cut(hub_r, 0, hub_z, 0.055, 0.060), spoke_cut(0.52 * out_r, 0, 0.33 * tread, 0.045, 0.040)),
-      loft(spoke_cut(0.48 * out_r, 0, 0.32 * tread, 0.045, 0.034), spoke_cut(out_r, 1.35 / spoke_count, face_z - 0.02, 0.022, 0.022)),
-      loft(spoke_cut(0.48 * out_r, 0, 0.32 * tread, 0.045, 0.034), spoke_cut(out_r, -1.35 / spoke_count, face_z - 0.02, 0.022, 0.022))]) } }
+      loft(spoke_cut(0.48 * out_r, 0.05, 0.32 * tread, 0.045, 0.034), spoke_cut(out_r, 1.35 / spoke_count, face_z - 0.02, 0.022, 0.022)),
+      loft(spoke_cut(0.48 * out_r, -0.05, 0.32 * tread, 0.045, 0.034), spoke_cut(out_r, -1.35 / spoke_count, face_z - 0.02, 0.022, 0.022))]) } }
   ])
   part brake_disc = annulus(0.24 * radius, 0.60 * radius) |> extrude(0.028) |> move((0, 0, -0.02))
   part caliper = (sector(0.64 * radius, 0.35, 1.45) ∖ disc(0.44 * radius)) |> extrude(0.075) |> move((0, 0, -0.045))
@@ -131,9 +132,10 @@ nr_wing = shape {
   fn foil(chord: Scalar, y: Scalar, x: Scalar, z: Scalar, attack: Scalar) = polygon([
     (-0.50 * chord, 0), (-0.40 * chord, 0.045 * chord), (-0.15 * chord, 0.075 * chord), (0.20 * chord, 0.055 * chord), (0.50 * chord, 0.012 * chord),
     (0.50 * chord, 0), (0.15 * chord, -0.018 * chord), (-0.25 * chord, -0.030 * chord)]) |> rotx(pi / 2) |> roty(-attack) |> move((x, y, z))
-  fn blade(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar) = mirror(axis: y) of { group([
-    loft(foil(chord, 0, 0, height, attack), foil(chord * 0.96, span * 0.55, sweep * 0.25, height - droop * 0.2, attack)),
-    loft(foil(chord * 0.96, span * 0.55, sweep * 0.25, height - droop * 0.2, attack), foil(chord * 0.74, span, sweep, height - droop, attack))]) }
+  # a straight centre plane, and a tip that starts just inside it on each side
+  fn blade(chord: Scalar, span: Scalar, height: Scalar, sweep: Scalar, droop: Scalar, attack: Scalar) = group([
+    loft(foil(chord, -span * 0.45, 0, height, attack), foil(chord, span * 0.45, 0, height, attack)),
+    mirror(axis: y) of { loft(foil(chord * 0.985, span * 0.445, 0, height, attack), foil(chord * 0.74, span, sweep, height - droop, attack)) }])
   fn pylon(y: Scalar, lean: Scalar, z0: Scalar, z1: Scalar) = loft(
     quad(0.20, 0.014) |> move((-0.10, y, z0)), quad(0.10, 0.012) |> move((lean, y, z1)))
 
@@ -348,8 +350,10 @@ night_runner = shape {
     top_pt(mixn(u0, u1, 0.5), s, lift), top_pt(mixn(u0, u1, 0.5417), s, lift), top_pt(mixn(u0, u1, 0.5833), s, lift), top_pt(mixn(u0, u1, 0.625), s, lift),
     top_pt(mixn(u0, u1, 0.6667), s, lift), top_pt(mixn(u0, u1, 0.7083), s, lift), top_pt(mixn(u0, u1, 0.75), s, lift), top_pt(mixn(u0, u1, 0.7917), s, lift),
     top_pt(mixn(u0, u1, 0.8333), s, lift), top_pt(mixn(u0, u1, 0.875), s, lift), top_pt(mixn(u0, u1, 0.9167), s, lift), top_pt(mixn(u0, u1, 0.9583), s, lift),
-    top_pt(mixn(u0, u1, 1), s, lift), top_pt(mixn(u0, u1, 1), s, lift - thick), top_pt(mixn(u0, u1, 0.75), s, lift - thick), top_pt(mixn(u0, u1, 0.5), s, lift - thick),
-    top_pt(mixn(u0, u1, 0.25), s, lift - thick), top_pt(mixn(u0, u1, 0), s, lift - thick), top_pt(mixn(u0, u1, 0), s, lift)])
+    top_pt(mixn(u0, u1, 1), s, lift), top_pt(mixn(u0, u1, 1), s, lift - thick), top_pt(mixn(u0, u1, 0.9167), s, lift - thick), top_pt(mixn(u0, u1, 0.8333), s, lift - thick),
+    top_pt(mixn(u0, u1, 0.75), s, lift - thick), top_pt(mixn(u0, u1, 0.6667), s, lift - thick), top_pt(mixn(u0, u1, 0.5833), s, lift - thick), top_pt(mixn(u0, u1, 0.5), s, lift - thick),
+    top_pt(mixn(u0, u1, 0.4167), s, lift - thick), top_pt(mixn(u0, u1, 0.3333), s, lift - thick), top_pt(mixn(u0, u1, 0.25), s, lift - thick), top_pt(mixn(u0, u1, 0.1667), s, lift - thick),
+    top_pt(mixn(u0, u1, 0.0833), s, lift - thick), top_pt(mixn(u0, u1, 0), s, lift - thick), top_pt(mixn(u0, u1, 0), s, lift)])
   fn top_slot(u0: Scalar, u1: Scalar, s: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
     top_pt(mixn(u0, u1, 0), s, lift), top_pt(mixn(u0, u1, 0.3333), s, lift), top_pt(mixn(u0, u1, 0.6667), s, lift), top_pt(mixn(u0, u1, 1), s, lift),
     top_pt(mixn(u0, u1, 1), s, lift - thick), top_pt(mixn(u0, u1, 0.5), s, lift - thick), top_pt(mixn(u0, u1, 0), s, lift - thick), top_pt(mixn(u0, u1, 0), s, lift)])
@@ -434,8 +438,10 @@ night_runner = shape {
     tail_pt(mixn(s0, s1, 0), v, lift), tail_pt(mixn(s0, s1, 0.0833), v, lift), tail_pt(mixn(s0, s1, 0.1667), v, lift), tail_pt(mixn(s0, s1, 0.25), v, lift),
     tail_pt(mixn(s0, s1, 0.3333), v, lift), tail_pt(mixn(s0, s1, 0.4167), v, lift), tail_pt(mixn(s0, s1, 0.5), v, lift), tail_pt(mixn(s0, s1, 0.5833), v, lift),
     tail_pt(mixn(s0, s1, 0.6667), v, lift), tail_pt(mixn(s0, s1, 0.75), v, lift), tail_pt(mixn(s0, s1, 0.8333), v, lift), tail_pt(mixn(s0, s1, 0.9167), v, lift),
-    tail_pt(mixn(s0, s1, 1), v, lift), tail_pt(mixn(s0, s1, 1), v, lift - thick), tail_pt(mixn(s0, s1, 0.75), v, lift - thick), tail_pt(mixn(s0, s1, 0.5), v, lift - thick),
-    tail_pt(mixn(s0, s1, 0.25), v, lift - thick), tail_pt(mixn(s0, s1, 0), v, lift - thick), tail_pt(mixn(s0, s1, 0), v, lift)])
+    tail_pt(mixn(s0, s1, 1), v, lift), tail_pt(mixn(s0, s1, 1), v, lift - thick), tail_pt(mixn(s0, s1, 0.9167), v, lift - thick), tail_pt(mixn(s0, s1, 0.8333), v, lift - thick),
+    tail_pt(mixn(s0, s1, 0.75), v, lift - thick), tail_pt(mixn(s0, s1, 0.6667), v, lift - thick), tail_pt(mixn(s0, s1, 0.5833), v, lift - thick), tail_pt(mixn(s0, s1, 0.5), v, lift - thick),
+    tail_pt(mixn(s0, s1, 0.4167), v, lift - thick), tail_pt(mixn(s0, s1, 0.3333), v, lift - thick), tail_pt(mixn(s0, s1, 0.25), v, lift - thick), tail_pt(mixn(s0, s1, 0.1667), v, lift - thick),
+    tail_pt(mixn(s0, s1, 0.0833), v, lift - thick), tail_pt(mixn(s0, s1, 0), v, lift - thick), tail_pt(mixn(s0, s1, 0), v, lift)])
   fn nose_dash(s0: Scalar, s1: Scalar, v: Scalar, lift: Scalar, thick: Scalar): Path = polyline([
     nose_pt(mixn(s0, s1, 0), v, lift), nose_pt(mixn(s0, s1, 0.5), v, lift), nose_pt(mixn(s0, s1, 1), v, lift), nose_pt(mixn(s0, s1, 1), v, lift - thick),
     nose_pt(mixn(s0, s1, 0), v, lift - thick), nose_pt(mixn(s0, s1, 0), v, lift)])
@@ -470,10 +476,10 @@ night_runner = shape {
   part body_shell = mirror(axis: y) of { group([
     top_panel(0, 0.42, 0, 1, 0, skin_t, 20),
     top_panel(0.4215, 1, 0, 1, 0, skin_t, 14),
-    nose_panel(0, 1, 0, 0.13, 0, skin_t, 5),
-    nose_panel(0.74, 1, 0.36, 0.86, 0, skin_t, 4),
+    nose_panel(0, 1, 0, 0.13, 0, skin_t, 7),
+    nose_panel(0.74, 1, 0.36, 0.86, 0, skin_t, 7),
     tail_panel(0, 1, 0, 0.12, 0, skin_t, 2),
-    tail_panel(0.62, 1, 0.46, 0.80, 0, skin_t, 3)
+    tail_panel(0.62, 1, 0.46, 0.80, 0, skin_t, 7)
   ]) }
   part body_sides = mirror(axis: y) of { group([
     map(count: 13) of { i: index -> loft(front_fender_ring(bias(i / 13), 0, skin_t), front_fender_ring(bias((i + 1) / 13), 0, skin_t)) },
@@ -579,7 +585,7 @@ night_runner = shape {
   let pipe_x: Scalar = tail_x - 0.03
   let pipe_z: Scalar = mixn(rear_crown - 0.08, sill_z, 0.63)
   part exhausts = mirror(axis: y) of { (ngon(6, 0.066) ∖ ngon(6, 0.054)) |> extrude(0.20) |> roty(pi / 2) |> move((pipe_x - 0.06, 0.17, pipe_z)) }
-  part afterburners = mirror(axis: y) of { ngon(6, 0.054) |> extrude(0.01) |> roty(pi / 2) |> move((pipe_x - 0.02, 0.17, pipe_z)) }
+  part afterburners = mirror(axis: y) of { ngon(6, 0.060) |> extrude(0.01) |> roty(pi / 2) |> move((pipe_x - 0.065, 0.17, pipe_z)) }
 
   # ---- the side intake core, the camera pods ----
   part intake_core = mirror(axis: y) of { map(count: vent_count) of { i: index ->

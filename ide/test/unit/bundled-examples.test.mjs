@@ -10,6 +10,7 @@ import { EXAMPLE_ORDER } from "../../src/examples/manifest.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const examples = new Map([
+  ["night_runner.aitna", "aitna/gallery/night_runner.aitna"],
   ["faceted_gem.aitna", "aitna/gallery/faceted_gem.aitna"],
   ["gyro_gimbal.aitna", "aitna/gallery/gyro_gimbal.aitna"],
   ["hexapod.aitna", "aitna/eval/programs/hexapod.aitna"],
