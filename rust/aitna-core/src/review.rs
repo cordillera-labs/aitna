@@ -332,7 +332,7 @@ fn realize_parts(
         let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || p.id.clone());
             crate::csg::take_admitted_crossing();
-            realize_value(&p.geo)
+            crate::csg::measuring(|| realize_value(&p.geo))
         }));
         if let Ok(Ok(Some(m))) = &realized {
             let left = m.is_kernel_output().then(|| crate::csg::crossing(m)).flatten();
@@ -5040,6 +5040,36 @@ mod tests {
         assert!(!row.noise && row.depth < 1e-5 && row.volume_bound > 0.0, "{row:?}");
         let w = r.advisories.iter().find(|a| a.code == "W-SELF-CROSS").expect("the warning");
         assert!(w.msg.contains("depth ") && w.msg.contains("volume at most "), "{}", w.msg);
+    }
+
+    /// A crossing that ONLY an operand has: the last boolean cuts the slivers of the
+    /// program above away, so the finished part is clean. The review must measure the
+    /// operands for this row, and no program of the corpus needs that.
+    #[test]
+    fn a_crossing_that_only_an_operand_has_is_reported() {
+        let part = |last: &str| {
+            format!(
+                "x = shape {{\n  \
+                 let a = (cone(0.075, 0.1, 0.02) |> move((0, 0, -0.05))) |> roty(-0.9)\n  \
+                 let b = (cone(0.07, 0.094, 0.0144) |> move((0, 0, -0.053))) |> roty(-0.9)\n  \
+                 let floor = (cube(0.4) |> move((0, 0, -0.25))) |> roty(-0.9)\n  \
+                 part shade = {last}\n}}\n"
+            )
+        };
+        let src = part("(a ∖ b) ∖ floor");
+        let program = crate::parse(&src).unwrap();
+        let crate::ast::StmtKind::Shape { name, body } = &program[0].kind else {
+            panic!("the program is one shape");
+        };
+        let built =
+            crate::compile::compile_static(name, body, &src, None, &BTreeMap::new(), &program)
+                .unwrap();
+        let mesh = realize_value(&built.parts[0].geo).unwrap().unwrap();
+        assert!(crate::csg::crossing(&mesh).is_none(), "the finished part must be clean");
+        assert!(crate::csg::take_admitted_crossing().is_none(), "a build does not measure");
+        let r = coverage::tests::run(&src, Tier::Standard, false);
+        assert!(r.self_crossings.iter().any(|c| c.part == "shade"), "{:?}", r.self_crossings);
+        assert!(r.advisories.iter().any(|a| a.code == "W-SELF-CROSS"));
     }
 
     #[test]

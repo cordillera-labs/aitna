@@ -5339,6 +5339,17 @@ This amends "A same-slab extrusion group composes in 2-D", which kept
   a correct model can receive, so it is `I-SELF-CROSS` ("Zero errors and warnings is an
   achievable state"). Six corpus parts have one, and all six are rounding: at most
   4.6e-8 deep.
+- **Only a review measures it (2026-12-28).** `csg::to_kernel` runs `csg::crossing` on
+  a kernel output inside `csg::measuring` alone, and `review::realize_parts` is its one
+  caller. A build gives the same mesh without the test, for three reasons. `crossing`
+  reads the operand by shared reference and returns a value, so it changes no input of
+  the boolean. The value goes to the thread-local `ADMITTED` and to nothing else, so it
+  refuses no operand. `ADMITTED` has one reader, `realize_parts`, which clears it before
+  each part, so no value of an earlier build reaches a review. The closed test on each
+  operand and the full gate on every other operand stay. MEASURED: the realize of
+  `sensor_tower` went from 1573 ms to 822 ms (native). The rows of the corpus all come
+  from finished parts, so a unit test holds the case of a crossing that only an operand
+  has.
 
 ## The severity of each `B-` code (RATIFIED by Alex 2026-12-28)
 
