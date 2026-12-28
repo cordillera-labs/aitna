@@ -59,6 +59,7 @@ pub mod exactnum;
 /// The finish manifest, resolved onto realized meshes — material slots, their
 /// PBR records, and the slot each triangle carries.
 pub mod finish;
+pub mod fmath;
 pub mod geo;
 pub mod geom;
 /// SHA-256, for the IDE cache keys the Python service also computes.

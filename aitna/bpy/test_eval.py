@@ -76,6 +76,21 @@ def test_parser():
        and isinstance(arg.operand, A.Call) and arg.operand.head == "deg",
        type(arg).__name__)
 
+    # the postfix angle units bind tighter than every prefix and infix operator
+    n = _part('t = shape {\n  part p = cube(1) |> rotz(-0.25◌)\n}').expr.right.pos[0]
+    ok("parse: -0.25◌ is -(0.25◌)",
+       isinstance(n, A.Unary) and n.op == "neg" and isinstance(n.operand, A.Unary)
+       and n.operand.op == "◌" and isinstance(n.operand.operand, A.Num), repr(n))
+    m = _part('t = shape {\n  part p = cube(1) |> rotz(2*45°)\n}').expr.right.pos[0]
+    ok("parse: 2*45° is 2*(45°)",
+       isinstance(m, A.Bin) and m.op == "*" and isinstance(m.right, A.Unary) and m.right.op == "°",
+       repr(m))
+    g = _part('t = shape {\n  part p = cube(1) |> rotz((1/7)◌)\n}').expr.right.pos[0]
+    ok("parse: (1/7)◌ takes the quotient, and its span covers the parentheses",
+       isinstance(g, A.Unary) and g.op == "◌" and isinstance(g.operand, A.Bin)
+       and (g.col, g.end_col) == (g.operand.col - 1, g.operand.end_col + 2),
+       f"{g!r} {g.col}..{g.end_col}")
+
     # boolean word operators are infix, mapped to the canonical symbols
     for word, sym in (("union", "∪"), ("intersect", "∩"), ("difference", "∖")):
         b = _part(f"t = shape {{ part p = sphere(1) {word} cube(1) }}").expr
@@ -115,6 +130,22 @@ def test_eval():
     box = parts[0][1]
     dx = box.params["max"][0] - box.params["min"][0]
     ok("eval: subtraction value", abs(dx - 0.6) < 1e-9, f"dx={dx}")
+
+    # the angle units carry an exact turn, as `deg` does
+    ang = {p[0]: p[1] for p in E.eval_shape(_shape(
+        't = shape {\n  let s = (1/7)◌\n'
+        '  part seven = cube(1) |> rotz(s + s + s + s + s + s + s)\n'
+        '  part quarter = cube(1) |> rotz(0.25◌)\n'
+        '  part d45 = cube(1) |> rotz(45°)\n  part f45 = cube(1) |> rotz(deg(45))\n'
+        '  part g7 = cube(1) |> rotz((1/7)◌)\n  part f7 = cube(1) |> rotz(turns(1/7))\n}'), {})}
+    ok("eval: seven steps of (1/7)◌ close exactly",
+       list(ang["seven"].mat.m) == [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+       str(ang["seven"].mat.m))
+    ok("eval: 0.25◌ is the exact quarter rotation",
+       list(ang["quarter"].mat.m) == [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+       str(ang["quarter"].mat.m))
+    ok("eval: 45° is deg(45)", ang["d45"].mat.ops == ang["f45"].mat.ops)
+    ok("eval: (1/7)◌ is turns(1/7)", ang["g7"].mat.ops == ang["f7"].mat.ops)
 
     # cone r_base height [r_top]: r_top is optional & TRAILING — `cone 0.3 0.5`
     # (pointed) and `cone 0.3 0.5 0.1` (frustum) share base+height, differ only by

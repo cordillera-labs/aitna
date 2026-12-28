@@ -54,6 +54,8 @@ pub enum Op {
     Empty,   // ∅
     PartialD, // ∂
     Sqrt,    // √
+    Degree,  // ° — postfix angle unit
+    Turn,    // ◌ — postfix angle unit
     Bullet,  // •
 }
 
@@ -94,6 +96,8 @@ impl Op {
             Empty => "∅",
             PartialD => "∂",
             Sqrt => "√",
+            Degree => "°",
+            Turn => "◌",
             Bullet => "•",
         }
     }

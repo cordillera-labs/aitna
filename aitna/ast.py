@@ -79,7 +79,7 @@ class Bin(Node):
 
 @dataclass
 class Unary(Node):
-    op: str = ""              # ∂ / boundary / neg / √
+    op: str = ""              # ∂ / boundary / neg / √ / the postfix units ° ◌
     operand: Node = None
 
 

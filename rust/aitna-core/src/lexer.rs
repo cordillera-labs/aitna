@@ -34,15 +34,48 @@ pub struct RawTok<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LexError {
     pub ch: char,
+    /// The source character before `ch`, `None` at the start of the file. A
+    /// combining mark reads differently after a space and after a character.
+    pub prev: Option<char>,
     pub line: u32,
     /// Half-open byte range `[start, end)` of the offending character — for
     /// editor diagnostics / IDE highlights (line resolves from `start`).
     pub span: Span,
 }
 
+/// The five Unicode blocks of combining diacritical marks. The reference holds
+/// the same table (`lexer_postfreeze.COMBINING_BLOCKS`).
+const COMBINING_BLOCKS: &[(char, char)] = &[
+    ('\u{300}', '\u{36f}'), ('\u{1ab0}', '\u{1aff}'), ('\u{1dc0}', '\u{1dff}'),
+    ('\u{20d0}', '\u{20ff}'), ('\u{fe20}', '\u{fe2f}'),
+];
+
+impl LexError {
+    /// The text without the line. A shaper draws a dotted circle under a
+    /// combining mark that has no base, so an author can see a `◌` that the
+    /// source does not hold; the message says so (the reference's
+    /// `lexer_postfreeze._combining_mark_msg`, the same text).
+    pub fn message(&self) -> String {
+        if !COMBINING_BLOCKS.iter().any(|(lo, hi)| (*lo..=*hi).contains(&self.ch)) {
+            return format!("unexpected {:?}", self.ch);
+        }
+        let mark = format!("U+{:04X}", self.ch as u32);
+        match self.prev {
+            Some(p) if !p.is_whitespace() => format!(
+                "unexpected combining mark {mark} after '{p}': no token takes a combining \
+                 mark here. Write the composed character, or delete the mark"
+            ),
+            _ => format!(
+                "unexpected combining mark {mark}: a combining mark with no base character; \
+                 the dotted circle on screen is drawn by the font, not in the source"
+            ),
+        }
+    }
+}
+
 impl std::fmt::Display for LexError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "unexpected {:?} at line {}", self.ch, self.line)
+        write!(f, "{} at line {}", self.message(), self.line)
     }
 }
 
@@ -68,6 +101,8 @@ fn op1(c: char) -> Option<Op> {
         '@' => Op::At,
         '∂' => Op::PartialD,
         '√' => Op::Sqrt,
+        '°' => Op::Degree,
+        '◌' => Op::Turn,
         '∪' => Op::Cup,
         '∩' => Op::Cap,
         '∖' => Op::Setminus,
@@ -223,6 +258,7 @@ pub fn lex_raw(src: &str) -> Result<Vec<RawTok<'_>>, LexError> {
         let off = byte(i) as u32;
         return Err(LexError {
             ch: c,
+            prev: i.checked_sub(1).map(|p| cs[p].1),
             line,
             span: Span { start: off, end: off + c.len_utf8() as u32 },
         });

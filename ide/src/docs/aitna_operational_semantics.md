@@ -26,12 +26,12 @@ evaluation, no solver (§11 of the brief).
 comment    ::= "--" … <eol>                         (discarded)
 ident      ::= [A-Za-z_][A-Za-z0-9_]*               (lowercase head by convention)
 Sortname   ::= [A-Z][A-Za-z0-9_]*                   (Capital = sort: Solid, Surface, Frame…)
-number     ::= int | float                          (pi, tau, deg(x) are exprs, not tokens)
+number     ::= int | float                          (pi, tau, deg(x), 45° are exprs, not tokens)
 keyarg     ::= ident ":"                             (named argument head, e.g. fillet:)
 ```
 
 Symbols (longest-match): `|>` `..` `->` `<=` `>=` `==` `!=` `∪` `∩` `∖` `•` `∂`
-`∅` `√` `@` `=` `<` `>` `(` `)` `[` `]` `{` `}` `,` `:` `*` `/` `+` `-`.
+`∅` `√` `°` `◌` `@` `=` `<` `>` `(` `)` `[` `]` `{` `}` `,` `:` `*` `/` `+` `-`.
 
 `√` is sugar for `sqrt`, valid only when its operand is **glued** (no preceding
 whitespace) and is a number or `(` — `√2`, `√(a+b)` parse; `√ 2`, `√x` are
@@ -2290,7 +2290,8 @@ kernels are `aitna/exactnum.py` and `rust/aitna-core/src/exactnum.rs`.
 - `+`, `-`, `*` of two exact values are exact. `/` is exact when the divisor is
   one term `c π^m` and every power of the dividend is at least `m`.
 - `sqrt` of a nonnegative rational is exact (its squarefree part is factored by
-  trial division below `TRIAL_BOUND`). `deg(x)` is `x π / 180`. `sin`, `cos`,
+  trial division below `TRIAL_BOUND`). `deg(x)` and `x°` are
+  `x π / 180`. `turns(q)` and `q◌` are `2 q π`. `sin`, `cos`,
   `tan` of `r π` (`r` rational) are exact. Every other function lowers its
   argument and returns an INEXACT f64.
 - A copy index, a count, an omitted parameter default (`0`) and the result of
@@ -2665,6 +2666,12 @@ animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
   where `phase` is the mode's timeline map (`loop`: `frac(τ/period)`; `pingpong`:
   triangle; `once`: clamp). `ease` shapes ONLY the normalized progress — it never
   sees `period`, so timebase and shape are orthogonal.
+- A baked clip, a tracks table and a material clip bake under the CURRENT param
+  values of the build: each sampled key binds those values, then the channel at
+  the key value. A build that states no value (the CLI, which has no slider)
+  binds every param at its default. A slider that the build states reaches
+  every key, so the clip describes the design that the build realizes. The
+  channel binding wins over a build value for the same param name.
 
 ### 9.4 Presets are modules, not a feature
 

@@ -25,7 +25,7 @@ jobs:
   build-deb:
     name: Build, test and package native CLI
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64]
+    runs-on: ubuntu-24.04
     # Preserve the release ABI baseline independently of the runner host.
     container:
       image: ubuntu:22.04
@@ -137,7 +137,7 @@ jobs:
     name: Publish GitHub Release
     needs: build-deb
     if: github.event_name == 'push' && github.ref == 'refs/heads/releases/latest'
-    runs-on: [self-hosted, linux, x64]
+    runs-on: ubuntu-24.04
     container:
       image: ubuntu:22.04
     defaults:
@@ -180,7 +180,7 @@ jobs:
   install-from-release:
     name: Install published .deb and render GLB
     needs: publish
-    runs-on: [self-hosted, linux, x64]
+    runs-on: ubuntu-24.04
     container:
       image: ubuntu:24.04
     defaults:

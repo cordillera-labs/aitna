@@ -10,10 +10,10 @@ backlog, oldest entries last.
 
 ---
 
-## 2026-10-24 — the animation keys bind the sliders (branch `fix/anim-keys-bind-params`)
+## 2026-10-24 — the animation keys bind the sliders (MERGED as #42)
 
 PR #41 found that each animation key compiled with every slider at its default.
-The branch fixes it for the tracks, the GLB clip and the material clip of an IDE
+#42 fixes it for the tracks, the GLB clip and the material clip of an IDE
 export (RESEARCH, "The animation keys ignored the sliders"). The CLI output is
 unchanged. The wasm `channel_tracks` takes a `params_json` argument after
 `path`. Open: nothing. The live-edit pipeline plan's step 6 and step 3 must bind
@@ -28,7 +28,7 @@ older work: the 2026-08-18 state of play is not re-verified.
 - **#19, `B-ZFIGHT` Part 1, the exact number type.** The algebraic tier, the
   constructive engine (iterative, with no recursion), and EQUAL / APART /
   UNDECIDED / INEXACT in both kernels. `NODE_CAP` is 256 (ruled by Alex).
-  Nothing calls the module yet.
+  Part 2 (#36) builds the value layer on its number field.
 - **#20, texture-sort step 2 (IR 5.0)** and round r50 (3 of 3 hard-edge briefs
   pass; `aitna/eval/FINDINGS.md`). With it: FIELD FIRST (DECISIONS
   2026-10-21: a number or a colour first in `smoothstep`/`clamp`/`remap` is
@@ -50,9 +50,12 @@ older work: the 2026-08-18 state of play is not re-verified.
   `revolve_seat_probe`, `facing_probe` and `dish_sensor_bowl_v2` pass a
   negative `thicken`/`offset` value.
 - **#31:** the live-edit pipeline plan (RATIFIED 2026-10-22).
-- **IR 6.0** (the `B-ZFIGHT` Part 2 exact value layer, PR #36 on top of #28
-  and #32) is released with this merge. The wire goldens are IR 6.0.
-- **#38, plan §J.7.1 rows 16 and 24 (on this branch until it merges).** The
+- **#36, IR 6.0** (the `B-ZFIGHT` Part 2 exact value layer, on top of #28
+  and #32). The wire goldens are IR 6.0.
+- **#27, #29 and #30, composed surface appearance, steps 1–5** and their
+  follow-ups (plan §14.1, §14.2).
+- **#33:** the survey and the design of `B-ZFIGHT` Part 3.
+- **#38, plan §J.7.1 rows 16 and 24.** The
   Rust 2-D boolean drops noise edges, so `iris_hatch` no longer clamps the
   bevel of one leaf (`csg::drop_noise_vertices`; its relative ε is TECH_DEBT).
   A `weld` that is a boolean operand reaches the EXACT solver with `use_self`,
@@ -62,23 +65,23 @@ older work: the 2026-08-18 state of play is not re-verified.
   `bevel_leaf_ring` and `welded_slab_stack` pass in `zfight_probes`.
 
 **Next work (Alex picks the order):**
-0. **Composed surface appearance (rulings first).** The measurement
-   (`tools/render_parity_REPORT.md`) shows that 12 of 14 textured assets
-   render visibly different in Blender and in the GLB. The causes are the
-   projection and the pattern function; bake size is not visible. The plan
+0. **Composed surface appearance, step 6.** The measurement
+   (`tools/render_parity_REPORT.md`) showed that 12 of 14 textured assets
+   rendered visibly different in Blender and in the GLB. The causes were the
+   projection and the pattern function; bake size was not visible. The plan
    `agent-plans/2026-10-21-composed-surface-appearance.md` covers the fix
    and the whole layered-material feature (solid patterns with a frame, a
    pattern library, geometry fields, material `mix`/`layer`). S1–S11 are
-   RATIFIED (2026-10-21). Steps 1–5 (branch `appearance/solid-parity`)
+   RATIFIED (2026-10-21). Steps 1–5 (MERGED: #27, #29, #30)
    close the parity gap with no new syntax: both realizers bake one
    Aitna-owned field per texel, and `aitna/bpy/test_render_parity.py` holds
-   the slice under ΔE00 mean ≤ 1, p95 ≤ 2. Four build decisions wait on
-   Alex (plan §14.1, OPEN-A to OPEN-D). Step 6 (frames, `uv:` on a leaf) is
+   the slice under ΔE00 mean ≤ 1, p95 ≤ 2. Alex has not ruled on
+   the build decisions (plan §14.1 and §14.2, OPEN-A to OPEN-D; each has a
+   built default). Step 6 (frames, `uv:` on a leaf) is
    next. IR 6.0 is released without the composed-appearance wire
    constructs, so those take a later release.
-1. **`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).** RELEASED
-   2026-10-22 on `zfight/ir6-release` (stacked on PR #32 and #28): SHIPPED on
-   merge. Its open defects are Part 3's (plan §J.7, the probes hold them).
+1. ~~**`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).**~~ SHIPPED
+   2026-10-22 (#36). Its open defects are Part 3's (plan §J.7, the probes hold them).
 2. **Texture-sort step 3, the `Colour` sort.** An r50 author wanted a sort
    name for an `(r, g, b)` tuple. Needs its spelling ratified first.
 3. **Smaller items:** the false `W-ANIM-MATERIAL` on an Ease map with an
@@ -88,20 +91,19 @@ older work: the 2026-08-18 state of play is not re-verified.
    `revolve` single-sided, so viewers cull it (TECH_DEBT); Q11 / Part 0.2
    and the Part 3 redesign of `B-ZFIGHT`.
 
-**The live-edit pipeline (2026-10-24):** step 0, "Instrument", is BUILT on
-`perf/pipeline-timings` (plan `agent-plans/2026-10-22-live-edit-pipeline.md`,
+**The live-edit pipeline (2026-10-24):** step 0, "Instrument", is MERGED
+(#40; plan `agent-plans/2026-10-22-live-edit-pipeline.md`,
 status line and §2.1). Each stage reports its time (`aitna_core::timings`,
 `--timings`, the wasm `timings` field, the IDE's P1 record), and
 `ide/tools/pipeline-timings.mjs` is the corpus report and ratchet. Open:
 the `phobos` baseline and the CI job (TECH_DEBT). **Step 2, the cheap wins,
-is BUILT** on `perf/pipeline-cheap-wins` (plan §2.2): one compile for each
+is MERGED** (#41; plan §2.2): one compile for each
 edit (`aitna_wasm::BuildSession`), the cancel of a stale build with the P3
 stale mark, and the progressive render (the mesh first, a 256 px preview
 bake, the full bake when the author is idle). On `kalliope` the P1 p95 is
 0.878 s (before: 1.913 s); the full-quality frame is unchanged (p95 1.945 s).
 The full bake is now staged, one stage for each material
-(`bake_begin`, `bake_step`, `bake_finish`; plan §2.3, branch
-`perf/bake-per-material`): an edit during the full bake of
+(`bake_begin`, `bake_step`, `bake_finish`; plan §2.3, MERGED as #43): an edit during the full bake of
 `solar_concentrator` draws its first frame 5 s later, not 20 to 25 s.
 Next is plan step 3, the stage caches. Its first targets are the per-key
 compiles of the coupled channels (`solar_concentrator`: 26 compiles, 3.45 s
@@ -162,7 +164,7 @@ table.
 
 **Next work, in order:**
 1. **Step 0 — DONE in code 2026-10-19** on branch `ccr-b066933e-ni95f4`
-   (commits a1577ba, 86779c9, 37cd001; no PR yet). Both checkers: arithmetic
+   (commits a1577ba, 86779c9, 37cd001; MERGED 2026-10-20 as #10). Both checkers: arithmetic
    on a Texture/Material is `E-SORT`, `Texture`/`Material` annotations are
    checked, an animated param in a texture leaf is `W-ANIM-MATERIAL`. Rust
    reads a bound `colors:` list. R14 `range:` fix in all three
@@ -181,7 +183,7 @@ table.
      for image materials in both realizers. TECH_DEBT has the closed entries
      and what remains (the triplanar bake, DEFERRED).
 3. **Step 1 and step R10 — BUILT 2026-10-19 (overnight), and IR 4.0 is
-   RELEASED on branch `ccr-b066933e-ni95f4` (draft PR #10).** Plan §12.2 has
+   RELEASED (MERGED 2026-10-20 as #10).** Plan §12.2 has
    the item table, the diagnostic codes chosen and the judgement calls a
    reviewer should check. In code, both frontends:
    - `pattern(<kind>, scale:/pitch:)` (the raw field); `mix(a, b, mask: m)`
@@ -250,8 +252,8 @@ not re-survey the rest of the work.
 **Thread:** [agent-plans/2026-10-19-zfight-visibility-precision.md](agent-plans/2026-10-19-zfight-visibility-precision.md)
 (PR #11, merged; direction agreed, not filed; revised after review round 1).
 
-- **Two red `test_geo.py` fixtures, bisected to `ef12bf4`.** Cause of the
-  decal: the reference's float32 transform ARITHMETIC (RESEARCH, "`B-ZFIGHT`
+- **One red `test_geo.py` fixture, the radial seeds; two before #13. Both are
+  bisected to `ef12bf4`.** Cause of the decal: the reference's float32 transform ARITHMETIC (RESEARCH, "`B-ZFIGHT`
   reads a MESH…", item 5). Cause of the radial seeds: the exact doubled-face
   identity test.
 - **SHIPPED 2026-10-19:** Part 0.1, one float32 rounding per vertex (#13), and
@@ -265,17 +267,16 @@ not re-survey the rest of the work.
 - **FIXED:** the `coincident_region` contradiction on `tower_crane/yellow_super`
   (plan §J.1) was a kernel bug in both kernels; #16. No shipped advisory
   changed.
-- **BUILT 2026-10-21 behind the IR 6.0 switch (`AITNA_IR6=1`, OFF by
-  default), not released:** Part 2, the exact value layer, in both kernels
-  (branch `zfight/part2-exact-values`; plan §E Part 2, §J.6; spec §7.1). ON,
+- **SHIPPED 2026-10-22 as IR 6.0 (#36):** Part 2, the exact value layer, in
+  both kernels (plan §E Part 2, §J.6; spec §7.1). Measured behind the
+  development switch, which is now deleted:
   432 / 432 shapes are byte-exact between the kernels and no corpus tie
   changes an output; Python costs 1.12×, Rust 1.24×. Q13, Q14 and Q15 RULED
   and BUILT 2026-10-22, with the pre-release items (rational-string params at
   every entry point, the wasm switch, the exact `where` fold, Rust `hash` /
   `rand`). Exact joint pivots, axes and rests BUILT 2026-10-22 (Q16 RULED
   (b), beside). **RELEASED as IR 6.0 2026-10-22** (branch
-  `zfight/ir6-release`; plan §J.8): the switch is deleted and the wire
-  goldens regolded.
+  `zfight/ir6-release`; plan §J.8), and the wire goldens are regolded.
 - **Ruled 2026-10-20:** Q10. The value layer is EXACT and a float is a lowering
   (DECISIONS). Measured (plan §J.4): no language-level tie in the corpus;
   rationals cost about 9.4× in Python, almost all in the relief arrangement;
@@ -287,8 +288,11 @@ not re-survey the rest of the work.
   targets: Unreal, Unity, Blender, Maya, the web), Q8, the rest of Q9, Q6
   (`turns(q)` only). Directions only: Q11 and Part 3. Parked: Q5. Deferred to
   Part 2: the uniform f32 quantization ruling and the Rust comparison gap.
-- **The `◌` suffix is RATIFIED** (Q6, 2026-10-20), with `turns(q)`. To do:
-  the spec and conformance work listed in plan §G.
+- **The angle units `°`, `◌` and `turns(q)` are BUILT** (Q6, ratified
+  2026-10-20; built 2026-12-27; plan §G). To do: a blind-author round with the
+  `aitna-eval` skill, from the full cheatsheet (§G.2).
+  Open: the IDE ships no font, so `◌` renders from the author's system fonts.
+  §G says the IDE ships a font that carries `◌` if its own fonts do not.
 - **Waits on a ruling:** nothing in this thread.
 - **Caveat on a queued ruling.** "Uniform f32 quantization", queued in the
   sections below, rests partly on the f32 mechanism that item 5 corrects.
@@ -296,15 +300,14 @@ not re-survey the rest of the work.
   before that ruling is taken. Quantizing Rust's final mesh would NOT make Rust miss the decal.
 - **CI:** #12 (merged) stops the Debian package build on ordinary PRs into
   `main` and skips the workflow on docs-only PRs.
-- **Part 1, the number type, IMPLEMENTED 2026-10-20 (not ratified)** on
-  branch `worktree-agent-acdd5805cb7f00110`: the algebraic tier, the
+- **Part 1, the number type, MERGED 2026-10-21 as #19:** the algebraic tier, the
   constructive engine and the EQUAL/APART/UNDECIDED API in both kernels
   (`aitna/exact*.py`, `rust/aitna-core/src/exact*.rs`), the parity fixture
   `grammar_freeze/exact_cases.json` (in the Python gate as `aitna.test_exact`,
   and `tests/exact_parity.rs`), and `tools/measure_exact.py`. Plan §E Part 1
-  lists the judgement calls; §J.5 the measurements. Nothing calls the module
-  yet. MERGED 2026-10-21 as #19, with the engine made iterative and
-  `NODE_CAP` at 256. **Next:** Part 2 (IR 6.0); nothing blocks it.
+  lists the judgement calls; §J.5 the measurements. The engine is iterative and
+  `NODE_CAP` is 256. Part 2 followed (#36). **Next:** Part 3 (plan §K, designed
+  in #33, its rulings ratified). Part 0.2 is still BLOCKED.
 
 ---
 
@@ -2360,11 +2363,11 @@ Four separate gaps hide behind those columns:
    `s_*` fixtures light up.
 3. **Add the missing `regressions/` fixtures**, one per code, comment-free
    common-subset syntax per the dual-parse invariant. Worklist by tier:
-   - `E-` (24): E-ANIM, E-BIND, E-CALL, E-CAP, E-DELIM, E-DOF, E-FINISH-NOWITH,
+   - `E-` (25): E-ANIM, E-BIND, E-CALL, E-CAP, E-DELIM, E-DOF, E-FINISH-NOWITH,
      E-IMPORT, E-INSTANCE, E-POLYGON-FLAT, E-PORT-DEFAULT, E-PORT-MISSING,
      E-PORT-PLACED, E-PORT-SUBJECT, E-PORT-VARIANT, E-RANGE-CHAIN, E-REL-AMBIG,
      E-REL-CSG, E-REL-CYCLE, E-REL-OVERRIDE, E-REL-SUBJECT, E-RELIEF-NODEPTH,
-     E-RESEAT, E-SHADOW-HEAD
+     E-RESEAT, E-SHADOW-HEAD, E-UNIT-DIV
    - `W-` (18): W-ANIM-DEAD, W-ANIM-LCM, W-ANIM-MULTI, W-CONST, W-DETACH,
      W-DOF-UNITS, W-EASE, W-FRAMESET-PART, W-NAME-CONST, W-PATH-PART,
      W-RANGE, W-REL-OPAQUE, W-REL-OVERRIDE, W-REL-STAMP,

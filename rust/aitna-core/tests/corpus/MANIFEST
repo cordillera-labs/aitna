@@ -2,6 +2,8 @@ _boundary_00.aitna ACCEPT
 _boundary_01.aitna ACCEPT
 _boundary_02.aitna ACCEPT
 _boundary_03.aitna ACCEPT
+_boundary_04.aitna ACCEPT
+_boundary_05.aitna ACCEPT
 _neg_00.aitna REJECT
 _neg_01.aitna REJECT
 _neg_02.aitna REJECT
@@ -12,6 +14,14 @@ _neg_06.aitna REJECT
 _neg_07.aitna REJECT
 _neg_08.aitna REJECT
 _neg_09.aitna REJECT
+_neg_10.aitna REJECT
+_neg_11.aitna REJECT
+_neg_12.aitna REJECT
+_neg_13.aitna REJECT
+_neg_14.aitna REJECT
+_neg_15.aitna REJECT
+_neg_16.aitna REJECT
+_neg_17.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__clevis_hinge.aitna ACCEPT

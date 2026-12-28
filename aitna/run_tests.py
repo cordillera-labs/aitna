@@ -1765,6 +1765,45 @@ thing = shape {
 }
 """)
 
+# The postfix angle units (GRAMMAR_SPEC §3.6). A unit glues to a number or to a
+# grouping; every other operand is E-PARSE. A unit inside a divisor parses, and
+# the checker refuses it.
+for _why, _expr, _code in [
+    ("a space before the operator (number)", "0.25 ◌", "E-PARSE"),
+    ("a space before the operator (grouping)", "(1/7) ◌", "E-PARSE"),
+    ("a name operand", "frac◌", "E-PARSE"),
+    ("a call operand", "cos(1)°", "E-PARSE"),
+    ("a field operand", "(1).x°", "E-PARSE"),
+    ("a vector operand", "(1, 2)◌", "E-PARSE"),
+    ("a second unit", "45°°", "E-PARSE"),
+    ("no operand", "◌0.25", "E-PARSE"),
+    ("an argument list after the unit", "45°(3)", "E-PARSE"),
+    ("a combining mark", "0.25 \u0301", "E-PARSE"),
+    ("a divisor", "1/7◌", "E-UNIT-DIV"),
+    ("a parenthesized divisor", "1/(7◌)", "E-UNIT-DIV"),
+    ("a deeper divisor", "1/(2 + 3*45°)", "E-UNIT-DIV"),
+    ("a call inside a divisor", "1/cos(30°)", "E-UNIT-DIV"),
+    ("a solid operand", "(cube(1))°", "E-SORT"),
+]:
+    NEG[f"{_code} angle unit: {_why}"] = (_code, f"""
+thing = shape {{
+  let frac = 0.2
+  let q = {_expr}
+  part slab = cube(1) |> rotz(q)
+}}
+""")
+
+POS["angle units: every legal operand, and a part named turns"] = """
+thing = shape {
+  param open: angle in 0°..90° = 45°
+  param turns: ratio in 0..1 = 0.5
+  let frac = 1/7
+  let a = -0.25◌ + (1/7)◌ + turns(frac) + (frac)◌ + 25%◌ + √4°
+  let b = 90°/2 + (30° + 15°)/3
+  part slab = cube(1) |> rotz(a + b) |> move((0, 0, turns)) |> rotx(open)
+}
+"""
+
 # F17: a cond-3 continuation word (clause word / word-operator alias) bound as a
 # name is reserved → E-BIND. Fires at any binding site, top-level or nested.
 NEG["E-BIND clause word as binding name"] = ("E-BIND", """

@@ -41,7 +41,7 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-PORT-DEFAULT", "E-REL-SUBJECT",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
         "E-PORT-VARIANT", "E-PORT-PLACED",
-        "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT",
+        "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-UNIT-DIV", "E-POLYGON-FLAT",
         "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
@@ -348,6 +348,7 @@ POSITIONAL_OK = {
     "disc", "quad", "square", "ngon", "plane", "circle", "rect", "annulus", "sector",
     "move", "scale", "rotx", "roty", "rotz", "rotate", "point", "segment", "pivot",
     "deg", "cos", "sin", "tan", "asin", "acos", "atan", "atan2", "sqrt", "abs", "min", "max",
+    "turns",
 }
 # field-access boundary-edge roles on constructed open Surfaces (sweep/loft/revolve);
 # typed as Paths — which physical edge is the backend's job, like `planar on …` (§10).
@@ -682,10 +683,25 @@ class Checker:
                     if isinstance(x, A.Node):
                         self._walk_range_chains(x)
 
+    def _walk_unit_divisors(self, n, in_divisor: bool = False):
+        # E-UNIT-DIV: a postfix unit operator (`°`, `◌`) anywhere inside the right
+        # operand of `/`. `1/7◌` parses as `1/(7◌)`, a valid tree with a value no
+        # author means, so the rule is the checker's (GRAMMAR_SPEC §9.1). One
+        # diagnostic per operator, anchored on it.
+        if isinstance(n, A.Unary) and n.op in vocab.UNIT_OPS and in_divisor:
+            self.err("E-UNIT-DIV", vocab.unit_divisor_msg(n.op), n)
+        if isinstance(n, A.Bin) and n.op == "/":
+            self._walk_unit_divisors(n.left, in_divisor)
+            self._walk_unit_divisors(n.right, True)
+            return
+        for c in refgraph.child_nodes(n):
+            self._walk_unit_divisors(c, in_divisor)
+
     def run(self, stmts: List[A.Node]) -> CheckResult:
         res = CheckResult(self.name, parsed=True)
         for st in stmts:
             self._walk_range_chains(st)
+            self._walk_unit_divisors(st)
         # pre-bind top-level fns/lets/imports so order doesn't matter
         for st in stmts:
             # Every FILE-SCOPE binding runs the SAME shadow battery a shape-body
@@ -1989,6 +2005,9 @@ class Checker:
             return n.id
         if isinstance(n, A.Unary) and n.op == "neg":
             return "-" + self._render(n.operand)
+        if isinstance(n, A.Unary) and n.op in vocab.UNIT_OPS:
+            x = self._render(n.operand)
+            return (x if isinstance(n.operand, A.Num) else f"({x})") + n.op
         if isinstance(n, A.Bin) and n.op in ("+", "-", "*", "/"):
             return f"{self._render(n.left)} {n.op} {self._render(n.right)}"
         if isinstance(n, A.FieldAcc):
@@ -2973,6 +2992,10 @@ class Checker:
             if isinstance(n, A.Unary) and n.op == "neg":
                 x = fold(n.operand, seen)
                 return None if x is None else -num(x)
+            if isinstance(n, A.Unary) and n.op in vocab.UNIT_OPS:
+                x = fold(n.operand, seen)
+                fn1 = (_XN.MATH1 if exact else vocab.MATH1)[vocab.UNIT_OPS[n.op]]
+                return None if x is None else fn1(num(x))
             if isinstance(n, A.Bin):
                 a, b = fold(n.left, seen), fold(n.right, seen)
                 if a is None or b is None or isinstance(a, bool) != isinstance(b, bool):
@@ -5098,6 +5121,12 @@ class Checker:
                     return T(EMPTY)
                 return T(POINT)
             return ANY
+        if e.op in vocab.UNIT_OPS:
+            # the sort rule of the function the operator denotes (`deg`, `turns`)
+            t = self.infer(e.operand)
+            if t.sort not in (SCALAR, "Any", EMPTY, *NUMERIC):
+                self.err("E-SORT", f"`{e.op}` takes scalar args, got {t.sort}", e)
+            return T(SCALAR)
         return ANY
 
     def _inf_FieldAcc(self, e: A.FieldAcc) -> Type:

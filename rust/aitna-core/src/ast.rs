@@ -65,7 +65,8 @@ pub enum ExprKind {
     Empty(Option<String>),
     /// A value reference.
     Name(String),
-    /// Prefix operator: `-`, `√`, `∂`, or the `boundary` word.
+    /// Prefix operator (`-`, `√`, `∂`, or the `boundary` word), or a postfix
+    /// angle unit (`°`, `◌`).
     Unary(String, Box<Expr>),
     /// Infix binary: arithmetic, comparison, or set ops (`∪`/`∩`/`∖` and
     /// the `union`/`intersect`/`difference` words). NOTE: `..` is NOT a `Bin` —

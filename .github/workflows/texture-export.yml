@@ -8,7 +8,6 @@ on:
       - 'rust/Cargo.lock'
       - '.github/workflows/texture-export.yml'
   workflow_dispatch:
-# The same shared runners handle Rust packaging and other projects.
 concurrency:
   group: aitna-texture-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -18,7 +17,7 @@ permissions:
 jobs:
   exporter:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, linux, x64]
+    runs-on: ubuntu-24.04
     container:
       image: ubuntu:24.04
     defaults:

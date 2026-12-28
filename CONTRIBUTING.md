@@ -82,6 +82,15 @@ blender --background --python aitna/bpy/test_geo.py
 python3 -m aitna.bpy.transpile FILE.aitna --res 640
 ```
 
+A Linux container with no Blender installs one from PyPI and the Ubuntu archive:
+
+```bash
+bash tools/blender/install.sh   # root, Python 3.13; Blender 5.2.2, about 1 GB
+```
+
+The command it installs runs background scripts only, and it renders with no
+GPU (RESEARCH, "Blender runs in a container that cannot download Blender").
+
 The ε **mesh** differential grades the Rust realizer against Blender-baked METRIC
 goldens. The gate itself needs NO Blender — only the bake does, which is why the
 goldens are metric vectors and never meshes:

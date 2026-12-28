@@ -1552,7 +1552,7 @@ fn emit_shape_error(rel: &str, name: &str, msg: &str, as_json: bool) {
 ///
 /// Faithful to the Python `check_file` / `check_text`: it runs BOTH checker
 /// layers the reference runs in one pass — the AST-shape rules
-/// (`checker::check`: E-BIND / E-RANGE-CHAIN / E-FINISH-NOWITH / E-RELIEF-NODEPTH)
+/// (`checker::check`: E-BIND / E-RANGE-CHAIN / E-UNIT-DIV / E-FINISH-NOWITH / E-RELIEF-NODEPTH)
 /// and the semantic layer (`sem::check_in`), concatenated into one diagnostic
 /// list. `sem::check_in` is given `base_dir` = the file's parent directory, so
 /// `import`s resolve exactly as the reference resolves them relative to the

@@ -123,7 +123,7 @@ combinators — `cyl(r, 1)` passes the variable `r` positionally; `ring(count:6,
 and `ring(6, 2)` are equivalent. (There is no space-form `name value` named-arg
 syntax.) `of`/`with` introduce element blocks.
 
-### Transforms — positional (radians; `deg(45)` = 45° AS radians); rotations also take `about:`
+### Transforms — positional (radians; `45°` = `deg(45)` = 45° AS radians); rotations also take `about:`
 
 ```
 move((x,y,z))                cube(1) |> move((0,0,1))          translate
@@ -1248,6 +1248,8 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         `material` channel — never a geometry arg (you can't drive a baked mesh dimension at
         runtime). Build DOF vs channel are near-disjoint by nature: a transform-only param is
         naturally an animation channel, a geometry param bakes at build so it can't be one.
+        A baked clip (GLB export, tracks) uses the slider values of the build for every OTHER
+        param, so `-> az = swivel * k` with `k` at 2 bakes twice the turn.
         MATERIAL (appearance) channels ARE animatable — a `param` fed into a `finish` material's
         base_colour / emission / emission_strength / alpha / metallic / roughness pulses over the
         frame range (the renderer keyframes the shading node input per frame; no mesh rebuild, so it
@@ -2053,7 +2055,7 @@ names as param/let/DOF names — your declaration would win (shadowing the const
 W-NAME-CONST); pick another name.
 `√` is sugar for `sqrt`, glued to its operand: `√2` · `√leg_span` · `√(a+b)`.
 Scalar functions (all return a number, usable in any coordinate/size expression):
-`sin cos tan asin acos atan atan2 sqrt abs min max deg mod floor ceil`. (`mod(x, n)`
+`sin cos tan asin acos atan atan2 sqrt abs min max deg turns mod floor ceil`. (`mod(x, n)`
 = x wrapped into `[0, n)` — the prefix modulo for tiling/texture coords; there is no
 infix `%`.) `floor`/`ceil` round toward −∞/+∞ and are the explicit way to do
 integer-ish work: `Index` is a KIND, not an integer type, so an ordinal is an exact
@@ -2064,9 +2066,19 @@ the floored convention. `round` is the geometry fillet op, not numeric rounding.
 Use them to derive
 points/sizes parametrically instead of hand-baking literals — e.g. a point on a
 ring of radius `r` at angle `θ` is `(r*cos(θ), r*sin(θ), 0)`, and `atan2(dy, dx)`
-recovers an angle (so a `param` radius stays robust). Angles are radians; `deg(x)`
-converts degrees INTO radians (`deg(45)` ≈ 0.785) and has no inverse — every angle a
-transform or joint reads is radians. For a radial array of N copies, prefer `place(ring(count:n, radius:0)) of { e }`
+recovers an angle (so a `param` radius stays robust).
+
+**Angles.** A bare number is radians: `rotz(pi/2)`. Two unit suffixes: `45°` is
+degrees, and `◌` is turns, where `1◌` is one full rotation: `0.25◌` is a quarter
+turn. A suffix glues to a number or to a parenthesized expression, so a fraction
+with no exact decimal is written `(1/7)◌` (a seventh of a turn). `turns(q)` is the
+ASCII spelling of `q◌`, and `deg(x)` is the ASCII spelling of `x°`. A name takes the
+function or parentheses: `turns(frac)` or `(frac)◌`, not `frac◌`. A unit suffix
+inside a divisor, as in `1/7◌`, is an error (E-UNIT-DIV). Both suffixes convert INTO
+radians (`45°` ≈ 0.785) and have no inverse — every angle a transform or joint reads
+is radians.
+
+For a radial array of N copies, prefer `place(ring(count:n, radius:0)) of { e }`
 (each copy auto-rotated `k·tau/n`) over emitting per-copy trig.
 
 DETERMINISTIC pseudo-random: `hash(i) → [0,1)`, `hash(i, k)` (k = a decorrelated stream —

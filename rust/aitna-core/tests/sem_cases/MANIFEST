@@ -1,5 +1,6 @@
 anchor_named_head_captures_nothing.aitna CLEAN
 anchor_port_closed_shell.aitna E-CAP
+angle_unit_solid.aitna E-SORT
 anim_dead_param_unref.aitna W-ANIM-DEAD
 anim_detach_move_replicated.aitna W-DETACH
 anim_feeds_geometry.aitna E-ANIM
@@ -202,6 +203,7 @@ texture_unknown_pattern.aitna E-ARG
 thicken_solid.aitna E-SORT
 transform_arity.aitna E-ARG
 travel_seg_rigid_on_arc.aitna I-TRAVEL-SEG
+turns_solid.aitna E-SORT
 unknown_head.aitna E-NAME
 unresolved_name.aitna E-NAME
 vec_slot_arity_box_min.aitna E-ARG

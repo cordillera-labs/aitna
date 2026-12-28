@@ -595,6 +595,8 @@ class Env:
             return -v
         if n.op == "√":
             return XN.sqrt(self.eval(n.operand))
+        if n.op in _vocab.UNIT_OPS:        # `45°` = deg(45), `(1/7)◌` = turns(1/7)
+            return XN.MATH1[_vocab.UNIT_OPS[n.op]](self.eval(n.operand))
         if n.op == "∂":
             # boundary: the rim of a FACE selector → real edge geometry (a Group of
             # Paths). `∂ (planar on s normal:n)` / `∂ (faces s)[k]` → the face's edge
