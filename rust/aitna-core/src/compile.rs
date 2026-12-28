@@ -3504,6 +3504,15 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
             let arg = pos
                 .first()
                 .ok_or_else(|| "axis(): missing argument".to_string())?;
+            // A NAMED segment (`let ln = segment(…)` … `axis(ln)`) is the same
+            // line as an inline one: follow the `let` hops to its constructor,
+            // which also keeps the endpoints EXACT, as the reference does.
+            let mut arg = arg;
+            for _ in 0..32 {
+                let ExprKind::Name(id) = &arg.kind else { break };
+                let Some(d) = env.bound_def_expr(id) else { break };
+                arg = d;
+            }
             if call_head_name(arg) == Some("segment") {
                 let ExprKind::Call { pos: sp, .. } = &arg.kind else {
                     unreachable!()
@@ -3533,8 +3542,14 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                 };
                 let dir = match v {
                     Val::Vec(t) if t.len() == 3 => [t[0], t[1], t[2]],
-                    Val::Num(n) => [n.f(), n.f(), n.f()],
-                    other => return Err(format!("expected a 3-vector, got {other:?}")),
+                    // every other line (a transformed segment), and the refusal
+                    // of a value that is not a line: one rule, in `Env::eval`
+                    _ => {
+                        let Val::Axis { origin, dir } = env.eval(expr)? else {
+                            unreachable!()
+                        };
+                        return Ok((AnchorGeom::Axis { origin, dir }, None));
+                    }
                 };
                 Ok((
                     AnchorGeom::Axis {
@@ -4494,7 +4509,8 @@ fn eval_direct_joints<'a>(
                 // A REGION port target (ratified 2026-08-01): LOUD, unlike every
                 // other `eval_joint_target` failure below, which stays a silent
                 // default pivot/axis (the pre-existing, unrelated behavior).
-                Err(e) if e == REGION_JOINT_TARGET_MSG => {
+                // `axis(…)` over a value with no line is loud too.
+                Err(e) if e == REGION_JOINT_TARGET_MSG || e == crate::eval::AXIS_ARG_MSG => {
                     skips.push(format!("{shape}:joint {name}: {e}"));
                 }
                 Err(_) => {}

@@ -1872,6 +1872,37 @@ def test_service_tracks_bind_params():
            abs(last({}) - tau) < 1e-6)
 
 
+def test_axis_of_a_named_line():
+    """A NAMED line and an inline one are the same line, and a value with no
+    line in it is loud. The Rust twin, with the same law over the whole corpus,
+    is `rust/aitna-core/tests/axis_named_line.rs`."""
+    seg = "segment((-0.1, 0, 0.5), (0.1, 0, 0.5))"
+
+    def joint(body):
+        src = ("x = shape {\n  param a: angle in 0..1 = 0.5\n  part p = cube(1)\n"
+               f"{body}\n}}\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):   # a refusal prints its `!` note
+            nodes = parse(src)
+            sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+            a = ir.compile_ir(sd, {}, program=nodes)
+        return a.joints[0], a.skips
+
+    want = ((0.0, 0.0, 0.5), (0.2, 0.0, 0.0))
+    for label, body in (
+            ("inline", f"  joint j = hinge p to:(axis({seg})) -> q = a"),
+            ("named", f"  let ln: Path = {seg}\n  joint j = hinge p to:(axis(ln)) -> q = a"),
+            ("anchor", f"  let ln: Path = {seg}\n  anchor h = axis(ln)\n"
+                       "  joint j = hinge p to:h -> q = a")):
+        j, skips = joint(body)
+        _check(f"axis of a line: {label}",
+               (tuple(j.pivot), tuple(j.axis)) == want and not skips, (j.pivot, j.axis))
+    for arg in ("p", "2", "arc((0, 0, 0.5), 0.3, 0, 1)"):
+        _, skips = joint(f"  joint j = hinge p to:(axis({arg})) -> q = a")
+        _check(f"axis of no line is loud: {arg}",
+               any("needs a straight line" in s for s in skips), skips)
+
+
 def test_version_gate():
     try:
         ir.asset_from_json({"aitna_ir": 999, "shape": "x"})
@@ -1917,6 +1948,7 @@ def main():
               test_instance_records_nested_distribution,
               test_instance_records_are_opt_in,
               test_service_tracks_bind_params,
+              test_axis_of_a_named_line,
               test_version_gate,
               test_material_absent_channels):
         print(f"-- {t.__name__}")
