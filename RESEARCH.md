@@ -6827,3 +6827,21 @@ angles of the quad. A `thicken(0.02)` of a sheet through four ribs stood 1.9e-4 
 corner, which is ten times the tolerance of the mesh gate. `Mesh::quads` now records the
 quads that `smooth_face` makes, and `solidify::for_each_corner` reads them. It helps the
 warped quads of a `sweep` ribbon and of a two-section `loft` as well.
+
+## The ear clipper of `manifold-rust` needs its holes sorted from the right (2026-12-28)
+
+`EarClip` joins each hole to the outline by a bridge that goes to the RIGHT. That bridge
+is a chord of the region only when every hole further to the right is already joined.
+Upstream keeps the holes in a set sorted by their largest x. `manifold-rust` 0.9.2
+appends them in the order of the input (`polygon_earclip.rs::find_start`, whose comment
+says "sorted"). The bridge can then cross a hole, and the clip returns inverted
+triangles that overlap.
+
+Nothing reports it: the signed area stays right and the call has no status. It shows
+when a consumer reads a normal. `extrude` moved the vertices of the inverted triangles
+down, so a plate with three holes filled z from -0.2 to 0.2 (AF-70). Measured on 150
+random plates with 1 to 7 holes: 33 were wrong. `csg.rs::holes_from_the_right` sorts the
+contours before each call, and 600 of 600 are right.
+
+The 3-D boolean uses the same clipper for its faces. 480 drilled plates, with 3 to 10
+holes along each of the six axis directions, gave no inverted triangle.

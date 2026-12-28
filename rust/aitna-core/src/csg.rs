@@ -975,6 +975,36 @@ fn drop_noise_vertices(
         .collect()
 }
 
+/// The contours in the order that the ear clipper of `manifold-rust` needs: each
+/// hole after every hole that reaches further to the right.
+///
+/// `EarClip` joins the holes to the outline one at a time, and the bridge of a hole
+/// goes to the RIGHT. It is a chord of the region only when the holes to the right
+/// are already joined. Upstream keeps the holes in a set sorted by their largest x.
+/// `manifold-rust` 0.9.2 appends them in the order of the input
+/// (`polygon_earclip.rs::find_start`, whose comment still says "sorted"), so a
+/// bridge can cross a hole, and the clip then returns inverted triangles that
+/// overlap. The signed area stays right, and no status reports it.
+fn holes_from_the_right(
+    mut polys: Vec<Vec<manifold_rust::linalg::Vec2>>,
+) -> Vec<Vec<manifold_rust::linalg::Vec2>> {
+    let key = |c: &Vec<manifold_rust::linalg::Vec2>| -> f64 {
+        let area: f64 = (0..c.len())
+            .map(|i| {
+                let (p, q) = (c[i], c[(i + 1) % c.len()]);
+                p.x * q.y - q.x * p.y
+            })
+            .sum();
+        if area > 0.0 {
+            f64::INFINITY // an outline: before the holes, in the given order
+        } else {
+            c.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max)
+        }
+    };
+    polys.sort_by(|a, b| key(b).total_cmp(&key(a)));
+    polys
+}
+
 fn planar_boolean_in(
     a: &Mesh,
     b: &Mesh,
@@ -1008,7 +1038,7 @@ fn planar_boolean_in(
         "intersect" => sa.intersection(&sb),
         other => return Err(format!("unknown boolean op '{other}'")),
     };
-    let polys = drop_noise_vertices(res.to_polygons());
+    let polys = holes_from_the_right(drop_noise_vertices(res.to_polygons()));
     if polys.is_empty() {
         return Ok(None);
     }
@@ -1143,7 +1173,7 @@ pub(crate) fn union_regions_xy(contour_sets: &[Vec<Vec<[f64; 2]>>], z0: f64) -> 
             Some(a) => a.union(&cs),
         });
     }
-    let polys = acc?.to_polygons();
+    let polys = holes_from_the_right(acc?.to_polygons());
     if polys.is_empty() {
         return None;
     }
