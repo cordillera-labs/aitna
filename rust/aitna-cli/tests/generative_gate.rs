@@ -20,15 +20,15 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-#[test]
-#[cfg_attr(debug_assertions, ignore = "run with --release; see the module header")]
-fn generated_programs_hold_their_baseline() {
+/// Run one Python gate of `grammar_freeze` on the binary that cargo built for this test.
+fn python_gate(args: &[&str]) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
         .expect("resolve repo root");
     let out = match Command::new("python3")
-        .args(["-m", "grammar_freeze.generative", "--gate"])
+        .arg("-m")
+        .args(args)
         .current_dir(&root)
         .env("PYTHONPATH", &root)
         .env("AITNA_RUST_BIN", env!("CARGO_BIN_EXE_aitna"))
@@ -36,19 +36,32 @@ fn generated_programs_hold_their_baseline() {
     {
         Ok(o) => o,
         Err(e) => {
-            eprintln!("skipping the generative gate — python3 unavailable ({e})");
+            eprintln!("skipping {args:?} — python3 unavailable ({e})");
             return;
         }
     };
     let stderr = String::from_utf8_lossy(&out.stderr);
     if stderr.contains("No module named 'grammar_freeze'") {
-        eprintln!("skipping the generative gate — grammar_freeze not importable:\n{stderr}");
+        eprintln!("skipping {args:?} — grammar_freeze not importable:\n{stderr}");
         return;
     }
     assert!(
         out.status.success(),
-        "grammar_freeze.generative --gate is red. Replay one seed with\n    \
-         PYTHONPATH=. python3 -m grammar_freeze.generative --seed N\n{}\n{stderr}",
+        "python3 -m {} is red\n{}\n{stderr}",
+        args.join(" "),
         String::from_utf8_lossy(&out.stdout),
     );
+}
+
+/// Replay one seed with `python3 -m grammar_freeze.generative --seed N`.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "run with --release; see the module header")]
+fn generated_programs_hold_their_baseline() {
+    python_gate(&["grammar_freeze.generative", "--gate"]);
+}
+
+/// The laws that each kernel must hold by itself ("a move by d moves the result by d").
+#[test]
+fn each_kernel_holds_the_motion_laws() {
+    python_gate(&["grammar_freeze.generative_laws"]);
 }

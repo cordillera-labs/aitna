@@ -40,7 +40,7 @@ default of a `param` that reads a `let`), AF-54 (the sort of a named `frame.norm
 port) and AF-25 (a named list). AF-36 (a driver in a `fn` body) is open too.
 AF-56 to AF-60 came from the same session. AF-56 to AF-59 are fixed, with AF-38 (branch
 `fix/rust-kernel-defects`); AF-60, `at:center`, is open. AF-61 (`connect` of a
-moved FrameSet) came from the fix, and it needs a ruling.
+moved FrameSet) came from the fix; it is ruled and fixed.
 
 ## 2026-12-28 — `loft([a, b, c])` (`feat/smooth-loft`, on top of the shading normals)
 

@@ -2706,7 +2706,11 @@ it in the checkers.
 **Kind:** kernel divergence, silent · found with the pairs of `test_naming_law`
 (2026-12-28) · not a naming defect
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels, ruled by the user:** a layout that is moved
+lands exactly where the author put it, for each reader. `rot` takes `linear(mat)`, the
+matrix without its translation. No corpus asset and no golden moved (471 shapes compared
+before and after). `grammar_freeze/generative_laws.py` holds the rule in each kernel by
+itself. AF-220 is the sibling that the same laws found.
 
 ```
 x = shape {
@@ -3894,3 +3898,61 @@ row. The same occurs for `part q = p`, for a `let` of the part, and for `mirror`
 points need care. Python evaluates a part once, so `p::a` and `q::a` share one `mid`, and
 Rust mints a `mid` for each harvest. A part that has a seat can also move before `q` reads
 it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
+
+---
+
+## AF-220 — Rust: a moved Frame or Axis does not move
+
+**Kind:** kernel divergence, silent · found by `generative_laws` (2026-12-28)
+
+**STATUS — FIXED (2026-12-28), Rust.** `apply_mat` poses the two sorts with the laws of
+opsem §3.2.1.
+
+```
+x = shape {
+  part p = cube(0.1) |> align(pivot((0.3, 0, 0)) |> move((0, 0, 1)))
+}
+```
+
+Python put the cube at z = 1. Rust put it at z = 0, with no message. The same occurred for
+each transform, for each source of a Frame (`pivot`, `S @ (u, v)`, `solid @ center`,
+`path @ t`), for an `axis(…)`, and in each consumer: `align`, `move`, `rotate`, `attach`
+and a joint. `apply_mat` had arms for geometry and for a `FrameSet`, and it returned any
+other value as it was. No corpus asset pipes a transform into a Frame or an Axis.
+
+---
+
+## AF-221 — a transform of a Point, a plane or an edge selection is accepted and not built
+
+**Kind:** the checkers accept what no kernel builds · found with AF-220 (2026-12-28)
+
+**STATUS — OPEN.**
+
+| the moved value | Python | Rust |
+|---|---|---|
+| `let v: Point = (0.3, 0, 0) \|> move((0, 0, 1))` | the part is skipped, `TypeError` | no move, no message |
+| `halfspace(plane(normal: (0, 0, 1)) \|> move((0, 0, 1)))` | the part is skipped | the part is skipped |
+| `sweep(…) along (edges(cube(1), normal: (0, 0, 1)) \|> move((0, 0, 1)))` | the part is skipped | the part is skipped |
+
+**Proposed fix.** Refuse the Point in both checkers: a transform cannot know if a bare
+vector is a position or a direction, so the author writes `v + d`. For the plane and the
+edges, build them, or refuse them in both checkers with the spelling that works
+(`halfspace(…) |> move(d)`).
+
+---
+
+## AF-222 — Python: a point of a patch, `S @ (a..b, c..d) @ (u, v)`, does not evaluate
+
+**Kind:** the reference skips a part that Rust builds · found by `grammar_freeze/generative.py`
+(seeds 429, 701, 931, 1466; 2026-12-28)
+
+**STATUS — OPEN.**
+
+```
+x = shape {
+  part p = sphere(0.05) |> align((tubular on (sweep(annulus(0.11, 0.24)) along circle(0.62))) @ (0.21..0.76, 0.21..0.76) @ (0.63, 0.64))
+}
+```
+
+Both checkers accept the program. Python skips the part (`align needs a Frame`), and Rust
+seats the sphere.

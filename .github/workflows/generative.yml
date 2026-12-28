@@ -42,3 +42,8 @@ jobs:
           PYTHONPATH: .
           AITNA_RUST_BIN: rust/target/release/aitna
         run: python3 -m grammar_freeze.generative --gate
+      - name: Laws that each kernel holds by itself
+        env:
+          PYTHONPATH: .
+          AITNA_RUST_BIN: rust/target/release/aitna
+        run: python3 -m grammar_freeze.generative_laws

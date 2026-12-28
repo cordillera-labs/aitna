@@ -2695,7 +2695,10 @@ class Env:
         A modelling pipe leaves it False. A rigged Group is always an instance,
         so its pose is always a placement."""
         if isinstance(subj, G.FrameSet):
-            return G.FrameSet([G.Frame(mat.xform_point(f.pos), mat @ f.rot)
+            # `Frame.mat()` puts `pos` in front of `rot`, so `rot` takes the LINEAR part
+            # only. With the whole of `mat` the translation counts twice (AF-61).
+            lin = mat.linear()
+            return G.FrameSet([G.Frame(mat.xform_point(f.pos), lin @ f.rot)
                                for f in subj.frames])
         # A RIGGED group poses in place: the matrix is pushed through both the
         # geometry items AND the rig payload (part geo, joint pivots/axes), and it

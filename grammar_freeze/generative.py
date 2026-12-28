@@ -16,7 +16,7 @@ refuses the geometry with a reason that `REFUSALS` lists. Everything else is a G
 
 THE RATCHET. `generative_baseline.json` lists the SEEDS of each known gap and of each
 refusal, by key. `--gate` is red when a seed fails that did not fail before, when a seed
-fails for a new reason, and when a pinned seed no longer fails (record the improvement).
+fails for another reason than before, and when a pinned seed no longer fails (record it).
 The pins hold seeds and not counts, because a count hides one repair and one new defect
 that cancel. `--update-baseline` REFUSES to add a failing seed; `--allow-growth` permits
 it, and belongs in a commit whose message says why.
@@ -255,19 +255,28 @@ def pinned_doc(found, sha: str, count: int) -> dict:
     }
 
 
-def compare(doc: dict, base: dict) -> tuple[list[str], list[str]]:
-    """`(regressions, improvements)`, each one line for one (key, seeds) group."""
-    worse, better = [], []
+def compare(doc: dict, base: dict) -> tuple[list[str], list[str], list[str]]:
+    """`(regressions, moves, improvements)`, one entry for each (key, seeds) group.
+
+    A program can hold two defects, and the first hides the second. So a seed that had a
+    gap before and has another one now has MOVED. A seed that had none is a regression."""
+    before = {k: set().union(*base.get(k, {}).values()) for k in PINNED}
+    # a refusal that became a gap is a regression, and a gap that became a refusal is not
+    held = {"gap": before["gap"], "refusal": before["gap"] | before["refusal"],
+            "uncompared": before["gap"] | before["uncompared"]}
+    worse, moved, better = [], [], []
     for kind in PINNED:
         now, was = doc[kind], base.get(kind, {})
         for key in sorted(set(now) | set(was)):
-            new = sorted(set(now.get(key, [])) - set(was.get(key, [])))
-            gone = sorted(set(was.get(key, [])) - set(now.get(key, [])))
-            if new:
-                worse.append(f"{kind} — {key}\n      {len(new)} new seed(s): {_few(new)}")
-            if gone:
-                better.append(f"{kind} — {key}\n      {len(gone)} seed(s) gone: {_few(gone)}")
-    return worse, better
+            new = set(now.get(key, [])) - set(was.get(key, []))
+            gone = set(was.get(key, [])) - set(now.get(key, []))
+            for seeds, to, word in ((new - held[kind], worse, "new"),
+                                    (new & held[kind], moved, "moved here"),
+                                    (gone, better, "gone")):
+                if seeds:
+                    to.append(f"{kind} — {key}\n      {len(seeds)} seed(s) {word}: "
+                              f"{_few(sorted(seeds))}")
+    return worse, moved, better
 
 
 def _few(seeds: list[int], n: int = 12) -> str:
@@ -368,7 +377,7 @@ def main() -> int:
         print("\nno baseline: run --update-baseline")
         return 1 if a.gate else 0
     same_programs = base is not None and base["programs_sha256"] == sha
-    worse, better = compare(doc, base) if same_programs else ([], [])
+    worse, moved, better = compare(doc, base) if same_programs else ([], [], [])
 
     if a.update_baseline:
         if base is not None and not a.allow_growth and (worse or not same_programs):
@@ -379,6 +388,8 @@ def main() -> int:
                   + "\nRepair the cause, or pass --allow-growth and say why in the commit.")
             return 1
         write_doc(doc)
+        for title, rows in (("NEW", worse), ("MOVED", moved), ("GONE", better)):
+            print("".join(f"\n{title} {row}" for row in rows), end="")
         print(f"\nwrote {os.path.relpath(BASELINE_PATH)}")
         return 0
     if base is not None and not same_programs:
@@ -388,11 +399,13 @@ def main() -> int:
         return 1 if a.gate else 0
     if worse:
         print("\nREGRESSION:\n  " + "\n  ".join(worse))
+    if moved:
+        print("\nMOVED to another key; read each one, then record it:\n  " + "\n  ".join(moved))
     if better:
         print("\nIMPROVEMENT, record it with --update-baseline:\n  " + "\n  ".join(better))
-    if not worse and not better:
+    if not worse and not moved and not better:
         print("\nunchanged — the ratchet holds")
-    return 1 if a.gate and (worse or better) else 0
+    return 1 if a.gate and (worse or moved or better) else 0
 
 
 if __name__ == "__main__":

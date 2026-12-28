@@ -27,7 +27,7 @@ use crate::curve;
 use crate::geo::{line_pieces, Geo, Piece};
 use crate::exactnum::{Exact, Num, NumVec};
 use crate::fn_memo::{self, FnMemo, Frame, Locals};
-use crate::mat4::Mat4;
+use crate::mat4::{DirLaw, Mat4};
 use crate::relief::{self, MarkGeom};
 use crate::vocab;
 
@@ -6544,62 +6544,45 @@ fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
             child: Some(g),
             place,
         })),
-        // `_apply_mat`'s FrameSet branch (`evaluator.py:1657`) re-seats every frame
-        // as `Frame(mat.xform_point(pos), mat @ rot)`; `Frame.mat()` only later
-        // flattens that to `translate(pos') @ rot'`. This is NOT `mat @ frame.mat()`
-        // when `mat` TRANSLATES: `mat @ rot` keeps `mat`'s translation column while
-        // `pos'` already absorbed it, so a translating pipe moves the frames twice.
-        // Reproduced verbatim — the reference is the wire.
-        //
-        // A stamp is stored here as the flattened `Frame.mat()`, so `pos`/`rot` are
-        // recovered by splitting off the translation column. That split is exact for
-        // every frame this port lays (`_frames_*` build `rot` with a zero translation
-        // column, and a translation-free pipe preserves that), and it is the only
-        // information the flattened form retains.
-        Val::FrameSet(frames) => Val::FrameSet(
-            frames
-                .iter()
-                .map(|f| {
-                    // exact frames and an exact pose stay exact (`W-ZFIGHT` Part 2)
-                    if let Some(m) = exact_frame_pose(f, &mat) {
-                        return m;
-                    }
-                    let pos = [f.m[3], f.m[7], f.m[11]];
-                    let mut rot = Mat4::of(f.m);
-                    rot.m[3] = 0.0;
-                    rot.m[7] = 0.0;
-                    rot.m[11] = 0.0;
-                    Mat4::translate(mat.xform_point(pos)).matmul(&mat.matmul(&rot))
-                })
-                .collect(),
-        ),
+        // `_apply_mat`'s FrameSet branch: `Frame(mat · pos, linear(mat) @ rot)`. A stamp
+        // is stored here as the flattened `Frame.mat()` = `translate(pos) @ rot`, so
+        // `pos` is its translation column and `rot` its linear part. `rot` takes the
+        // LINEAR part of `mat` only: `translate(pos')` holds the translation already
+        // (AF-61).
+        Val::FrameSet(frames) => {
+            let lin = mat.linear();
+            Val::FrameSet(
+                frames
+                    .iter()
+                    .map(|f| {
+                        // exact frames and an exact pose stay exact (`W-ZFIGHT` Part 2)
+                        let exact = f.x.as_ref().and_then(|fx| {
+                            mat.xform_point_x(&[fx.e[3].clone(), fx.e[7].clone(), fx.e[11].clone()])
+                        });
+                        let at = match exact {
+                            Some(p) => Mat4::translate_x(p),
+                            None => Mat4::translate(mat.xform_point(frame_origin(f))),
+                        };
+                        at.matmul(&lin.matmul(&f.linear()))
+                    })
+                    .collect(),
+            )
+        }
+        // an anchor value rides the pose by the law of each of its members, and drops
+        // its exact form, as in the reference (`_apply_mat`, the `frame` and `axis` arms)
+        Val::Frame { origin, normal, up, .. } => {
+            let up = mat.xform_dir(up, DirLaw::Vector);
+            let normal = mat.xform_dir(normal, DirLaw::Covector);
+            let right = crate::seat::cross3(up, normal);
+            Val::Frame { origin: mat.xform_point(origin), normal, up, right, x: None }
+        }
+        Val::Axis { origin, dir } => Val::Axis {
+            origin: mat.xform_point(origin),
+            dir: mat.xform_dir(dir, DirLaw::Vector),
+        },
         // a bare vector/scalar under a transform is not meaningful geometry here
         other => other,
     }
-}
-
-/// `Frame(mat.xform_point(pos), mat @ rot).mat()` on an EXACT flattened frame
-/// `f = translate(pos) @ rot` and an exact `mat`: `pos` is `f`'s exact
-/// translation column and `rot` its exact linear part, whose chain is `f`'s
-/// chain after its leading `translate`. `None` when either is inexact.
-fn exact_frame_pose(f: &Mat4, mat: &Mat4) -> Option<Mat4> {
-    let fx = f.x.as_ref()?;
-    mat.x.as_ref()?;
-    let e = &fx.e;
-    let pos = [e[3].clone(), e[7].clone(), e[11].clone()];
-    let mut re = e.clone();
-    for i in [3, 7, 11] {
-        re[i] = Exact::zero();
-    }
-    let ops = match fx.ops.first() {
-        Some(crate::mat4::Factor::Translate(_)) => fx.ops[1..].to_vec(),
-        _ => vec![crate::mat4::Factor::Mat(re[..12].to_vec())],
-    };
-    let rot = Mat4::exact(re, ops);
-    let p2 = mat.xform_point_x(&pos)?;
-    let out = Mat4::translate_x(p2).matmul(&mat.matmul(&rot));
-    out.x.as_ref()?;
-    Some(out)
 }
 
 #[cfg(test)]
