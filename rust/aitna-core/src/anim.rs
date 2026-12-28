@@ -2165,7 +2165,9 @@ fn bake_from_ctx(
         let same = match c.bucket {
             Bucket::JointKeyed => !poses.differ(&c.name, start, end),
             Bucket::Coupled => {
-                memo.fill(args, &c.name, &[start, end])?;
+                // one compile for the curve and the pose of the start
+                let all: Vec<f64> = curve.iter().copied().chain([start]).collect();
+                memo.fill(args, &c.name, &all)?;
                 let (a, b) = (memo.rests(&c.name, start), memo.rests(&c.name, end));
                 c.targets.iter().all(|j| match (a.get(j.as_str()), b.get(j.as_str())) {
                     (Some(a), Some(b)) => !poses.differ(j, *a, *b),
