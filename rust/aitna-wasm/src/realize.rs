@@ -115,6 +115,17 @@ impl RealizeOut {
     }
 }
 
+impl RealizeOut {
+    /// Add one key to the review of a preview. The review of a full-quality GLB is
+    /// a contract, so no caller adds a key to it.
+    fn note(&mut self, key: &str, value: serde_json::Value) {
+        if let Ok(mut review) = serde_json::from_str::<serde_json::Value>(&self.review) {
+            review[key] = value;
+            self.review = review.to_string();
+        }
+    }
+}
+
 /// Run one public realize entry under a stage recorder, and put the record on
 /// its result. The record never reaches the GLB or the review.
 fn timed(f: impl FnOnce() -> RealizeOut) -> RealizeOut {
@@ -589,6 +600,7 @@ fn realize_parts(
 
 /// The node animation of one IR: the baked clips, the `--clip` notes, and the
 /// reason when the bake failed.
+#[derive(Default)]
 struct Animation {
     clips: Vec<GltfClip>,
     clip_notes: Vec<String>,
@@ -664,6 +676,28 @@ fn bake_animation(
     Animation {
         clips,
         clip_notes,
+        anim_error,
+    }
+}
+
+/// The clips of [`bake_animation`] with no `--clip` list, over the joint rests that
+/// `memo` holds.
+fn bake_animation_shared(
+    a: &aitna_core::anim::PhaseArgs<'_>,
+    ir: &aitna_core::ir::AssetIR,
+    memo: &mut aitna_core::anim::PhaseMemo,
+) -> Animation {
+    let clip = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::anim::bake_clip_shared(a, ir, DEFAULT_KEYS, memo)
+    }));
+    let (clips, anim_error) = match clip {
+        Ok(Ok(c)) => (vec![c], None),
+        Ok(Err(msg)) => (Vec::new(), Some(msg)),
+        Err(panic) => (Vec::new(), Some(format!("panic: {}", panic_message(&panic)))),
+    };
+    Animation {
+        clips,
+        clip_notes: Vec::new(),
         anim_error,
     }
 }
