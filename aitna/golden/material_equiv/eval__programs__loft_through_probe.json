@@ -1,0 +1,383 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/loft_through_probe.aitna",
+  "eval_skips": [],
+  "parts": {
+    "bent": {
+      "slots": [
+        {
+          "area": 1.08960796,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.08960796
+    },
+    "canopy": {
+      "slots": [
+        {
+          "area": 1.47725303,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.47725303
+    },
+    "cap_pin": {
+      "slots": [
+        {
+          "area": 0.00959998761,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00959998761
+    },
+    "core": {
+      "slots": [
+        {
+          "area": 0.00960000296,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00960000296
+    },
+    "drop": {
+      "slots": [
+        {
+          "area": 2.03688272,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 2.03688272
+    },
+    "duct": {
+      "slots": [
+        {
+          "area": 2.43976918,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 2.43976918
+    },
+    "hood": {
+      "slots": [
+        {
+          "area": 1.57705575,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.57705575
+    },
+    "m_canopy": {
+      "slots": [
+        {
+          "area": 0.00959999599,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00959999599
+    },
+    "m_hood": {
+      "slots": [
+        {
+          "area": 0.00960000324,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00960000324
+    },
+    "m_vase": {
+      "slots": [
+        {
+          "area": 0.0095999913,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0095999913
+    },
+    "nose": {
+      "slots": [
+        {
+          "area": 1.72508279,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.72508279
+    },
+    "panel": {
+      "slots": [
+        {
+          "area": 3.19024421,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 3.19024421
+    },
+    "squashed": {
+      "slots": [
+        {
+          "area": 1.24854466,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.24854466
+    },
+    "stepped": {
+      "slots": [
+        {
+          "area": 5.74371111,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 5.74371111
+    },
+    "vase": {
+      "slots": [
+        {
+          "area": 5.82407906,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 5.82407906
+    }
+  },
+  "shape": "loft_through_probe"
+}

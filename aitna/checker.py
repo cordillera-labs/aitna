@@ -486,15 +486,13 @@ class Checker:
         host = e.clause_expr.get("on")
         if host is None:
             return
-        # resolve the host's head (following one let/surface binding hop) and whether
+        # resolve the host's head (through its let/surface names) and whether
         # it is a `faces from X` PROVENANCE selector — that is a Group(Surface), but a
         # mount on it selects the single provenance face (a halfspace cut face charts
         # analytically; a general cutter E-CAPs at build with a steer), so it passes
         # the Surface gate (§10).
-        hcall = host if isinstance(host, A.Call) else None
-        if hcall is None and isinstance(host, A.Name) and self._sd is not None:
-            _rhs = refgraph.defmap(self._sd).get(host.id)
-            hcall = _rhs if isinstance(_rhs, A.Call) else None
+        rhs = refgraph.follow(host, refgraph.defmap(self._sd) if self._sd else {})
+        hcall = rhs if isinstance(rhs, A.Call) else None
         hd = hcall.head if hcall is not None else None
         is_faces_prov = (hcall is not None and hd == "faces"
                          and hcall.clause_expr.get("from") is not None)
@@ -508,14 +506,8 @@ class Checker:
             self.err("E-CAP", "a closed shell (`∂ solid`) has no single chart — select "
                      "one face to mount on (§3.8)", e)
         # (polar gap/spread rejection now lives in _inf_Call via COMBINATOR_PARAMS)
-        # statically-decidable charted/metric cases keyed off the host's head word —
-        # following one `let`/`surface` binding hop (`surface f = conical on …` then
-        # `grid … on f`) so the selector is seen even when it is named.
-        hd = host.head if isinstance(host, A.Call) else None
-        if hd is None and isinstance(host, A.Name) and self._sd is not None:
-            rhs = refgraph.defmap(self._sd).get(host.id)
-            if isinstance(rhs, A.Call):
-                hd = rhs.head
+        # statically-decidable charted/metric cases keyed off the host's head word
+        # (`hd`, so `surface f = conical on …` then `grid … on f` is seen too).
         _hk = vocab.prim_kind(hd) if hd else None
         if _hk is not None and vocab.is_flat_surface_kind(_hk) \
                 and not vocab.is_chartable_flat_kind(_hk):    # annulus (holed) / sector
@@ -4025,13 +4017,13 @@ class Checker:
                           "rect", "elbow", "path")
     _SURF_ANCHOR_HEADS = ("planar", "cylindrical", "spherical", "tubular")
 
-    def _anchor_decl_sort(self, expr):
+    def _anchor_decl_sort(self, expr, dm):
         """Best-effort syntactic SORT of an anchor declaration's expr — the
         port's kind as its interface. None = opaque (the checker stays silent,
-        eval is the truth)."""
-        e = expr
+        eval is the truth). `dm` holds the bindings of the shape that declares it."""
+        e = refgraph.follow(expr, dm)
         while isinstance(e, A.Pipe):     # ports ride pipes; transforms keep sort
-            e = e.left
+            e = refgraph.follow(e.left, dm)
         if isinstance(e, A.At):          # sampling a chart/path → a placement
             return FRAME
         if isinstance(e, A.Call):
@@ -4067,7 +4059,7 @@ class Checker:
                     a = next((s for s in sd2.body if isinstance(s, A.AnchorStmt)
                               and s.name == nm), None)
                     if a is not None:
-                        srt = self._anchor_decl_sort(a.expr)
+                        srt = self._anchor_decl_sort(a.expr, refgraph.defmap(sd2))
                         if srt in (AXIS, PATH):
                             return T(srt, FRAMED)
                         if srt is not None:
@@ -4513,10 +4505,11 @@ class Checker:
             return None
         a = next((s for s in sd.body if isinstance(s, A.AnchorStmt)
                   and s.name == port), None)
-        if a is None or not isinstance(a.expr, A.Call):
+        expr = refgraph.follow(a.expr, refgraph.defmap(sd)) if a is not None else None
+        if not isinstance(expr, A.Call):
             return None
         return {"frame": "frame", "pivot": "frame",
-                "axis": "axis", "point": "point"}.get(a.expr.head)
+                "axis": "axis", "point": "point"}.get(expr.head)
 
     def _module_shape_def(self, alias: str, member: str):
         """The ShapeDef an import alias exports under `member`, or None."""
@@ -6160,24 +6153,9 @@ class Checker:
         defmap so statement order doesn't matter."""
         if self._sd is None:
             return None
-        rhs = refgraph.defmap(self._sd).get(name)
-        node = rhs
-        if isinstance(node, A.At):
-            node = node.base
-        if isinstance(node, A.Call) and "on" in node.clause_expr:
-            if vocab.prim_kind(node.head) in ("disc", "quad"):
-                return rhs                       # single mark
-            if node.head in ("grid", "linear", "ring", "radial"):
-                blk = node.blocks.get("of")
-                if isinstance(blk, A.Closure) and isinstance(blk.body, A.Call) \
-                        and vocab.prim_kind(blk.body.head) in ("disc", "quad"):
-                    return rhs                   # distributed mark (`of { profile }`)
-                ofx = node.clause_expr.get("of")
-                if isinstance(ofx, A.ListLit) and ofx.items \
-                        and isinstance(ofx.items[0], A.Call) \
-                        and vocab.prim_kind(ofx.items[0].head) in ("disc", "quad"):
-                    return rhs                   # distributed mark cycle (`of [profiles]`)
-        return None
+        dm = refgraph.defmap(self._sd)
+        rhs = dm.get(name)
+        return rhs if refgraph.mark_call(rhs, dm) is not None else None
 
     def check_relief(self, st: A.ReliefStmt):
         """`emboss <mark> depth:<d> [with:<m>]` / `engrave …` raises/recesses a
@@ -6902,13 +6880,9 @@ class Checker:
             # from) — e.pos[0] is the piped subject, so the arg count is len-1. Catches
             # the silent-wrong class: `rotate a x y` (incomplete axis) or `move 1 2 3`
             # (3 scalars where a vector is wanted) used to read only pos[1]/pos[0].
-            arities = vocab.transform_arities(h)
-            if arities is not None and (len(e.pos) - 1) not in arities:
-                hint = ("an angle and an axis VECTOR: `rotate a (x,y,z)` (use "
-                        "rotx/roty/rotz for an axis-aligned turn)" if h == "rotate" else
-                        f"{sorted(arities)[0]} arg(s): `{h} "
-                        + ("(x,y,z)`" if h in ("move", "scale") else "angle`"))
-                self.err("E-ARG", f"`{h}` takes {hint} (got {len(e.pos) - 1})", e)
+            arity_msg = vocab.transform_arity_error(h, len(e.pos) - 1)
+            if arity_msg is not None:
+                self.err("E-ARG", arity_msg, e)
             # `rotate(a, F, about: p)` states two pivots — the Frame already
             # carries one (its origin). Refuse the conflict here, statically.
             _axis_is_frame = (h == "rotate" and len(argts) > 1
@@ -6945,6 +6919,9 @@ class Checker:
             self._no_named(e, h, "scale is positional: scale (x,y,z)")
             uniform = self._scale_uniform(e)
             for p in e.pos[1:]: self.infer(p)
+            arity_msg = vocab.transform_arity_error(h, len(e.pos) - 1)
+            if arity_msg is not None:
+                self.err("E-ARG", arity_msg, e)
             return t if uniform else t.drop(FIELD)
         if h == "deg" or h in SCALAR_FNS:
             argts = [self.infer(p) for p in e.pos]
@@ -6996,6 +6973,9 @@ class Checker:
         if h == "extrude":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
+            arity_msg = vocab.transform_arity_error(h, len(e.pos) - 1)
+            if arity_msg is not None:
+                self.err("E-ARG", arity_msg, e)
             if t.has(CHARTED):
                 self.err("E-CAP", "a charted mark raises into relief with "
                          "`emboss <mark> depth:…` (or `engrave`), not `extrude` "
@@ -7091,41 +7071,44 @@ class Checker:
             # is a separate chart concern; keeping it off avoids a check-pass/build gap.)
             return T(SOLID, FIELD, EDGES)
         if h == "loft":
-            for msg in vocab.loft_arg_errors(len(e.pos), e.named):
+            secs = (e.pos[0].items if len(e.pos) == 1 and isinstance(e.pos[0], A.ListLit)
+                    else None)
+            for msg in vocab.loft_arg_errors(
+                    len(e.pos), None if secs is None else len(secs), e.named):
                 self.err("E-ARG", msg, e)
-            a, b = parg(0), parg(1)
-            for p in e.pos[2:]: self.infer(p)
+            secs = e.pos if secs is None else secs
+            ts = [self.infer(p) for p in secs]
             self._infer_named(e)
             ok = (PATH, SURFACE, GROUP, "Any", EMPTY)
-            bad = False
-            if len(e.pos) == 2:
-                for x, nm, p in ((a, "first", e.pos[0]), (b, "second", e.pos[1])):
+            bad = len(secs) < 2 or (secs is e.pos and len(secs) != 2)
+            if not bad:
+                for i, (x, p) in enumerate(zip(ts, secs)):
                     # a list types as a Group, but a list is no profile
                     if x.sort not in ok or isinstance(p, A.ListLit):
                         bad = True
+                        nm = vocab.ordinal(i)
                         self.err("E-SORT",
-                                 f"loft needs two profiles, each a Path or a flat "
+                                 f"loft needs profiles that are each a Path or a flat "
                                  f"Surface (got {'a list' if x.sort == GROUP else x.sort} "
-                                 f"as the {nm} arg); to join two "
+                                 f"as the {nm} profile); to join two "
                                  f"built solids use bridge", e)
             # TOPOLOGY must agree (you bridge like loops): both open chains or both
             # closed loops. A closed loop is a Surface region OR a closed Path; an open
             # chain is an open Path. Mixing them is ill-posed → E-CAP.
             def is_open(x):
                 return x.sort == PATH and not x.has(CLOSED)
-            a_open, b_open = is_open(a), is_open(b)
-            unknown = bad or a.sort in ("Any", EMPTY) or b.sort in ("Any", EMPTY)
-            if not unknown and a_open != b_open:
+            known = [x for x in ts if x.sort not in ("Any", EMPTY)]
+            if not bad and len({is_open(x) for x in known}) > 1:
                 self.err("E-CAP",
-                         "loft profiles must agree topologically: both open Paths or "
-                         "both closed loops (a Surface or a closed Path) — can't loft a "
+                         "loft profiles must agree topologically: all open Paths or "
+                         "all closed loops (a Surface or a closed Path) — can't loft a "
                          "closed loop to an open curve (§9.4)", e)
                 return T(SURFACE, ONESIDED, EDGES)
-            # RESULT sort by SORT, not closedness: two filled Surface regions → a capped
+            # RESULT sort by SORT, not closedness: filled Surface regions only → a capped
             # Solid; any Path outline (open or closed) → a Surface (ruled band / tube
             # shell — no caps). Want a solid loft? loft filled `disc`s, not `circle`s.
-            if a.sort == SURFACE and b.sort == SURFACE:
-                # two filled profiles → a capped solid with bevel-able/selectable EDGES
+            if len(ts) >= 2 and all(x.sort == SURFACE for x in ts):
+                # filled profiles only → a capped solid with bevel-able/selectable EDGES
                 # (the realizer bevels/rounds a loft and sweeps its `edges`). FACES
                 # withheld (loft's face-mount chart isn't implemented → would check-pass
                 # then build-E-CAP); bevel/round/edges need only EDGES.

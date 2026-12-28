@@ -6358,7 +6358,9 @@ a stale build and the progressive render. Five things bit the work.
   removes the three compiles of one source state, not these. A compile is
   pure, so `anim::PhaseMemo` answers a REPEATED value from a memo keyed by the
   f64 bit pattern: the closing key of a seamless loop, and the second half of
-  a ping-pong curve. Removing the rest needs the driver left symbolic in one
+  a ping-pong curve. (Since 2026-12-28 one compile serves every key of a channel
+  that moves the DOFs of direct joints alone: see "One compile for all the keys
+  of a coupled channel".) Removing the rest needs the driver left symbolic in one
   compile (plan step 6) or the stage caches of step 3. (An earlier
   version of this entry said the key compiles bind the channel ALONE. That was
   a defect, fixed in the entry "The animation keys ignored the sliders".)
@@ -6719,3 +6721,109 @@ Measured on one Rust binary, over the whole corpus with `grammar_freeze.ir_equiv
 This is the cause of the standing mismatches in the native CLI job (issue #2): the job
 ran the Python 3.10 of Ubuntu 22.04. The job now installs 3.12. A new corpus asset with
 a mark on a curve failed that job before, although both kernels agreed.
+
+## A site that reads syntax needs the SCOPE of the expression, not only the expression (2026-12-28)
+
+AF-40 to AF-55 were one defect: a kernel read the syntax of an argument and did not
+follow a name. To follow the name is half of the fix. The expression behind it was
+written in another scope, and its own names must resolve there:
+
+```
+param d: angle in 0..1 = 0.3
+let v = leg(t: d)
+part p = map(count: 2) of { d: index -> v |> move((d, 0, 0)) }
+```
+
+`v` reads the param `d`. Python evaluated the definition of `v` on the first read,
+with the locals of the reader still open, so `leg` got the copy index. Rust did the
+same for each lazy `let`. Neither checker refuses the shadow, and no corpus asset has
+one, so the two kernels agreed on a wrong result.
+
+So `Env::follow` (`eval.rs`) and `Scope.follow` (`evaluator.py`) return the expression
+AND its scope, and a site evaluates each piece in that scope (`eval_in`, `Scope.eval`).
+`resolve_def` / `_resolve_def` evaluate a definition with no local frame.
+
+A Rust block-local `let` keeps a clone of its expression for this walk
+(`fn_memo.rs::Locals::bind_let`). It keeps a call or a name alone, because a block
+runs for each copy. A parameter has a value and no expression, so a site that needs
+syntax refuses it.
+
+**The gate that covers it:** the `HOLDS` pairs of `aitna/test_naming_law.py`, in both
+kernels.
+
+## A turn breaks the coincident faces of a boolean (2026-12-28)
+
+Two operands often share a plane: the bases of an outer and an inner cone, the caps of
+a tube. In the frame the author wrote, that plane is axis-aligned, and the float32
+operands of the kernel agree on it exactly. After a rotation each vertex rounds on its
+own. The two planes then differ by about 1e-9, and the exact kernel cuts every pair of
+their triangles.
+
+Measured on `cone ∖ cone` with a shared base (AF-57), at seven angles: 958 to 1328
+triangles for 380, 423 to 1174 crossing pairs, and a genus from -13 to 16. The
+volume stays right to 9 digits, the status is `NoError`, and the surface is closed, so
+no other check sees it. The next boolean refuses the mesh as an operand.
+
+The corpus held one case, under a wrong name. `octopod_strider` turns four of its eight
+equal legs, and their volume was 1.6e-3 from the Blender golden, against 7.3e-5 for the
+legs with no turn. Four pins of `mesh_equiv.py` gave the bevel as the cause. In the authored
+frame all eight legs agree, and the pins are gone.
+
+A larger tolerance is not the fix. `manifold-rust` 0.9.2 imports an f32 mesh with the
+f64 epsilon (`from_mesh_gl` passes `use_single = false`). With the float32 tolerance set by hand, the crossings and the genus stay the same.
+
+The fix is the frame: `realize.rs::authored_frame` runs the boolean without the turn and
+poses the result. The uniform scale stays inside, because `extrude`, `offset`, `bevel`
+and `shell` hold a length that the matrix does not scale.
+
+## One compile for all the keys of a coupled channel: where a param hides (2026-12-28)
+
+A bake reads the joint rests at each key of a coupled channel. When the param
+reaches the shape only through the DOF expressions of its direct joints, one
+compile serves all the keys (`compile::joint_rests`). `dof_reach::dof_only` decides
+that from the syntax. `aitna-core/tests/joint_rests.rs` holds a program for each
+point below.
+
+- **`sem::ref_closure` is not a dependency test for a VALUE.** It follows `let`,
+  `part`, `anchor` and `surface`. It does not follow the default of another
+  `param` (`param r = p * 2`) or the body of a shape-level `fn`. In both cases a
+  test with `ref_closure` accepts the shape and the rest is wrong.
+- **A file-level `let` can read a shape's `param`.** `Env::add_file_lets` puts the
+  binding in the shape's own table, and the name resolves there.
+- **`sem::expr_children` skips the head of a call** and the statements of a block
+  that bind no value. The walk in `dof_reach.rs` names every node kind instead.
+- **A joint rest can depend on geometry.** A `slide` with a `ratio` DOF multiplies
+  by the length of its segment, and a `travel` with a distance divides by the
+  length of its path. The mount of a joint therefore counts as a read.
+- **A DOF that fails freezes at 0, and the compile succeeds.** A sample must keep
+  the 0 for that value and must evaluate the next value again.
+- **The other coupled channels are mostly instance arguments.** Of the 65 in the
+  animated corpus assets, 33 share one compile and 31 are an argument of a `part`
+  or an `attach` instance. `orbital_dock` still runs 23 compiles, 20 of them for
+  `attach dock_clamp(grip: cycle)`.
+
+## A new IR major must not switch off the exact wire (2026-12-28)
+
+`AssetIR::try_to_wire` ran `wire6::emit` when `aitna_ir == 6`. The bump to 7 stopped it,
+and the Rust wire then held the in-memory `$x` side records and no matrix chain. The
+wire tests of Python were green, because the Python writer has no such test. The byte
+comparison of the two kernels showed it at once. The test is now `>= 6`. At the next
+major, search for a comparison with the present one before you change the constant.
+
+## `transform_pieces` refuses a `Cubic` under a non-uniform scale (2026-12-28)
+
+A polynomial piece is closed under every affine map, and the refusal is only for an
+`Arc`. But the function tests the whole list for a curved piece, so a `Cubic` or a
+`QuadBez` alone is refused too. Its callers want that: they measure arc length, and a
+non-uniform scale changes the fractions. `loft._baked` needs the map alone, so it has
+its own five lines. An `Arc` keeps its angles there, and `u` and `v` hold the ellipse.
+
+## A non-planar quad has its own normal, and `thicken` reads it (2026-12-28)
+
+The port solidifies a triangle mesh. For a planar face the corner-angle-weighted vertex
+normal is the same on the polygon and on its triangles. For a non-planar quad it is not:
+Blender takes ONE face normal, the cross product of the diagonals, and four corner
+angles of the quad. A `thicken(0.02)` of a sheet through four ribs stood 1.9e-4 off at a
+corner, which is ten times the tolerance of the mesh gate. `Mesh::quads` now records the
+quads that `smooth_face` makes, and `solidify::for_each_corner` reads them. It helps the
+warped quads of a `sweep` ribbon and of a two-section `loft` as well.

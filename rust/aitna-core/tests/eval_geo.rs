@@ -1113,6 +1113,21 @@ fn loft_sheet_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// `loft([a, b, c, …])` (op-sem §3.4): the matched curves of open, closed, unmatched
+/// and scaled sections, and the chart of a sheet, a solid and a cap, byte-exact.
+#[test]
+fn loft_through_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__loft_through_probe.aitna", "loft_through_probe");
+}
+#[test]
+fn loft_through_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__loft_through_probe.aitna",
+        "loft_through_probe",
+        "aitna/eval/programs/loft_through_probe.aitna",
+    );
+}
+
 /// P2S5c CAP charts: `cap_probe` — the END cap of each profile-along-an-axis solid
 /// (cyl/extrude/sweep/loft/revolve-sector) via `_cap_on_solid`->`_cap_chart`
 /// dispatch->`_cap_chart_from`, `_profile_extent` (recursive flat chart / `_geo_aabb`

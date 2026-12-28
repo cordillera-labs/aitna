@@ -35,7 +35,7 @@ from aitna.bpy import chart as C
 # non-solid (a bare Path/Surface) simply won't share the hit face — forward-test drops
 # it — so the set is permissive; it only prunes obvious non-geometry lets.
 _SOLID_GEO = {"Prim", "Xf", "Bevel", "Op", "Weld", "Smin", "Extrude", "Revolve",
-              "Sweep", "Shell", "Offset", "Hull", "Loft", "Bridge", "Fracture", "Group"}
+              "Sweep", "Shell", "Offset", "Hull", "Loft", "LoftN", "Bridge", "Fracture", "Group"}
 
 
 def _parse_target(sel_text):
@@ -253,7 +253,7 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
         snapped = _snap_normal(normal if normal is not None else hit_n)
 
         parts_set = {s.name for s in sd.body if isinstance(s, A.PartStmt)}
-        surfaces = {s.name: s.expr for s in sd.body if isinstance(s, A.SurfaceStmt)}
+        bindings = E.finish_bindings(sd)
         seen = set()
         cands = []
 
@@ -263,7 +263,7 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
             seen.add(text)
             try:
                 tgt = _parse_target(text)
-                desc = E._finish_target(tgt, parts_set, surfaces, env)
+                desc = E._finish_target(tgt, parts_set, bindings, env)
             except Exception:
                 return
             try:

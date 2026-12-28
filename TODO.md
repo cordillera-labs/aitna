@@ -10,6 +10,25 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-28 — the naming law (branch `fix/naming-law`)
+
+`aitna.test_naming_law` rewrites the corpus: `f(e)` and `let v = e` with `f(v)` must
+give one result, in each kernel. It found sixteen sites that broke the law (AF-40 to
+AF-55). Fourteen are fixed: each kernel has one resolver from a name to its expression
+and scope (`Env::follow`, `Scope.follow`). What is left waits on a ruling: AF-49 (the
+default of a `param` that reads a `let`), AF-54 (the sort of a named `frame.normal` or
+port) and AF-25 (a named list). AF-36 (a driver in a `fn` body) is open too.
+AF-56 to AF-60 came from the same session. AF-56 to AF-59 are fixed, with AF-38 (branch
+`fix/rust-kernel-defects`); AF-60, `at:center`, is open. AF-61 (`connect` of a
+moved FrameSet) came from the fix, and it needs a ruling.
+
+## 2026-12-28 — `loft([a, b, c])` (`feat/smooth-loft`, on top of the shading normals)
+
+Step 3 of the smooth-loft plan: one smooth surface through N sections, `ruled: true`,
+IR 7.0. Two questions wait for a ruling (plan §11): closed sections that start at
+different angles, and rounded or holed regions as sections. Next: regions as geometry
+(step 2), the end of `skin` (step 4), an eval round (step 6), the car (step 7).
+
 ## 2026-12-28 — shading normals from the denoted surface (`feat/smooth-normals`)
 
 The GLB carries `NORMAL` (and `TANGENT` for a normal map), and Blender shows the same
@@ -21,10 +40,9 @@ the denoted surface"). Next: the tolerance-based resolution settings, a separate
 `aitna/assets/lib` holds eleven parameterized mechanisms with the ports `foot` and
 `pad`, and a chain of three. DECISIONS, "The mechanism library". Two suites guard
 it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruling:
-- **AF-35, the open half**: a joint on a whole assembly leaves the assembly's own
-  joints behind (`maintenance_gantry`'s boom does not slew). The fix moves two goldens.
 - **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
-- **AF-38**, the Rust kernel misreads a path port, and a port of an aligned instance.
+- **AF-38, the open half**: an `arc` or `polyline` port does not ride the pose of its
+  instance, in both kernels.
 - **AF-31 / AF-32**, nothing holds a caller to a domain or to a `where`.
 - **AF-34**, the mechanism tier misses a jointed pair that overlaps at rest. Read it
   before you trust `B-CLASH` (Rust has it since #61).

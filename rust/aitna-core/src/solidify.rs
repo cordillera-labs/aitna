@@ -56,6 +56,10 @@
 //!   count. [`even_scales`] therefore merges the corners at a vertex BY PLANE
 //!   before it weights them, which restores the n-gon angle exactly.
 //!
+//! All of this holds for planar faces. A NON-PLANAR quad has one normal in the
+//! reference, and its two triangles have two. So the vertex normal reads the quad
+//! itself ([`for_each_corner`]).
+//!
 //! The plane merge reconstructs the reference's face wherever the reference's
 //! face IS a maximal planar region: every prim cap, every box side, every
 //! extrusion wall, and every boolean result (the reference runs
@@ -124,18 +128,53 @@ fn tri_normal(m: &Mesh, t: [u32; 3]) -> Vec3 {
 /// measured (see the module docstring).
 pub fn vertex_normals(m: &Mesh) -> Vec<Vec3> {
     let mut acc = vec![[0.0f64; 3]; m.pos.len()];
-    for &t in &m.tris {
-        let fnrm = tri_normal(m, t);
-        for k in 0..3 {
-            let i = t[k] as usize;
-            let p = m.pos[i];
-            let e0 = sub(m.pos[t[(k + 2) % 3] as usize], p);
-            let e1 = sub(m.pos[t[(k + 1) % 3] as usize], p);
-            let ang = angle_between(e0, e1);
-            acc[i] = add(acc[i], muls(fnrm, ang));
-        }
-    }
+    for_each_corner(m, |i, fnrm, ang| acc[i] = add(acc[i], muls(fnrm, ang)));
     acc.into_iter().map(unit).collect()
+}
+
+/// Call `f(vertex, face normal, corner angle)` for each corner of each face. A face is
+/// a triangle, or a NON-PLANAR quad of [`Mesh::quads`]: its normal is the cross product
+/// of its diagonals, which is what the reference reads. The two triangles of a planar
+/// quad give the same sums, so it stays two triangles.
+fn for_each_corner(m: &Mesh, mut f: impl FnMut(usize, Vec3, f64)) {
+    let mut face = |lp: &[u32], fnrm: Vec3| {
+        let n = lp.len();
+        for (k, &v) in lp.iter().enumerate() {
+            let p = m.pos[v as usize];
+            let e0 = sub(m.pos[lp[(k + n - 1) % n] as usize], p);
+            let e1 = sub(m.pos[lp[(k + 1) % n] as usize], p);
+            f(v as usize, fnrm, angle_between(e0, e1));
+        }
+    };
+    let mut quads = m.quads.iter().peekable();
+    let mut i = 0;
+    while i < m.tris.len() {
+        while quads.next_if(|&&q| (q as usize) < i).is_some() {}
+        if quads.next_if(|&&q| q as usize == i).is_some() {
+            if let Some((lp, n)) = twisted_quad(m, i) {
+                face(&lp, n);
+                i += 2;
+                continue;
+            }
+        }
+        face(&m.tris[i], tri_normal(m, m.tris[i]));
+        i += 1;
+    }
+}
+
+/// The loop and the normal of the quad that the triangles `i` and `i + 1` split, or
+/// `None` when it is planar.
+fn twisted_quad(m: &Mesh, i: usize) -> Option<([u32; 4], Vec3)> {
+    let (a, b) = (*m.tris.get(i)?, *m.tris.get(i + 1)?);
+    if dot(tri_normal(m, a), tri_normal(m, b)) > 1.0 - 1e-12 {
+        return None;
+    }
+    // the diagonal runs x → y in `a` and y → x in `b`
+    let k = (0..3).find(|&k| !b.contains(&a[(k + 2) % 3]) && b.contains(&a[k]) && b.contains(&a[(k + 1) % 3]))?;
+    let (x, y, z) = (a[k], a[(k + 1) % 3], a[(k + 2) % 3]);
+    let w = *b.iter().find(|v| !a.contains(v))?;
+    let p = |v: u32| m.pos[v as usize];
+    Some(([x, w, y, z], unit(cross(sub(p(y), p(x)), sub(p(z), p(w))))))
 }
 
 /// The per-vertex EVEN-THICKNESS scale (see the module docstring for the
@@ -156,20 +195,12 @@ pub fn vertex_normals(m: &Mesh) -> Vec<Vec3> {
 fn even_scales(m: &Mesh, vn: &[Vec3]) -> Vec<f64> {
     // (face normal, summed corner angle) per plane, per vertex.
     let mut planes: Vec<Vec<(Vec3, f64)>> = vec![Vec::new(); m.pos.len()];
-    for &t in &m.tris {
-        let fnrm = tri_normal(m, t);
-        for k in 0..3 {
-            let i = t[k] as usize;
-            let p = m.pos[i];
-            let e0 = sub(m.pos[t[(k + 2) % 3] as usize], p);
-            let e1 = sub(m.pos[t[(k + 1) % 3] as usize], p);
-            let ang = angle_between(e0, e1);
-            match planes[i].iter_mut().find(|(n, _)| dot(*n, fnrm) > 1.0 - 1e-9) {
-                Some(slot) => slot.1 += ang,
-                None => planes[i].push((fnrm, ang)),
-            }
+    for_each_corner(m, |i, fnrm, ang| {
+        match planes[i].iter_mut().find(|(n, _)| dot(*n, fnrm) > 1.0 - 1e-9) {
+            Some(slot) => slot.1 += ang,
+            None => planes[i].push((fnrm, ang)),
         }
-    }
+    });
     planes
         .iter()
         .enumerate()

@@ -520,7 +520,7 @@
     "upper__arm__service__side_rail_r",
     "upper__slewing_head"
   ],
-  "pieces": 3,
+  "pieces": 1,
   "rel": "aitna/eval/programs/maintenance_gantry.aitna",
   "shape": "maintenance_gantry",
   "tier": "animation"

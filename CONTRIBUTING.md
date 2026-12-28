@@ -27,7 +27,7 @@ The language core is **stdlib-only** — no third-party packages, nothing to ins
 python3 -m aitna.tests --no-geo   # THE standard Python gate: run_tests +
                                   # test_eval + test_ir + test_ir_wire +
                                   # import_guard + test_arrange + rigmath +
-                                  # library_compat, one exit code
+                                  # naming_law + library_compat, one exit code
 python3 -m aitna.tests            # the full matrix — adds the two Blender
                                   # suites (test_geo, test_rig_parity)
 ```
@@ -41,6 +41,7 @@ python3 -m aitna.test_rigmath     # pure rig math + the golden pose vectors only
 python3 -m aitna.test_ir_wire     # IR wire-format golden conformance only
 python3 -m aitna.test_ir          # canonical IR laws + IDE edit/rewrite only
 python3 -m aitna.test_fmath       # fmath == the libm crate, bit for bit
+python3 -m aitna.test_naming_law  # a `let` does not change the result (--rust, --full)
 ```
 
 Both front ends compute their transcendentals with ONE algorithm: the `libm`

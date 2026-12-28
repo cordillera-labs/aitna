@@ -1015,7 +1015,10 @@ def _cap_chart(ev, base, which):
     """The local (un-transformed) Chart of base's start|end cap, or None if base has
     no such cap. Dispatch over the profile-along-an-axis family."""
     if isinstance(base, G.Loft):
-        return _loft_end_cap(ev, base, which)
+        return _loft_end_cap(ev, base.a, base.b, which)
+    if isinstance(base, G.LoftN):
+        ends = base.sections[:2] if which == "start" else base.sections[-2:]
+        return _loft_end_cap(ev, *ends, which)
     if isinstance(base, G.Sweep):
         return _sweep_end_cap(ev, base, which)
     if isinstance(base, G.Revolve):
@@ -1045,12 +1048,12 @@ def _prim_end_cap(prim, which):
                            (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
 
 
-def _loft_end_cap(ev, loft, which):
-    """A loft's two caps ARE its two profiles: start = a (first), end = b (second),
-    oriented OUTWARD (away from the other profile). A charted profile gives the exact
+def _loft_end_cap(ev, a, b, which):
+    """A loft's two caps ARE its end profiles: start = a (first), end = b (last), each
+    beside its neighbour section, oriented OUTWARD (away from the other profile). A charted profile gives the exact
     plane; a hollow (annulus) profile falls back to its centroid + the profile-to-
     profile axis as the normal (a straight loft's caps are perpendicular to that)."""
-    prof, other = (loft.a, loft.b) if which == "start" else (loft.b, loft.a)
+    prof, other = (a, b) if which == "start" else (b, a)
     other_c = ev._geo_centroid(other)
     pch = surface_chart(ev, prof)
     if pch.charted:
@@ -1812,6 +1815,33 @@ def _loft_ribbon(ev, loft):
                  metric_reason="a loft is generally warped — use `spread`")
 
 
+def is_solid_loft(geo):
+    """A loft of three or more FILLED sections: a solid, so `@ center` is its centroid."""
+    base = _peel_xf(geo)[0]
+    return isinstance(base, G.LoftN) and _loft.capped(base.sections)
+
+
+def _loft_through(ev, loft):
+    """The wall of `loft([a, b, c, …])`, read on the exact surface (`loft.Through`). Its
+    front is profile × ruling; the front of a solid is its outside."""
+    walk = _loft.Through(loft.curves, loft.ruled)
+    flip = _loft.capped(loft.sections) and _loft.skin(loft.curves, loft.ruled, True)[3]
+
+    def smp(u, v):
+        o, a, b = walk.at(u, v)
+        t_u, t_v = _norm(a), _norm(b)
+        n = _norm(_cross(t_u, t_v))
+        if flip:                                   # one tangent turns with the normal
+            t_u, n = _mul(t_u, -1.0), _mul(n, -1.0)
+        return (o, n, t_u, t_v)
+    # E_u is the first profile's EXACT arc length (spec §3.7.1)
+    la = exact_or_sampled_length(ev, loft.sections[0],
+                                 _loft.section_samples(loft.curves)[0])
+    return Chart(smp, la, 1.0, metric=False,
+                 domain_u=DOMAIN_PERIODIC if walk.closed else DOMAIN_BOUNDED,
+                 metric_reason="a loft is generally warped — use `spread`")
+
+
 # --------------------------------------------------------------------------- #
 #  Dispatch                                                                   #
 # --------------------------------------------------------------------------- #
@@ -1864,6 +1894,8 @@ def surface_chart(ev, geo, facing="outward"):
         return _revolve_shell(ev, geo, facing)
     if isinstance(geo, G.Loft):
         return _loft_ribbon(ev, geo)
+    if isinstance(geo, G.LoftN):
+        return _loft_through(ev, geo)
     if isinstance(geo, G.Faces):
         # `faces from <halfspace>` — the single PLANAR cut face charts analytically
         # (plane clipped to the host bbox). A general cutter has no single planar face.

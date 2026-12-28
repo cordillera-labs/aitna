@@ -104,7 +104,12 @@ BOUNDARY = [
     ("unknown_head", "d = frobnicate(1)\n", "E-NAME"),
     ("stmt_keyword_as_expr", "d = attach(x)\n", "E-NAME"),
     # E-SORT (dimension-by-sort + arg-sort)
-    ("extrude_solid", "d = extrude(cube(1))\n", "E-SORT"),
+    ("extrude_solid", "d = extrude(cube(1), 0.2)\n", "E-SORT"),
+    # a transform without its argument (AF-59)
+    ("scale_missing_factor", "d = cube(1) |> scale()\n", "E-ARG"),
+    ("scale_three_scalars", "d = cube(1) |> scale(1, 2, 3)\n", "E-ARG"),
+    ("extrude_missing_height", "d = disc(1) |> extrude()\n", "E-ARG"),
+    ("extrude_call_missing_height", "d = extrude(disc(1))\n", "E-ARG"),
     ("prim_arg_vec_radius", "d = cyl((1,2,3), 2)\n", "E-SORT"),
     ("arith_solid_plus", "d = cube(1) + cube(2)\n", "E-SORT"),
     ("angle_unit_solid", "d = (cube(1))°\n", "E-SORT"),
@@ -410,7 +415,7 @@ BOUNDARY = [
      "s = shape {\n  part b = cyl(1, 2)\n"
      "  anchor rail = segment((0,0,0), (0,0,1))\n  attach b to:rail\n}\n", "E-DOF"),
     # E-CAP (capability-facet: right sort, wrong facet)
-    ("extrude_nonplanar_surface", "d = extrude(cylindrical on cyl(1,2))\n", "E-CAP"),
+    ("extrude_nonplanar_surface", "d = extrude(cylindrical on cyl(1,2), 0.2)\n", "E-CAP"),
     ("fill_open_path", "d = fill(arc(1, 0, 1))\n", "E-CAP"),
     ("bevel_smoothed_solid", "d = bevel(sphere(1), 0.1)\n", "E-CAP"),
     ("faces_smoothed_solid", "d = faces(sphere(1))\n", "E-CAP"),
@@ -421,12 +426,16 @@ BOUNDARY = [
     # capability site from the surface-op E-CAPs above; surfaced by the fuzz_sem
     # CSG lever (was unported to sem.rs — loft had no topological gate).
     ("loft_topology_mismatch", "d = loft(arc(1, 0, 1), disc(1))\n", "E-CAP"),
-    # `loft` takes two profiles by position and nothing else. A third profile used
+    # `loft` takes two profiles by position, or ONE list of them, and `ruled:`. A third profile used
     # to be dropped with no message, a list passed the check and failed in the
     # realizer, and an unknown named argument did nothing → E-ARG.
     ("loft_three_profiles", "d = loft(disc(1), disc(2), disc(3))\n", "E-ARG"),
-    ("loft_profile_list", "d = loft([disc(1), disc(2), disc(3)])\n", "E-ARG"),
-    ("loft_unknown_named", "d = loft(disc(1), disc(2), ruled:true)\n", "E-ARG"),
+    ("loft_short_list", "d = loft([disc(1)])\n", "E-ARG"),
+    ("loft_computed_list", "d = loft(map(count:3) of { i -> disc(1) })\n", "E-ARG"),
+    ("loft_list_topology", "d = loft([disc(1), circle(1), arc(1, 0, 1)])\n", "E-CAP"),
+    ("loft_list_solid", "d = loft([disc(1), disc(1), cube(1)])\n", "E-SORT"),
+    ("loft_unknown_named", "d = loft(disc(1), disc(2), smooth:true)\n", "E-ARG"),
+    ("loft_ruled_word", "d = loft([disc(1), disc(2), disc(1)], ruled:3)\n", "E-ARG"),
     ("loft_solid_profile", "d = loft(cube(1), disc(1))\n", "E-SORT"),
     # E-BIND (`faces from X` provenance must NAME the operand)
     # `faces from <INLINE constructor>` — an inline `cube(1)` is a distinct object

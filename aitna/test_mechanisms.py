@@ -151,6 +151,16 @@ fixture = shape {{
 '''
 
 
+# a joint on a whole assembly: at `bend: 0` the tongue keeps its place on the bracket
+ASSEMBLY = f'''import "{os.path.join(LIB, "clevis_hinge")}" as ch
+fixture = shape {{
+  param cycle: ratio in 0..1 = 0
+  part unit = ch.clevis(bend: 0)
+  joint ride = slide unit to:segment((0, 0, 0), (1, 0, 0)) -> s = cycle
+}}
+'''
+
+
 def drift(src, rides, samples=12):
     """[text] for each payload that leaves its host. The pose of the payload in the
     frame of its host must be the same at every value of the drivers."""
@@ -212,6 +222,8 @@ def main():
              for path, rides in RIDES]
     rows.append(("rides: a forwarded port",
                  drift(NESTED, (("tip", "unit__upper__tongue"),))))
+    rows.append(("rides: the joints inside a jointed assembly",
+                 drift(ASSEMBLY, (("unit__tongue", "unit__bracket"),))))
     rows.append(("a hand-built port stays with its instance",
                  [] if drift(NESTED, (("stays", "unit__upper__tongue"),)) ==
                  ["stays or unit__upper__tongue has no joint"] else ["it moved"]))

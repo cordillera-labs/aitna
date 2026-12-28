@@ -93,6 +93,11 @@ pub struct Mesh {
     /// The smooth surfaces this mesh samples ([`crate::shade`]). It moves with
     /// the mesh, and no geometry reads it.
     pub field: NormalField,
+    /// The first triangle of each quad of a curved wall ([`shade::smooth_face`]);
+    /// the other half is the next triangle. A non-planar quad has a normal and
+    /// corner angles of its own, and `crate::solidify` reads them. An op that
+    /// builds a new mesh or concatenates two keeps no entry of its operands.
+    pub quads: Vec<u32>,
 }
 
 /// The provenance id of a triangle no node has claimed — the reference's
@@ -1933,6 +1938,21 @@ fn bm_loft(a: Option<&Geo>, b: Option<&Geo>) -> Result<Mesh, String> {
     Ok(m)
 }
 
+/// `loft([a, b, c, …])`: the ONE mesh of [`loft::skin`]
+/// (`realize.py::_bm_loft_n`). Its faces carry their side.
+pub(crate) fn bm_loft_n(curves: &[Vec<crate::geo::Piece>], ruled: bool, capped: bool) -> Mesh {
+    let skin = loft::skin(curves, ruled, capped);
+    let mut m = Mesh::new();
+    m.pos = skin.verts;
+    for (f, n) in &skin.faces {
+        match n {
+            Some(n) => smooth_face(&mut m, f, n),
+            None => m.face(f),
+        }
+    }
+    m
+}
+
 // --------------------------------------------------------------------------- //
 //  fracture — dice a solid into fragments, then intersect each cell            //
 // --------------------------------------------------------------------------- //
@@ -2193,6 +2213,7 @@ pub(crate) fn geo_kind(g: &Geo) -> &'static str {
         Geo::Sweep { .. } => "Sweep",
         Geo::Revolve { .. } => "Revolve",
         Geo::Loft { .. } => "Loft",
+        Geo::LoftN { .. } => "LoftN",
         Geo::Bridge { .. } => "Bridge",
         Geo::Edges { .. } => "Edges",
         Geo::Fracture { .. } => "Fracture",
@@ -2759,6 +2780,44 @@ fn place_tex(out: Option<Mesh>, place: bool, mat: &Mat4, p: &Mat4) -> Option<Mes
     out
 }
 
+/// Split the matrix above a boolean into the frame the boolean runs in and the
+/// pose of its result: `mat = pose · inner`, `inner = s·I` with `s` the uniform
+/// scale of `mat`. `None` when `mat` turns nothing off the axes, or is not a
+/// similarity; the boolean then runs under `mat` itself.
+///
+/// Two operands often share a plane (the bases of an outer and an inner cone). In
+/// the authored frame the shared plane is axis-aligned, so the float32 operands of
+/// the kernel agree on it exactly. After a turn each vertex rounds on its own, the
+/// two planes differ by about 1e-9, and the exact kernel cuts every pair of their
+/// triangles: `cone ∖ cone` gave 1166 triangles for 380, with more than 1000
+/// crossings (RESEARCH, "A turn breaks the coincident faces of a boolean").
+///
+/// The scale stays inside, because a child can hold a length that the matrix does
+/// not scale (`offset`, `bevel`, `shell`).
+fn authored_frame(mat: &Mat4) -> Option<(Mat4, Mat4)> {
+    let l = |r: usize, c: usize| mat.m[4 * r + c];
+    if (0..3).all(|r| (0..3).filter(|&c| l(r, c) != 0.0).count() <= 1) {
+        return None; // each axis maps to an axis
+    }
+    let s = mat.linear_det().abs().cbrt();
+    let s = if (s - 1.0).abs() < 1e-9 { 1.0 } else { s };
+    let similar = s > 0.0
+        && (0..3).all(|i| {
+            (0..3).all(|j| {
+                let d: f64 = (0..3).map(|k| l(k, i) * l(k, j)).sum();
+                let want = if i == j { s * s } else { 0.0 };
+                (d - want).abs() <= 1e-9 * s * s
+            })
+        });
+    if !similar {
+        return None;
+    }
+    if s == 1.0 {
+        return Some((Mat4::IDENT, Mat4::of(mat.m)));
+    }
+    Some((Mat4::scale([s; 3]), mat.matmul(&Mat4::scale([1.0 / s; 3]))))
+}
+
 /// Realize one node, then STAMP its provenance id onto every triangle the node
 /// left unclaimed — the port of `realize.py::realize`'s wrapper around
 /// `_realize_dispatch`.
@@ -2925,11 +2984,26 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(Some(m))
         }
 
+        Geo::LoftN { sections, curves, ruled } => {
+            let mut m = bm_loft_n(curves, *ruled, loft::capped(sections));
+            m.transform(mat);
+            Ok(Some(m))
+        }
+
         // The CSG kernel's three arms. The reference's `Op` arm dispatches on
         // TYPE: two coplanar planar surfaces take the 2-D route, anything else
         // is a 3-D solid boolean. `crate::csg` holds both, and the whole
         // integration contract with them.
         Geo::Op { op, a, b } => {
+            // Coincident faces are exact in the frame the author wrote, and a
+            // turn breaks them ([`authored_frame`]).
+            if let Some((inner, pose)) = authored_frame(mat) {
+                let mut out = realize_dispatch(g, &inner)?;
+                if let Some(m) = out.as_mut() {
+                    m.transform(&pose);
+                }
+                return Ok(out);
+            }
             let ma = match a.as_deref() {
                 Some(g) => realize_boolean_operand(g, mat)?,
                 None => None,

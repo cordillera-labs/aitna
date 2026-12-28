@@ -1,0 +1,301 @@
+//! `compile::joint_rests` gives the joint rests of N param values. One compile
+//! serves them all where `dof_reach::dof_only` permits it, and the result must be
+//! the one that N compiles give, bit for bit.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+use aitna_core::ast::{Stmt, StmtKind};
+use aitna_core::compile::{compile_static_with_params, joint_rests, Params};
+use aitna_core::dof_reach::{dof_only, Blocker};
+use aitna_core::exactnum::Num;
+use aitna_core::modules::Resolver;
+use aitna_core::timings::{collect, native_clock, Stage};
+
+struct Asset<'a> {
+    shape: &'a str,
+    body: &'a [Stmt],
+    src: &'a str,
+    prog: &'a [Stmt],
+    dir: Option<&'a Path>,
+    params: Params,
+}
+
+type Rests = Result<Vec<BTreeMap<String, u64>>, String>;
+
+impl Asset<'_> {
+    /// One compile per value: the definition of the right answer.
+    fn full(&self, param: &str, values: &[Num]) -> Rests {
+        let one = |v: &Num| {
+            let mut b = self.params.clone();
+            b.insert(param.to_string(), v.clone());
+            let r = Resolver::default();
+            let ir = compile_static_with_params(self.shape, self.body, self.src, None, &b, self.prog, self.dir, &r)?;
+            Ok(ir.joints.iter().map(|j| (j.id.clone(), j.rest.to_bits())).collect())
+        };
+        values.iter().map(one).collect()
+    }
+
+    /// The function under test, and the number of compiles that it ran.
+    fn sampled(&self, param: &str, values: &[Num]) -> (Rests, u32) {
+        let r = Resolver::default();
+        let (out, t) = collect(native_clock, || {
+            joint_rests(self.shape, self.body, self.src, None, &self.params, self.prog, self.dir, &r, param, values)
+        });
+        let bits = |m: HashMap<String, f64>| m.into_iter().map(|(k, v)| (k, v.to_bits())).collect();
+        (out.map(|v| v.into_iter().map(bits).collect()), t.stage_calls(Stage::Evaluate))
+    }
+}
+
+fn shape_of<'a>(prog: &'a [Stmt], want: &str) -> &'a [Stmt] {
+    prog.iter()
+        .find_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } if name == want => Some(body.as_slice()),
+            _ => None,
+        })
+        .expect("the shape")
+}
+
+/// Values as a bake gives them, and the ones that arithmetic treats apart: both
+/// zeros, a sign change, a repeat, a value outside the domain.
+fn probe_values() -> Vec<Num> {
+    [0.37, 0.0, -0.0, 1.0, -0.613_208_7, 0.37, 6.25].into_iter().map(Num::from).collect()
+}
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Every param that drives a joint, in every shape of every file with an
+/// `animate`. That includes each shape that an animated one instances.
+#[test]
+fn the_corpus_has_the_same_rests_bit_for_bit() {
+    let mut files = Vec::new();
+    for dir in ["aitna/eval/programs", "aitna/eval/programs/lib", "aitna/gallery", "aitna/assets/lib"] {
+        let entries = std::fs::read_dir(repo().join(dir)).unwrap_or_else(|e| panic!("{dir}: {e}"));
+        files.extend(entries.map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "aitna")));
+    }
+    files.sort();
+    let values = probe_values();
+    let (mut animated, mut reused, mut full) = (0, 0, 0);
+    let mut blockers: BTreeMap<String, u32> = BTreeMap::new();
+    for path in &files {
+        let src = std::fs::read_to_string(path).unwrap();
+        let Ok(prog) = aitna_core::parse(&src) else { continue };
+        let animates = |st: &Stmt| matches!(&st.kind, StmtKind::Shape { body, .. }
+            if body.iter().any(|s| matches!(s.kind, StmtKind::Animate { .. })));
+        if !prog.iter().any(animates) {
+            continue;
+        }
+        animated += 1;
+        for st in &prog {
+            let StmtKind::Shape { name, body } = &st.kind else { continue };
+            let a = Asset { shape: name, body, src: &src, prog: &prog, dir: path.parent(), params: Params::new() };
+            let r = Resolver::default();
+            let Ok(ir) = compile_static_with_params(name, body, &src, None, &a.params, &prog, a.dir, &r) else {
+                continue;
+            };
+            for param in ir.drivers.keys() {
+                let (got, compiles) = a.sampled(param, &values);
+                assert_eq!(got, a.full(param, &values), "{}::{name} at {param}", path.display());
+                match dof_only(body, &prog, param) {
+                    Ok(_) => {
+                        assert_eq!(compiles, 1, "{}::{name} at {param}", path.display());
+                        reused += 1;
+                    }
+                    Err(b) => {
+                        *blockers.entry(format!("{b:?}")).or_default() += 1;
+                        full += 1;
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("{animated} animated files: {reused} params by one compile, {full} by N: {blockers:?}");
+    assert!(animated >= 90, "the corpus is there: {animated}");
+    assert!(reused >= 60, "the corpus uses the one compile: {reused}");
+    assert!(full >= 10, "the corpus has params that need N compiles: {full}");
+}
+
+/// The bake itself: `tower_crane` has two coupled channels, so it needs three
+/// compiles, the base one included. It ran 37 before.
+#[test]
+fn the_bake_of_tower_crane_runs_one_compile_per_coupled_channel() {
+    let path = repo().join("aitna/eval/programs/tower_crane.aitna");
+    let src = std::fs::read_to_string(&path).unwrap();
+    let prog = aitna_core::parse(&src).unwrap();
+    let body = shape_of(&prog, "tower_crane");
+    let r = Resolver::default();
+    let (out, t) =
+        collect(native_clock, || aitna_core::anim::bake("tower_crane", body, &src, None, &prog, path.parent(), &r));
+    let out = out.unwrap();
+    assert_eq!(out.channels.coupled, ["slew", "trolley_pos"]);
+    assert_eq!(t.stage_calls(Stage::Evaluate), 3);
+
+    let base = Params::new();
+    let ir = compile_static_with_params("tower_crane", body, &src, None, &base, &prog, path.parent(), &r).unwrap();
+    let (clip, t) = collect(native_clock, || {
+        aitna_core::anim::bake_clip("tower_crane", body, &src, None, &base, &prog, path.parent(), &r, &ir, 24)
+    });
+    assert!(clip.unwrap().animates());
+    assert_eq!(t.stage_calls(Stage::Evaluate), 2);
+}
+
+/// A shape with one driven slide. `{…}` marks the places a case fills in.
+fn program(file: &str, body: &str, dof: &str) -> String {
+    format!(
+        "{file}\ns = shape {{\n  param p: distance in 0..1 = 0.25\n  param q: distance in 0..1 = 0.5\n  \
+         {body}\n  part host = box((-1, -1, -0.1), (1, 1, 0))\n  \
+         part cart = box((-0.1, -0.1, 0), (0.1, 0.1, 0.2))\n  \
+         joint run = slide cart to:(segment((0, 0, 0), (0.6, 0, 0))) -> d = {dof}\n}}\n"
+    )
+}
+
+/// Check one program, and return the verdict and the compile count.
+fn verdict(src: &str, params: &Params) -> (Result<Vec<String>, Blocker>, u32) {
+    let prog = aitna_core::parse(src).unwrap_or_else(|e| panic!("{e:?}\n{src}"));
+    let body = shape_of(&prog, "s");
+    let a = Asset { shape: "s", body, src, prog: &prog, dir: None, params: params.clone() };
+    let values = probe_values();
+    let (got, compiles) = a.sampled("p", &values);
+    assert_eq!(got, a.full("p", &values), "{src}");
+    let v = dof_only(body, &prog, "p").map(|s| {
+        let mut s: Vec<String> = s.into_iter().collect();
+        s.sort();
+        s
+    });
+    (v, compiles)
+}
+
+#[test]
+fn a_param_that_moves_dofs_alone_needs_one_compile() {
+    let none = Params::new();
+    let n = probe_values().len();
+    let distinct = |src: &str, params: &Params| {
+        let prog = aitna_core::parse(src).unwrap();
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src, prog: &prog, dir: None, params: params.clone() };
+        let rests = a.full("p", &probe_values()).unwrap();
+        rests.iter().map(|m| m["run"]).collect::<std::collections::BTreeSet<_>>().len()
+    };
+    for (body, dof, readers) in [
+        ("", "p", &[][..]),
+        ("", "-p * 2 + q / 3", &[]),
+        ("", "0.35 * sin(2 * p) + max(0, cos(p)) * tau", &[]),
+        // a chain of `let`s, declared out of order, one of them read by nobody
+        ("let b = a + q\n  let a = p * 2\n  let c = a", "b", &["a", "b", "c"]),
+        // a second joint, and an `animate` that names the param
+        ("part arm = cyl(0.1, 1)\n  joint j = hinge arm to:(segment((0, 0, 0), (0, 0, 1))) -> t = p * p", "p", &[]),
+        ("animate p loop period: 2", "p", &[]),
+        // a `fn`, a `where` and a `param` that read another param
+        ("fn f(x: Scalar): Scalar = x * q\n  param r: distance = q\n  where q < 2\n  let g = f(q)", "p + r", &[]),
+    ] {
+        let src = program("", body, dof);
+        let (v, compiles) = verdict(&src, &none);
+        assert_eq!(v.as_deref(), Ok(&readers.iter().map(|s| s.to_string()).collect::<Vec<_>>()[..]), "{src}");
+        assert_eq!(compiles, 1, "{src}");
+        assert!(distinct(&src, &none) > n / 2, "the DOF moves: {src}");
+        // over a session binding, which also holds an old value of the param
+        let session = Params::from([("p".into(), Num::from(0.9)), ("q".into(), Num::from(0.7))]);
+        assert_eq!(verdict(&src, &session).1, 1, "{src}");
+    }
+}
+
+/// A DOF that fails at SOME values freezes at 0 there and moves at the others.
+#[test]
+fn a_dof_that_fails_at_one_value_moves_at_the_next() {
+    for (body, dof) in [("", "1 / p"), ("let k = 1 / p\n  let m = k + 1", "m"), ("", "√(p)")] {
+        let src = program("", body, dof);
+        let (v, compiles) = verdict(&src, &Params::new());
+        assert!(v.is_ok(), "{src}");
+        assert_eq!(compiles, 1, "{src}");
+        let prog = aitna_core::parse(&src).unwrap();
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        let rests = a.full("p", &probe_values()).unwrap();
+        // 0.37 moves, a zero or a negative value freezes, 1.0 moves again
+        assert!(rests[0]["run"] != 0 && rests[3]["run"] != 0, "{src}");
+        assert!(rests[2]["run"] == 0 || rests[4]["run"] == 0, "{src}");
+    }
+}
+
+/// One program per reason to compile each value.
+#[test]
+fn each_other_read_of_the_param_needs_a_compile_per_value() {
+    use Blocker::*;
+    let arm = "part arm = cyl(0.1, 1)\n  ";
+    let sub = "sub = shape {\n  param x: angle in 0..1 = 0\n  part leaf = cyl(0.1, 1)\n  \
+               joint j = hinge leaf to:(segment((0, 0, 0), (0, 0, 1))) -> t = x\n}\n";
+    let face = "(planar(normal: (0, 0, 1)) on host)";
+    let on = |s: &str| format!("{arm}{s}");
+    let cases: Vec<(Blocker, &str, String, &str)> = vec![
+        (Geometry, "", "part g = cube((p + 1, 1, 1))".into(), "p"),
+        (Geometry, "", "let w = p + 1\n  part g = cube((w, 1, 1))".into(), "p"),
+        (Geometry, "", "anchor a = point(p, 0, 0)".into(), "p"),
+        // the head of a call
+        (Geometry, "", "anchor a = p.f(1)".into(), "p"),
+        // an argument of an instance: a nested joint moves
+        (Geometry, sub, "part g = sub(x: p)".into(), "p"),
+        (Geometry, sub, "part g = ring(count: 2, radius: 1) of { i -> sub(x: p * i) }".into(), "p"),
+        (Relief, "", format!("surface m = disc(0.1) on {face}\n  emboss m depth:(0.01 + p * 0.001)"), "p"),
+        (Attach, "", on(&format!("attach arm to:{face} at:(p, 0.5)")), "p"),
+        (Attach, sub, format!("attach sub(x: p) to:({face} @ center)"), "p"),
+        // the length of the segment scales the rest of a fraction DOF
+        (JointMount, "", on("joint j = slide arm to:(segment((0, 0, 0), (0, 0, p))) -> t = q"), "p"),
+        (JointMount, sub, "joint j = hinge sub(x: p) to:(segment((0, 0, 0), (0, 0, 1))) -> t = q".into(), "p"),
+        (FreeDof, "", on("joint j = hinge arm to:(segment((0, 0, 0), (0, 0, 1))) -> t: angle in 0..1 rest: p"), "p"),
+        (FreeDof, "", on("joint j = hinge arm to:(segment((0, 0, 0), (0, 0, 1))) -> t: angle in 0..p rest: 0"), "p"),
+        // the DOF reads `p` through the default of another param
+        (ParamMeta, "", "param r: distance = p * 2".into(), "p + r"),
+        (Where, "", "where p < 2".into(), "p"),
+        (Finish, "", "finish cart with:material(name: \"m\", base_colour: (p, 0, 0))".into(), "p"),
+        (Fn, "", "fn f(x: Scalar): Scalar = x * p\n  let k = f(2)".into(), "p + k"),
+        (Animate, "", "animate q loop period:(1 + p)".into(), "p"),
+        (Arithmetic, "", "fn f(x: Scalar): Scalar = x * 2".into(), "f(p)"),
+        (Arithmetic, "fn f(x: Scalar): Scalar = x * 2", String::new(), "f(p)"),
+        (Arithmetic, "", String::new(), "if(p < 0.5, 1, 2)"),
+        (Arithmetic, "", String::new(), "(p < 0.5) * 2"),
+        // a builtin outside the list, and one with a surplus argument
+        (Arithmetic, "", String::new(), "clamp(p, 0, 0.5)"),
+        (Arithmetic, "", String::new(), "sin(p, q)"),
+        (Arithmetic, "", "let k = { let m = p  result m * 2 }".into(), "k"),
+        // a `fn` with the name of a builtin
+        (Arithmetic, "", "fn sin(x: Scalar): Scalar = x * 2".into(), "sin(p)"),
+        // a name of the file scope that the shape reads through its own `p`
+        (FileScope, "let twice = p * 2", String::new(), "p + twice"),
+        (FileScope, "let p = 3", String::new(), "p"),
+        // which of two declarations the DOF reads is not decided here
+        (Declaration, "", "let k = p\n  let k = q".into(), "k"),
+        (Declaration, "", "let p = 2".into(), "p"),
+    ];
+    for (want, file, body, dof) in &cases {
+        let src = program(file, body, dof);
+        let (v, compiles) = verdict(&src, &Params::new());
+        assert_eq!(v, Err(*want), "{src}");
+        assert_eq!(compiles as usize, probe_values().len(), "{src}");
+    }
+    // a name that the shape does not declare as a param
+    let prog = aitna_core::parse(&program("", "let k = q", "k")).unwrap();
+    for name in ["k", "nobody"] {
+        assert_eq!(dof_only(shape_of(&prog, "s"), &prog, name), Err(Declaration), "{name}");
+    }
+}
+
+/// The error of a value is the error that the compile at this value gives, in the
+/// one-compile case and in the other.
+#[test]
+fn an_error_is_the_error_of_the_compile() {
+    for (file, body, compiles) in [
+        // before the joint layer, at each value
+        ("", "part g = cube((nobody, 1, 1))", 1),
+        // after the joint layer, at each value
+        ("", "finish cart with:material(name: \"m\", base_colour: (nobody, 0, 0))", 1),
+        // at the values that make `p` zero: the first value compiles
+        ("sub = shape {\n  param x: distance in 0..1 = 0\n  part leaf = cyl(0.1, 1)\n}", "part g = sub(x: 1 / p)", 2),
+    ] {
+        let src = program(file, body, "p");
+        let prog = aitna_core::parse(&src).unwrap();
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        let full = a.full("p", &probe_values());
+        assert!(full.is_err(), "the program fails: {src}");
+        assert_eq!(a.sampled("p", &probe_values()), (full, compiles), "{src}");
+    }
+}
