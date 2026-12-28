@@ -972,6 +972,29 @@ plate = shape {
 }
 """)
 
+# `axis(…)` reads a rotation line. A value with no line in it used to give the
+# default axis (+Z through the origin) with no diagnostic.
+for _what, _pre, _arg in (("a solid", "", "p"), ("a number", "", "2"),
+                          ("a named curve", "  let rim: Path = arc((0, 0, 0.5), 0.3, 0, 1)\n", "rim")):
+    NEG[f"E-SORT axis of {_what}"] = ("E-SORT", f"""
+x = shape {{
+  param a: angle in 0..1 = 0.5
+  part p = cube(1)
+{_pre}  joint j = hinge p to:(axis({_arg})) -> q = a
+}}
+""")
+
+POS["axis of a named segment and of a direction"] = """
+x = shape {
+  param a: angle in 0..1 = 0.5
+  part p = cube(1)
+  part r = cube(0.2) |> move((2, 0, 0))
+  let ln: Path = segment((-0.1, 0, 0.5), (0.1, 0, 0.5))
+  joint j = hinge p to:(axis(ln)) -> q = a
+  joint k = hinge r to:(axis((0, 1, 0))) -> s = a
+}
+"""
+
 NEG["E-CAP anchor port on a closed shell (W1: no boundary to seat by)"] = ("E-CAP", """
 w = shape {
   part ball = sphere(0.5)

@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 12,
+  "ok": true,
+  "parts": [
+    "bolts",
+    "grille_pocket",
+    "plate",
+    "slats"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/vent_tile.aitna",
+  "shape": "vent_tile",
+  "tier": "mechanism"
+}

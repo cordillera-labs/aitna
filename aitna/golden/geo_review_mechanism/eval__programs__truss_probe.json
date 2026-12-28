@@ -1,0 +1,20 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 26,
+  "ok": true,
+  "parts": [
+    "a_default",
+    "b_cyl",
+    "c_unknown",
+    "d_bare",
+    "e_short",
+    "f_down",
+    "g_up",
+    "h_ulp"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/truss_probe.aitna",
+  "shape": "truss_probe",
+  "tier": "mechanism"
+}

@@ -89,6 +89,8 @@ Path(1)       circle(radius) · rect(w, h) · polyline([(x,y,z),…]) · catmull
               start) — `travel` then WRAPS around it; an open path CLAMPS at the ends. (`circle`/`rect` are
               already closed loops; a `polyline`/`catmull` is closed only if you repeat the start point.)
               segment(a, b)   (a straight 2-point edge — the 1-D handle `axis(segment(a, b))` wants)
+              `axis(…)` reads a segment, inline or by name (`let ln: Path = segment(a, b)` … `axis(ln)`), or a
+              direction `(x, y, z)` through the origin. A solid, a curve or a number is E-SORT.
 Point/Frame   point(0,0,0) · frame(origin:(0,0,1), normal:(0,0,1), up:(0,1,0))
 FrameSet      ring(count:6, radius:2)          Group   group([a,b])      ∅   empty Solid
 ```

@@ -100,7 +100,7 @@ keys (`exact2d`), and the reference's contact tolerance.
 | B-DECAL-DIST-CYL | standard | a distributed texture decal on a cylinder wall | PORTABLE, SEQUENCED | S | yes |
 | B-OVERLAP | animation | volumes that interpenetrate at rest, with the depth | **PORTED 2026-08-15** | M | yes |
 | B-CARRY | standard | a part seated on a rotor that the joint does not carry | **PORTED 2026-08-15** | L | yes |
-| B-CLASH | animation + mechanism | parts that sweep through each other under motion | PORTABLE | L | yes, with a cost budget |
+| B-CLASH | animation + mechanism | parts that sweep through each other under motion | **PORTED 2026-12-28** | L | yes, with a cost budget |
 | B-DETACH | animation (geom channels) | a pair that touches at rest and loses contact under a rebuild sweep | PORTABLE | L | yes, on request only |
 
 Per-code rationale, portable codes with a recipe sketch:
@@ -201,12 +201,20 @@ code's PORTABILITY is uncertain. Two numeric agreements are:
   Experiment: grade the pair set as the verdict and log the depth in the
   differential's envelope, the same way the island count is logged today.
 
+**CORRECTION 2026-12-28: the browser ran NO `B-*` rule before this date.** The
+audit above says that the portable codes "stay fully functional client-side". The
+wasm crate never called `review::review`, so a static page showed the realizer's
+own notes and nothing said that no review ran. The `review_module` export and the
+review worker close this, and all three tiers of the selector work on a static
+page. A rule that the core did not complete is in the `not_run` field and on
+`pill-review`.
+
 **Suggested order, cheapest first, standard tier first**: ~~B-DROP, B-SEAT,
 B-LOOSE, B-SEAM, B-HIDDEN~~ (**DONE 2026-08-15**) → ~~B-FINISH-EMPTY and
 B-FINISH-AMBIGUOUS~~ (**DONE 2026-08-15**) →
 ~~B-OVERLAP (which mints the nearest-with-normal query)~~
 (**DONE 2026-08-15**) → ~~B-CARRY (which
-mints the hull)~~ (**DONE 2026-08-15**) → B-CLASH → B-DETACH.
+mints the hull)~~ (**DONE 2026-08-15**) → ~~B-CLASH~~ (**DONE 2026-12-28**) → B-DETACH.
 B-DECAL-DIST-CYL waits on the Rust decal bake. The coordinator sequences this; nothing here is filed in
 TODO or DECISIONS yet.
 

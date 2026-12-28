@@ -1,0 +1,18 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "cable_hose",
+    "cable_primary",
+    "cable_secondary",
+    "clamps",
+    "post_left",
+    "post_right"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/draped_cable.aitna",
+  "shape": "draped_cable",
+  "tier": "mechanism"
+}

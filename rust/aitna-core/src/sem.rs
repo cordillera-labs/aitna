@@ -133,7 +133,7 @@ use crate::rigmath::DEFAULT_PERIOD;
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
-                   MATERIAL, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
+                   MATERIAL, NUMERIC, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
                    SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNIFORM, VEC};
 
 /// A semantic diagnostic. Codes are the reference's strings (`"E-NAME"`, …) —
@@ -8679,8 +8679,27 @@ impl Sem {
                 t(PATH, &[FRAMED])
             }
             "axis" => {
-                for p in pos {
-                    self.infer(p);
+                let ts: Vec<Type> = pos.iter().map(|p| self.infer(p)).collect();
+                if let (Some(at), Some(arg)) = (ts.first(), pos.first()) {
+                    let let_expr = match &arg.kind {
+                        ExprKind::Name(id) => self.tex_let_expr(id),
+                        _ => None,
+                    };
+                    let bad = if curved_path_anchor(let_expr.as_ref().unwrap_or(arg)) {
+                        Some("a curve")
+                    } else {
+                        let s = at.sort.as_str();
+                        (AXIS_ARG_REFUSED.contains(&s) || NUMERIC.contains(&s)).then_some(s)
+                    };
+                    if let Some(bad) = bad {
+                        self.err(
+                            "E-SORT",
+                            format!(
+                                "axis(…) needs a straight line — a `segment(a, b)` or a \
+                                 direction `(x, y, z)` — got {bad} (§10)"
+                            ),
+                        );
+                    }
                 }
                 t(AXIS, &[FRAMED])
             }
@@ -10750,6 +10769,9 @@ const STMT_KEYWORD_HEADS: &[&str] = &["attach", "joint", "anchor", "surface", "e
 
 /// Coord names that denote a derived anchor on a solid/group/surface base
 /// (`SOLID_AT_COORDS` + `center`/`centre`), never a value reference.
+/// What `axis(…)` cannot read a line off, beside every numeric kind
+/// (`checker.py::_AXIS_ARG_REFUSED`).
+const AXIS_ARG_REFUSED: &[&str] = &[SOLID, SURFACE, GROUP, FRAMESET];
 const SOLID_AT_COORDS: &[&str] = &["center", "centre", "centroid", "axis"];
 
 /// Named-arg keys whose bare-`Name` value is an ENUM WORD, not a reference —

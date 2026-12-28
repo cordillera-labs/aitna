@@ -5059,3 +5059,91 @@ side, `T_profile × (b − a)`. The spec now states the side that the code build
   repair turns each of them inside out.
 - **Scope.** The rule is for a loft of two open Paths. A closed tube has no ruled
   front yet; RESEARCH records how the two realizers differ there.
+
+## An exact number is cheaper, not different: literals once, small operands on the stack (2026-12-28)
+
+The Rust evaluator spent about half of its time on exact numbers. Four changes
+in `aitna-core` remove most of that cost. No value, exact form or wire byte
+changes, and the Python reference does not change.
+
+- **`Env::literal` keeps the value of each literal text**, one slot for each
+  unit (none, `°`, `◌`). It is a table in the `Env`, not a field of the AST
+  node: a cell in `ExprKind::Num` holds an `Rc`, changes the derived traits of
+  the AST, and touches each of its readers.
+- **`rat_to_f64` is one f64 division when both integers fit 53 bits.** Both are
+  then exact in an f64, and IEEE 754 defines the quotient as the correctly
+  rounded value of the real `n / d`, ties to even. That is the definition of
+  the lowering. The exact zero returns `+0.0` before the division.
+- **`+ - * /` and the comparison use `i128` when all four parts fit an `i64`.**
+  `canonical` gives the form of `BigRational::new`. A wider operand takes the
+  bigint path.
+- **`squarefree_split` divides on machine words** when the cofactor fits 64 bits.
+
+An inline small rational inside `Exact` was not taken. `Exact::Q` and
+`as_rational` expose a `&BigRational`, so the form of the type would change for
+each reader. The profile of the car puts less than a tenth of the remaining
+instructions in the allocations that it would remove.
+
+## A repeated `fn` call is kept only where its key is complete (2026-12-28)
+
+A program that models a surface as a `fn` calls it for the same point many
+times: 86 % of the 474,000 calls of one car repeat. `aitna-core/src/fn_memo.rs`
+keeps the result of a call inside one `Env`. Its module docs give the key and the
+invalidation rule. The choice was to narrow what it keeps, so that each rule is
+short and complete:
+
+- **It keeps scalar and tuple calls of pure bodies alone.** The body is an
+  allow-list: arithmetic, comparisons, tuples, `let` blocks, the scalar builtins
+  and other such `fn`s. A body of this kind has no branch, so the names it reads
+  are known from its text, and a kept call can note the same dependencies
+  (`Env::note_dep`) as an evaluated one. A `fn` that gives geometry or a
+  material is evaluated each time, because the call can mint a `mid`, file a
+  note or file an instance record.
+- **The key holds values, not a claim that a scope is lexical.** `Env::lookup`
+  walks the caller's frames, so a free name can resolve to a caller's local. The
+  key holds that value, or the fact that no frame binds the name.
+- **A block that declares a `fn` turns the memo off** while it is in scope,
+  because the declaration can shadow the callee of an inner call.
+- **`seat`, `unseat`, `invalidate_moved_memos` and `memo_restore` drop the kept
+  calls that read a free name.** An epoch in the key would keep dead entries.
+- **The kept entries of a thread hold at most 24 MiB**, by estimate. A full memo
+  starts again; it does not rank its entries.
+
+The memo is a cache of the Rust evaluator and no part of the language. The
+Python reference does not have it. `AITNA_FN_MEMO=off` turns it off in the CLI,
+and `AITNA_FN_MEMO=verify` evaluates each kept call again and panics on a
+difference.
+
+## `B-CLASH` in the Rust core: what the port fixes about the contract (2026-12-28)
+
+Alex approved the port, and approved it BEFORE the code rename. The three rulings
+of 2026-08-19 (TODO, "`B-CLASH`") hold. The port had to choose the details below.
+**Alex has not ruled on items 2 to 5.** The normative text is the module note of
+`rust/aitna-core/src/review/clash.rs`.
+
+1. **The order changed.** "A diagnostic code names a DEFECT CLASS" puts the rename
+   before the clash rule. The port came first, so the code is `B-CLASH` in both
+   kernels, and the rename sweeps it with the others.
+2. **The baseline is the TRUE rest depth.** The ruling says that the baseline is
+   the depth change over rest. `overlap_depth` reads vertices and chord midpoints,
+   so it is a lower bound, and the bound moves when a mesh only turns. The
+   difference of two lower bounds reported 72 pairs of `solar_concentrator` at
+   `mechanism`, where most forks keep one depth. With the true rest depth, 4 remain. The baseline is therefore the
+   supremum, by branch and bound (`rest_depth`). The depth in motion stays the
+   lower bound, so the rule never states more than the motion created.
+3. **The kernels share the pose plan, sample for sample.** A shared loop in which a
+   channel runs `c` cycles reads it at `n / gcd(n, c)` phases. The port keeps that
+   law, because the ruling asks for one verdict at any count, and it ANNOUNCES a
+   channel that it reads at fewer than half of `n` phases. The better law is a
+   count with no common factor with any `c`. That is a change of both kernels.
+4. **The ceiling counts contact triangles**, 250 000 at `animation` and 400 000 at
+   `mechanism`: about twice the heaviest corpus asset. A clock would give two
+   answers on two machines.
+5. **The browser runs the review.** It ran none before, at any tier. A worker of its
+   own runs it after the final frame, so no build and no check waits for it.
+
+**A review states what it did not measure.** `Review::not_run` holds one row for
+each rule that the tier asks for, that has a subject, and that gave no complete
+answer: `not-ported`, `no-source`, `budget`, `sampling`, `no-domain` or `error`.
+The CLI prints each row on stderr and sends it in the JSON, and the IDE shows it.
+A rule with no subject gives no row, so an empty list means a complete review.

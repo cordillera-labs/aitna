@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "fixed_grip",
+        "lever"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "head",
+        "lever"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "bracket",
+    "fixed_grip",
+    "gauge",
+    "head",
+    "hose",
+    "lever",
+    "neck",
+    "nozzle",
+    "tank"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/chipped_fire_extinguisher.aitna",
+  "shape": "chipped_fire_extinguisher",
+  "tier": "mechanism"
+}
