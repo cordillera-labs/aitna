@@ -21,6 +21,7 @@ const examples = new Map([
   ["chalice.aitna", "aitna/eval/programs/chalice.aitna"],
   ["iris_hatch.aitna", "aitna/eval/programs/iris_hatch.aitna"],
   ["portal_harbor_crane.aitna", "aitna/gallery/portal_harbor_crane.aitna"],
+  ["sensor_tower.aitna", "aitna/eval/programs/sensor_tower.aitna"],
 ]);
 
 test("bundled examples use current material argument names and match corpus source", () => {
