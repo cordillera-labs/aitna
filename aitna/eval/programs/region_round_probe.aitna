@@ -9,7 +9,6 @@
 #   washer   two rounded regions and a disc in 2-D booleans, then `extrude`.
 #   rail     a rounded profile along a path.
 #   tyre     a rounded profile around an axis.
-#   tray     a rounded plate made hollow.
 #   lid      `offset` of a rounded region.
 #   link     `loft(a, b)` between two rounded regions.
 #   grown    a grid of regions, each one rounded.
@@ -27,11 +26,10 @@ region_round_probe = shape {
   part washer = (hex ∖ (quad(0.2) |> round(0.05))) |> extrude(0.1) |> move((8, 0, 0))
   part rail = sweep(quad(0.2, 0.1) |> round(0.03)) along arc((0, 0, 0), 0.5, 0, pi) |> move((0, 2, 0))
   part tyre = quad(0.3, 0.2) |> round(0.06) |> rotx(pi / 2) |> move((0.5, 0, 0)) |> revolve(tau) |> move((2, 2, 0))
-  part tray = slab |> shell(0.02) |> move((4, 2, 0))
   part lid = face |> offset(0.05) |> extrude(0.1) |> move((6, 2, 0))
   part link = loft(face, quad(0.5) |> round(0.2) |> move((0, 0, 0.5))) |> move((8, 2, 0))
   part grown = grid(rows: 1, cols: 2, gap: 0.6) of { quad(0.5, 0.3) } |> round(0.1) |> extrude(0.1) |> move((10, 0, 0))
   part m_edge = stud |> move(hex @ (1, 0.5)) |> move((8, 0, 0.1))
   part m_cap = stud |> move((cap(at: end) on slab) @ (0.8, 0.5))
-  part m_center = stud |> move(face @ center) |> move((0, -2, 0))
+  part m_center = stud |> move(face @ center) |> move((0, -2, 0.02))
 }

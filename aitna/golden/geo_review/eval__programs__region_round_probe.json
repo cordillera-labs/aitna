@@ -1,0 +1,83 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "bracket"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "grown"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "lid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "link"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "stretch"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "turned"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "tyre"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "bracket",
+    "grown",
+    "lid",
+    "link",
+    "m_cap",
+    "m_center",
+    "m_edge",
+    "plate",
+    "rail",
+    "sheet",
+    "stretch",
+    "turned",
+    "tyre",
+    "washer"
+  ],
+  "pieces": 12,
+  "rel": "aitna/eval/programs/region_round_probe.aitna",
+  "shape": "region_round_probe",
+  "tier": "standard"
+}

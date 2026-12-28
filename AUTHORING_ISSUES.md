@@ -3210,3 +3210,34 @@ combinators give `E-ARG`.
 
 **Proposed fix.** Add the legal names to the table of AF-96, and refuse every other name. Measure the
 corpus first.
+
+---
+
+## AF-99 — `shell` of a solid with arcs differs between the kernels
+
+**Kind:** kernel divergence, small · found with the probe of AF-90 (2026-12-28) · it does not need
+`round`
+
+**STATUS — OPEN, untriaged.**
+
+`sector(0.4, 0, 2) |> extrude(0.2) |> shell(0.02)` has the volume 0.014598 in Blender and 0.014117 in
+Rust. `quad(1, 0.6) |> round(0.1) |> extrude(0.1) |> shell(0.02)` gives 0.031504 and 0.031729. A box and a
+full cylinder agree. The two kernels differ in the even offset of a vertex where wall steps of
+different angles meet.
+
+**Proposed fix.** Port the weights of Blender's Solidify for such a vertex. `mesh_equiv` then grades a
+hollow rounded plate.
+
+---
+
+## AF-100 — `B-OVERLAP` between a flat part and a solid differs between the kernels
+
+**Kind:** divergence of the review, tier `animation` · found with the probe of AF-90 (2026-12-28) · it
+does not need `round`
+
+**STATUS — OPEN, untriaged.**
+
+A `disc(0.4)` part and a `cube(0.04)` part at the origin cross each other. Rust reports `B-OVERLAP`, and
+Blender does not. For a `quad` part both report it.
+
+**Proposed fix.** Decide whether a flat part can overlap a solid, and give both kernels that rule.
