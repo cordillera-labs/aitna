@@ -1,0 +1,2609 @@
+{
+  "aitna_ir": 7,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [
+    {
+      "domain": [
+        0.0,
+        1.0
+      ],
+      "ease": null,
+      "mode": "pingpong",
+      "name": "turn",
+      "period": 3.0
+    }
+  ],
+  "drivers": {},
+  "edges": [
+    {
+      "child": "swing",
+      "host_part": null,
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "arm"
+    },
+    {
+      "child": "arm",
+      "host_part": null,
+      "kind": "part-owner",
+      "parent": "swing",
+      "part": "arm"
+    }
+  ],
+  "finishes": [
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": {
+          "$": "TextureDef",
+          "colours": [
+            [
+              0.15,
+              0.16,
+              0.18
+            ],
+            [
+              0.6,
+              0.62,
+              0.66
+            ]
+          ],
+          "decode": null,
+          "filter": "linear",
+          "image": null,
+          "pattern": "checker",
+          "pitch": null,
+          "range": null,
+          "scale": 6.0
+        },
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.5,
+        "transmission": null
+      },
+      "specificity": -1,
+      "target": [
+        "all",
+        null
+      ],
+      "uv": "box"
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.72,
+          0.2,
+          0.08
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
+        "mid": "m1",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "drum"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.6,
+          0.62,
+          0.66
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 1.0,
+        "mid": "m2",
+        "name": null,
+        "normal": null,
+        "roughness": 0.3,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "shroud"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.72,
+          0.2,
+          0.08
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
+        "mid": "m1",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": 3,
+      "target": [
+        "region",
+        "shroud",
+        {
+          "family": true,
+          "kind": "normal",
+          "normal": [
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": {
+          "$": "TextureDef",
+          "colours": [
+            [
+              0.15,
+              0.16,
+              0.18
+            ],
+            [
+              0.6,
+              0.62,
+              0.66
+            ]
+          ],
+          "decode": null,
+          "filter": "linear",
+          "image": null,
+          "pattern": "checker",
+          "pitch": null,
+          "range": null,
+          "scale": 6.0
+        },
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.5,
+        "transmission": null
+      },
+      "specificity": 3,
+      "target": [
+        "region",
+        "shroud",
+        {
+          "kind": "planarplane",
+          "normal": [
+            0.0,
+            0.0,
+            -1.0
+          ],
+          "point": [
+            1.5,
+            1.5,
+            -4.163336342344337e-17
+          ]
+        }
+      ],
+      "uv": "box"
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.6,
+          0.62,
+          0.66
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 1.0,
+        "mid": "m2",
+        "name": null,
+        "normal": null,
+        "roughness": 0.3,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "arm"
+      ],
+      "uv": ""
+    }
+  ],
+  "instances": [],
+  "joints": [
+    {
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "cyclic": false,
+      "dof": "turn",
+      "dof_kind": "angle",
+      "domain": [
+        0.0,
+        1.0
+      ],
+      "drivers": [],
+      "id": "swing",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": "axis",
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": {
+        "col": 3,
+        "end_col": 92,
+        "end_line": 28,
+        "kind": "joint",
+        "line": 28,
+        "name": "swing",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      },
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "arm",
+      "path_pieces": null,
+      "pivot": [
+        3.0,
+        1.5,
+        0.5
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 92,
+        "end_line": 28,
+        "kind": "joint",
+        "line": 28,
+        "name": "swing",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      },
+      "x": {
+        "axis": [
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "0"
+          ],
+          [
+            "rat",
+            "1"
+          ]
+        ],
+        "pivot": [
+          [
+            "rat",
+            "3"
+          ],
+          [
+            "rat",
+            "3/2"
+          ],
+          [
+            "rat",
+            "1/2"
+          ]
+        ],
+        "rest": [
+          "rat",
+          "0"
+        ]
+      }
+    }
+  ],
+  "param_values": {},
+  "params": {
+    "reach": {
+      "default": 0.6,
+      "domain": [
+        0.3,
+        0.9
+      ],
+      "kind": "distance"
+    },
+    "rise": {
+      "default": 0.7,
+      "domain": [
+        0.2,
+        1.0
+      ],
+      "kind": "distance"
+    }
+  },
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Hull",
+        "items": [
+          {
+            "$": "Prim",
+            "kind": "disc",
+            "params": {
+              "r": [
+                "rat",
+                "2/5"
+              ]
+            }
+          },
+          {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "disc",
+              "params": {
+                "r": [
+                  "rat",
+                  "2/5"
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "4/5"
+                  ]
+                ]
+              ]
+            }
+          }
+        ]
+      },
+      "id": "drum",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 64,
+        "end_line": 19,
+        "kind": "part",
+        "line": 19,
+        "name": "drum",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Hull",
+          "items": [
+            {
+              "$": "Prim",
+              "kind": "disc",
+              "params": {
+                "r": [
+                  "rat",
+                  "2/5"
+                ]
+              }
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "disc",
+                "params": {
+                  "r": [
+                    "rat",
+                    "1/5"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "1/2"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "7/10"
+                    ]
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "3/2"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "funnel",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 90,
+        "end_line": 20,
+        "kind": "part",
+        "line": 20,
+        "name": "funnel",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        1.5,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 90,
+        "end_line": 20,
+        "kind": "part",
+        "line": 20,
+        "name": "funnel",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Hull",
+          "items": [
+            {
+              "$": "Path",
+              "pts": [
+                [
+                  0.4,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.39657794454952416,
+                  0.052210476888020635,
+                  0.0
+                ],
+                [
+                  0.38637033051562736,
+                  0.1035276180410083,
+                  0.0
+                ],
+                [
+                  0.36955181300451473,
+                  0.15307337294603593,
+                  0.0
+                ],
+                [
+                  0.3464101615137755,
+                  0.19999999999999998,
+                  0.0
+                ],
+                [
+                  0.31734133611649407,
+                  0.24350457160348826,
+                  0.0
+                ],
+                [
+                  0.28284271247461906,
+                  0.282842712474619,
+                  0.0
+                ],
+                [
+                  0.24350457160348826,
+                  0.31734133611649407,
+                  0.0
+                ],
+                [
+                  0.20000000000000007,
+                  0.34641016151377546,
+                  0.0
+                ],
+                [
+                  0.15307337294603596,
+                  0.36955181300451473,
+                  0.0
+                ],
+                [
+                  0.1035276180410083,
+                  0.38637033051562736,
+                  0.0
+                ],
+                [
+                  0.05221047688802069,
+                  0.39657794454952416,
+                  0.0
+                ],
+                [
+                  2.4492935982947065e-17,
+                  0.4,
+                  0.0
+                ],
+                [
+                  -0.05221047688802064,
+                  0.39657794454952416,
+                  0.0
+                ],
+                [
+                  -0.10352761804100825,
+                  0.38637033051562736,
+                  0.0
+                ],
+                [
+                  -0.15307337294603582,
+                  0.3695518130045148,
+                  0.0
+                ],
+                [
+                  -0.19999999999999993,
+                  0.3464101615137755,
+                  0.0
+                ],
+                [
+                  -0.24350457160348826,
+                  0.31734133611649407,
+                  0.0
+                ],
+                [
+                  -0.282842712474619,
+                  0.28284271247461906,
+                  0.0
+                ],
+                [
+                  -0.31734133611649407,
+                  0.24350457160348837,
+                  0.0
+                ],
+                [
+                  -0.3464101615137755,
+                  0.19999999999999998,
+                  0.0
+                ],
+                [
+                  -0.36955181300451473,
+                  0.15307337294603596,
+                  0.0
+                ],
+                [
+                  -0.3863703305156273,
+                  0.1035276180410084,
+                  0.0
+                ],
+                [
+                  -0.39657794454952416,
+                  0.0522104768880208,
+                  0.0
+                ],
+                [
+                  -0.4,
+                  4.898587196589413e-17,
+                  0.0
+                ],
+                [
+                  -0.39657794454952416,
+                  -0.05221047688802071,
+                  0.0
+                ],
+                [
+                  -0.38637033051562736,
+                  -0.10352761804100832,
+                  0.0
+                ],
+                [
+                  -0.3695518130045148,
+                  -0.15307337294603587,
+                  0.0
+                ],
+                [
+                  -0.34641016151377557,
+                  -0.1999999999999999,
+                  0.0
+                ],
+                [
+                  -0.31734133611649407,
+                  -0.24350457160348826,
+                  0.0
+                ],
+                [
+                  -0.2828427124746192,
+                  -0.28284271247461884,
+                  0.0
+                ],
+                [
+                  -0.24350457160348837,
+                  -0.317341336116494,
+                  0.0
+                ],
+                [
+                  -0.20000000000000018,
+                  -0.3464101615137754,
+                  0.0
+                ],
+                [
+                  -0.15307337294603582,
+                  -0.3695518130045148,
+                  0.0
+                ],
+                [
+                  -0.10352761804100825,
+                  -0.38637033051562736,
+                  0.0
+                ],
+                [
+                  -0.052210476888020656,
+                  -0.39657794454952416,
+                  0.0
+                ],
+                [
+                  -7.347880794884119e-17,
+                  -0.4,
+                  0.0
+                ],
+                [
+                  0.05221047688802051,
+                  -0.3965779445495242,
+                  0.0
+                ],
+                [
+                  0.10352761804100813,
+                  -0.3863703305156274,
+                  0.0
+                ],
+                [
+                  0.15307337294603568,
+                  -0.3695518130045148,
+                  0.0
+                ],
+                [
+                  0.20000000000000007,
+                  -0.34641016151377546,
+                  0.0
+                ],
+                [
+                  0.24350457160348796,
+                  -0.3173413361164943,
+                  0.0
+                ],
+                [
+                  0.28284271247461895,
+                  -0.28284271247461906,
+                  0.0
+                ],
+                [
+                  0.317341336116494,
+                  -0.24350457160348837,
+                  0.0
+                ],
+                [
+                  0.34641016151377535,
+                  -0.20000000000000018,
+                  0.0
+                ],
+                [
+                  0.3695518130045148,
+                  -0.15307337294603585,
+                  0.0
+                ],
+                [
+                  0.38637033051562725,
+                  -0.10352761804100863,
+                  0.0
+                ],
+                [
+                  0.39657794454952416,
+                  -0.05221047688802068,
+                  0.0
+                ],
+                [
+                  0.4,
+                  -9.797174393178826e-17,
+                  0.0
+                ]
+              ]
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Xf",
+                "child": {
+                  "$": "Path",
+                  "pts": [
+                    [
+                      0.4,
+                      0.0,
+                      0.0
+                    ],
+                    [
+                      0.39657794454952416,
+                      0.052210476888020635,
+                      0.0
+                    ],
+                    [
+                      0.38637033051562736,
+                      0.1035276180410083,
+                      0.0
+                    ],
+                    [
+                      0.36955181300451473,
+                      0.15307337294603593,
+                      0.0
+                    ],
+                    [
+                      0.3464101615137755,
+                      0.19999999999999998,
+                      0.0
+                    ],
+                    [
+                      0.31734133611649407,
+                      0.24350457160348826,
+                      0.0
+                    ],
+                    [
+                      0.28284271247461906,
+                      0.282842712474619,
+                      0.0
+                    ],
+                    [
+                      0.24350457160348826,
+                      0.31734133611649407,
+                      0.0
+                    ],
+                    [
+                      0.20000000000000007,
+                      0.34641016151377546,
+                      0.0
+                    ],
+                    [
+                      0.15307337294603596,
+                      0.36955181300451473,
+                      0.0
+                    ],
+                    [
+                      0.1035276180410083,
+                      0.38637033051562736,
+                      0.0
+                    ],
+                    [
+                      0.05221047688802069,
+                      0.39657794454952416,
+                      0.0
+                    ],
+                    [
+                      2.4492935982947065e-17,
+                      0.4,
+                      0.0
+                    ],
+                    [
+                      -0.05221047688802064,
+                      0.39657794454952416,
+                      0.0
+                    ],
+                    [
+                      -0.10352761804100825,
+                      0.38637033051562736,
+                      0.0
+                    ],
+                    [
+                      -0.15307337294603582,
+                      0.3695518130045148,
+                      0.0
+                    ],
+                    [
+                      -0.19999999999999993,
+                      0.3464101615137755,
+                      0.0
+                    ],
+                    [
+                      -0.24350457160348826,
+                      0.31734133611649407,
+                      0.0
+                    ],
+                    [
+                      -0.282842712474619,
+                      0.28284271247461906,
+                      0.0
+                    ],
+                    [
+                      -0.31734133611649407,
+                      0.24350457160348837,
+                      0.0
+                    ],
+                    [
+                      -0.3464101615137755,
+                      0.19999999999999998,
+                      0.0
+                    ],
+                    [
+                      -0.36955181300451473,
+                      0.15307337294603596,
+                      0.0
+                    ],
+                    [
+                      -0.3863703305156273,
+                      0.1035276180410084,
+                      0.0
+                    ],
+                    [
+                      -0.39657794454952416,
+                      0.0522104768880208,
+                      0.0
+                    ],
+                    [
+                      -0.4,
+                      4.898587196589413e-17,
+                      0.0
+                    ],
+                    [
+                      -0.39657794454952416,
+                      -0.05221047688802071,
+                      0.0
+                    ],
+                    [
+                      -0.38637033051562736,
+                      -0.10352761804100832,
+                      0.0
+                    ],
+                    [
+                      -0.3695518130045148,
+                      -0.15307337294603587,
+                      0.0
+                    ],
+                    [
+                      -0.34641016151377557,
+                      -0.1999999999999999,
+                      0.0
+                    ],
+                    [
+                      -0.31734133611649407,
+                      -0.24350457160348826,
+                      0.0
+                    ],
+                    [
+                      -0.2828427124746192,
+                      -0.28284271247461884,
+                      0.0
+                    ],
+                    [
+                      -0.24350457160348837,
+                      -0.317341336116494,
+                      0.0
+                    ],
+                    [
+                      -0.20000000000000018,
+                      -0.3464101615137754,
+                      0.0
+                    ],
+                    [
+                      -0.15307337294603582,
+                      -0.3695518130045148,
+                      0.0
+                    ],
+                    [
+                      -0.10352761804100825,
+                      -0.38637033051562736,
+                      0.0
+                    ],
+                    [
+                      -0.052210476888020656,
+                      -0.39657794454952416,
+                      0.0
+                    ],
+                    [
+                      -7.347880794884119e-17,
+                      -0.4,
+                      0.0
+                    ],
+                    [
+                      0.05221047688802051,
+                      -0.3965779445495242,
+                      0.0
+                    ],
+                    [
+                      0.10352761804100813,
+                      -0.3863703305156274,
+                      0.0
+                    ],
+                    [
+                      0.15307337294603568,
+                      -0.3695518130045148,
+                      0.0
+                    ],
+                    [
+                      0.20000000000000007,
+                      -0.34641016151377546,
+                      0.0
+                    ],
+                    [
+                      0.24350457160348796,
+                      -0.3173413361164943,
+                      0.0
+                    ],
+                    [
+                      0.28284271247461895,
+                      -0.28284271247461906,
+                      0.0
+                    ],
+                    [
+                      0.317341336116494,
+                      -0.24350457160348837,
+                      0.0
+                    ],
+                    [
+                      0.34641016151377535,
+                      -0.20000000000000018,
+                      0.0
+                    ],
+                    [
+                      0.3695518130045148,
+                      -0.15307337294603585,
+                      0.0
+                    ],
+                    [
+                      0.38637033051562725,
+                      -0.10352761804100863,
+                      0.0
+                    ],
+                    [
+                      0.39657794454952416,
+                      -0.05221047688802068,
+                      0.0
+                    ],
+                    [
+                      0.4,
+                      -9.797174393178826e-17,
+                      0.0
+                    ]
+                  ]
+                },
+                "mat": {
+                  "$": "Mat4",
+                  "m": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.6216099682706644,
+                    -0.7833269096274834,
+                    0.0,
+                    0.0,
+                    0.7833269096274834,
+                    0.6216099682706644,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "7/10"
+                    ]
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "3"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "wedge",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 102,
+        "end_line": 21,
+        "kind": "part",
+        "line": 21,
+        "name": "wedge",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        3.0,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 102,
+        "end_line": 21,
+        "kind": "part",
+        "line": 21,
+        "name": "wedge",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Extrude",
+          "height": [
+            "rat",
+            "1/10"
+          ],
+          "profile": {
+            "$": "Hull",
+            "items": [
+              {
+                "$": "Prim",
+                "kind": "disc",
+                "params": {
+                  "r": [
+                    "rat",
+                    "1/5"
+                  ]
+                }
+              },
+              {
+                "$": "Xf",
+                "child": {
+                  "$": "Prim",
+                  "kind": "disc",
+                  "params": {
+                    "r": [
+                      "rat",
+                      "1/5"
+                    ]
+                  }
+                },
+                "mat": {
+                  "$": "Mat4",
+                  "x": [
+                    [
+                      "translate",
+                      [
+                        "rat",
+                        "3/5"
+                      ],
+                      [
+                        "rat",
+                        "0"
+                      ],
+                      [
+                        "rat",
+                        "0"
+                      ]
+                    ]
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "21/5"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "slot",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 103,
+        "end_line": 22,
+        "kind": "part",
+        "line": 22,
+        "name": "slot",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        4.2,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 103,
+        "end_line": 22,
+        "kind": "part",
+        "line": 22,
+        "name": "slot",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Hull",
+          "items": [
+            {
+              "$": "Path",
+              "pts": [
+                [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.7,
+                  0.1,
+                  0.05
+                ],
+                [
+                  0.2,
+                  0.6,
+                  0.0
+                ],
+                [
+                  0.6,
+                  0.6,
+                  0.2
+                ],
+                [
+                  0.1,
+                  0.2,
+                  0.5
+                ],
+                [
+                  0.5,
+                  0.3,
+                  0.6
+                ],
+                [
+                  0.3,
+                  0.3,
+                  0.2
+                ]
+              ]
+            }
+          ]
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "-7/5"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "rock",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 160,
+        "end_line": 23,
+        "kind": "part",
+        "line": 23,
+        "name": "rock",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Hull",
+          "items": [
+            {
+              "$": "Op",
+              "a": {
+                "$": "Bevel",
+                "child": {
+                  "$": "Prim",
+                  "kind": "quad",
+                  "params": {
+                    "h": [
+                      "rat",
+                      "4/5"
+                    ],
+                    "w": [
+                      "rat",
+                      "4/5"
+                    ]
+                  }
+                },
+                "segments": 4,
+                "sel": null,
+                "width": 0.15
+              },
+              "b": {
+                "$": "Prim",
+                "kind": "disc",
+                "params": {
+                  "r": [
+                    "rat",
+                    "1/10"
+                  ]
+                }
+              },
+              "op": "diff"
+            },
+            {
+              "$": "Path",
+              "pts": [
+                [
+                  0.3,
+                  0.0,
+                  0.3
+                ],
+                [
+                  0.2974334584121431,
+                  0.03915785766601547,
+                  0.3
+                ],
+                [
+                  0.2897777478867205,
+                  0.07764571353075622,
+                  0.3
+                ],
+                [
+                  0.27716385975338603,
+                  0.11480502970952693,
+                  0.3
+                ],
+                [
+                  0.2598076211353316,
+                  0.14999999999999997,
+                  0.3
+                ],
+                [
+                  0.23800600208737055,
+                  0.1826284287026162,
+                  0.3
+                ],
+                [
+                  0.21213203435596426,
+                  0.21213203435596423,
+                  0.3
+                ],
+                [
+                  0.1826284287026162,
+                  0.23800600208737055,
+                  0.3
+                ],
+                [
+                  0.15000000000000002,
+                  0.25980762113533157,
+                  0.3
+                ],
+                [
+                  0.11480502970952694,
+                  0.27716385975338603,
+                  0.3
+                ],
+                [
+                  0.07764571353075622,
+                  0.2897777478867205,
+                  0.3
+                ],
+                [
+                  0.03915785766601551,
+                  0.2974334584121431,
+                  0.3
+                ],
+                [
+                  1.8369701987210297e-17,
+                  0.3,
+                  0.3
+                ],
+                [
+                  -0.039157857666015476,
+                  0.2974334584121431,
+                  0.3
+                ],
+                [
+                  -0.07764571353075618,
+                  0.2897777478867205,
+                  0.3
+                ],
+                [
+                  -0.11480502970952684,
+                  0.27716385975338603,
+                  0.3
+                ],
+                [
+                  -0.14999999999999994,
+                  0.2598076211353316,
+                  0.3
+                ],
+                [
+                  -0.1826284287026162,
+                  0.23800600208737055,
+                  0.3
+                ],
+                [
+                  -0.21213203435596423,
+                  0.21213203435596426,
+                  0.3
+                ],
+                [
+                  -0.2380060020873705,
+                  0.18262842870261625,
+                  0.3
+                ],
+                [
+                  -0.2598076211353316,
+                  0.14999999999999997,
+                  0.3
+                ],
+                [
+                  -0.27716385975338603,
+                  0.11480502970952697,
+                  0.3
+                ],
+                [
+                  -0.28977774788672045,
+                  0.0776457135307563,
+                  0.3
+                ],
+                [
+                  -0.2974334584121431,
+                  0.039157857666015594,
+                  0.3
+                ],
+                [
+                  -0.3,
+                  3.6739403974420595e-17,
+                  0.3
+                ]
+              ]
+            },
+            {
+              "$": "Path",
+              "pts": [
+                [
+                  0.1,
+                  0.0,
+                  0.7
+                ]
+              ]
+            }
+          ]
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "3/2"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "tent",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 127,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "tent",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        1.5,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 127,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "tent",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Op",
+          "a": {
+            "$": "Hull",
+            "items": [
+              {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "2/5"
+                    ],
+                    [
+                      "rat",
+                      "3/10"
+                    ],
+                    [
+                      "rat",
+                      "1/20"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-2/5"
+                    ],
+                    [
+                      "rat",
+                      "-3/10"
+                    ],
+                    [
+                      "rat",
+                      "-1/20"
+                    ]
+                  ]
+                }
+              },
+              {
+                "$": "Xf",
+                "child": {
+                  "$": "Prim",
+                  "kind": "box",
+                  "params": {
+                    "max": [
+                      [
+                        "rat",
+                        "1/5"
+                      ],
+                      [
+                        "rat",
+                        "3/20"
+                      ],
+                      [
+                        "rat",
+                        "1/20"
+                      ]
+                    ],
+                    "min": [
+                      [
+                        "rat",
+                        "-1/5"
+                      ],
+                      [
+                        "rat",
+                        "-3/20"
+                      ],
+                      [
+                        "rat",
+                        "-1/20"
+                      ]
+                    ]
+                  }
+                },
+                "mat": {
+                  "$": "Mat4",
+                  "x": [
+                    [
+                      "translate",
+                      [
+                        "rat",
+                        "0"
+                      ],
+                      [
+                        "rat",
+                        "0"
+                      ],
+                      [
+                        "rat",
+                        "1/2"
+                      ]
+                    ]
+                  ]
+                }
+              }
+            ]
+          },
+          "b": {
+            "$": "Prim",
+            "kind": "cyl",
+            "params": {
+              "h": [
+                "rat",
+                "2"
+              ],
+              "r": [
+                "rat",
+                "1/10"
+              ]
+            }
+          },
+          "op": "diff"
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "3/2"
+              ],
+              [
+                "rat",
+                "3/2"
+              ],
+              [
+                "rat",
+                "1/20"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "shroud",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 132,
+        "end_line": 25,
+        "kind": "part",
+        "line": 25,
+        "name": "shroud",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        1.5,
+        1.5,
+        0.05
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 132,
+        "end_line": 25,
+        "kind": "part",
+        "line": 25,
+        "name": "shroud",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Hull",
+          "items": [
+            {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": [
+                  "rat",
+                  "1/10"
+                ],
+                "r": [
+                  "rat",
+                  "3/25"
+                ]
+              }
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "cyl",
+                "params": {
+                  "h": [
+                    "rat",
+                    "1/10"
+                  ],
+                  "r": [
+                    "rat",
+                    "7/100"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "3/5"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "3"
+              ],
+              [
+                "rat",
+                "3/2"
+              ],
+              [
+                "rat",
+                "1/20"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "arm",
+      "instance": null,
+      "owner": "swing",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 99,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "arm",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        3.0,
+        1.5,
+        0.05
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 99,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "arm",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Hull",
+          "items": [
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "sphere",
+                "params": {
+                  "r": [
+                    "rat",
+                    "2/25"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "3/10"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    "rot",
+                    "z",
+                    [
+                      "turns",
+                      [
+                        "rat",
+                        "0"
+                      ]
+                    ]
+                  ]
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "sphere",
+                "params": {
+                  "r": [
+                    "rat",
+                    "2/25"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "add",
+                      [
+                        "rat",
+                        "-3/40"
+                      ],
+                      [
+                        "mul",
+                        [
+                          "rat",
+                          "3/40"
+                        ],
+                        [
+                          "sqrt",
+                          [
+                            "rat",
+                            "5"
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "add",
+                      [
+                        "add",
+                        [
+                          "add",
+                          [
+                            "mul",
+                            [
+                              "rat",
+                              "-3/20"
+                            ],
+                            [
+                              "cospi",
+                              [
+                                "rat",
+                                "1/2"
+                              ]
+                            ]
+                          ],
+                          [
+                            "mul",
+                            [
+                              "rat",
+                              "-3/10"
+                            ],
+                            [
+                              "cospi",
+                              [
+                                "rat",
+                                "9/10"
+                              ]
+                            ]
+                          ]
+                        ],
+                        [
+                          "mul",
+                          [
+                            "rat",
+                            "-3/20"
+                          ],
+                          [
+                            "cospi",
+                            [
+                              "rat",
+                              "13/10"
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        "mul",
+                        [
+                          "rat",
+                          "-3/20"
+                        ],
+                        [
+                          "cospi",
+                          [
+                            "rat",
+                            "17/10"
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    "rot",
+                    "z",
+                    [
+                      "turns",
+                      [
+                        "rat",
+                        "1/5"
+                      ]
+                    ]
+                  ]
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "sphere",
+                "params": {
+                  "r": [
+                    "rat",
+                    "2/25"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "add",
+                      [
+                        "rat",
+                        "-3/40"
+                      ],
+                      [
+                        "mul",
+                        [
+                          "rat",
+                          "-3/40"
+                        ],
+                        [
+                          "sqrt",
+                          [
+                            "rat",
+                            "5"
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "add",
+                      [
+                        "mul",
+                        [
+                          "rat",
+                          "-3/20"
+                        ],
+                        [
+                          "cospi",
+                          [
+                            "rat",
+                            "13/10"
+                          ]
+                        ]
+                      ],
+                      [
+                        "mul",
+                        [
+                          "rat",
+                          "3/20"
+                        ],
+                        [
+                          "cospi",
+                          [
+                            "rat",
+                            "17/10"
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    "rot",
+                    "z",
+                    [
+                      "turns",
+                      [
+                        "rat",
+                        "2/5"
+                      ]
+                    ]
+                  ]
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "sphere",
+                "params": {
+                  "r": [
+                    "rat",
+                    "2/25"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "add",
+                      [
+                        "rat",
+                        "-3/40"
+                      ],
+                      [
+                        "mul",
+                        [
+                          "rat",
+                          "-3/40"
+                        ],
+                        [
+                          "sqrt",
+                          [
+                            "rat",
+                            "5"
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "add",
+                      [
+                        "mul",
+                        [
+                          "rat",
+                          "3/20"
+                        ],
+                        [
+                          "cospi",
+                          [
+                            "rat",
+                            "13/10"
+                          ]
+                        ]
+                      ],
+                      [
+                        "mul",
+                        [
+                          "rat",
+                          "-3/20"
+                        ],
+                        [
+                          "cospi",
+                          [
+                            "rat",
+                            "17/10"
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    "rot",
+                    "z",
+                    [
+                      "turns",
+                      [
+                        "rat",
+                        "3/5"
+                      ]
+                    ]
+                  ]
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "sphere",
+                "params": {
+                  "r": [
+                    "rat",
+                    "2/25"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "add",
+                      [
+                        "rat",
+                        "-3/40"
+                      ],
+                      [
+                        "mul",
+                        [
+                          "rat",
+                          "3/40"
+                        ],
+                        [
+                          "sqrt",
+                          [
+                            "rat",
+                            "5"
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "add",
+                      [
+                        "add",
+                        [
+                          "add",
+                          [
+                            "mul",
+                            [
+                              "rat",
+                              "3/20"
+                            ],
+                            [
+                              "cospi",
+                              [
+                                "rat",
+                                "1/2"
+                              ]
+                            ]
+                          ],
+                          [
+                            "mul",
+                            [
+                              "rat",
+                              "3/10"
+                            ],
+                            [
+                              "cospi",
+                              [
+                                "rat",
+                                "9/10"
+                              ]
+                            ]
+                          ]
+                        ],
+                        [
+                          "mul",
+                          [
+                            "rat",
+                            "3/20"
+                          ],
+                          [
+                            "cospi",
+                            [
+                              "rat",
+                              "13/10"
+                            ]
+                          ]
+                        ]
+                      ],
+                      [
+                        "mul",
+                        [
+                          "rat",
+                          "3/20"
+                        ],
+                        [
+                          "cospi",
+                          [
+                            "rat",
+                            "17/10"
+                          ]
+                        ]
+                      ]
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ]
+                  ],
+                  [
+                    "rot",
+                    "z",
+                    [
+                      "turns",
+                      [
+                        "rat",
+                        "4/5"
+                      ]
+                    ]
+                  ]
+                ]
+              },
+              "place": true
+            },
+            {
+              "$": "Path",
+              "pts": [
+                [
+                  0.0,
+                  0.0,
+                  0.5
+                ]
+              ]
+            }
+          ]
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "-7/5"
+              ],
+              [
+                "rat",
+                "3/2"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "crown",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 95,
+        "end_line": 27,
+        "kind": "part",
+        "line": 27,
+        "name": "crown",
+        "path": "aitna/eval/programs/hull_probe.aitna"
+      }
+    }
+  ],
+  "shape": "hull_probe",
+  "skips": [],
+  "source": "aitna/eval/programs/hull_probe.aitna"
+}
