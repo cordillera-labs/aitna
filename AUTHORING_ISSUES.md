@@ -3349,7 +3349,7 @@ makes one file of a program and its imports, and the report could open that file
 
 ---
 
-## AF-130 — three points on one straight edge make a solid that no boolean accepts
+## AF-180 — three points on one straight edge make a solid that no boolean accepts
 
 **Kind:** Rust realizer, loud · found by the random settings of `iris_hatch`
 (2026-12-28) · Rust (native and browser)
@@ -3377,7 +3377,7 @@ float32 step, as `csg::drop_noise_vertices` does for the 2-D boolean.
 
 ---
 
-## AF-131 — an anchor two instances deep has another name in Rust
+## AF-181 — an anchor two instances deep has another name in Rust
 
 **Kind:** IR divergence · found by `ir_equiv` on `iris_hatch` (2026-12-28) · Rust only
 
@@ -3401,7 +3401,7 @@ equal. The hatch keeps its library units one level deep.
 
 ---
 
-## AF-132 — each copy of a stamped unit gets the finish slots of all the copies
+## AF-182 — each copy of a stamped unit gets the finish slots of all the copies
 
 **Kind:** size, and a kernel divergence · found by `material_equiv` on `iris_hatch`
 (2026-12-28) · both kernels
@@ -3421,7 +3421,7 @@ only.
 
 ---
 
-## AF-133 — a name for a stamped unit changes which finishes share a material
+## AF-183 — a name for a stamped unit changes which finishes share a material
 
 **Kind:** a name changes the result · found by `test_naming_law` on `iris_hatch`
 (2026-12-28) · Python reference only; Rust holds the law
