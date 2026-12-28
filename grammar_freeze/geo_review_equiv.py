@@ -13,7 +13,7 @@ than the geometry they were read off.
 
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py            # the matrix
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --tier animation
-    #   the SECOND rung: its own golden tree, its own baseline, five more codes
+    #   the SECOND rung: its own golden tree, its own baseline, six more codes
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --tier mechanism
     #   the THIRD rung: `B-CLASH` over the whole DOF domain box, and nothing else
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --clash-samples 7 --tier animation
@@ -177,16 +177,16 @@ TIERS = ("standard", "animation", "mechanism")
 # The codes the port implements at the standard rung. Grow it in the commit that
 # ports the code — never to make a red run green.
 STANDARD_CODES = ("B-EMPTY", "B-FLOAT", "B-ZFIGHT", "B-SEAT-APPROX", "B-LOFT-CROSS", "B-SEAT",
-                  "B-DROP", "B-FINISH-EMPTY", "B-FINISH-AMBIGUOUS", "B-CARRY")
+                  "B-DROP", "B-FINISH-EMPTY", "B-FINISH-AMBIGUOUS", "B-CARRY",
+                  "B-DECAL-DIST-CYL")
 
-# What the animation rung ADDS. The reference runs these five from `animation`
+# What the animation rung ADDS. The reference runs these six from `animation`
 # up, so only the animation tree can grade them.
-ANIMATION_CODES = ("B-LOOSE", "B-SEAM", "B-HIDDEN", "B-OVERLAP", "B-CLASH")
+ANIMATION_CODES = ("B-LOOSE", "B-SEAM", "B-HIDDEN", "B-OVERLAP", "B-CLASH",
+                   "B-DETACH")
 
-# The codes the reference runs at a rung this port has NOT reached, per tier.
-# `B-DETACH` and `B-DECAL-DIST-CYL` are the remaining debts. All stay out of the graded set
-# through `PORTED_CODES` rather than being listed here. This map names the
-# opposite case: a code the port DOES implement that the tree cannot grade.
+# The port has every code of the reference. This map names a code that the port
+# implements and that the tree of one rung cannot grade.
 _UNGRADED_AT = {
     "standard": {c: "the reference runs it at the `animation` rung only; this "
                     "tree is baked at `standard` — grade it with `--tier "
@@ -231,8 +231,8 @@ def configure_tier(tier: str) -> None:
 
 def clash_pins(tier: str) -> dict:
     """The `B-CLASH` pins of one rung, from `clash_divergences.json`:
-    `{tier: {rel: {reason: [[part, part], …]}}}`. They live in a data file
-    because one chain hoist holds 150 of them. The contract is that of every
+    `{tier: {rel: {reason: [[part, part], …]}}}`. They live in a data file,
+    because the table changes with a re-bake and not with the instrument. The contract is that of every
     other pin: the reason is a key of `DIVERGENCE_REASONS`, and a pin that no
     longer fires fails the gate."""
     with open(CLASH_PINS_PATH) as fh:
@@ -271,37 +271,17 @@ _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s re
 # that the port does not reproduce. Delete an entry the day its reason is fixed
 # — a pin that no longer fires is itself a gate failure (`stale_known`).
 DIVERGENCE_REASONS = {
-    "clash-probe-miss":
-        "`B-CLASH`, the port alone: the pair is CLEAR at rest and motion "
-        "drives it deeper than the threshold. The reference measures the depth "
-        "on about 220 surface probes for each part (`_probe_depth`), and no "
-        "probe lands deep enough. The port reads the exact `pen` of "
-        "`B-OVERLAP`. Measured on `block_and_tackle`, whose chain links pass "
-        "through each other when the hoist runs: 0.0080 deep at a threshold of "
-        "0.0026. A dense sampling of the intersection volume on BLENDER's own "
-        "meshes, at the same pose, agrees with the port. The exit is the exact "
-        "measure in the reference (`_overlap_depth`).",
-    "clash-rest-dropped":
-        "`B-CLASH`, the port alone: the pair overlaps at rest, and motion "
-        "drives it deeper by more than the threshold. The reference DROPS a "
-        "pair whose rest depth is over the threshold, so it never grades the "
-        "motion. The ruled baseline is the depth CHANGE over rest (DECISIONS, "
-        "`Zero errors and warnings is an achievable state`). Measured on "
-        "`tower_crane`: the trolley sits 0.05 in the boom and travels to 0.11. "
-        "The exit is the ruled baseline in the reference.",
-    "clash-rest-misread":
-        "`B-CLASH`, the reference alone: the pair overlaps at rest at (nearly) "
-        "the depth that the motion reaches, so the motion creates nothing. The "
-        "surface probes under-read the rest depth, and the reference takes the "
-        "pair for clear. Measured on `solar_concentrator`: a heliostat fork is "
-        "0.040 deep in its reflector at rest and in every pose. The exit is a "
-        "true rest depth in the reference (`review/clash.rs::rest_depth`).",
-    "clash-nested-channel":
-        "`B-CLASH`, the port alone: the only channel belongs to an instanced "
-        "sub-shape. `clash_advisories` returns early when the entry shape "
-        "declares no `animate` line of its own, before `resolve_channels` "
-        "could find the channel. Measured on `station_clock`: the clock hand "
-        "sweeps through the pillar. The exit is that early return.",
+    "clash-cap-diagonal":
+        "`B-CLASH`: the pair overlaps at rest and motion drives it deeper by about "
+        "the threshold. The depth IN MOTION is `pen`, a lower bound that reads the "
+        "midpoints of the mesh's own cap diagonals, and the two kernels triangulate "
+        "a cap differently. A dense sampling of the shared volume says that every "
+        "pinned row is a true clash, so the silent side misses it. Measured on "
+        "`hexapod` (`shin` in `thigh`, threshold 0.0062): the true depth goes from "
+        "0.0102 to 0.0178, the reference reads 0.0166 and the port 0.0129. On "
+        "`chain_tentacle` (threshold 0.0070) it goes from 0.0400 to 0.0541, the "
+        "port reads 0.0494 and the reference 0.0443. The exit is the true depth in "
+        "motion (TECH_DEBT, `B-CLASH` reads a lower bound in motion).",
     "tangency":
         "a ZERO-CLEARANCE contact, which the two kernels resolve differently. "
         "The parts touch exactly — no interpenetration, and no VERTEX of "

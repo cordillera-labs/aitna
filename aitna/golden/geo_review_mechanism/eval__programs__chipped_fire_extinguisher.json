@@ -2,18 +2,22 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.006000035576300914,
       "parts": [
         "fixed_grip",
         "lever"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0009253621235829952,
       "parts": [
         "head",
         "lever"
       ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],

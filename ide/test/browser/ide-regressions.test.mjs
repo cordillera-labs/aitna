@@ -344,14 +344,26 @@ hinge = shape {
 }
 `;
 
-// A channel that rebuilds the geometry: the subject of `B-DETACH`, which the
-// Rust core does not have.
-const GROWING_BLOCK = `
-grower = shape {
-  param grow: ratio in 0..1 = 0
-  part base = cube((1, 1, 0.1))
-  part block = cube((0.2, 0.2, 0.2)) |> move((grow, 0, 0.15))
-  animate grow loop
+// A geometry channel that drives a limb off its body. Its playback rebuilds the
+// mesh in the background, which must not drop the answer of the review.
+const SLIDING_LIMB = `
+slider = shape {
+  param gait: ratio in 0..1 = 0
+  part body = cube((0.4, 0.4, 0.4))
+  part limb = cube((0.5, 0.1, 0.1)) |> move((0.4 + gait * 0.3, 0, 0))
+  animate gait pingpong
+}
+`;
+
+// The joint declares no domain, so the mechanical tier cannot sweep its range.
+const OPEN_JOINT = `
+opener = shape {
+  param turn: angle = 0
+  let hip: Frame = pivot((0, 0, 0.3), about: (0, 0, 1))
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.2, 0.06, 0.06)) |> move((0.1, 0, 0.3))
+  joint sweep = hinge arm to:hip.normal -> a = turn
+  animate turn loop
 }
 `;
 
@@ -373,8 +385,9 @@ test("the static page runs the physical review at the selected tier and says wha
     await reviewed(page, "standard");
     await setDesign(page, CLASHING_HINGE, "hinge");
     await reviewed(page, "standard");
-    const clashes = () => page.evaluate(() => window.__ideTest.getState().review.advisories
-      .filter((a) => a.code === "B-CLASH").map((a) => a.parts));
+    const rows = (code) => page.evaluate((want) => window.__ideTest.getState().review.advisories
+      .filter((a) => a.code === want).map((a) => a.parts), code);
+    const clashes = () => rows("B-CLASH");
     assert.deepEqual(await clashes(), [], "the standard tier does not ask for a clash");
     await page.selectOption("#lint-tier-select", "animation");
     await reviewed(page, "animation");
@@ -382,7 +395,13 @@ test("the static page runs the physical review at the selected tier and says wha
     assert.equal(await page.evaluate(() => window.__ideTest.getState().pillReview), "",
       "a complete review shows no pill");
 
-    await setDesign(page, GROWING_BLOCK, "grower");
+    await setDesign(page, SLIDING_LIMB, "slider");
+    await page.waitForFunction(() => window.__ideTest.getState().review?.advisories
+      .some((a) => a.code === "B-DETACH"), null, { timeout: 60_000 });
+    assert.deepEqual(await rows("B-DETACH"), [["body", "limb"]]);
+
+    await setDesign(page, OPEN_JOINT, "opener");
+    await page.selectOption("#lint-tier-select", "mechanism");
     await page.waitForFunction(() => window.__ideTest.getState().pillReview.includes("incomplete"),
       null, { timeout: 60_000 });
     const state = await page.evaluate(() => ({
@@ -393,14 +412,14 @@ test("the static page runs the physical review at the selected tier and says wha
       title: document.getElementById("pill-review").title,
     }));
     assert.equal(state.serviceUp, false);
-    assert.equal(state.saved, "animation");
-    assert.equal(state.desktop, "animation");
-    assert.equal(state.mobile, "animation");
+    assert.equal(state.saved, "mechanism");
+    assert.equal(state.desktop, "mechanism");
+    assert.equal(state.mobile, "mechanism");
     // Either the rule answered or the page says that it did not. Silence on
     // both is the defect.
-    assert.deepEqual(state.coreReview.not_run.map((n) => n.code), ["B-DETACH"]);
+    assert.deepEqual(state.coreReview.not_run.map((n) => n.code), ["B-CLASH"]);
     assert.match(state.pillReview, /1 check incomplete/);
-    assert.match(state.title, /B-DETACH \(not-ported\)/);
+    assert.match(state.title, /B-CLASH \(no-domain\)/);
   });
 
 test("multi-material reflector primitives retain correct culling bounds while posed",

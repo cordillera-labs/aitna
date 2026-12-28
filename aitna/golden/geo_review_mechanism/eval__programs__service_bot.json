@@ -2,10 +2,12 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.039999992218801954,
       "parts": [
         "base_plate",
         "forearm"
       ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],

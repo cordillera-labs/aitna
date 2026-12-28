@@ -2,18 +2,32 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.07357680811628067,
       "parts": [
         "column",
         "upper__arm__boom"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.06699496364610665,
+      "parts": [
+        "column",
+        "upper__arm__root_collar"
+      ],
+      "rest": 0.05001881152886475,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.03774929122523896,
       "parts": [
         "upper__arm__service__front_rail",
         "upper__arm__service__inspection_flap"
       ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],
