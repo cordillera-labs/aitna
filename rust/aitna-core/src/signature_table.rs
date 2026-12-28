@@ -51,7 +51,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("group", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE list: `group([a, b])`", either: &[] }),
     ("halfspace", Signature { operands: &["?"], options: &["normal", "at"], clauses: &[], blocks: &[], form: "`halfspace(normal: (0, 0, 1), at: (0, 0, 0))`", either: &[] }),
     ("hash", Signature { operands: &["", "?"], options: &[], clauses: &[], blocks: &[], form: "an index and a stream: `hash(i, k)`", either: &[] }),
-    ("hull", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE group: `hull([a, b])`", either: &[] }),
+    ("hull", Signature { operands: &["", "*"], options: &["flat"], clauses: &[], blocks: &[], form: "shapes, paths or points: `hull(a, b)` or `hull([a, b])`", either: &[] }),
     ("inset", Signature { operands: &[""], options: &["size", "border", "depth"], clauses: &["on"], blocks: &[], form: "`s |> inset(size: (1, 1)) on f`", either: &[] }),
     ("linear", Signature { operands: &["?", "?"], options: &["count", "offset", "gap", "spread", "at", "facing", "by"], clauses: &["on", "of"], blocks: &["of"], form: "`linear(count: 3, offset: (1, 0, 0)) of { … }`", either: &[] }),
     ("loft", Signature { operands: &["", "?"], options: &["ruled"], clauses: &[], blocks: &[], form: "`loft(a, b)` or `loft([a, b, c])`", either: &[] }),

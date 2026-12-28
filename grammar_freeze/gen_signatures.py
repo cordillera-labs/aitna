@@ -100,7 +100,9 @@ HEADS = {
     "edges": (_S, "s", "", "", "part body = s |> bevel({e}, radius: 0.1)",
               {"direction": ("(0, 0, 1)", "(1, 0, 0)"), "normal": ("(0, 0, 1)", "(1, 0, 0)")}),
     "boundary": (_P, "p", "", "", "part body = sweep(disc(0.05)) along ({e})", {}),
-    "group": (_AB, "[a, b]", "", "", _PART, {}), "hull": (_AB, "[a, b]", "", "", _PART, {}),
+    "group": (_AB, "[a, b]", "", "", _PART, {}), 
+    # `flat:` states the sort, so one of its two values is always refused (`test_hull`)
+    "hull": (_AB, "a, b", "", "", _PART, {"flat": None}),
     "weld": (_AB, "a, b", "", "", _PART, {"k": None}), "fuse": (_AB, "a, b", "", "", _PART, {"k": None}),
     "bridge": (_AB.replace("0.7", "2"), "a, b", "", "", _PART, {}),
     "smoothmin": (_AB, "a, b", "k: 0.1", "", _PART, {"k": ("0.1", "0.2")}),

@@ -30,6 +30,7 @@ from . import geo as G
 from . import curve as _curve
 from .. import units as _units
 from . import chart as _chart
+from . import hull as _hull
 from . import loft as _loft
 from . import arrange as _arrange
 from .. import exactnum as XN
@@ -849,7 +850,7 @@ class Env:
 
     def _ev_Pipe(self, n: A.Pipe):
         subj = self.eval(n.left)
-        return self.apply_transform(subj, n.right)
+        return self.apply_transform(subj, n.right, n.left)
 
     def _ev_At(self, n: A.At):
         # derived anchors: `solid @ center`/`@ axis` measure the geometry → a Frame
@@ -2155,7 +2156,7 @@ class Env:
             return _loft.region_bounds(geo)
         if isinstance(geo, G.Bevel):
             return self._geo_aabb(geo.child)
-        if isinstance(geo, (G.Group, G.Weld)):
+        if isinstance(geo, (G.Group, G.Weld, G.Hull)):   # a hull has the bounds of its points
             bb = None
             for it in geo.items: bb = self._aabb_union(bb, self._geo_aabb(it))
             return bb
@@ -2274,7 +2275,7 @@ class Env:
                 if any(abs(p[k] - q[k]) > 1e-12 * size for p, q in zip(a, b) for k in range(3)):
                     return None
             return bb
-        if isinstance(geo, (G.Group, G.Weld)):
+        if isinstance(geo, (G.Group, G.Weld, G.Hull)):
             bbs = [self._geo_aabb_x(it) for it in geo.items]
             if not bbs or any(b is None for b in bbs):
                 return None
@@ -2651,7 +2652,8 @@ class Env:
         return G.Group(items)
 
     # =================== transforms (also via pipe) ===================
-    def apply_transform(self, subj, call) -> Any:
+    def apply_transform(self, subj, call, written=None) -> Any:
+        """`written` is the expression of the subject, when there is one."""
         if isinstance(call, A.Name):
             call = A.Call(call.line, call.col, head=call.id)
         if not isinstance(call, A.Call):
@@ -2669,7 +2671,9 @@ class Env:
             return meth(subj, call)
         # `x |> f(a)` is `f(x, a)`. The callee of an `@apply` is its first positional.
         k = 1 if h == "@apply" else 0
-        return self.call(replace(call, pos=call.pos[:k] + [_Lit(subj)] + call.pos[k:]))
+        lit = _Lit(subj)
+        lit.in_plane = getattr(written, "in_plane", False)          # the mark of `level.py`
+        return self.call(replace(call, pos=call.pos[:k] + [lit] + call.pos[k:]))
 
     def _check_signature(self, h: str, n: int, call=None):
         """The build half of the gate: E-ARG for what the signature of `h` does not list."""
@@ -2985,6 +2989,7 @@ class Env:
         if dist == "grid":
             rows = max(int(round(self.named(call, "rows", 3))), 1)
             cols = max(int(round(self.named(call, "cols", 3))), 1)
+            self._check_copies("panel", rows, cols)
             cw = (hi[u] - lo[u] - gap * (cols + 1)) / cols
             ch = (hi[v] - lo[v] - gap * (rows + 1)) / rows
             if cw <= 1e-6 or ch <= 1e-6:
@@ -3001,6 +3006,7 @@ class Env:
         # organic Voronoi cells: seed distribution (relaxed for voronoi, poisson for
         # poisson) → cells → inset by gap → extrude into raised panels.
         count = max(1, int(round(self.named(call, "count", 16))))
+        self._check_copies("panel", count)
         seed = float(self.named(call, "seed", 0))
         seed_dist = "poisson" if dist == "poisson" else "voronoi"
         seeds = self._scatter_coords(count, 1.0, seed, seed_dist)
@@ -3020,13 +3026,14 @@ class Env:
         seeds). `gap:` is the kerf — fragments shrink inward by gap/2 so the
         cracks read. All heavy bmesh work is deferred to the realizer."""
         dist = self._enum_word(call, "dist", "grid")
+        count, nx, ny, nz = (max(1, int(round(self.named(call, k, d))))
+                             for k, d in (("count", 12), ("nx", 2), ("ny", 1), ("nz", 1)))
+        self._check_copies("fracture", count)
+        self._check_copies("fracture", nx, ny, nz)
         return G.Fracture(
             child=subj,
             dist=dist,
-            count=max(1, int(round(self.named(call, "count", 12)))),
-            nx=max(1, int(round(self.named(call, "nx", 2)))),
-            ny=max(1, int(round(self.named(call, "ny", 1)))),
-            nz=max(1, int(round(self.named(call, "nz", 1)))),
+            count=count, nx=nx, ny=ny, nz=nz,
             gap=float(self.named(call, "gap", 0.0)),
             seed=float(self.named(call, "seed", 0)),
         )
@@ -3315,14 +3322,31 @@ class Env:
         return G.Offset(self.eval(n.pos[0]), d)
 
     def _call_hull(self, n: A.Call):
-        v = self.eval(n.pos[0])
-        if isinstance(v, G.Group):
-            items = list(v.items)
-        elif isinstance(v, list):
-            items = v
-        else:
-            items = [v]
-        return G.Hull(items)
+        return self._hull([self.eval(p) for p in n.pos], n.pos[0], n.named)
+
+    def _hull(self, v, operand, named):
+        """`hull(a, b, …)`: the convex hull of the values `v` and of what is in them
+        (§3.6). `operand` is the first expression: the text decides the sort (`level.py`)."""
+        for msg in _vocab.hull_arg_errors(named):
+            raise EvalError(f"E-ARG: {msg}")
+        items, loose = [], []
+        try:
+            _hull.items(v, items, loose)
+        except ValueError as exc:
+            raise EvalError(str(exc))
+        if loose:
+            items.append(G.Path(loose))
+        geo = G.Hull(items)
+        pts = _hull.flat_points(geo)
+        if pts is not None:
+            dim = _hull.span(pts)[0]
+            if dim < 2:
+                raise EvalError(_hull.NO_AREA)
+            if (dim == 2) != getattr(operand, "in_plane", False):
+                raise EvalError(_hull.FLAT_SOLID if dim == 2 else _hull.NOT_FLAT)
+        elif getattr(operand, "in_plane", False):
+            raise EvalError(_hull.NOT_SEEN)
+        return geo
 
     def _check_loft_args(self, n: A.Call, npos: int, nlist=None):
         # the runtime twin of the checker's E-ARG: a third profile is never dropped
@@ -3684,7 +3708,8 @@ class Env:
                 f"the closure placement, or drop the `Frame` binder")
         return self._stamp_frames(
             fs, body_at, frame_placed, by_port=by_port, seat_ctx=seat_ctx,
-            provider=self._record_provider(site, closure, len(fs.frames), frame_placed))
+            provider=self._record_provider(site, closure, len(fs.frames), frame_placed),
+            head=getattr(site, "head", "place"))
 
     def _stamp_cycle(self, fs: G.FrameSet, elems: list, by_port=None,
                      seat_ctx=None, site: A.Call = None) -> G.Group:
@@ -3697,10 +3722,12 @@ class Env:
             return self.eval(elems[idx % len(elems)])
         return self._stamp_frames(
             fs, body_at, frame_placed=False, by_port=by_port, seat_ctx=seat_ctx,
-            provider=self._record_provider(site, None, len(fs.frames), False))
+            provider=self._record_provider(site, None, len(fs.frames), False),
+            head=getattr(site, "head", "place"))
 
     def _stamp_frames(self, fs: G.FrameSet, body_at, frame_placed: bool,
-                      by_port=None, seat_ctx=None, provider=None) -> G.Group:
+                      by_port=None, seat_ctx=None, provider=None,
+                      head="place") -> G.Group:
         """Shared stamping core: evaluate `body_at(idx, frame)` per frame, pose it
         (unless the body frame-placed itself), and accumulate rig across copies. Both
         the closure stamper (`_stamp`) and the `of [list]` cycler (`_stamp_cycle`)
@@ -3711,6 +3738,7 @@ class Env:
         rig_anchors: dict = {}
         stamp_mats: list = []            # per-copy placement maps (idx-ordered)
         rigged = False
+        total = 0
         for idx, f in enumerate(fs.frames):
             rec = None
             if provider is not None:
@@ -3722,6 +3750,8 @@ class Env:
                     val = body_at(idx, f)
             else:
                 val = body_at(idx, f)
+            total += self._copies(val)
+            self._check_nested_copies(head, total)
             m = G.Mat4() if frame_placed else f.mat()   # frame-placed → no re-pose
             if by_port is not None:
                 # seat the copy by its port: f.mat() · frame_inv(port), the
@@ -3944,13 +3974,34 @@ class Env:
             return n.blocks["of"]
         raise EvalError(f"'{n.head}' needs an `of {{...}}` block")
 
+    @staticmethod
+    def _check_copies(head, *counts):
+        """Refuse an array over `vocab.MAX_COPIES` before its frames exist."""
+        over = _vocab.copies_over(head, counts)
+        if over:
+            raise EvalError(f"E-ARG: {over}")
+
+    @staticmethod
+    def _copies(g) -> int:
+        """The copies that a stamped value holds: the items of its groups."""
+        if isinstance(g, G.Group):
+            return sum(map(Env._copies, g.items))
+        if isinstance(g, G.Xf):
+            return Env._copies(g.child)
+        return 1
+
+    @staticmethod
+    def _check_nested_copies(head, total):
+        if total > _vocab.MAX_COPIES:
+            raise EvalError(f"E-ARG: {_vocab.nested_copies_over(head)}")
+
     def _count(self, n: A.Call) -> int:
         """count from a `count N` label or the first positional arg."""
-        if "count" in n.named:
-            return int(round(self.eval(n.named["count"])))
-        if n.pos:
-            return int(round(self.eval(n.pos[0])))
-        raise EvalError(f"'{n.head}' needs a count")
+        if "count" not in n.named and not n.pos:
+            raise EvalError(f"'{n.head}' needs a count")
+        count = int(round(self.eval(n.named["count"] if "count" in n.named else n.pos[0])))
+        self._check_copies(n.head, count)
+        return count
 
     # Combinator core args are positional OR colon-named (`ring 6 2` ≡
     # `ring count:6 radius:2`); options like `at`/`face_out` stay colon-only.
@@ -3973,9 +4024,11 @@ class Env:
                 raise EvalError("`map` takes a count, not a FrameSet — to place "
                                 "copies on a ring use `place (ring …) of {…}`")
             count = int(round(c0))
+            self._check_copies(h, count)
             return G.FrameSet([G.Frame((0, 0, 0), G.Mat4()) for _ in range(count)])
         if h in ("ring", "radial"):
             count = int(round(self._parg(n, 0, "count")))
+            self._check_copies(h, count)
             # an omitted radius or start is the exact 0
             radius = self._sx(self._parg(n, 1, "radius", 0))
             at = self._bare_at3(self.named(n, "at", (0, 0, 0)), exact=True)
@@ -3983,11 +4036,13 @@ class Env:
             return self._frames_ring(count, radius, at, start=start)
         if h == "linear":
             count = int(round(self._parg(n, 0, "count")))
+            self._check_copies(h, count)
             offset = self._v3x(self._parg(n, 1, "offset", (0, 0, 0)))
             return self._recentre(self._frames_linear(count, offset), n)
         if h == "grid":
             rows = int(round(self._parg(n, 0, "rows", 1)))
             cols = int(round(self._parg(n, 1, "cols", 1)))
+            self._check_copies(h, rows, cols)
             gap = self._parg(n, 2, "gap", 1)
             # FORWARD-COMPAT: a bare `grid` is a 2-D rows×cols lattice — there is
             # no third axis for gap's z component to price. The checker refuses a
@@ -4193,6 +4248,7 @@ class Env:
         if not ch.charted:
             raise EvalError(f"E-CAP: cannot scatter on this surface — {ch.reason}")
         count = int(round(self.named(n, "count", 12)))
+        self._check_copies("scatter", count)
         density = max(0.0, min(1.0, float(self.named(n, "density", 1.0))))
         seed = float(self.named(n, "seed", 0))
         yaw = self._enum_word(n, "yaw", "quarter")
@@ -4218,6 +4274,7 @@ class Env:
         else:
             slo, shi = 1.0, 1.0
         items = []
+        total = 0
         for i, (u, v) in enumerate(self._scatter_coords(count, density, seed, dist)):
             o, nrm, tu, tv = ch.sample(u, v)
             o = self._relieved(o, nrm)
@@ -4240,6 +4297,8 @@ class Env:
                 mat = mat @ G.Mat4.scale((s, s, s))
             pick = elems[int(_vocab._hash01(i, seed + 9) * len(elems)) % len(elems)]
             val = self.eval(pick)
+            total += self._copies(val)
+            self._check_nested_copies("scatter", total)
             if by_port is not None:
                 src, face = self._stamp_port_frame(val, by_port, i)
                 mat = mat @ self._frame_inv(src)
@@ -4395,6 +4454,7 @@ class Env:
         # grid
         rows = int(round(self._parg(n, 0, "rows", 1)))
         cols = int(round(self._parg(n, 1, "cols", 1)))
+        self._check_copies(h, rows, cols)
         spec = None
         if "gap" in n.named:
             spec = self.eval(n.named["gap"])
@@ -4715,6 +4775,7 @@ class Env:
         rig_anchors: dict = {}
         stamp_mats: list = []
         rigged = False
+        total = 0
         acc_z = 0.0          # the running top of the laid-down chain (segment bases)
         prev_leaf = None     # the previous copy's leaf joint (namespaced) to ride
         prov = self._record_provider(n, closure, count, False)
@@ -4739,6 +4800,8 @@ class Env:
             finally:
                 self.pop()
             recs.append(rec)
+            total += self._copies(val)
+            self._check_nested_copies("chain", total)
             bb = self._geo_aabb(val)
             zmin, zmax = (bb[0][2], bb[1][2]) if bb is not None else (0.0, 0.0)
             mat = G.Mat4.translate((0.0, 0.0, acc_z - zmin))   # seat base at acc_z

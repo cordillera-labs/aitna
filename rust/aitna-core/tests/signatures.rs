@@ -14,7 +14,6 @@ const UNBUILT: &[&str] = &[
     "bounds",
     "field",
     "fill",
-    "hull",
     "inset",
     "mesh",
     "path",

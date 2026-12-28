@@ -2527,9 +2527,9 @@ impl<'a> Env<'a> {
             if !pos.is_empty() && matches!(&h.kind, ExprKind::Name(h) if POSE_HEADS.contains(&h.as_str())) {
                 let subj = self.eval(&pos[0])?;
                 let (h, pos, named) = (h.clone(), pos[1..].to_vec(), named.clone());
-                let call = Expr { kind: ExprKind::Call { head: h, pos, named }, span: head.span };
+                let call = ExprKind::Call { head: h, pos, named }.spanned(head.span);
                 let (word, head, arg) = (word.to_string(), Box::new(call), Box::new(arg.as_ref().clone()));
-                let call = Expr { kind: ExprKind::Clause { word, head, arg }, span: e.span };
+                let call = ExprKind::Clause { word, head, arg }.spanned(e.span);
                 return self.apply_transform(subj, &call);
             }
         }
@@ -2842,6 +2842,7 @@ impl<'a> Env<'a> {
             // `max(int(round(x)), 1)` — Python `round` is BANKER'S.
             let rows = (self.named_num(named, "rows", 3.0)?.round_ties_even() as i64).max(1);
             let cols = (self.named_num(named, "cols", 3.0)?.round_ties_even() as i64).max(1);
+            vocab::check_copies("panel", &[rows, cols])?;
             let cw = (hi[u] - lo[u] - gap * (cols + 1) as f64) / cols as f64;
             let ch = (hi[v] - lo[v] - gap * (rows + 1) as f64) / rows as f64;
             if cw <= 1e-6 || ch <= 1e-6 {
@@ -2867,6 +2868,7 @@ impl<'a> Env<'a> {
             return Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })));
         }
         let count = (self.named_num(named, "count", 16.0)?.round_ties_even() as i64).max(1);
+        vocab::check_copies("panel", &[count])?;
         let seed = self.named_num(named, "seed", 0.0)?;
         // `poisson` keeps its own seed distribution; ANY other non-grid word (incl.
         // `voronoi`) draws the `voronoi` relaxed seeds.
@@ -3057,6 +3059,7 @@ impl<'a> Env<'a> {
             StampBody::Cycle(_) => &[],
         };
         let mut items = Vec::with_capacity(mats.len());
+        let mut total = 0;
         for (idx, f) in mats.iter().enumerate() {
             let mut prov = match &rec_file {
                 Some(file) => crate::compile::record_provider(
@@ -3112,7 +3115,13 @@ impl<'a> Env<'a> {
             }
             let m = if frame_placed { Mat4::IDENT } else { f.clone() };
             crate::instance_records::set_placement(crate::instance_records::frame_axes(&m));
-            items.push(apply_mat_place(val, m, true).geo()?);
+            let item = apply_mat_place(val, m, true).geo()?;
+            total += item.copies();
+            vocab::check_nested_copies(
+                crate::compile::call_head_name(head).unwrap_or("place"),
+                total,
+            )?;
+            items.push(item);
         }
         Ok(Val::Geo(Box::new(Geo::Group {
             items,
@@ -3289,6 +3298,7 @@ impl<'a> Env<'a> {
         }
         // count:int(round(12)); density clamped [0,1]; seed is a FLOAT (hash arg).
         let count = self.named_num(named, "count", 12.0)?.round_ties_even() as i64;
+        vocab::check_copies("scatter", &[count])?;
         let density = self.named_num(named, "density", 1.0)?.clamp(0.0, 1.0);
         let seed = self.named_num(named, "seed", 0.0)?;
         let yaw = enum_word(named, "yaw", "quarter");
@@ -3318,6 +3328,7 @@ impl<'a> Env<'a> {
         }
         let coords = scatter_coords(count, density, seed, &dist)?;
         let mut items = Vec::with_capacity(coords.len());
+        let mut total = 0;
         for (i, (u, v)) in coords.iter().enumerate() {
             let (o, nrm, tu, tv) = ch.sample(*u, *v);
             let o = self.relieved(o, nrm);
@@ -3358,7 +3369,10 @@ impl<'a> Env<'a> {
                 Expr { kind: ExprKind::Closure { body, .. }, .. } => self.eval_block(body)?,
                 e => self.eval(e)?,
             };
-            items.push(apply_mat_place(picked, mat, true).geo()?);
+            let item = apply_mat_place(picked, mat, true).geo()?;
+            total += item.copies();
+            vocab::check_nested_copies("scatter", total)?;
+            items.push(item);
         }
         Ok(Val::Geo(Box::new(Geo::Group {
             items,
@@ -4012,14 +4026,20 @@ impl<'a> Env<'a> {
                     Some(ExprKind::Name(id)) => id.clone(),
                     _ => "grid".to_string(),
                 };
-                let cnt = |v: f64| (v.round_ties_even() as i64).max(1);
+                let mut cnt = |k: &str, d: f64| {
+                    self.named_num(named, k, d).map(|v| (v.round_ties_even() as i64).max(1))
+                };
+                let (count, nx, ny, nz) =
+                    (cnt("count", 12.0)?, cnt("nx", 2.0)?, cnt("ny", 1.0)?, cnt("nz", 1.0)?);
+                vocab::check_copies("fracture", &[count])?;
+                vocab::check_copies("fracture", &[nx, ny, nz])?;
                 Ok(Val::Geo(Box::new(Geo::Fracture {
                     child: Some(Box::new(subj.geo()?)),
                     dist,
-                    count: cnt(self.named_num(named, "count", 12.0)?),
-                    nx: cnt(self.named_num(named, "nx", 2.0)?),
-                    ny: cnt(self.named_num(named, "ny", 1.0)?),
-                    nz: cnt(self.named_num(named, "nz", 1.0)?),
+                    count,
+                    nx,
+                    ny,
+                    nz,
                     gap: self.named_num(named, "gap", 0.0)?,
                     seed: self.named_num(named, "seed", 0.0)?,
                 })))
@@ -4528,6 +4548,7 @@ impl<'a> Env<'a> {
                     b: Some(Box::new(b)),
                 })))
             }
+            "hull" => self.eval_hull(&pos.iter().collect::<Vec<_>>(), named),
             // `extrude(profile, height)` (`_call_extrude`, evaluator.py:2091) — the
             // pipe form `|> extrude h` is the same node.
             "extrude" => {
@@ -5101,9 +5122,9 @@ impl<'a> Env<'a> {
             // `round(x, r)` is `x |> round(r)`
             h if POSE_HEADS.contains(&h) && !pos.is_empty() => {
                 let subj = self.eval(&pos[0])?;
-                let name = Expr { kind: ExprKind::Name(head.into()), span };
+                let name = ExprKind::Name(head.into()).spanned(span);
                 let (pos, named) = (pos[1..].to_vec(), named.to_vec());
-                let call = Expr { kind: ExprKind::Call { head: Box::new(name), pos, named }, span };
+                let call = ExprKind::Call { head: Box::new(name), pos, named }.spanned(span);
                 self.apply_transform(subj, &call)
             }
             // The reference's builtin-dispatch fallthrough (`evaluator.py:584`)
@@ -5146,6 +5167,68 @@ impl<'a> Env<'a> {
             Some(e) => Ok(json!(self.eval(e)?.as_f64()?)),
         }
     }
+    /// `hull(a, b, …)` (`evaluator.py::_hull`): the convex hull of the operands and of what
+    /// is in them. There is at least one (`check_operands`).
+    fn eval_hull(&mut self, operands: &[&Expr], named: &[(String, Expr)]) -> Result<Val, String> {
+        if let Some(msg) = crate::sem::hull_arg_errors(named).first() {
+            return Err(format!("E-ARG: {msg}"));
+        }
+        let flat = operands[0].in_plane.get();
+        let (mut items, mut loose) = (Vec::new(), Vec::new());
+        for e in operands {
+            self.hull_items(e, &mut items, &mut loose)?;
+        }
+        if !loose.is_empty() {
+            items.push(Geo::Path { pts: json!(loose), pieces: Vec::new(), seg: None });
+        }
+        let geo = Geo::Hull { items };
+        match crate::hull::flat_points(&geo).map(|pts| crate::hull::span(&pts).0) {
+            Some(0 | 1) => return Err(crate::hull::NO_AREA.into()),
+            Some(2) if !flat => return Err(crate::hull::FLAT_SOLID.into()),
+            Some(3) if flat => return Err(crate::hull::NOT_FLAT.into()),
+            None if flat => return Err(crate::hull::NOT_SEEN.into()),
+            _ => {}
+        }
+        Ok(Val::Geo(Box::new(geo)))
+    }
+
+    /// The items of a `hull`, in the order of the text, and its loose points.
+    fn hull_items(
+        &mut self,
+        e: &Expr,
+        items: &mut Vec<Geo>,
+        loose: &mut Vec<[f64; 3]>,
+    ) -> Result<(), String> {
+        // a list is no value, so a name is followed to it
+        let (node, at) = self.follow(e);
+        if let ExprKind::List(xs) = &node.kind {
+            return self.in_scope(at, |env| {
+                xs.iter().try_for_each(|x| env.hull_items(x, items, loose))
+            });
+        }
+        // a `group` value holds geometry alone, so its points are read here
+        if let ExprKind::Call { head, pos, .. } = &node.kind {
+            if let (ExprKind::Name(h), [x]) = (&head.kind, &pos[..]) {
+                if h == "group" {
+                    return self.in_scope(at, |env| env.hull_items(x, items, loose));
+                }
+            }
+        }
+        match self.eval(e)? {
+            Val::Vec(v) if v.len() == 2 => loose.push([v[0], v[1], 0.0]),
+            Val::Vec(v) => loose.push(Val::Vec(v).v3()?),
+            Val::Geo(g) => {
+                let from = items.len();
+                Self::flatten_geo(*g, items);
+                if items[from..].iter().any(|g| !crate::hull::has_points(g)) {
+                    return Err(HULL_OPERAND.into());
+                }
+            }
+            _ => return Err(HULL_OPERAND.into()),
+        }
+        Ok(())
+    }
+
     /// `loft([a, b, c, …])` (`evaluator.py::_loft_through`). A list of two IS
     /// `loft(a, b)`.
     fn loft_through(&mut self, items: &[Expr], named: &[(String, Expr)]) -> Result<Val, String> {
@@ -5931,6 +6014,10 @@ fn segment_val(a: [f64; 3], b: [f64; 3], x: Option<[[Exact; 3]; 2]>) -> Val {
     }))
 }
 
+/// The text of the error for an operand of `hull` that has no points.
+const HULL_OPERAND: &str =
+    "`hull` takes solids, flat regions, paths and points, in one list (§3.6)";
+
 /// The heads that `apply_transform` builds from a value. Every other head builds as a call.
 const POSE_HEADS: &[&str] = &[
     "move", "scale", "rotx", "roty", "rotz", "rotate", "align", "bevel", "round", "panel", "inset",
@@ -5953,7 +6040,7 @@ pub(crate) fn piped_call(l: &Expr, r: &Expr) -> Option<Expr> {
         }
         _ => return None,
     };
-    Some(Expr { kind, span: r.span })
+    Some(kind.spanned(r.span))
 }
 
 /// The build half of the gate: E-ARG for what the signature of the head of `call` does not list
