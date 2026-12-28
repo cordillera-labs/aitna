@@ -1128,7 +1128,9 @@ def python_texture_defs(rel: str) -> tuple[list[dict], str | None]:
         # the front end's own report, not to this gate's — a swallowed line here
         # is not a swallowed diagnostic, `ir_equiv` reads the same skips.
         with contextlib.redirect_stdout(io.StringIO()):
-            asset = IR.asset_to_json(IR.compile_ir(sd, program=prog))
+            # without `base_dir` an `import` does not resolve, and its parts are skipped
+            base = os.path.dirname(os.path.join(REPO, rel))
+            asset = IR.asset_to_json(IR.compile_ir(sd, program=prog, base_dir=base))
     except Exception as e:                       # noqa: BLE001 — any front-end refusal
         return [], f"{type(e).__name__}: {e}"
     out = []

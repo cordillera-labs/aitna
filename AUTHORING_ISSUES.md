@@ -3399,3 +3399,19 @@ right one, and `geo_review_equiv` failed.
 
 **Proposed fix.** Confirm the witness of `B-OVERLAP` with the winding number, as
 `B-CLASH` does (`review/clash.rs::winds`).
+
+---
+
+## AF-152 — CI does not run the texture gate
+
+**Kind:** gap in the gates · found when `texture_equiv --gate` was red on `main` for `sensor_tower`
+(2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+The gate compared 15 textures in Python with 19 in Rust. The product was right. The Python harvest
+compiled an asset without its folder, so an `import` did not resolve and its parts were skipped. The
+harvest now passes `base_dir`. No CI job runs this gate, so nobody saw it.
+
+**Proposed fix.** Run `grammar_freeze/texture_equiv.py --gate` in CI, with numpy installed: without it
+the gate takes more than 10 minutes.
