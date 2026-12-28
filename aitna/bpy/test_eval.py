@@ -6269,8 +6269,6 @@ def test_signature_single_source():
     ok("sig: evaluator PRIM_PARAMS is the vocab table", E.PRIM_PARAMS is vocab.PRIM_PARAMS)
     ok("sig: checker prim names derive from vocab",
        all(C._PRIM_PARAMS[k] == vocab.prim_names(k) for k in vocab.PRIM_PARAMS))
-    ok("sig: checker prim arity derives from vocab",
-       all(C._PRIM_ARITY[k] == vocab.prim_arity(k) for k in vocab.PRIM_PARAMS))
 
     def valid_and_builds(label, src):
         r = check_text(src)

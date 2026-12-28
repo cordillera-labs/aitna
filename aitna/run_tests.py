@@ -725,12 +725,13 @@ rigging = shape {
   let left: Path = ribbon.left_rail
   let right: Path = ribbon.right_rail
   part deck = ribbon |> thicken(0.02)
-  # @ center derives a parameter-robust anchor to disambiguate a sphere cap
+  # @ center derives a parameter-robust anchor
   let blk: Solid = cube(2)
   let ball: Solid = sphere(0.6) |> move((1, 0, 0))
   let dome: Solid = blk ∩ ball
-  let cap: Surface = spherical(center: ball @ center) on dome
+  let cap: Surface = spherical on dome
   part p = dome
+  part dot = sphere(0.05) |> move(ball @ center)
 }
 """
 
@@ -1033,7 +1034,7 @@ asset = shape {
 }
 """)
 
-NEG["r7 loose pipe: unparenthesized piped operand fails LOUD"] = ("E-SORT", """
+NEG["r7 loose pipe: unparenthesized piped operand fails LOUD"] = ("E-ARG", """
 asset = shape {
   part p = cube(0.3) |> move((0, 0, 1)) ∪ sphere(0.2)
 }
@@ -2822,7 +2823,7 @@ t = shape {
 }
 """)
 
-NEG["E-SORT rotation still refuses named args other than about:"] = ("E-SORT", """
+NEG["E-ARG rotation refuses named args other than about:"] = ("E-ARG", """
 t = shape {
   part p = cube(0.2) |> rotz(0.3, pivot: (1, 0, 0))
 }

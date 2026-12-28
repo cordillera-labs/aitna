@@ -679,7 +679,7 @@ class Env:
             # loop. Anything else (a closed solid, already-edge value) passes through —
             # the checker forbids `∂` of a closed shell (no single boundary).
             if isinstance(n.operand, A.VecLit):
-                self._check_operands("boundary", len(n.operand.items))
+                self._check_signature("boundary", len(n.operand.items))
             v = self.eval(n.operand)
             if isinstance(v, (G.SurfaceSel, G.Faces)):
                 return G.Edges(child=v, by="boundary")
@@ -1011,11 +1011,15 @@ class Env:
         fn = self._maybe_fn(h)
         if fn is not None:
             return self.call_fn(fn, n)
+        self._check_signature(h, len(n.pos), n)
         # math
         if h in MATH1:
             return XN.MATH1[h](self.eval(n.pos[0]))
         if h in MATH2:
-            return XN.MATH2[h](self.eval(n.pos[0]), self.eval(n.pos[1]))
+            out = self.eval(n.pos[0])
+            for p in n.pos[1:]:                      # `min` and `max` fold over all
+                out = XN.MATH2[h](out, self.eval(p))
+            return out
         if h in _vocab.MATHV:                        # hash / rand (deterministic, variadic)
             return XN.MATHV[h](*[self.eval(p) for p in n.pos])
         if h == "sqrt":
@@ -1046,12 +1050,11 @@ class Env:
         if h == "then":
             return _easing.then(self.eval(n.pos[0]), self.eval(n.pos[1]))
         # primitive / combinator / build op
-        self._check_operands(h, _vocab.operand_count(h, len(n.pos), n.named), n.clause_expr)
         meth = getattr(self, "_call_" + h, None)
         if meth is not None:
             return meth(n)
-        # `round(x, r)` is `x |> round(r)`, as `offset(x, d)` is `x |> offset(d)`
-        if h in _vocab.PIPE_HEADS and n.pos:
+        # `round(x, r)` is `x |> round(r)`
+        if n.pos and hasattr(self, "_xf_" + h):
             return self.apply_transform(self.eval(n.pos[0]), replace(n, pos=n.pos[1:]))
         raise EvalError(f"unsupported head '{h}'")
 
@@ -1084,6 +1087,9 @@ class Env:
     def call_fn(self, fn: FnVal, n: A.Call) -> Any:
         scope: Dict[str, Any] = {}
         params = fn.stmt.params
+        msg = _vocab.fn_args_error(fn.stmt.name, [p for p, _ann in params], len(n.pos), n.named)
+        if msg is not None:
+            raise EvalError(f"E-ARG: {msg}")
         for i, (pname, _ann) in enumerate(params):
             # arguments evaluate in the CALLER's scope (self) …
             if pname in n.named:
@@ -2605,42 +2611,20 @@ class Env:
             # built-in and hide it. A `fn` or `shape` of that name never got this
             # far: `Env.__init__` refused it.
             self._maybe_fn(h)
-        self._check_operands(h, _vocab.operand_count(h, len(call.pos) + 1, call.named),
-                             call.clause_expr)
+        self._check_signature(h, len(call.pos) + 1, call)
         meth = getattr(self, "_xf_" + h, None)
         if meth is not None:
-            # arity from the SAME single source the checker uses (vocab.TRANSFORM_SIG),
-            # so a wrong-arity transform fails LOUDLY here rather than silently reading
-            # the wrong args (the `rotate (pi/2) 0 0 1` no-op class).
-            self._check_transform_arity(h, len(call.pos))
             return meth(subj, call)
-        # a user fn used in a pipe: subj becomes first positional arg
-        fn = self._maybe_fn(h)
-        if fn is not None:
-            newpos = [_Lit(subj)] + list(call.pos)
-            return self.call_fn(fn, A.Call(call.line, call.col, head=h,
-                                           pos=newpos, named=call.named))
-        # the texture heads read their subject first (`t |> smoothstep(lo, hi)`,
-        # plan step 2): the pipe is the call with the subject inserted
-        if h in ("mix", "smoothstep", "clamp", "remap"):
-            return self.eval(A.Call(call.line, call.col, head=h,
-                                    pos=[_Lit(subj)] + list(call.pos), named=call.named))
-        # build ops that read as transforms
-        bld = getattr(self, "_call_" + h, None)
-        if bld is not None and h in ("extrude", "revolve", "thicken", "shell", "offset",
-                                     "sweep", "loft", "fill", "weld", "smoothmin"):
-            return self._build_piped(subj, call)
-        raise EvalError(f"unsupported transform '{h}'")
+        # `x |> f(a)` is `f(x, a)`
+        return self.call(replace(call, pos=[_Lit(subj)] + list(call.pos)))
 
-    def _check_operands(self, h: str, n: int, clauses=()):
-        msg = _vocab.operand_error(h, n, clauses)
-        if msg is not None:
-            raise EvalError(f"E-ARG: {msg}")
-
-    def _check_transform_arity(self, h: str, n: int):
-        msg = _vocab.transform_arity_error(h, n)
-        if msg is not None:
-            raise EvalError(f"E-ARG: {msg}")
+    def _check_signature(self, h: str, n: int, call=None):
+        """The build half of the gate: E-ARG for what the signature of `h` does not list."""
+        if h in _vocab.SIGNATURES:
+            c = call if call is not None else A.Call(0, 0, head=h)
+            msg = _vocab.signature_error(h, n, c.named, c.clause_expr, c.blocks)
+            if msg is not None:
+                raise EvalError(f"E-ARG: {msg}")
 
     def _apply_mat(self, subj, mat: G.Mat4, place: bool = False):
         """Pose `subj` by `mat`. `place` marks every `Xf` this call makes as a
@@ -3078,7 +3062,7 @@ class Env:
 
     def _xf_rotate(self, subj, call):
         # `rotate angle (x,y,z)` — an angle and an axis VECTOR (grouped, like move/
-        # scale). The arity is enforced by apply_transform (vocab.TRANSFORM_SIG), so
+        # scale). The arity is enforced by apply_transform (vocab.SIGNATURES), so
         # pos[1] is always the axis vector — no flat-scalar ambiguity to mis-read.
         # `rotate(angle, <frame>)` rotates about the frame's AXIS LINE — the line
         # (F.origin, F.normal), the same (pivot, axis) reading a joint gives a
@@ -3154,57 +3138,8 @@ class Env:
         return G.Bevel(w, subj, sel=sel, segments=max(1, segs))
     _xf_round = _xf_bevel
 
-    def _xf_shell(self, subj, call):
-        t = float(self.eval(call.pos[0])) if call.pos else 0.04
-        return G.Shell(subj, t)
-
-    def _xf_offset(self, subj, call):
-        d = float(self.eval(call.pos[0])) if call.pos else 0.0
-        return G.Offset(subj, d)
-
-    def _xf_move_named(self, subj, call):  # placeholder
-        return subj
-
-    # build ops in pipe position
-    def _build_piped(self, subj, call):
-        h = call.head
-        if h == "extrude":
-            self._check_transform_arity(h, len(call.pos))
-            height = self._sx(self.eval(call.pos[0]))
-            return self._extrude(subj, height)
-        if h == "revolve":
-            angle = self._sx(self.eval(call.pos[0])) if call.pos else self._tau()
-            return self._revolve_or_fold(subj, angle)
-        if h == "thicken":
-            t = self._sx(self.eval(call.pos[0])) if call.pos else 0.04
-            return self._extrude(subj, t)
-        if h == "shell":
-            t = float(self.eval(call.pos[0])) if call.pos else 0.04
-            return G.Shell(subj, t)
-        if h == "offset":
-            d = float(self.eval(call.pos[0])) if call.pos else 0.0
-            return G.Offset(subj, d)
-        if h == "fill":
-            return subj
-        if h == "weld":
-            return self._call_weld_value(subj, call)
-        if h == "smoothmin":
-            k = float(self.named(call, "k", 0.05) or 0.05)
-            return G.Smin(subj, self.eval(call.pos[0]), k)
-        if h == "loft":                       # subj is the first profile, arg the second
-            if not call.pos and isinstance(subj, list):     # `[a, b, c] |> loft()`
-                return self._loft_through(call, subj)
-            self._check_loft_args(call, len(call.pos) + 1)
-            return G.Loft(subj, self.eval(call.pos[0]))
-        if h == "bridge":                     # subj is the first solid, arg the second
-            return G.Bridge(subj, self.eval(call.pos[0]))
-        if h == "sweep":
-            return subj  # best-effort
-        return subj
-
     # =================== build ops (call form) ===================
     def _call_extrude(self, n: A.Call):
-        self._check_transform_arity("extrude", len(n.pos) - 1)
         prof = self.eval(n.pos[0])
         h = self._sx(self.eval(n.pos[1]))
         return self._extrude(prof, h)
@@ -3363,6 +3298,8 @@ class Env:
     def _call_loft(self, n: A.Call):
         if len(n.pos) == 1 and isinstance(n.pos[0], A.ListLit):
             return self._loft_through(n, self.eval(n.pos[0]))
+        if len(n.pos) == 1 and isinstance(getattr(n.pos[0], "value", None), list):
+            return self._loft_through(n, n.pos[0].value)      # `[a, b, c] |> loft()`
         self._check_loft_args(n, len(n.pos))
         return G.Loft(self.eval(n.pos[0]), self.eval(n.pos[1]))
 
@@ -3849,6 +3786,9 @@ class Env:
         dm = refgraph.defmap(self.sd) if self.sd else {}
         for sc in self.locals:
             dm.update(getattr(sc, "lets", {}))
+        msg = _vocab.fn_args_error(sub.name, [s.name for s in sparams], len(pos), (), "shape")
+        if msg is not None:
+            raise EvalError(f"E-ARG: {msg}")
         params: Dict[str, float] = {}
         parent_refs: Dict[str, set] = {}
         arg_recs: List[dict] = []
@@ -4941,10 +4881,6 @@ class Env:
         fillet = float(self.named(n, "fillet", 0.0) or 0.0)
         return G.Weld(items, fillet)
 
-    def _call_weld_value(self, subj, call):
-        fillet = float(self.named(call, "fillet", 0.0) or 0.0)
-        return G.Weld(self._flatten(subj), fillet)
-    _call_fuse = _call_weld   # `union` is NOT a weld alias — it's the infix ∪
 
     def _call_smoothmin(self, n: A.Call):
         # binary smooth-minimum (organic field blend); `k:` = smoothness amount.
