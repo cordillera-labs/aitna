@@ -13,7 +13,7 @@
 //! to a literal. `param` metas + `param_values` populate the envelope.
 //! Joints/instances/charts/channels are later layers.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -48,22 +48,49 @@ use crate::token::Span;
 /// EXCLUSIVE byte offset one past the last token's last byte, feeding `span.end`
 /// yields the exclusive end col directly (matches `parser.py::_tok_end`). An
 /// offset at/past EOF clamps to the end position.
+///
+/// A compile asks this for each statement and each argument of each instance, so
+/// the line starts of the last few texts are kept ([`LineStarts`]).
 pub(crate) fn byte_to_linecol(src: &str, byte: u32) -> (i64, i64) {
-    let byte = byte as usize;
-    let mut line: i64 = 1;
-    let mut col: i64 = 1;
-    for (i, ch) in src.char_indices() {
-        if i >= byte {
-            break;
-        }
-        if ch == '\n' {
-            line += 1;
-            col = 1;
-        } else {
-            col += 1;
-        }
+    /// The texts of one compile: the file and its imports.
+    const KEPT: usize = 8;
+    thread_local! {
+        static LINES: RefCell<Vec<LineStarts>> = const { RefCell::new(Vec::new()) };
     }
-    (line, col)
+    LINES.with(|l| {
+        let mut l = l.borrow_mut();
+        // The key is the text itself: two texts can have one address, one after the
+        // other.
+        let i = l.iter().position(|e| e.src == src).unwrap_or_else(|| {
+            l.truncate(KEPT - 1);
+            l.push(LineStarts::new(src));
+            l.len() - 1
+        });
+        l[..=i].rotate_right(1);
+        l[0].linecol(byte)
+    })
+}
+
+/// A source text and the byte offset at which each of its lines starts.
+struct LineStarts {
+    src: String,
+    starts: Vec<usize>,
+}
+
+impl LineStarts {
+    fn new(src: &str) -> LineStarts {
+        let after = |(i, b): (usize, u8)| (b == b'\n').then_some(i + 1);
+        let starts = std::iter::once(0).chain(src.bytes().enumerate().filter_map(after)).collect();
+        LineStarts { src: src.to_string(), starts }
+    }
+
+    fn linecol(&self, byte: u32) -> (i64, i64) {
+        let byte = (byte as usize).min(self.src.len());
+        let line = self.starts.partition_point(|s| *s <= byte);
+        // each byte that starts a codepoint is one column
+        let cols = self.src.as_bytes()[self.starts[line - 1]..byte].iter().filter(|b| (**b & 0xC0) != 0x80).count();
+        (line as i64, cols as i64 + 1)
+    }
 }
 
 /// The repo-relative `source` path, mirroring `ir.py::_src_path` for the case the
@@ -2829,10 +2856,8 @@ fn attach_seat_pass(
                         if ti.m == Mat4::IDENT.m {
                             continue;
                         }
-                        let child: Geo = serde_json::from_value(parts[ix].geo.clone())
-                            .map_err(|e| e.to_string())?;
-                        parts[ix].geo = serde_json::to_value(xf_geo(ti, child, true))
-                            .map_err(|e| e.to_string())?;
+                        let geo = std::mem::replace(&mut parts[ix].geo, Value::Null);
+                        parts[ix].geo = pose_geo(std::slice::from_ref(ti), geo);
                     }
                     let prefix = format!("{name}::");
                     for j in h_joints.iter_mut().filter(|j| j.id.starts_with(&prefix)) {
@@ -3021,14 +3046,7 @@ fn attach_seat_pass(
         }
         moved.insert(name.clone());
         for ix in ixs {
-            let child: Geo =
-                serde_json::from_value(parts[ix].geo.clone()).map_err(|e| e.to_string())?;
-            let seated = Geo::Xf {
-                mat: Box::new(Geo::Mat4 { m: mat.m.to_vec(), x: mat.x.clone() }),
-                child: Some(Box::new(child)),
-                place: true, // an `attach` seat is a placement (R18)
-            };
-            parts[ix].geo = serde_json::to_value(&seated).map_err(|e| e.to_string())?;
+            let geo = std::mem::replace(&mut parts[ix].geo, Value::Null);
             // 🔴 THE WRITE-BACK (`evaluator.py:4265`). Everything after this line —
             // `surface`, `finish`, a joint's `to:` — charts the SEATED part. For a
             // DIRECT part that is the `env` binding; for an instance the binding
@@ -3036,8 +3054,11 @@ fn attach_seat_pass(
             // its PORT RECORD instead, which is what `_pose_rig` does to `rig.anchors`
             // on the same bake.
             if parts[ix].instance.is_none() {
-                env.seat(&name, Val::Geo(Box::new(seated)));
+                let child: Geo = serde_json::from_value(geo.clone()).map_err(|e| e.to_string())?;
+                // an `attach` seat is a placement (R18)
+                env.seat(&name, Val::Geo(Box::new(xf_geo(&mat, child, true))));
             }
+            parts[ix].geo = pose_geo(std::slice::from_ref(&mat), geo);
         }
         // …and the instance's PORT RECORD rides the same bake — `_apply_mat` on a
         // rigged Group runs `_pose_rig`, which poses `rig.anchors` through
@@ -3265,7 +3286,7 @@ fn pose_anchor_geom(m: &Mat4, g: &AnchorGeom) -> AnchorGeom {
 
 /// `_apply_mat` on a Geo (`evaluator.py:1713`): wrap it in `Xf(mat, geo)`. The
 /// matrix rides as the `Geo::Mat4` node `chart::peel_xf` reads back. `place` is
-/// true for a distributed `attach` seat (R18) and false for a surface port, which
+/// true for an `attach` seat (R18) and false for a surface port, which
 /// is charted and never textured.
 fn xf_geo(m: &Mat4, child: Geo, place: bool) -> Geo {
     Geo::Xf {
@@ -9518,6 +9539,26 @@ mod tests {
         assert_eq!(byte_to_linecol(n, 2), (1, 3)); // \r is a column on line 1
         assert_eq!(byte_to_linecol(n, 4), (2, 1)); // c — first col of line 2
         assert_eq!(byte_to_linecol(n, 5), (2, 2)); // d
+    }
+
+    /// The kept line starts give what a walk from the start of the text gives, at
+    /// each byte of several texts in turn.
+    #[test]
+    fn the_line_index_is_the_walk() {
+        fn walk(src: &str, byte: usize) -> (i64, i64) {
+            let (mut line, mut col) = (1, 1);
+            for (_, ch) in src.char_indices().take_while(|(i, _)| *i < byte) {
+                (line, col) = if ch == '\n' { (line + 1, 1) } else { (line, col + 1) };
+            }
+            (line, col)
+        }
+        let texts: Vec<String> =
+            (0..11).map(|k| format!("{}a∪\t▷b\r\n\n√x{k}\n", "\n é".repeat(k))).chain([String::new()]).collect();
+        for byte in 0..60 {
+            for t in &texts {
+                assert_eq!(byte_to_linecol(t, byte), walk(t, byte as usize), "{t:?} at {byte}");
+            }
+        }
     }
 
     /// E-SHADOW-HEAD at evaluation (RATIFIED by Alex 2026-10-21): the compile
