@@ -2522,7 +2522,14 @@ already holds the `let` of the module.
 
 **Kind:** Rust realizer, loud · (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), one spelling OPEN.** The suspected cause was half
+right. The rounding is the trigger, and the harm is not a small crossing: the
+kernel cut the shared base plane of the two cones into slivers (1166 triangles for
+380, genus 16). `bell` alone exported that mesh in silence. A boolean below a turn
+now runs in the frame the author wrote, and the pose applies to the result
+(`realize.rs::authored_frame`; RESEARCH, "A turn breaks the coincident faces of a
+boolean"). Still open: two operands that EACH carry the turn, `(a |> roty(t)) ∖ (b
+|> roty(t))`, have no common authored frame.
 
 ```
 x = shape {
