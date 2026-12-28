@@ -58,9 +58,15 @@ jobs:
       # The byte-exact IR differential needs Python 3.12 or later: `math.hypot`
       # and `math.dist` of 3.10 (the Python of Ubuntu 22.04) and 3.11 round the
       # last bit differently (RESEARCH.md, issue #2).
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+      # The build of `uv` needs only glibc 2.17. `actions/setup-python` can take a
+      # cached build of the host, and that one does not start in this container.
+      - name: Install Python 3.12
+        env:
+          UV_PYTHON_INSTALL_DIR: /opt/uv-python
+        run: |
+          python3 -m pip install uv==0.11.32
+          uv python install 3.12
+          dirname "$(uv python find --managed-python 3.12)" >> "$GITHUB_PATH"
       # Fast tests include executable GLB export, checking, and wasm tests.
       # The full IR differential runs on both main and head in the SAME runner
       # and fails on any new or changed discrepancy.
