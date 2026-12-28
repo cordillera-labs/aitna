@@ -2,7 +2,7 @@
 //!
 //! # Why this module exists
 //!
-//! `B-CARRY` (`aitna/bpy/realize.py::carry_advisories`) stays silent when the
+//! `I-CARRY` (`aitna/bpy/realize.py::carry_advisories`) stays silent when the
 //! rotor lies INSIDE the candidate. The reference states that relation as
 //! `_lies_inside`: at least `CARRY_INSIDE_FRAC` of the rotor's solid sample
 //! falls in the CONVEX HULL of the candidate. The reference builds that hull
@@ -14,10 +14,10 @@
 //!
 //! `hull` does not call the hull of `manifold-rust`. This one keeps the input points bit
 //! for bit, where that kernel works on its own rounded copy; its answer is a function of
-//! the point SET; it is tested against brute force; and `B-CARRY` puts it in the browser
+//! the point SET; it is tested against brute force; and `I-CARRY` puts it in the browser
 //! bundle already.
 //!
-//! Two semantics of the reference that a `B-CARRY` integrator must reproduce:
+//! Two semantics of the reference that an `I-CARRY` integrator must reproduce:
 //!
 //! * The reference feeds `convex_hull` the candidate's world VERTICES ONLY,
 //!   never its faces (`_hull_bvh`, `use_existing_faces=False`; the same call in
@@ -110,7 +110,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// The relative half of the module's one tolerance. See the module header.
 pub const EPS_REL: f64 = 1e-12;
 
-/// What the input cloud turned out to be. `B-CARRY`'s caller branches on this
+/// What the input cloud turned out to be. `I-CARRY`'s caller branches on this
 /// to tell a FLAT part from a real hull: only [`HullKind::Solid`] encloses a
 /// volume, and only a solid hull can contain a point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,7 +150,7 @@ pub struct Hull {
 }
 
 impl Hull {
-    /// Does the hull enclose a volume? The `B-CARRY` caller reads this to tell
+    /// Does the hull enclose a volume? The `I-CARRY` caller reads this to tell
     /// "flat part" from "real hull"; the reference's equivalent is
     /// `_hull_bvh` returning `None`.
     pub fn is_solid(&self) -> bool {
@@ -1212,7 +1212,7 @@ mod tests {
 
     #[test]
     fn a_coplanar_heavy_cloud_closes_and_holds_every_input_point() {
-        // The clouds `B-CARRY` reads are MESH vertices: a cylinder's two caps
+        // The clouds `I-CARRY` reads are MESH vertices: a cylinder's two caps
         // and its side are each a large coplanar or co-cylindrical group, which
         // is the input a tolerance error opens the hull on. A QUANTIZED random
         // cloud repeats the same hazard with many exactly-coplanar triples.

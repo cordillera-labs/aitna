@@ -1,21 +1,14 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "row__0__bar"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "row__1__bar"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "row__2__bar"
       ],

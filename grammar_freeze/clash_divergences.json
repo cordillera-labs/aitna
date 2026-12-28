@@ -1,5 +1,5 @@
 {
- "_": "The pinned B-CLASH divergences of grammar_freeze/geo_review_equiv.py, by rung, asset and reason. DIVERGENCE_REASONS there states each reason and its measurement. Delete a pin the day its reason is fixed: a pin that no longer fires fails the gate.",
+ "_": "The pinned W-CLASH divergences of grammar_freeze/geo_review_equiv.py, by rung, asset and reason. DIVERGENCE_REASONS there states each reason and its measurement. Delete a pin the day its reason is fixed: a pin that no longer fires fails the gate.",
  "pins": {
   "animation": {
    "aitna/eval/programs/chain_tentacle.aitna": {

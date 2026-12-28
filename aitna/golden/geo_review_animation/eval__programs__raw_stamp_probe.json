@@ -1,28 +1,14 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "bind_frame"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "d_place_name"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "a_grid"
       ],
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_grid",
         "a_place"
@@ -30,7 +16,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_linear",
         "a_radial"
@@ -38,7 +24,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_linear",
         "b_linear_on"
@@ -46,7 +32,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_linear",
         "bind_index"
@@ -54,7 +40,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_linear",
         "e_cycle"
@@ -62,7 +48,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_linear",
         "plate"
@@ -70,7 +56,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_place",
         "a_radial"
@@ -78,7 +64,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_place",
         "bind_index"
@@ -86,7 +72,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_place",
         "plate"
@@ -94,7 +80,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_radial",
         "b_linear_on"
@@ -102,7 +88,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_radial",
         "e_cycle"
@@ -110,7 +96,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_radial",
         "plate"
@@ -118,7 +104,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_ring",
         "b_grid_on"
@@ -126,7 +112,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_ring",
         "b_linear_on"
@@ -134,7 +120,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "a_ring",
         "plate"
@@ -142,7 +128,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "b_linear_on",
         "e_cycle"
@@ -150,7 +136,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "b_ring_on",
         "e_cycle"
@@ -158,7 +144,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "bind_index",
         "e_cycle"
@@ -166,7 +152,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "bind_index",
         "plate"
@@ -174,7 +160,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "e_cycle",
         "plate"
@@ -182,7 +168,21 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-FLOAT",
+      "parts": [
+        "bind_frame"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "d_place_name"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "a_linear",
@@ -222,7 +222,7 @@
         [
           "e_cycle",
           "b_ring_on",
-          0.02487845662249574
+          0.024878457086319285
         ],
         [
           "a_radial",
@@ -286,7 +286,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "a_linear",
         "bind_index"
@@ -294,7 +294,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "a_linear",
         "e_cycle"
@@ -302,7 +302,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "a_linear",
         "plate"
@@ -310,7 +310,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "a_ring",
         "plate"
@@ -318,7 +318,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "bind_index",
         "e_cycle"
@@ -326,7 +326,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "bind_index",
         "plate"
@@ -334,7 +334,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "e_cycle",
         "plate"

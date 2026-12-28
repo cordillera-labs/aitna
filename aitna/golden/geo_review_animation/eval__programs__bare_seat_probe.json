@@ -1,14 +1,14 @@
 {
   "advisories": [
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "rotor"
       ],
       "suppressed": false
     },
     {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "vane"
       ],

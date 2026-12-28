@@ -1,71 +1,57 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "bracket"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "grown"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "lid"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "link"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "rail"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "stretch"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "tray"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "turned"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "tyre"
       ],
       "suppressed": false
     }
   ],
   "eval_skips": [],
-  "islands": 17,
+  "islands": 15,
   "ok": true,
   "parts": [
     "bracket",
@@ -79,12 +65,11 @@
     "rail",
     "sheet",
     "stretch",
-    "tray",
     "turned",
     "tyre",
     "washer"
   ],
-  "pieces": 13,
+  "pieces": 12,
   "rel": "aitna/eval/programs/region_round_probe.aitna",
   "shape": "region_round_probe",
   "tier": "standard"

@@ -1,4 +1,4 @@
-//! `B-CLASH`: parts that pass THROUGH each other when the joints move. The port
+//! `W-CLASH`: parts that pass THROUGH each other when the joints move. The port
 //! of `render.py::clash_advisories`.
 //!
 //! # The contract
@@ -8,11 +8,11 @@
 //! rel(s)   = W_b(s)⁻¹ · W_a(s)   the map from part a's frame to part b's
 //! D(s)     = max( pen(rel(s)·A, B), pen(B, rel(s)·A) )      [`overlap_depth`]
 //! rest     = the TRUE depth of the rest pose                [`rest_depth`]
-//! B-CLASH  ⟺  max over s in P of D(s)  −  rest  >  eps
+//! W-CLASH  ⟺  max over s in P of D(s)  −  rest  >  eps
 //! ```
 //!
 //! `W(s)` is `rigmath::part_worlds` at the DOFs of pose `s`, `A` and `B` are the
-//! two LOCAL meshes, and `pen` is the measure of `B-OVERLAP`: exact, order-free
+//! two LOCAL meshes, and `pen` is the measure of `W-OVERLAP`: exact, order-free
 //! and zero on contact. A rigid pair keeps its shape, so each part is realized
 //! once and only the relative map changes.
 //!
@@ -76,7 +76,7 @@
 //! ## The threshold
 //!
 //! `animation` grants the game allowance, 2 % of the smaller part's diagonal.
-//! `mechanism` grants the surface tolerance of `B-OVERLAP`. Both are the
+//! `mechanism` grants the surface tolerance of `W-OVERLAP`. Both are the
 //! reference's numbers.
 //!
 //! ## The ceiling
@@ -304,7 +304,7 @@ pub(super) fn open_domains(ir: &AssetIR) -> Option<NotRun> {
         .collect();
     open.sort_unstable();
     (!open.is_empty()).then(|| NotRun {
-        code: "B-CLASH".into(),
+        code: "W-CLASH".into(),
         reason: Reason::NoDomain,
         msg: format!(
             "{} declare(s) no domain, so the reachable range is unknown and only the declared \
@@ -368,7 +368,7 @@ fn moved(s: &Island, m: &Mat4) -> Island {
 /// surface around `p`, over `4π`? It reads every triangle, so it confirms a
 /// witness and searches for none. The absolute value accepts a surface that
 /// winds inward.
-fn winds(s: &Island, p: Vec3) -> bool {
+pub(super) fn winds(s: &Island, p: Vec3) -> bool {
     let mut angle = 0.0;
     for t in 0..s.tris.len() {
         let [a, b, c] = tri_of(s, t).map(|v| sub(v, p));
@@ -700,7 +700,7 @@ pub(super) fn advisory(c: &Clash, tier: Tier) -> Advisory {
         String::new()
     };
     Advisory {
-        code: "B-CLASH".into(),
+        code: "W-CLASH".into(),
         parts: vec![a.clone(), b.clone()],
         msg: format!(
             "parts '{a}' and '{b}' pass through each other {span} (at {}, penetrating \
@@ -718,7 +718,7 @@ pub(super) fn refusal(pairs: Vec<[String; 2]>, ceiling: u64) -> Option<NotRun> {
     }
     let named: Vec<String> = pairs.iter().take(4).map(|[a, b]| format!("'{a}'+'{b}'")).collect();
     Some(NotRun {
-        code: "B-CLASH".into(),
+        code: "W-CLASH".into(),
         reason: Reason::Budget,
         msg: format!(
             "the ceiling of this tier ({ceiling} contact triangles) left {} pair(s) unmeasured \
@@ -775,13 +775,13 @@ mod tests {
     fn pairs(r: &Review) -> Vec<(&str, &str)> {
         r.advisories
             .iter()
-            .filter(|a| a.code == "B-CLASH")
+            .filter(|a| a.code == "W-CLASH")
             .map(|a| (a.parts[0].as_str(), a.parts[1].as_str()))
             .collect()
     }
 
     fn reasons(r: &Review) -> Vec<Reason> {
-        r.not_run.iter().filter(|n| n.code == "B-CLASH").map(|n| n.reason).collect()
+        r.not_run.iter().filter(|n| n.code == "W-CLASH").map(|n| n.reason).collect()
     }
 
     // ---- the fixtures of `aitna/bpy/test_geo.py` (`CLASH_*`), verbatim -----
@@ -950,7 +950,7 @@ mod tests {
         let r = run_with(&swing("pi"), Tier::Animation, true, opts);
         assert_eq!(pairs(&r), []);
         let row = &r.not_run[0];
-        assert_eq!((row.code.as_str(), row.reason), ("B-CLASH", Reason::Budget));
+        assert_eq!((row.code.as_str(), row.reason), ("W-CLASH", Reason::Budget));
         assert_eq!(row.pairs, [["arm".to_string(), "post".to_string()]]);
         assert!(row.line().contains("NOT FULLY MEASURED (budget)"));
     }

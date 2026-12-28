@@ -98,6 +98,10 @@ pub struct Mesh {
     /// corner angles of its own, and `crate::solidify` reads them. An op that
     /// builds a new mesh or concatenates two keeps no entry of its operands.
     pub quads: Vec<u32>,
+    /// The fingerprint of `pos` and `tris` at the moment the CSG kernel returned
+    /// them, or `None`. Read it through [`Mesh::is_kernel_output`] only: the
+    /// fields above are public, so an op can edit the mesh and leave the mark.
+    pub(crate) kernel_mark: Option<u64>,
 }
 
 /// The provenance id of a triangle no node has claimed — the reference's
@@ -447,6 +451,7 @@ impl Mesh {
     /// each map becomes `T' = M·T·M⁻¹`. A singular `M` collapses the mesh, and
     /// then the maps stay as they are.
     pub fn transform(&mut self, mat: &Mat4) {
+        let kernel_output = mat.linear_det().abs() >= 1e-15 && self.is_kernel_output();
         for p in self.pos.iter_mut() {
             *p = mat.xform_point(*p);
         }
@@ -460,6 +465,30 @@ impl Mesh {
         if mat.linear_det() < 0.0 {
             self.flip();
         }
+        if kernel_output {
+            self.mark_kernel_output();
+        }
+    }
+
+    /// The fingerprint of the positions and the triangles (FNV-1a).
+    fn fingerprint(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut put = |v: u64| h = (h ^ v).wrapping_mul(0x100_0000_01b3).rotate_left(23);
+        self.pos.iter().flatten().for_each(|c| put(c.to_bits()));
+        self.tris.iter().flatten().for_each(|&i| put(u64::from(i)));
+        h
+    }
+
+    /// Record that the CSG kernel made this mesh. `csg::boolean` calls it on its
+    /// result, and an invertible [`Mesh::transform`] renews it.
+    pub(crate) fn mark_kernel_output(&mut self) {
+        self.kernel_mark = Some(self.fingerprint());
+    }
+
+    /// Is this mesh, as it is NOW, the output of the CSG kernel up to a pose? An
+    /// edit of a position or a triangle after the boolean makes this false.
+    pub(crate) fn is_kernel_output(&self) -> bool {
+        self.kernel_mark.is_some_and(|k| k == self.fingerprint())
     }
 
     /// Reverse every triangle's winding.
@@ -1055,7 +1084,7 @@ fn unwrap_xf(g: &Geo) -> (Option<&Geo>, Mat4) {
 /// `curve::sample_pieces`, the one canonical recipe.
 fn path_points(g: &Geo) -> Option<Vec<Vec3>> {
     match g {
-        Geo::Path { pts, pieces } => {
+        Geo::Path { pts, pieces, .. } => {
             if pieces.is_empty() {
                 Some(points(pts))
             } else {
@@ -2510,7 +2539,8 @@ fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 /// boolean kernels guarantee topological validity, NOT crossing-freedom"), so
 /// the fix sits upstream of the kernel: compose the leaves where the question is
 /// exact — in 2-D, through `CrossSection` — and hand the kernel one prism with
-/// no seam in it. The `check_operand` gate is untouched, on every operand.
+/// no seam in it. Since 2026-12-28 the gate also exempts the kernel's own output from
+/// the crossing test (`Mesh::kernel_mark`); this route still gives the cleaner mesh.
 ///
 /// **The frame.** Recognition runs in the GROUP's frame, under each leaf's own
 /// `Xf` chain and no more. `mat` is common to every leaf, and an affine map
@@ -3406,7 +3436,7 @@ fn edge_sides(pts: &[Vec3]) -> Sides {
 /// The wire carries `Path.pts` alone (`Geo::Path`), and the points do not say
 /// whether they sample a curve or are the corners of a polyline.
 fn attach_curves(g: &mut Geo, curves: &[Curve]) {
-    if let Geo::Path { pts, pieces } = g {
+    if let Geo::Path { pts, pieces, .. } = g {
         if pieces.is_empty() {
             let p = points(pts);
             if let Some(c) = curves.iter().find(|c| c.pts == p) {
@@ -3564,6 +3594,7 @@ mod tests {
                 [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]
             ]),
             pieces: Vec::new(),
+            seg: None,
         };
         let m = bm_revolve(Some(&prof), 2.0 * core::f64::consts::PI, 4).expect("revolve");
         assert_eq!(m.pos.len(), 10, "vertices");
@@ -3577,6 +3608,7 @@ mod tests {
         let near = |r: f64| Geo::Path {
             pts: serde_json::json!([[r, 0.0, 0.0], [1.0, 0.0, 0.0]]),
             pieces: Vec::new(),
+            seg: None,
         };
         let m = bm_revolve(Some(&near(0.0099)), 2.0 * core::f64::consts::PI, 48).expect("revolve");
         assert_eq!(m.pos.len(), 49);
@@ -3589,7 +3621,7 @@ mod tests {
     /// sense. An open lathe faces the spec front `θ̂ × ∂meridian`.
     #[test]
     fn a_lathe_winds_by_the_spec_front_in_every_direction_and_sense() {
-        let loop_pts = |pts: serde_json::Value| Geo::Path { pts, pieces: Vec::new() };
+        let loop_pts = |pts: serde_json::Value| Geo::Path { pts, pieces: Vec::new(), seg: None };
         let up = serde_json::json!([
             [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]
         ]);
@@ -3798,6 +3830,7 @@ mod tests {
         let prof = Geo::Path {
             pts: serde_json::json!([[-0.007, 0.0, 0.0], [0.007, 0.0, 0.0]]),
             pieces: Vec::new(),
+            seg: None,
         };
         let rail = arc_rail(0.002, 16);
         let m = swept(Some(&prof), &rail, true).unwrap();
@@ -3908,7 +3941,7 @@ mod tests {
     }
 
     fn poly(pts: &[Vec3]) -> Geo {
-        Geo::Path { pts: serde_json::json!(pts), pieces: Vec::new() }
+        Geo::Path { pts: serde_json::json!(pts), pieces: Vec::new(), seg: None }
     }
 
     #[test]
@@ -4004,6 +4037,88 @@ mod tests {
             v1: 1.0,
         };
         assert_eq!(realize(&g).unwrap_err(), "unsupported: Geo::SubSurf");
+    }
+
+    /// `Xf` of a rotation by `a` radians about X.
+    fn turned_about_x(a: f64, child: Geo) -> Geo {
+        let (c, s) = (libm::cos(a), libm::sin(a));
+        let mat = format!(
+            r#"{{"$":"Mat4","m":[1,0,0,0,0,{c},{ms},0,0,{s},{c},0,0,0,0,1]}}"#,
+            ms = -s
+        );
+        Geo::Xf {
+            mat: Box::new(serde_json::from_str(&mat).expect("matrix fixture")),
+            child: Some(Box::new(child)),
+            place: false,
+        }
+    }
+
+    /// A round boss that stands on a round cap: `cyl(1, 2)` unioned with
+    /// `cyl(0.8, 0.2)` at the centre of its top.
+    fn boss_on_a_cap() -> Geo {
+        serde_json::from_str(
+            r#"{"$":"Op","op":"union",
+                "a":{"$":"Prim","kind":"cyl","params":{"r":1.0,"h":2.0}},
+                "b":{"$":"Xf","mat":{"$":"Mat4","m":[1,0,0,0,0,1,0,0,0,0,1,1,0,0,0,1]},
+                     "child":{"$":"Prim","kind":"cyl","params":{"r":0.8,"h":0.2}}}}"#,
+        )
+        .expect("boss fixture")
+    }
+
+    /// REGRESSION (2026-12-28). A union that a rotation turns and a second
+    /// boolean then reads as its operand: the head of the former
+    /// `sensor_tower`, whose pan and tilt made 6 of the 8 `W-DETACH` builds
+    /// fail with "boolean operand b self-intersects". The rotation must not
+    /// decide whether the asset builds, so every angle must build, and every
+    /// angle must give the volume of the unturned solid.
+    #[test]
+    fn a_turned_union_is_a_clean_operand_of_the_next_boolean() {
+        // a tool wholly inside the turned solid at every angle about X
+        let build = |a: f64| {
+            realize(&Geo::Op {
+                op: "diff".into(),
+                a: Some(Box::new(turned_about_x(a, boss_on_a_cap()))),
+                b: Some(Box::new(box_geo([-0.1; 3], [0.1; 3]))),
+            })
+        };
+        let want = build(0.0).unwrap().unwrap().signed_volume();
+        for k in 1..=40 {
+            let a = 0.05 * k as f64;
+            let m = build(a)
+                .unwrap_or_else(|e| panic!("turned by {a}: {e}"))
+                .unwrap();
+            let got = m.signed_volume();
+            assert!((got - want).abs() < 1e-5, "turned by {a}: {got}, want {want}");
+        }
+    }
+
+    /// The same defect through the fold of a weld.
+    #[test]
+    fn a_turned_union_is_a_clean_item_of_a_welded_operand() {
+        let build = |a: f64| {
+            let weld = Geo::Weld {
+                items: vec![
+                    turned_about_x(a, boss_on_a_cap()),
+                    turned_about_x(a, box_geo([-0.2, -0.2, -3.0], [0.2, 0.2, 0.0])),
+                ],
+                fillet: 0.0,
+            };
+            realize(&Geo::Op {
+                op: "diff".into(),
+                a: Some(Box::new(weld)),
+                b: Some(Box::new(box_geo([-0.1; 3], [0.1; 3]))),
+            })
+        };
+        // the tool turns relative to the weld but stays inside it
+        let want = build(0.0).unwrap().unwrap().signed_volume();
+        for k in 1..=40 {
+            let a = 0.05 * k as f64;
+            let got = build(a)
+                .unwrap_or_else(|e| panic!("turned by {a}: {e}"))
+                .unwrap()
+                .signed_volume();
+            assert!((got - want).abs() < 1e-5, "turned by {a}: {got}, want {want}");
+        }
     }
 
     // ----------------------------------------------------------------- //

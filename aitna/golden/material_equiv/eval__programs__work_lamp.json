@@ -6,102 +6,324 @@
     "base": {
       "slots": [
         {
-          "area": 1.30454576,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "area": 0.0612119836,
+          "area_fraction": 0.727940671,
+          "name": "LampEnamel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.0199999996,
+              0.104999997,
+              0.100000001,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.280000001,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0205217887,
+          "area_fraction": 0.244047714,
+          "name": "LampRubber",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0179999992,
+              0.0179999992,
+              0.0199999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.800000012,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.00235547565,
+          "area_fraction": 0.0280116151,
+          "name": "LampBrass",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.779999971,
+              0.5,
+              0.180000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.270000011,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0840892479
+    },
+    "bulb": {
+      "slots": [
+        {
+          "area": 0.00805276858,
+          "area_fraction": 1.0,
+          "name": "LampGlow",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              1.0,
+              0.860000014,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": [
+              1.0,
+              0.74000001,
+              0.400000006
+            ],
+            "emission_strength": 5.0,
+            "ior": 1.45000005,
             "metallic": 0.0,
             "roughness": 0.5,
             "transmission": 0.0
           }
         }
       ],
-      "total_area": 1.30454576
+      "total_area": 0.00805276858
     },
     "head": {
       "slots": [
         {
-          "area": 0.147452597,
+          "area": 0.0121309642,
           "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "name": "LampBrass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.779999971,
+              0.5,
+              0.180000007,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.270000011,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0121309642
+    },
+    "holder": {
+      "slots": [
+        {
+          "area": 0.00305092284,
+          "area_fraction": 1.0,
+          "name": "LampRubber",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0179999992,
+              0.0179999992,
+              0.0199999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.800000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00305092284
+    },
+    "liner": {
+      "slots": [
+        {
+          "area": 0.0763223392,
+          "area_fraction": 1.0,
+          "name": "LampReflector",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.850000024,
+              0.829999983,
+              0.779999971,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
             "metallic": 0.0,
             "roughness": 0.5,
             "transmission": 0.0
           }
         }
       ],
-      "total_area": 0.147452597
+      "total_area": 0.0763223392
     },
     "lower_arm": {
       "slots": [
         {
-          "area": 0.091133134,
+          "area": 0.0373608473,
           "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "name": "LampSteel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.620000005,
+              0.639999986,
+              0.670000017,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.2,
+                  0.36
+                ],
+                "scale": 83.3333333
+              }
+            },
             "transmission": 0.0
           }
         }
       ],
-      "total_area": 0.091133134
+      "total_area": 0.0373608473
+    },
+    "shade": {
+      "slots": [
+        {
+          "area": 0.0884600202,
+          "area_fraction": 1.0,
+          "name": "LampEnamel",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.104999997,
+              0.100000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.280000001,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0884600202
+    },
+    "turret": {
+      "slots": [
+        {
+          "area": 0.0174640307,
+          "area_fraction": 1.0,
+          "name": "LampSteel",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.620000005,
+              0.639999986,
+              0.670000017,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.2,
+                  0.36
+                ],
+                "scale": 83.3333333
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0174640307
     },
     "upper_arm": {
       "slots": [
         {
-          "area": 0.0611143541,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "area": 0.0350000133,
+          "area_fraction": 0.755732496,
+          "name": "LampSteel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.620000005,
+              0.639999986,
+              0.670000017,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.2,
+                  0.36
+                ],
+                "scale": 83.3333333
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0113126879,
+          "area_fraction": 0.244267504,
+          "name": "LampEnamel",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.104999997,
+              0.100000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
             "metallic": 0.0,
-            "roughness": 0.5,
+            "roughness": 0.280000001,
             "transmission": 0.0
           }
         }
       ],
-      "total_area": 0.0611143541
+      "total_area": 0.0463127012
     }
   },
   "shape": "work_lamp"

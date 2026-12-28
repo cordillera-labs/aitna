@@ -140,7 +140,7 @@ _ARG_LABELS = {"radius", "height", "width", "depth", "size", "count", "sides",
                "segments", "cuts"}
 
 import re as _re
-_CODE_RE = _re.compile(r"[A-Z]-[A-Z0-9-]+")   # E-/W-/I-/S-/B-… tier prefixes
+_CODE_RE = _re.compile(r"[A-Z]-[A-Z0-9-]+")   # E-/W-/I-/N-/S- severity prefixes
 _DIRECTIVE_RE = _re.compile(r"aitna-ignore(-next|-file)?\b\s*:?\s*(.*)")
 
 
@@ -181,7 +181,7 @@ def scan_suppressions(src: str) -> _Suppressions:
             continue
         kind = m.group(1) or ""                  # '', '-next', '-file'
         # Codes bind only up to the NEXT comment marker, so a rationale appended
-        # after the directive ("# aitna-ignore: I-LET  # unlike B-ZFIGHT, this
+        # after the directive ("# aitna-ignore: I-LET  # unlike W-ZFIGHT, this
         # one is fine") can't silently enlist the codes it merely mentions.
         codes = set(_CODE_RE.findall(
             _re.split(r"#|--", m.group(2))[0]))
@@ -2955,7 +2955,7 @@ class Checker:
         Shared by W-WHERE-REST and the static-geometry lints (I-TRAVEL-SEG) —
         one notion of "what the checker can read off the source".
 
-        `exact=True` folds on the VALUE LAYER (`B-ZFIGHT` Part 2): a literal
+        `exact=True` folds on the VALUE LAYER (`W-ZFIGHT` Part 2): a literal
         is the exact value of its text, a constant is `exactnum.const`, and
         arithmetic, comparisons and the math fns are the evaluator's
         (`exactnum.MATH1` / `MATH2`), so the lint decides a tie as the
@@ -5603,6 +5603,12 @@ class Checker:
                     other = rt if lv else lt
                     if _permissive(other):
                         return T(VEC)
+                    if other.sort == POINT:
+                        self.err("E-SORT",
+                                 f"'{e.op}' has no {lt.sort} {e.op} {rt.sort} form — a "
+                                 f"point is the same tuple as a vector, so annotate the "
+                                 f"value `Vec` to compute with it (§3.3)", e)
+                        return T(VEC)
                     self.err("E-SORT",
                              f"'{e.op}' has no Vec {e.op} Scalar form — add a Vec, "
                              f"e.g. `v {e.op} (d, d, d)` if a uniform shift is meant "
@@ -6188,7 +6194,7 @@ class Checker:
         # painted DECAL — its analytic footprint alpha-masked onto the host face
         # over the chart UVs. The metric-host requirement (flat face / cylinder
         # wall) is enforced at build, where the chart is known (a non-metric host
-        # drops with a B-* skip, the same as relief) — not statically here.
+        # drops with a skip, the same as relief) — not statically here.
 
     # A chart a SurfaceSel head always builds without a metric scale: its chart
     # units are angles (`chart.py`: `metric=False` for conical and spherical).

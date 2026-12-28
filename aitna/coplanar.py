@@ -1,8 +1,8 @@
-"""Exact coplanarity and the exact coincident region — the shared kernel of `B-ZFIGHT`.
+"""Exact coplanarity and the exact coincident region — the shared kernel of `W-ZFIGHT`.
 
-This module holds the two EXACT predicates DECISIONS ratified for `B-ZFIGHT`
-("B-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter" and
-"B-ZFIGHT exposure reads the exact coincident region, not one probe per face").
+This module holds the two EXACT predicates DECISIONS ratified for `W-ZFIGHT`
+("W-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter" and
+"W-ZFIGHT exposure reads the exact coincident region, not one probe per face").
 It is stdlib-only and imports no `bpy`, so the Blender review
 (`aitna/bpy/realize.py`) and a plain differential test can both call it, and so
 the Rust mirror (`rust/aitna-core/src/exact2d.rs` + `review.rs`) has ONE
@@ -37,7 +37,7 @@ VERDICT entirely. DECISIONS keeps it as a candidate filter that "must probe its
 neighbor buckets so a tie cannot hide a pair"; grouping on the exact key is the
 limit of that requirement — a filter that cannot hide any pair at all — so this
 module groups on the exact key and the rounded key survives only in the
-`B-ZFIGHT` message, which still names the plane.
+`W-ZFIGHT` message, which still names the plane.
 
 # 2. The exact coincident region, read by its vertical cross-section
 
@@ -199,6 +199,20 @@ def face_plane(verts):
     if nrm is None:
         return None
     (A, B, C), base = nrm
+    # THE WITNESS GIVES THE LINE OF THE NORMAL, THE WHOLE LOOP GIVES ITS SENSE.
+    # The first triple of a non-convex face can stand at a reflex corner, and its
+    # cross product then points INTO the solid. The area vector of the loop
+    # (Newell) follows the winding of the face for each shape.
+    if n > 3:
+        area = [0, 0, 0]
+        for i in range(n):
+            p = [vs[i][k] - base[k] for k in range(3)]
+            q = [vs[(i + 1) % n][k] - base[k] for k in range(3)]
+            area[0] += p[1] * q[2] - p[2] * q[1]
+            area[1] += p[2] * q[0] - p[0] * q[2]
+            area[2] += p[0] * q[1] - p[1] * q[0]
+        if A * area[0] + B * area[1] + C * area[2] < 0:
+            A, B, C = -A, -B, -C
     D = A * base[0] + B * base[1] + C * base[2]
     planar = all(A * w[0] + B * w[1] + C * w[2] == D for w in vs)
     # UNDO THE SCALE. The coordinates were multiplied by `K`, so the plane

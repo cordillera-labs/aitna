@@ -359,7 +359,7 @@ faces from notch                  a CURVED face a boolean made (provenance) → 
                                   X must NAME the operand (a `let`/part) — provenance keys on its
                                   identity, so bind it first (an inline `faces from (halfspace(…))`
                                   selects nothing → E-BIND). `finish (faces from cutter)` on a
-                                  region that matches no face warns `B-FINISH-EMPTY` at build.
+                                  region that matches no face warns `W-FINISH-EMPTY` at build.
                                   Provenance survives `weld`/∪ folds: after `part chain_run =
                                   weld(links) ∪ end_ring`, `finish (faces from end_ring)` still
                                   paints just the ring.
@@ -411,8 +411,8 @@ apart. No positional `[k]` edge picks, no literal points. (Filter is named-arg, 
 refuses it (`E-ARG`). An ordinal names whatever happens to be third: bevel an edge,
 add a hole, change a `count`, and `[3]` names something else with NO diagnostic —
 the failure is silent, which is the one thing a selector must never be. A selector
-names a feature by MEANING and either finds it or SAYS SO (`B-FINISH-EMPTY`,
-`B-FINISH-AMBIGUOUS`). What you reach for instead:
+names a feature by MEANING and either finds it or SAYS SO (`W-FINISH-EMPTY`,
+`W-FINISH-AMBIGUOUS`). What you reach for instead:
 
 | you want | write |
 |---|---|
@@ -476,8 +476,8 @@ grid      grid(rows:4, cols:3, gap:(2,2), at:(0,0,1)) of { tile }   (2-D pitch o
             normalize against; use `gap:`/`offset:` or mount `on <surface>` for the charted ratio-fill).
             `gap:` is a METRIC pitch (bare or charted) — a Ratio-sorted value there is E-SORT too,
             belongs in `spread:` instead
-linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (bare `at:` recentres the row, same
-            3-axis-point rule as grid/ring/radial; bare `spread:` refused — same reason as grid)
+linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (bare `at:` is the place of COPY 0, a
+            3-axis point; the row is not centred on it; bare `spread:` refused — same reason as grid)
 ring      ring(count:6, radius:2, at:(0,0,1), start:(pi/4)) → FrameSet  (or positional: ring(6, 2); start:θ rotates the ring)
 place     place(fs) of { pod }  ·  place(fs) of { f: Frame -> stud(f) }  ·  fs = ANY bare combinator (place(linear(…)/grid(…)/radial(…)))
             `place` poses `fs`'s own frames — it takes no `on S` clause (the chart that made those
@@ -634,7 +634,7 @@ by:(planar(normal:(0,0,-1)) on plate)`, or the declared form `anchor sole = plan
 (0,0,-1)) on body` then `by:sole`. On a CURVED host a flat face touches at one point, so the
 seat pushes in by the sagitta and the rim sits flush: no hairline gap on a cylinder, cone or
 sphere, and no author arithmetic. The inset is 0 everywhere it is not exact — a flat host, a
-bore (the rim buries, and `B-OVERLAP` reports the depth), a host outside the four analytic
+bore (the rim buries, and `W-OVERLAP` reports the depth), a host outside the four analytic
 primitives, a face that overhangs the host, and `place` over a `FrameSet` (a frame carries no
 host). `by:` with a FRAME port keeps today's behaviour exactly: a frame names no face, so
 there is nothing to rest. See `spec/aitna_operational_semantics.md` §5, "Seat inset".
@@ -846,9 +846,9 @@ Placement semantics (so positions are predictable):
   ring's axis — unrotated, since spinning about `+Z` never moves `+Z`).
 - `connect(ringA, ringB) with strut …` joins them **index-matched** (frame `i` of A
   to frame `i` of B) — give both rings the same `count` and `start`.
-- `linear`/`grid`/`radial` start at the closure origin and extend by
-  `offset`/`step` (they are **not** auto-centred) — pre-offset the body, or centre
-  with a final `|> move`.
+- A bare `linear` puts copy 0 AT `at:` (default the origin) and extends by `offset`. It is
+  **not** centred: for a centred row of `n`, write `at:(-(n-1)*pitch/2, 0, 0)`. A bare
+  `grid` IS centred on its `at:`, and so is a `ring`/`radial`.
 
 ### Flat rings, holed plates, gears — planar surface CSG
 
@@ -1115,7 +1115,9 @@ A port is any Frame: an inline selector (shown), a hand-built `anchor foot =
 frame(origin:…, normal:…, up:…)`, or a named instance's anchor read off THAT instance
 (`part b = beacon(stalk:0.9)` … `by:b.foot` — the port is positioned by b's args and
 rides b's pipeline transforms). `up`/`right` set the rest roll; `roll:θ`/`flip` twist
-about the target normal after the seat. Without `by:` the part's own +Z simply orients
+about the target normal after the seat. ⚠ A mate turns a hand-built foot over: a foot with
+`normal:(0,0,-1), up:(0,1,0)` on a seat with `normal:(0,0,1), up:(0,1,0)` turns the part by
+half a turn. Write `up:(0,-1,0)` on the FOOT to keep the part as it was built. Without `by:` the part's own +Z simply orients
 out of the target face (a knob pointing out of a panel). An `axis`/point `by:` is a
 plain mount handle (pivot alignment), not a mate.
 
@@ -1320,6 +1322,9 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         The band flows continuously across an assembled
         loop (M1). For a coarser edge-by-edge CHASE instead, `map(edges(s)) of { e -> sweep(p) along
         e }` then a material CYCLE `finish w with:[m0,m1,m2,…]` staggers a pulse copy-to-copy.
+        A param that picks a DESIGN (a tooth count, a number of planets) takes a choice set:
+        `param teeth: count in <13, 17, 21> = 17`. A range `lo..hi` is a value that a hand can sweep, so the
+        `mechanism` review moves it through the range as if it were a motion. It does not move a choice.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —
@@ -1519,6 +1524,10 @@ let scuffed: Material = material(base_colour:(0.6,0.62,0.65), metallic:0.9,
 # SAME physical grain whatever its size — `scale:` is per-region (right for bands/
 # decals, wrong for grain). Smooth patterns (wave/voronoi/noise) need a LARGER
 # normal-range swing than stepped ones (dots/grid/checker) to read at equal depth.
+# CUTS: a solid pattern (uv:box, the default) fills the part, so a cut or a bevel shows
+# the inside of the pattern. Use `pitch:` for a part that you cut: a cut never moves
+# the pattern. `scale:` fits the pattern to the part's bounding box, so a cut that
+# makes the part smaller also squashes the pattern.
 # `pitch:` needs a METRIC mapping: under `uv:chart` on a `conical`/`spherical` surface
 # (chart units are angles) it is `E-TEX-METRIC` — use `scale:` there.
 let brushed: Material = material(base_colour:(0.62,0.64,0.68), metallic:1.0,
@@ -1709,8 +1718,9 @@ asset = shape {
   target a copy's named sub-part to override: **`finish bank.cap with:[red, lit, amber]`**
   (per-copy CYCLE over the caps) or `finish bank.base with:brass` (uniform). Composition
   always wins over the inherited default (it's strictly more specific). `finish bank
-  with:[…]` (no sub-part) cycles whole buttons. Materials ride the objects, so animation
-  (a slide-depress on the cap) composes for free.
+  with:[…]` (no sub-part) cycles whole buttons. A single instance takes the same
+  target: `part knob = button(…)`, then `finish knob.cap with:red`. Materials ride the
+  objects, so animation (a slide-depress on the cap) composes for free.
   - **Scope:** the materials a sub-shape's `finish` names must be in ITS scope — define
     them **inside the sub-shape**, or as **file-level `let`s** (top-level, outside any
     `shape {}` — those are visible to every shape). A *composing* shape's internal `let`s
@@ -1752,7 +1762,7 @@ asset = shape {
   `cyl` even though those `Field`-only solids don't expose the `Faces` facet to the
   type system. `axis:` is OPTIONAL for `spherical` (a sphere has no axis; the whole
   surface is selected either way) and defaults to `(0,0,1)` for `cylindrical`/`conical`.
-  A region finish that resolves to ZERO faces paints nothing and warns **`B-FINISH-EMPTY`**
+  A region finish that resolves to ZERO faces paints nothing and warns **`W-FINISH-EMPTY`**
   (build-tier) — the usual causes are an OFF-AXIS `normal:` (e.g. `(1,1,0)` on a box —
   give a real face's outward normal) or a `faces from <operand>` whose operand contributes
   no face on that solid (fully carved away, or not part of it). Don't ignore it silently.
@@ -1760,6 +1770,9 @@ asset = shape {
   Solid = …` then `faces from peg`), NOT an inline sub-expression. Provenance is
   tracked per-operand across the WHOLE boolean tree, so `faces from pipe` still
   resolves when `pipe` was unioned several ops before a later cut.
+- **Bright worn edges on a coated top:** `finish body with:bare_steel`, then
+  `finish (faces(body, normal:(0,0,1))) with:black_oxide`. A face selector leaves a 45° bevel out, so the
+  edge stays bare. `cylindrical` takes that bevel in, so do not coat the wall the same way.
 - **…and two operands that SHARE a base solid are not distinguishable.** Provenance is
   keyed on the source position of the node that INTRODUCED a face, so
   `let a = base |> move((-0.2,0,0))` and `let b = base |> move((0.2,0,0))` both resolve
@@ -1859,6 +1872,10 @@ beacon = shape {
   animate blink loop period:1.2                    # the emission pulses 0.5→8.5
 }
 ```
+
+⚠ The `finish` must read the animated param ITSELF. A param that you pass to a sub-shape
+(`top(glow: beacon)`) is a geometry channel there (`W-ANIM-GEOM`). Paint the part of the
+unit where you compose it: `finish top.lamps with:pulse`, with `beacon` in `pulse`.
 
 Animatable channels: base_colour / emission / emission_strength / alpha / metallic /
 roughness. Emission needs an EEVEE/shaded preview to glow; base_colour/alpha also
@@ -2095,8 +2112,8 @@ directive in a comment: `# aitna-ignore: I-MOUNT, S-MAGIC` (this line),
 `# aitna-ignore-next: I-CARRY` (the line below), or `# aitna-ignore-file: …`
 (whole file; omit codes ⇒ all). Put it on the line the diagnostic reports.
 Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
-VALID; fix the program. The same directive silences build-tier `B-*` rules from
-the renderer (e.g. `B-CARRY`). Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
+VALID; fix the program. The same directive silences the geometry review of
+a build (e.g. `I-CARRY`). Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
 (3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional). Bare `e` is NOT a
 constant — it is a free author name (edge, elevation, …). Don't reuse the constant
 names as param/let/DOF names — your declaration would win (shadowing the constant,

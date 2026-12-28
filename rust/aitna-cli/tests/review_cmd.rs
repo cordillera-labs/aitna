@@ -37,9 +37,9 @@ const OPEN_JOINT: &str = "t = shape {
 #[test]
 fn an_unmeasured_rule_is_on_stderr_and_in_the_json() {
     let (env, err) = review("open", OPEN_JOINT, "mechanism");
-    assert_eq!(env["not_run"][0]["code"], "B-CLASH");
+    assert_eq!(env["not_run"][0]["code"], "W-CLASH");
     assert_eq!(env["not_run"][0]["reason"], "no-domain");
-    assert!(err.contains("B-CLASH NOT FULLY MEASURED (no-domain)"), "{err}");
+    assert!(err.contains("W-CLASH NOT FULLY MEASURED (no-domain)"), "{err}");
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn a_limb_that_slides_off_is_reported() {
 ";
     let (env, _) = review("limb", src, "animation");
     let rows = env["advisories"].as_array().unwrap();
-    let row = rows.iter().find(|a| a["code"] == "B-DETACH").expect("a B-DETACH row");
+    let row = rows.iter().find(|a| a["code"] == "W-DETACH").expect("a W-DETACH row");
     assert_eq!(row["parts"], serde_json::json!(["body", "limb"]));
 }
 
@@ -85,7 +85,7 @@ fn a_clashing_hinge_is_reported_at_both_motion_tiers() {
     let free = edit(&held, "-> a = held_bend", "-> a = bend");
     let clashes = |env: &serde_json::Value| -> Vec<serde_json::Value> {
         let rows = env["advisories"].as_array().unwrap();
-        rows.iter().filter(|a| a["code"] == "B-CLASH").map(|a| a["parts"].clone()).collect()
+        rows.iter().filter(|a| a["code"] == "W-CLASH").map(|a| a["parts"].clone()).collect()
     };
     for tier in ["animation", "mechanism"] {
         let (env, err) = review("hinge", &free, tier);
@@ -119,7 +119,7 @@ fn a_bad_knob_is_a_usage_error() {
 /// AF-58: Blender emits an object with no vertices for a boolean that left
 /// nothing, and none for a bare path. Each row is the verdict of the reference.
 #[test]
-fn a_fully_subtracted_part_is_b_empty() {
+fn a_fully_subtracted_part_is_empty() {
     const SRC: &str = "gone = shape {
   part keep = cube(0.2)
   part p = cube(1) ∖ cube(2)
@@ -135,9 +135,37 @@ fn a_fully_subtracted_part_is_b_empty() {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|a| a["code"] == "B-EMPTY")
+        .filter(|a| a["code"] == "W-EMPTY")
         .map(|a| &a["parts"][0])
         .collect();
     assert_eq!(empty, ["flat", "p", "posed"]);
     assert_eq!(env["part_errors"], serde_json::json!({}));
+}
+
+/// AF-65: the parity walk restarts its ray after each hit, so a ray through a roof
+/// thinner than that step counts one hit of two. The crate stands in the air.
+#[test]
+fn a_part_under_a_thin_roof_is_not_inside_it() {
+    let src = |x: &str| {
+        format!(
+            "t = shape {{
+  part canopy = weld(box((0, 0, 0), (0.1, 1, 1)), box((0, 0, 1), (1, 1, 1.00005)))
+  part crate = cube(0.3) |> move(({x}, 0.5, 0.4))
+}}
+"
+        )
+    };
+    let codes = |env: &serde_json::Value| -> Vec<String> {
+        let rows = env["advisories"].as_array().unwrap();
+        rows.iter().map(|a| a["code"].as_str().unwrap().to_string()).collect()
+    };
+    let (env, _) = review("roof", &src("0.6"), "animation");
+    // The canopy stands on the ground of the scene; only the crate floats.
+    assert_eq!(codes(&env), ["W-FLOAT"], "in the air");
+    assert_eq!(env["advisories"][0]["parts"], serde_json::json!(["crate"]));
+    assert_eq!(env["advisories"][0]["stage"], "review");
+    let (env, _) = review("roof", &src("0.2"), "animation");
+    assert!(codes(&env).contains(&"W-OVERLAP".to_string()), "through the wall");
+    let depth = env["overlap_pairs"][0][2].as_f64().unwrap();
+    assert!((depth - 0.05).abs() < 1e-9, "{depth}");
 }

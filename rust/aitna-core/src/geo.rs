@@ -200,7 +200,7 @@ impl Geo {
         let mut out: Vec<Curve> = Vec::new();
         let mut stack = vec![self];
         while let Some(g) = stack.pop() {
-            if let Geo::Path { pts, pieces } = g {
+            if let Geo::Path { pts, pieces, .. } = g {
                 if pieces.iter().all(|p| matches!(p, Piece::Line { .. })) {
                     continue;
                 }
@@ -225,6 +225,12 @@ fn is_false(b: &bool) -> bool {
 
 /// A node in the symbolic geometry tree. The `$` tag is the reference geo type
 /// name (`Prim`, `Xf`, …), so the JSON matches `geo_to_json` exactly.
+/// The EXACT ends of a `segment(a, b)` value, `None` when an end is INEXACT. A
+/// segment keeps them through a name, a `fn` and an argument, so
+/// `axis(line(0.1))` is as exact as `axis(segment(…))`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SegEnds(pub Option<[[crate::exactnum::Exact; 3]; 2]>);
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "$")]
 // `MaterialDef` holds eleven nullable channels as `Value`; a `Box` per field would
@@ -233,7 +239,7 @@ fn is_false(b: &bool) -> bool {
 #[allow(clippy::large_enum_variant)]
 pub enum Geo {
     /// A row-major 4×4 matrix (`geo_to_json` tags `Mat4` specially). `x` is
-    /// its exact form (`B-ZFIGHT` Part 2): `m` is then
+    /// its exact form (`W-ZFIGHT` Part 2): `m` is then
     /// its lowering, and the 6.0 wire writes the chain in its place
     /// ([`crate::wire6`]).
     Mat4 {
@@ -368,6 +374,10 @@ pub enum Geo {
         pts: Value,
         #[serde(skip)]
         pieces: Vec<Piece>,
+        /// Set when the value is a `segment(a, b)`, the reference's tagged
+        /// `("segment", a, b)` tuple. Value-layer only, as `pieces` is.
+        #[serde(skip)]
+        seg: Option<std::rc::Rc<SegEnds>>,
     },
 
     /// A profile swept along a rail path.

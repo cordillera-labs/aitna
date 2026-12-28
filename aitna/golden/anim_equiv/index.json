@@ -94,6 +94,8 @@
     "aitna/eval/programs/worn_tool_chest.aitna",
     "aitna/gallery/gyro_gimbal.aitna",
     "aitna/gallery/neon_lattice_spire.aitna",
+    "aitna/gallery/planetary_gearbox.aitna",
+    "aitna/gallery/portal_harbor_crane.aitna",
     "aitna/gallery/riven_monolith.aitna",
     "aitna/gallery/spectrum_ring.aitna"
   ],
@@ -101,8 +103,7 @@
   "no_shape": [
     "aitna/eval/programs/lib/fasteners.aitna",
     "aitna/eval/programs/lib/idles.aitna",
-    "aitna/eval/programs/lib/materials.aitna",
-    "aitna/eval/programs/lib/sensor.aitna"
+    "aitna/eval/programs/lib/materials.aitna"
   ],
   "ref_fail": {}
 }

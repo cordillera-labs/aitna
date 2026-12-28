@@ -1,0 +1,5 @@
+# A test runs in a thread with a 2 MiB stack. In a debug build the corpus tests need more:
+# `portal_harbor_crane` overflows that stack at 2 MiB and passes at 3 MiB. A test that
+# checks a stack bound sets its own size.
+[env]
+RUST_MIN_STACK = "16777216"

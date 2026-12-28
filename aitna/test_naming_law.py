@@ -726,6 +726,10 @@ MARK = PAINT + BOX + "  surface m = disc(0.1) on top @ (0.3, 0.3)\n"
 ON_CUT = "  part p = grid(rows: 1, cols: 1) on f of { cube(0.1) }"
 TWO = "  part p = map(count: 2) of { i: index -> %s }"
 
+PAINTED = ("let steel = material(base_colour: (0, 0, 1))\nm = shape {\n  part a = cube(0.1)\n"
+           "  part b = cube(0.1) |> move((0, 0, 1))\n  finish a with: steel\n"
+           "  finish b with: material(base_colour: (1, 0, 0))\n}\n")
+
 # A defect that is fixed -> (the inline program, the named program).
 HOLDS = {
     "AF-40": (shape("  part p = mirror(axis: x) of { cube(0.1) |> move((0.3, 0, 0)) }"),
@@ -858,6 +862,16 @@ HOLDS = {
         shape(D + "  let w = d + 0.2\n" + TWO % "cube(w) |> move((i, 0, 0))"),
         shape(D + "  let w = d + 0.2\n"
               "  part p = map(count: 2) of { d: index -> cube(w) |> move((d, 0, 0)) }")),
+    # a unit has materials of its own at each use, through a name too
+    "AF-150": pair("", "m()", "  part p = linear(count: 3, offset: (0.5, 0, 0)) of { %s }",
+                   PAINTED),
+    "AF-150, two parts": (
+        shape("  part p = m()\n  part q = m() |> move((1, 0, 0))", PAINTED),
+        shape("  let v = m()\n  part p = v\n  part q = v |> move((1, 0, 0))", PAINTED)),
+    "AF-150, a name of a name": (
+        shape("  part p = linear(count: 3, offset: (0.5, 0, 0)) of { m() }", PAINTED),
+        shape("  let u = m()\n  let v = u\n"
+              "  part p = linear(count: 3, offset: (0.5, 0, 0)) of { v }", PAINTED)),
 }
 
 

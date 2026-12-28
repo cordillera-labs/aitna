@@ -13,6 +13,7 @@
 //! to a literal. `param` metas + `param_values` populate the envelope.
 //! Joints/instances/charts/channels are later layers.
 
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -32,9 +33,9 @@ use crate::mat4::{DirLaw, Mat4};
 use crate::vecnorm::dist3;
 use crate::seat;
 use crate::{relations, sem, units};
-use crate::eval::{Env, Scope, Val};
+use crate::eval::{Env, Lanes, Scope, Val};
 use crate::exactnum::{self as XN, Num};
-use crate::ir::{AnchorNode, AssetIR, PartNode};
+use crate::ir::{AnchorNode, AssetIR, PartNode, RestLane};
 use crate::token::Span;
 
 
@@ -47,22 +48,50 @@ use crate::token::Span;
 /// EXCLUSIVE byte offset one past the last token's last byte, feeding `span.end`
 /// yields the exclusive end col directly (matches `parser.py::_tok_end`). An
 /// offset at/past EOF clamps to the end position.
+///
+/// A compile asks this for each statement and each argument of each instance, so
+/// the line starts of the last few texts are kept ([`LineStarts`]).
 pub(crate) fn byte_to_linecol(src: &str, byte: u32) -> (i64, i64) {
-    let byte = byte as usize;
-    let mut line: i64 = 1;
-    let mut col: i64 = 1;
-    for (i, ch) in src.char_indices() {
-        if i >= byte {
-            break;
-        }
-        if ch == '\n' {
-            line += 1;
-            col = 1;
-        } else {
-            col += 1;
-        }
+    /// The texts of one compile: the file and its imports.
+    const KEPT: usize = 8;
+    thread_local! {
+        static LINES: RefCell<Vec<LineStarts>> = const { RefCell::new(Vec::new()) };
     }
-    (line, col)
+    LINES.with(|l| {
+        let mut l = l.borrow_mut();
+        // The key is the text itself: two texts can have one address, one after the
+        // other.
+        let i = l.iter().position(|e| e.src == src).unwrap_or_else(|| {
+            l.truncate(KEPT - 1);
+            l.push(LineStarts::new(src));
+            l.len() - 1
+        });
+        // The text in use stays at the front, and the last one makes room.
+        l.swap(0, i);
+        l[0].linecol(byte)
+    })
+}
+
+/// A source text and the byte offset at which each of its lines starts.
+struct LineStarts {
+    src: String,
+    starts: Vec<usize>,
+}
+
+impl LineStarts {
+    fn new(src: &str) -> LineStarts {
+        let after = |(i, b): (usize, u8)| (b == b'\n').then_some(i + 1);
+        let starts = std::iter::once(0).chain(src.bytes().enumerate().filter_map(after)).collect();
+        LineStarts { src: src.to_string(), starts }
+    }
+
+    fn linecol(&self, byte: u32) -> (i64, i64) {
+        let byte = (byte as usize).min(self.src.len());
+        let line = self.starts.partition_point(|s| *s <= byte);
+        // each byte that starts a codepoint is one column
+        let cols = self.src.as_bytes()[self.starts[line - 1]..byte].iter().filter(|b| (**b & 0xC0) != 0x80).count();
+        (line as i64, cols as i64 + 1)
+    }
 }
 
 /// The repo-relative `source` path, mirroring `ir.py::_src_path` for the case the
@@ -1290,7 +1319,7 @@ pub fn compile_static_in_with_resolver<'a>(
 }
 
 /// The value-layer parameter binding of a compile: each value an exact
-/// number or an INEXACT f64 (`B-ZFIGHT` Part 2). An f64 crosses the API as
+/// number or an INEXACT f64 (`W-ZFIGHT` Part 2). An f64 crosses the API as
 /// INEXACT; a rational STRING crosses it exact (ruling Q9,
 /// [`crate::exactnum::param_value`]).
 pub type Params = BTreeMap<String, Num>;
@@ -1333,9 +1362,8 @@ pub fn compile_static_with_params<'a>(
 /// [`compile_static_with_params`] gives with `param` bound to `values[i]`, bit
 /// for bit, and the first value that does not compile gives its error.
 ///
-/// Where `param` reaches the shape only through the DOF expressions of its direct
-/// joints ([`crate::dof_reach::dof_only`] is the rule), ONE compile serves all the
-/// values. Otherwise each value costs one compile.
+/// Where one compile can serve all the values ([`joint_rests_begin`]), it does.
+/// Otherwise each value costs one compile.
 #[allow(clippy::too_many_arguments)]
 pub fn joint_rests<'a>(
     shape: &str,
@@ -1349,48 +1377,71 @@ pub fn joint_rests<'a>(
     param: &str,
     values: &[Num],
 ) -> Result<Vec<HashMap<String, f64>>, String> {
-    let mut binding = param_values.clone();
-    let mut at = |v: &Num, more: Option<&mut DofSamples>| {
-        binding.insert(param.to_string(), v.clone());
-        compile_shape(shape, body, src, source, &binding, program, base_dir, resolver, more)
+    let begin = |values: &[Num]| {
+        joint_rests_begin(shape, body, src, source, param_values, program, base_dir, resolver, param, values)
     };
-    // The direct joints come first in `ir.joints`. A harvested joint keeps its rest.
-    let rests = |ir: &AssetIR, direct: &[f64]| -> HashMap<String, f64> {
-        let at = |(i, j): (usize, &JointNode)| (j.id.clone(), direct.get(i).copied().unwrap_or(j.rest));
-        ir.joints.iter().enumerate().map(at).collect()
-    };
-    let (first, more) = match values {
-        [] => return Ok(Vec::new()),
-        [first, more @ ..] => (first, more),
-    };
-    if !more.is_empty() {
-        if let Ok(readers) = crate::dof_reach::dof_only(body, program, param) {
-            let mut s = DofSamples { param, first, more, readers, rests: Vec::with_capacity(more.len()) };
-            let ir = at(first, Some(&mut s))?;
-            let first = std::iter::once(rests(&ir, &[]));
-            return Ok(first.chain(s.rests.iter().map(|direct| rests(&ir, direct))).collect());
-        }
+    let mut out = begin(values)?;
+    while out.len() < values.len() {
+        out.extend(begin(&values[out.len()..=out.len()])?);
     }
-    values.iter().map(|v| at(v, None).map(|ir| rests(&ir, &[]))).collect()
+    Ok(out)
 }
 
-/// The further values of one param that a compile evaluates its direct joints at
-/// ([`joint_rests`]). The caller has the proof that the param reaches nothing
-/// else.
-struct DofSamples<'s> {
-    param: &'s str,
-    /// The value that the compile itself binds.
-    first: &'s Num,
-    more: &'s [Num],
-    /// The names whose value reads `param`.
-    readers: HashSet<String>,
-    /// Out: per value of `more`, the rest of each direct joint, in the order of
-    /// `AssetIR::joints`.
-    rests: Vec<Vec<f64>>,
+/// ONE compile of [`joint_rests`]. It gives the rests at each of `values`, or at
+/// the first of them alone. It gives them all where `param` reaches the shape only
+/// through the DOF expressions of its direct joints, and through the arguments of
+/// instances whose params do the same ([`crate::dof_reach::dof_only`]). A caller
+/// that must not block for N compiles calls this once for each step.
+#[allow(clippy::too_many_arguments)]
+pub fn joint_rests_begin<'a>(
+    shape: &str,
+    body: &'a [Stmt],
+    src: &str,
+    source: Option<&str>,
+    param_values: &Params,
+    program: &'a [Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &'a crate::modules::Resolver,
+    param: &str,
+    values: &[Num],
+) -> Result<Vec<HashMap<String, f64>>, String> {
+    let Some((first, more)) = values.split_first() else { return Ok(Vec::new()) };
+    let mut binding = param_values.clone();
+    binding.insert(param.to_string(), first.clone());
+    let ask = LaneAsk {
+        params: vec![param.to_string()],
+        more: more.iter().map(|v| vec![v.clone()]).collect(),
+        refused: &Cell::new(false),
+    };
+    let ir = compile_shape(
+        shape, body, src, source, &binding, program, base_dir, resolver, (!more.is_empty()).then_some(&ask),
+    )?;
+    let lanes = if ask.refused.get() { 0 } else { more.len() };
+    crate::timings::note_joint_rests(1 + lanes);
+    let mut out: Vec<HashMap<String, f64>> = Vec::with_capacity(1 + lanes);
+    out.push(ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect());
+    for k in 0..lanes {
+        let mut rests = out[0].clone();
+        for j in ir.joints.iter().filter(|j| !j.lanes.is_empty()) {
+            rests.insert(j.id.clone(), j.lanes[k].rest);
+        }
+        out.push(rests);
+    }
+    Ok(out)
 }
 
-/// The body of [`compile_static_with_params`]. `samples` asks for the rests of the
-/// direct joints at more values of one param, and changes nothing in the result.
+/// More values of some params that a compile evaluates its joint DOFs at
+/// ([`JointNode::lanes`]). They change nothing else in the result.
+struct LaneAsk<'s> {
+    params: Vec<String>,
+    /// Per lane, the value of each of `params`.
+    more: Vec<Vec<Num>>,
+    /// Out: a param reaches more than DOFs, so the lanes of the result say nothing.
+    refused: &'s Cell<bool>,
+}
+
+/// The body of [`compile_static_with_params`]. `ask` asks for the rests of the
+/// joints at more values of some params, and changes nothing else in the result.
 #[allow(clippy::too_many_arguments)]
 fn compile_shape<'a>(
     shape: &str,
@@ -1401,7 +1452,7 @@ fn compile_shape<'a>(
     program: &'a [Stmt],
     base_dir: Option<&std::path::Path>,
     resolver: &'a crate::modules::Resolver,
-    samples: Option<&mut DofSamples<'_>>,
+    ask: Option<&LaneAsk<'_>>,
 ) -> Result<AssetIR, String> {
     let _t = crate::timings::span(crate::timings::Stage::Evaluate);
     // The `mid` scope: `material(…)` spans in THIS body are line/col in `src`. The
@@ -1424,6 +1475,27 @@ fn compile_shape<'a>(
     let names = StampScope::of_shape(body, program);
     let binding: HashMap<String, Num> = param_values.clone().into_iter().collect();
     let mut env = imports.env(body, binding.clone(), program);
+    // The statements that pass a lane param to an instance. The harvest answers for
+    // each of them, and one that it does not reach refuses the lanes.
+    let mut carriers: Vec<usize> = Vec::new();
+    let mut paints = false;
+    if let Some(a) = ask.filter(|a| !a.refused.get()) {
+        let names: Vec<&str> = a.params.iter().map(String::as_str).collect();
+        match crate::dof_reach::dof_only(body, program, &names) {
+            Ok(reach) => {
+                carriers = reach.carriers;
+                paints = reach.paints;
+                env.lanes = Some(Rc::new(Lanes {
+                    first: names.iter().map(|n| binding[*n].clone()).collect(),
+                    params: a.params.clone(),
+                    more: a.more.clone(),
+                    lets: reach.lets,
+                    names: reach.names,
+                }));
+            }
+            Err(_) => a.refused.set(true),
+        }
+    }
     let params = shape_params(body, program, &imports)?;
     let cls = Classifier::new(body, src, source);
     let mut parts = Vec::new();
@@ -1474,7 +1546,7 @@ fn compile_shape<'a>(
         ));
     }
 
-    for st in body {
+    for (st_idx, st) in body.iter().enumerate() {
         match &st.kind {
             StmtKind::Let { .. } => {}   // bindings resolve on demand
             StmtKind::Param { .. } => {} // declared metas handled by shape_params
@@ -1507,19 +1579,20 @@ fn compile_shape<'a>(
                     // like the parallel stampers — it owns a dedicated harvest.
                     if call_head_name(comb.head) == Some("chain") {
                         Some(env.in_scope(comb.at, |env| {
-                            harvest_chain(name, value, &comb, home, &imports, env, body, &cls)
+                            harvest_chain(name, value, &comb, home, &imports, env, body, &cls, ask)
                         })?)
                     } else {
                         Some(harvest_combinator(
-                            name, value, &comb, home, &imports, &mut env, body, &cls,
+                            name, value, &comb, home, &imports, &mut env, body, &cls, ask,
                         )?)
                     }
                 } else if let Some(inst) = instance_of(value, &names, names.here(), home, &imports) {
-                    Some(harvest_instance(name, value, &inst, &names, &mut env, body, src, &cls)?)
+                    Some(harvest_instance(name, value, &inst, &names, &mut env, body, src, &cls, ask)?)
                 } else {
                     None
                 };
                 if let Some(h) = harvest {
+                    carriers.retain(|c| *c != st_idx);
                     parts.extend(h.parts);
                     h_joints.extend(h.joints);
                     h_anchors.extend(h.anchors);
@@ -1750,7 +1823,8 @@ fn compile_shape<'a>(
             continue;
         }
         let Some(inst) = instance_of(of, &names, names.here(), home, &imports) else { continue };
-        let h = harvest_instance(&pname, of, &inst, &names, &mut env, body, src, &cls)?;
+        let h = harvest_instance(&pname, of, &inst, &names, &mut env, body, src, &cls, ask)?;
+        carriers.retain(|c| *c != idx);
         parts.extend(h.parts);
         h_joints.extend(h.joints);
         // Inline mount subjects harvest their parts/joints/finishes but NOT their
@@ -1767,6 +1841,10 @@ fn compile_shape<'a>(
             inst_ports.insert(pname.clone(), pr);
         }
         inline_done.insert(pname);
+    }
+
+    if let Some(a) = ask.filter(|_| !carriers.is_empty()) {
+        a.refused.set(true);
     }
 
     // ---- attach seat pass (C4a, `evaluator.py:4142–4270`) ----
@@ -1803,18 +1881,10 @@ fn compile_shape<'a>(
     let mut rows = eval_direct_joints(
         shape, body, &mut env, &rel, &mut skips, &seat_mats, &inst_ports,
     );
-    if let Some(s) = samples {
-        for v in s.more {
-            env.rebind(s.param, v.clone(), &s.readers);
-            // A DOF that fails at `v` freezes at 0. Its skip row belongs to an
-            // asset that nobody asked for.
-            let mut unread = Vec::new();
-            let at_v = eval_direct_joints(
-                shape, body, &mut env, &rel, &mut unread, &seat_mats, &inst_ports,
-            );
-            s.rests.push(at_v.iter().map(|j| wire_rest(j.dof_value)).collect());
+    if let Some(a) = ask.filter(|a| !a.refused.get()) {
+        if !dof_lanes(&mut rows, &mut env) {
+            a.refused.set(true);
         }
-        env.rebind(s.param, s.first.clone(), &s.readers);
     }
 
     let site_hosts = relations::distribution_site_hosts(body);
@@ -1887,6 +1957,12 @@ fn compile_shape<'a>(
         // is seated onto a host, each copy's ROOT sub-part (one with no INTERNAL
         // seat to a sibling) rides that host directly — record it so the flat IR
         // shows each sub-part parented to the host part, not just the instance edge.
+        // A sub-part that the sub-shape itself seats keeps THAT host.
+        for (child, host) in &block.seats {
+            if let Some(p) = parts.iter_mut().find(|p| &p.id == child) {
+                p.attach_parent = Some(host.clone());
+            }
+        }
         if let Some(hp) = &host_part {
             for (pid, _) in &block.parts {
                 if let Some(p) = parts.iter_mut().find(|p| &p.id == pid) {
@@ -1944,6 +2020,11 @@ fn compile_shape<'a>(
     };
     for f in shape_finishes(body, &mut env, &finish_seats, src)? {
         finishes.push(serde_json::to_value(&f).map_err(|e| e.to_string())?);
+    }
+    if let Some(a) = ask.filter(|a| paints && !a.refused.get()) {
+        if !materials_hold(body, &mut env) {
+            a.refused.set(true);
+        }
     }
 
     // drivers: invert joint→drivers into param→[joint ids] (sorted).
@@ -2788,10 +2869,8 @@ fn attach_seat_pass(
                         if ti.m == Mat4::IDENT.m {
                             continue;
                         }
-                        let child: Geo = serde_json::from_value(parts[ix].geo.clone())
-                            .map_err(|e| e.to_string())?;
-                        parts[ix].geo = serde_json::to_value(xf_geo(ti, child, true))
-                            .map_err(|e| e.to_string())?;
+                        let geo = std::mem::replace(&mut parts[ix].geo, Value::Null);
+                        parts[ix].geo = pose_geo(std::slice::from_ref(ti), geo);
                     }
                     let prefix = format!("{name}::");
                     for j in h_joints.iter_mut().filter(|j| j.id.starts_with(&prefix)) {
@@ -2816,7 +2895,7 @@ fn attach_seat_pass(
         }
         let seated = {
             // The seat DECLINE scope (`seat_report=…` at `evaluator.py:5336`) —
-            // a `B-SEAT-APPROX` row is attributed to this part.
+            // an `I-SEAT-APPROX` row is attributed to this part.
             let _report = crate::seat_declines::scope(name.as_str());
             statement_attach_mat(st, direct.as_ref(), ports.as_ref(), None, env, &*inst_ports)
         };
@@ -2980,14 +3059,7 @@ fn attach_seat_pass(
         }
         moved.insert(name.clone());
         for ix in ixs {
-            let child: Geo =
-                serde_json::from_value(parts[ix].geo.clone()).map_err(|e| e.to_string())?;
-            let seated = Geo::Xf {
-                mat: Box::new(Geo::Mat4 { m: mat.m.to_vec(), x: mat.x.clone() }),
-                child: Some(Box::new(child)),
-                place: true, // an `attach` seat is a placement (R18)
-            };
-            parts[ix].geo = serde_json::to_value(&seated).map_err(|e| e.to_string())?;
+            let geo = std::mem::replace(&mut parts[ix].geo, Value::Null);
             // 🔴 THE WRITE-BACK (`evaluator.py:4265`). Everything after this line —
             // `surface`, `finish`, a joint's `to:` — charts the SEATED part. For a
             // DIRECT part that is the `env` binding; for an instance the binding
@@ -2995,8 +3067,11 @@ fn attach_seat_pass(
             // its PORT RECORD instead, which is what `_pose_rig` does to `rig.anchors`
             // on the same bake.
             if parts[ix].instance.is_none() {
-                env.seat(&name, Val::Geo(Box::new(seated)));
+                let child: Geo = serde_json::from_value(geo.clone()).map_err(|e| e.to_string())?;
+                // an `attach` seat is a placement (R18)
+                env.seat(&name, Val::Geo(Box::new(xf_geo(&mat, child, true))));
             }
+            parts[ix].geo = pose_geo(std::slice::from_ref(&mat), geo);
         }
         // …and the instance's PORT RECORD rides the same bake — `_apply_mat` on a
         // rigged Group runs `_pose_rig`, which poses `rig.anchors` through
@@ -3149,11 +3224,13 @@ fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
     let pivot = m.xform_point([j.pivot[0], j.pivot[1], j.pivot[2]]);
     let axis = m.xform_dir(a0, law);
     let mut stretch = false;
+    let mut stretched: Option<f64> = None;
     if j.kind == "slide" {
         let (ol, nl) = (norm(&j.axis), norm(&axis));
         if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
             let k = nl / ol;
             j.rest *= k;
+            stretched = Some(k);
             stretch = true;
             if let Some(d) = &j.domain {
                 j.domain = Some(vec![d[0] * k, d[1] * k]);
@@ -3163,9 +3240,14 @@ fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
     j.pivot = pivot.to_vec();
     j.axis = axis.to_vec();
     // the exact record rides the same laws (`_pose_rig`)
-    if let Some(jx) = JointX::from_wire(j.x.as_ref()) {
-        let nx = pose_joint_x(std::slice::from_ref(m), law, &jx, stretch);
-        set_joint_node_x(j, &nx);
+    let old = JointX::from_wire(j.x.as_ref());
+    let new = old.as_ref().map(|jx| pose_joint_x(std::slice::from_ref(m), law, jx, stretch));
+    if let Some(k) = stretched {
+        let exact = old.as_ref().zip(new.as_ref()).and_then(|(o, n)| exact_stretch(&o.axis, &n.axis));
+        stretch_lanes(&mut j.lanes, k, exact.as_ref());
+    }
+    if let Some(nx) = &new {
+        set_joint_node_x(j, nx);
     }
     if let Some(pcs) = &j.path_pieces {
         let baked = curve::transform_pieces(pcs, m).unwrap_or_else(|| {
@@ -3217,7 +3299,7 @@ fn pose_anchor_geom(m: &Mat4, g: &AnchorGeom) -> AnchorGeom {
 
 /// `_apply_mat` on a Geo (`evaluator.py:1713`): wrap it in `Xf(mat, geo)`. The
 /// matrix rides as the `Geo::Mat4` node `chart::peel_xf` reads back. `place` is
-/// true for a distributed `attach` seat (R18) and false for a surface port, which
+/// true for an `attach` seat (R18) and false for a surface port, which
 /// is charted and never textured.
 fn xf_geo(m: &Mat4, child: Geo, place: bool) -> Geo {
     Geo::Xf {
@@ -3292,44 +3374,6 @@ fn copy_ports(
     Ok(ports)
 }
 
-/// Does this anchor expression give a `segment` — through a name, a block or a
-/// user `fn`? The reference tags the VALUE; `Env::eval` gives the same `Path` for a
-/// segment and for a two-point `polyline`, so this reads the syntax.
-fn segment_valued(e: &Expr, body: &[Stmt], program: &[Stmt], depth: usize) -> bool {
-    if depth > 32 {
-        return false;
-    }
-    let decl = |name: &str| {
-        body.iter().chain(program).find_map(|s| match &s.kind {
-            StmtKind::Let { name: n, value, .. }
-            | StmtKind::Def { name: n, value }
-            | StmtKind::Named { name: n, value, .. }
-            | StmtKind::Fn { name: n, body: value, .. }
-                if n == name =>
-            {
-                Some(value)
-            }
-            _ => None,
-        })
-    };
-    let follow = |name: &str| {
-        decl(name).is_some_and(|v| segment_valued(v, body, program, depth + 1))
-    };
-    match &e.kind {
-        ExprKind::Name(id) => follow(id),
-        ExprKind::Closure { params, body: b } if params.is_empty() => {
-            segment_valued(&b.result, &b.locals, program, depth + 1)
-                || segment_valued(&b.result, body, program, depth + 1)
-        }
-        ExprKind::Call { .. } => match call_head_name(e) {
-            Some("segment") => true,
-            Some(h) => follow(h),
-            None => false,
-        },
-        _ => false,
-    }
-}
-
 /// The shape's geometry ports, as LIVE values keyed by the declared name — the
 /// reference's `eval_anchors` (`evaluator.py:5675`) restricted to the entries whose
 /// value is a geometry. A `Surface` is a REGION port.
@@ -3360,7 +3404,7 @@ fn shape_geo_ports(
         if let Ok(Val::Geo(g)) = env.eval(value) {
             let port = match &*g {
                 _ if crate::eval::is_surface_value(&g) => AnchorGeom::Region(g),
-                Geo::Path { pieces, .. } if segment_valued(value, body, program, 0) => {
+                Geo::Path { pieces, seg: Some(_), .. } => {
                     match pieces.as_slice() {
                         [Piece::Line { a, b }] => AnchorGeom::Segment { a: *a, b: *b },
                         _ => AnchorGeom::Rail(g),
@@ -3653,7 +3697,7 @@ fn is_axis_name(expr: &Expr, env: &mut Env) -> bool {
 }
 
 /// [`eval_anchor`] with the EXACT companion of an `axis` or `frame` value
-/// (`B-ZFIGHT` Part 2, the twin of `evaluator.py`'s `XTup` / `XFrame`): the
+/// (`W-ZFIGHT` Part 2, the twin of `evaluator.py`'s `XTup` / `XFrame`): the
 /// geometry keeps its f64 values, computed as before.
 fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XAnchor>), String> {
     if is_axis_name(expr, env) {
@@ -3718,6 +3762,15 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                     Val::Vec(t) if t.len() == 3 => {
                         ex3n(&[t.num(0), t.num(1), t.num(2)]).map(|d| XAnchor::Axis { o: zero3x(), d })
                     }
+                    // a segment that a `fn` or a parameter gives
+                    Val::Geo(g) => match &**g {
+                        Geo::Path { seg: Some(s), .. } => s
+                            .0
+                            .as_ref()
+                            .and_then(|[a, b]| xmid_chord(a, b))
+                            .map(|(o, d)| XAnchor::Axis { o, d }),
+                        _ => None,
+                    },
                     _ => None,
                 };
                 let dir = match v {
@@ -3728,7 +3781,7 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                         let Val::Axis { origin, dir } = env.eval(expr)? else {
                             unreachable!()
                         };
-                        return Ok((AnchorGeom::Axis { origin, dir }, None));
+                        return Ok((AnchorGeom::Axis { origin, dir }, x));
                     }
                 };
                 Ok((
@@ -3862,7 +3915,7 @@ fn make_frame_x_or_f64(
     make_frame(f(o), f(n), up.map(f)).map(|g| (g, None))
 }
 
-// ---- exact joint pivots, axes and rests (`B-ZFIGHT` Part 2, ruling Q16) ----
+// ---- exact joint pivots, axes and rests (`W-ZFIGHT` Part 2, ruling Q16) ----
 
 type X3 = [crate::exactnum::Exact; 3];
 
@@ -3897,7 +3950,7 @@ fn zero3x() -> X3 {
     [Exact::zero(), Exact::zero(), Exact::zero()]
 }
 
-fn ex3n(v: &[Num; 3]) -> Option<X3> {
+pub(crate) fn ex3n(v: &[Num; 3]) -> Option<X3> {
     Some([v[0].ex()?.clone(), v[1].ex()?.clone(), v[2].ex()?.clone()])
 }
 
@@ -4009,13 +4062,26 @@ fn pose_joint_x(mats: &[Mat4], law: DirLaw, jx: &JointX, stretch: bool) -> Joint
     });
     let rest = match (&jx.rest, stretch) {
         (Some(r), false) => Some(r.clone()),
-        (Some(r), true) => (|| {
-            let (lo, ln) = (xlen(jx.axis.as_ref()?)?, xlen(axis.as_ref()?)?);
-            r.mul(&ln.div(&lo).ok()?).ok()
-        })(),
+        (Some(r), true) => exact_stretch(&jx.axis, &axis).and_then(|k| r.mul(&k).ok()),
         (None, _) => None,
     };
     JointX { pivot, axis, rest }
+}
+
+/// The exact |new| / |old| of two axes.
+fn exact_stretch(old: &Option<X3>, new: &Option<X3>) -> Option<XN::Exact> {
+    let (lo, ln) = (xlen(old.as_ref()?)?, xlen(new.as_ref()?)?);
+    ln.div(&lo).ok()
+}
+
+/// The lanes of a slide under a pose that stretches its axis by `k`, by the laws
+/// that its rest rides: the f64 product, or the lowering of the exact one.
+fn stretch_lanes(lanes: &mut [RestLane], k: f64, exact: Option<&XN::Exact>) {
+    for v in lanes {
+        v.rest *= k;
+        v.x = v.x.take().and_then(|r| r.mul(exact?).ok());
+        DofLaw::lower(v);
+    }
 }
 
 /// `_set_joint_x` on a joint node: lower the f64 fields from the exact
@@ -4105,8 +4171,100 @@ struct JointRow<'a> {
     /// carries (`curve::baked_pieces`). Never a sampled polyline.
     path_pieces: Option<Vec<Piece>>,
     parent: Option<String>,
-    /// The exact record (`B-ZFIGHT` Part 2, ruling Q16).
+    /// The exact record (`W-ZFIGHT` Part 2, ruling Q16).
     x: JointX,
+    /// From the DOF expression to `dof_value`.
+    law: DofLaw,
+    /// `dof_value` at each lane ([`dof_lanes`]).
+    lanes: Vec<RestLane>,
+}
+
+/// What a joint does to the value of its DOF expression, in the order of the
+/// fields. No step reads the DOF itself.
+#[derive(Clone, Debug, Default)]
+struct DofLaw {
+    /// A fraction of a slide segment: times its length, and the exact length.
+    segment: Option<(f64, Option<XN::Exact>)>,
+    /// A distance along a rail: divided by the length of the rail, which is INEXACT.
+    rail: Option<f64>,
+    /// A `ratio` hinge is a fraction of a full turn.
+    turn: bool,
+}
+
+/// The value of a DOF expression, with its exact value. A DOF that does not
+/// evaluate to a number is 0.
+fn dof_num(v: &Result<Val, String>) -> RestLane {
+    match v {
+        Ok(Val::Num(n)) => RestLane { rest: n.f(), x: n.ex().cloned() },
+        _ => RestLane { rest: 0.0, x: Some(XN::Exact::zero()) },
+    }
+}
+
+impl DofLaw {
+    fn on_segment(&self, v: &mut RestLane) {
+        if let Some((len, exact)) = &self.segment {
+            v.rest *= len;
+            v.x = match (&v.x, exact) {
+                (Some(r), Some(l)) => r.mul(l).ok(),
+                _ => None,
+            };
+        }
+    }
+    fn on_rail(&self, v: &mut RestLane) {
+        if let Some(len) = self.rail {
+            v.rest /= len;
+            v.x = None;
+        }
+    }
+    fn on_turn(&self, v: &mut RestLane) {
+        if self.turn {
+            v.rest *= 2.0 * std::f64::consts::PI;
+            v.x = v.x.take().and_then(|r| r.mul(&XN::Exact::tau()).ok());
+        }
+    }
+    /// The f64 value is the lowering of the exact one (`_set_joint_x`).
+    fn lower(v: &mut RestLane) {
+        if let Some(r) = &v.x {
+            v.rest = r.lower();
+        }
+    }
+}
+
+/// Give each direct joint its DOF at each lane of `env`. A joint whose DOF reads no
+/// lane param keeps no lanes: it has one DOF. `false` when an evaluation at a later
+/// lane read a name for the first time, which a compile at that value may read in
+/// another phase.
+fn dof_lanes(rows: &mut [JointRow], env: &mut Env) -> bool {
+    let Some(l) = env.lanes.clone() else { return true };
+    let mut driven: Vec<(&Expr, &mut JointRow)> = rows
+        .iter_mut()
+        .filter_map(|r| match &r.stmt.kind {
+            StmtKind::Joint { dof: Some(Dof::Coupled { expr, .. }), .. }
+                if crate::dof_reach::expr_mentions(expr, &l.names) =>
+            {
+                Some((expr, r))
+            }
+            _ => None,
+        })
+        .collect();
+    if driven.is_empty() {
+        return true;
+    }
+    let kept = env.kept_entries(&l);
+    for values in &l.more {
+        env.rebind(&l, values);
+        for (expr, r) in &mut driven {
+            let mut v = dof_num(&env.eval(expr));
+            r.law.on_segment(&mut v);
+            r.law.on_rail(&mut v);
+            r.law.on_turn(&mut v);
+            DofLaw::lower(&mut v);
+            v.rest = wire_rest(v.rest);
+            r.lanes.push(v);
+        }
+    }
+    env.rebind(&l, &l.first);
+    env.kept_entries(&l) == kept
 }
 
 /// A joint `to:` target evaluated to the geometry the pivot/axis read from.
@@ -4293,7 +4451,7 @@ fn eval_joint_target_both(
                 Some(pts) if !pts.is_empty() => {
                     Ok((JointTarget::Path { pts, exact: chart::geo_path_pieces(&g) }, None))
                 }
-                _ => Err("the port has no path".into()),
+                _ => Err(JOINT_TARGET_MSG.into()),
             },
             g => Ok((JointTarget::Anchor(g), None)),
         };
@@ -4659,12 +4817,11 @@ fn eval_direct_joints<'a>(
         // pivot/axis from the target (non-travel); seats empty → pose = identity.
         let mut pivot = [0.0, 0.0, 0.0];
         let mut axis = [0.0, 0.0, 1.0];
-        // the EXACT pivot, axis and rest (`B-ZFIGHT` Part 2, the twin of
+        // the EXACT pivot, axis and rest (`W-ZFIGHT` Part 2, the twin of
         // `_eval_direct_joints`): computed beside the f64 ones, which become
         // their lowering at the end. `None` = INEXACT.
         let mut pivx: Option<X3> = Some(zero3x());
         let mut axx: Option<X3> = Some([XN::Exact::zero(), XN::Exact::zero(), XN::Exact::one()]);
-        let mut restx: Option<XN::Exact> = Some(XN::Exact::zero());
         // A BARE joint whose target evaluates FRAME-sorted seated its subject, so
         // the target is host-frame truth exactly as a `by:` target is
         // (`_joint_target_seats`, `evaluator.py`).
@@ -4737,21 +4894,19 @@ fn eval_direct_joints<'a>(
             axx = axx.map(|a| [a[0].neg(), a[1].neg(), a[2].neg()]);
         }
 
-        let mut dof_value = 0.0;
+        let mut law = DofLaw::default();
+        let mut dof = RestLane { rest: 0.0, x: Some(XN::Exact::zero()) };
         if let Some(node) = dof_expr.or(dof_default) {
-            match env.eval(node) {
-                Ok(Val::Num(n)) => {
-                    dof_value = n.f();
-                    restx = n.ex().cloned();
-                }
-                // A joint whose DOF expr fails to evaluate silently FREEZES at 0
-                // (`evaluator.py:4650–4656`) — the reference makes that LOUD by
-                // recording an EVAL_SKIPS row, which `ir.py:315–319` wraps as
-                // `"<shape>:joint <name>: dof frozen: <err>"`. The freeze itself
-                // was already ported; the DIAGNOSTIC is wire-visible (`.skips`),
-                // so it has to ride along byte-for-byte.
-                Err(e) => skips.push(format!("{shape}:joint {name}: dof frozen: {e}")),
-                Ok(_) => {}
+            let v = env.eval(node);
+            dof = dof_num(&v);
+            // A joint whose DOF expr fails to evaluate silently FREEZES at 0
+            // (`evaluator.py:4650–4656`) — the reference makes that LOUD by
+            // recording an EVAL_SKIPS row, which `ir.py:315–319` wraps as
+            // `"<shape>:joint <name>: dof frozen: <err>"`. The freeze itself
+            // was already ported; the DIAGNOSTIC is wire-visible (`.skips`),
+            // so it has to ride along byte-for-byte.
+            if let Err(e) = v {
+                skips.push(format!("{shape}:joint {name}: dof frozen: {e}"));
             }
         }
 
@@ -4761,11 +4916,9 @@ fn eval_direct_joints<'a>(
             let (u, _) = units::decide_units(jkind, dof_kind_raw.as_deref(), dof_expr, body);
             dof_units = Some(u);
             if jkind == "slide" && u == "fraction" {
-                dof_value *= (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
-                restx = match (restx, axx.as_ref().and_then(xlen)) {
-                    (Some(r), Some(l)) => r.mul(&l).ok(),
-                    _ => None,
-                };
+                let len = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+                law.segment = Some((len, axx.as_ref().and_then(xlen)));
+                law.on_segment(&mut dof);
             }
         }
 
@@ -4792,12 +4945,12 @@ fn eval_direct_joints<'a>(
                     // §3.7.1); the polyline underestimates every curved rail.
                     let plen = curve::path_length(exact.clone()).unwrap_or_else(|| poly_len(&pts));
                     if plen > 1e-12 {
-                        dof_value /= plen;
-                        restx = None; // a path length is INEXACT
+                        law.rail = Some(plen);
+                        law.on_rail(&mut dof);
                     }
                 }
-                let sample = curve::path_sample_at(exact.clone(), dof_value)
-                    .or_else(|| crate::pathmath::sample_polyline(&pts, dof_value));
+                let sample = curve::path_sample_at(exact.clone(), dof.rest)
+                    .or_else(|| crate::pathmath::sample_polyline(&pts, dof.rest));
                 if let Some((p, a)) = sample {
                     pivot = p;
                     axis = a;
@@ -4839,8 +4992,8 @@ fn eval_direct_joints<'a>(
         // hinge ratio → radians (a `ratio` hinge is a fraction of a full turn).
         if jkind == "hinge" && dof_kind.as_deref().is_some_and(|k| units::RATIO_KINDS.contains(&k))
         {
-            dof_value *= 2.0 * std::f64::consts::PI;
-            restx = restx.and_then(|r| r.mul(&XN::Exact::tau()).ok());
+            law.turn = true;
+            law.on_turn(&mut dof);
         }
 
         // `_set_joint_x`: the f64 values are the lowering of the exact ones
@@ -4850,9 +5003,7 @@ fn eval_direct_joints<'a>(
         if let Some(a) = &axx {
             axis = XN::lower3(a);
         }
-        if let Some(r) = &restx {
-            dof_value = r.lower();
-        }
+        DofLaw::lower(&mut dof);
 
         let domain = domain_range(&dom, env);
         let closed = path
@@ -4868,14 +5019,16 @@ fn eval_direct_joints<'a>(
             part,
             pivot,
             axis,
-            dof_value,
+            dof_value: dof.rest,
             drivers,
             dof_kind,
             domain,
             cyclic,
             path_pieces,
             parent: None,
-            x: JointX { pivot: pivx, axis: axx, rest: restx },
+            x: JointX { pivot: pivx, axis: axx, rest: dof.x },
+            law,
+            lanes: Vec::new(),
         });
     }
     out
@@ -5518,6 +5671,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         path_pieces: j.path_pieces.clone(),
         x: j.x.wire(),
         extra,
+        lanes: j.lanes.clone(),
     }
 }
 
@@ -5910,7 +6064,7 @@ fn selector_region(
     // each plane — applied by `seat_finish_region` once the region is built.
     //
     // ALWAYS a `capplanes` region, never a whole-part fallback: a cap that cannot
-    // resolve yields ZERO planes, which paints nothing and trips B-FINISH-EMPTY,
+    // resolve yields ZERO planes, which paints nothing and trips W-FINISH-EMPTY,
     // rather than silently recolouring the entire solid.
     let cap_host: Option<&Expr> = on_host.or_else(|| match (&call.kind, h) {
         (ExprKind::Call { pos, .. }, "caps") => pos.first(),
@@ -6142,6 +6296,28 @@ fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> 
     }
 }
 
+/// Does each material of the shape evaluate at each lane of `env`? One that fails
+/// refuses the compile at that value ([`shape_finishes`]).
+fn materials_hold(body: &[Stmt], env: &mut Env) -> bool {
+    let Some(l) = env.lanes.clone() else { return true };
+    let mut read: Vec<&Expr> = Vec::new();
+    for st in body {
+        if let StmtKind::Finish { material: Some(m), .. } = &st.kind {
+            match &m.kind {
+                ExprKind::List(items) => read.extend(items),
+                _ => read.push(m),
+            }
+        }
+    }
+    read.retain(|m| crate::dof_reach::expr_mentions(m, &l.names));
+    let ok = l.more.iter().all(|values| {
+        env.rebind(&l, values);
+        read.iter().all(|m| eval_material_geo(m, env).is_ok())
+    });
+    env.rebind(&l, &l.first);
+    ok
+}
+
 /// `eval_materials` (`evaluator.py:5125`) for the chart-free direct case: each
 /// `finish <subject> with:<mat|[mats]>` → a `Geo::Finish`. A `with:[…]` LIST is a
 /// per-copy `cycle` (material = its first entry).
@@ -6215,8 +6391,9 @@ fn shape_finishes(
                 None => continue,
             },
         };
-        let (mut target, specificity) =
-            finish_target(subject, &names, env, &reliefs, src);
+        let (mut target, specificity) = crate::instance_records::suspended(|| {
+            finish_target(subject, &names, env, &reliefs, src)
+        });
         // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
         // attach seat into a charted plane. Gated on the shape carrying an
         // `attach` at all — `seat_mats` is empty otherwise, exactly like the
@@ -6729,6 +6906,9 @@ struct HarvestCopy {
     /// declaration order, and whose keys are not all parts (a nested instance's
     /// BOUNDARY node owns a joint too).
     owners: Vec<(String, String)>,
+    /// `(sub-part, its host)` for each seat the sub-shape itself makes
+    /// (`Rig.attach_parent`), both namespaced per copy.
+    seats: Vec<(String, String)>,
     /// The sub-shape's own `skips`, repeated [`SUBSHAPE_EVAL_PASSES`]× (the
     /// reference evaluates the instanced body three times and each pass appends
     /// to the same sink).
@@ -6771,6 +6951,8 @@ struct InstanceBlock {
     joints: Vec<(String, Option<String>, Option<String>)>,
     /// The sub-rig's `part_owner` rows in DICT order — see [`HarvestCopy::owners`].
     owners: Vec<(String, String)>,
+    /// The sub-shape's own seats — see [`HarvestCopy::seats`].
+    seats: Vec<(String, String)>,
 }
 
 /// Snapshot a harvested copy's parts + joints into an `InstanceBlock`.
@@ -6779,6 +6961,7 @@ fn make_block(
     parts: &[PartNode],
     joints: &[JointNode],
     owners: Vec<(String, String)>,
+    seats: Vec<(String, String)>,
 ) -> InstanceBlock {
     InstanceBlock {
         st_name: instance_id.to_string(),
@@ -6788,6 +6971,7 @@ fn make_block(
             .map(|j| (j.id.clone(), j.parent.clone(), j.part.clone()))
             .collect(),
         owners,
+        seats,
     }
 }
 
@@ -6897,6 +7081,16 @@ fn instance_block_edges(
             }
         }
     }
+    // the sub-shape's own seats (`val.rig.attach_parent`)
+    for (child, parent) in &block.seats {
+        edges.push(EdgeRec {
+            kind: "attach".into(),
+            child: child.clone(),
+            parent: Some(parent.clone()),
+            part: Some(child.clone()),
+            host_part: host(),
+        });
+    }
     (edges, propagated)
 }
 
@@ -6940,6 +7134,8 @@ fn harvest_copy(
     // block (a binder-free `mirror`: one scope for both sides) or PER COPY (every
     // other stamper: one scope each).
     mid_scope: &str,
+    // The lanes that the instancing shape was asked for ([`LaneAsk`]).
+    ask: Option<&LaneAsk<'_>>,
 ) -> Result<HarvestCopy, String> {
     let InstanceRef { sub_name, sub_body, named, pos, .. } = *inst;
     // the file the SUB-SHAPE is authored in — the module's for an imported shape
@@ -7046,8 +7242,15 @@ fn harvest_copy(
     }
 
     // 2. compile the sub-shape to its OWN asset (un-posed, full provenance).
-    let sub = compile_static_with_params(
-        sub_name, sub_body, src, source, &bind, program, home.base_dir, home.resolver,
+    let sub_ask = ask.and_then(|a| {
+        let asked = argument_lanes(inst, scope, &sub_params, parent_env, a.refused);
+        if asked.is_none() {
+            a.refused.set(true);
+        }
+        asked.filter(|q| !q.params.is_empty())
+    });
+    let sub = compile_shape(
+        sub_name, sub_body, src, source, &bind, program, home.base_dir, home.resolver, sub_ask.as_ref(),
     )?;
 
     // the imports of the SUB-SHAPE's own file, for its ports and its finishes
@@ -7174,20 +7377,26 @@ fn harvest_copy(
         let axis = pose_dir(&mats, a0, law);
         let mut rest = sj.rest;
         let mut domain = sj.domain.clone();
-        let mut stretch = false;
+        let mut stretched: Option<f64> = None;
         if sj.kind == "slide" {
             let (ol, nl) = (norm(&sj.axis), norm(&axis));
             if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
                 let k = nl / ol;
                 rest = sj.rest * k;
-                stretch = true;
+                stretched = Some(k);
                 if let Some(d) = &domain {
                     domain = Some(vec![d[0] * k, d[1] * k]);
                 }
             }
         }
         // the exact record rides the instance pose (`_pose_rig`, per pipe)
-        let jx = JointX::from_wire(sj.x.as_ref()).map(|jx| pose_joint_x(&mats, law, &jx, stretch));
+        let sx = JointX::from_wire(sj.x.as_ref());
+        let jx = sx.as_ref().map(|jx| pose_joint_x(&mats, law, jx, stretched.is_some()));
+        let mut lanes = sj.lanes.clone();
+        if let Some(k) = stretched.filter(|_| !lanes.is_empty()) {
+            let exact = sx.as_ref().zip(jx.as_ref()).and_then(|(o, n)| exact_stretch(&o.axis, &n.axis));
+            stretch_lanes(&mut lanes, k, exact.as_ref());
+        }
         // a travel curve rides the instance pose too: the pieces bake through
         // it exactly as the polyline used to ride it point by point. A pose that
         // cannot be baked — a curved piece under a non-similarity, §E.6 — falls
@@ -7244,6 +7453,7 @@ fn harvest_copy(
             path_pieces,
             x: None,
             extra: jextra,
+            lanes,
         });
         if let Some(jx) = &jx {
             set_joint_node_x(joints.last_mut().expect("just pushed"), jx);
@@ -7307,6 +7517,15 @@ fn harvest_copy(
     // its keys include the sub's own nested-instance BOUNDARY nodes — neither of
     // which can be recovered from `sub.parts`. The sub's `part-owner` EDGES are that
     // dict, emitted in order, so read them back.
+    // The sub-shape's OWN seats (`analyze_shape_relations(sub).attach_parent`). The
+    // sub's `attach` EDGES hold more: a seat that a joint makes, which the reference
+    // does not carry up.
+    let rel = relations::analyze_shape_relations(sub_body);
+    let seats: Vec<(String, String)> = rel
+        .attach_parent_order
+        .iter()
+        .filter_map(|c| rel.attach_parent.get(c)?.as_ref().map(|h| (ns(c), ns(h))))
+        .collect();
     let owners: Vec<(String, String)> = sub
         .edges
         .iter()
@@ -7326,6 +7545,7 @@ fn harvest_copy(
         anchors,
         finishes,
         owners,
+        seats,
         skips: sub
             .skips
             .iter()
@@ -7337,6 +7557,76 @@ fn harvest_copy(
         // filled in by the combinator level that laid this copy's stamp.
         stamp: None,
     })
+}
+
+/// What the lanes of the instancing shape ask of the sub-shape of one copy: the
+/// params whose argument reads a lane name, and their value at each lane. `None`
+/// refuses the lanes: a value is not a number there, or it is not the scalar
+/// arithmetic that [`crate::dof_reach::dof_only`] saw.
+fn argument_lanes<'s>(
+    inst: &InstanceRef,
+    scope: &StampScope,
+    sub_params: &[(&str, Option<&str>, Option<&Expr>)],
+    env: &mut Env,
+    refused: &'s Cell<bool>,
+) -> Option<LaneAsk<'s>> {
+    let mut out = LaneAsk { params: Vec::new(), more: Vec::new(), refused };
+    let Some(l) = env.lanes.clone() else { return Some(out) };
+    // a call that is written at the top of the file reads no param
+    let Scope::Locals(depth) = inst.at else { return Some(out) };
+    if scope.file {
+        return Some(out);
+    }
+    let levels = &scope.levels[..depth / 2];
+    let mut names = l.names.clone();
+    for (_, locals) in levels {
+        crate::dof_reach::block_reach(locals, &mut names);
+    }
+    let mut args: Vec<&Expr> = Vec::new();
+    for (i, (pname, _, default)) in sub_params.iter().enumerate() {
+        let given = inst.named.iter().find(|(n, _)| n == pname).map(|(_, e)| e).or_else(|| inst.pos.get(i));
+        let Some(e) = given.or(*default) else { continue };
+        if crate::dof_reach::expr_mentions(e, &names) {
+            given?; // a default of the sub-shape: nobody looked at what it reads
+            out.params.push(pname.to_string());
+            args.push(e);
+        }
+    }
+    if args.is_empty() {
+        return Some(out);
+    }
+    // The block `let`s that read a lane name, each with the frame that holds it.
+    let mut block: Vec<(usize, &str, &Expr)> = Vec::new();
+    for (k, (_, locals)) in levels.iter().enumerate() {
+        for st in *locals {
+            match &st.kind {
+                StmtKind::Let { name, value, .. } if names.contains(name) => {
+                    block.push((2 * k + 1, name, value));
+                }
+                _ => {}
+            }
+        }
+    }
+    let kept = env.kept_entries(&l);
+    let mut saved: Vec<Option<Val>> = Vec::new();
+    let ok = l.more.iter().all(|values| {
+        env.rebind(&l, values);
+        for (i, (frame, name, value)) in block.iter().enumerate() {
+            let Ok(v) = env.eval_in(Scope::Locals(frame + 1), value) else { return false };
+            let old = env.rebind_local(*frame, name, v);
+            if i == saved.len() {
+                saved.push(old);
+            }
+        }
+        let at: Option<Vec<Num>> =
+            args.iter().map(|e| env.eval_in(inst.at, e).and_then(val_numx).ok()).collect();
+        at.map(|v| out.more.push(v)).is_some()
+    });
+    env.rebind(&l, &l.first);
+    for ((frame, name, _), old) in block.iter().zip(saved) {
+        env.rebind_local(*frame, name, old?);
+    }
+    (ok && env.kept_entries(&l) == kept).then_some(out)
 }
 
 /// The `InstanceNode` for a boundary `st_name` (source_ref = the instancing part
@@ -7365,6 +7655,7 @@ fn harvest_instance(
     // The INSTANCING shape's own source text — where the arguments are authored.
     parent_src: &str,
     cls: &Classifier,
+    ask: Option<&LaneAsk<'_>>,
 ) -> Result<Harvest, String> {
     let prefix = format!("{st_name}::");
     let outer_extra = cls.part_extra(value, st_name, parent_env);
@@ -7380,6 +7671,7 @@ fn harvest_instance(
         Some(&outer_extra),
         None,
         &prefix,
+        ask,
     )?;
     // An ANONYMOUS mount subject (`spin searchlight_head to:… by:foot`, `slide
     // drawer(w:…) to:… by:runner`) has NO `part` statement, and `_instance_asset`
@@ -7398,7 +7690,7 @@ fn harvest_instance(
             j.extra = combinator_joint_extra(Value::Null);
         }
     }
-    let block = make_block(st_name, &c.parts, &c.joints, c.owners.clone());
+    let block = make_block(st_name, &c.parts, &c.joints, c.owners.clone(), c.seats.clone());
     Ok(Harvest {
         parts: c.parts,
         joints: c.joints,
@@ -7734,7 +8026,7 @@ fn call_argx(call: &Expr, i: usize, name: &str, default: Num, env: &mut Env) -> 
 /// A primitive arg by position OR colon-name as a 3-vector (`_v3x` of
 /// `_parg`: a scalar broadcasts to all three lanes, a Frame/axis anchor yields
 /// its origin), else the origin. Each EXACT component stays exact (the IR 6.0
-/// switch ON; `B-ZFIGHT` Part 2); the default origin is exact too.
+/// switch ON; `W-ZFIGHT` Part 2); the default origin is exact too.
 fn call_arg_v3x(call: &Expr, i: usize, name: &str, env: &mut Env) -> Result<[Num; 3], String> {
     let z = || [Num::int(0), Num::int(0), Num::int(0)];
     let ExprKind::Call { pos, named, .. } = &call.kind else {
@@ -8626,6 +8918,7 @@ fn harvest_comb_level(
     parent_body: &[Stmt],
     out: &mut Vec<HarvestCopy>,
     skips: &mut Vec<String>,
+    ask: Option<&LaneAsk<'_>>,
 ) -> Result<(), String> {
     let here = comb.scope.here();
     // `_stamp_by_port` (`evaluator.py:2537`): the stamping family's seat selector.
@@ -8689,6 +8982,7 @@ fn harvest_comb_level(
                     parent_body,
                     out,
                     skips,
+                    ask,
                 )
             })?;
             StampScope::close(parent_env);
@@ -8728,6 +9022,7 @@ fn harvest_comb_level(
             } else {
                 &level_prefix
             },
+            ask,
         )?;
         StampScope::close(parent_env);
         copy.stamp = Some(stamp.clone());
@@ -8758,6 +9053,7 @@ fn harvest_combinator(
     parent_env: &mut Env,
     parent_body: &[Stmt],
     cls: &Classifier,
+    ask: Option<&LaneAsk<'_>>,
 ) -> Result<Harvest, String> {
     let mut skips = Vec::new();
     let mut copies = Vec::new();
@@ -8773,12 +9069,14 @@ fn harvest_combinator(
             parent_body,
             &mut copies,
             &mut skips,
+            ask,
         )
     })?;
     let mut parts = Vec::new();
     let mut joints = Vec::new();
     let mut finishes = Vec::new();
     let mut owners: Vec<(String, String)> = Vec::new();
+    let mut seats: Vec<(String, String)> = Vec::new();
     // `_distribute_attach`'s per-copy inputs (`group.stamps` + the copy-namespaced
     // port records). Published only when EVERY copy came from this one level — a
     // nested combinator leaves a copy without its own stamp, and its ports sit one
@@ -8789,6 +9087,7 @@ fn harvest_combinator(
         joints.extend(c.joints);
         finishes.extend(c.finishes);
         owners.extend(c.owners);
+        seats.extend(c.seats);
         skips.extend(c.skips);
         match (&mut dist, c.stamp) {
             (Some(d), Some(m)) => {
@@ -8809,7 +9108,7 @@ fn harvest_combinator(
         j.extra = jextra.clone();
         j.mount = None;
     }
-    let block = make_block(st_name, &parts, &joints, owners);
+    let block = make_block(st_name, &parts, &joints, owners, seats);
     Ok(Harvest {
         parts,
         joints,
@@ -8938,6 +9237,7 @@ fn harvest_chain(
     parent_env: &mut Env,
     parent_body: &[Stmt],
     cls: &Classifier,
+    ask: Option<&LaneAsk<'_>>,
 ) -> Result<Harvest, String> {
     // `chain` takes ONE body (the sequential fold has no cycling form).
     let inst = instance_of(comb.body_at(0), &comb.scope, comb.scope.here(), home, imports)
@@ -8948,6 +9248,7 @@ fn harvest_chain(
     let mut joints = Vec::new();
     let mut finishes = Vec::new();
     let mut owners: Vec<(String, String)> = Vec::new();
+    let mut seats: Vec<(String, String)> = Vec::new();
     let mut skips: Vec<String> = Vec::new();
     let mut acc_z = 0.0f64; // the running top of the laid-down chain (segment bases)
     let mut prev_leaf: Option<String> = None; // previous copy's leaf joint (namespaced)
@@ -8986,6 +9287,7 @@ fn harvest_chain(
             // `chain` is a sequential fold: the reference evaluates the body per
             // copy (`_stamp_frames`), so each copy takes its own scope.
             &prefix,
+            ask,
         )?;
         StampScope::close(parent_env);
         // 3. cross-copy leaf-joint wire: THIS copy's leaf (computed BEFORE the
@@ -9005,6 +9307,7 @@ fn harvest_chain(
         joints.extend(c.joints);
         finishes.extend(c.finishes);
         owners.extend(c.owners);
+        seats.extend(c.seats);
         skips.extend(c.skips);
         // anchors are DROPPED for a combinator (not a resolvable sub-shape call).
         acc_z += (zmax - zmin) + gap;
@@ -9019,7 +9322,7 @@ fn harvest_chain(
         j.extra = jextra.clone();
         j.mount = None;
     }
-    let block = make_block(st_name, &parts, &joints, owners);
+    let block = make_block(st_name, &parts, &joints, owners, seats);
     Ok(Harvest {
         parts,
         joints,
@@ -9270,6 +9573,26 @@ mod tests {
         assert_eq!(byte_to_linecol(n, 2), (1, 3)); // \r is a column on line 1
         assert_eq!(byte_to_linecol(n, 4), (2, 1)); // c — first col of line 2
         assert_eq!(byte_to_linecol(n, 5), (2, 2)); // d
+    }
+
+    /// The kept line starts give what a walk from the start of the text gives, at
+    /// each byte of several texts in turn.
+    #[test]
+    fn the_line_index_is_the_walk() {
+        fn walk(src: &str, byte: usize) -> (i64, i64) {
+            let (mut line, mut col) = (1, 1);
+            for (_, ch) in src.char_indices().take_while(|(i, _)| *i < byte) {
+                (line, col) = if ch == '\n' { (line + 1, 1) } else { (line, col + 1) };
+            }
+            (line, col)
+        }
+        let texts: Vec<String> =
+            (0..11).map(|k| format!("{}a∪\t▷b\r\n\n√x{k}\n", "\n é".repeat(k))).chain([String::new()]).collect();
+        for byte in 0..60 {
+            for t in &texts {
+                assert_eq!(byte_to_linecol(t, byte), walk(t, byte as usize), "{t:?} at {byte}");
+            }
+        }
     }
 
     /// E-SHADOW-HEAD at evaluation (RATIFIED by Alex 2026-10-21): the compile

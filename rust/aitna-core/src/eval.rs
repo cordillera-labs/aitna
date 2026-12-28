@@ -243,7 +243,7 @@ impl Mark {
 #[derive(Clone, Debug)]
 pub enum Val {
     /// A scalar: an exact value with its lowering, or an INEXACT f64
-    /// (`exactnum::Num`; `B-ZFIGHT` Part 2). It dereferences to its f64.
+    /// (`exactnum::Num`; `W-ZFIGHT` Part 2). It dereferences to its f64.
     Num(Num),
     /// A tuple/vector of scalars (`(a, b, c)`); it dereferences to the f64
     /// lowerings of its components.
@@ -319,7 +319,7 @@ impl Val {
     }
     /// `_v3x` (`evaluator.py`): [`Val::v3`] with each EXACT component kept
     /// exact — the vector coercion of the sites whose values stay exact in the
-    /// first scope of `B-ZFIGHT` Part 2 (a transform's parameters, a prim's
+    /// first scope of `W-ZFIGHT` Part 2 (a transform's parameters, a prim's
     /// size, a layout's offset).
     pub(crate) fn v3x(&self) -> Result<[Num; 3], String> {
         match self {
@@ -658,6 +658,24 @@ pub struct Env<'a> {
     /// not 0, an inner call can reach another declaration than the one the memo
     /// read, so [`Env::call_user_fn`] does not use the memo.
     local_fns: usize,
+    /// The further values of the shape's params that the harvest evaluates the
+    /// arguments of an instance at.
+    pub(crate) lanes: Option<Rc<Lanes>>,
+}
+
+/// More values of some params of a shape, one LANE for each. A compile gives the
+/// rest of each joint at each lane beside the compile itself
+/// ([`crate::compile::joint_rests`]).
+pub(crate) struct Lanes {
+    pub(crate) params: Vec<String>,
+    /// The values that the compile itself binds.
+    pub(crate) first: Vec<Num>,
+    /// Per lane, the value of each of `params`.
+    pub(crate) more: Vec<Vec<Num>>,
+    /// The `let`s of the shape that read one of `params`.
+    pub(crate) lets: HashSet<String>,
+    /// `params` and `lets`.
+    pub(crate) names: HashSet<String>,
 }
 
 /// The angle unit a literal carries: the slot of its value in [`Env::lits`].
@@ -758,6 +776,7 @@ impl<'a> Env<'a> {
             memo: FnMemo::default(),
             fn_ids,
             local_fns: 0,
+            lanes: None,
         }
     }
 
@@ -1124,16 +1143,27 @@ impl<'a> Env<'a> {
         (self.cache.clone(), self.cache_file.clone())
     }
 
-    /// Give the `param` `name` another value. `readers` are the names whose value
-    /// reads it ([`crate::dof_reach::dof_only`]); their memo entries go. The rest
-    /// of the environment stays, so the caller must know that nothing else read
-    /// the old value.
-    pub(crate) fn rebind(&mut self, name: &str, v: Num, readers: &HashSet<String>) {
-        self.binding.insert(name.to_string(), v);
+    /// Give the params of `l` the values of one lane. The memo entries of
+    /// [`Lanes::lets`] go. The rest of the environment stays, so the caller must know
+    /// that nothing else read the old values ([`crate::dof_reach::dof_only`]).
+    pub(crate) fn rebind(&mut self, l: &Lanes, values: &[Num]) {
+        for (n, v) in l.params.iter().zip(values) {
+            self.binding.insert(n.clone(), v.clone());
+        }
         self.memo.forget_scoped();
-        for n in readers {
+        for n in &l.lets {
             self.cache.remove(n);
         }
+    }
+
+    /// How many memo entries stay valid when the params of `l` change.
+    pub(crate) fn kept_entries(&self, l: &Lanes) -> usize {
+        self.cache.keys().filter(|n| !l.lets.contains(*n)).count() + self.cache_file.len()
+    }
+
+    /// Bind `name` again in the local frame `at`, and return the old value.
+    pub(crate) fn rebind_local(&mut self, at: usize, name: &str, v: Val) -> Option<Val> {
+        self.locals.rebind(at, name, v)
     }
 
     /// Restore a [`Env::memo_snapshot`].
@@ -1793,7 +1823,7 @@ impl<'a> Env<'a> {
                             | crate::compile::AnchorGeom::Rail(g),
                         ) => return Ok(Val::Geo(g.clone())),
                         Some(&crate::compile::AnchorGeom::Segment { a, b }) => {
-                            return Ok(segment_val(a, b))
+                            return Ok(segment_val(a, b, None))
                         }
                         _ => {}
                     }
@@ -2507,6 +2537,7 @@ impl<'a> Env<'a> {
                             Geo::Path {
                                 pts: json!(arr),
                                 pieces: Vec::new(),
+                                seg: None,
                             }
                         }
                     };
@@ -3414,7 +3445,7 @@ impl<'a> Env<'a> {
                 let v = [vx[0].f(), vx[1].f(), vx[2].f()];
                 let live = [v[0].abs() > 1e-6, v[1].abs() > 1e-6, v[2].abs() > 1e-6];
                 let nlive = live.iter().filter(|&&hit| hit).count();
-                // the exact reflection of an exact normal (`B-ZFIGHT` Part 2):
+                // the exact reflection of an exact normal (`W-ZFIGHT` Part 2):
                 // H = I − 2nnᵀ/(n·n) is rational, with no square root
                 if nlive > 0 {
                     if let (Some(a), Some(b), Some(c)) = (vx[0].ex(), vx[1].ex(), vx[2].ex()) {
@@ -3692,7 +3723,7 @@ impl<'a> Env<'a> {
         // A comparison is a discrete operation (`_ev_Bin`): `1` or `0`, decided
         // on the exact values when both are exact, else on the f64 (ruling Q9;
         // TECH_DEBT "The Rust evaluator refuses a comparison operator", closed
-        // by `B-ZFIGHT` Part 2).
+        // by `W-ZFIGHT` Part 2).
         if matches!(op, "<" | ">" | "<=" | ">=" | "==" | "!=") {
             let (Val::Num(x), Val::Num(y)) = (&a, &b) else {
                 return Err(format!("unsupported binary op '{op}'"));
@@ -3807,7 +3838,7 @@ impl<'a> Env<'a> {
         check_transform_arity(head, pos.len())?;
         match head {
             // `move`/`rot*`/`rotate`/`scale` keep exact parameters exact (the IR
-            // 6.0 switch ON): the matrix carries its chain (`B-ZFIGHT` Part 2).
+            // 6.0 switch ON): the matrix carries its chain (`W-ZFIGHT` Part 2).
             "move" => {
                 let v = self.eval(&pos[0])?.v3x()?;
                 Ok(apply_mat(subj, Mat4::translate_n(&v)))
@@ -4324,6 +4355,7 @@ impl<'a> Env<'a> {
                         u: [1.0, 0.0, 0.0],
                         v: [0.0, 1.0, 0.0],
                     }],
+                    seg: None,
                 })))
             }
             // `arc((cx,cy,cz), r, a0, a1)` — an open circular arc in a Z-plane,
@@ -4352,6 +4384,7 @@ impl<'a> Env<'a> {
                         u: [1.0, 0.0, 0.0],
                         v: [0.0, 1.0, 0.0],
                     }],
+                    seg: None,
                 })))
             }
             // `polyline([p0, p1, …])` — an open sampled polyline (`_call_polyline`).
@@ -4371,6 +4404,7 @@ impl<'a> Env<'a> {
                 Ok(Val::Geo(Box::new(Geo::Path {
                     pts: json!(pts),
                     pieces: line_pieces(&v3s),
+                    seg: None,
                 })))
             }
             // `catmull [p0, p1, …]` — the SMOOTH sibling of `polyline`: a uniform
@@ -4400,6 +4434,7 @@ impl<'a> Env<'a> {
                 Ok(Val::Geo(Box::new(Geo::Path {
                     pts: json!(pts),
                     pieces,
+                    seg: None,
                 })))
             }
             // `elbow from:a via:c to:b [fillet:r]` — a corner path (`_call_elbow`,
@@ -4436,6 +4471,7 @@ impl<'a> Env<'a> {
                     return Ok(Val::Geo(Box::new(Geo::Path {
                         pts,
                         pieces: vec![Piece::Line { a, b }, Piece::Line { a: b, b: c }],
+                        seg: None,
                     })));
                 }
                 let trim = |p: [f64; 3]| -> [f64; 3] {
@@ -4470,6 +4506,7 @@ impl<'a> Env<'a> {
                         Piece::QuadBez { p0: p1, p1: b, p2 },
                         Piece::Line { a: p2, b: c },
                     ],
+                    seg: None,
                 })))
             }
             // `quad w h?` — a filled planar rectangle (`_call_quad`); `h` defaults
@@ -4510,6 +4547,7 @@ impl<'a> Env<'a> {
                         [-w, h, 0.0],
                         [-w, -h, 0.0],
                     ]),
+                    seg: None,
                 })))
             }
             // `revolve(profile, angle?)` — an open meridian lathed about Z into a
@@ -4694,9 +4732,11 @@ impl<'a> Env<'a> {
             // along …` WOULD diverge here (`{"$":"Path",…}` for `["segment",…]`); that
             // needs those fields widened to a raw `Value`, not another `Geo` variant.
             "segment" => {
-                let a = self.eval(arg(pos, 0, "segment")?)?.v3()?;
-                let b = self.eval(arg(pos, 1, "segment")?)?.v3()?;
-                Ok(segment_val(a, b))
+                let a = self.eval(arg(pos, 0, "segment")?)?.v3x()?;
+                let b = self.eval(arg(pos, 1, "segment")?)?.v3x()?;
+                let ends = crate::compile::ex3n(&a).zip(crate::compile::ex3n(&b));
+                let f3 = |p: &[Num; 3]| [p[0].f(), p[1].f(), p[2].f()];
+                Ok(segment_val(f3(&a), f3(&b), ends.map(|(a, b)| [a, b])))
             }
             // `axis(<segment>|<vec>)` (`_call_axis`, evaluator.py:1129) — a rotation
             // line. A `segment` argument gives the CHORD's midpoint and direction;
@@ -5176,7 +5216,7 @@ impl<'a> Env<'a> {
             self.hull_items(e, &mut items, &mut loose)?;
         }
         if !loose.is_empty() {
-            items.push(Geo::Path { pts: json!(loose), pieces: Vec::new() });
+            items.push(Geo::Path { pts: json!(loose), pieces: Vec::new(), seg: None });
         }
         let geo = Geo::Hull { items };
         match crate::hull::flat_points(&geo).map(|pts| crate::hull::span(&pts).0) {
@@ -5916,7 +5956,7 @@ fn const_num(name: &str) -> Option<Num> {
     Some(Num::from(f))
 }
 
-/// A numeric literal: the exact value of its TEXT (`B-ZFIGHT` Part 2).
+/// A numeric literal: the exact value of its TEXT (`W-ZFIGHT` Part 2).
 fn parse_lit(s: &str) -> Result<Num, String> {
     Exact::literal(s).map(Num::exact)
 }
@@ -6002,11 +6042,12 @@ fn check_loft_args(npos: usize, nlist: Option<usize>, named: &[(String, Expr)]) 
     }
 }
 
-/// The value of `segment(a, b)`: a path of one line.
-fn segment_val(a: [f64; 3], b: [f64; 3]) -> Val {
+/// The value of `segment(a, b)`: a path of one line, with its exact ends.
+fn segment_val(a: [f64; 3], b: [f64; 3], x: Option<[[Exact; 3]; 2]>) -> Val {
     Val::Geo(Box::new(Geo::Path {
         pts: json!([vec_json(a), vec_json(b)]),
         pieces: vec![Piece::Line { a, b }],
+        seg: Some(std::rc::Rc::new(crate::geo::SegEnds(x))),
     }))
 }
 
@@ -6267,7 +6308,7 @@ fn mat_of(node: &Geo) -> Mat4 {
         if m.len() == 16 {
             let mut arr = [0.0f64; 16];
             arr.copy_from_slice(&m[..16]);
-            // the exact form rides along (`B-ZFIGHT` Part 2)
+            // the exact form rides along (`W-ZFIGHT` Part 2)
             return Mat4 { m: arr, x: x.clone() };
         }
     }
@@ -6499,7 +6540,7 @@ fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
             frames
                 .iter()
                 .map(|f| {
-                    // exact frames and an exact pose stay exact (`B-ZFIGHT` Part 2)
+                    // exact frames and an exact pose stay exact (`W-ZFIGHT` Part 2)
                     if let Some(m) = exact_frame_pose(f, &mat) {
                         return m;
                     }
@@ -6615,6 +6656,7 @@ mod fold_tests {
         let path = Geo::Path {
             pts: json!([[0.5, 0.0, -0.5], [0.5, 0.0, 0.5]]),
             pieces: Vec::new(),
+            seg: None,
         };
         assert!(matches!(revolve_or_fold(path, &TAU.into()), Geo::Revolve { .. }));
     }

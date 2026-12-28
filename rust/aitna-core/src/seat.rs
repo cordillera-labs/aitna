@@ -1090,7 +1090,7 @@ pub const ERR_AT_SHAPE: &str = "attach at: expects a `(u,v)` pair";
 /// `evaluator.py:1116` — a `to:` that is neither a Frame, an Axis nor a Surface.
 pub const ERR_TO_SORT: &str = "attach `to:` must evaluate to a Frame or Surface";
 
-// ── the seat DECLINE sentences (`B-SEAT-APPROX`, DECISIONS "§F.1 closed") ──
+// ── the seat DECLINE sentences (`I-SEAT-APPROX`, DECISIONS "§F.1 closed") ──
 //
 // Each names one cause the depth law declines for, in the reference's own
 // words (`chart.py::seat_inset` / `evaluator.py::_seat_inset`). The geometry

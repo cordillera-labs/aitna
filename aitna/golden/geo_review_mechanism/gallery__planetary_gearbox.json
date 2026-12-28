@@ -1,0 +1,28 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 87,
+  "ok": true,
+  "parts": [
+    "carrier",
+    "housing",
+    "screws",
+    "sun",
+    "train__0__pin",
+    "train__0__rollers",
+    "train__0__wheel",
+    "train__1__pin",
+    "train__1__rollers",
+    "train__1__wheel",
+    "train__2__pin",
+    "train__2__rollers",
+    "train__2__wheel",
+    "train__3__pin",
+    "train__3__rollers",
+    "train__3__wheel"
+  ],
+  "pieces": 1,
+  "rel": "aitna/gallery/planetary_gearbox.aitna",
+  "shape": "planetary_gearbox",
+  "tier": "mechanism"
+}

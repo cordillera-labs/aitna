@@ -23,7 +23,7 @@ Vec = Tuple[float, float, float]
 class Mat4:
     """A row-major 4x4 affine matrix.
 
-    **The exact form (`B-ZFIGHT` Part 2, changes 3 and 4).** With the IR 6.0
+    **The exact form (`W-ZFIGHT` Part 2, changes 3 and 4).** With the IR 6.0
     switch ON, a matrix built from exact parameters carries them: `x` holds
     the 16 entries as exact values (`aitna/exactnum.py`), and `ops` holds the
     CHAIN of factors that built it, in order (`("translate", v)`,
@@ -51,7 +51,7 @@ class Mat4:
         elif x is None:
             # a matrix given entry by entry is INEXACT: its entries are
             # lowered. The exact matrices are the constructors below, a closed
-            # list (the first scope of `B-ZFIGHT` Part 2): translate, scale,
+            # list (the first scope of `W-ZFIGHT` Part 2): translate, scale,
             # rot, axis_angle, reflect, and the products and inverses of them.
             if any(type(e) is _N.Exact for e in m):
                 m = [float(e) for e in m]
@@ -345,7 +345,7 @@ _XI = tuple(_N.Exact.rat(1) if i in (0, 5, 10, 15) else _N.Exact.rat(0)
 class Prim:
     kind: str                       # box/cyl/cone/sphere/prism/disc/quad/annulus/sector/plane
     params: dict = field(default_factory=dict)
-    # the EXACT value of each param that is exact (`B-ZFIGHT` Part 2):
+    # the EXACT value of each param that is exact (`W-ZFIGHT` Part 2):
     # `params` holds its f64 lowering, which every consumer reads; the 6.0 wire
     # writes this value in its place. None when no param is exact.
     x: Optional[dict] = field(default=None, compare=False, repr=False,
@@ -877,11 +877,15 @@ def prov_id(span) -> int:
     """A deterministic NONZERO 31-bit id for a source span (0 is reserved for
     'unstamped'). Pure function of position, so the same operand hashes the same
     across evaluations — which is what lets the forward selector and the realize
-    pass agree without sharing objects."""
+    pass agree without sharing objects. A fifth element names the call of the `fn`
+    whose body holds the span (`evaluator._CALL_SITE`)."""
     if not span:
         return 0
-    l, c, el, ec = span
-    h = (int(l) * 1_000_003 + int(c) * 1009 + int(el) * 101 + int(ec)) & 0x7FFFFFFF
+    l, c, el, ec, *call = span
+    h = int(l) * 1_000_003 + int(c) * 1009 + int(el) * 101 + int(ec)
+    for site in call:                     # a node of a `fn` body: which call made it
+        h = h * 31 + int(site)
+    h &= 0x7FFFFFFF
     return h or 1
 
 
