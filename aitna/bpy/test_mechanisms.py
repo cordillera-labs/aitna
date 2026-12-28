@@ -16,7 +16,6 @@ reviews with zero warnings. The `TEETH` rows pin both halves of that.
 import io
 import itertools
 import os
-import re
 import sys
 import tempfile
 from contextlib import redirect_stdout
@@ -44,7 +43,8 @@ SAMPLES = 3        # poses inside the DOF box, on top of its corners
 RAYS = (Vector((0.31, 0.17, 0.935)), Vector((-0.62, 0.55, -0.56)))
 
 # {shape: {part: (volume, (min corner), (max corner))}} of the
-# default BEFORE the sizes became parameters.
+# default BEFORE the sizes became parameters. One exception: `strut`'s piston, whose
+# eye is joined to its rod since 2026-12-28 (DECISIONS, "The mechanism library").
 DEFAULTS = {
     "clevis": {
         "bracket": (0.000858585, (-0.09, -0.07, 0.0), (0.09, 0.07, 0.105)),
@@ -61,7 +61,7 @@ DEFAULTS = {
     },
     "strut": {
         "sleeve": (0.000279086, (-0.045, -0.045, 0.0), (0.045, 0.045, 0.16)),
-        "piston": (0.000326984, (-0.024, -0.03, 0.07), (0.024, 0.03, 0.29)),
+        "piston": (0.000323708, (-0.024, -0.03, 0.07), (0.024, 0.03, 0.2835)),
     },
     "guide": {
         "rail": (0.00261384, (-0.3, -0.05, 0.0), (0.3, 0.05, 0.085)),
@@ -256,12 +256,7 @@ def problems(src, base=T.LIB):
         Rnd._surface_probes = shipped
     for o in objs:
         count, open_edges = pieces(o)
-        # at `eye_sink` 0, the default, the ram's eye only touches its rod: the
-        # weld reads that line as two pieces, or as one edge with four faces
-        sink = re.search(r"eye_sink: ([\d.]+)", src)
-        touching = o.name.endswith("__piston") and not (sink and float(sink[1]))
-        if (count, open_edges) != (1, 0) and not (
-                touching and (count, open_edges) in ((2, 0), (1, 1))):
+        if (count, open_edges) != (1, 0):
             found.append(f"{o.name}: {count} pieces, {open_edges} open edges")
     return found + penetrations(sd, objs)
 

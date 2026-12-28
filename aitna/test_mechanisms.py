@@ -35,15 +35,15 @@ MECHANISMS = (
      ("foot", "pad", "tip")),
     ("double_clevis", "yoke", {"swing": (-2.5, 2.5), "lift": (-1.5, 1.8)},
      ("foot", "pad")),
-    ("piston_ram", "strut", {"reach": (-0.5, 1.5)}, ("foot", "pad", "pad_end", "eye_ax")),
-    ("rail_slide", "guide", {"travel": (-0.5, 1.5)}, ("foot", "pad", "pad_end", "saddle")),
+    ("piston_ram", "strut", {"reach": (-0.5, 1.5)}, ("foot", "pad", "eye_ax")),
+    ("rail_slide", "guide", {"travel": (-0.5, 1.5)}, ("foot", "pad", "saddle")),
     ("u_joint", "cardan", {"rock": (-1.5, 1.5), "sway": (-1.5, 1.5)},
      ("foot", "pad")),
     ("two_joint_arm", "arm", {"shoulder": (-3.0, 3.0), "elbow": (-3.0, 3.0)},
      ("foot", "pad")),
     ("walker_leg", "leg", {"swing": (-3.0, 3.0), "wheel_turn": (0, 6.28)},
      ("foot", "pad")),
-    ("rail_carriage", "on_rail", {"travel": (-0.5, 1.5)}, ("foot", "pad", "pad_end")),
+    ("rail_carriage", "on_rail", {"travel": (-0.5, 1.5)}, ("foot", "pad")),
     ("rail_carriage", "on_curve", {"travel": (-0.5, 1.5)},
      ("foot", "pad", "centre_ax")),
     ("cleat_belt", "belt", {"drive": (0, 1)}, ("foot", "pad")),
@@ -118,31 +118,66 @@ fixture = shape {{
 '''
 
 
-# the chain of three, and what must ride what: (payload part, host part)
+# (file, shape, drivers, ((payload part, host part), …)): each payload must keep its
+# place on its host at every pose (opsem section 5, "A port carries")
+PROBE = os.path.join(LIB, "port_carry_probe.aitna")
 CHAIN = os.path.join(LIB, "mechanism_chain.aitna")
-CHAIN_RIDES = (("arm__bracket", "guide__carriage"), ("ram_plate", "arm__tongue"),
-               ("ram__sleeve", "arm__tongue"))
+RIDES = (
+    (CHAIN, (("arm__bracket", "guide__carriage"), ("ram__sleeve", "arm__tongue"))),
+    (PROBE, (("second__base", "first__arm"), ("third__base", "second__arm"),
+             ("plate", "third__arm"), ("button", "plate"), ("studs", "first__arm"),
+             ("lamp", "head__arm"), ("link__base", "first__arm"),
+             ("sign", "third__base"))),
+)
+
+# a port that a nested instance forwards, and a hand-built port that names no part
+NESTED = f'''import "{os.path.join(LIB, "clevis_hinge")}" as ch
+double = shape {{
+  param first: angle in 0..1.5 = 0
+  part lower = ch.clevis(bend: first)
+  part upper = ch.clevis(bend: 1 - first / 2)
+  attach upper to:lower.pad by:upper.foot
+  anchor pad = upper.pad
+  anchor loose = frame(origin: (0, 0, 1), normal: (0, 0, 1))
+}}
+fixture = shape {{
+  param cycle: angle in 0..1.5 = 0
+  part unit = double(first: cycle) |> move((0.5, 0, 0))
+  part tip = cube(0.02)
+  attach tip to:unit.pad
+  part stays = cube(0.02)
+  attach stays to:unit.loose
+}}
+'''
 
 
-def chain_drift(samples=12):
-    """[text] for each payload that leaves its host's moving part. The pose of
-    the payload in the frame of its host must be the same at every `cycle`."""
-    nodes = parse(open(CHAIN).read())
+def drift(src, rides, samples=12):
+    """[text] for each payload that leaves its host. The pose of the payload in the
+    frame of its host must be the same at every value of the drivers."""
+    nodes = parse(src)
     shape = nodes[-1]
     _, joints, owner = E.eval_assembly(shape, {}, program=nodes, base_dir=LIB)
-    out, moved = [], 0.0
-    for payload, host in CHAIN_RIDES:
+    drivers = E.shape_params(shape, nodes, LIB)
+    out = []
+    for payload, host in rides:
+        moved = 0.0
         for i in range(samples):
-            dofs = E.dof_values(shape, {"cycle": 6.28 * i / samples}, nodes, LIB)
-            worlds = rigmath.part_worlds(joints, owner, dofs)
-            a, b = worlds[payload].rows(), worlds[host].rows()
-            drift = max(abs(x - y) for p, q in zip(a, b) for x, y in zip(p, q))
-            if drift > 1e-9:
-                out.append(f"{payload} leaves {host} by {drift:.4f}")
+            at = {k: d["domain"][0] + (d["domain"][1] - d["domain"][0])
+                  * ((i + 1) * (n + 1) * 0.6180339887 % 1)
+                  for n, (k, d) in enumerate(drivers.items())}
+            worlds = rigmath.part_worlds(
+                joints, owner, E.dof_values(shape, at, nodes, LIB))
+            if payload not in worlds or host not in worlds:
+                out.append(f"{payload} or {host} has no joint")
                 break
+            a, b = worlds[payload].rows(), worlds[host].rows()
             moved = max(moved, *(abs(a[r][3]) for r in range(3)))
-    if moved < 0.1:
-        out.append("the chain did not move, so this test shows nothing")
+            if max(abs(x - y) for p, q in zip(a, b) for x, y in zip(p, q)) > 1e-9:
+                out.append(f"{payload} leaves {host}")
+                break
+        else:
+            if moved < 0.01:
+                out.append(f"{payload} did not move, so this shows nothing")
     return out
 
 
@@ -172,8 +207,15 @@ def main():
                 failed.append(f"{shape} [{label}]: {found}")
             else:
                 passed += 1
-    for label, found in (("chain of three", _problems(open(CHAIN).read())),
-                         ("chain of three: every payload rides", chain_drift())):
+    rows = [("chain of three", _problems(open(CHAIN).read()))]
+    rows += [(f"rides: {os.path.basename(path)}", drift(open(path).read(), rides))
+             for path, rides in RIDES]
+    rows.append(("rides: a forwarded port",
+                 drift(NESTED, (("tip", "unit__upper__tongue"),))))
+    rows.append(("a hand-built port stays with its instance",
+                 [] if drift(NESTED, (("stays", "unit__upper__tongue"),)) ==
+                 ["stays or unit__upper__tongue has no joint"] else ["it moved"]))
+    for label, found in rows:
         if found:
             failed.append(f"{label}: {found}")
         else:

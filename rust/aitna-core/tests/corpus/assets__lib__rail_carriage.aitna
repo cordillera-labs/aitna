@@ -14,7 +14,7 @@
 # rail inside the block, so a long block on a tight curve fits loosely.
 # MOTION. `travel` runs 0..1 from post to post, and the shape holds it there. The
 # block of `on_curve` turns about `centre_ax`, the axis of the arc.
-# CARRYING. `mechanism_chain` shows how a payload on `pad` moves with it.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
 # MATERIALS. Finish the parts of an instance: `finish my_rail.block with:brass`;
 # the other part is `rail`.
 let steel: Material = material(name: "RailSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
@@ -49,7 +49,6 @@ on_rail = shape {
   anchor track = segment((-stroke_half, 0, rail_z), (stroke_half, 0, rail_z))
   anchor foot = (planar(normal: (0, 0, -1)) on rail) @ center
   anchor pad = (planar(normal: (0, 0, 1)) on block) @ center
-  anchor pad_end = frame(origin: pad.origin + (stroke_half * 2, 0, 0), normal: (0, 0, 1))  # `pad` at travel 1
   joint ride = slide block to:track -> s = held_travel
   finish rail with:steel
   finish block with:amber

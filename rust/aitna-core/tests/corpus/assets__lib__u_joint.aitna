@@ -20,7 +20,7 @@
 # the ears leave 0.31 rad of rock.
 # At `fork_room` 1 a boss grazes the lower fork by 0.7 % of its radius (0.15 mm
 # at the default size) over the last 0.005 rad of `rock`. From 1.01 up it clears.
-# CARRYING. `mechanism_chain` shows how a payload on `pad` moves with it.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
 # MATERIALS. Finish the parts of an instance: `finish my_joint.spider
 # with:brass`; the forks are `lower_fork` and `upper_fork`.
 let steel: Material = material(name: "CardanSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: texture(pattern: noise, pitch: 0.03, range: (0.28, 0.45)), normal: texture(pattern: noise, pitch: 0.03, range: (0, 0.25)))  # + a fine surface grain

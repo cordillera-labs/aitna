@@ -52,6 +52,10 @@ FIXTURES = [
     (os.path.join(CORPUS, "maintenance_gantry.aitna"), "maintenance_gantry"),
     #   3 levels: maintenance_gantry → upper_assembly → arm_module →
     #   service_cage, each with its own joint (`slew`, `lift`, `flap_pivot`).
+    # a member that rides a joint INSIDE another instance (opsem section 5, "A port
+    # carries"): its joint parent can come later in the joint list
+    ("port_carry_probe.aitna", "port_carry_probe"),
+    ("mechanism_chain.aitna", "mechanism_chain"),
 ]
 
 FAILS = []

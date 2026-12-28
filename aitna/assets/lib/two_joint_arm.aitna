@@ -13,7 +13,7 @@
 # stops at horizontal. The elbow stops where the fore link meets the crotch of
 # its fork, or where its tip comes down to the level of the base plate, so its
 # range follows the shoulder. A tool on `pad` is not in that range.
-# CARRYING. `mechanism_chain` shows how a payload on `pad` moves with it.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
 # MATERIALS. Finish the parts of an instance: `finish my_arm.upper with:brass`;
 # the others are `base` and `fore`.
 let steel: Material = material(name: "ArmSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)

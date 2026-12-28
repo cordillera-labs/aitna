@@ -5052,8 +5052,18 @@ both, so `attach next to:last.pad by:next.foot` joins any two of them. A mechani
 adds a port only where it needs one. An older port name stays as a second name
 for the same place.
 
-The port names are the ruling. The paragraphs below record choices made while
-the library was built, and Alex has not ruled on them.
+**What you attach to a port rides it** (ruled by Alex, 2026-12-28). A mounting point
+on a mobile part is the point of a port: the author attaches to it and does not think
+about the motion again. The spec said the opposite, because it was written before an
+instance exposed its anchors. The recorded parent stays the instance, so no wire
+record changed; only the joint that carries the member is resolved through the port.
+A port that names no single part belongs to the instance as a whole.
+
+**The ram's eye and its rod are one solid piece** (ruled by Alex, 2026-12-28). The
+default eye used to touch the rod along a line.
+
+The paragraphs below record choices made while the library was built. Alex has not
+ruled on them.
 
 **A mechanism derives, it does not refuse.** Its sizes are `param`s with a
 domain, and every combination inside the domains is a valid mechanism: the bore,
@@ -5074,7 +5084,7 @@ two of them reach poses where the original parts collided. `double_clevis` now h
 
 **A constant-radius track is a hinge.** `rail_carriage` and `cleat_belt` turn their
 blocks about the arc's centre. An instance with a `travel` joint breaks when it is
-moved or attached (AF-39), and a hinge also gives a payload an axis to ride.
+moved or attached (AF-39).
 
 **A material is a composition-site `finish`**, not a parameter: `finish
 my_hinge.tongue with:brass`. The part names are therefore part of the interface.

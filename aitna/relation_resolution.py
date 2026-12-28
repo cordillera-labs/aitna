@@ -54,6 +54,15 @@ class RelationAnalysis:
 
 def _attach_host_parts(sd: A.ShapeDef, node, dm=None, _seen=None):
     """Host part(s) an attach target is structurally derived from, if any."""
+    return {host for host, _port in _attach_host_ports(sd, node, dm, _seen)}
+
+
+def _attach_host_ports(sd: A.ShapeDef, node, dm=None, _seen=None):
+    """`(host part, port)` for each host an attach target is derived from. `port`
+    is the first member read off the host (`arm.pad.origin` gives `pad`), or None
+    when the target names the host itself. A port matters only for a host that is
+    an instance: it says which of the instance's own parts the target sits on
+    (`seat_expressions`, `port_anchor`)."""
     if node is None:
         return set()
     if dm is None:
@@ -66,41 +75,55 @@ def _attach_host_parts(sd: A.ShapeDef, node, dm=None, _seen=None):
             return set()
         _seen.add(node.id)
         if node.id in part_names:
-            return {node.id}
+            return {(node.id, None)}
         bound = dm.get(node.id)
         if bound is not None:
-            return _attach_host_parts(sd, bound, dm, _seen)
+            return _attach_host_ports(sd, bound, dm, _seen)
         return set()
     if isinstance(node, A.At):
-        return _attach_host_parts(sd, node.base, dm, _seen)
+        return _attach_host_ports(sd, node.base, dm, _seen)
     if isinstance(node, A.FieldAcc):
-        return _attach_host_parts(sd, node.base, dm, _seen)
+        return {(host, port or node.name)
+                for host, port in _attach_host_ports(sd, node.base, dm, _seen)}
     if isinstance(node, A.Call):
         if node.head == "frame":
-            hosts = set()
-            if "origin" in node.named:
-                hosts |= _attach_host_parts(sd, node.named["origin"], dm, set(_seen))
-            elif node.pos:
-                hosts |= _attach_host_parts(sd, node.pos[0], dm, set(_seen))
-            if "normal" in node.named:
-                hosts |= _attach_host_parts(sd, node.named["normal"], dm, set(_seen))
-            if "up" in node.named:
-                hosts |= _attach_host_parts(sd, node.named["up"], dm, set(_seen))
-            return hosts
-        if node.head == "pivot":
-            hosts = set()
-            if node.pos:
-                hosts |= _attach_host_parts(sd, node.pos[0], dm, set(_seen))
-            elif "origin" in node.named:
-                hosts |= _attach_host_parts(sd, node.named["origin"], dm, set(_seen))
-            if "about" in node.named:
-                hosts |= _attach_host_parts(sd, node.named["about"], dm, set(_seen))
-            elif "normal" in node.named:
-                hosts |= _attach_host_parts(sd, node.named["normal"], dm, set(_seen))
-            return hosts
-        host = node.clause_expr.get("on") or node.clause_expr.get("from")
-        return _attach_host_parts(sd, host, dm, _seen)
+            args = [node.named.get("origin", node.pos[0] if node.pos else None),
+                    node.named.get("normal"), node.named.get("up")]
+        elif node.head == "pivot":
+            args = [node.pos[0] if node.pos else node.named.get("origin"),
+                    node.named.get("about", node.named.get("normal"))]
+        else:
+            host = node.clause_expr.get("on") or node.clause_expr.get("from")
+            return _attach_host_ports(sd, host, dm, _seen)
+        hosts = set()
+        for arg in args:
+            hosts |= _attach_host_ports(sd, arg, dm, set(_seen))
+        return hosts
     return set()
+
+
+def seat_expressions(sd: A.ShapeDef) -> Dict[str, object]:
+    """member -> the expression that says where it is mounted: the `to:` of its
+    surviving `attach`, else the `to:` of its first surviving joint, else the host
+    evidence of its distribution site (`grid(…) on S of {…}`). A joint is only a
+    CANDIDATE: a joint on an axis or a path does not mount its part, and only the
+    evaluated target says so (the caller keeps the joints that registered a host)."""
+    rel = analyze_shape_relations(sd)
+    out: Dict[str, object] = {}
+    for part, rels in rel.by_part.items():
+        live = [r for r in rels
+                if (r.kind == "attach" and id(r.node) in rel.surviving_attach_ids)
+                or (r.kind == "joint"
+                    and r.joint_name in rel.surviving_joint_names)]
+        live.sort(key=lambda r: r.kind != "attach")
+        if live:
+            out[part] = live[0].node.to
+    for st in sd.body:
+        if isinstance(st, A.PartStmt) and st.name not in out:
+            evidence = _site_evidence(st)
+            if evidence is not None:
+                out[st.name] = evidence
+    return out
 
 
 def _attach_host_part(sd: A.ShapeDef, node, dm=None):
@@ -231,6 +254,19 @@ def stamped_host_parts(sd: A.ShapeDef, dm=None) -> Dict[str, set]:
     return out
 
 
+def _site_evidence(st: A.PartStmt):
+    """The expression a stamped part is laid out on, or None: the `on` clause of a
+    stamping call, or the frames handed to `place`."""
+    call = _unwrap_stamp_call(st.expr)
+    if not isinstance(call, A.Call):
+        return None
+    if call.head in _STAMP_HOST_HEADS:
+        return call.clause_expr.get("on")
+    if call.head == "place" and getattr(call, "pos", None):
+        return call.pos[0]
+    return None
+
+
 def distribution_site_hosts(sd: A.ShapeDef, dm=None) -> Dict[str, str]:
     """part -> the SINGLE host part its distribution site mounts copies on.
 
@@ -246,15 +282,7 @@ def distribution_site_hosts(sd: A.ShapeDef, dm=None) -> Dict[str, str]:
     for st in sd.body:
         if not isinstance(st, A.PartStmt):
             continue
-        call = _unwrap_stamp_call(st.expr)
-        if not isinstance(call, A.Call):
-            continue
-        if call.head in _STAMP_HOST_HEADS:
-            evidence = call.clause_expr.get("on")
-        elif call.head == "place" and getattr(call, "pos", None):
-            evidence = call.pos[0]
-        else:
-            continue
+        evidence = _site_evidence(st)
         if evidence is None:
             continue
         hosts = _attach_hidden_host_parts(sd, evidence, dm)

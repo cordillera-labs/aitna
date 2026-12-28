@@ -30,6 +30,7 @@ assets__lib__double_clevis.aitna ACCEPT
 assets__lib__hinge_walker.aitna ACCEPT
 assets__lib__mechanism_chain.aitna ACCEPT
 assets__lib__piston_ram.aitna ACCEPT
+assets__lib__port_carry_probe.aitna ACCEPT
 assets__lib__rail_carriage.aitna ACCEPT
 assets__lib__rail_carrier.aitna ACCEPT
 assets__lib__rail_slide.aitna ACCEPT

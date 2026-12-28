@@ -1,49 +1,18 @@
-# mechanism_chain — three library mechanisms in a row, each on the `pad` of the
-# one before: a rail guide carries a clevis, and the clevis carries a ram.
-#
-# HOW TO CARRY A MECHANISM ON A MOVING `pad`. `attach next to:last.pad` places the
-# next mechanism correctly, but it does not make it MOVE with `last`: an attach
-# to a port of an instance takes the whole instance as its host, and an instance
-# has no joint of its own (AUTHORING_ISSUES AF-35). So each stage here has a
-# mounting plate, which is a direct part of this shape:
-#   1. put the plate on the pad:        part p = box(…) |> align(last.pad)
-#   2. give it the motion of that pad, `on` the plate before it. A pad that turns:
-#      joint r = hinge p to:last.pin_ax -> q = bend. A pad that slides, from `pad`
-#      to `pad_end`: joint r = slide p to:segment(last.pad.origin,
-#      last.pad_end.origin) -> s = travel
-#   3. `attach` the next mechanism to the plate, which makes it ride. If a further
-#      stage reads its ports, first `move` it to that same place: a port is read
-#      before the attach. (On a tilted plate that takes an `align`, and then the
-#      Rust kernel misreads the ports, AF-38. So only the last stage may tilt.)
-# Give the plate the SAME motion value as the mechanism, inside its clear range.
+# mechanism_chain — three library mechanisms in a row, each attached to the `pad` of
+# the one before: a rail guide carries a clevis, and the clevis carries a ram. One
+# `attach` per stage is all it takes. A `pad` sits on the part that moves, so what
+# you attach to it rides along.
 import "rail_slide" as rs
 import "clevis_hinge" as ch
 import "piston_ram" as pr
 
-let plate_steel: Material = material(name: "PlateSteel", base_colour: (0.3, 0.32, 0.36), metallic: 1, roughness: 0.45)
-
 mechanism_chain = shape {
   param cycle: angle in 0..tau = 0
   let run: ratio = 0.5 - 0.5 * cos(cycle)
-  let bend: angle = 0.6 - 0.6 * cos(cycle)
-  let reach: ratio = 0.5 - 0.5 * cos(cycle * 2)
-  # stage 1: the guide, on the ground
   part guide = rs.guide(travel: run, rail_length: 0.8, rail_width: 0.2, carriage_length: 0.15)
-  # stage 2: a clevis on the carriage
-  part hinge_plate = box((-0.055, -0.065, 0), (0.055, 0.065, 0.008)) |> align(guide.pad)
-  joint hinge_ride = slide hinge_plate to:segment(guide.pad.origin, guide.pad_end.origin) -> s = run
-  surface hinge_deck = planar(normal: (0, 0, 1)) on hinge_plate
-  part arm = ch.clevis(bend: bend, pin_radius: 0.01, tongue_width: 0.05, arm_length: 0.2, stock: 0.01) |> move((guide.pad)) |> move((0, 0, 0.008))
-  attach arm to:(hinge_deck @ center) by:arm.foot
-  # stage 3: a ram on the arm, the last stage, so its own ports are not read.
-  # `B-SEAT` asks why the plate's pivot is outside the plate: it is an arm away.
-  # aitna-ignore-next: B-SEAT
-  part ram_plate = box((-0.03, -0.03, 0), (0.03, 0.03, 0.008)) |> align(arm.pad)
-  joint ram_ride = hinge ram_plate on hinge_ride to:arm.pin_ax -> q = bend
-  surface ram_deck = planar(normal: (0, 0, 1)) on ram_plate
-  part ram = pr.strut(reach: reach, rod_radius: 0.01, stroke_length: 0.06, eye_bore: 0.006, eye_sink: 0.5, wall: 0.003)
-  attach ram to:(ram_deck @ center) by:ram.foot
-  finish hinge_plate with:plate_steel
-  finish ram_plate with:plate_steel
+  part arm = ch.clevis(bend: 1.2 * run, pin_radius: 0.01, tongue_width: 0.05, arm_length: 0.2, arm_thickness: 0.05, stock: 0.01)
+  part ram = pr.strut(reach: 0.5 - 0.5 * cos(cycle * 2), rod_radius: 0.01, stroke_length: 0.06, eye_bore: 0.006, wall: 0.003)
+  attach arm to:guide.pad by:arm.foot
+  attach ram to:arm.pad by:ram.foot
   animate cycle loop period: 4
 }

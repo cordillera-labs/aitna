@@ -12,10 +12,9 @@
 # SIZES. Every value inside a declared domain works with every other one. The
 # bore, the barrel and the rod length follow from them: the rod keeps 1.25 rod
 # radii of engagement at full reach.
-# THE EYE. `eye_sink` is how far the eye sinks into the rod end, as a fraction
-# of the eye's wall. At the default 0 the eye only TOUCHES the rod, along a line.
-# Set it (0.5 reads well) when the ram must be one solid piece.
-# CARRYING. `mechanism_chain` shows how a payload on `pad` moves with it.
+# THE EYE is one solid piece with the rod. `eye_sink` is how far it sinks into the
+# rod end, as a fraction of the eye's wall.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
 # MATERIALS. Finish the parts of an instance: `finish my_ram.sleeve
 # with:brass`, `finish my_ram.piston with:brass`.
 let steel: Material = material(name: "RamSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
@@ -29,7 +28,7 @@ strut = shape {
   param rod_radius: distance in 0.008..0.05 = 0.024
   param stroke_length: distance in 0.02..0.4 = 0.08
   param eye_bore: distance in 0.004..0.03 = 0.017  # radius of the pin hole
-  param eye_sink: ratio in 0..0.8 = 0
+  param eye_sink: ratio in 0.2..0.8 = 0.5
   param wall: distance in 0.003..0.012 = 0.005  # barrel wall; flange and eye scale with it
   param clearance: distance in 0.0015..0.005 = 0.003  # radial, bore over rod
   # derived sizes, bottom to top: flange, bore floor, a cushion under the
@@ -58,7 +57,6 @@ strut = shape {
   anchor stroke = segment((0, 0, rod_bottom), (0, 0, rod_bottom + stroke_length))
   anchor foot = (planar(normal: (0, 0, -1)) on sleeve) @ center
   anchor pad = (planar(normal: (0, 0, 1)) on piston) @ center
-  anchor pad_end = frame(origin: pad.origin + (0, 0, stroke_length), normal: (0, 0, 1))  # `pad` at reach 1
   anchor eye_ax = axis(segment((-wall * 4, 0, eye_z), (wall * 4, 0, eye_z)))
   joint extend = slide piston to:stroke -> e = held_reach
   finish sleeve with:steel

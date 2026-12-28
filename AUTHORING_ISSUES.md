@@ -1898,12 +1898,15 @@ of `B-CLASH` to Rust should not copy points 2 and 3.
 
 ---
 
-## AF-35 — a payload on a moving port is placed, but it does not ride
+## AF-35 — a payload on a moving port was placed, but it did not ride
 
-**Kind:** a specified limit that no diagnostic reports · found when one library
+**Kind:** a specified limit that no diagnostic reported · found when one library
 mechanism was attached to the `pad` of another (2026-12-28) · BOTH kernels
 
-**STATUS — OPEN. Needs a ruling: the fix changes a normative sentence.**
+**STATUS — FIXED (2026-12-28) for every mount on a port.** Alex ruled that a payload
+rides the port it is attached to. The law is in the operational semantics (section 5,
+"A port carries"), the reason in DECISIONS. `port_carry_probe.aitna` holds one
+member per case. **OPEN: the assembly half below.**
 
 ```
 import "rail_slide" as rs
@@ -1911,41 +1914,21 @@ top = shape {
   param s: ratio in 0..1 = 0.4
   part g = rs.guide(travel: s)
   part knob = cube(0.02)
-  attach knob to:g.pad
+  attach knob to:g.pad      # rides the carriage now
 }
 ```
 
-Both checkers accept it with no diagnostic. The knob sits on the carriage at
-`s = 0` and stays there when the carriage moves. `attach_parent` records the host
-as `g`, the instance. `part_owner` has no joint for `g`, so nothing carries the
-knob. A mechanism attached to the port does the same thing: its root joint gets no
-parent.
+**OPEN — a joint on a whole assembly leaves the assembly's own joints behind.** In
+`joint r = slide arm to:rail -> s = run`, with `arm` an instance that has a hinge
+inside, the bracket slides and the tongue stays. The corpus shows it:
+`maintenance_gantry`'s `slew` turns the crane's head, and the boom hinge inside the
+head has `"parent": null`, so the boom does not slew. The fix is one line per
+kernel (the root joints of an instance ride the joint on the instance). It moves two
+goldens, `maintenance_gantry` (`parent`) and `parts_drawer` (the `parent_joint`
+record), so it waits for a ruling.
 
-The operational semantics (section 5) state this limit: "imported/helper internals
-do not become the direct parent of the attached part unless the language one day
-exposes such anchors explicitly." An `anchor` read off an instance (`g.pad`) is now
-such an explicit exposure, and three texts already read as if the port carried: the
-same section ("an attached rigged subassembly rides the owning joint of its
-attached host"), the cheatsheet's kit pattern, and the old header of `rail_slide`.
-
-**A second gap beside it.** An instance that is the SUBJECT of a joint does not
-hand that joint to its own root joints. In `joint r = slide arm to:rail -> s = run`
-with `arm = clevis()`, the bracket slides and the tongue stays behind.
-
-**The spelling that works today** is `mechanism_chain.aitna`: a mounting plate, a
-direct part of the caller, repeats the motion of the pad, and the next mechanism
-attaches to the plate. It has four costs. The caller repeats the motion value, so
-the plate leaves the pad when the mechanism holds that value at a limit. It needs a
-line that the mechanism exposes, once per DOF. `align(inst.port)` reads the port
-BEFORE the instance's own `attach` seat, so each stage must be placed with `move`
-or `align` and then attached at the same place. And it raises three false `I-CARRY`.
-
-**Proposed fix.** Resolve `to:inst.port` to the sub-part that the anchor's
-expression names, and take that sub-part's owning joint as the parent. No corpus
-asset attaches to a port of an instance that has joints, so no golden moves. It
-needs the same change in `evaluator.py` and `compile.rs`, and one sentence of the
-spec. Until then, a diagnostic at the attach would at least say that the payload
-stays behind.
+**Also open, and silent:** a port that is hand-built from literals names no part, so
+its payload stays with the instance as a whole. No diagnostic says so.
 
 ---
 
@@ -2011,8 +1994,7 @@ top = shape {
 2. **A port of an instance that a pipe ALIGNED.** `g.pad` is read as if the `align`
    were absent. `move`, `move(<frame>)` and `rotx` are right.
 
-`mechanism_chain` uses neither: it builds its track from two `Frame` ports
-(`pad` and `pad_end`) and places its middle stage with `move`.
+The library uses neither spelling.
 
 ---
 

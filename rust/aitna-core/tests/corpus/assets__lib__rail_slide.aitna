@@ -2,8 +2,8 @@
 # The carriage saddles a raised guide rib with real running clearance (groove
 # walls, rib top and ride height off the bed), and end stops retain it — the
 # stroke is bounded so it never strikes them. Mount the rail by its `foot` port,
-# put a payload on the carriage's `pad` port (`saddle` is its older name;
-# `mechanism_chain` shows how the payload rides), and drive `travel`:
+# put a payload on the carriage's `pad` port (`saddle` is its older name; the
+# payload rides the slide), and drive `travel`:
 #
 #     import "rail_slide" as rs
 #     attach rs.guide(travel: 0.5 + sin(run) * 0.5, rail_length: 1.2)
@@ -58,7 +58,6 @@ guide = shape {
   anchor stroke = segment((-stroke_half, 0, rib_top), (stroke_half, 0, rib_top))
   anchor foot = (planar(normal: (0, 0, -1)) on rail) @ center
   anchor pad = (planar(normal: (0, 0, 1)) on carriage) @ center
-  anchor pad_end = frame(origin: pad.origin + (stroke_half * 2, 0, 0), normal: (0, 0, 1))  # `pad` at travel 1
   anchor saddle = (planar(normal: (0, 0, 1)) on carriage) @ center
   joint glide = slide carriage to:stroke -> s = held_travel
   finish rail with:steel
