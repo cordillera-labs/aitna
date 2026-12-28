@@ -1476,7 +1476,7 @@ pub fn compile_static_with_params<'a>(
                 // records `"{shape}:{part}: {ExcType}: {msg}"` on `AssetIR.skips`.
                 // Only a REFERENCE-PARITY error degrades that way here — see
                 // `ref_eval_skip`.
-                let geo = match evaled {
+                let mut geo = match evaled {
                     Ok(g) => g,
                     Err(e) => match ref_eval_skip(&e, program, body) {
                         Some(note) => {
@@ -1492,6 +1492,7 @@ pub fn compile_static_with_params<'a>(
                     owner: None,
                     attach_parent: None,
                     instance: None,
+                    curves: geo.curves(),
                     extra: cls.part_extra(value, name, &mut env),
                 });
             }
@@ -6819,6 +6820,7 @@ fn harvest_copy(
             owner: owner_j.clone(),
             attach_parent: None, // unseated: no host seat
             instance: Some(st_name.to_string()),
+            curves: sp.curves.clone(),
             extra,
         });
     }

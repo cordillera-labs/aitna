@@ -2,34 +2,42 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.008000001354237452,
       "parts": [
         "buttons__0__cap",
         "plate"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000001354296052,
       "parts": [
         "buttons__1__cap",
         "plate"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000001354215984,
       "parts": [
         "buttons__2__cap",
         "plate"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000135420189,
       "parts": [
         "buttons__3__cap",
         "plate"
       ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],

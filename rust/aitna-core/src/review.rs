@@ -23,12 +23,13 @@
 //! | `B-HIDDEN` | animation | `realize.py::hidden_advisories` |
 //! | `B-OVERLAP` | animation | `render.py::overlap_pairs` + `_overlap_depth` |
 //! | `B-CLASH` | animation | `render.py::clash_advisories` (`review/clash.rs`) |
+//! | `B-DETACH` | animation | `render.py::detach_advisories` (`review/detach.rs`) |
+//! | `B-DECAL-DIST-CYL` | all | `render.py::apply_finishes` |
 //! | `B-FINISH-EMPTY` | all | `render.py::apply_finishes` (the miss list) |
 //! | `B-FINISH-AMBIGUOUS` | all | `render.py::apply_finishes` + `_face_components` |
 //!
-//! `B-DETACH` and `B-DECAL-DIST-CYL` stay in the Blender back end.
-//! When the tier asks for one of them and the asset has a subject for it, the
-//! review SAYS that it did not measure it: [`Review::not_run`]. The differential instrument that grades this port is
+//! Every code of the reference is here. When a rule cannot complete, the review
+//! SAYS so: [`Review::not_run`]. The differential instrument that grades this port is
 //! `grammar_freeze/geo_review_equiv.py`; its Blender side is
 //! `tools/dump_review.py`.
 //!
@@ -77,6 +78,7 @@ use crate::synthesize::point_tri_dist2;
 
 mod clash;
 mod coverage;
+mod detach;
 
 pub use clash::{Clash, ClashSamples};
 pub use coverage::{Motion, NotRun, Reason};
@@ -136,12 +138,20 @@ impl Tier {
 }
 
 /// The knobs of one review. The default is the contract of the tier.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct Options {
     /// The pose counts of `B-CLASH`.
     pub clash_samples: ClashSamples,
     /// A ceiling other than [`Tier::clash_ceiling`].
     pub clash_ceiling: Option<u64>,
+    /// The samples of one loop of a geometry channel, for `B-DETACH`.
+    pub detach_samples: usize,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { clash_samples: ClashSamples::default(), clash_ceiling: None, detach_samples: 8 }
+    }
 }
 
 /// One advisory. `parts` is the advisory's SUBJECT set, which is what the
@@ -517,6 +527,14 @@ fn contact_analysis(parts: &[(String, Mesh)]) -> (HashMap<String, HashSet<String
         }
     }
     (touch, n, false)
+}
+
+/// The contact tolerance of the whole asset, the one that [`contact_analysis`]
+/// uses.
+fn contact_tolerance(parts: &[(String, Mesh)]) -> f64 {
+    let all: Vec<Vec3> = parts.iter().flat_map(|(_, m)| m.pos.iter().copied()).collect();
+    let (lo, hi) = aabb(&all);
+    CONTACT_EPS_FLOOR.max(CONTACT_EPS_REL * dist(lo, hi))
 }
 
 fn aabb_touch(a: &Island, b: &Island, eps: f64) -> bool {
@@ -2471,6 +2489,17 @@ fn finish_advisories(
                 // reports `B-DECAL-DIST-CYL`, and `B-FINISH-EMPTY` follows.
                 let marks = d.get("marks").and_then(|m| m.as_array()).map_or(0, Vec::len);
                 let wall = d.get("axis").is_some_and(|a| !a.is_null());
+                if marks > 1 && wall {
+                    out.push(Advisory {
+                        code: "B-DECAL-DIST-CYL".into(),
+                        parts: owner.map(|o| vec![export_name(o)]).unwrap_or_default(),
+                        msg: "a DISTRIBUTED texture decal on a cylinder wall isn't supported \
+                              yet — `emboss` the distributed mark (relief distributes on \
+                              curved walls), or place the marks with individual `@ (u%,v%)` \
+                              anchors"
+                            .into(),
+                    });
+                }
                 if marks == 0 || (marks > 1 && wall) {
                     continue;
                 }
@@ -2650,10 +2679,11 @@ pub fn review(
     let channels = motion
         .filter(|_| tier >= Tier::Animation)
         .map(|m| m.channels(ir));
-    out.not_run = coverage::unported(ir, tier, channels.as_deref());
     if let (Some(m), Some(ch)) = (motion, &channels) {
         let _t = crate::timings::span_labelled(crate::timings::Stage::Review, || "B-CLASH".into());
-        out.not_run.extend(clash::undersampled(ir, ch, opts.clash_samples, tier));
+        if tier >= Tier::Mechanism {
+            out.not_run.extend(clash::open_domains(ir));
+        }
         match clash::plan(ir, m, ch, opts.clash_samples, tier) {
             Ok(poses) => {
                 let ceiling = opts.clash_ceiling.unwrap_or(tier.clash_ceiling());
@@ -2670,6 +2700,12 @@ pub fn review(
                 pairs: Vec::new(),
             }),
         }
+        drop(_t);
+        let (rows, not_run) = detach::detach(ir, m, ch, &parts, &diags, opts.detach_samples);
+        advisories.extend(rows);
+        out.not_run.extend(not_run);
+    } else {
+        out.not_run = coverage::no_source(ir, tier);
     }
 
     advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));

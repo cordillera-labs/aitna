@@ -10,11 +10,13 @@
     "B-FINISH-EMPTY",
     "B-FINISH-AMBIGUOUS",
     "B-CARRY",
+    "B-DECAL-DIST-CYL",
     "B-LOOSE",
     "B-SEAM",
     "B-HIDDEN",
     "B-OVERLAP",
-    "B-CLASH"
+    "B-CLASH",
+    "B-DETACH"
   ],
   "counts": {
     "component_diff": 0,
@@ -22,12 +24,12 @@
     "fail": 0,
     "finish_excused": 3,
     "island_diff": 14,
-    "known": 204,
-    "known_asset": 27,
+    "known": 28,
+    "known_asset": 14,
     "no_golden": 0,
     "no_shape": 4,
     "overlap_depth_logged": 457,
-    "pass": 280,
+    "pass": 293,
     "ref_fail": 0,
     "skip": 0,
     "stale_known": 0

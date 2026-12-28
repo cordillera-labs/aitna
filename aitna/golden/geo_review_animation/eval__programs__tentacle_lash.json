@@ -1,6 +1,16 @@
 {
   "advisories": [
     {
+      "code": "B-CLASH",
+      "depth": 0.018628632844987655,
+      "parts": [
+        "seg0",
+        "seg1"
+      ],
+      "rest": 0.009362269798066434,
+      "suppressed": false
+    },
+    {
       "code": "B-FLOAT",
       "parts": [
         "root"

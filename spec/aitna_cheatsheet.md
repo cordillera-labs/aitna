@@ -75,6 +75,8 @@ Path(1)       circle(radius) · rect(w, h) · polyline([(x,y,z),…]) · catmull
               an open HOOK / J-curl is a swept partial arc stood upright — the gap is the mouth:
               `(sweep(disc(0.017)) along (arc((0,0,0), 0.09, 0, tau*0.65))) |> rotx(pi/2)`
               polyline = FACETED (straight segments between points); catmull = SMOOTH spline THROUGH them.
+              The render follows: cyl/sphere/catmull/revolve/round SHADE smooth, prism/ngon/polygon/polyline/bevel
+              keep their facets. A row of separate `loft`s keeps an edge at each section.
               Path prims lie in the local XY plane (like the Surface prims) — `circle`/`rect`/`arc`
               are flat in XY, so `sweep(disc(r)) along (circle(R))` gives a torus already lying flat.
               A Path is an OUTLINE, not a renderable surface — a `part` that is a bare Path

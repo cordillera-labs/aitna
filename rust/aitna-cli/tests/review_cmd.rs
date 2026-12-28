@@ -23,27 +23,46 @@ fn review(name: &str, src: &str, tier: &str) -> (serde_json::Value, String) {
     )
 }
 
-const GEOMETRY_CHANNEL: &str = "t = shape {
-  param grow: ratio in 0..1 = 0
-  part base = cube((1, 1, 0.1))
-  part block = cube((0.2, 0.2, 0.2)) |> move((grow, 0, 0.15))
-  animate grow loop
+/// The joint declares no domain, so the `mechanism` tier cannot sweep its range.
+const OPEN_JOINT: &str = "t = shape {
+  param turn: angle = 0
+  let hip: Frame = pivot((0, 0, 0.3), about: (0, 0, 1))
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.2, 0.06, 0.06)) |> move((0.1, 0, 0.3))
+  joint sweep = hinge arm to:hip.normal -> a = turn
+  animate turn loop
 }
 ";
 
 #[test]
 fn an_unmeasured_rule_is_on_stderr_and_in_the_json() {
-    let (env, err) = review("geom", GEOMETRY_CHANNEL, "animation");
-    assert_eq!(env["not_run"][0]["code"], "B-DETACH");
-    assert_eq!(env["not_run"][0]["reason"], "not-ported");
-    assert!(err.contains("B-DETACH NOT MEASURED (not-ported)"), "{err}");
+    let (env, err) = review("open", OPEN_JOINT, "mechanism");
+    assert_eq!(env["not_run"][0]["code"], "B-CLASH");
+    assert_eq!(env["not_run"][0]["reason"], "no-domain");
+    assert!(err.contains("B-CLASH NOT FULLY MEASURED (no-domain)"), "{err}");
 }
 
 #[test]
 fn a_complete_review_is_silent_on_both() {
-    let (env, err) = review("geom", GEOMETRY_CHANNEL, "standard");
+    let (env, err) = review("open", OPEN_JOINT, "animation");
     assert_eq!(env["not_run"], serde_json::json!([]));
     assert_eq!(err, "");
+}
+
+/// A limb that its geometry channel drives off the body.
+#[test]
+fn a_limb_that_slides_off_is_reported() {
+    let src = "t = shape {
+  param gait: ratio in 0..1 = 0
+  part body = cube((0.4, 0.4, 0.4))
+  part limb = cube((0.5, 0.1, 0.1)) |> move((0.4 + gait * 0.3, 0, 0))
+  animate gait pingpong
+}
+";
+    let (env, _) = review("limb", src, "animation");
+    let rows = env["advisories"].as_array().unwrap();
+    let row = rows.iter().find(|a| a["code"] == "B-DETACH").expect("a B-DETACH row");
+    assert_eq!(row["parts"], serde_json::json!(["body", "limb"]));
 }
 
 /// The library hinge holds `bend` inside its clear range, so it is clean although
