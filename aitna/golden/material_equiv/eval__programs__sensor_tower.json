@@ -145,21 +145,21 @@
         {
           "area": 0.00131062197,
           "area_fraction": 1.0,
-          "name": "aitna_finish.007",
+          "name": "aitna_finish.039",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.0500000007,
-              0.899999976,
-              0.550000012,
+              0.100000001,
+              0.699999988,
+              1.0,
               1.0
             ],
             "emission_color": [
-              0.0500000007,
-              1.0,
-              0.550000012
+              0.100000001,
+              0.699999988,
+              1.0
             ],
-            "emission_strength": 5.0,
+            "emission_strength": 5.19999981,
             "ior": 1.45000005,
             "metallic": 0.0,
             "roughness": 0.5,
@@ -359,7 +359,7 @@
     "deck__wind_cups": {
       "slots": [
         {
-          "area": 0.0774996332,
+          "area": 0.0774996335,
           "area_fraction": 1.0,
           "name": "aitna_finish.010",
           "pbr": {
@@ -379,7 +379,7 @@
           }
         }
       ],
-      "total_area": 0.0774996332
+      "total_area": 0.0774996335
     },
     "footing": {
       "slots": [
@@ -1919,7 +1919,7 @@
         {
           "area": 0.0546827215,
           "area_fraction": 1.0,
-          "name": "aitna_finish.015",
+          "name": "aitna_finish.038",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1928,8 +1928,12 @@
               0.0199999996,
               1.0
             ],
-            "emission_color": null,
-            "emission_strength": null,
+            "emission_color": [
+              1.0,
+              0.0299999993,
+              0.0149999997
+            ],
+            "emission_strength": 9.39999962,
             "ior": 1.45000005,
             "metallic": 0.0,
             "roughness": 0.200000003,
