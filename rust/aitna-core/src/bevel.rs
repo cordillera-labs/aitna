@@ -178,6 +178,8 @@ pub fn bevel(
     if w <= 0.0 {
         return Ok(m.clone());
     }
+    let welded = drop_noise_edges(m);
+    let m = welded.as_ref().unwrap_or(m);
     let r = region::merge(m);
     if r.tris.is_empty() {
         return Ok(m.clone());
@@ -717,6 +719,60 @@ pub fn bevel(
     // shelled solid whose cavity survives the bevel unchanged.
     crate::shade::bevel_field(m, &mut out, first_new, &strips, segs);
     Ok(out)
+}
+
+/// An edge of a boolean result that is shorter than this part of the box diagonal is the
+/// rounding of the kernel. `csg::drop_noise_vertices` holds the 2-D twin.
+const NOISE_EDGE: f64 = 1e-6;
+
+/// `m` with the two ends of each noise edge joined, or `None` when it has no such edge.
+///
+/// A boolean can put two points 1e-9 apart where three faces meet. The clamp is the
+/// smallest `length / rate` over all edges, so one such edge took the bevel of all of
+/// `octopod_strider`'s leg away. The direction of the edge is noise too, so the corners at
+/// its ends would move by a random amount: the points must go, not the limit alone.
+fn drop_noise_edges(m: &Mesh) -> Option<Mesh> {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for p in &m.pos {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let eps = NOISE_EDGE * norm(sub(hi, lo));
+    let mut to: Vec<u32> = (0..m.pos.len() as u32).collect();
+    fn root(to: &[u32], mut i: u32) -> u32 {
+        while to[i as usize] != i {
+            i = to[i as usize];
+        }
+        i
+    }
+    let mut found = false;
+    for t in &m.tris {
+        for k in 0..3 {
+            let (a, b) = (root(&to, t[k]), root(&to, t[(k + 1) % 3]));
+            let d = norm(sub(m.pos[a as usize], m.pos[b as usize]));
+            // two vertices at ONE position are the exact weld of `region::merge`
+            if a != b && d <= eps {
+                to[a.max(b) as usize] = a.min(b);
+                found |= d > 0.0;
+            }
+        }
+    }
+    if !found {
+        return None;
+    }
+    let mut out = Mesh::new();
+    out.pos = m.pos.clone();
+    out.field = m.field.clone();
+    for (i, t) in m.tris.iter().enumerate() {
+        let t = t.map(|v| root(&to, v));
+        if t[0] != t[1] && t[1] != t[2] && t[2] != t[0] {
+            out.push_tri_from(t, m, i);
+        }
+    }
+    Some(out)
 }
 
 /// True when the offset boundary loops still BOUND a face — no two of their
@@ -1627,6 +1683,39 @@ mod tests {
             })
             .collect();
         assert_eq!(top, plain_top, "and it is the UNBEVELED top's own plane");
+    }
+
+    /// The octopod's leg: a boolean put two points 1e-9 apart on an edge, and the clamp took
+    /// the bevel of the whole solid away.
+    #[test]
+    fn a_noise_edge_does_not_clamp_the_bevel() {
+        let cube = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let mut noisy = cube.clone();
+        let (a, b) = (cube.tris[0][0], cube.tris[0][1]);
+        let (pa, pb) = (cube.pos[a as usize], cube.pos[b as usize]);
+        let n = cube.pos.len() as u32;
+        for t in [0.5, 0.5 + 1e-9] {
+            noisy.pos.push(add(muls(pa, 1.0 - t), muls(pb, t)));
+        }
+        // each triangle on the edge a-b becomes a fan through the two new points
+        noisy.tris = cube
+            .tris
+            .iter()
+            .flat_map(|t| {
+                let Some(k) = (0..3).find(|&k| {
+                    let e = (t[k], t[(k + 1) % 3]);
+                    e == (a, b) || e == (b, a)
+                }) else {
+                    return vec![*t];
+                };
+                let (p, q, r) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+                let (m0, m1) = if p == a { (n, n + 1) } else { (n + 1, n) };
+                vec![[p, m0, r], [m0, m1, r], [m1, q, r]]
+            })
+            .collect();
+        assert!((noisy.signed_volume() - 8.0).abs() < 1e-9);
+        let (clean, got) = (bevel(&cube, 0.2, 1, None).unwrap(), bevel(&noisy, 0.2, 1, None).unwrap());
+        assert!((clean.signed_volume() - got.signed_volume()).abs() < 1e-6, "{}", got.signed_volume());
     }
 
     #[test]

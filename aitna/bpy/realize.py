@@ -1569,23 +1569,87 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     chosen = {emap[k] for k in (frozenset((key(a), key(b))) for a, b in segs) if k in emap}
     if not chosen:
         bm.free(); return obj
+    bm.normal_update()
+    width = min(width, _bevel_limit(bm, chosen))
     bmesh.ops.bevel(bm, geom=list(chosen), offset=width, offset_type="OFFSET",
                     segments=max(1, int(segments)), profile=0.5, affect="EDGES",
-                    clamp_overlap=True)
+                    clamp_overlap=False)         # `_bevel_limit` clamps
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     bm.to_mesh(obj.data); bm.free()
     return obj
 
 
+def _bevel_limit(bm, chosen):
+    """The width at which a bevel of the edges `chosen` makes some edge of a face vanish.
+
+    Blender's own `use_clamp_overlap` reads the inner edges of a flat face that a boolean
+    returned as triangles, and `bevel(0.004)` of a gear outline came back 2e-4 wide (AF-133).
+    An edge inside a flat face is no edge of the solid. This is the rule of the port
+    (`bevel.rs`, "The clamp"), on the outlines of the flat REGIONS: a corner moves along each
+    of its two edges by `w / S` when the other one is beveled, with `S` the sine of its angle.
+    Thus an edge of length `L` gets shorter at a fixed rate `k`, and is gone at `w = L / k`."""
+    near = 1e-6 * max((max(c) - min(c) for c in zip(*(v.co for v in bm.verts))), default=0.0)
+    area = {f: f.calc_area() for f in bm.faces}
+
+    def flat(e):
+        if e in chosen or len(e.link_faces) != 2:
+            return False
+        f, g = sorted(e.link_faces, key=lambda f: -area[f])
+        return f.normal.dot(g.normal) > 0.0 \
+            and all(abs((v.co - f.verts[0].co).dot(f.normal)) <= near for v in g.verts)
+    inner = {e for e in bm.edges if flat(e)}
+
+    def after(loop):
+        """The step of the outline of the region after `loop`."""
+        n = loop.link_loop_next
+        while n.edge in inner:
+            n = n.link_loop_radial_next.link_loop_next
+        return n
+    step = {}                                    # a step of an outline → the step before it
+    for f in bm.faces:
+        for lp in f.loops:
+            if lp.edge not in inner:
+                step[after(lp)] = lp
+
+    def dirs(lp):
+        a, b = lp.vert.co, lp.link_loop_next.vert.co
+        return (b - a).normalized(), (b - a).length
+
+    def shift(before, lp):
+        """How far the corner between two steps moves: along `lp`, and back along `before`."""
+        ahead, back = dirs(lp)[0], -dirs(before)[0]
+        s = lp.face.normal.dot(ahead.cross(back))
+        if abs(s) < 1e-9:
+            return 0.0, 0.0
+        c = ahead.dot(back)
+        p, n = before.edge in chosen, lp.edge in chosen
+        return (p + n * c) / s, (n + p * c) / s
+    limit = math.inf
+    for lp, before in step.items():
+        length = dirs(lp)[1]
+        rate = shift(before, lp)[0] + shift(lp, after(lp))[1]
+        if length > 1e-9 and rate > 1e-9:
+            limit = min(limit, length / rate)
+    return limit
+
+
 def _bevel(obj, width, segments=1):
     # segments = author-chosen cut count (Bevel.segments): 1 = single flat 45° chamfer
     # (sharp, low-poly — the `bevel` default); higher = rounded edge (the `round` default).
+    limit = math.radians(40)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.normal_update()
+    most = _bevel_limit(bm, {e for e in bm.edges
+                             if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > limit})
+    bm.free()
     mod = obj.modifiers.new("bevel", "BEVEL")
-    mod.width = max(1e-4, width)
+    mod.width = min(max(1e-4, width), most)
+    mod.use_clamp_overlap = False                # `_bevel_limit` clamps
     mod.segments = max(1, int(segments))
     mod.limit_method = "ANGLE"
-    mod.angle_limit = math.radians(40)
+    mod.angle_limit = limit
     _apply_mod(obj, mod)
     return obj
 

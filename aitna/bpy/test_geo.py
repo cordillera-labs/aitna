@@ -6212,6 +6212,25 @@ def test_revolve_offaxis_and_angled():
         FAIL.append(f"revolve-offaxis/angled: raised {type(exc).__name__}: {exc}")
 
 
+def test_bevel_after_flat_boolean():
+    """The bevel of an extruded 2-D boolean has the width of the source (AF-133). The caps
+    are triangles, and Blender limited the width by their inner edges, to 2e-4 for 0.002."""
+    for nm, plan in (
+            ("a disc with lobes",
+             "disc(0.489) ∪ weld(radial(count: 8, radius: 0.489) of { disc(0.055) })"),
+            ("a disc with teeth",
+             "disc(0.1) ∪ weld(radial(count: 12, radius: 0.1) of { quad(0.038, 0.02) })"),
+            ("a disc with slots",
+             "disc(0.1) ∖ weld(radial(count: 12, radius: 0.1) of { quad(0.03, 0.02) })"),
+            ("a disc with a hole", "disc(0.4) ∖ disc(0.1)")):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            f"t = shape {{\n  part p = ({plan}) |> extrude(0.16) |> bevel(0.002)\n}}"), {})
+        below = {round(0.16 - v.co.z, 6) for v in objs[0].data.vertices} - {0.0}
+        (PASS if min(below) == 0.002 else FAIL).append(
+            f"bevel after a flat boolean: {nm}: the chamfer is {min(below)} high, want 0.002")
+
+
 def test_texture_space_follows_placement():
     # R13/R18: an instance pose is a PLACEMENT, so the `aitna_tex` attribute
     # (the texture-space position every texture mapping reads) leaves it out.
@@ -6325,6 +6344,7 @@ def test_boolean_texture_space():
 
 def main():
     test_boolean_texture_space()
+    test_bevel_after_flat_boolean()
     test_texture_space_follows_placement()
     test_charted_marks()
     test_relief_fuzz()

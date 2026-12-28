@@ -2653,6 +2653,8 @@ E-IMPORT     import cannot resolve: missing file, cycle, or an invalid module (�
 W-RANGE      param value legal but outside its kind's natural band
              (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
 W-BEVEL-FLAT a `bevel` of a flat region: it has no effect, and the region stays as it is
+W-SEAT-TURN  a joint to a `pivot`/`frame` with the normal +Z and no `up:` — the default `up`
+             is +X, so the seat turns the part by -90° about +Z
 W-CONST      a `param` pinned to a single value — cannot vary; use a `let`
 W-LAYOUT     a `gap:`/`spread:`/`radius:` × count whose span leaves the chart, measured at
              the block anchor (frame centres, not footprint): flat face → frames fall off

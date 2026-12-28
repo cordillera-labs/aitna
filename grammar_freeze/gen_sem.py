@@ -832,6 +832,9 @@ BOUNDARY = [
     ("revolve_flat_sector", "d = sector(1, 0, pi / 2) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
     # `bevel` of a flat region has no effect (AF-95)
     ("bevel_flat_region", "d = quad(1) |> bevel(0.1) |> extrude(0.1)\n", "W-BEVEL-FLAT"),
+    # the default `up` of a pivot turns the part (AF-138)
+    ("seat_turn", "d = shape {\n  part a = cube(1)\n  joint j = hinge a to:pivot((0, 0, 0.2)) "
+     "-> q: angle in 0..1 rest: 0\n}\n", "W-SEAT-TURN"),
     # `hull` takes one group; a second operand was dropped in silence (AF-94)
     ("hull_two_args", "d = hull(cube(1), sphere(1))\n", "E-ARG"),
     # a surplus or a missing operand (AF-96)
