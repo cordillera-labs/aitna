@@ -3127,3 +3127,28 @@ loft only, so the wall of a tube keeps the side that `bridge_rings` gives it.
 **Proposed fix.** Decide the front first. The list form has the front profile × ruling for a
 tube (op-sem §3.4), and Blender's result for two profiles is the outside. Then make both
 kernels agree.
+
+---
+
+## AF-140 — a `let` for an instance in the crane moves a material token
+
+**Kind:** the naming law broken · found by the sample of `test_naming_law` (2026-12-28) ·
+PYTHON
+
+**STATUS — OPEN, untriaged.** Not from the branch that files it: main at `9063ab67` fails too.
+
+`python3 -m aitna.test_naming_law --seed=3544025611` names the body of a `linear … of` in
+`portal_harbor_crane`, `pr.strut(reach: ram_reach(cycle), …)`, with a `let`. The wire then
+has `m4` for `m6` at `finishes[6].material.mid`. The gate draws a new seed for each run, so it
+is green most of the time. Nobody measured whether two materials share one token after it.
+
+---
+
+## AF-141 — the texture gate finds 15 textures of `sensor_tower` in Python and 19 in Rust
+
+**Kind:** a gate that is red on main · found with AF-64 (2026-12-28)
+
+**STATUS — OPEN, untriaged.** `grammar_freeze/texture_equiv.py --gate` reports
+`coverage-fail 1` for `sensor_tower`. The binary of `6ccf1786` gives the same, so the rebuild
+of the asset (#76) brought it. The 362 textures that both kernels list agree. Nobody
+measured which kernel is right about the other four.
