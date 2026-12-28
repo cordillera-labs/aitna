@@ -152,6 +152,12 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   `{"$": "Mat4", "m": [16 floats]}` and an exact one as its chain
   `{"$": "Mat4", "x": [factor, ...]}` (6.0; a reader multiplies the factors
   exactly and lowers each entry once).
+- **A convex hull.** `hull([a, b, …])` is `{"$": "Hull", "items": [<geo>, ...]}`. The items
+  keep the order of the text, and a `Group` gives its items. The loose points of the call are
+  ONE `Path` at the end of `items`; it has no pieces, because it is no curve. The result is a
+  solid, or a flat region when all points lie in one plane (operational semantics §3.6). The
+  Python codec of wire 7.0 writes this node already, so it is no wire change. The Rust reader
+  refused it before 2026-12-28.
 - **A loft through three or more sections** (wire 7.0). `loft([a, b, c, …])` is
 
   ```json

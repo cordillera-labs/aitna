@@ -32,7 +32,7 @@ use crate::mat4::{DirLaw, Mat4};
 // drives `cyclic` (`evaluator.py:4709`).
 use crate::vecnorm::dist3;
 use crate::seat;
-use crate::{relations, sem, units};
+use crate::{relations, sem, units, vocab};
 use crate::eval::{Env, Lanes, Scope, Val};
 use crate::exactnum::{self as XN, Num};
 use crate::ir::{AnchorNode, AssetIR, PartNode, RestLane};
@@ -6986,6 +6986,13 @@ struct HarvestCopy {
     stamp: Option<Mat4>,
 }
 
+impl HarvestCopy {
+    /// The copies in this copy ([`crate::geo::wire_copies`]).
+    fn copies(&self) -> usize {
+        self.parts.iter().map(|p| crate::geo::wire_copies(&p.geo)).sum()
+    }
+}
+
 /// The per-copy inputs `_distribute_attach` (`evaluator.py:1379`) reads off a
 /// stamped family: `group.stamps` and the copy-namespaced port record
 /// (`i__<port>`), which this port keeps un-namespaced, one record per copy.
@@ -7995,6 +8002,7 @@ pub(crate) fn combinator_stamps_ctx(
 /// is positional slot 0 / `count:`; `offset` is slot 1 / `offset:` (default origin).
 fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let count = call_argx(head, 0, "count", Num::int(0), env)?.round_i64();
+    vocab::check_copies("linear", &[count])?;
     let offset = call_arg_v3x(head, 1, "offset", env)?;
     // Bare `at:` (TODO decision 1, DECISIONS.md 2026-07-29) — a full 3-AXIS
     // world-space recentre, matching bare ring/radial's `at:` (`radial_stamps`
@@ -8031,6 +8039,7 @@ fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 /// the origin; the body varies by the closure's copy index only).
 fn map_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let count = call_argx(head, 0, "count", Num::int(0), env)?.round_i64();
+    vocab::check_copies("map", &[count])?;
     // `Frame((0, 0, 0), Mat4()).mat()`: exact
     let z = Num::int(0);
     let m = Mat4::translate_n(&[z.clone(), z.clone(), z]).matmul(&Mat4::ident());
@@ -8045,6 +8054,7 @@ fn map_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 fn grid_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let rows = call_argx(head, 0, "rows", Num::int(1), env)?.round_i64();
     let cols = call_argx(head, 1, "cols", Num::int(1), env)?.round_i64();
+    vocab::check_copies("grid", &[rows, cols])?;
     // gap: `_parg(2,"gap",1.0)` then `_v3` — a scalar broadcasts to `(g,g,0)`, a
     // short tuple fills to 3 with 0.0; grid reads `(gx, gy) = gap[:2]`.
     let gap = grid_gapx(head, env)?;
@@ -8223,6 +8233,7 @@ fn call_arg(call: &Expr, i: usize, name: &str, default: f64, env: &mut Env) -> R
 /// (`_frames_ring` + `Frame.mat` = `translate(pos) @ rot_z(th)`, face_out).
 fn radial_stamps(frame: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let count = call_argx(frame, 0, "count", Num::int(0), env)?.round_i64();
+    vocab::check_copies(call_head_name(frame).unwrap_or("ring"), &[count])?;
     // an omitted radius or start is the exact 0
     let radius = call_argx(frame, 1, "radius", Num::int(0), env)?;
     let start = call_argx(frame, usize::MAX, "start", Num::int(0), env)?;
@@ -8541,6 +8552,7 @@ fn chart_layout_grid(
     }
     let rows = call_arg(comb, 0, "rows", 1.0, env)?.round_ties_even() as i64;
     let cols = call_arg(comb, 1, "cols", 1.0, env)?.round_ties_even() as i64;
+    vocab::check_copies("grid", &[rows, cols])?;
     let (su, sv) = match named_expr(comb, "gap").or_else(|| named_expr(comb, "spread")) {
         Some(e) => split2_axis(e, env)?,
         None => (None, None),
@@ -8559,15 +8571,17 @@ fn chart_layout_grid(
 /// The combinator `count:` (`_count`): named `count` wins, else the first
 /// positional arg.
 fn chart_count(comb: &Expr, env: &mut Env) -> Result<i64, String> {
-    if let Some(e) = named_expr(comb, "count") {
-        return Ok(val_num(env.eval(e)?)?.round_ties_even() as i64);
-    }
-    if let ExprKind::Call { pos, .. } = &comb.kind {
-        if let Some(p) = pos.first() {
-            return Ok(val_num(env.eval(p)?)?.round_ties_even() as i64);
-        }
-    }
-    Err(format!("'{}' needs a count", call_head_name(comb).unwrap_or("linear")))
+    let head = call_head_name(comb).unwrap_or("linear");
+    let first = match &comb.kind {
+        ExprKind::Call { pos, .. } => pos.first(),
+        _ => None,
+    };
+    let Some(e) = named_expr(comb, "count").or(first) else {
+        return Err(format!("'{head}' needs a count"));
+    };
+    let count = val_num(env.eval(e)?)?.round_ties_even() as i64;
+    vocab::check_copies(head, &[count])?;
+    Ok(count)
 }
 
 /// `_chart_layout` LINEAR branch → a single row of (u, av, θ=0) coords. Spacing
@@ -9011,7 +9025,16 @@ fn harvest_comb_level(
     let by_port = stamp_by_port(comb.head)?;
     let mut seat_ctx: Option<StampSeatCtx> = None;
     let stamps = combinator_stamps_ctx(comb.head, parent_env, skips, &mut seat_ctx)?;
+    let head = call_head_name(comb.head).unwrap_or("place");
+    let (mut total, mut seen) = (0, out.len());
+    // count what the last copy added, before the next one starts
+    let mut count_new = |out: &[HarvestCopy]| {
+        total += out[seen..].iter().map(HarvestCopy::copies).sum::<usize>();
+        seen = out.len();
+        vocab::check_nested_copies(head, total)
+    };
     for (idx, stamp) in stamps.iter().enumerate() {
+        count_new(out)?;
         let level_prefix = format!("{prefix}{idx}__");
         let level_mid = format!("{mid_prefix}{idx}__");
         let mut mats = vec![stamp.clone()];
@@ -9117,7 +9140,7 @@ fn harvest_comb_level(
         crate::instance_records::set_placement(crate::instance_records::frame_axes(stamp));
         out.push(copy);
     }
-    Ok(())
+    count_new(out)
 }
 
 /// A chart-free combinator part `st_name = mirror(axis:…) of { i -> sub(...) |> … }`:
@@ -9329,6 +9352,8 @@ fn harvest_chain(
     let inst = instance_of(comb.body_at(0), &comb.scope, comb.scope.here(), home, imports)
         .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
     let count = call_arg(comb.head, 0, "count", 0.0, parent_env)?.round_ties_even() as i64;
+    vocab::check_copies("chain", &[count])?;
+    let mut total = 0;
     let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, parent_env)?;
     let mut parts = Vec::new();
     let mut joints = Vec::new();
@@ -9392,6 +9417,8 @@ fn harvest_chain(
         }
         prev_leaf = leaf;
         crate::instance_records::set_placement(crate::instance_records::frame_axes(&stamp));
+        total += c.copies();
+        vocab::check_nested_copies("chain", total)?;
         parts.extend(c.parts);
         joints.extend(c.joints);
         finishes.extend(c.finishes);
