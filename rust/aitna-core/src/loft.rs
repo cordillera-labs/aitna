@@ -628,14 +628,19 @@ pub(crate) fn section(geo: &Geo) -> Result<Section, &'static str> {
     if pieces.is_empty() { Err(NO_OUTLINE) } else { Ok((pieces, mat)) }
 }
 
-/// [`section`] for a region with rounded corners, else `None`. The mesh of such
+/// [`section`] for a region with rounded corners, without its pieces of no length, else `None`. The mesh of such
 /// a region has its sharp corners, so `loft(a, b)` reads this instead.
 pub(crate) fn rounded(geo: &Geo) -> Option<Section> {
     let mut base = geo;
     while let Geo::Xf { child: Some(c), .. } = base {
         base = c;
     }
-    if matches!(base, Geo::Bevel { .. }) { section(geo).ok() } else { None }
+    if !matches!(base, Geo::Bevel { .. }) {
+        return None;
+    }
+    let (mut pieces, mat) = section(geo).ok()?;
+    pieces.retain(|pc| curve::piece_length(pc) > JOINT_EPS);
+    Some((pieces, mat))
 }
 
 // --------------------------------------------------------------------------- //

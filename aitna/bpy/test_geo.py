@@ -2078,9 +2078,11 @@ def test_loft_sheet_and_chart():
             ("a list of two discs", "loft([disc(0.5), disc(0.3) |> move((0, 0, 1))])", (96, 50, 0)),
             ("a square, a disc and a square",
              "loft([quad(1), disc(0.5) |> move((0, 0, 1)), quad(1) |> move((0, 0, 2))])",
-             (48 * 21, 48 * 20 + 2, 0)),
+             (96 * 21, 96 * 20 + 2, 0)),
             ("two squares that `round` makes circles",
-             "loft(quad(1) |> round(0.5), quad(0.6) |> round(0.3) |> move((0, 0, 1)))", (96, 50, 0)),
+             "loft(quad(1) |> round(0.5), quad(0.6) |> round(0.3) |> move((0, 0, 1)))", (240, 122, 0)),
+            ("two squares with `round(0)`",
+             "loft(quad(1) |> round(0), quad(0.6) |> round(0) |> move((0, 0, 1)))", (8, 6, 0)),
             ("a tube that ends in a point",
              "loft([circle(0.5), circle(0.3) |> move((0, 0, 1)), circle(0) |> move((0, 0, 2))])",
              (48 * 20 + 1, 48 * 20, 48))):

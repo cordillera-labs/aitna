@@ -401,13 +401,16 @@ def section(geo):
 
 
 def rounded(geo):
-    """`section(geo)` for a region with rounded corners, else None. The mesh of
-    such a region has its sharp corners, so `loft(a, b)` reads this instead."""
+    """`section(geo)` for a region with rounded corners, without its pieces of no length,
+    else None. The mesh of such a region has its sharp corners, so `loft(a, b)` reads this
+    instead."""
     base = geo
     while isinstance(base, G.Xf):
         base = base.child
     got = section(geo) if isinstance(base, G.Bevel) else None
-    return got if isinstance(got, tuple) else None
+    if not isinstance(got, tuple):
+        return None
+    return [pc for pc in got[0] if _curve.piece_length(pc) > JOINT_EPS], got[1]
 
 
 # --------------------------------------------------------------------------- #
