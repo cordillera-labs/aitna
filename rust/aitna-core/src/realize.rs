@@ -98,6 +98,13 @@ pub struct Mesh {
     /// corner angles of its own, and `crate::solidify` reads them. An op that
     /// builds a new mesh or concatenates two keeps no entry of its operands.
     pub quads: Vec<u32>,
+    /// The copies of an array: `(item index, end triangle)` for each item of the
+    /// OUTERMOST `Geo::Group` that made a mesh, in item order. The triangles of
+    /// a copy run from the end of the copy before it to its own end. An item
+    /// with no mesh has no entry, and the later items keep their index. Only a
+    /// part whose `Geo` peels to a `Group` may read this record: an op above
+    /// the group does not maintain it. See [`Mesh::copy_of_triangles`].
+    pub copies: Vec<(u32, u32)>,
     /// The fingerprint of `pos` and `tris` at the moment the CSG kernel returned
     /// them, or `None`. Read it through [`Mesh::is_kernel_output`] only: the
     /// fields above are public, so an op can edit the mesh and leave the mark.
@@ -149,6 +156,19 @@ impl Mesh {
     /// An empty mesh.
     pub fn new() -> Mesh {
         Mesh::default()
+    }
+
+    /// The array item that made each triangle, from [`Mesh::copies`], or `None`
+    /// when the record does not cover the mesh.
+    pub fn copy_of_triangles(&self) -> Option<Vec<u32>> {
+        let mut out: Vec<u32> = Vec::with_capacity(self.tris.len());
+        for &(item, end) in &self.copies {
+            if (end as usize) < out.len() {
+                return None;
+            }
+            out.resize(end as usize, item);
+        }
+        (out.len() == self.tris.len()).then_some(out)
     }
 
     /// Append a vertex, returning its index.
@@ -2964,14 +2984,16 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
 
         Geo::Group { items, .. } => {
             let mut out = Mesh::new();
-            let mut any = false;
-            for it in items {
+            let mut copies = Vec::new();
+            for (i, it) in items.iter().enumerate() {
                 if let Some(m) = realize_in(it, mat)? {
                     out.extend(&m);
-                    any = true;
+                    copies.push((i as u32, out.tris.len() as u32));
                 }
             }
-            Ok(if any { Some(out) } else { None })
+            let any = !copies.is_empty();
+            out.copies = copies;
+            Ok(any.then_some(out))
         }
 
         Geo::MeshData { verts, faces, spans } => {

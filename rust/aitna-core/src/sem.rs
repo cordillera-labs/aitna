@@ -8149,6 +8149,22 @@ impl Sem {
                 }
             }
         }
+        // A constant count over the limit. The evaluator refuses a computed one.
+        let counts: Option<Vec<f64>> = crate::vocab::copy_counts(h)
+            .iter()
+            .map(|&(k, slot, dflt)| {
+                let arg = slot
+                    .and_then(|i| pos.get(i))
+                    .or_else(|| named.iter().find(|(n, _)| n == k).map(|(_, v)| v));
+                arg.map_or(Some(dflt), |a| self.const_fold(a))
+            })
+            .collect();
+        if let Some(over) = counts
+            .filter(|c| !c.is_empty())
+            .and_then(|c| crate::vocab::copies_over(h, &c))
+        {
+            self.err_at(head.span, "E-ARG", over);
+        }
         // A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
         // third axis for gap's z component to price, so a literal 3+-tuple
         // `gap:` is refused loudly rather than silently truncated (`grid_gap`,
