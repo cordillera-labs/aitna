@@ -5769,11 +5769,15 @@ def test_region_round():
             ok(f"operands: {e} is refused", False)
         except E.EvalError as exc:
             ok(f"operands: {e} is refused", "E-ARG" in str(exc) and form in str(exc), str(exc))
+    want = IR.geo_to_json(_loft_value("hull([cube(1), sphere(0.4), disc(1)])"))
+    for e in ("hull(cube(1), sphere(0.4), disc(1))", "hull([cube(1), sphere(0.4)], disc(1))",
+              "cube(1) |> hull(sphere(0.4), disc(1))", "[cube(1), sphere(0.4)] |> hull(disc(1))"):
+        ok(f"hull: {e} is the list form", IR.geo_to_json(_loft_value(e)) == want)
     try:
-        _loft_value("hull(cube(1), sphere(0.4))")
-        ok("hull: a second operand is refused", False)
+        _loft_value("hull()")
+        ok("hull: no operand is refused", False)
     except E.EvalError as exc:
-        ok("hull: a second operand is refused", "E-ARG" in str(exc) and "hull([a, b])" in str(exc))
+        ok("hull: no operand is refused", "E-ARG" in str(exc) and "hull([a, b])" in str(exc))
 
     # a region less holes: each contour is rounded, after the transforms above it
     for nm, src, want in (

@@ -2828,8 +2828,10 @@ down. `realize._no_flat_triangles` now removes such triangles.
 (2026-12-28)
 
 **STATUS — FIXED (2026-12-28).** `hull(a, b)` is `E-ARG` in both checkers and at build, and the
-message shows `hull([a, b])`. Op-sem §3.5 gives `hull` one operand, a `Group`, so a form with
-two operands is not in the language. AF-96 lists the other heads with this defect.
+message shows `hull([a, b])`. AF-96 lists the other heads with this defect.
+
+**CHANGED the same day, by a ruling of Alex:** "both forms of hull syntax should work." `hull(a, b)`
+is now `hull([a, b])`, and `hull()` stays `E-ARG`.
 
 ---
 

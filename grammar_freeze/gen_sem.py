@@ -832,8 +832,9 @@ BOUNDARY = [
     ("revolve_flat_sector", "d = sector(1, 0, pi / 2) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
     # `bevel` of a flat region has no effect (AF-95)
     ("bevel_flat_region", "d = quad(1) |> bevel(0.1) |> extrude(0.1)\n", "W-BEVEL-FLAT"),
-    # `hull` takes one group; a second operand was dropped in silence (AF-94)
-    ("hull_two_args", "d = hull(cube(1), sphere(1))\n", "E-ARG"),
+    # `hull(a, b)` is `hull([a, b])` (AF-94)
+    ("hull_two_args", "d = hull(cube(1), sphere(1))\n", "CLEAN"),
+    ("hull_no_args", "d = hull()\n", "E-ARG"),
     # `hull` (op-sem §3.6): the text decides between a flat region and a solid, and a
     # value without points is refused. `extrude` reads the sort.
     ("hull_flat_moved_in_the_plane",

@@ -799,9 +799,9 @@ class Env:
     def _ev_Pipe(self, n: A.Pipe):
         subj = self.eval(n.left)
         r = n.right
-        if (r.id if isinstance(r, A.Name) else getattr(r, "head", None)) == "hull" \
-                and not getattr(r, "pos", None):
-            return self._hull(subj, n.left)          # `[a, b] |> hull()` is `hull([a, b])`
+        if (r.id if isinstance(r, A.Name) else getattr(r, "head", None)) == "hull":
+            # `a |> hull(b)` is `hull(a, b)`
+            return self._hull([subj] + [self.eval(p) for p in getattr(r, "pos", [])], n.left)
         return self.apply_transform(subj, r)
 
     def _ev_At(self, n: A.At):
@@ -3321,11 +3321,11 @@ class Env:
         return G.Offset(self.eval(n.pos[0]), d)
 
     def _call_hull(self, n: A.Call):
-        return self._hull(self.eval(n.pos[0]), n.pos[0])
+        return self._hull([self.eval(p) for p in n.pos], n.pos[0])
 
     def _hull(self, v, operand):
-        """`hull(x)`: the convex hull of a list, a group or one value (§3.6). `operand` is
-        the expression of `v`: the text decides the sort (`level.py`)."""
+        """`hull(a, b, …)`: the convex hull of the values `v` and of what is in them
+        (§3.6). `operand` is the first expression: the text decides the sort (`level.py`)."""
         items, loose = [], []
         try:
             _hull.items(v, items, loose)

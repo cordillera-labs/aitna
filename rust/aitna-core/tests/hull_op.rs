@@ -133,6 +133,26 @@ fn every_kind_of_operand_gives_its_points() {
 }
 
 #[test]
+fn a_list_and_loose_operands_are_one_form() {
+    let (a, b, c) = ("disc(0.3)", "disc(0.2) |> move((1, 0, 0))", "(0, 1, 0)");
+    for (shape, z) in [("", ""), (" |> extrude(0.1)", "")] {
+        let want = build(&format!("hull([{a}, {b}, {c}]){shape}{z}")).unwrap();
+        for e in [
+            format!("hull({a}, {b}, {c})"),
+            format!("hull([{a}, {b}], {c})"),
+            format!("hull({a}, group([{b}]), [{c}])"),
+            format!("{a} |> hull({b}, {c})"),
+            format!("[{a}, {b}] |> hull({c})"),
+        ] {
+            assert_eq!(build(&format!("{e}{shape}")).expect(&e), want, "{e}");
+        }
+    }
+    close(volume("disc(0.5) |> hull(disc(0.5) |> move((0, 0, 1)))"), volume("cyl(0.5, 1)"), "a pipe");
+    // each operand counts for the sort
+    assert_eq!(sorts("hull(disc(1), disc(1) |> move((0, 0, 1))) |> extrude(1)"), vec!["E-SORT"]);
+}
+
+#[test]
 fn a_flat_set_is_a_region_when_the_text_shows_it() {
     let slot = "hull([disc(0.3), disc(0.3) |> move((1, 0, 0))])";
     let m = build(slot).expect("a region");
@@ -219,7 +239,9 @@ fn a_value_without_points_is_refused() {
         ("halfspace(normal: (0, 0, 1)) ∩ halfspace(normal: (1, 0, 0))", "E-CAP"),
         ("planar(normal: (0, 0, 1)) on cube(1)", "E-CAP"),
         ("faces(cube(1))", "E-CAP"),
-        ("cube(1), cube(2)", "E-ARG"),
+        ("", "E-ARG"),
+        ("cube(1), 3", "E-SORT"),
+        ("cube(1), halfspace(normal: (0, 0, 1))", "E-CAP"),
     ] {
         assert_eq!(sorts(&format!("hull({e})")), vec![code], "{e}");
     }

@@ -168,7 +168,7 @@ def transform_arities(head):
 # operand. A surplus operand was dropped in silence (AF-94, AF-96).
 OPERANDS = {
     "group": (1, 1, "ONE list: `group([a, b])`"),
-    "hull": (1, 1, "ONE group: `hull([a, b])`"),
+    "hull": (1, 1 << 30, "shapes, paths or points: `hull(a, b)` or `hull([a, b])`"),
     "bridge": (2, 2, "two solids: `bridge(a, b)`"),
     "smoothmin": (2, 2, "two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
     "section": (1, 2, "a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),

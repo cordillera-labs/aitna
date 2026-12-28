@@ -92,6 +92,7 @@ hull_flat_an_arc.aitna CLEAN
 hull_flat_moved_in_the_plane.aitna CLEAN
 hull_flat_one_level_above_zero.aitna CLEAN
 hull_flat_turned_and_scaled.aitna CLEAN
+hull_no_args.aitna E-ARG
 hull_of_a_face_of_a_solid.aitna E-CAP
 hull_of_a_frame.aitna E-SORT
 hull_of_a_frame_set.aitna E-SORT
@@ -104,7 +105,7 @@ hull_solid_a_point_off_the_plane.aitna E-SORT
 hull_solid_a_solid_in_the_list.aitna E-SORT
 hull_solid_a_tilt.aitna E-SORT
 hull_solid_two_levels.aitna E-SORT
-hull_two_args.aitna E-ARG
+hull_two_args.aitna CLEAN
 inset_size_3tuple.aitna E-ARG
 joint_to_region_port.aitna E-SORT
 let_ann_material_texture.aitna E-SORT

@@ -653,11 +653,13 @@ it explicitly or apply `f` before grouping.
 ```
 mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)
 field : Solid          → Solid{Field}           (DROP Faces,Edges)
-hull  : Group | value  → Solid{Field,Faces,Edges}   (ONE operand; a second one is E-ARG)
+hull  : Group | value… → Solid{Field,Faces,Edges}   (one or more operands)
                        | Surface{Planar,OneSided,Edges}   (the text shows one plane)
 ```
 
-**`hull`.** `hull(x)` is the convex hull of the set of all points of `x`.
+**`hull`.** `hull(x)` is the convex hull of the set of all points of `x`. `hull(a, b, …)` is
+`hull([a, b, …])`, `a |> hull(b)` is `hull(a, b)`, and an operand can be a list. `hull()` is
+`E-ARG`.
 
 - *The operand* is one value, a list or a `Group`, nested to any depth. An item is a `Solid`,
   a `Surface`, a `Path` or a point: a vector, `point(…)`, or a 2-vector in the plane z = 0.

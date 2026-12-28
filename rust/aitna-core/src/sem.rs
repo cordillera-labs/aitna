@@ -9383,7 +9383,9 @@ impl Sem {
                 // the convex hull of a set of points (§3.6)
                 match pos.first() {
                     Some(p) => {
-                        self.check_hull_operand(p);
+                        for x in pos {
+                            self.check_hull_operand(x);
+                        }
                         // the text decides ([`crate::level`])
                         if p.in_plane.get() {
                             t(SURFACE, &[PLANAR, ONESIDED, EDGES])
@@ -13373,7 +13375,7 @@ pub(crate) fn operand_count(h: &str, npos: usize, named: &[(String, Expr)]) -> u
 pub(crate) fn operand_error(h: &str, n: usize, from: bool) -> Option<String> {
     let (lo, hi, form) = match h {
         "group" => (1, 1, "ONE list: `group([a, b])`"),
-        "hull" => (1, 1, "ONE group: `hull([a, b])`"),
+        "hull" => (1, 1 << 30, "shapes, paths or points: `hull(a, b)` or `hull([a, b])`"),
         "bridge" => (2, 2, "two solids: `bridge(a, b)`"),
         "smoothmin" => (2, 2, "two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
         "section" => (1, 2, "a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),

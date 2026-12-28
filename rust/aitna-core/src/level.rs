@@ -5,7 +5,7 @@
 //! reads the answer for the sort, and the evaluator reads the same answer to refuse
 //! a flat point set that has the sort `Solid`. So there is one reader.
 //! [`crate::parser::parse`] calls [`mark`] on the finished tree, and it sets
-//! [`Expr::in_plane`] on the operand of such a `hull`.
+//! [`Expr::in_plane`] on the first operand of such a `hull`.
 //!
 //! The LEVEL of an expression is the number `c`, or `None` when the text does not
 //! show one. A number is a literal, or arithmetic on literals, directly or through a
@@ -314,9 +314,10 @@ impl Reader {
     }
 }
 
-fn set(operand: &Expr, env: &Env) {
+/// The mark is on the first operand, and it holds for all of them.
+fn set(operands: &[&Expr], env: &Env) {
     let mut r = Reader { left: BUDGET };
-    operand.in_plane.set(r.level(operand, env, 0).is_some());
+    operands[0].in_plane.set(r.same(operands.iter().copied(), env, 0).is_some());
 }
 
 /// Find every `hull` below `e`, with the scopes that are open there.
@@ -325,11 +326,15 @@ fn visit<'a>(e: &'a Expr, env: &Env<'a>) {
     match &e.kind {
         ExprKind::Closure { params, body } => return visit_block(body, &binders(params, env)),
         ExprKind::Pipe(l, r) => match &r.kind {
-            ExprKind::Call { head, pos, .. } if pos.is_empty() && is_hull(head) => set(l, env),
-            _ if is_hull(r) => set(l, env),
+            ExprKind::Call { head, pos, .. } if is_hull(head) => {
+                set(&std::iter::once(&**l).chain(pos).collect::<Vec<_>>(), env)
+            }
+            _ if is_hull(r) => set(&[l], env),
             _ => {}
         },
-        ExprKind::Call { head, pos, .. } if pos.len() == 1 && is_hull(head) => set(&pos[0], env),
+        ExprKind::Call { head, pos, .. } if !pos.is_empty() && is_hull(head) => {
+            set(&pos.iter().collect::<Vec<_>>(), env)
+        }
         _ => {}
     }
     for c in children(e) {
@@ -397,7 +402,7 @@ fn visit_stmts<'a>(stmts: &'a [Stmt], env: &Env<'a>) {
     }
 }
 
-/// Set [`Expr::in_plane`] on the operand of each `hull` of a program.
+/// Set [`Expr::in_plane`] on the first operand of each `hull` of a program.
 pub fn mark(stmts: &[Stmt]) {
     visit_stmts(stmts, &declared(stmts, None));
 }

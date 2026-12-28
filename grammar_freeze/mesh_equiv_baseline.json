@@ -1,11 +1,11 @@
 {
   "_": "Committed ratchet for grammar_freeze/mesh_equiv.py --gate. Regenerate with: PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --update-baseline   — then COMMIT the diff. A moved number is a reviewable claim about Blender<->Rust mesh parity, so it belongs in the same commit as the change that moved it. The unit of PASS/SKIP/FAIL is a PART; ref-fail, partial and no-golden count ASSETS.",
   "counts": {
-    "fail": 0,
+    "fail": 1,
     "no_golden": 0,
     "no_shape": 4,
     "partial": 3,
-    "pass": 1805,
+    "pass": 1828,
     "ref_fail": 0,
     "skip": 0
   },

@@ -2981,11 +2981,10 @@ for _nm, _code, _call in (
     NEG[f"hull of {_nm}"] = (_code, _HULL.format(_call, ""))
 POS["a hull of bounded, pointed and path operands"] = _HULL.format(
     "[cube(1) ∩ halfspace(normal: (0, 0, 1)), circle(1), point(0, 0, 2), group([(1, 2, 3)])]", "")
-NEG["hull of two loose shapes is E-ARG"] = ("E-ARG", """
-asset = shape {
-  part a = hull(cube(1), sphere(0.4) |> move((2, 0, 0)))
-}
-""")
+for _nm, _call in (("loose", "ends, disc(1)"), ("in a pipe", "disc(1)) |> hull((1, 0)")):
+    POS[f"a hull of operands {_nm} is flat"] = _HULL.format(_call, " |> extrude(0.1)")
+NEG["a hull of nothing is E-ARG"] = ("E-ARG", _HULL.format("", ""))
+NEG["a hull checks each loose operand"] = ("E-SORT", _HULL.format("cube(1), 3", ""))
 NEG["a shape named after a head is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
 hull = shape {
   part s = sphere(0.2)

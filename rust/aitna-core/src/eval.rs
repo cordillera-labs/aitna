@@ -1712,10 +1712,10 @@ impl<'a> Env<'a> {
                         return self.loft_through(items, named);
                     }
                 }
-                // `[a, b] |> hull()` is `hull([a, b])`, for the same reason
+                // `a |> hull(b)` is `hull(a, b)`, and `a` can be a list
                 if let ExprKind::Call { head, pos, .. } = &r.kind {
-                    if pos.is_empty() && matches!(&head.kind, ExprKind::Name(h) if h == "hull") {
-                        return self.eval_hull(l);
+                    if matches!(&head.kind, ExprKind::Name(h) if h == "hull") {
+                        return self.eval_hull(&std::iter::once(&**l).chain(pos).collect::<Vec<_>>());
                     }
                 }
                 let subj = self.eval(l)?;
@@ -4538,7 +4538,7 @@ impl<'a> Env<'a> {
                     b: Some(Box::new(b)),
                 })))
             }
-            "hull" => self.eval_hull(arg(pos, 0, "hull")?),
+            "hull" => self.eval_hull(&pos.iter().collect::<Vec<_>>()),
             // The CALL forms of the build ops. Every one of these reads `n.pos[i]`
             // POSITIONALLY in the reference — no `_parg`, so no named fallback:
             // routing them through `parg` would silently accept `extrude(height:…)`
@@ -5163,10 +5163,13 @@ impl<'a> Env<'a> {
             Some(e) => Ok(json!(self.eval(e)?.as_f64()?)),
         }
     }
-    /// `hull(x)` (`evaluator.py::_hull`): the convex hull of a list, a group or one value.
-    fn eval_hull(&mut self, operand: &Expr) -> Result<Val, String> {
+    /// `hull(a, b, …)` (`evaluator.py::_hull`): the convex hull of the operands and of what
+    /// is in them. There is at least one (`check_operands`).
+    fn eval_hull(&mut self, operands: &[&Expr]) -> Result<Val, String> {
         let (mut items, mut loose) = (Vec::new(), Vec::new());
-        self.hull_items(operand, &mut items, &mut loose)?;
+        for e in operands {
+            self.hull_items(e, &mut items, &mut loose)?;
+        }
         if !loose.is_empty() {
             items.push(Geo::Path { pts: json!(loose), pieces: Vec::new() });
         }
@@ -5174,7 +5177,7 @@ impl<'a> Env<'a> {
         if let Some(pts) = crate::hull::flat_points(&geo) {
             match crate::hull::span(&pts).0 {
                 0 | 1 => return Err(crate::hull::NO_AREA.into()),
-                2 if !operand.in_plane.get() => return Err(crate::hull::FLAT_SOLID.into()),
+                2 if !operands[0].in_plane.get() => return Err(crate::hull::FLAT_SOLID.into()),
                 _ => {}
             }
         }

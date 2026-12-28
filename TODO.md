@@ -15,7 +15,7 @@ backlog, oldest entries last.
 `hull` is in the Rust kernel, and it takes solids, flat regions, paths and points (AF-170,
 op-sem §3.6). The rule that decides between a flat region and a solid waits for a ruling
 (DECISIONS, "`hull` takes any set of points"), with the question of an explicit word for a
-flat hull. `hull(a, b)` stays `E-ARG` until its own ruling.
+flat hull. `hull(a, b)` and `hull([a, b])` are one form (ruled).
 
 ## 2026-12-28 — the naming law (branch `fix/naming-law`)
 

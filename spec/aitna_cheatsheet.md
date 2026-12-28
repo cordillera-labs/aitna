@@ -303,8 +303,8 @@ faces     faces(plate) → [Surface]    edges(plate) → [Path]
 section   section(solid, plane(normal:(0,0,1), at:(px,py,pz)))   the flat cross-section where the plane cuts the
             solid → a planar Surface (then extrude/thicken it). `at:` is OPTIONAL — omit it and the cut goes through
             the solid's CENTRE; `plane` carries the cut normal (and optional point).
-hull      hull([a, b, c])                       the tightest CONVEX shape around everything in ONE list or group (cf. weld, which
-            keeps concavities). Items: solids, flat shapes, paths and points, in any mix. `hull(a, b)` is E-ARG.
+hull      hull(a, b, c)  ·  hull([a, b, c])     the tightest CONVEX shape around everything in it (cf. weld, which
+            keeps concavities). Items: solids, flat shapes, paths and points, in any mix; a group or a list is fine too.
             A cylinder from two discs, a cone-like duct when they differ, a rock from points:
               hull([disc(0.5), disc(0.5) |> move((0, 0, 1))])      →  Solid, the same as cyl(0.5, 1), standing on z = 0
               hull([(0,0,0), (1,0,0), (0,1,0), (0.3,0.3,1)])       →  Solid
@@ -529,7 +529,7 @@ fracture  solid |> fracture(dist:grid, nx:4, ny:1, nz:2, gap:0.02)              
             rock, diced masonry/blocks. (Reach for `panel` for RAISED plating on a face; `fracture` genuinely SPLITS a solid.)
             ⚠ `panel`/`inset`/`fracture` take EVERY setting BY NAME — `panel(depth:0.2)`, never a bare positional
             (a bare positional is dropped, depth silently stays 0.04 → E-ARG flags it now). Only the piped subject is positional.
-coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull([a, b, …])
+coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(a, b, …)
 ```
 
 A per-element shape op (`bevel`/`round`/`offset`/`extrude`/`thicken`/`shell`/

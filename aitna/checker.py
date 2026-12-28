@@ -7395,7 +7395,8 @@ class Checker:
         if h == "hull":
             # the convex hull of a set of points (§3.6)
             if e.pos:
-                self._check_hull_operand(e.pos[0])
+                for p in e.pos:
+                    self._check_hull_operand(p)
                 if getattr(e.pos[0], "in_plane", False):      # the text decides (`level.py`)
                     return T(SURFACE, PLANAR, ONESIDED, EDGES)
             return T(SOLID, FIELD, FACES, EDGES)

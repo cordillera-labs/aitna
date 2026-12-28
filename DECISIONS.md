@@ -5098,9 +5098,12 @@ The choices below fulfil the ruling. Alex has not ruled on them one by one.
 
 **Status: PROPOSED.** Alex asked for `hull` in the Rust kernel and over simple shapes: "It's
 the convex hull of a set of points, and any object which is defined as simply a set of points
-[...] you should be able to compute a hull." Alex has not ruled on the rules below. The
+[...] you should be able to compute a hull." Alex has not ruled on the rules below, except
+where a rule says so. The
 normative text is op-sem §3.6.
 
+- **Both forms work (RULED by Alex 2026-12-28):** "both forms of hull syntax should work."
+  `hull(a, b)` is `hull([a, b])`, as `weld` takes loose operands or a group.
 - **The rule for the sort.** `hull` gives a flat region when the program text shows that every
   item lies in one plane `z = c`, and a solid in every other case. The text shows it when each
   z is a number. So two discs side by side are a slot, and `extrude` takes it. Two discs at two
@@ -5131,7 +5134,8 @@ normative text is op-sem §3.6.
 
 ## A geometry head refuses a wrong number of operands (2026-12-28)
 
-Alex approved the fix of `hull(a, b)` (AF-94), so that no argument is ignored in silence. This change
+Alex approved the fix of `hull(a, b)` (AF-94), so that no argument is ignored in silence. (He ruled
+later that `hull(a, b)` is legal; see the entry above.) This change
 applies the same rule to the geometry heads of `vocab.OPERANDS` (AF-96) and to the flat primitives and
 paths (AF-97). Alex has not ruled on those one
 by one.

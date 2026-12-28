@@ -18,8 +18,8 @@ use std::cell::Cell;
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
-    /// This expression is the operand of a `hull`, and the text shows that it lies
-    /// in one plane `z = c` ([`crate::level`]). It is no part of the AST JSON.
+    /// This expression is the first operand of a `hull`, and the text shows that all
+    /// operands lie in one plane `z = c` ([`crate::level`]). It is no part of the AST JSON.
     pub in_plane: Cell<bool>,
 }
 

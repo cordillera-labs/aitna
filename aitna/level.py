@@ -4,7 +4,7 @@
 `z = c`, and a `Solid` in every other case (op-sem §3.6). The checker reads the answer for
 the sort, and the evaluator reads the same answer to refuse a flat point set that has the
 sort `Solid`. So there is one reader. `parse` calls `mark` on the finished tree, and it
-puts `in_plane = True` on the operand of such a `hull`.
+puts `in_plane = True` on the first operand of such a `hull`.
 
 The LEVEL of an expression is the number `c`, or None when the text does not show one. A
 number is a literal, or arithmetic on literals, directly or through a `let`. A `param`, a
@@ -215,6 +215,11 @@ class _Reader:
         return None if z is None or shift is None else z + shift
 
 
+def _set(operands, fr):
+    """The mark is on the first operand, and it holds for all of them."""
+    operands[0].in_plane = _Reader().same(operands, fr, 0) is not None
+
+
 def _visit(n, fr):
     """Find every `hull` below `n`, with the scopes that are open there."""
     if isinstance(n, A.ShapeDef):
@@ -231,12 +236,12 @@ def _visit(n, fr):
         _declare(fr, n.stmts)
     elif isinstance(n, A.Pipe):
         r = n.right
-        if isinstance(r, (A.Call, A.Name)) \
-                and (r.head if isinstance(r, A.Call) else r.id) == "hull" \
-                and not (isinstance(r, A.Call) and r.pos):
-            n.left.in_plane = _Reader().level(n.left, fr) is not None
-    elif isinstance(n, A.Call) and n.head == "hull" and len(n.pos) == 1:
-        n.pos[0].in_plane = _Reader().level(n.pos[0], fr) is not None
+        if isinstance(r, A.Name) and r.id == "hull":
+            _set([n.left], fr)
+        elif isinstance(r, A.Call) and r.head == "hull":
+            _set([n.left] + list(r.pos), fr)
+    elif isinstance(n, A.Call) and n.head == "hull" and n.pos:
+        _set(n.pos, fr)
     for c in _children(n):
         _visit(c, fr)
 
@@ -257,7 +262,7 @@ def _children(n):
 
 
 def mark(stmts):
-    """Put `in_plane` on the operand of each `hull` of a program. Returns `stmts`."""
+    """Put `in_plane` on the first operand of each `hull` of a program. Returns `stmts`."""
     top = _Frame()
     _declare(top, stmts)
     for s in stmts:
