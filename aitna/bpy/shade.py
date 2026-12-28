@@ -656,6 +656,24 @@ def band_field(polys, ring):
     return out
 
 
+def sheet_facet(p0, p1, side):
+    """One step of an open loft sheet as `(corners, normals)`. `p0` and `p1` are the
+    paired samples at its ends and `side` their section tangents
+    (`loft.sheet_sides`). The normal is profile × ruling. A section that is one point
+    has no tangent, so it reads the other one, and its corner takes the mean of the
+    step (`realize.rs::sheet_facet`)."""
+    at = []
+    for q, t in ((p0, 0), (p1, 1)):
+        ta, tb = side[0][t], side[1][t]
+        rule = sub(q[1], q[0])
+        at.append((unit(cross(ta if ta != _ZERO else tb, rule)),
+                   unit(cross(tb if tb != _ZERO else ta, rule))))
+    out = {}
+    for q, n in ((p0[0], at[0][0]), (p1[0], at[1][0]), (p1[1], at[1][1]), (p0[1], at[0][1])):
+        out[tuple(q)] = add(out.get(tuple(q), _ZERO), n)
+    return list(out), list(out.values())
+
+
 def lathe_field(polys, chain, sides, closed):
     """The field of a lathe about +Z in the profile's frame. `chain` is the meridian and
     `sides` its step tangents (`realize.rs::bm_revolve`)."""

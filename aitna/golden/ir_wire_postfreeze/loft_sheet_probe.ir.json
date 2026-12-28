@@ -1,0 +1,1237 @@
+{
+  "aitna_ir": 6,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [],
+  "drivers": {},
+  "edges": [],
+  "finishes": [],
+  "instances": [],
+  "joints": [],
+  "param_values": {},
+  "params": {},
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Loft",
+        "a": {
+          "$": "Path",
+          "pts": [
+            [
+              -0.4,
+              0.0,
+              0.0
+            ],
+            [
+              0.4,
+              0.0,
+              0.0
+            ]
+          ]
+        },
+        "b": {
+          "$": "Path",
+          "pts": [
+            [
+              -0.2,
+              0.0,
+              0.8
+            ],
+            [
+              0.6,
+              0.0,
+              0.8
+            ]
+          ]
+        }
+      },
+      "id": "sheet",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 18,
+        "end_line": 23,
+        "kind": "part",
+        "line": 23,
+        "name": "sheet",
+        "path": "aitna/eval/programs/loft_sheet_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Loft",
+        "a": {
+          "$": "Path",
+          "pts": [
+            [
+              -0.5,
+              1.0,
+              0.0
+            ],
+            [
+              -0.47574999999999995,
+              1.0141499999999999,
+              0.0
+            ],
+            [
+              -0.44399999999999995,
+              1.0352000000000001,
+              0.0
+            ],
+            [
+              -0.40625,
+              1.06105,
+              0.0
+            ],
+            [
+              -0.364,
+              1.0896000000000001,
+              0.0
+            ],
+            [
+              -0.31875,
+              1.1187500000000001,
+              0.0
+            ],
+            [
+              -0.272,
+              1.1464,
+              0.0
+            ],
+            [
+              -0.22524999999999995,
+              1.17045,
+              0.0
+            ],
+            [
+              -0.17999999999999988,
+              1.1888,
+              0.0
+            ],
+            [
+              -0.13774999999999984,
+              1.19935,
+              0.0
+            ],
+            [
+              -0.1,
+              1.2,
+              0.0
+            ],
+            [
+              -0.06595000000000001,
+              1.1884500000000002,
+              0.0
+            ],
+            [
+              -0.03360000000000002,
+              1.1656,
+              0.0
+            ],
+            [
+              -0.002650000000000009,
+              1.13415,
+              0.0
+            ],
+            [
+              0.027199999999999978,
+              1.0967999999999998,
+              0.0
+            ],
+            [
+              0.05624999999999998,
+              1.05625,
+              0.0
+            ],
+            [
+              0.08479999999999999,
+              1.0151999999999999,
+              0.0
+            ],
+            [
+              0.11314999999999995,
+              0.9763499999999999,
+              0.0
+            ],
+            [
+              0.14159999999999995,
+              0.9423999999999998,
+              0.0
+            ],
+            [
+              0.17044999999999996,
+              0.9160499999999999,
+              0.0
+            ],
+            [
+              0.2,
+              0.9,
+              0.0
+            ],
+            [
+              0.23135,
+              0.89425,
+              0.0
+            ],
+            [
+              0.26480000000000004,
+              0.896,
+              0.0
+            ],
+            [
+              0.29945000000000005,
+              0.9037499999999999,
+              0.0
+            ],
+            [
+              0.33440000000000003,
+              0.9159999999999999,
+              0.0
+            ],
+            [
+              0.36874999999999997,
+              0.9312500000000001,
+              0.0
+            ],
+            [
+              0.4016,
+              0.9480000000000001,
+              0.0
+            ],
+            [
+              0.43205000000000005,
+              0.96475,
+              0.0
+            ],
+            [
+              0.45920000000000005,
+              0.9800000000000001,
+              0.0
+            ],
+            [
+              0.48215,
+              0.9922500000000002,
+              0.0
+            ],
+            [
+              0.5,
+              1.0,
+              0.0
+            ]
+          ]
+        },
+        "b": {
+          "$": "Xf",
+          "child": {
+            "$": "Path",
+            "pts": [
+              [
+                -0.5,
+                1.0,
+                0.0
+              ],
+              [
+                -0.47574999999999995,
+                1.0141499999999999,
+                0.0
+              ],
+              [
+                -0.44399999999999995,
+                1.0352000000000001,
+                0.0
+              ],
+              [
+                -0.40625,
+                1.06105,
+                0.0
+              ],
+              [
+                -0.364,
+                1.0896000000000001,
+                0.0
+              ],
+              [
+                -0.31875,
+                1.1187500000000001,
+                0.0
+              ],
+              [
+                -0.272,
+                1.1464,
+                0.0
+              ],
+              [
+                -0.22524999999999995,
+                1.17045,
+                0.0
+              ],
+              [
+                -0.17999999999999988,
+                1.1888,
+                0.0
+              ],
+              [
+                -0.13774999999999984,
+                1.19935,
+                0.0
+              ],
+              [
+                -0.1,
+                1.2,
+                0.0
+              ],
+              [
+                -0.06595000000000001,
+                1.1884500000000002,
+                0.0
+              ],
+              [
+                -0.03360000000000002,
+                1.1656,
+                0.0
+              ],
+              [
+                -0.002650000000000009,
+                1.13415,
+                0.0
+              ],
+              [
+                0.027199999999999978,
+                1.0967999999999998,
+                0.0
+              ],
+              [
+                0.05624999999999998,
+                1.05625,
+                0.0
+              ],
+              [
+                0.08479999999999999,
+                1.0151999999999999,
+                0.0
+              ],
+              [
+                0.11314999999999995,
+                0.9763499999999999,
+                0.0
+              ],
+              [
+                0.14159999999999995,
+                0.9423999999999998,
+                0.0
+              ],
+              [
+                0.17044999999999996,
+                0.9160499999999999,
+                0.0
+              ],
+              [
+                0.2,
+                0.9,
+                0.0
+              ],
+              [
+                0.23135,
+                0.89425,
+                0.0
+              ],
+              [
+                0.26480000000000004,
+                0.896,
+                0.0
+              ],
+              [
+                0.29945000000000005,
+                0.9037499999999999,
+                0.0
+              ],
+              [
+                0.33440000000000003,
+                0.9159999999999999,
+                0.0
+              ],
+              [
+                0.36874999999999997,
+                0.9312500000000001,
+                0.0
+              ],
+              [
+                0.4016,
+                0.9480000000000001,
+                0.0
+              ],
+              [
+                0.43205000000000005,
+                0.96475,
+                0.0
+              ],
+              [
+                0.45920000000000005,
+                0.9800000000000001,
+                0.0
+              ],
+              [
+                0.48215,
+                0.9922500000000002,
+                0.0
+              ],
+              [
+                0.5,
+                1.0,
+                0.0
+              ]
+            ]
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "translate",
+                [
+                  "rat",
+                  "1/10"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "7/10"
+                ]
+              ]
+            ]
+          }
+        }
+      },
+      "id": "bent",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 19,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "bent",
+        "path": "aitna/eval/programs/loft_sheet_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Loft",
+        "a": {
+          "$": "Path",
+          "pts": [
+            [
+              0.0,
+              2.0,
+              0.0
+            ],
+            [
+              0.2,
+              2.0,
+              -0.1
+            ],
+            [
+              0.7,
+              2.0,
+              0.1
+            ],
+            [
+              1.0,
+              2.0,
+              0.0
+            ]
+          ]
+        },
+        "b": {
+          "$": "Path",
+          "pts": [
+            [
+              0.0,
+              2.0,
+              0.6
+            ],
+            [
+              0.6,
+              2.0,
+              0.9
+            ],
+            [
+              1.0,
+              2.0,
+              0.6
+            ]
+          ]
+        }
+      },
+      "id": "split",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 19,
+        "end_line": 25,
+        "kind": "part",
+        "line": 25,
+        "name": "split",
+        "path": "aitna/eval/programs/loft_sheet_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Loft",
+        "a": {
+          "$": "Path",
+          "pts": [
+            [
+              0.4900332889206208,
+              3.0993346653975307,
+              0.0
+            ],
+            [
+              0.477668244562803,
+              3.1477601033306697,
+              0.0
+            ],
+            [
+              0.46053049700144255,
+              3.1947091711543254,
+              0.0
+            ],
+            [
+              0.4387912809451864,
+              3.2397127693021015,
+              0.0
+            ],
+            [
+              0.41266780745483916,
+              3.2823212366975176,
+              0.0
+            ],
+            [
+              0.38242109364224425,
+              3.3221088436188455,
+              0.0
+            ],
+            [
+              0.3483533546735827,
+              3.3586780454497616,
+              0.0
+            ],
+            [
+              0.3108049841353322,
+              3.3916634548137417,
+              0.0
+            ],
+            [
+              0.2701511529340699,
+              3.4207354924039484,
+              0.0
+            ],
+            [
+              0.22679806071278874,
+              3.4456036800307177,
+              0.0
+            ],
+            [
+              0.1811788772383368,
+              3.466019542983613,
+              0.0
+            ],
+            [
+              0.13374941431229379,
+              3.4817790927085963,
+              0.0
+            ],
+            [
+              0.08498357145012052,
+              3.49272486499423,
+              0.0
+            ],
+            [
+              0.03536860083385145,
+              3.498747493302027,
+              0.0
+            ],
+            [
+              -0.014599761150644408,
+              3.4997868015207527,
+              0.0
+            ],
+            [
+              -0.06442224714776232,
+              3.4958324052262344,
+              0.0
+            ],
+            [
+              -0.11360104734654344,
+              3.4869238154390976,
+              0.0
+            ],
+            [
+              -0.16164478343175168,
+              3.4731500438437073,
+              0.0
+            ],
+            [
+              -0.2080734182735711,
+              3.454648713412841,
+              0.0
+            ],
+            [
+              -0.2524230522999288,
+              3.4316046833244367,
+              0.0
+            ],
+            [
+              -0.2942505586276729,
+              3.404248201909795,
+              0.0
+            ],
+            [
+              -0.3331380106399122,
+              3.37285260608836,
+              0.0
+            ],
+            [
+              -0.3686968577706227,
+              3.3377315902755753,
+              0.0
+            ],
+            [
+              -0.40057180777346685,
+              3.299236072051978,
+              0.0
+            ],
+            [
+              -0.42844437668447366,
+              3.257750685910732,
+              0.0
+            ]
+          ]
+        },
+        "b": {
+          "$": "Path",
+          "pts": [
+            [
+              0.3,
+              2.9,
+              0.0
+            ],
+            [
+              -0.3,
+              2.9,
+              0.0
+            ]
+          ]
+        }
+      },
+      "id": "fan",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 17,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "fan",
+        "path": "aitna/eval/programs/loft_sheet_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "1/50"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "-1/50"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            -0.060000000000000026,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.4,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "m_sheet",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": [
+        0.8000000000000084,
+        0.0,
+        0.0
+      ],
+      "placement_basis_v": [
+        0.20000000000000556,
+        0.0,
+        0.8000000000000222
+      ],
+      "placement_kind": "surface-sample",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 47,
+        "end_line": 27,
+        "kind": "part",
+        "line": 27,
+        "name": "m_sheet",
+        "path": "aitna/eval/programs/loft_sheet_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.3,
+        0.5
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 47,
+        "end_line": 27,
+        "kind": "part",
+        "line": 27,
+        "name": "m_sheet",
+        "path": "aitna/eval/programs/loft_sheet_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "1/50"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "-1/50"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.21629376812289527,
+            0.0,
+            1.0,
+            0.0,
+            0.9198460731355877,
+            0.0,
+            0.0,
+            1.0,
+            0.35,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "m_bent",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": [
+        0.8934086628664815,
+        -0.8159902345418183,
+        0.0
+      ],
+      "placement_basis_v": [
+        0.10000000000001666,
+        0.0,
+        0.6999999999999778
+      ],
+      "placement_kind": "surface-sample",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 48,
+        "end_line": 28,
+        "kind": "part",
+        "line": 28,
+        "name": "m_bent",
+        "path": "aitna/eval/programs/loft_sheet_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.7,
+        0.5
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 48,
+        "end_line": 28,
+        "kind": "part",
+        "line": 28,
+        "name": "m_bent",
+        "path": "aitna/eval/programs/loft_sheet_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "1/50"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "-1/50"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.4570915662834485,
+            0.0,
+            1.0,
+            0.0,
+            2.0,
+            0.0,
+            0.0,
+            1.0,
+            0.41639893241212855,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "m_split",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": [
+        1.024218702445844,
+        0.0,
+        0.4620481607533196
+      ],
+      "placement_basis_v": [
+        0.02830910338305623,
+        0.0,
+        0.8384482531507135
+      ],
+      "placement_kind": "surface-sample",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 49,
+        "end_line": 29,
+        "kind": "part",
+        "line": 29,
+        "name": "m_split",
+        "path": "aitna/eval/programs/loft_sheet_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.45,
+        0.5
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 49,
+        "end_line": 29,
+        "kind": "part",
+        "line": 29,
+        "name": "m_split",
+        "path": "aitna/eval/programs/loft_sheet_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "1/50"
+              ],
+              [
+                "rat",
+                "1/50"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "-1/50"
+              ],
+              [
+                "rat",
+                "-1/50"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.24917667733679139,
+            0.0,
+            1.0,
+            0.0,
+            3.1293390227248805,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "m_fan",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": [
+        -0.7296966570415058,
+        0.4173276671695088,
+        0.0
+      ],
+      "placement_basis_v": [
+        -0.19835335467358034,
+        -0.45867804544985585,
+        0.0
+      ],
+      "placement_kind": "surface-sample",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 47,
+        "end_line": 30,
+        "kind": "part",
+        "line": 30,
+        "name": "m_fan",
+        "path": "aitna/eval/programs/loft_sheet_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.25,
+        0.5
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 47,
+        "end_line": 30,
+        "kind": "part",
+        "line": 30,
+        "name": "m_fan",
+        "path": "aitna/eval/programs/loft_sheet_probe.aitna"
+      }
+    }
+  ],
+  "shape": "loft_sheet_probe",
+  "skips": [],
+  "source": "aitna/eval/programs/loft_sheet_probe.aitna"
+}

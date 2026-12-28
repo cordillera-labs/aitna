@@ -287,6 +287,27 @@ fn a_round_blends_and_a_chamfer_does_not() {
 }
 
 #[test]
+fn an_open_loft_sheet_is_round_where_its_sections_are() {
+    // two equal arcs: a patch of a cylinder, with the front of profile × ruling
+    let arc = |r: f64, z: f64| format!("arc((0, 0, {z}), {r}, 0.2, 2.6)");
+    let seen = check(&format!("loft({}, {})", arc(0.5, 0.0), arc(0.5, 1.0)), 1e-12, |p, _| {
+        Some([p[0], p[1], 0.0])
+    });
+    assert_eq!(seen, 24 * 2 * 3);
+    // the other order puts the front on the inside
+    check(&format!("loft({}, {})", arc(0.5, 1.0), arc(0.5, 0.0)), 1e-12, |p, _| {
+        Some([-p[0], -p[1], 0.0])
+    });
+    // unequal arcs: a patch of a cone with a slope of 0.3 over a height of 1
+    check(&format!("loft({}, {})", arc(0.5, 0.0), arc(0.2, 1.0)), 1e-12, |p, _| {
+        let r = p[0].hypot(p[1]);
+        Some([p[0] / r, p[1] / r, 0.3])
+    });
+    // the facets of a polyline are denoted
+    all_flat("loft(polyline([(0, 0, 0), (1, 0.2, 0), (2, 0, 0)]), polyline([(0, 0, 1), (1, 0.2, 1), (2, 0, 1)]))");
+}
+
+#[test]
 fn a_shell_and_a_thickened_sheet_are_round_on_both_sides() {
     check("cyl(0.3, 1) |> shell(0.02)", 1e-9, |p, f| {
         let s = if p[0].hypot(p[1]) > 0.31 { 1.0 } else { -1.0 };

@@ -5254,6 +5254,98 @@ t = shape {
        str([type(g).__name__ for _, g in crail + rrail]))
 
 
+def test_loft_correspondence():
+    """Op-sem §3.4, "Which points of two loft sections correspond". `loft.py` is the
+    ONE correspondence, and `loft.rs` holds the same cases."""
+    from . import loft as L
+    I = G.Mat4()
+    sec = lambda pts: (L.lines(pts), I)                          # noqa: E731
+
+    # equal piece counts: piece j goes with piece j, whatever the lengths are
+    a = [(0.0, 0.0, 0.0), (0.1, 0.3, 0.0), (1.0, 0.0, 0.0)]
+    b = [(0.0, 0.0, 1.0), (0.9, 0.3, 1.0), (1.0, 0.0, 1.0)]
+    ok("loft: equal piece counts pair joint to joint",
+       L.sheet_pairs(sec(a), sec(b)) == list(zip(a, b)))
+
+    # unequal counts: each section splits at the arc-length fractions of the other
+    one = [(0.0, 0.0, 1.0), (4.0, 0.0, 1.0)]
+    three = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (1.0, 3.0, 0.0)]
+    got = L.sheet_pairs(sec(three), sec(one))
+    ok("loft: a line splits at the joints of a 3-piece section",
+       got == list(zip(three, [(0.0, 0.0, 1.0), (1.0, 0.0, 1.0), (2.0, 0.0, 1.0),
+                               (4.0, 0.0, 1.0)])), repr(got))
+    two = [(0.0, 0.0, 1.0), (2.0, 0.0, 1.0), (4.0, 0.0, 1.0)]    # its joint is at 1/2
+    ok("loft: a joint at the same fraction is ONE joint",
+       len(L.sheet_pairs(sec(three), sec(two))) == 4)
+    both = [(0.0, 0.0, 1.0), (3.0, 0.0, 1.0), (4.0, 0.0, 1.0)]   # its joint is at 3/4
+    got = L.sheet_pairs(sec(three), sec(both))
+    ok("loft: unmatched sections keep the joints of both",
+       len(got) == 5 and set(three) <= {p for p, _ in got}
+       and set(both) <= {q for _, q in got}, repr(got))
+
+    # a curved piece keeps its own samples, and a cubic splits by arc length
+    arc = ([G.Arc((0.0, 0.0, 0.0), 1.0, 0.0, math.pi)], I)
+    got = L.sheet_pairs(sec(one), arc)
+    ok("loft: a line against an arc takes the 24 samples of the arc",
+       len(got) == 25 and _close(got[12][1], (0, 1, 0)) and _close(got[12][0], (2, 0, 1)))
+    cub = E.Env(_shape('t = shape {\n  let p: Path = catmull([(0,0,0),(1,1,0),(3,0,0)])\n}'), {})
+    path = cub.eval(_shape('t = shape {\n  let p: Path = catmull([(0,0,0),(1,1,0),(3,0,0)])\n}').body[0].expr)
+    got = L.sheet_pairs((path.pieces, I), sec(both + [(5.0, 0.0, 1.0)]))
+    want = _C.path_sample_at((path.pieces, I), 3.0 / 5.0)[0]
+    ok("loft: the split point on a cubic is its exact arc-length point",
+       min(math.dist(p, want) for p, _ in got) < 1e-12)
+    # a curved piece under a non-uniform scale has no exact read: it is measured on
+    # its samples, and the split still keeps every joint
+    sq = G.Mat4([2.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0])
+    got = L.sheet_pairs((arc[0], sq), sec(two))
+    ok("loft: an ellipse arc splits at its middle for a joint at 1/2",
+       any(_close(p, (0, 1, 0)) and _close(q, (2, 0, 1)) for p, q in got), repr(got[11:14]))
+
+    # the chart's point IS the interpolation inside one pair of pairs
+    pairs = L.sheet_pairs(sec(a), sec(b))
+    pa, pb = L.Walk(pairs).at(0.5)
+    f = (pa[0] - a[1][0]) / (a[2][0] - a[1][0])
+    ok("loft: the chart reads both sections at ONE own parameter",
+       _close(pb, tuple(b[1][k] + (b[2][k] - b[1][k]) * f for k in range(3))), repr((pa, pb)))
+
+    # closed sections: the chart exists only where the realized wall pairs sample i
+    # with sample i
+    ring = lambda r, z, k=0: [(r * math.cos(2 * math.pi * (i + k) / 8),     # noqa: E731
+                               r * math.sin(2 * math.pi * (i + k) / 8), z) for i in range(8)]
+    shut = lambda p: p + [p[0]]                                  # noqa: E731
+    ok("loft: two aligned rings pair", L.ring_pairs(shut(ring(1, 0)), shut(ring(0.5, 1))) is not None)
+    ok("loft: a turned ring has no pairing",
+       L.ring_pairs(shut(ring(1, 0)), shut(ring(0.5, 1, k=2))) is None)
+    ok("loft: a reversed ring has no pairing",
+       L.ring_pairs(shut(ring(1, 0)), shut(ring(0.5, 1)[::-1])) is None)
+    ok("loft: rings of unequal counts have no pairing",
+       L.ring_pairs(shut(ring(1, 0)), [(1.0, 0, 1), (0, 1.0, 1), (-1.0, 0, 1), (1.0, 0, 1)]) is None)
+
+    # topology
+    pt = [(0.0, 0.0, 1.0), (0.0, 0.0, 1.0)]
+    ok("loft: a point fits an open and a closed section",
+       L.topology(one, pt) == "open" and L.topology(shut(ring(1, 0)), pt) == "closed")
+    for nm, x, y, msg in (("open against closed", one, shut(ring(1, 0)), "topologically"),
+                          ("two points", pt, pt, "collapse to a point")):
+        try:
+            L.topology(x, y)
+            ok(f"loft: {nm} is refused", False)
+        except ValueError as exc:
+            ok(f"loft: {nm} is refused", msg in str(exc), str(exc))
+
+    # the evaluator never drops a third profile, even with no checker in front
+    for nm, call in (("a third profile", "loft(disc(1), disc(2), disc(3))"),
+                     ("a piped third profile", "disc(1) |> loft(disc(2), disc(3))"),
+                     ("a list", "loft([disc(1), disc(2)])"),
+                     ("a named argument", "loft(disc(1), disc(2), ruled: true)")):
+        node = _shape("t = shape {\n  let p = " + call + "\n}")
+        try:
+            E.Env(node, {}).eval(node.body[0].expr)
+            ok(f"loft: the evaluator refuses {nm}", False)
+        except E.EvalError as exc:
+            ok(f"loft: the evaluator refuses {nm}", "E-ARG" in str(exc), str(exc))
+
+
 # ---------------------------------------------------------------------------
 #  Curve identity — `Path.pieces` and their coherence with `Path.pts`
 # ---------------------------------------------------------------------------
@@ -6982,6 +7074,7 @@ CASES = (
     test_selector_single_source,
     test_shape_wrapper_rig_resolution,
     test_path_constructors,
+    test_loft_correspondence,
     test_path_pieces,
     test_exact_curve,
     test_sector_rim,

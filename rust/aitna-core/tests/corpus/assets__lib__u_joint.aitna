@@ -4,13 +4,25 @@
 # trunnions and rides the rock — two concentric hinges through the cross
 # centre, the U-joint's full articulation. Every pin follows the suite law:
 # trunnions are part of the spider (one rigid body), fork ears are BORED
-# with running clearance (0.003 radial), and the 90° interleave keeps the
-# forks clear of each other through the bounded bend range. Mount by `foot`,
-# continue the shaft off `pad`, drive `rock`/`sway`:
+# with a real running clearance, and the 90° interleave keeps the forks clear
+# of each other. Mount by `foot`, continue the shaft off `pad`, drive
+# `rock`/`sway`:
 #
 #     import "u_joint" as uj
-#     attach uj.cardan(rock: sin(w) * 0.4, sway: cos(w) * 0.4)
-#         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
+#     attach uj.cardan(rock: sin(w) * 0.4, sway: cos(w) * 0.4, pin_radius: 0.012)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one: the
+# bosses, the ears and the forks scale with the pin.
+# BEND. The shape derives the clear bend from the forks and holds `rock` and
+# `sway` inside it. `sway` stops at 0.45 rad for the default forks, `rock` at 0.4,
+# and `fork_room` deepens both forks and so widens the range. At a sway of 0.5
+# the ears leave 0.31 rad of rock.
+# At `fork_room` 1 a boss grazes the lower fork by 0.7 % of its radius (0.15 mm
+# at the default size) over the last 0.005 rad of `rock`. From 1.01 up it clears.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
+# MATERIALS. Finish the parts of an instance: `finish my_joint.spider
+# with:brass`; the forks are `lower_fork` and `upper_fork`.
 let steel: Material = material(name: "CardanSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: texture(pattern: noise, pitch: 0.03, range: (0.28, 0.45)), normal: texture(pattern: noise, pitch: 0.03, range: (0, 0.25)))  # + a fine surface grain
 # machined: patchy polish
 
@@ -21,38 +33,71 @@ let slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34
 cardan = shape {
   param rock: angle in -0.5..0.5 = 0.15  # bend about the lower pin axis
   param sway: angle in -0.5..0.5 = 0.1  # bend about the spider's cross axis
+  param pin_radius: distance in 0.005..0.02 = 0.009
+  param shaft_length: distance in 0.05..0.4 = 0.06  # each fork's own stub
+  param fork_room: scale in 1..2 = 1  # depth of the forks
+  param clearance: distance in 0.001..0.004 = 0.003  # radial, ear over trunnion
+  # derived sizes: a boss around the bore, and everything else in boss radii
+  let bore_radius: distance = pin_radius + clearance
+  let boss_radius: distance = bore_radius + pin_radius * 8 / 9
+  let ear_thickness: distance = pin_radius * 4 / 3
+  let ear_outer: distance = boss_radius + ear_thickness
+  let ear_mid: distance = boss_radius + ear_thickness / 2
+  let trunnion_end: distance = ear_outer - pin_radius * 2 / 9
+  let upper_half: distance = boss_radius * 0.8  # half width of the upper fork
+  let fork_depth: distance = boss_radius * 1.5 * fork_room  # cross centre to fork floor
+  let shaft_z: distance = boss_radius * 0.75
+  let head_top: distance = shaft_z + shaft_length
+  let cross_z: distance = head_top + fork_depth
+  let web_bottom: distance = cross_z + fork_depth
+  let web_top: distance = web_bottom + boss_radius * 0.75
+  let pad_height: distance = boss_radius * 0.6
+  # the clear bend. (1) The floor corner of one fork swings toward the boss of
+  # the other; `reach_*` is the corner's distance from the cross centre. The floor
+  # of 0.4 keeps the range this joint always had (see `fork_room` above).
+  let reach_lower: distance = sqrt(boss_radius * boss_radius + fork_depth * fork_depth)
+  let reach_upper: distance = sqrt(upper_half * upper_half + fork_depth * fork_depth)
+  let floor_rock: angle = max(0.4, atan2(fork_depth, boss_radius) - asin(boss_radius / reach_lower))
+  let floor_sway: angle = min(0.5, atan2(fork_depth, upper_half) - asin(boss_radius / reach_upper))
+  let held_sway: angle = min(max(sway, -floor_sway), floor_sway)
+  # (2) An upper ear swayed by s passes the inner face of the lower ears at the
+  # height (cos s - 0.8) / sin s, in boss radii. A lower ear rocked by r rises
+  # there to tan(r / 2). So a large sway leaves less rock.
+  let ear_room: angle = atan2(cos(held_sway) - upper_half / boss_radius, abs(sin(held_sway))) * 1.96
+  let rock_limit: angle = min(floor_rock, ear_room)
+  let held_rock: angle = min(max(rock, -rock_limit), rock_limit)
   # everything round on the cross axes: X- and Y-aligned cyls through the
-  # cross centre (0, 0, 0.105)
-  fn on_x(r: distance, l: distance): Solid = cyl(r, l) |> roty(pi / 2) |> move((0, 0, 0.105))
-  fn on_y(r: distance, l: distance): Solid = cyl(r, l) |> rotx(pi / 2) |> move((0, 0, 0.105))
+  # cross centre
+  fn on_x(r: distance, l: distance): Solid = cyl(r, l) |> roty(pi / 2) |> move((0, 0, cross_z))
+  fn on_y(r: distance, l: distance): Solid = cyl(r, l) |> rotx(pi / 2) |> move((0, 0, cross_z))
   # lower fork (grounded): flange + shaft stub + yoke head + two ears on the
   # X sides, bored through on the X pin axis
-  let shaft: Solid = cyl(0.018, 0.06)  # the same stub serves both ends
-  let flange: Solid = cyl(0.05, 0.016) |> move((0, 0, 0.008))
-  let shaft_lo: Solid = shaft |> move((0, 0, 0.045))
-  let head: Solid = box((-0.032, -0.02, 0.055), (0.032, 0.02, 0.075))
-  let boss_x: Solid = on_x(0.02, 0.012)
-  let ear_xl: Solid = box((-0.032, -0.02, 0.075), (-0.02, 0.02, 0.105)) ∪ (boss_x |> move((-0.026, 0, 0)))
-  let ear_xr: Solid = box((0.02, -0.02, 0.075), (0.032, 0.02, 0.105)) ∪ (boss_x |> move((0.026, 0, 0)))
-  part lower_fork = flange ∪ shaft_lo ∪ head ∪ ear_xl ∪ ear_xr ∖ on_x(0.012, 0.08)
+  let shaft: Solid = cyl(boss_radius * 0.9, shaft_length)  # the same stub serves both ends
+  let flange: Solid = cyl(boss_radius * 2.5, boss_radius * 0.8) |> move((0, 0, boss_radius * 0.4))
+  let shaft_lo: Solid = shaft |> move((0, 0, shaft_z + shaft_length / 2))
+  let head: Solid = box((-ear_outer, -boss_radius, head_top - boss_radius), (ear_outer, boss_radius, head_top))
+  let boss_x: Solid = on_x(boss_radius, ear_thickness)
+  let ear_xl: Solid = box((-ear_outer, -boss_radius, head_top), (-boss_radius, boss_radius, cross_z)) ∪ (boss_x |> move((-ear_mid, 0, 0)))
+  let ear_xr: Solid = box((boss_radius, -boss_radius, head_top), (ear_outer, boss_radius, cross_z)) ∪ (boss_x |> move((ear_mid, 0, 0)))
+  part lower_fork = flange ∪ shaft_lo ∪ head ∪ ear_xl ∪ ear_xr ∖ on_x(bore_radius, ear_outer * 2.5)
   # spider: hub + both trunnion pairs, one rigid body — the X pair rides the
   # lower fork's bores, the Y pair carries the upper fork
-  part spider = (sphere(0.015) |> move((0, 0, 0.105))) ∪ on_x(0.009, 0.06) ∪ on_y(0.009, 0.06)
+  part spider = (sphere(pin_radius * 5 / 3) |> move((0, 0, cross_z))) ∪ on_x(pin_radius, trunnion_end * 2) ∪ on_y(pin_radius, trunnion_end * 2)
   # upper fork: mirror of the lower, rotated 90° — ears down over the Y
   # trunnions, web bridging them, shaft stub + pad continuing upward
-  let boss_y: Solid = on_y(0.02, 0.012)
-  let ear_yl: Solid = box((-0.016, -0.032, 0.105), (0.016, -0.02, 0.135)) ∪ (boss_y |> move((0, -0.026, 0)))
-  let ear_yr: Solid = box((-0.016, 0.02, 0.105), (0.016, 0.032, 0.135)) ∪ (boss_y |> move((0, 0.026, 0)))
-  let web: Solid = box((-0.016, -0.032, 0.135), (0.016, 0.032, 0.15))
-  let shaft_hi: Solid = shaft |> move((0, 0, 0.18))
-  let pad_hi: Solid = cyl(0.024, 0.012) |> move((0, 0, 0.216))
-  part upper_fork = ear_yl ∪ ear_yr ∪ web ∪ shaft_hi ∪ pad_hi ∖ on_y(0.012, 0.08)
-  anchor x_ax = axis(segment((-0.03, 0, 0.105), (0.03, 0, 0.105)))
-  anchor y_ax = axis(segment((0, -0.03, 0.105), (0, 0.03, 0.105)))
+  let boss_y: Solid = on_y(boss_radius, ear_thickness)
+  let ear_yl: Solid = box((-upper_half, -ear_outer, cross_z), (upper_half, -boss_radius, web_bottom)) ∪ (boss_y |> move((0, -ear_mid, 0)))
+  let ear_yr: Solid = box((-upper_half, boss_radius, cross_z), (upper_half, ear_outer, web_bottom)) ∪ (boss_y |> move((0, ear_mid, 0)))
+  let web: Solid = box((-upper_half, -ear_outer, web_bottom), (upper_half, ear_outer, web_top))
+  let shaft_hi: Solid = shaft |> move((0, 0, web_top + shaft_length / 2))
+  let pad_hi: Solid = cyl(boss_radius * 1.2, pad_height) |> move((0, 0, web_top + shaft_length + pad_height / 2))
+  part upper_fork = ear_yl ∪ ear_yr ∪ web ∪ shaft_hi ∪ pad_hi ∖ on_y(bore_radius, ear_outer * 2.5)
+  anchor x_ax = axis(segment((-trunnion_end, 0, cross_z), (trunnion_end, 0, cross_z)))
+  anchor y_ax = axis(segment((0, -trunnion_end, cross_z), (0, trunnion_end, cross_z)))
   anchor foot = (planar(normal: (0, 0, -1)) on lower_fork) @ center
   anchor pad = (planar(normal: (0, 0, 1)) on upper_fork) @ center
-  joint bend_x = hinge spider to:x_ax -> a = rock
-  joint bend_y = hinge upper_fork on bend_x to:y_ax -> b = sway
+  joint bend_x = hinge spider to:x_ax -> a = held_rock
+  joint bend_y = hinge upper_fork on bend_x to:y_ax -> b = held_sway
   finish lower_fork with:steel
   finish upper_fork with:steel
   finish spider with:amber

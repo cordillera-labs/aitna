@@ -5007,7 +5007,9 @@ its loop:
   A prim walks its vertex indexes down for `disc`, `ngon` and the inner rim of an
   `annulus`, and up for the rest. Any other region follows its face winding.
 - `loft`: the band quad is the one of `bmesh.ops.bridge_loops`, `[b, b_next,
-  a_next, a]`. `realize.rs::bridge_rings` states the direction of the walk.
+  a_next, a]`. `realize.rs::bridge_rings` states the direction of the walk. The
+  sheet between two OPEN paths does not use that operator. Its quad is
+  `[a, a_next, b_next, b]` in both realizers, whatever the direction of the loft.
 
 **A boolean must keep the diagonal.** The EXACT solver removes the diagonal of a
 quad that it cuts. `realize.py::_split_twisted` makes that diagonal an edge of the
@@ -5086,3 +5088,156 @@ it stays faceted until it uses `loft([a, b, c])` with smooth sections.
 **What the wire does not say.** `Path.pts` does not say whether the points sample a
 curve or are the corners of a polyline. The compiler hands the exact pieces to the
 realizer in memory (`PartNode::curves`). The IR wire format does not change.
+
+## The mechanism library: port names, derived sizes, a held motion (2026-12-28)
+
+**The port names are `foot` and `pad`** (ruled by Alex). `foot` is the end that
+stays put, `pad` is the end that moves. Every mechanism in `aitna/assets/lib` has
+both, so `attach next to:last.pad by:next.foot` joins any two of them. A mechanism
+adds a port only where it needs one. An older port name stays as a second name
+for the same place.
+
+**What you attach to a port rides it** (ruled by Alex, 2026-12-28). A mounting point
+on a mobile part is the point of a port: the author attaches to it and does not think
+about the motion again. The spec said the opposite, because it was written before an
+instance exposed its anchors. The recorded parent stays the instance, so no wire
+record changed; only the joint that carries the member is resolved through the port.
+A port that names no single part belongs to the instance as a whole.
+
+**The ram's eye and its rod are one solid piece** (ruled by Alex, 2026-12-28). The
+default eye used to touch the rod along a line.
+
+The paragraphs below record choices made while the library was built. Alex has not
+ruled on them.
+
+**A mechanism derives, it does not refuse.** Its sizes are `param`s with a
+domain, and every combination inside the domains is a valid mechanism: the bore,
+the walls, the ears and the stroke are `let`s over those sizes. The alternative
+was a `where` per relation. It fails, because a `where` is folded at the shape's
+own defaults only and does not reach a caller (AUTHORING_ISSUES AF-31).
+
+**The shape holds its own motion.** The clear range is a `let` over the sizes, and
+the joint reads the motion parameter clamped into it. The declared domain stays
+the range of the default sizes. The clear range counts the mechanism and the face
+it stands on. It does not count a payload on `pad`, which the shape cannot see.
+
+**A hold may shorten a declared domain.** The declared domains did not change, and
+two of them reach poses where the original parts collided. `double_clevis` now holds
+`lift` at -0.406 (declared -0.5, a 1.5 mm bind). `u_joint` holds `rock` at 0.4 and
+`sway` at 0.45, and gives less `rock` to a large `sway` (declared 0.5 for both, a
+2.1 mm clash). The demos stay inside the new ranges.
+
+**A constant-radius track is a hinge.** `rail_carriage` and `cleat_belt` turn their
+blocks about the arc's centre. An instance with a `travel` joint breaks when it is
+moved or attached (AF-39).
+
+**A material is a composition-site `finish`**, not a parameter: `finish
+my_hinge.tongue with:brass`. The part names are therefore part of the interface.
+The language has no parameter of sort `Material` (AF-33).
+
+**The three fixtures stay as they are.** `hinge_walker`, `rail_carrier` and
+`belt_curve` feed the wire goldens, so `walker_leg`, `two_joint_arm`,
+`rail_carriage` and `cleat_belt` are new files with real pins, bores and stops, and
+not edits of the fixtures.
+
+## The front of a `loft` sheet is profile × ruling (2026-12-28)
+
+Ruled by Alex. Op-sem §3.4 stated `(p₁, p₂)` = (ruling, profile) for `loft`, so the
+front was `(b − a) × T_profile`. Both realizers and both charts build the opposite
+side, `T_profile × (b − a)`. The spec now states the side that the code builds.
+
+- **Example.** `loft(segment((0,0,0), (1,0,0)), segment((0,1,0), (1,1,0)))` has its
+  front on +Z. `thicken(0.1)` puts the material at `z` in `0..0.1`, in both kernels.
+- **Why the spec changes and not the code.** Two independent backends agree, and
+  authored `thicken`, `extrude` and mounted marks depend on that side. The other
+  repair turns each of them inside out.
+- **Scope.** The rule is for a loft of two open Paths. A closed tube has no ruled
+  front yet; RESEARCH records how the two realizers differ there.
+
+## An exact number is cheaper, not different: literals once, small operands on the stack (2026-12-28)
+
+The Rust evaluator spent about half of its time on exact numbers. Four changes
+in `aitna-core` remove most of that cost. No value, exact form or wire byte
+changes, and the Python reference does not change.
+
+- **`Env::literal` keeps the value of each literal text**, one slot for each
+  unit (none, `°`, `◌`). It is a table in the `Env`, not a field of the AST
+  node: a cell in `ExprKind::Num` holds an `Rc`, changes the derived traits of
+  the AST, and touches each of its readers.
+- **`rat_to_f64` is one f64 division when both integers fit 53 bits.** Both are
+  then exact in an f64, and IEEE 754 defines the quotient as the correctly
+  rounded value of the real `n / d`, ties to even. That is the definition of
+  the lowering. The exact zero returns `+0.0` before the division.
+- **`+ - * /` and the comparison use `i128` when all four parts fit an `i64`.**
+  `canonical` gives the form of `BigRational::new`. A wider operand takes the
+  bigint path.
+- **`squarefree_split` divides on machine words** when the cofactor fits 64 bits.
+
+An inline small rational inside `Exact` was not taken. `Exact::Q` and
+`as_rational` expose a `&BigRational`, so the form of the type would change for
+each reader. The profile of the car puts less than a tenth of the remaining
+instructions in the allocations that it would remove.
+
+## A repeated `fn` call is kept only where its key is complete (2026-12-28)
+
+A program that models a surface as a `fn` calls it for the same point many
+times: 86 % of the 474,000 calls of one car repeat. `aitna-core/src/fn_memo.rs`
+keeps the result of a call inside one `Env`. Its module docs give the key and the
+invalidation rule. The choice was to narrow what it keeps, so that each rule is
+short and complete:
+
+- **It keeps scalar and tuple calls of pure bodies alone.** The body is an
+  allow-list: arithmetic, comparisons, tuples, `let` blocks, the scalar builtins
+  and other such `fn`s. A body of this kind has no branch, so the names it reads
+  are known from its text, and a kept call can note the same dependencies
+  (`Env::note_dep`) as an evaluated one. A `fn` that gives geometry or a
+  material is evaluated each time, because the call can mint a `mid`, file a
+  note or file an instance record.
+- **The key holds values, not a claim that a scope is lexical.** `Env::lookup`
+  walks the caller's frames, so a free name can resolve to a caller's local. The
+  key holds that value, or the fact that no frame binds the name.
+- **A block that declares a `fn` turns the memo off** while it is in scope,
+  because the declaration can shadow the callee of an inner call.
+- **`seat`, `unseat`, `invalidate_moved_memos` and `memo_restore` drop the kept
+  calls that read a free name.** An epoch in the key would keep dead entries.
+- **The kept entries of a thread hold at most 24 MiB**, by estimate. A full memo
+  starts again; it does not rank its entries.
+
+The memo is a cache of the Rust evaluator and no part of the language. The
+Python reference does not have it. `AITNA_FN_MEMO=off` turns it off in the CLI,
+and `AITNA_FN_MEMO=verify` evaluates each kept call again and panics on a
+difference.
+
+## `B-CLASH` in the Rust core: what the port fixes about the contract (2026-12-28)
+
+Alex approved the port, and approved it BEFORE the code rename. The three rulings
+of 2026-08-19 (TODO, "`B-CLASH`") hold. The port had to choose the details below.
+**Alex has not ruled on items 2 to 5.** The normative text is the module note of
+`rust/aitna-core/src/review/clash.rs`.
+
+1. **The order changed.** "A diagnostic code names a DEFECT CLASS" puts the rename
+   before the clash rule. The port came first, so the code is `B-CLASH` in both
+   kernels, and the rename sweeps it with the others.
+2. **The baseline is the TRUE rest depth.** The ruling says that the baseline is
+   the depth change over rest. `overlap_depth` reads vertices and chord midpoints,
+   so it is a lower bound, and the bound moves when a mesh only turns. The
+   difference of two lower bounds reported 72 pairs of `solar_concentrator` at
+   `mechanism`, where most forks keep one depth. With the true rest depth, 4 remain. The baseline is therefore the
+   supremum, by branch and bound (`rest_depth`). The depth in motion stays the
+   lower bound, so the rule never states more than the motion created.
+3. **The kernels share the pose plan, sample for sample.** A shared loop in which a
+   channel runs `c` cycles reads it at `n / gcd(n, c)` phases. The port keeps that
+   law, because the ruling asks for one verdict at any count, and it ANNOUNCES a
+   channel that it reads at fewer than half of `n` phases. The better law is a
+   count with no common factor with any `c`. That is a change of both kernels.
+4. **The ceiling counts contact triangles**, 250 000 at `animation` and 400 000 at
+   `mechanism`: about twice the heaviest corpus asset. A clock would give two
+   answers on two machines.
+5. **The browser runs the review.** It ran none before, at any tier. A worker of its
+   own runs it after the final frame, so no build and no check waits for it.
+
+**A review states what it did not measure.** `Review::not_run` holds one row for
+each rule that the tier asks for, that has a subject, and that gave no complete
+answer: `not-ported`, `no-source`, `budget`, `sampling`, `no-domain` or `error`.
+The CLI prints each row on stderr and sends it in the JSON, and the IDE shows it.
+A rule with no subject gives no row, so an empty list means a complete review.

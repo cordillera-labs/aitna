@@ -972,6 +972,29 @@ plate = shape {
 }
 """)
 
+# `axis(…)` reads a rotation line. A value with no line in it used to give the
+# default axis (+Z through the origin) with no diagnostic.
+for _what, _pre, _arg in (("a solid", "", "p"), ("a number", "", "2"),
+                          ("a named curve", "  let rim: Path = arc((0, 0, 0.5), 0.3, 0, 1)\n", "rim")):
+    NEG[f"E-SORT axis of {_what}"] = ("E-SORT", f"""
+x = shape {{
+  param a: angle in 0..1 = 0.5
+  part p = cube(1)
+{_pre}  joint j = hinge p to:(axis({_arg})) -> q = a
+}}
+""")
+
+POS["axis of a named segment and of a direction"] = """
+x = shape {
+  param a: angle in 0..1 = 0.5
+  part p = cube(1)
+  part r = cube(0.2) |> move((2, 0, 0))
+  let ln: Path = segment((-0.1, 0, 0.5), (0.1, 0, 0.5))
+  joint j = hinge p to:(axis(ln)) -> q = a
+  joint k = hinge r to:(axis((0, 1, 0))) -> s = a
+}
+"""
+
 NEG["E-CAP anchor port on a closed shell (W1: no boundary to seat by)"] = ("E-CAP", """
 w = shape {
   part ball = sphere(0.5)
@@ -2213,6 +2236,38 @@ NEG["E-CAP loft mismatched open + closed profiles"] = ("E-CAP", """
 thing = shape {
   let arc_prof: Path = catmull([(0, 0, 0), (0.5, 0, 0.3), (1, 0, 0)])
   part p = loft(circle(0.5), arc_prof)
+}
+""")
+
+# `loft` takes two profiles by position. A third one used to be dropped with no
+# message, a list passed the check, and an unknown named argument did nothing.
+NEG["E-ARG loft with a third profile"] = ("E-ARG", """
+thing = shape {
+  part p = loft(disc(0.5), disc(0.4) |> move((0, 0, 0.3)), disc(0.2) |> move((0, 0, 0.6)))
+}
+""")
+
+NEG["E-ARG loft with a third profile in pipe position"] = ("E-ARG", """
+thing = shape {
+  part p = disc(0.5) |> loft(disc(0.4) |> move((0, 0, 0.3)), disc(0.2) |> move((0, 0, 0.6)))
+}
+""")
+
+NEG["E-ARG loft with a list of profiles"] = ("E-ARG", """
+thing = shape {
+  part p = loft([disc(0.5), disc(0.4) |> move((0, 0, 0.3)), disc(0.2) |> move((0, 0, 0.6))])
+}
+""")
+
+NEG["E-ARG loft with an unknown named argument"] = ("E-ARG", """
+thing = shape {
+  part p = loft(disc(0.5), disc(0.4) |> move((0, 0, 0.3)), smooth: true)
+}
+""")
+
+NEG["E-SORT loft with a Solid as a profile"] = ("E-SORT", """
+thing = shape {
+  part p = loft(cube(0.5), disc(0.4) |> move((0, 0, 0.6)))
 }
 """)
 

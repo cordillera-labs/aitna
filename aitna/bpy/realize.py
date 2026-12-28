@@ -17,6 +17,7 @@ from .. import rigmath as _rigmath
 from .. import coplanar as _coplanar
 from . import curve as _curve
 from . import shade as _shade
+from . import loft as _loft
 
 _CYL_SEG = 48
 _SPH_SEG = 32
@@ -1736,24 +1737,41 @@ def _is_fill(geo):
     return type(base).__name__ != "Path"
 
 
+def _piece_steps(pc):
+    """The sample count of one whole curve piece at the ACTIVE quality profile
+    (`_mesh_pts`'s own rule)."""
+    n = _curve.canonical_steps(pc)
+    return n if isinstance(pc, G.Line) else _scaled(n)
+
+
 def _bm_loft(a_geo, b_geo, field=None):
     """Skin between two profiles. By SORT: two FILLED regions (disc/quad) → a capped
-    Solid; any Path outline (circle/…) → an uncapped Surface band/shell (mirrors the
-    sweep/extrude rule). Mismatched vert counts are bridged best-effort."""
+    Solid; two CLOSED loops with a Path outline (circle/…) → an uncapped tube; two OPEN
+    Paths → a sheet (mirrors the sweep/extrude rule). A profile that has nothing to loft
+    is refused. Mismatched vert counts of two closed loops are bridged best-effort."""
+    sa, sb = _loft.path_section(a_geo), _loft.path_section(b_geo)
+    if sa and sb and _loft.topology(sa[0], sb[0]) == "open":
+        return _bm_loft_sheet(_loft.sheet_pairs(sa[1], sb[1], _piece_steps),
+                              _loft.sheet_sides(sa[1], sb[1], _piece_steps), field)
     la, lb = _profile_loops_3d(a_geo), _profile_loops_3d(b_geo)
-    if not la or not lb:
-        return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.05))
+    for loops, which in ((la, "first"), (lb, "second")):
+        if not loops:
+            raise ValueError(_loft.no_outline_msg(which))
+    for sec in (sa, sb):                          # an open Path beside a region
+        if sec and _loft.kind(sec[0]) == "open":
+            raise ValueError(_loft.TOPOLOGY_MSG)
+    for loops, which in ((la, "first"), (lb, "second")):
+        if len(loops[0][0]) < 3:
+            raise ValueError(_loft.short_ring_msg(which))
     bm = bmesh.new()
     va = [bm.verts.new(p) for p in la[0][0]]
     vb = [bm.verts.new(p) for p in lb[0][0]]
-    if len(va) < 3 or len(vb) < 3:
-        return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.05))
     if _is_fill(a_geo) and _is_fill(b_geo):          # both filled → capped Solid
         bm.faces.new(va)
         bm.faces.new(list(reversed(vb)))
         edges = [e for e in bm.edges if e.is_boundary]
         band = bmesh.ops.bridge_loops(bm, edges=edges)["faces"]
-    else:                                            # an outline → uncapped shell/band
+    else:                                            # an outline → uncapped tube
         ea = [bm.edges.new((va[i], va[(i + 1) % len(va)])) for i in range(len(va))]
         eb = [bm.edges.new((vb[i], vb[(i + 1) % len(vb)])) for i in range(len(vb))]
         band = bmesh.ops.bridge_loops(bm, edges=ea + eb)["faces"]
@@ -1769,6 +1787,31 @@ def _band_field(field, faces, *rings):
     ring = {tuple(v.co): (r, i, sides)
             for r, (vs, sides) in enumerate(rings) for i, v in enumerate(vs)}
     field.extend(_shade.band_field([[tuple(v.co) for v in f.verts] for f in faces], ring))
+
+
+def _bm_loft_sheet(pairs, sides=(), field=None):
+    """The open sheet between two paired sections: one quad for each step, wound to
+    the side that the chart calls the front (`chart._loft_ribbon`, profile × ruling).
+    `recalc_face_normals` must not run here: on an open sheet it picks a side by a
+    heuristic. Two equal consecutive samples share one vertex. `sides` holds the
+    section tangents of each step (`loft.sheet_sides`)."""
+    bm = bmesh.new()
+    cols = []
+    for side in (0, 1):
+        col = []
+        for k, pr in enumerate(pairs):
+            same = k and pr[side] == pairs[k - 1][side]
+            col.append(col[-1] if same else bm.verts.new(pr[side]))
+        cols.append(col)
+    a, b = cols
+    for k in range(len(pairs) - 1):
+        vs = list(dict.fromkeys((a[k], a[k + 1], b[k + 1], b[k])))
+        if len(vs) >= 3:
+            bm.faces.new(vs)
+            if field is not None:
+                field.push_poly(*_shade.sheet_facet(pairs[k], pairs[k + 1], sides[k]))
+    bm.normal_update()
+    return bm
 
 
 def _bm_skin(profiles, field=None):

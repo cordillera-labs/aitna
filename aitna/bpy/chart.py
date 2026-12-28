@@ -19,6 +19,7 @@ import math
 from .. import fmath
 from . import geo as G
 from . import curve as _curve
+from . import loft as _loft
 from .. import vocab
 
 TAU = 2 * math.pi
@@ -1773,19 +1774,33 @@ def _loft_ribbon(ev, loft):
     if not a or not b:
         return _uncharted("loft ribbon needs two open profiles")
 
-    def samp(pts, u):
-        # the ribbon's INTERIOR evaluation stays on the sampled profiles: it has
-        # to land on the realized mesh, which the realizer still builds from
-        # those same samples. Only the EXTENT `la` moves to the exact curve
-        # (`exact_or_sampled_length`, and the note there on D5).
-        s = ev._path_sample_at(pts, u)
-        return s[0] if s else pts[0]
+    # The two sections are read through the ONE correspondence the realizer reads
+    # (`loft.py`), on the canonical samples: a point of the chart lies on the segment
+    # between two paired samples of each section, so it lies on the realized quad.
+    try:
+        closed = _loft.topology(a, b) == "closed"
+    except ValueError as exc:
+        return _uncharted(str(exc).removeprefix("E-CAP: "))
+    if closed:
+        pairs = _loft.ring_pairs(a, b)
+        if pairs is None:
+            return _uncharted(
+                "the wall of this loft does not pair its two closed profiles point by "
+                "point (they differ in outline, start or direction), so a (u, v) names "
+                "no one place on it — give both profiles the same outline, start and "
+                "direction")
+    else:
+        pairs = _loft.sheet_pairs(ev._geo_path_pieces(loft.a) or (_loft.lines(a), G.Mat4()),
+                                  ev._geo_path_pieces(loft.b) or (_loft.lines(b), G.Mat4()))
+    walk = _loft.Walk(pairs)
 
     def smp(u, v):
-        pa = samp(a, u)
-        pb = samp(b, u)
+        pa, pb = walk.at(u)
         o = _lerp_dir(pa, pb, v)
-        t_u = _norm(_sub(samp(a, min(1.0, u + 1e-3)), samp(a, max(0.0, u - 1e-3))))
+        # the tangent along the profile AT `v`, not the first profile's tangent
+        a1, b1 = walk.at(min(1.0, u + 1e-3))
+        a0, b0 = walk.at(max(0.0, u - 1e-3))
+        t_u = _norm(_sub(_lerp_dir(a1, b1, v), _lerp_dir(a0, b0, v)))
         t_v = _norm(_sub(pb, pa))
         n = _norm(_cross(t_u, t_v))
         return (o, n, t_u, t_v)

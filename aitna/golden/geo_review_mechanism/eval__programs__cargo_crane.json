@@ -1,0 +1,23 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 19,
+  "ok": true,
+  "parts": [
+    "base_pad",
+    "boom",
+    "front_brace",
+    "hoist_cable",
+    "hook_block",
+    "hook_shank",
+    "hook_tip",
+    "leg_columns",
+    "leg_truss",
+    "side_brace",
+    "trolley"
+  ],
+  "pieces": 6,
+  "rel": "aitna/eval/programs/cargo_crane.aitna",
+  "shape": "cargo_crane",
+  "tier": "mechanism"
+}

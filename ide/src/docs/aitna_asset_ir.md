@@ -385,8 +385,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   copy's root part (a part with no internal seat) carries it as `attach_parent`.
   When the evidence names zero or several parts, the compiler records nothing.
   A surviving `attach` or seating joint on the same part wins over the site host.
-  The site host is a record only: it does not change joint parentage, part
-  ownership, or geometry.
+  The site host does not change geometry. It changes joint parentage and part
+  ownership in one case: the evidence is a port that a joint inside an instance
+  moves (operational semantics section 5, "A port carries").
 - **Floats** are written at full precision (round-trip fidelity beats
   prettiness). Consumers must not compare floats textually.
 

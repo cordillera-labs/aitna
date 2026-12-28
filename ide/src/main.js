@@ -42,6 +42,9 @@ import { legacyMaterialArgEdits } from "./legacy-material-args.js";
 import {
   describeVariant, pendingVariantValues, renderVariants, sampleVariant,
 } from "./variants.js";
+import { createSheetPanel } from "./sheet/panel.js";
+import { sampleSheet } from "./sheet/agent.js";
+import { refuseValues, variantAccepts } from "./sheet/sampler.js";
 import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
@@ -102,13 +105,6 @@ async function detectService() {
   } catch {
     serviceUp = false;
   }
-  // Confirmed absent, not merely not-yet-answered: drop a persisted
-  // animation/mechanism choice back to the one tier this build can grade.
-  if (!serviceUp && lintTier !== "standard") {
-    lintTier = "standard";
-    localStorage.setItem(LINT_TIER_KEY, lintTier);
-    syncLintTierControls();
-  }
   applyServiceState();
   // The structure tree is NO LONGER service-gated: `outline` is a wasm export
   // (plan Part 9), so the pane and its toggle work on a static page. The docs
@@ -140,7 +136,6 @@ function applyServiceState() {
     el.title = serviceUp ? (el.dataset.baseTitle || el.title || "")
       : `${el.dataset.needsService} needs the aitna service — this page is static`;
   }
-  applyLintTierAvailability();
 }
 
 let scenePath = null;
@@ -276,6 +271,7 @@ const targetHighlightTheme = EditorView.baseTheme({
 });
 
 let suppress = false;
+let sheetPanel = null;     // the variation sheet (`sheet/panel.js`), set at boot
 const editor = new EditorView({
   parent: $("source-view"),
   state: EditorState.create({
@@ -301,6 +297,7 @@ const editor = new EditorView({
           if (sharedUntrusted) { sharedUntrusted = false; buildClient.timeoutMs = WASM_WORKER_TIMEOUT_MS; }
           scheduleCompile();
         }
+        if (u.docChanged) sheetPanel?.sourceChanged();
         if (u.selectionSet && !suppressSourcePick) syncSelectionFromEditor();
       }),
     ],
@@ -1126,6 +1123,7 @@ async function openSharedDesign(payload) {
   const path = SHARE_PREFIX + name;
   sharedBuffer = { path, name, source: payload.src };
   scenePath = path;
+  sheetPanel?.reset();
   curPath = path;
   bufferSources.set(path, payload.src);
   dirty = false;
@@ -1216,6 +1214,7 @@ function hideUpdateBanner() {
 async function openFile(path, { skipStash = false } = {}) {
   if (!skipStash) stashCurrentBuffer();
   scenePath = path;
+  sheetPanel?.reset();
   hideSharedBanner();   // leaving the shared buffer for any other design
   // Opening an example or a shared link must NOT change the design a
   // returning visitor lands back on (plan §6.7, point 4) — both are
@@ -3342,6 +3341,85 @@ function openNameModal(cand, mat) {
 // report the physical-review advisories without forcing a second build.
 let lastReview = null;
 
+// The geometry review of the Rust core, for the model on screen:
+//   null                          — no core review belongs to this model (the
+//                                   service reviewed it, or no final frame yet)
+//   { state: "running" }          — the review worker has it
+//   { state: "failed", reason }   — it gave no answer: NOTHING was measured
+//   { state: "done", tier, advisories, not_run } — the answer
+// Only `done` with an empty `not_run` lets a short advisory list read as clean.
+let coreReviewState = null;
+let buildReview = null;              // the realizer's own envelope, kept to merge
+let coreReviewDone = Promise.resolve();   // settles when the newest review does
+let coreReviewSeq = 0;
+
+function showReview() {
+  const core = coreReviewState?.state === "done" ? coreReviewState : null;
+  applyReview(!buildReview ? null : {
+    ...buildReview,
+    advisories: [...(buildReview.advisories || []), ...(core?.advisories || [])],
+    not_run: core?.not_run || buildReview.not_run || [],
+  });
+  const el = $("pill-review");
+  if (!el) return;
+  const st = coreReviewState;
+  const missed = lastReview?.not_run || [];
+  el.hidden = !st ? !missed.length : (st.state === "done" && !missed.length);
+  if (el.hidden) { el.textContent = "—"; el.title = ""; return; }
+  if (st?.state === "running") {
+    el.className = "pill busy";
+    el.textContent = "review running…";
+    el.title = `the ${LINT_TIER_LABEL[lintTier]} geometry review is running`;
+  } else if (st?.state === "failed") {
+    el.className = "pill warn";
+    el.textContent = "⚠ review not run";
+    el.title = `the geometry review gave no answer, so nothing was measured: ${st.reason}`;
+  } else {
+    el.className = "pill warn";
+    el.textContent = `⚠ ${missed.length} check${missed.length > 1 ? "s" : ""} incomplete`;
+    el.title = missed.map((n) => `${n.code} (${n.reason}): ${n.msg}`).join("\n\n");
+  }
+}
+
+// Take a new realizer review. A FOREGROUND frame is a new model, so the core
+// review of the model before it goes away. A background rebuild (a geometry
+// channel that plays) shows the same design in another pose and keeps it.
+function takeBuildReview(src, { background = false } = {}) {
+  try { buildReview = typeof src === "string" ? (src ? JSON.parse(src) : null) : (src || null); }
+  catch { buildReview = null; }
+  if (!background) dropCoreReview();
+  showReview();
+}
+
+function dropCoreReview() {
+  coreReviewSeq += 1;
+  // A review of an older model still runs: stop it, nobody reads its answer.
+  if (reviewClient.pending.size) respawnClient(reviewClient);
+  coreReviewState = null;
+}
+
+// Review the model on screen with the Rust core. Never awaited by a build.
+//
+// `coreReviewSeq` alone decides whether the answer is stale: it moves when a
+// foreground frame replaces the model. The build generation does not serve here.
+// A geometry channel that plays starts a background build for each frame, and
+// those builds would drop every answer.
+function runCoreReview(source, path, params, overlays, tier) {
+  dropCoreReview();
+  if (!reviewClient.worker) spawnClient(reviewClient);
+  const seq = coreReviewSeq;
+  reviewClient.timeoutMs = buildClient.timeoutMs;    // a shared design keeps its tight budget
+  coreReviewState = { state: "running" };
+  showReview();
+  coreReviewDone = coreReview(source, path, params, overlays, tier).then((r) => {
+    if (seq !== coreReviewSeq) return;
+    coreReviewState = r.ok
+      ? { state: "done", tier, advisories: r.value.advisories || [], not_run: r.value.not_run || [] }
+      : { state: "failed", reason: r.error || "no answer" };
+    showReview();
+  });
+}
+
 // An advisory reaches this file from two writers with two spellings of the same
 // field: a per-part build error uses `msg`, the realizer's own `W-ANIM-*` set
 // uses `message` (`aitna-wasm/src/realize.rs`). Read either, so a forwarded
@@ -3609,13 +3687,17 @@ function rebuildMountOverlays() {
 // requested inside it); until it is ready — or whenever it can't take a build
 // — /api/glb serves exactly as before. `?server-glb` pins the server path
 // outright.
-// TWO workers over the SAME module (`core-worker.js`):
+// THREE workers over the SAME module (`core-worker.js`):
 //
 //   compileWorker — check (and ir / tracks for a bundle with no build
 //                   session). Every keystroke lands here.
 //   buildWorker   — the build session: ONE compile for each edit, which gives
 //                   the ir, the tracks and every realize stage (live-edit plan
 //                   §4 step 2). One build runs for seconds on a heavy asset.
+//
+//   reviewWorker  — the geometry review (B-*) of the final frame. It runs for
+//                   seconds on a heavy rig at the `mechanism` tier, so it has
+//                   a thread of its own and no build or check waits for it.
 //
 // The ir and the tracks moved to the build worker so that one compile serves
 // all three: a wasm instance cannot share its memory with the other worker.
@@ -3648,6 +3730,10 @@ function makeWorkerClient(name, timeoutMs) {
 // answered in a few seconds is wedged, and the editor must say so.
 const compileClient = makeWorkerClient("compile", 15000);
 const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS);
+// The geometry review. It spawns with the first review, and a review that a
+// newer build made stale is stopped by a respawn: it holds no session, so the
+// only cost is one more module load.
+const reviewClient = makeWorkerClient("review", WASM_WORKER_TIMEOUT_MS);
 
 function spawnClient(c) {
   c.gen += 1;
@@ -3671,11 +3757,11 @@ function spawnClient(c) {
 // Kill the worker (if any), fail every request still waiting on it, then spawn
 // a fresh one. `gen` guards against a reply from the OLD worker racing in after
 // the respawn and resolving the wrong pending entry.
-function respawnClient(c) {
+function respawnClient(c, reason = `${c.name} worker restarted`) {
   if (c.worker) { try { c.worker.terminate(); } catch { /* already dead */ } }
   for (const pending of c.pending.values()) {
     clearTimeout(pending.timer);
-    pending.resolve({ ok: false, error: `${c.name} worker restarted` });
+    pending.resolve({ ok: false, error: reason });
   }
   c.pending.clear();
   if (!wasmDisabled || c !== buildClient) spawnClient(c);
@@ -3691,7 +3777,8 @@ function callWorker(c, msg, transfer) {
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       console.warn(`aitna ${c.name} worker timed out after ${c.timeoutMs}ms — respawning`);
-      respawnClient(c);        // resolves this (and every other pending) request
+      // resolves this (and every other pending) request
+      respawnClient(c, `the ${c.name} took more than ${c.timeoutMs / 1000} s and was stopped`);
     }, c.timeoutMs);
     c.pending.set(id, { gen, timer, resolve });
     try {
@@ -3714,6 +3801,8 @@ const coreOutline = (source) =>
   callWorker(compileClient, { op: "outline", source });
 const coreInstanceRecords = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "instance_records", source, path, params, overlays });
+const coreReview = (source, path, params, overlays, tier) =>
+  callWorker(reviewClient, { op: "review", source, path, params, overlays, tier });
 const coreProbe = (source, line, col) =>
   callWorker(compileClient, { op: "probe", source, line, col });
 const coreRewrite = (source, rewriteOp, body) =>
@@ -3786,41 +3875,12 @@ let lintTier = LINT_TIERS.includes(localStorage.getItem(LINT_TIER_KEY))
 const STYLE_LINT_KEY = "aitna-ide-style-lint";
 let styleLintOn = localStorage.getItem(STYLE_LINT_KEY) === "1";
 
-// The animation/mechanical tiers grade swept geometry — the Blender-only
-// analysis behind `/api/glb`'s `lint_tier` — and a static page has no
-// Blender to call. Parity audit gap 2 (agent-plans/2026-08-14-
-// agent-connected-ide.md, Part A row 2): a serverless build DISABLES the
-// two ungradable tiers instead of letting the visitor pick one and then
-// showing a permanently degraded "needs the analysis service" pill. This
-// only touches the CONTROLS; `detectService` is the one place that forces
-// the persisted tier back to "standard", once service absence is confirmed
-// rather than assumed (the default `serviceUp = false` before the first
-// probe answers must not clobber a service-backed visitor's saved tier).
-function applyLintTierAvailability() {
-  const disable = !serviceUp;
-  for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
-    const select = $(id);
-    if (!select) continue;
-    for (const opt of select.options) {
-      if (opt.value === "standard") continue;
-      opt.disabled = disable;
-      opt.title = disable
-        ? "needs the aitna service — this page is static and cannot grade swept-geometry checks"
-        : "";
-    }
-  }
-  for (const id of ["lint-tier-control", "mobile-lint-tier-control"]) {
-    const label = $(id);
-    if (!label) continue;
-    label.title = disable
-      ? "standard review only — animation and mechanical checks need the aitna service, "
-        + "which this static page does not have"
-      : "choose how strongly Aitna checks the model's physical behaviour";
-  }
-}
-
+// Every tier runs in the browser: the review worker runs the Rust core's
+// geometry review after the final frame of a build (`runCoreReview`). A rule
+// that the tier asks for and the core did not complete arrives in the `not_run`
+// field, and `pill-review` shows it. So the selector offers all three tiers with
+// or without a service.
 function syncLintTierControls() {
-  applyLintTierAvailability();
   for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
     const select = $(id);
     if (select) select.value = lintTier;
@@ -3849,7 +3909,7 @@ async function setLintTier(tier) {
   syncLintTierControls();
   // Reviews from a weaker tier must not remain on screen under a stronger
   // selector. The next build replaces them with findings from the chosen rung.
-  applyReview(null);
+  takeBuildReview(null);
   if (!asset || !(scenePath || curPath)) return;
   await rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
 }
@@ -4028,9 +4088,8 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     let review;
     let final = true;
     const needsPhysicalService = requestedLintTier !== "standard";
-    // Animation/mechanical reviews use Blender's swept geometry analysis. If
-    // the service is absent, still realize the model locally and say that the
-    // selected physical claim could not be checked.
+    // With a service, an animation/mechanical review is Blender's. Without one,
+    // the Rust core reviews the local model (`runCoreReview`, below).
     const useLocal = !needsPhysicalService || !serviceUp;
     const progressive = useLocal && !!session && !background;
     const local = useLocal
@@ -4038,7 +4097,6 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
         ? sessionRealize(session, progressive ? "mesh" : "full")
         : wasmRealize(source, corePath(want), overlays)))
       : null;
-    const physicalReviewUnavailable = needsPhysicalService && !serviceUp;
     if (!requestIsCurrent() || local?.stale) { stale(); return; }  // a newer build replaces it
     if (local && !local.failed) {
       ({ buf, review } = local);
@@ -4063,15 +4121,23 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       if ((r.headers.get("Content-Type") || "").includes("json")) {
         pill("pill-build", "up to date", "ok");   // unchanged short-circuit
         if (!background) setRenderState({});
-        applyReview(r.headers.get("X-Aitna-Review"));
+        takeBuildReview(r.headers.get("X-Aitna-Review"), { background });
         return;
       }
       buf = await r.arrayBuffer();
       review = r.headers.get("X-Aitna-Review");
     }
     if (!requestIsCurrent()) { stale(); return; }
-    const show = { pipe, background, hash, physicalReviewUnavailable, requestedLintTier };
+    const show = { pipe, background, hash };
+    // The core reviews the FINAL frame of a local foreground build. A preview
+    // frame has the same geometry, and an edit often replaces it.
+    const reviewFinal = () => {
+      if (local && !background) {
+        runCoreReview(source, corePath(want), paramVals, overlays, requestedLintTier);
+      }
+    };
     await showModel(buf, review, { ...show, final, stage: "mesh" });
+    if (final) reviewFinal();
     if (final || !progressive) return;
 
     if (!requestIsCurrent()) { stale(); return; }
@@ -4091,6 +4157,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       return;
     }
     await showModel(full.buf, full.review, { ...show, final: true, stage: "full" });
+    reviewFinal();
   } catch (e) {
     // Animation rebuilds are quiet only while successful; a realizer failure
     // still needs to interrupt the user visibly.
@@ -4104,8 +4171,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
 // Load one GLB and swap it into the viewport. `final` is false for a preview
 // stage of the progressive render; `stage` names the stage in the pipeline
 // record ("mesh" is the first frame, which the P1 metric reads).
-async function showModel(buf, review, { pipe, background, hash, physicalReviewUnavailable,
-                                        requestedLintTier, final, stage }) {
+async function showModel(buf, review, { pipe, background, hash, final, stage }) {
   const loadStart = performance.now();
   const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
   const parseMs = performance.now() - loadStart;
@@ -4193,14 +4259,11 @@ async function showModel(buf, review, { pipe, background, hash, physicalReviewUn
   // The implementation/cache backend is not useful author-facing state.
   // A stable, plain-language confirmation is.
   if (!background) {
-    pill("pill-build", physicalReviewUnavailable
-      ? `model ready · ${LINT_TIER_LABEL[requestedLintTier]} review needs the analysis service`
-      : final ? "model ready" : "model ready · preview textures",
-    physicalReviewUnavailable ? "warn" : "ok");
+    pill("pill-build", final ? "model ready" : "model ready · preview textures", "ok");
   }
   setRenderState({ preview: !final });
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
-  applyReview(review);
+  takeBuildReview(review, { background });
   if (!fitted) { fitCamera(); fitted = true; }
 }
 
@@ -4625,6 +4688,7 @@ function changeVariantParam(name, value) {
   // Update the preview warning and LOCK IN state without destroying a
   // slider while the pointer is dragging it. Recompile refreshes the full UI.
   refreshVariantPreviewStatus();
+  sheetPanel?.refresh();
   scheduleVariantCompile();
 }
 function refreshVariantPreviewStatus() {
@@ -4698,6 +4762,24 @@ function resetAllVariantParams() {
   renderVariantPane();
   scheduleVariantCompile();
 }
+// Put one sheet cell in the live model: every unlocked parameter takes the
+// cell's value, in ONE batch and ONE rebuild. Answers the locked parameters that
+// differ from the cell, or null when the model cannot change now.
+function applyVariantOverrides(overrides) {
+  if (variantCommitting || !asset) return null;
+  const heldBack = [];
+  for (const [name, meta] of Object.entries(variantParams())) {
+    const value = overrides[name];
+    if (value === paramVals[name]) continue;
+    if (variantLockSet().has(name)) { heldBack.push(name); continue; }
+    const variant = describeVariant(name, meta);
+    if (value === undefined || value === variant.defaultValue) delete paramVals[name];
+    else if (variantAccepts(variant, value)) paramVals[name] = value;
+  }
+  renderVariantPane();
+  scheduleVariantCompile();
+  return heldBack;
+}
 async function lockInVariantDefaults() {
   if (variantCommitting) return false;
   const values = pendingVariants();
@@ -4761,7 +4843,8 @@ async function lockInVariantDefaults() {
 // animated values, which the pane does not show, so the key omits them.
 let variantPaneKey = null;
 function renderVariantPane() {
-  const container = $("variants-view");
+  sheetPanel?.refresh();
+  const container = $("variant-params");
   if (!container) return;
   const params = variantParams();
   const overrides = Object.keys(params).map((name) => paramVals[name] ?? null);
@@ -5790,6 +5873,7 @@ const agentHost = {
   async realizeSummary() {
     await recompile();
     if (!asset) return { ok: false, error: "the design did not compile — run check first" };
+    await coreReviewDone;
     const whole = new THREE.Box3();
     const parts = [];
     for (const [name, meshes] of partMeshes) {
@@ -5813,6 +5897,10 @@ const agentHost = {
       bounds: whole.isEmpty() ? null
         : [whole.min.x, whole.min.y, whole.min.z, whole.max.x, whole.max.y, whole.max.z],
       advisories: lastReview?.advisories || [],
+      // The rules that gave no answer. The agent must not read them as clean.
+      not_run: coreReviewState?.state === "failed"
+        ? [{ code: "B-*", reason: "error", msg: coreReviewState.reason }]
+        : lastReview?.not_run || [],
     };
   },
 
@@ -5860,6 +5948,27 @@ const agentHost = {
     return { ok: false, error: "give either a channel with a phase, or a joint with a value" };
   },
 
+  // The preview values, on the sliders' own path: no source edit, and a lock of
+  // the user holds. All the values apply, or none.
+  async setParams(values) {
+    const model = sheetHost.model();
+    if (!model.ok) return { ok: false, error: model.reason };
+    const refusal = refuseValues(model.params, model.locked, paramVals, values);
+    if (refusal) return { ok: false, error: refusal };
+    if (applyVariantOverrides({ ...paramVals, ...values }) === null)
+      return { ok: false, error: "the model cannot change now" };
+    clearTimeout(variantCompileTimer);
+    variantCompileTimer = null;
+    await recompile();
+    if (renderState.failed) return { ok: false, error: `the values are set, but the model did not build: ${$("pill-build").textContent}` };
+    return { ok: true, params: Object.entries(variantParams()).map(([name, meta]) => {
+      const { value, defaultValue } = describeVariant(name, meta, paramVals);
+      return { name, value, default: defaultValue, locked: variantLockSet().has(name) };
+    }) };
+  },
+
+  sampleSheet: (input) => sampleSheet(sheetPanel, sheetHost.model(), input),
+
   // The parity screenshot path (Part A gap 3), returned as a base64 image block
   // rather than a download.
   async screenshot() {
@@ -5880,6 +5989,52 @@ const agentPanel = installAgentPanel({
     styleLint: styleLintOn,
   }),
 });
+
+// ------------------------------------------------- the variation sheet -----
+// The sheet (`src/sheet/`) builds from a SNAPSHOT of the open design in its own
+// workers. This host is its only door to the live model.
+const SHEET_PANE_FRACTION = 0.6;
+let paneWidthBeforeSheet = null;
+const sheetHost = {
+  model() {
+    const failed = !lastCheck?.parsed || lastCheck.diagnostics.some((d) => d.severity === "error");
+    const reason = !sessionSupported ? "The sheet needs the browser realizer."
+      : !asset ? "The design is not compiled yet."
+      : failed ? "Fix the checker errors first." : "";
+    return { ok: !reason, reason, params: variantParams(), overrides: paramVals,
+      locked: variantLockSet(), busy: variantCommitting };
+  },
+  snapshot() {
+    const root = scenePath || curPath;
+    const eye = camera.position.clone().sub(controls3d.target);
+    return {
+      job: { source: getSourceForPath(root), path: corePath(root), overlays: getOverlays(),
+        shape: asset.shape, target: STAGED_PROFILE },
+      direction: eye.toArray(),            // the sheet looks from the visitor's own side
+      // The budget of one cell. The cells share the machine with each other and
+      // with the live build, so a cell takes longer than the same live build. The
+      // base is tighter for an unvetted shared design.
+      timeoutMs: buildClient.timeoutMs * 4,
+    };
+  },
+  sourceIsCurrent(job) {
+    const root = scenePath || curPath;
+    return getSourceForPath(root) === job.source
+      && (curPath === root || currentSource() === job.overlays[corePath(curPath)]);
+  },
+  apply: applyVariantOverrides,
+  toggleWide() {
+    const full = $("layout").clientWidth;
+    const wide = Math.min(full * SHEET_PANE_FRACTION, full - 440);
+    if (layout.editorW < wide - 1) {
+      paneWidthBeforeSheet = layout.editorW;
+      layout.editorW = wide;
+    } else layout.editorW = Math.min(paneWidthBeforeSheet ?? 480, wide);
+    applyLayout();
+    persistLayout();
+  },
+};
+sheetPanel = createSheetPanel($("variant-sheet"), sheetHost);
 
 // ------------------------------------------------------------ boot ---------
 sizeViewport();
@@ -6131,6 +6286,9 @@ window.__ideTest = {
     pillSource: $("pill-source")?.textContent || "",
     pillCheck: $("pill-check")?.textContent || "",
     pillBuild: $("pill-build")?.textContent || "",
+    pillReview: $("pill-review")?.hidden ? "" : $("pill-review")?.textContent || "",
+    review: lastReview,
+    coreReview: coreReviewState,
     examples: EXAMPLES.map((e) => e.name),
     isShared: isShared(curPath),
     sharedBannerVisible: !$("shared-banner")?.hidden,
@@ -6269,6 +6427,7 @@ window.__ideTest = {
   // The agent panel's tool host, so a headless smoke can drive the SAME surface
   // the model drives — without a provider credential.
   agentHost,
+  sheetState: () => sheetPanel.state(),
   agentPanelState: () => (agentPanel ? {
     settings: agentPanel.getSettings(), budget: agentPanel.getBudget(),
     webmcp: agentPanel.webmcp, turns: agentPanel.getMessages().length,
@@ -6699,7 +6858,9 @@ requestAnimationFrame(tick);
   await openStartFile();
 })().catch((e) => pill("pill-check", `workspace: ${e.message}`, "err"));
 detectService();
-(window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => { loadCore(); });
+// The timeout is necessary: a machine that draws the viewport slowly (a software
+// renderer) has no idle period, and without it the compiler never loads.
+(window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => { loadCore(); }, { timeout: 1000 });
 $("save-btn").onclick = exportSource;
 updateSaveButton();
 $("export-glb-btn").onclick = exportGlb;

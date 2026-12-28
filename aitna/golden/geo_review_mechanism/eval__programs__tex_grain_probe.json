@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "p_pitch",
+    "p_scale"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/tex_grain_probe.aitna",
+  "shape": "tex_grain_probe",
+  "tier": "mechanism"
+}

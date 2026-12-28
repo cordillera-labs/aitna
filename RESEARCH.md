@@ -2803,6 +2803,48 @@ surface: membership is decided against the seed triangle's plane, never against
 the last accepted neighbour's. Pairwise growth would swallow a whole sphere at
 any tolerance, because each neighbour is nearly coplanar with the last one.
 
+## A `loft` of two open Paths was a closed tube, and every gate was green
+
+`_bm_loft` and `bm_loft` joined the last point of each profile to its first point, for
+an open profile too. Op-sem §3.4 states a sheet. A two-point profile has no ring at all,
+and both realizers returned a 5 cm box for it. Three things hid the defect:
+
+- The only corpus asset that lofts Paths, `loft_probe`, lofts two segments and keeps the
+  loft in a `let`. It puts marks on the chart and never realizes the loft itself.
+- Both realizers had the same defect, so the differential gates compared equal shapes.
+- A Rust unit test asserted the closed band, with a name that says "uncapped". It pinned
+  the defect.
+
+`loft_sheet_probe` realizes four open sheets and mounts a mark on each one.
+
+**The mesh and the chart had different correspondences.** The realizer paired sample `i`
+with sample `i`. The chart paired equal arc-length fractions. The two agree only for
+sections with proportional edge lengths, so a translated or uniformly scaled copy hid it.
+`loft.py` / `loft.rs` now hold the one correspondence (op-sem §3.4).
+
+**A straight pairing of two CLOSED sections is wrong.** `rect` starts at a corner and
+`circle` starts at angle 0. A pairing by the own parameter turns the wall of
+`loft(circle(…), rect(…))` by 135°, and a disc that faces the other way gives a bow tie.
+The realizers avoid both: they select the start and the direction of the second ring.
+So the closed case keeps that alignment, and the chart refuses a `(u, v)` when the
+alignment is not the identity. A chart for the other cases needs a rule for the seam and
+the direction of closed sections first.
+
+**The two realizers wind a closed tube by different rules.** Blender recalculates the
+normals, so a tube faces outward. Rust keeps profile × ruling, which is the side of the
+chart. The two agree for a counter-clockwise profile that is lofted along its normal.
+`loft(circle(0.5), circle(0.4) |> move((0, 0, -1)))` faces outward in Blender and inward
+in Rust. No gate reads the winding of an open mesh (`quad_split.rs` takes the absolute
+volume), and no corpus asset has such a tube. This difference stays: the front rule of
+op-sem §3.4 is for open profiles, and a closed tube needs its own rule first. An open
+sheet and a capped solid have no such difference.
+
+**A chart point on a twisted quad does not lie on the triangles.** The chart is the
+bilinear patch, and the realizer splits the quad on one diagonal. The gap is at most
+`|a₀ − a₁ + b₁ − b₀| / 4`. It is a sampling error: more samples make it smaller. Do not
+read it as a wrong correspondence. `test_geo.py::test_loft_sheet_and_chart` compares the
+pairing on the two profile edges, where the split has no effect.
+
 ## A `loft` between two COPLANAR profiles is a zero-volume plate, not a wedge
 
 Found while bisecting the bevel port's residual (2026-08-03).
@@ -6467,6 +6509,26 @@ still runs there. The `bpy` wheel on PyPI is Blender as a Python module, and
   One asset of `test_render_parity.py` takes about 80 to 110 s, with three
   assets at the same time on 4 cores.
 
+## The IDE compiles a preview that a `where` rule refuses (2026-12-28)
+
+No build stage evaluates a `where` rule. `compile.rs` skips the statement, and the
+checker folds each rule at the param DEFAULTS only (`W-WHERE-REST`, a lint, so it
+does not block). `check_module` takes no params. A preview value from a slider can
+therefore break a rule, and the model still builds with no message.
+
+To test a set of values, write them into a copy of the source with the
+`rewrite_param_defaults` endpoint and check that copy. The variation sheet does this
+for each cell (`ide/src/sheet/engine.js`, `judge`). The two calls take about 6 ms on
+a small asset. A rule of an imported shape at the values that its instance receives
+is not covered: the checker folds that shape at its own defaults.
+
+## An idle callback with no timeout can keep the compiler from loading (2026-12-28)
+
+The IDE loads the wasm bundle from `requestIdleCallback`. A machine that draws the
+viewport in software has no idle period, so the callback never ran and the page
+stayed at "loading compiler…". The browser suite saw it as `openExample` timeouts on
+a loaded machine. The call now has a 1 s timeout.
+
 ## Blender splits a quad at the first corner of its loop (2026-12-28)
 
 "The metrics are triangulation-invariant" is true for planar faces only. The two
@@ -6531,3 +6593,128 @@ face nearly opposite sides. The GLB gives each triangle a normal on its own side
 Blender polygon has one normal per corner, so it takes the side of the polygon. The two
 realizers therefore differ in SIGN there, and only there. The surface has no correct
 side at such a point. `_check_walls` refuses the worse case, a wall that crosses itself.
+
+## Where an exact number costs time (2026-12-28)
+
+Measured on a 740-line car whose body is about 60 `fn`s, one compile, callgrind
+and CPU time.
+
+- **A literal in a `fn` body is parsed at each call.** The car made 1.47 million
+  parses of 286 texts.
+- **`Ratio`'s `Ord` allocates.** It divides with remainder in a loop, so each
+  `min` and `max` of two fractions cost several bigint divisions.
+- **An exact `sqrt` ran up to 6,542 bigint divisions.** `squarefree_split` tries
+  each prime below 2^16. A call with a large radicand costs more than a hundred
+  additions, so 4,563 calls were 9 % of the instructions.
+- **Compare the PARTS of two rationals in a test, not the values.** The wire
+  writes the numerator and the denominator, and `new_raw` does not reduce them.
+
+## A memo of `fn` calls: what an arguments-only key gets wrong (2026-12-28)
+
+Each point has a program in the tests of `aitna-core/src/fn_memo.rs`, and the
+arguments-only key gives a wrong result for each.
+
+- **`Num`'s `==` compares the f64 alone.** `1/10` and the INEXACT `0.1` are equal,
+  and `f(x) = 3 * x` gives `3/10` for one and an f64 for the other. `0.0` and
+  `-0.0` are equal too, and `atan2` tells them apart.
+- **Scope is dynamic in the Rust evaluator.** A free name of a shape-level `fn`
+  reads a caller's local before the shape's `let`. A block-local `fn` also
+  replaces the callee of a shape-level `fn` that the block calls.
+- **A kept call must still note its reads.** Without the note, a `let` that took a
+  kept result does not depend on the part it measures, and it stays at the old
+  place after the seat bake.
+- **The first read of a defaulted `param` notes nothing and the second read notes
+  the name.** `lookup` finds the memo entry on the second read. A replay must do
+  what the SECOND evaluation does.
+- **The committed corpus repeats 23 pure calls in 430 shapes.** It shows that the
+  memo changes no asset, and it does not test the memo. The random programs do.
+- **`error` text can hold a `Debug` dump whose order is random.**
+  `sem_cases/frameset_part_ring.aitna` prints a `HashMap` of a field's reduction
+  table, so two runs of ONE binary differ. Compare such a pair as a multiset.
+
+## The corpus spells `axis(…)` in ONE way, so no gate saw a NAMED line fail (2026-12-28)
+
+`let ln: Path = segment(a, b)` then `hinge p to:(axis(ln))` checked clean in both
+kernels. Rust compiled the joint about +Z through the origin, with no diagnostic.
+`compile::eval_anchor_both` matched a LITERAL `segment(…)` argument only, and
+`eval_direct_joints` drops a target error. Python read the segment.
+
+Both kernels also shared a fault: `axis(<solid>)`, `axis(<curve>)` and
+`axis(<number>)` gave a default or a meaningless direction. A differential gate
+cannot see a fault that both sides have.
+
+**Why the harness was green:** each `axis(…)` in the corpus holds an inline
+`segment(…)`. A differential gate covers the spellings of its inputs, not the
+language.
+
+**The gate that covers it:** `rust/aitna-core/tests/axis_named_line.rs` moves each
+line of the corpus into a `let` and requires the same joints and anchors. To give
+an expression a name does not change its value. This law needs no second kernel, so
+it also finds a fault that both kernels have.
+
+**The rule now:** `axis(…)` takes a straight line or a direction. The checker gives
+`E-SORT` for a solid, a surface, a number or a known curve. A value that only
+evaluation can see gives a skip row that names the joint.
+
+## A depth measured on a mesh moves when the solid does not (2026-12-28)
+
+`overlap_depth` takes the maximum over vertices and chord midpoints. Its value is
+exact and order-free for ONE pose, and it is a lower bound of the depth of the two
+solids. Compare it between two poses and the bound itself moves:
+
+- **A turning wheel.** `mining_crawler`'s wheel turns on its own axle inside the
+  bogie beam. The overlap of the solids is constant, and the measure goes from
+  0.020 to 0.047, because the chords of the wheel's caps turn.
+- **A tilting fork.** `solar_concentrator`'s forks are 0.040 deep in the
+  reflectors in every pose. The measure reads 0.023 at rest.
+
+A dense sampling of the intersection volume, on Blender's own meshes, found both.
+The two kernels agreed with each other, because they share the measure. **When two
+kernels share a definition, their agreement does not test the definition.**
+
+## The parity walk calls a point in the air inside when the ray clips a corner (2026-12-28)
+
+`review.rs::inside` and `realize.py::bvh_parity_inside` step `1e-4` past each
+crossing, so that a doubled face counts once. A ray that enters and leaves a corner
+within `1e-4` then counts one crossing where the solid has two, and the point reads
+as inside. Measured on `turbine_intake`: a point of the lip read 0.101 deep in the
+rotor, and the lip is 0.09 thick. `B-OVERLAP` asks few points and meets such a ray
+rarely. `B-CLASH` asks thousands, so it confirms its witness with the winding
+number (`review/clash.rs::winds`). `B-OVERLAP` still has the walk alone (TECH_DEBT).
+
+## A channel that runs `c` cycles in the shared loop is sampled at `n / gcd(n, c)` phases (2026-12-28)
+
+`harbor_crane` runs `spreader_extend` 12 times in its loop. The 12 samples of
+`B-CLASH` read it at ONE phase, so the spreader holds still in the sweep. 7 corpus
+assets have a channel that 12 samples read at fewer than 6 phases. This is the mechanism of the note on
+`W-ANIM-DEAD` in `anim.rs`. 13 samples read each channel at 13 phases.
+
+## Two costs that made the exact measure slow, and neither moved a verdict (2026-12-28)
+
+A flush contact puts most candidates ON the other surface. `expansion_add`
+allocated a vector for each of the 48 terms of an exact `orient3d`, and the
+nearest-point query measured each candidate to the end, although a candidate at a
+depth under the best one cannot count. An in-place expansion and a query with a
+limit (`Bvh::depth_beyond`) took the `mechanism` sweep of the corpus from 18.8 s to
+10.3 s.
+`f64::mul_add` is a software routine in wasm and on baseline x86-64, so
+`two_product` uses Dekker's splitting inside the safe exponent range.
+
+## Byte-exact IR parity needs Python 3.12 or later (2026-12-28)
+
+`math.hypot` and `math.dist` of CPython 3.10 and 3.11 differ from 3.12 in the last bit
+for some inputs. The Rust twin `vecnorm` ports the later algorithm. A chart position, a
+polyline length and each frame that reads one carry the difference. The effect is not
+always small: issue #2 reports a large one in `orbital_ring`, which is exact on 3.12.
+
+Measured on one Rust binary, over the whole corpus with `grammar_freeze.ir_equiv`:
+
+| Python | exact | mismatched |
+|---|---|---|
+| 3.10 | 415 | 18 |
+| 3.11 | 415 | 18 |
+| 3.12, 3.13 | 433 | 0 |
+
+This is the cause of the standing mismatches in the native CLI job (issue #2): the job
+ran the Python 3.10 of Ubuntu 22.04. The job now installs 3.12. A new corpus asset with
+a mark on a curve failed that job before, although both kernels agreed.

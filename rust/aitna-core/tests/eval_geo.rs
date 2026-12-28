@@ -1077,7 +1077,7 @@ fn revolve_probe_provenance_matches_postfreeze_golden_byte_exact() {
 }
 
 /// P2S5b LOFT ribbon: `loft_probe` — a skinned band between two OPEN profiles →
-/// `_loft_ribbon` (`_path_sample_at`→`sample_polyline`: `math.dist`=`vector_norm`
+/// `_loft_ribbon` (`loft.rs::Walk`: `math.dist`=`vector_norm`
 /// seglens + `neumaier_sum` total; lerp `pa→pb`; central finite-diff `t_u`; naive
 /// `_norm`/`_cross`). `ribbon @ (0.5,0)` → v=0 lands on profile a midpoint
 /// (0,0,0); `ribbon @ (0.5,1)` → v=1 on profile b midpoint (0.2,0,0.8). Covers the
@@ -1095,6 +1095,21 @@ fn loft_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "eval__programs__loft_probe.aitna",
         "loft_probe",
         "aitna/eval/programs/loft_probe.aitna",
+    );
+}
+/// The loft of two OPEN paths and its section correspondence (`loft.rs` ==
+/// `loft.py`, op-sem §3.4): the split points of unmatched sections and the chart
+/// walk ride the `m_*` poses, byte-exact.
+#[test]
+fn loft_sheet_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__loft_sheet_probe.aitna", "loft_sheet_probe");
+}
+#[test]
+fn loft_sheet_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__loft_sheet_probe.aitna",
+        "loft_sheet_probe",
+        "aitna/eval/programs/loft_sheet_probe.aitna",
     );
 }
 

@@ -1915,6 +1915,109 @@ def test_planar_csg_dispatch():
         FAIL.append(f"planar csg dispatch: raised {type(exc).__name__}: {exc}")
 
 
+def test_loft_sheet_and_chart():
+    # A loft of two OPEN Paths is an open sheet, a profile that cannot be lofted is a
+    # refusal, and a mark on a loft sits ON the realized mesh (op-sem §3.4).
+    from aitna.parser_postfreeze import parse as _parse
+    from mathutils import Vector
+    from mathutils.geometry import closest_point_on_tri
+
+    def build(src):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        return {o.name: o for o in Rnd.build(_parse(src), {})[0]}
+
+    def facts(o):
+        me = o.data
+        rims = [0] * len(me.edges)
+        for p in me.polygons:
+            for k in p.edge_keys:
+                rims[me.edge_keys.index(k)] += 1
+        return len(me.vertices), len(me.polygons), sum(1 for n in rims if n == 1)
+
+    row = "catmull([(-0.5, 0, {z}), (0, 0.3, {z}), (0.5, 0, {z})])"
+    for nm, a, b, want in (
+            ("two catmulls", row.format(z=0), row.format(z=1), (42, 20, 42)),
+            ("two segments", "segment((0, 0, 0), (1, 0, 0))",
+             "segment((0, 0, 1), (1, 0, 1))", (4, 1, 4)),
+            ("two 2-point polylines", "polyline([(0, 0, 0), (1, 0, 0)])",
+             "polyline([(0, 0, 1), (1, 0, 1)])", (4, 1, 4))):
+        try:
+            got = facts(build(f"t = shape {{\n  part p = loft({a}, {b})\n}}")["p"])
+        except Exception as exc:
+            got = f"{type(exc).__name__}: {exc}"
+        (PASS if got == want else FAIL).append(
+            f"loft of {nm}: one open sheet" + ("" if got == want else f" — {got}, want {want}"))
+
+    # closed loops stay a tube, and filled regions stay a capped solid
+    for nm, a, b, want in (("circles", "circle(0.5)", "circle(0.3)", (96, 48, 96)),
+                           ("discs", "disc(0.5)", "disc(0.3)", (96, 50, 0))):
+        got = facts(build(f"t = shape {{\n  part p = loft({a}, {b} |> move((0, 0, 1)))\n}}")["p"])
+        (PASS if got == want else FAIL).append(f"loft of two {nm}: {got}, want {want}")
+
+    # a profile with nothing to loft: no part, and never a stand-in box
+    from aitna.bpy import geo as G
+    for nm, a, b, msg in (
+            ("a Solid", G.Prim("box", {"min": (0, 0, 0), "max": (1, 1, 1)}),
+             G.Prim("disc", {"r": 0.3}), "no outline"),
+            ("a 2-point loop", G.Path([(0, 0, 0), (1, 0, 0), (0, 0, 0)]),
+             G.Prim("disc", {"r": 0.3}), "fewer than 3 distinct points"),
+            ("an open Path and a region", G.Path([(0, 0, 0), (1, 0, 0)]),
+             G.Prim("disc", {"r": 0.3}), "topologically")):
+        try:
+            Rz.realize(G.Loft(a, b), G.Mat4())
+            FAIL.append(f"loft of {nm}: built a shape instead of a refusal")
+        except ValueError as exc:
+            (PASS if msg in str(exc) else FAIL).append(f"loft of {nm} is refused: {msg}"
+                                                       + ("" if msg in str(exc) else f" — {exc}"))
+
+    # a mark cannot leave the mesh. Between the joints a twisted quad is realized as
+    # two triangles, so the chart's bilinear point may stand off by |w|/4 at most,
+    # where w = a0 − a1 + b1 − b0 is the twist of the quad.
+    sheets = {
+        "equal counts, unequal lengths": (
+            "polyline([(0, 0, 0), (0.1, 0.3, 0), (1, 0, 0)])",
+            "polyline([(0, 0, 1), (0.9, 0.3, 1), (1, 0, 1)])"),
+        "2 pieces against 3": (
+            "polyline([(0, 0, 0), (0.2, 0.4, 0), (1, 0.5, 0)])",
+            "polyline([(0, 0, 1), (0.3, 0.5, 1), (0.6, 0.1, 1), (1, 0.5, 1)])"),
+        "a line against an arc": ("segment((1, 0, 0), (-1, 0, 0))", "arc((0, 0, 1), 1, 0, 3)"),
+    }
+    for nm, (a, b) in sheets.items():
+        marks = [(u, v) for u in (0.1, 0.25, 0.4, 0.6, 0.85) for v in (0.0, 0.5, 1.0)]
+        src = f"t = shape {{\n  let r = loft({a}, {b})\n  part s = r\n" + "".join(
+            f"  part m{i} = cube(0.01) |> move(r @ ({u}, {v}))\n"
+            for i, (u, v) in enumerate(marks)) + "}"
+        objs = build(src)
+        me = objs["s"].data
+        quads = [[me.vertices[i].co for i in p.vertices] for p in me.polygons
+                 if len(p.vertices) == 4]
+        me.calc_loop_triangles()
+        tris = [[me.vertices[i].co for i in t.vertices] for t in me.loop_triangles]
+        cen = {}
+        for i, uv in enumerate(marks):
+            vs = objs[f"m{i}"].data.vertices
+            cen[uv] = sum((q.co for q in vs), Vector()) / len(vs)
+
+        def pairing_error(c0, c1):
+            # c0 on the edge a0→a1 of a quad at fraction f: c1 must sit at the SAME
+            # fraction of the opposite edge b0→b1. Quads wind (a0, a1, b1, b0).
+            best = float("inf")
+            for a0, a1, b1, b0 in quads:
+                e = a1 - a0
+                f = min(1.0, max(0.0, (c0 - a0).dot(e) / e.dot(e)))
+                best = min(best, max((c0 - a0 - f * e).length,
+                                     (c1 - b0 - f * (b1 - b0)).length))
+            return best
+        pair = max(pairing_error(cen[u, 0.0], cen[u, 1.0]) for u, v in marks if v == 0.0)
+        off = max(min((c - closest_point_on_tri(c, *t)).length for t in tris)
+                  for c in cen.values())
+        twist = max(((a0 - a1 + b1 - b0).length for a0, a1, b1, b0 in quads), default=0.0)
+        good = pair < 1e-6 and off <= twist / 4 + 1e-6
+        (PASS if good else FAIL).append(
+            f"loft chart on the mesh, {nm}: pairing error {pair:.6f}, off the two-triangle "
+            f"split of a twisted quad {off:.4f} (twist/4 = {twist / 4:.4f})")
+
+
 def test_annulus_subsumed_by_csg():
     # The `annulus i o` primitive is redundant with `disc o ∖ disc i` under the
     # planar-CSG dispatch (DEFERRED: kept deliberately as the ergonomic, checker-
@@ -5975,6 +6078,7 @@ def main():
     test_sweep_no_self_intersection()
     test_planar_csg_dispatch()
     test_annulus_subsumed_by_csg()
+    test_loft_sheet_and_chart()
     test_realizer_ops()
     test_materials_finish()
     test_material_name_slot()

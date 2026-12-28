@@ -25,13 +25,14 @@
 //! ignored on BOTH sides rather than counted as failures. Grow the tuple in the
 //! commit that ports a code.
 //!
-//! BOTH RUNGS ARE GATED, one test each. The `animation` rung has its own golden
+//! ALL THREE RUNGS ARE GATED, one test each. The `animation` rung has its own golden
 //! tree (`aitna/golden/geo_review_animation/`), its own baseline
 //! (`grammar_freeze/geo_review_baseline_animation.json`), its own pin table and
-//! four more codes — `B-LOOSE`, `B-SEAM`, `B-HIDDEN`, `B-OVERLAP`. It is a
+//! five more codes — `B-LOOSE`, `B-SEAM`, `B-HIDDEN`, `B-OVERLAP`, `B-CLASH`. It is a
 //! different QUESTION, not a superset of the standard verdicts: `B-SEAT` asks
 //! only the animated hinges at `standard`, so one baseline could not hold both.
-//! Each test runs the same instrument with its own `--tier`, and the two
+//! The `mechanism` rung grades `B-CLASH` alone, over the whole DOF domain box.
+//! Each test runs the same instrument with its own `--tier`, and the three
 //! baselines ratchet independently.
 //!
 //! RUN THIS SUITE IN RELEASE: `cargo test -p aitna-cli --release --test
@@ -85,7 +86,7 @@ fn gate_at(tier: &str) {
         eprintln!("skipping geo_review_equiv gate ({tier}) — no committed baseline yet:\n{stderr}");
         return;
     }
-    let suffix = if tier == "standard" { "" } else { "_animation" };
+    let suffix = if tier == "standard" { String::new() } else { format!("_{tier}") };
     assert!(
         out.status.success(),
         "geo_review_equiv --gate --tier {tier} moved off its committed baseline. \
@@ -110,4 +111,10 @@ fn geo_review_differential_holds_its_baseline() {
 #[test]
 fn geo_review_animation_differential_holds_its_baseline() {
     gate_at("animation");
+}
+
+/// The MECHANISM rung: `B-CLASH` over every pose that a hand can reach.
+#[test]
+fn geo_review_mechanism_differential_holds_its_baseline() {
+    gate_at("mechanism");
 }

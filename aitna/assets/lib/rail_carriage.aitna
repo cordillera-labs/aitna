@@ -1,0 +1,111 @@
+# rail_carriage — a bored block that rides a round rail between two posts, in
+# two forms: `on_rail` (a straight rail) and `on_curve` (an arc). Extracted from
+# the two carriages of `rail_carrier`, with a real running fit: the rail passes
+# THROUGH the block, so the block cannot leave it at any angle of the mount, and
+# the posts are the stops. Mount by `foot`, put a payload on `pad` (the top of
+# the block), drive `travel`:
+#
+#     import "rail_carriage" as rc
+#     attach rc.on_curve(travel: run, bend_radius: 0.5, arc_angle: 2)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one. On a
+# curve the bore is wider than on a straight rail: it also clears the bow of the
+# rail inside the block, so a long block on a tight curve fits loosely.
+# MOTION. `travel` runs 0..1 from post to post, and the shape holds it there. The
+# block of `on_curve` turns about `centre_ax`, the axis of the arc.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
+# MATERIALS. Finish the parts of an instance: `finish my_rail.block with:brass`;
+# the other part is `rail`.
+let steel: Material = material(name: "RailSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+let amber: Material = material(name: "RailAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
+
+on_rail = shape {
+  param travel: ratio in 0..1 = 0.2
+  param rail_length: distance in 0.3..2 = 0.7  # outside the posts
+  param rail_radius: distance in 0.008..0.03 = 0.016
+  param block_length: distance in 0.03..0.12 = 0.08
+  param lift: distance in 0.01..0.2 = 0.03  # daylight under the block
+  param stock: distance in 0.01..0.03 = 0.016  # base, posts, wall of the block
+  param clearance: distance in 0.0015..0.004 = 0.003  # radial, bore over rail
+  let bore_radius: distance = rail_radius + clearance
+  let block_half: distance = bore_radius + stock / 2
+  let half_length: distance = block_length / 2
+  let rail_z: distance = stock + lift + block_half
+  let rail_half: distance = rail_length / 2
+  let post_face: distance = rail_half - stock
+  let post_top: distance = rail_z + rail_radius + stock / 4
+  let stroke_half: distance = post_face - half_length - clearance * 2
+  let held_travel: ratio = min(max(travel, 0), 1)
+  let bed: Solid = box((-rail_half, -block_half * 1.5, 0), (rail_half, block_half * 1.5, stock))
+  let post_a: Solid = box((-rail_half, -block_half, 0), (-post_face, block_half, post_top))
+  let post_b: Solid = box((post_face, -block_half, 0), (rail_half, block_half, post_top))
+  fn on_track(r: distance, l: distance): Solid = cyl(r, l) |> roty(pi / 2) |> move((0, 0, rail_z))
+  part rail = bed ∪ post_a ∪ post_b ∪ on_track(rail_radius, post_face * 2 + stock)
+  # the block, authored at the stroke START
+  let body: Solid = box((-half_length, -block_half, rail_z - block_half), (half_length, block_half, rail_z + block_half))
+  part block = body ∖ on_track(bore_radius, block_length * 1.25) |> move((-stroke_half, 0, 0))
+  anchor track = segment((-stroke_half, 0, rail_z), (stroke_half, 0, rail_z))
+  anchor foot = (planar(normal: (0, 0, -1)) on rail) @ center
+  anchor pad = (planar(normal: (0, 0, 1)) on block) @ center
+  joint ride = slide block to:track -> s = held_travel
+  finish rail with:steel
+  finish block with:amber
+}
+
+on_curve = shape {
+  param travel: ratio in 0..1 = 0.2
+  param bend_radius: distance in 0.2..1 = 0.35
+  param arc_angle: angle in 1.2..4.5 = 1.8
+  param rail_radius: distance in 0.008..0.02 = 0.014
+  param block_length: distance in 0.02..0.1 = 0.05
+  param lift: distance in 0.01..0.2 = 0.03  # daylight under the block
+  param stock: distance in 0.01..0.03 = 0.016  # base, wall of the block
+  param clearance: distance in 0.0015..0.004 = 0.003  # radial, bore over rail
+  # the bore clears the bow of the rail over the length of the block: the rail's
+  # centre leaves the bore's axis by `bow`, and its section widens by 1 / cos.
+  # `sag` is for the 24 straight segments a backend realizes an arc with.
+  let half_length: distance = block_length / 2
+  let chord_cos: ratio = sqrt(1 - half_length * half_length / (bend_radius * bend_radius))
+  let bow: distance = bend_radius * (1 - chord_cos)
+  let sag: distance = bend_radius * (1 - cos(arc_angle / 48))
+  let bore_radius: distance = rail_radius / chord_cos + bow + sag + clearance
+  let block_half: distance = bore_radius + stock / 2
+  let rail_z: distance = stock + lift + block_half
+  let post_radius: distance = rail_radius * 1.5
+  let post_top: distance = rail_z + post_radius
+  let start_angle: angle = pi / 2 - arc_angle / 2
+  let end_angle: angle = pi / 2 + arc_angle / 2
+  # the block turns about the centre of the arc. It stops two clearances short of
+  # a post.
+  let stop_angle: angle = asin((half_length + post_radius + clearance * 2) / bend_radius)
+  let half_sweep: angle = arc_angle / 2 - stop_angle
+  let held_travel: ratio = min(max(travel, 0), 1)
+  let curve: Path = arc((0, 0, rail_z), bend_radius, start_angle, end_angle)
+  fn post(where_on: angle): Solid = cyl(post_radius, post_top) |> move((bend_radius * cos(where_on), bend_radius * sin(where_on), post_top / 2))
+  # the base runs past the posts by their own radius
+  let past: angle = post_radius * 2 / bend_radius
+  let bed: Solid = sweep(quad(block_half * 2, stock)) along (arc((0, 0, stock / 2), bend_radius, start_angle - past, end_angle + past))
+  part rail = bed ∪ post(start_angle) ∪ post(end_angle) ∪ (sweep(disc(rail_radius)) along curve)
+  # the block, authored at the middle of the arc
+  let bore: Solid = cyl(bore_radius, block_length * 1.25) |> roty(pi / 2) |> move((0, bend_radius, rail_z))
+  part block = box((-half_length, bend_radius - block_half, rail_z - block_half), (half_length, bend_radius + block_half, rail_z + block_half)) ∖ bore
+  anchor centre_ax = axis(segment((0, 0, 0), (0, 0, rail_z)))
+  anchor foot = (planar(normal: (0, 0, -1)) on rail) @ center
+  anchor pad = (planar(normal: (0, 0, 1)) on block) @ center
+  joint ride = hinge block to:centre_ax -> a = (held_travel * 2 - 1) * half_sweep
+  finish rail with:steel
+  finish block with:amber
+}
+
+# showcase demo: both forms on one bench, driven together
+rail_carriage = shape {
+  param run: angle in 0..tau = 0
+  part bench = box((-0.45, -0.2, -0.02), (0.45, 0.6, 0))
+  surface top = planar(normal: (0, 0, 1)) on bench
+  attach on_rail(travel: 0.5 + sin(run) * 0.5) to:(top @ (0.5, 0.15)) by:foot
+  attach on_curve(travel: 0.5 + sin(run) * 0.5) to:(top @ (0.5, 0.7)) by:foot
+  finish bench with:steel
+  animate run loop period: 4
+}

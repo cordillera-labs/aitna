@@ -157,6 +157,12 @@ def resolve_to_expr(e, dm):
     return e
 
 
+# The runtime half of the `axis(…)` argument rule; `checker.py` holds the static
+# half. The Rust twin is `eval::AXIS_ARG_MSG`.
+AXIS_ARG_MSG = ("axis(…) needs a straight line — a `segment(a, b)` or a "
+                "direction `(x, y, z)`")
+
+
 def exact_target_expr(e, dm) -> bool:
     """Does a joint target's EXPRESSION admit an exact `axis` / `segment`
     value? The Rust joint layer reads them off the constructors only
@@ -1491,13 +1497,27 @@ class Env:
             if xmd is not None:
                 return XTup.of(("axis", mid, d), xmd)
             return ("axis", mid, d)
-        v = self._v3(s) if isinstance(s, tuple) else (0.0, 0.0, 1.0)
-        if isinstance(s, tuple) and len(s) == 3 and not isinstance(s[0], str):
+        if isinstance(s, tuple) and s and not isinstance(s[0], str):
+            v = self._v3(s)
             xv = XN._ex3(s)
             if xv is not None:
                 z = XN.ZERO
                 return XTup.of(("axis", (0.0, 0.0, 0.0), v), ((z, z, z), xv))
-        return ("axis", (0.0, 0.0, 0.0), v)
+            return ("axis", (0.0, 0.0, 0.0), v)
+        # a Path VALUE that is one straight piece (a transformed segment)
+        pts = None
+        if not isinstance(s, (tuple, int, float, str)):
+            try:
+                pts = self._geo_path_pts(s)
+            except EvalError:
+                pass
+        if pts and len(pts) == 2:
+            a, b = pts
+            return ("axis", tuple((a[k] + b[k]) / 2 for k in range(3)),
+                    tuple(b[k] - a[k] for k in range(3)))
+        # No line can be read here. A default direction would turn the joint
+        # about the wrong line with no diagnostic.
+        raise EvalError(AXIS_ARG_MSG)
 
     # A FRAME value is ("frame", origin, normal, up, right): a point of attachment
     # plus an orthonormal basis.  `normal` is the default joint axis (so a joint
@@ -3034,6 +3054,7 @@ class Env:
             k = float(self.named(call, "k", 0.05) or 0.05)
             return G.Smin(subj, self.eval(call.pos[0]), k)
         if h == "loft":                       # subj is the first profile, arg the second
+            self._check_loft_args(call, len(call.pos) + 1)
             return G.Loft(subj, self.eval(call.pos[0]))
         if h == "bridge":                     # subj is the first solid, arg the second
             return G.Bridge(subj, self.eval(call.pos[0]))
@@ -3177,7 +3198,13 @@ class Env:
             items = [v]
         return G.Hull(items)
 
+    def _check_loft_args(self, n: A.Call, npos: int):
+        # the runtime twin of the checker's E-ARG: a third profile is never dropped
+        for msg in _vocab.loft_arg_errors(npos, n.named):
+            raise EvalError(f"E-ARG: {msg}")
+
     def _call_loft(self, n: A.Call):
+        self._check_loft_args(n, len(n.pos))
         return G.Loft(self.eval(n.pos[0]), self.eval(n.pos[1]))
 
     def _call_bridge(self, n: A.Call):
@@ -4918,6 +4945,8 @@ class _AssemblyGraph:
     # never touched by a nested re-evaluation (RESEARCH.md, the EVAL_FINISHES
     # nested-clobber landmine — this list rides the SAME graph object).
     seat_declines: List[dict] = field(default_factory=list)
+    # member -> the joint inside an instance that carries its mount (`_port_carriers`)
+    port_carriers: Dict[str, str] = field(default_factory=dict)
 
 
 def _export_graph_name(name: Optional[str]) -> Optional[str]:
@@ -6141,8 +6170,92 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
     return graph
 
 
+def _port_part(env: Env, instance_expr, port: Optional[str]) -> Optional[str]:
+    """The id, inside the instance, of the part that carries its anchor `port`.
+
+    The anchor's own expression names the part (`anchor pad = planar(…) on arm`).
+    An anchor that forwards a port of a NESTED instance (`anchor pad = tip.pad`) is
+    followed into that instance. None when the anchor names no single part (a
+    hand-built `frame(…)` of literals): such a port belongs to the instance as a
+    whole. Ids inside a nested instance join with `__`, the spelling the
+    projection gives them."""
+    seen = set()
+    while isinstance(instance_expr, (A.Pipe, A.Name)):
+        if isinstance(instance_expr, A.Pipe):
+            instance_expr = instance_expr.left
+            continue
+        if instance_expr.id in seen:
+            return None
+        seen.add(instance_expr.id)
+        bound = next((st.expr for st in (env.sd.body if env.sd else ())
+                      if isinstance(st, (A.PartStmt, A.LetStmt))
+                      and st.name == instance_expr.id), None)
+        if bound is None:
+            break                   # a bare shape name IS the instance
+        instance_expr = bound
+    resolved = env._resolved_subshape_call(instance_expr)
+    if resolved is None or port is None:
+        return None
+    sub, prog, base_dir, _ = resolved[0]
+    anchor = next((st for st in sub.body
+                   if isinstance(st, A.AnchorStmt) and st.name == port), None)
+    if anchor is None:
+        return None
+    seats = relation_resolution._attach_host_ports(sub, anchor.expr)
+    if len(seats) != 1:
+        return None
+    part, inner_port = next(iter(seats))
+    stmt = next(st for st in sub.body
+                if isinstance(st, A.PartStmt) and st.name == part)
+    inner = _port_part(Env(sub, {}, base_dir=base_dir,
+                           outer=_file_scope(prog, base_dir)),
+                       stmt.expr, inner_port)
+    return f"{part}__{inner}" if inner else part
+
+
+def _port_carriers(sd: A.ShapeDef, env: Env, graph: _AssemblyGraph) -> Dict[str, str]:
+    """member -> the joint INSIDE an instance that carries the place the member is
+    mounted on, for each member that has one (opsem section 5, "A port carries").
+
+    `attach_parent` names the host part, and for `attach tool to:arm.pad` the host
+    is the instance `arm`. The port decides which of its parts carries the tool: a
+    part that a joint of `arm` moves carries it along. The walk goes from host to
+    host and stops at the nearest joint; a chain whose nearest joint is one of this
+    shape's OWN joints is left out, because `_resolve_joint_membership` already
+    resolves those."""
+    owners = {n: {p: o for p, o in v.rig.part_owner.items()}
+              for n, v in graph.raw_parts
+              if isinstance(v, G.Group) and v.rig is not None and v.rig.part_owner}
+    if not owners:
+        return {}
+    exprs = relation_resolution.seat_expressions(sd)
+    values = {st.name: st.expr for st in sd.body if isinstance(st, A.PartStmt)}
+    direct = {j.get("part") for j in graph.direct_joints}
+    memo: Dict[str, Optional[str]] = {}
+
+    def carrier(member, walking=()):
+        if member in memo or member in walking:
+            return memo.get(member)
+        host = graph.attach_parent.get(member) or graph.site_host.get(member)
+        found = None
+        if host is not None:
+            if host in owners:
+                ports = {port for h, port in relation_resolution._attach_host_ports(
+                    sd, exprs.get(member)) if h == host}
+                if len(ports) == 1:
+                    part = _port_part(env, values.get(host), next(iter(ports)))
+                    joint = owners[host].get(part) if part else None
+                    found = f"{host}::{joint}" if joint else None
+            if found is None and host not in direct:
+                found = carrier(host, (*walking, member))
+        memo[member] = found
+        return found
+
+    return {m: j for m in [n for n, _ in graph.raw_parts] if (j := carrier(m))}
+
+
 def _resolve_joint_membership(sd: A.ShapeDef, joints: List[dict],
-                              graph: _AssemblyGraph) -> _AssemblyGraph:
+                              graph: _AssemblyGraph, env: Env) -> _AssemblyGraph:
     """Resolve articulated parentage + part ownership onto an existing graph."""
     dm = refgraph.defmap(sd)
     closures = {j["name"]: _membership_closure(sd, dm, graph.attach_parent, j.get("part"))
@@ -6198,10 +6311,28 @@ def _resolve_joint_membership(sd: A.ShapeDef, joints: List[dict],
         pt = k.get("part")
         if pt and pt not in declared and pt not in part_owner:
             part_owner[pt] = k["name"]
+    graph.direct_joints = joints
+    # A member mounted on a port that a joint INSIDE an instance moves rides that
+    # joint. The member's own joints keep it, and the root of them rides instead.
+    graph.port_carriers = _port_carriers(sd, env, graph)
+    for member, inner in graph.port_carriers.items():
+        own = [j for j in joints if j.get("part") == member]
+        if not own:
+            part_owner[member] = inner
+        for j in own:
+            if j["name"] not in onp and jby.get(j.get("parent"), {}).get("part") != member:
+                j["parent"] = joint_parent[j["name"]] = inner
+    if graph.port_carriers:
+        # `part_owner`'s order reaches the wire (one `part-owner` edge per row):
+        # the declared parts, the anonymous joint subjects, then the anonymous
+        # attach subjects by name
+        order = [st.name for st in sd.body if isinstance(st, A.PartStmt)]
+        order += [j["part"] for j in joints if j.get("part")]
+        order += sorted(graph.port_carriers)
+        part_owner = {p: part_owner[p] for p in order if p in part_owner}
     graph.joint_closure = closures
     graph.joint_parent = joint_parent
     graph.part_owner = part_owner
-    graph.direct_joints = joints
     for j in joints:
         graph.assembly_edges.append(_AssemblyEdge(
             kind="joint-parent",
@@ -6239,6 +6370,10 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
             seat_host = graph.attach_parent.get(st_name)
             host_part = seat_host or graph.site_host.get(st_name)
             host_owner = graph.part_owner.get(seat_host or "")
+            if st_name in graph.port_carriers:
+                # mounted on a port that moves: `part_owner` names the joint on
+                # the instance itself, or the joint inside its host
+                host_owner = graph.part_owner[st_name]
             instances.append(_AssemblyInstance(
                 name=st_name,
                 rig=val.rig,
@@ -6437,7 +6572,7 @@ def _assembly_graph_with_instances_inner(sd: A.ShapeDef, params: Dict[str, float
               outer=_file_scope(program, base_dir))
     graph = _eval_assembly_graph(sd, env, strict=strict)
     djoints = _eval_direct_joints(sd, env, graph)
-    graph = _resolve_joint_membership(sd, djoints, graph)
+    graph = _resolve_joint_membership(sd, djoints, graph, env)
     graph = _finalize_assembly_graph(graph)
     # UNIFY materials into the IR (DECISIONS 8c88f54): seed the top shape's OWN
     # direct/composition-site finishes into the shared pre-projection graph, so the
@@ -6580,8 +6715,10 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                                  (a[2] + b[2]) / 2)
                         axis = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
                         pivx = axx = None        # a rail's chord is INEXACT
-            except EvalError:
-                pass
+            except EvalError as e:
+                if str(e) == AXIS_ARG_MSG:
+                    print(f"  ! joint '{st.name}': {e}")
+                    EVAL_SKIPS.append((sd.name, f"joint {st.name}", str(e)))
         if st.reversed:
             # D8: the rotation SIGN is a free authoring param — default is RH
             # about the port's outward normal; `reversed` picks the other
@@ -7429,7 +7566,7 @@ def _direct_rig(sd: A.ShapeDef, params: Dict[str, float],
               outer=_file_scope(program, base_dir))
     graph = _eval_assembly_graph(sd, env, strict=False)
     joints = _eval_direct_joints(sd, env, graph)
-    graph = _resolve_joint_membership(sd, joints, graph)
+    graph = _resolve_joint_membership(sd, joints, graph, env)
     return joints, graph.part_owner
 
 

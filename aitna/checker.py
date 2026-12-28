@@ -369,6 +369,9 @@ RIG_PRESERVING_UNARY = {"bevel", "round", "offset", "double_sided"}
 # bevel/round corner-treatment policy: enum keys whose bare-word value is a literal
 POLICY_ENUM_KEYS = {"corner", "cap", "ends", "facing"}
 # special `@` coords on a Solid (centre / axis anchors) — keywords, not references
+# What `axis(…)` cannot read a line off. A Point/Frame stays off the list: a
+# `point(…)` infers as a Frame and is a legal direction (eval refuses the rest).
+_AXIS_ARG_REFUSED = {SOLID, SURFACE, GROUP, FRAMESET} | NUMERIC
 SOLID_AT_COORDS = {"center", "centre", "centroid", "axis"}
 # opt-in style profiles (bundles of rules)
 STYLE_PROFILES = {
@@ -6806,7 +6809,17 @@ class Checker:
             for p in e.pos: self.infer(p)
             return T(PATH, FRAMED)
         if h == "axis":
-            for p in e.pos: self.infer(p)
+            ts = [self.infer(p) for p in e.pos]
+            if ts and ts[0] is not None:
+                arg = e.pos[0]
+                if isinstance(arg, A.Name):
+                    arg = self._resolve_let_expr(arg.id) or arg
+                bad = ("a curve" if self._curved_path_anchor(arg)
+                       else ts[0].sort if ts[0].sort in _AXIS_ARG_REFUSED else None)
+                if bad:
+                    self.err("E-SORT",
+                             f"axis(…) needs a straight line — a `segment(a, b)` or a "
+                             f"direction `(x, y, z)` — got {bad} (§10)", e)
             return T(AXIS, FRAMED)
         if h == "path":
             # `path(<axis>)` — the EXPLICIT Axis→Path coercion (D7): an axis is
@@ -7078,14 +7091,30 @@ class Checker:
             # is a separate chart concern; keeping it off avoids a check-pass/build gap.)
             return T(SOLID, FIELD, EDGES)
         if h == "loft":
+            for msg in vocab.loft_arg_errors(len(e.pos), e.named):
+                self.err("E-ARG", msg, e)
             a, b = parg(0), parg(1)
+            for p in e.pos[2:]: self.infer(p)
+            self._infer_named(e)
+            ok = (PATH, SURFACE, GROUP, "Any", EMPTY)
+            bad = False
+            if len(e.pos) == 2:
+                for x, nm, p in ((a, "first", e.pos[0]), (b, "second", e.pos[1])):
+                    # a list types as a Group, but a list is no profile
+                    if x.sort not in ok or isinstance(p, A.ListLit):
+                        bad = True
+                        self.err("E-SORT",
+                                 f"loft needs two profiles, each a Path or a flat "
+                                 f"Surface (got {'a list' if x.sort == GROUP else x.sort} "
+                                 f"as the {nm} arg); to join two "
+                                 f"built solids use bridge", e)
             # TOPOLOGY must agree (you bridge like loops): both open chains or both
             # closed loops. A closed loop is a Surface region OR a closed Path; an open
             # chain is an open Path. Mixing them is ill-posed → E-CAP.
             def is_open(x):
                 return x.sort == PATH and not x.has(CLOSED)
             a_open, b_open = is_open(a), is_open(b)
-            unknown = a.sort in ("Any", EMPTY) or b.sort in ("Any", EMPTY)
+            unknown = bad or a.sort in ("Any", EMPTY) or b.sort in ("Any", EMPTY)
             if not unknown and a_open != b_open:
                 self.err("E-CAP",
                          "loft profiles must agree topologically: both open Paths or "

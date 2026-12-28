@@ -91,6 +91,8 @@ Path(1)       circle(radius) · rect(w, h) · polyline([(x,y,z),…]) · catmull
               start) — `travel` then WRAPS around it; an open path CLAMPS at the ends. (`circle`/`rect` are
               already closed loops; a `polyline`/`catmull` is closed only if you repeat the start point.)
               segment(a, b)   (a straight 2-point edge — the 1-D handle `axis(segment(a, b))` wants)
+              `axis(…)` reads a segment, inline or by name (`let ln: Path = segment(a, b)` … `axis(ln)`), or a
+              direction `(x, y, z)` through the origin. A solid, a curve or a number is E-SORT.
 Point/Frame   point(0,0,0) · frame(origin:(0,0,1), normal:(0,0,1), up:(0,1,0))
 FrameSet      ring(count:6, radius:2)          Group   group([a,b])      ∅   empty Solid
 ```
@@ -245,9 +247,14 @@ revolve   prof |> revolve(tau)                 lathes the profile about world +Z
             CLOSED loop of points (trace outer wall up, across the rim, inner wall down, floor) lathes a SOLID
             thin wall + floor; an OPEN silhouette lathes a bare shell (add `|> thicken(t)` for a wall). E.g. a cup:
             `polyline([(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)]) |> revolve(tau)`.
-loft      loft(profA, profB)                   two profiles (positional). BOTH filled Surfaces → capped Solid; ANY Path
-            outline → uncapped Surface (band/tube shell). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
-            `loft(disc(0.4), disc(0.2) |> move((0,0,1)))` = solid frustum; `loft(circle(…), circle(…))` = a shell band.
+loft      loft(profA, profB)                   EXACTLY two profiles (positional), joined by a STRAIGHT wall. BOTH filled
+            Surfaces → capped Solid; two closed loops with at least one Path outline → uncapped tube; two OPEN Paths → an open SHEET
+            (`thicken` for a panel). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
+            `loft(disc(0.4), disc(0.2) |> move((0,0,1)))` = solid frustum; `loft(circle(…), circle(…))` = a shell band;
+            `loft(railA, railB) |> thicken(0.02)` = a panel between two curves.
+            A third profile, a list, or a named argument is E-ARG. For more sections, loft each neighbouring pair.
+            WHICH POINTS JOIN (open Paths): give both the same number of pieces and corner k joins corner k. With unequal
+            counts, the corners of each path land on the other one at the same fraction of the length.
 bridge    bridge(solidA, solidB)               ZERO-DOF connector: seals a wall between two BUILT SOLIDS' nearest usable
             flat faces → ONE WATERTIGHT solid spanning both. NO profile/face args (that's the point — the link derives from the two
             solids' poses, adds no tunable DOF). Pipe elbows / linking subassemblies:
@@ -1092,6 +1099,14 @@ it later — a `finish`, a selector host, a joint `on` it, or the next unit in a
 mating onto ITS port (`part mid = drum(…)` … `attach mid to:base.top by:bottom` …
 `attach roof to:mid.top by:underside` — a bound instance is a legal attach subject,
 and the chain rides the parenting graph tier by tier).
+
+**What you attach to a port rides it.** `attach tool to:arm.pad` fixes `tool` to the
+part of `arm` that the port sits on. If a joint of `arm` moves that part, the tool
+moves with it, and so does everything mounted on the tool. Write no joint and no
+`on` for this. Measure the port off the part that moves (`anchor pad =
+(planar(normal:(0,1,0)) on tongue) @ center`): a port hand-built from literals
+(`frame(origin:(0,0,1), …)`) names no part, so its payload stays with the instance
+as a whole. Worked example: `assets/lib/mechanism_chain.aitna`.
 
 **The kit pattern (compose self-contained units) — measurement lives INSIDE the unit
 that owns the geometry, composition outside.** Each unit declares its mount as an

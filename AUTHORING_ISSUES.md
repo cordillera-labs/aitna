@@ -1744,3 +1744,296 @@ post-freeze wire suite, which had to be run by hand. That is the hazard
 `CLAUDE.md` command table lists it, and `tests.py`'s docstring now opens with
 "NOTHING IS OPTIONAL". Verified by corrupting a golden and confirming the gate
 exits 1.
+
+---
+
+## AF-31 — nothing holds a caller to a `param` domain or to a `where`
+
+**Kind:** silent acceptance · found while the mechanism library took its sizes
+as parameters (2026-12-28) · BOTH kernels
+
+**STATUS — OPEN, untriaged.**
+
+```
+u = shape {
+  param w: distance in 0.1..0.5 = 0.2
+  param bend: angle in 0..2 = 0.5
+  where bend < w * 5
+  part a = cube(w)
+  part b = cube(w) |> move((0, 0, 1))
+  anchor ax = axis(segment((-1, 0, 0), (1, 0, 0)))
+  joint j = hinge b to:ax -> q = bend
+}
+top = shape {
+  part x = u(w: 0.1, bend: 0.9)   # breaks the `where`: 0.9 < 0.5 is false
+  part y = u(w: 0.9)              # outside the domain 0.1..0.5
+}
+```
+
+`python3 -m aitna.cli` prints `VALID (no diagnostics)`, and `aitna check` prints
+`OK — no diagnostics`. Both kernels fold a `where` at the shape's OWN defaults
+only (`W-WHERE-REST`). The checker compares a domain with the shape's own
+default only. An instance call reaches neither test.
+
+**What it costs.** The author of a library cannot refuse a bad size. A `where`
+in a library shape reads as a guard and guards nothing.
+
+**What the mechanism library does instead.** It derives. Each clear range is a
+`let` over the sizes, and the shape clamps the motion into it:
+`let held_bend: angle = min(max(bend, -dip), pi + dip)`. The mechanism then
+cannot collide with itself at any `bend`. The cost is a slider that stops acting
+before its end, with no message.
+
+**Proposed fix.** At an instance call whose arguments fold to constants, fold the
+callee's domains and its `where` predicates in the call's environment, and raise
+an error on a false one. `_scalar_folder` already does this at the defaults.
+
+---
+
+## AF-32 — a domain may read a size, but a slider does not follow it
+
+**Kind:** two readers of one domain disagree · found with AF-31 (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+u = shape {
+  param w: distance in 0.1..0.5 = 0.2
+  let hi: angle = w * 5
+  param bend: angle in 0..hi = 0.5
+  part a = cube(w)
+  part b = cube(w) |> move((0, 0, 1))
+  anchor ax = axis(segment((-1, 0, 0), (1, 0, 0)))
+  joint j = hinge b to:ax -> q = bend
+}
+top = shape { part x = u(w: 0.1, bend: 0.9) }
+```
+
+The checker accepts the domain `0..hi`. The joint of the instance carries the
+domain `(0, 0.5)`, so it does follow `w`. But `evaluator.shape_params`, which
+feeds a slider and the domain sweep of `B-CLASH`, evaluates the domain at the
+DEFAULT sizes, so it answers `(0, 1)` at every `w`. And `bend: 0.9` is accepted
+(AF-31). This is the spelling an author wants for "the swing range follows from
+the sizes". It is not usable until the readers agree and a value is held to it.
+
+---
+
+## AF-33 — a shape cannot take a `Material` as a parameter
+
+**Kind:** missing parameter kind, and a checker that disagrees with the evaluator
+· found with AF-31 (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+`param coat: Material = steel` is `E-SORT` (unknown kind). The nearest spelling
+is a choice of names:
+
+```
+let steel: Material = material(base_colour: (0.6, 0.6, 0.6), metallic: 1)
+let brass: Material = material(base_colour: (0.8, 0.6, 0.2), metallic: 1)
+u = shape {
+  param w: distance in 0.1..0.5 = 0.2
+  param coat: choice in <steel, brass> = steel
+  part a = cube(w)
+  finish a with:coat
+}
+top = shape { part x = u(coat: brass) }
+```
+
+Both checkers refuse it: "`with:` must be a Material or Texture, got Scalar".
+The Python evaluator, given the same program, paints `brass`.
+
+**The spelling that works** is the composition-site finish: `part hinge =
+clevis()`, then `finish hinge.bracket with:brass`. It needs no parameter, it
+takes any material, and the mechanism library documents it. The gap that stays:
+one argument cannot recolour several parts, and `attach clevis()` with no name
+gives the author no obvious handle to finish.
+
+**Proposed fix.** Type a `choice` parameter by the sort of its items.
+
+---
+
+## AF-34 — the mechanism tier cannot see a pin that is wider than its bore
+
+**Kind:** false negative in the build-tier review · found by breaking the clevis
+on purpose (2026-12-28) · the Python review
+
+**STATUS — OPEN.** The first half is `B-OVERSEAT` (DEFERRED), whose trigger
+fired on 2026-08-18. This entry adds the repro and the second half.
+
+**1. A jointed pair that overlaps AT REST has no rule.** `clash_advisories`
+skips it ("interpenetrates at rest — B-OVERLAP's job"), and `overlap_pairs`
+asks unrelated pairs only. In `clevis_hinge.aitna`, replace the bore radius
+`pin_radius + clearance` with `pin_radius - 0.001`. The knuckle is then cut into
+by the pin at every pose, and the mechanism tier raises nothing. A tongue wider
+than its fork is silent for the same reason.
+
+**2. `_surface_probes` puts points where there is no surface.** It fans each
+polygon from its first vertex. The end face of a bored knuckle is one polygon
+with a hole, so some of its "surface" points lie inside the bore, where the pin
+is. `clash_advisories` then measures an overlap at rest that does not exist, and
+skips the pair for the whole sweep. `Mesh.calc_loop_triangles` gives the real
+triangulation.
+
+The same points also INVENT a clash: as a block moves along its rail, a phantom
+point in the bore comes near the rail's surface and reads as shallow penetration.
+`rail_carriage` at some sizes raises `B-CLASH` with a depth near 0.0004 this way.
+With points off `calc_loop_triangles`, the same rule raises nothing.
+
+**3. `_probe_depth` trusts one parity ray.** A ray that grazes an edge miscounts,
+and a point far from the solid then reads as inside it (measured: a point 0.37
+below a link, depth 0.00007).
+
+**4. `B-SEAT` compares a POSED part with an UNPOSED pivot.** `seat_advisories`
+takes the part's bounds after the rest pose and `j["pivot"]` before it. A joint
+that rides another joint then fires as soon as the parent rests away from 0.
+`double_clevis` with `arm_length: 0.4` fires at its default `swing: 0.25` and is
+silent at `swing: 0`. It also says "the part carries no seat" without a look at the
+seat, so a part that turns about a far centre on purpose always fires
+(`rail_carriage`'s `on_curve`, `cleat_belt`).
+
+`aitna/bpy/test_mechanisms.py` measures every pair itself for these reasons.
+**Do not read zero warnings at the mechanism tier as proof of clearance.** A port
+of `B-CLASH` to Rust should not copy points 2 and 3.
+
+---
+
+## AF-35 — a payload on a moving port was placed, but it did not ride
+
+**Kind:** a specified limit that no diagnostic reported · found when one library
+mechanism was attached to the `pad` of another (2026-12-28) · BOTH kernels
+
+**STATUS — FIXED (2026-12-28) for every mount on a port.** Alex ruled that a payload
+rides the port it is attached to. The law is in the operational semantics (section 5,
+"A port carries"), the reason in DECISIONS. `port_carry_probe.aitna` holds one
+member per case. **OPEN: the assembly half below.**
+
+```
+import "rail_slide" as rs
+top = shape {
+  param s: ratio in 0..1 = 0.4
+  part g = rs.guide(travel: s)
+  part knob = cube(0.02)
+  attach knob to:g.pad      # rides the carriage now
+}
+```
+
+**OPEN — a joint on a whole assembly leaves the assembly's own joints behind.** In
+`joint r = slide arm to:rail -> s = run`, with `arm` an instance that has a hinge
+inside, the bracket slides and the tongue stays. The corpus shows it:
+`maintenance_gantry`'s `slew` turns the crane's head, and the boom hinge inside the
+head has `"parent": null`, so the boom does not slew. The fix is one line per
+kernel (the root joints of an instance ride the joint on the instance). It moves two
+goldens, `maintenance_gantry` (`parent`) and `parts_drawer` (the `parent_joint`
+record), so it waits for a ruling.
+
+**Also open, and silent:** a port that is hand-built from literals names no part, so
+its payload stays with the instance as a whole. No diagnostic says so.
+
+---
+
+## AF-36 — a joint does not see a driver that is read inside a `fn` body
+
+**Kind:** silent loss of a driver, the same root as AF-24 · found while
+`cleat_belt` was written (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+belt = shape {
+  param drive: ratio in 0..1 = 0
+  fn along_rail(n: index): ratio = mod(drive + n / 6, 1)
+  part lead = cleat(station: along_rail(0))   # the joint of `cleat` reads `station`
+}
+```
+
+`assembly_drivers` does not list `drive`, because `ref_closure` does not enter the
+body of `along_rail`. The joint then counts as undriven: the mechanism tier sweeps
+each cleat alone over its whole domain and reports clashes that no user can reach.
+Pass the driver as an argument, `along_rail(drive)`, and it is found.
+
+---
+
+## AF-37 — `aitna check` does not read `# aitna-ignore`
+
+**Kind:** the two command lines disagree · found with `mechanism_chain`
+(2026-12-28)
+
+**STATUS — OPEN, untriaged.** `python3 -m aitna.cli` honours the directive and
+prints no diagnostic for `aitna/assets/lib/mechanism_chain.aitna`. `aitna check`
+prints its three `I-CARRY`. The Rust review reads the directive (`review.rs`); the
+Rust check does not.
+
+---
+
+## AF-38 — two ports of an instance that the Rust kernel misreads
+
+**Kind:** kernel divergence, silent in Rust · found when `mechanism_chain` failed
+`ir_equiv` (2026-12-28) · Rust only; the Python reference is right
+
+**STATUS — OPEN, untriaged.** No corpus asset uses either spelling, so `ir_equiv`
+did not measure them before.
+
+```
+guide = shape {
+  part car = cube(0.1) |> move((-0.3, 0, 0.1))
+  anchor stroke = segment((-0.3, 0, 0.1), (0.3, 0, 0.1))
+  anchor pad = (planar(normal: (0, 0, 1)) on car) @ center
+}
+top = shape {
+  param run: ratio in 0..1 = 0
+  part g = guide() |> align(frame(origin: (0, 1, 0), normal: (0, 1, 0)))
+  part plate = cube(0.05) |> align(g.pad)               # 2
+  joint ride = slide plate to:g.stroke -> s = run       # 1
+}
+```
+
+1. **A PATH port.** `slide plate to:g.stroke` gets pivot `(0, 0, 0)` and axis
+   `(0, 0, 1)`, with no skip row. The reference gets the segment. An `axis(…)` port
+   and a `Frame` port are right.
+2. **A port of an instance that a pipe ALIGNED.** `g.pad` is read as if the `align`
+   were absent. `move`, `move(<frame>)` and `rotx` are right.
+
+The library uses neither spelling.
+
+---
+
+## AF-39 — an instance with a `travel` joint breaks when it is moved or attached
+
+**Kind:** wrong pose, silent · found while a curved carriage was measured on a
+bench (2026-12-28) · BOTH kernels (the IR is equal, and the pose law is shared)
+
+**STATUS — OPEN, untriaged.**
+
+```
+tram = shape {
+  param t: ratio in 0..1 = 0
+  part car = cube(0.1)
+  part bed = box((-0.5, -0.1, -0.2), (0.5, 0.1, -0.1))
+  anchor track = polyline([(-0.4, 0, 0), (0.4, 0, 0)])
+  joint ride = travel car to:track -> s = t
+}
+top = shape {
+  param k: ratio in 0..1 = 0.5
+  part a = tram(t: k) |> move((0, 2, 0))
+}
+```
+
+At `k = 0.5` the centre of the car is at `(0, 2, 2)`. It must be at `(0, 2, 0)`.
+The `move` transports the points of the path, which is right, and it also
+transports the mesh of the car. The travel law then applies the frame of the path to
+the mesh as if the mesh were still at the origin, so the offset counts twice, the
+second time turned by the frame. A rotation of the instance rolls the car about its
+track. An `attach` does the same as a `move`.
+
+The mechanism tier can stay silent: a car thrown clear of its rail overlaps
+nothing. `aitna/bpy/test_mechanisms.py` therefore also requires each moving part to
+stay within a running fit of its unit.
+
+**What the library does instead.** `rail_carriage` and `cleat_belt` turn their
+blocks about the centre of the arc with a `hinge`, which poses correctly. A track
+that is not an arc has no such spelling, so the library has none.
+
+**Proposed fix.** Pose the PATH only, and leave the mesh of a part that a `travel`
+joint owns in its authoring frame (with the rotation of the pose carried by the
+path's frame). It needs a ruling, because the part's geometry on the wire changes.

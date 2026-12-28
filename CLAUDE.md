@@ -63,8 +63,8 @@ python3 -m aitna.tests --no-geo   # THE standard Python gate — runs run_tests,
                                   # test_eval, test_ir, test_ir_wire,
                                   # test_ir_wire_postfreeze, import_guard,
                                   # test_arrange, fmath, rigmath, coplanar,
-                                  # exact, exactnum, library_compat in one
-                                  # exit code
+                                  # exact, exactnum, mechanisms,
+                                  # library_compat in one exit code
                                   # (~65 s).
                                   # Do not substitute a subset: a suite left
                                   # out of a session's habit is how test_ir
@@ -138,8 +138,12 @@ node ide/tools/pipeline-timings.mjs browser --out R.json   # (browser: needs
 bash tools/blender/install.sh     # no `blender` command? This installs one (Linux,
                                   # root) from PyPI. It renders and bakes.
 python3 -m aitna.tests            # the full matrix: the Python gate PLUS the
-                                  # two Blender suites (test_geo, test_rig_parity)
+                                  # Blender suites (test_geo, test_rig_parity,
+                                  # test_render_parity, test_mechanisms)
 blender --background --python aitna/bpy/test_geo.py   # geometry suite alone
+blender -b -P aitna/bpy/test_mechanisms.py            # assets/lib at many sizes:
+                                  # penetration is MEASURED here, because the
+                                  # review cannot see it on a jointed pair (AF-34)
 python3 -m aitna.bpy.transpile FILE.aitna --res 640
 ```
 

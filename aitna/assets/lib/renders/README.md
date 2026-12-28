@@ -1,7 +1,8 @@
 # Mechanism-suite renders
 
 Stills + animated GIFs of the `aitna/assets/lib/` mechanism sub-assets
-(clevis_hinge, rail_slide, piston_ram, ball_socket, double_clevis) and the
+(clevis_hinge, rail_slide, piston_ram, ball_socket, double_clevis, u_joint,
+two_joint_arm, walker_leg, rail_carriage, cleat_belt, mechanism_chain) and the
 neutral rig fixtures. Kept locally for reference/reuse but GITIGNORED — they
 regenerate from the committed `.aitna` sources:
 

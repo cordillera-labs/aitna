@@ -60,6 +60,8 @@ pub mod exactnum;
 /// PBR records, and the slot each triangle carries.
 pub mod finish;
 pub mod fmath;
+/// The memo of repeated user `fn` calls inside one evaluation environment.
+pub mod fn_memo;
 pub mod geo;
 pub mod geom;
 /// SHA-256, for the IDE cache keys the Python service also computes.
@@ -75,6 +77,7 @@ pub mod ir;
 /// The IR 6.0 wire of exact values: the `$x` side records and their rewrite.
 pub mod wire6;
 pub mod lexer;
+pub mod loft;
 pub mod mat4;
 pub mod modules;
 /// The IDE's authored-structure tree (`/api/outline`) — the structure pane and

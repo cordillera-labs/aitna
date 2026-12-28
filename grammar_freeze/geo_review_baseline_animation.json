@@ -13,7 +13,8 @@
     "B-LOOSE",
     "B-SEAM",
     "B-HIDDEN",
-    "B-OVERLAP"
+    "B-OVERLAP",
+    "B-CLASH"
   ],
   "counts": {
     "component_diff": 0,
@@ -21,12 +22,12 @@
     "fail": 0,
     "finish_excused": 3,
     "island_diff": 14,
-    "known": 23,
-    "known_asset": 12,
+    "known": 204,
+    "known_asset": 27,
     "no_golden": 0,
     "no_shape": 4,
-    "overlap_depth_logged": 455,
-    "pass": 294,
+    "overlap_depth_logged": 457,
+    "pass": 280,
     "ref_fail": 0,
     "skip": 0,
     "stale_known": 0
