@@ -9013,18 +9013,36 @@ impl Sem {
                 }
             }
             "loft" => {
+                for msg in loft_arg_errors(pos.len(), named) {
+                    self.err("E-ARG", msg);
+                }
                 let a = self.parg(pos, 0);
                 let b = self.parg(pos, 1);
                 for p in pos.iter().skip(2) {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
+                let mut bad = false;
+                if pos.len() == 2 {
+                    for (x, nm, p) in [(&a, "first", &pos[0]), (&b, "second", &pos[1])] {
+                        // a list types as a Group, but a list is no profile
+                        if !matches!(x.sort.as_str(), s if s == PATH || s == SURFACE
+                            || s == GROUP || s == ANY || s == crate::types::EMPTY)
+                            || matches!(p.kind, ExprKind::List(_))
+                        {
+                            bad = true;
+                            let got = if x.sort == GROUP { "a list" } else { x.sort.as_str() };
+                            self.err("E-SORT", format!("loft needs two profiles, each a Path or a flat Surface (got {got} as the {nm} arg); to join two built solids use bridge"));
+                        }
+                    }
+                }
                 // TOPOLOGY must agree (you bridge like loops): both open chains or
                 // both closed loops. An open chain is an open Path; a closed loop is
                 // a Surface region OR a closed Path. Mixing them is ill-posed → E-CAP
                 // (checker.py 5279-5288). Unknown (Any/Empty) operands tolerate.
                 let is_open = |x: &Type| x.sort == PATH && !x.has(CLOSED);
-                let unknown = matches!(a.sort.as_str(), s if s == ANY || s == crate::types::EMPTY)
+                let unknown = bad
+                    || matches!(a.sort.as_str(), s if s == ANY || s == crate::types::EMPTY)
                     || matches!(b.sort.as_str(), s if s == ANY || s == crate::types::EMPTY);
                 if !unknown && is_open(&a) != is_open(&b) {
                     self.err(
@@ -10805,6 +10823,30 @@ pub(crate) const OPERATOR_HEADS: &[&str] = &[
     "skin", "smoothmin", "smoothstep", "sphere", "spherical", "square", "superfrustum", "sweep",
     "thicken", "tubular", "union", "weld",
 ];
+
+/// The E-ARG messages for a `loft` call with `npos` profiles (a piped subject
+/// counts) and the named-argument keys `named`: one text for both checkers and
+/// both evaluators (`vocab.py::loft_arg_errors` is the reference). Empty when the
+/// call is legal.
+pub(crate) fn loft_arg_errors(npos: usize, named: &[(String, Expr)]) -> Vec<String> {
+    let mut out: Vec<String> = named
+        .iter()
+        .map(|(k, _)| {
+            format!(
+                "`loft` has no argument `{k}:` — it takes two profiles by position, \
+                 `loft(a, b)`, and joins them with a straight wall"
+            )
+        })
+        .collect();
+    if npos != 2 {
+        out.push(format!(
+            "`loft` takes exactly two profiles by position, `loft(a, b)`; got {npos}. It \
+             takes no list. For more sections, write one `loft` for each neighbouring \
+             pair: `loft(a, b)`, then `loft(b, c)`"
+        ));
+    }
+    out
+}
 
 /// The E-SHADOW-HEAD message: one text for both checkers and both evaluators
 /// (`vocab.py::shadow_head_msg` is the reference). `kind` names the binding form.
@@ -14932,6 +14974,21 @@ mod tests {
             .iter()
             .all(|c| *c != "E-CAP"));
         assert!(codes("d = loft(disc(1), quad(1, 1))").iter().all(|c| *c != "E-CAP"));
+        // two profiles by position, and nothing else: a third profile used to be
+        // dropped, and an unknown named argument used to do nothing (checker.py)
+        for src in [
+            "d = loft(disc(1), disc(2), disc(3))",
+            "d = loft([disc(1), disc(2), disc(3)])",
+            "d = loft(disc(1))",
+            "d = loft(disc(1), disc(2), smooth: true)",
+            "d = loft(disc(1), disc(2), ruled: true)",
+            "d = disc(1) |> loft(disc(2), disc(3))",
+        ] {
+            assert_eq!(codes(src), vec!["E-ARG"], "{src}");
+        }
+        assert_eq!(codes("d = disc(1) |> loft(disc(2))"), Vec::<&str>::new());
+        assert_eq!(codes("d = loft(cube(1), disc(1))"), vec!["E-SORT"]);
+        assert_eq!(codes("d = loft(disc(1), [disc(1)])"), vec!["E-SORT"]);
         // an Any/unknown operand tolerates (no false positive).
         assert!(codes("s = shape {\n  fn mk() = arc(1, 0, 1)\n  part b = loft(mk(), disc(1))\n}")
             .iter()

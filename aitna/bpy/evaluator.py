@@ -3034,6 +3034,7 @@ class Env:
             k = float(self.named(call, "k", 0.05) or 0.05)
             return G.Smin(subj, self.eval(call.pos[0]), k)
         if h == "loft":                       # subj is the first profile, arg the second
+            self._check_loft_args(call, len(call.pos) + 1)
             return G.Loft(subj, self.eval(call.pos[0]))
         if h == "bridge":                     # subj is the first solid, arg the second
             return G.Bridge(subj, self.eval(call.pos[0]))
@@ -3177,7 +3178,13 @@ class Env:
             items = [v]
         return G.Hull(items)
 
+    def _check_loft_args(self, n: A.Call, npos: int):
+        # the runtime twin of the checker's E-ARG: a third profile is never dropped
+        for msg in _vocab.loft_arg_errors(npos, n.named):
+            raise EvalError(f"E-ARG: {msg}")
+
     def _call_loft(self, n: A.Call):
+        self._check_loft_args(n, len(n.pos))
         return G.Loft(self.eval(n.pos[0]), self.eval(n.pos[1]))
 
     def _call_bridge(self, n: A.Call):

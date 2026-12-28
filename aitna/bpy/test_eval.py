@@ -5333,6 +5333,18 @@ def test_loft_correspondence():
         except ValueError as exc:
             ok(f"loft: {nm} is refused", msg in str(exc), str(exc))
 
+    # the evaluator never drops a third profile, even with no checker in front
+    for nm, call in (("a third profile", "loft(disc(1), disc(2), disc(3))"),
+                     ("a piped third profile", "disc(1) |> loft(disc(2), disc(3))"),
+                     ("a list", "loft([disc(1), disc(2)])"),
+                     ("a named argument", "loft(disc(1), disc(2), ruled: true)")):
+        node = _shape("t = shape {\n  let p = " + call + "\n}")
+        try:
+            E.Env(node, {}).eval(node.body[0].expr)
+            ok(f"loft: the evaluator refuses {nm}", False)
+        except E.EvalError as exc:
+            ok(f"loft: the evaluator refuses {nm}", "E-ARG" in str(exc), str(exc))
+
 
 # ---------------------------------------------------------------------------
 #  Curve identity — `Path.pieces` and their coherence with `Path.pts`
