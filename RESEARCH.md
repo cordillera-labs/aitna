@@ -6930,6 +6930,55 @@ corner, which is ten times the tolerance of the mesh gate. `Mesh::quads` now rec
 quads that `smooth_face` makes, and `solidify::for_each_corner` reads them. It helps the
 warped quads of a `sweep` ribbon and of a two-section `loft` as well.
 
+## The evaluator does not know the sort that the checker gave (2026-12-28)
+
+`hull` is a flat region or a solid by the TEXT of its operand, and the build must refuse a
+flat set that has the sort `Solid`. The evaluator has values and no types, and it can run
+without the checker. A value cannot answer the question: two discs at the height 0 have the
+same values when the author wrote `0` and when a param is 0. So the parser marks the operand
+(`level.py`, `level.rs`), and both read the mark. In Rust the mark is `Expr::in_plane`, a
+`Cell` that the AST JSON leaves out. Code that builds an `Expr` or an `A.Call` from parts
+must keep the operand node itself, and not a copy of its fields.
+
+## A hull of kernel output has faces that are almost coplanar (2026-12-28)
+
+The boolean kernels round to float32, so the corners of one face of a turned
+`cube ∖ cyl` lie 6e-8 off one plane. The exact hull of these points has slivers on every
+face. `hull::facets` joins the triangles that lie within 2e-7 of the size from one plane,
+starts each facet at its largest triangle, and drops a vertex on a straight edge. The first
+face has the best plane: a sliver as the start gives a plane that is wrong by far more than
+its points are.
+
+## Blender's convex hull drops a corner that hardly stands out (2026-12-28)
+
+`bmesh.ops.convex_hull` leaves out a point that is only a little outside a face. In 48
+random hulls of 2 to 4 curved shapes, 46 volumes agreed with the Rust kernel to 1e-5, and two
+were too small by 1.1e-5 and 5.6e-5. The Rust hull holds every point of its operands
+(`tests/hull_op.rs`). The mesh gate allows 1e-4, so both pass. If a hull part fails the gate
+on its volume, compare the vertex counts before you look for a defect in `hull.rs`.
+
+## `--bake-check` says "reproduces exactly" and compares within the tolerance (2026-12-28)
+
+A full bake moved about 45 mesh, material and animation goldens of assets that no change had
+touched, and `--bake-check --only <asset>` then said that each committed file "reproduces
+exactly". That looked like state that leaks from one asset to the next. It is not.
+`mesh_equiv.py` and `material_equiv.py` print that text when `compare_part` finds nothing
+outside the GATE tolerance, and the material gate does not grade `area` at all. An exact
+comparison gave these results:
+
+- **No order effect was found.** Each tested asset gives its moved value as the first asset of
+  a fresh process, again after itself and after other assets, and on the code before the change.
+- **The goldens are old.** The oldest commit of the shallow clone (`b56f4c5b`) gives the moved
+  mesh and material values too. Rust agrees with the new areas and not with the committed
+  ones: 34.2272 and not 46.9472 for `tower_crane::base_static`. The rest pose of
+  `maintenance_gantry` in `anim_equiv` moved with a later code change.
+- **Two assets really change from run to run:** the tangent unions of `fuel_depot` (see the
+  entry on the EXACT boolean) and one overlap depth of `raw_stamp_probe` at the `animation`
+  tier, in the ninth decimal.
+
+So a green `--bake-check` does not mean that the file is current. Read `git diff` after a bake,
+and compare a moved file with a bake of the code before the change.
+
 ## A ray that restarts after each hit misses the second face of a thin wall (2026-12-28)
 
 `inside` casts a ray and restarts it `1e-4` after each hit, in both kernels. A ray through

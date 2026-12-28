@@ -392,7 +392,7 @@ Extract ↓
 Coercions (representation swap)
   mesh(f)   Solid{Field} -> Solid{Faces, Edges}     (DROP Field, ADD Faces/Edges; approximate)
   field(s)  Solid        -> Solid{Field}            (ADD Field, DROP Faces/Edges)
-  hull(g)   Group        -> Solid{Field, Faces, Edges}
+  hull(g)   Group | value -> Solid{Field, Faces, Edges}, or Surface{Planar} in one plane
 
 Role / detail ops
   surface   Solid{Faces} -> Surface   (names a selected face; §10)
@@ -423,7 +423,7 @@ Representation crossings are **explicit, typed operations** — never implicit:
 ```
 mesh  field_expr            -- Field -> Solid{Faces, Edges}   (sample to boundary)
 field solid_expr            -- Solid -> Solid{Field}          (distance field of)
-hull  group_expr            -- Group -> Solid{Faces}          (convex hull)
+hull  group_expr            -- Group -> Solid{Faces}          (convex hull of all points)
 ```
 
 Sampling a field to a boundary *is* a geometric operation, so coercions don't

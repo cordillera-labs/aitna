@@ -999,7 +999,7 @@ fn vec3(v: &Value, key: &str) -> Result<Vec3, String> {
     ])
 }
 
-fn points(v: &Value) -> Vec<Vec3> {
+pub(crate) fn points(v: &Value) -> Vec<Vec3> {
     v.as_array()
         .map(|a| {
             a.iter()
@@ -2296,6 +2296,7 @@ pub(crate) fn geo_kind(g: &Geo) -> &'static str {
         Geo::Xf { .. } => "Xf",
         Geo::Group { .. } => "Group",
         Geo::Weld { .. } => "Weld",
+        Geo::Hull { .. } => "Hull",
         Geo::Smin { .. } => "Smin",
         Geo::Offset { .. } => "Offset",
         Geo::Bevel { .. } => "Bevel",
@@ -3250,6 +3251,8 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             }
         }
 
+        Geo::Hull { items } => hull(items, mat),
+
         Geo::Smin { a, b, k } => {
             // binary smooth-min, recursive so nested smin keeps per-pair k
             let ma = match a.as_deref() {
@@ -3307,6 +3310,96 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
 
         other => Err(format!("unsupported: Geo::{}", geo_kind(other))),
     }
+}
+
+/// The points of the operands of a [`Geo::Hull`], and what they know about curves.
+#[derive(Default)]
+struct Cloud {
+    pts: Vec<Vec3>,
+    field: NormalField,
+    /// An operand has a curved surface or a curved outline.
+    curved: bool,
+}
+
+impl Cloud {
+    fn read(&mut self, g: &Geo, mat: &Mat4) -> Result<(), String> {
+        match g {
+            Geo::Xf { mat: m, child: Some(c), .. } => {
+                self.read(c, &mat.matmul(&crate::geom::as_mat4(m)))
+            }
+            Geo::Group { items, .. } => items.iter().try_for_each(|it| self.read(it, mat)),
+            // a path has no mesh, so its own samples are its points
+            Geo::Path { pieces, .. } => {
+                let pts = path_points(g).unwrap_or_default();
+                let sides = chain_sides(Some(g), &pts, mat);
+                let at: Vec<Vec3> = pts.iter().map(|p| mat.xform_point(*p)).collect();
+                for (w, t) in at.windows(2).zip(sides) {
+                    self.field.push_rim(w[0], w[1], t);
+                }
+                self.curved |= pieces.iter().any(|p| !matches!(p, Piece::Line { .. }));
+                self.pts.extend(at);
+                Ok(())
+            }
+            Geo::Edges { .. } => {
+                self.pts.extend(crate::edges::edges_paths(g, mat)?.into_iter().flatten());
+                Ok(())
+            }
+            _ => {
+                if let Some(m) = realize_in(g, mat)? {
+                    self.pts.extend(m.tris.iter().flatten().map(|&v| m.pos[v as usize]));
+                    self.curved |= !m.field.is_empty();
+                    self.field.extend(&m.field);
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// The convex hull of the points of `items` (op-sem §3.6): a solid with planar facets, or
+/// a flat region when all points lie in one plane.
+fn hull(items: &[Geo], mat: &Mat4) -> Result<Option<Mesh>, String> {
+    use crate::hull;
+    let mut cloud = Cloud::default();
+    items.iter().try_for_each(|it| cloud.read(it, mat))?;
+    let pts = &cloud.pts;
+    if pts.is_empty() {
+        return Ok(None);
+    }
+    let (dim, size, n) = hull::span(pts);
+    let mut m = Mesh::new();
+    match dim {
+        0 | 1 => return Err(hull::NO_AREA.into()),
+        2 => {
+            let n = hull::front(n, mat);
+            let ring: Vec<u32> = hull::outline(pts, n, size).into_iter().map(|p| m.vert(p)).collect();
+            m.face(&ring);
+            m.field.rims = cloud.field.rims;
+        }
+        _ => {
+            let h = hull::convex_hull(pts);
+            let loops = hull::facets(&h, size)
+                .unwrap_or_else(|| h.faces.iter().map(|f| f.to_vec()).collect());
+            let mut at = vec![u32::MAX; h.verts.len()];
+            for lp in &loops {
+                let ring: Vec<u32> = lp
+                    .iter()
+                    .map(|&v| {
+                        if at[v] == u32::MAX {
+                            at[v] = m.vert(h.verts[v]);
+                        }
+                        at[v]
+                    })
+                    .collect();
+                m.face(&ring);
+            }
+            // the hull of flat shapes is a polytope; a curved one has no facet map
+            if cloud.curved {
+                shade::crease(&mut m, 0);
+            }
+        }
+    }
+    Ok(Some(m))
 }
 
 /// `crate::solidify::solidify` with the normal field of its result.

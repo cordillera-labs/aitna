@@ -3188,8 +3188,10 @@ down. `realize._no_flat_triangles` now removes such triangles.
 (2026-12-28)
 
 **STATUS — FIXED (2026-12-28).** `hull(a, b)` is `E-ARG` in both checkers and at build, and the
-message shows `hull([a, b])`. Op-sem §3.5 gives `hull` one operand, a `Group`, so a form with
-two operands is not in the language. AF-96 lists the other heads with this defect.
+message shows `hull([a, b])`. AF-96 lists the other heads with this defect.
+
+**CHANGED the same day, by a ruling of Alex:** "both forms of hull syntax should work." `hull(a, b)`
+is now `hull([a, b])`, and `hull()` stays `E-ARG`.
 
 ---
 
@@ -3247,6 +3249,20 @@ combinators give `E-ARG`.
 
 **Proposed fix.** Add the legal names to the table of AF-96, and refuse every other name. Measure the
 corpus first.
+
+---
+
+## AF-170 — `hull` built nothing in Rust, and dropped flat shapes, paths and points in Blender
+
+**Kind:** silent wrong output, both checkers accepted it · found by Alex (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** Every `hull(…)` passed the check, and the Rust kernel then said "no
+parts to export". In Blender two discs worked, but two discs in one plane gave a mesh with volume 0, and
+two `circle` paths or four points gave no part and no message. A `halfspace`, a `Frame` or a number was
+accepted too.
+
+`hull` now takes any set of points in both kernels (op-sem §3.6). The sort comes from the text, and
+the rule is a ratified decision (DECISIONS, "`hull` takes any set of points").
 
 ---
 

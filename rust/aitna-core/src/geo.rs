@@ -170,7 +170,9 @@ impl Geo {
             | Geo::Fracture { child, .. }
             | Geo::Shell { child, .. }
             | Geo::Faces { child, .. } => child.as_deref_mut().into_iter().collect(),
-            Geo::Group { items, .. } | Geo::Weld { items, .. } => items.iter_mut().collect(),
+            Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
+                items.iter_mut().collect()
+            }
             Geo::LoftN { sections, .. } => sections.iter_mut().collect(),
             Geo::Smin { a, b, .. }
             | Geo::Op { a, b, .. }
@@ -298,6 +300,15 @@ pub enum Geo {
         #[serde(default)]
         items: Vec<Geo>,
         fillet: f64,
+    },
+
+    /// `hull([a, b, …])` (`geo.py::Hull`): the convex hull of the points of all items.
+    /// The loose points of the call are ONE `Path` at the end of `items`. The result is a
+    /// solid, or a flat region when all points lie in one plane; the evaluator refuses a
+    /// flat set that the checker typed as a solid (op-sem §3.6).
+    Hull {
+        #[serde(default)]
+        items: Vec<Geo>,
     },
 
     /// `smoothmin a b k:` / `a |> smoothmin b k:` (`geo.py:286`) — the binary
