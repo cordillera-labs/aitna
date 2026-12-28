@@ -55,6 +55,7 @@ eval__programs__lib__radar.aitna I-LET:1
 eval__programs__lib__sensor.aitna I-DOUBLE-SIDED:1,I-LET:1
 eval__programs__lib__turret.aitna I-LET:1
 eval__programs__loft_probe.aitna I-LET:1
+eval__programs__loft_sections_probe.aitna I-DOUBLE-SIDED:1,I-LET:2
 eval__programs__loft_sheet_probe.aitna I-ARRAY:1,I-DOUBLE-SIDED:4
 eval__programs__loft_through_probe.aitna I-DOUBLE-SIDED:5,I-LET:4
 eval__programs__map_probe.aitna I-UNIFORM:1
