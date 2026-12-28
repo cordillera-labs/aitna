@@ -3183,3 +3183,19 @@ random sample picks that site, so the Python gate fails on some runs. Replay:
 **Probable cause, not proved.** Python evaluates the `let` once and reuses the value,
 materials included. **Proposed fix.** Decide which grouping `spec/aitna_asset_ir.md`
 means, then make the two kernels agree.
+
+---
+
+## AF-143 — the GLB drops `finish <array> with:[…]` on a plain array
+
+**Kind:** wrong material in the GLB, with a warning · Rust · (2026-12-28)
+
+**STATUS — DONE (2026-12-28).** The lamps of `indicator_console` came out on
+`aitna_default`, with `W-FINISH-DROPPED` ("not ported"). The realizer now records which
+triangles each copy of the array made (`Mesh::copies`), and `finish.rs` paints copy `i`
+with entry `i % len`, as `realize.py::_realize_group_cycled` does. A `finish all` leaves
+these parts alone in both kernels, and of two cycles on one part the last one applies.
+A material that an `animate` drives keeps its channel: `--target godot` writes one
+channel for each lamp.
+
+The material gate moved: SKIP 12 → 2, PASS 1931 → 1941, FAIL 0. No golden changed.
