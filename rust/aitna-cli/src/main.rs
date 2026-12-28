@@ -408,17 +408,8 @@ fn cmd_review(args: &[String]) -> ExitCode {
 /// The `aitna review --json` envelope for one source file — the candidate side
 /// of `grammar_freeze/geo_review_equiv.py`.
 ///
-/// It carries more than the advisories. `parts` and `part_errors` let the
-/// differential EXCUSE a part the port cannot realize rather than read its
-/// silence as a clean bill, and `islands` / `islands_capped` expose the one
-/// contact-analysis constant that can move a verdict on its own (see
-/// `review.rs`, the island cap).
-///
-/// `finish_errors` is the same excuse one rule narrower: a finish construct the
-/// resolver declines excuses the `B-FINISH-*` codes on that asset alone, because
-/// no geometry code reads a finish. `finish_components` carries the per-region
-/// disjoint-face count `B-FINISH-AMBIGUOUS` decides on, so the differential
-/// grades the NUMBER and not only the `> 1` predicate.
+/// `Review::envelope` owns the fields. Each `not_run` row also goes to stderr as
+/// one line, so a person at a terminal reads "not measured" too.
 fn review_file_envelope(
     path: &Path,
     rel: &str,
@@ -473,35 +464,29 @@ fn review_file_envelope(
         Ok(Err(msg)) => return fail(msg),
         Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
     };
+    let params = aitna_core::compile::Params::new();
+    let resolver = aitna_core::modules::Resolver::default();
+    let motion = aitna_core::review::Motion {
+        shape: name,
+        body,
+        src: &src,
+        source: Some(rel),
+        params: &params,
+        program: &prog,
+        base_dir: Some(base_dir),
+        resolver: &resolver,
+    };
     let reviewed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        aitna_core::review::review(&ir, body, tier, &declines)
+        aitna_core::review::review(&ir, body, tier, &declines, Some(&motion))
     }));
     let out = match reviewed {
         Ok(r) => r,
         Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
     };
-    serde_json::json!({
-        "aitna_review": 1,
-        "path": rel,
-        "shape": name,
-        "tier": format!("{tier:?}").to_lowercase(),
-        "parts": out.parts,
-        "part_errors": out.part_errors,
-        "finish_errors": out.finish_errors,
-        "finish_components": out.finish_components.iter()
-            .map(|(o, n)| serde_json::json!([o, n]))
-            .collect::<Vec<_>>(),
-        "islands": out.islands,
-        "islands_capped": out.islands_capped,
-        "overlap_pairs": out.overlap_pairs.iter()
-            .map(|(a, b, d)| serde_json::json!([a, b, d]))
-            .collect::<Vec<_>>(),
-        "advisories": out.advisories.iter().map(|a| serde_json::json!({
-            "code": a.code,
-            "parts": a.parts,
-            "msg": a.msg,
-        })).collect::<Vec<_>>(),
-    })
+    for n in &out.not_run {
+        eprintln!("aitna review: {rel}: {}", n.line());
+    }
+    out.envelope(rel, name, tier)
 }
 
 /// The `aitna realize --json` envelope for one source file. Never panics out:

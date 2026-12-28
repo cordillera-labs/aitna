@@ -331,25 +331,51 @@ test("source and structure panes use the IDE dark scrollbar palette",
     }
   });
 
-test("physical review selector persists strict opt-in without pretending static analysis ran",
+// An arm that is clear of the post at rest and sweeps through it: the
+// `CLASH_SWING` fixture of `aitna/bpy/test_geo.py`.
+const CLASHING_HINGE = `
+hinge = shape {
+  param swing: angle in 0..pi = 0
+  let hip: Frame = pivot((0, 0, 0.3), about: (0, 0, 1))
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  joint sweep = hinge arm to:hip.normal -> a = swing
+  animate swing loop
+}
+`;
+
+const reviewed = (page, tier) => page.waitForFunction((want) => {
+  const s = window.__ideTest.getState();
+  return s.lintTier === want && s.coreReview?.state === "done" && s.coreReview.tier === want;
+}, tier, { timeout: 120_000 });
+
+test("the static page runs the physical review at the selected tier and says what it did not measure",
   { timeout: 180_000 }, async (t) => {
     const page = await harness.newPage(t);
     await openExample(page, "hexapod.aitna", "hexapod");
+    await reviewed(page, "standard");
+    await page.evaluate((src) => window.__ideTest.setSource(src), CLASHING_HINGE);
+    await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "hinge",
+      null, { timeout: 60_000 });
+    await reviewed(page, "standard");
     await page.selectOption("#lint-tier-select", "animation");
-    await page.waitForFunction(() => window.__ideTest.getState().lintTier === "animation");
-    await page.waitForFunction(() => window.__ideTest.getState().pillBuild.includes("analysis service"),
-      null, { timeout: 120_000 });
+    await reviewed(page, "animation");
     const state = await page.evaluate(() => ({
       ...window.__ideTest.getState(),
       saved: localStorage.getItem("aitna-ide-lint-tier"),
       desktop: document.getElementById("lint-tier-select").value,
       mobile: document.getElementById("mobile-lint-tier-select").value,
+      title: document.getElementById("pill-review").title,
     }));
     assert.equal(state.serviceUp, false);
     assert.equal(state.saved, "animation");
     assert.equal(state.desktop, "animation");
     assert.equal(state.mobile, "animation");
-    assert.match(state.pillBuild, /animation review needs the analysis service/);
+    // Either the rule answered or the page says that it did not. Silence on
+    // both is the defect.
+    assert.deepEqual(state.coreReview.not_run.map((n) => n.code), ["B-CLASH"]);
+    assert.match(state.pillReview, /1 not measured/);
+    assert.match(state.title, /B-CLASH/);
   });
 
 test("multi-material reflector primitives retain correct culling bounds while posed",

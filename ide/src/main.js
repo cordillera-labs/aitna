@@ -102,13 +102,6 @@ async function detectService() {
   } catch {
     serviceUp = false;
   }
-  // Confirmed absent, not merely not-yet-answered: drop a persisted
-  // animation/mechanism choice back to the one tier this build can grade.
-  if (!serviceUp && lintTier !== "standard") {
-    lintTier = "standard";
-    localStorage.setItem(LINT_TIER_KEY, lintTier);
-    syncLintTierControls();
-  }
   applyServiceState();
   // The structure tree is NO LONGER service-gated: `outline` is a wasm export
   // (plan Part 9), so the pane and its toggle work on a static page. The docs
@@ -140,7 +133,6 @@ function applyServiceState() {
     el.title = serviceUp ? (el.dataset.baseTitle || el.title || "")
       : `${el.dataset.needsService} needs the aitna service — this page is static`;
   }
-  applyLintTierAvailability();
 }
 
 let scenePath = null;
@@ -3342,6 +3334,80 @@ function openNameModal(cand, mat) {
 // report the physical-review advisories without forcing a second build.
 let lastReview = null;
 
+// The geometry review of the Rust core, for the model on screen:
+//   null                          — no core review belongs to this model (the
+//                                   service reviewed it, or no final frame yet)
+//   { state: "running" }          — the review worker has it
+//   { state: "failed", reason }   — it gave no answer: NOTHING was measured
+//   { state: "done", tier, advisories, not_run } — the answer
+// Only `done` with an empty `not_run` lets a short advisory list read as clean.
+let coreReviewState = null;
+let buildReview = null;              // the realizer's own envelope, kept to merge
+let coreReviewDone = Promise.resolve();   // settles when the newest review does
+let coreReviewSeq = 0;
+
+function showReview() {
+  const core = coreReviewState?.state === "done" ? coreReviewState : null;
+  applyReview(!buildReview ? null : {
+    ...buildReview,
+    advisories: [...(buildReview.advisories || []), ...(core?.advisories || [])],
+    not_run: core?.not_run || buildReview.not_run || [],
+  });
+  const el = $("pill-review");
+  if (!el) return;
+  const st = coreReviewState;
+  const missed = lastReview?.not_run || [];
+  el.hidden = !st ? !missed.length : (st.state === "done" && !missed.length);
+  if (el.hidden) { el.textContent = "—"; el.title = ""; return; }
+  if (st?.state === "running") {
+    el.className = "pill busy";
+    el.textContent = "review running…";
+    el.title = `the ${LINT_TIER_LABEL[lintTier]} geometry review is running`;
+  } else if (st?.state === "failed") {
+    el.className = "pill warn";
+    el.textContent = "⚠ review not run";
+    el.title = `the geometry review gave no answer, so nothing was measured: ${st.reason}`;
+  } else {
+    el.className = "pill warn";
+    el.textContent = `⚠ ${missed.length} not measured`;
+    el.title = missed.map((n) => `${n.code} (${n.reason}): ${n.msg}`).join("\n\n");
+  }
+}
+
+// Take a new realizer review. A FOREGROUND frame is a new model, so the core
+// review of the model before it goes away. A background rebuild (a geometry
+// channel that plays) shows the same design in another pose and keeps it.
+function takeBuildReview(src, { background = false } = {}) {
+  try { buildReview = typeof src === "string" ? (src ? JSON.parse(src) : null) : (src || null); }
+  catch { buildReview = null; }
+  if (!background) dropCoreReview();
+  showReview();
+}
+
+function dropCoreReview() {
+  coreReviewSeq += 1;
+  // A review of an older model still runs: stop it, nobody reads its answer.
+  if (reviewClient.pending.size) respawnClient(reviewClient);
+  coreReviewState = null;
+}
+
+// Review the model on screen with the Rust core. Never awaited by a build.
+function runCoreReview(source, path, params, overlays, tier, isCurrent) {
+  dropCoreReview();
+  if (!reviewClient.worker) spawnClient(reviewClient);
+  const seq = coreReviewSeq;
+  reviewClient.timeoutMs = buildClient.timeoutMs;    // a shared design keeps its tight budget
+  coreReviewState = { state: "running" };
+  showReview();
+  coreReviewDone = coreReview(source, path, params, overlays, tier).then((r) => {
+    if (seq !== coreReviewSeq || !isCurrent()) return;
+    coreReviewState = r.ok
+      ? { state: "done", tier, advisories: r.value.advisories || [], not_run: r.value.not_run || [] }
+      : { state: "failed", reason: r.error || "no answer" };
+    showReview();
+  });
+}
+
 // An advisory reaches this file from two writers with two spellings of the same
 // field: a per-part build error uses `msg`, the realizer's own `W-ANIM-*` set
 // uses `message` (`aitna-wasm/src/realize.rs`). Read either, so a forwarded
@@ -3609,13 +3675,17 @@ function rebuildMountOverlays() {
 // requested inside it); until it is ready — or whenever it can't take a build
 // — /api/glb serves exactly as before. `?server-glb` pins the server path
 // outright.
-// TWO workers over the SAME module (`core-worker.js`):
+// THREE workers over the SAME module (`core-worker.js`):
 //
 //   compileWorker — check (and ir / tracks for a bundle with no build
 //                   session). Every keystroke lands here.
 //   buildWorker   — the build session: ONE compile for each edit, which gives
 //                   the ir, the tracks and every realize stage (live-edit plan
 //                   §4 step 2). One build runs for seconds on a heavy asset.
+//
+//   reviewWorker  — the geometry review (B-*) of the final frame. It runs for
+//                   seconds on a heavy rig at the `mechanism` tier, so it has
+//                   a thread of its own and no build or check waits for it.
 //
 // The ir and the tracks moved to the build worker so that one compile serves
 // all three: a wasm instance cannot share its memory with the other worker.
@@ -3648,6 +3718,10 @@ function makeWorkerClient(name, timeoutMs) {
 // answered in a few seconds is wedged, and the editor must say so.
 const compileClient = makeWorkerClient("compile", 15000);
 const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS);
+// The geometry review. It spawns with the first review, and a review that a
+// newer build made stale is stopped by a respawn: it holds no session, so the
+// only cost is one more module load.
+const reviewClient = makeWorkerClient("review", WASM_WORKER_TIMEOUT_MS);
 
 function spawnClient(c) {
   c.gen += 1;
@@ -3714,6 +3788,8 @@ const coreOutline = (source) =>
   callWorker(compileClient, { op: "outline", source });
 const coreInstanceRecords = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "instance_records", source, path, params, overlays });
+const coreReview = (source, path, params, overlays, tier) =>
+  callWorker(reviewClient, { op: "review", source, path, params, overlays, tier });
 const coreProbe = (source, line, col) =>
   callWorker(compileClient, { op: "probe", source, line, col });
 const coreRewrite = (source, rewriteOp, body) =>
@@ -3786,41 +3862,12 @@ let lintTier = LINT_TIERS.includes(localStorage.getItem(LINT_TIER_KEY))
 const STYLE_LINT_KEY = "aitna-ide-style-lint";
 let styleLintOn = localStorage.getItem(STYLE_LINT_KEY) === "1";
 
-// The animation/mechanical tiers grade swept geometry — the Blender-only
-// analysis behind `/api/glb`'s `lint_tier` — and a static page has no
-// Blender to call. Parity audit gap 2 (agent-plans/2026-08-14-
-// agent-connected-ide.md, Part A row 2): a serverless build DISABLES the
-// two ungradable tiers instead of letting the visitor pick one and then
-// showing a permanently degraded "needs the analysis service" pill. This
-// only touches the CONTROLS; `detectService` is the one place that forces
-// the persisted tier back to "standard", once service absence is confirmed
-// rather than assumed (the default `serviceUp = false` before the first
-// probe answers must not clobber a service-backed visitor's saved tier).
-function applyLintTierAvailability() {
-  const disable = !serviceUp;
-  for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
-    const select = $(id);
-    if (!select) continue;
-    for (const opt of select.options) {
-      if (opt.value === "standard") continue;
-      opt.disabled = disable;
-      opt.title = disable
-        ? "needs the aitna service — this page is static and cannot grade swept-geometry checks"
-        : "";
-    }
-  }
-  for (const id of ["lint-tier-control", "mobile-lint-tier-control"]) {
-    const label = $(id);
-    if (!label) continue;
-    label.title = disable
-      ? "standard review only — animation and mechanical checks need the aitna service, "
-        + "which this static page does not have"
-      : "choose how strongly Aitna checks the model's physical behaviour";
-  }
-}
-
+// Every tier runs in the browser: the review worker runs the Rust core's
+// geometry review after the final frame of a build (`runCoreReview`). A rule
+// that the tier asks for and the core did not complete arrives in the `not_run`
+// field, and `pill-review` shows it. So the selector offers all three tiers with
+// or without a service.
 function syncLintTierControls() {
-  applyLintTierAvailability();
   for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
     const select = $(id);
     if (select) select.value = lintTier;
@@ -3849,7 +3896,7 @@ async function setLintTier(tier) {
   syncLintTierControls();
   // Reviews from a weaker tier must not remain on screen under a stronger
   // selector. The next build replaces them with findings from the chosen rung.
-  applyReview(null);
+  takeBuildReview(null);
   if (!asset || !(scenePath || curPath)) return;
   await rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
 }
@@ -4028,9 +4075,8 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     let review;
     let final = true;
     const needsPhysicalService = requestedLintTier !== "standard";
-    // Animation/mechanical reviews use Blender's swept geometry analysis. If
-    // the service is absent, still realize the model locally and say that the
-    // selected physical claim could not be checked.
+    // With a service, an animation/mechanical review is Blender's. Without one,
+    // the Rust core reviews the local model (`runCoreReview`, below).
     const useLocal = !needsPhysicalService || !serviceUp;
     const progressive = useLocal && !!session && !background;
     const local = useLocal
@@ -4038,7 +4084,6 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
         ? sessionRealize(session, progressive ? "mesh" : "full")
         : wasmRealize(source, corePath(want), overlays)))
       : null;
-    const physicalReviewUnavailable = needsPhysicalService && !serviceUp;
     if (!requestIsCurrent() || local?.stale) { stale(); return; }  // a newer build replaces it
     if (local && !local.failed) {
       ({ buf, review } = local);
@@ -4063,15 +4108,23 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       if ((r.headers.get("Content-Type") || "").includes("json")) {
         pill("pill-build", "up to date", "ok");   // unchanged short-circuit
         if (!background) setRenderState({});
-        applyReview(r.headers.get("X-Aitna-Review"));
+        takeBuildReview(r.headers.get("X-Aitna-Review"), { background });
         return;
       }
       buf = await r.arrayBuffer();
       review = r.headers.get("X-Aitna-Review");
     }
     if (!requestIsCurrent()) { stale(); return; }
-    const show = { pipe, background, hash, physicalReviewUnavailable, requestedLintTier };
+    const show = { pipe, background, hash };
+    // The core reviews the FINAL frame of a local foreground build. A preview
+    // frame has the same geometry, and an edit often replaces it.
+    const reviewFinal = () => {
+      if (local && !background) {
+        runCoreReview(source, corePath(want), paramVals, overlays, requestedLintTier, requestIsCurrent);
+      }
+    };
     await showModel(buf, review, { ...show, final, stage: "mesh" });
+    if (final) reviewFinal();
     if (final || !progressive) return;
 
     if (!requestIsCurrent()) { stale(); return; }
@@ -4091,6 +4144,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       return;
     }
     await showModel(full.buf, full.review, { ...show, final: true, stage: "full" });
+    reviewFinal();
   } catch (e) {
     // Animation rebuilds are quiet only while successful; a realizer failure
     // still needs to interrupt the user visibly.
@@ -4104,8 +4158,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
 // Load one GLB and swap it into the viewport. `final` is false for a preview
 // stage of the progressive render; `stage` names the stage in the pipeline
 // record ("mesh" is the first frame, which the P1 metric reads).
-async function showModel(buf, review, { pipe, background, hash, physicalReviewUnavailable,
-                                        requestedLintTier, final, stage }) {
+async function showModel(buf, review, { pipe, background, hash, final, stage }) {
   const loadStart = performance.now();
   const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
   const parseMs = performance.now() - loadStart;
@@ -4193,14 +4246,11 @@ async function showModel(buf, review, { pipe, background, hash, physicalReviewUn
   // The implementation/cache backend is not useful author-facing state.
   // A stable, plain-language confirmation is.
   if (!background) {
-    pill("pill-build", physicalReviewUnavailable
-      ? `model ready · ${LINT_TIER_LABEL[requestedLintTier]} review needs the analysis service`
-      : final ? "model ready" : "model ready · preview textures",
-    physicalReviewUnavailable ? "warn" : "ok");
+    pill("pill-build", final ? "model ready" : "model ready · preview textures", "ok");
   }
   setRenderState({ preview: !final });
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
-  applyReview(review);
+  takeBuildReview(review, { background });
   if (!fitted) { fitCamera(); fitted = true; }
 }
 
@@ -5790,6 +5840,7 @@ const agentHost = {
   async realizeSummary() {
     await recompile();
     if (!asset) return { ok: false, error: "the design did not compile — run check first" };
+    await coreReviewDone;
     const whole = new THREE.Box3();
     const parts = [];
     for (const [name, meshes] of partMeshes) {
@@ -5813,6 +5864,10 @@ const agentHost = {
       bounds: whole.isEmpty() ? null
         : [whole.min.x, whole.min.y, whole.min.z, whole.max.x, whole.max.y, whole.max.z],
       advisories: lastReview?.advisories || [],
+      // The rules that gave no answer. The agent must not read them as clean.
+      not_run: coreReviewState?.state === "failed"
+        ? [{ code: "B-*", reason: "error", msg: coreReviewState.reason }]
+        : lastReview?.not_run || [],
     };
   },
 
@@ -6131,6 +6186,9 @@ window.__ideTest = {
     pillSource: $("pill-source")?.textContent || "",
     pillCheck: $("pill-check")?.textContent || "",
     pillBuild: $("pill-build")?.textContent || "",
+    pillReview: $("pill-review")?.hidden ? "" : $("pill-review")?.textContent || "",
+    review: lastReview,
+    coreReview: coreReviewState,
     examples: EXAMPLES.map((e) => e.name),
     isShared: isShared(curPath),
     sharedBannerVisible: !$("shared-banner")?.hidden,

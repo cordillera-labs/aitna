@@ -25,8 +25,9 @@
 //! | `B-FINISH-EMPTY` | all | `render.py::apply_finishes` (the miss list) |
 //! | `B-FINISH-AMBIGUOUS` | all | `render.py::apply_finishes` + `_face_components` |
 //!
-//! The remaining 4 codes of the ladder stay in the Blender back end. The
-//! differential instrument that grades this port is
+//! `B-CLASH`, `B-DETACH` and `B-DECAL-DIST-CYL` stay in the Blender back end.
+//! When the tier asks for one of them and the asset has a subject for it, the
+//! review SAYS that it did not measure it: [`Review::not_run`]. The differential instrument that grades this port is
 //! `grammar_freeze/geo_review_equiv.py`; its Blender side is
 //! `tools/dump_review.py`.
 //!
@@ -72,6 +73,10 @@ use crate::mat4::Vec3;
 use crate::realize::{realize_value, rest_part_worlds, Mesh};
 use crate::seat_declines::SeatDecline;
 use crate::synthesize::point_tri_dist2;
+
+mod coverage;
+
+pub use coverage::{Motion, NotRun, Reason};
 
 /// The reference's island cap (`render.py::_contact_analysis`, `cap=600`).
 /// Above it the reference returns an EMPTY contact graph, which makes every
@@ -152,11 +157,53 @@ pub struct Review {
     /// probes area-weighted POLYGONS and the port welded TRIANGLES, so the two
     /// numbers agree in magnitude and not to the last digit.
     pub overlap_pairs: Vec<(String, String, f64)>,
+    /// The rules that the tier asks for and the review did not complete, one row
+    /// each. EMPTY means that every such rule ran: only then is a short
+    /// advisory list a clean bill. See [`NotRun`].
+    pub not_run: Vec<NotRun>,
     /// The island count the contact analysis measured.
     pub islands: usize,
     /// Whether the island count passed [`ISLAND_CAP`], which empties the contact
     /// graph.
     pub islands_capped: bool,
+}
+
+impl Review {
+    /// The `aitna review --json` envelope. The CLI and the wasm crate both send
+    /// this value, so the two front ends cannot disagree about a field name.
+    ///
+    /// It carries more than the advisories. `not_run` is the other half of the
+    /// verdict: the rules that this review did not complete. `parts` and
+    /// `part_errors` let the differential EXCUSE a part the port cannot realize
+    /// rather than read its silence as a clean bill, and `islands` /
+    /// `islands_capped` expose the one contact-analysis constant that can move a
+    /// verdict on its own ([`ISLAND_CAP`]). `finish_errors` is the same excuse
+    /// one rule narrower: a finish construct the resolver declines excuses the
+    /// `B-FINISH-*` codes on that asset alone, because no geometry code reads a
+    /// finish. `finish_components` carries the disjoint-face count of each
+    /// region that `B-FINISH-AMBIGUOUS` decides on, so the differential grades
+    /// the NUMBER and not only the `> 1` predicate.
+    pub fn envelope(&self, path: &str, shape: &str, tier: Tier) -> serde_json::Value {
+        serde_json::json!({
+            "aitna_review": 1,
+            "path": path,
+            "shape": shape,
+            "tier": format!("{tier:?}").to_lowercase(),
+            "parts": self.parts,
+            "part_errors": self.part_errors,
+            "finish_errors": self.finish_errors,
+            "finish_components": self.finish_components,
+            "islands": self.islands,
+            "islands_capped": self.islands_capped,
+            "overlap_pairs": self.overlap_pairs,
+            "advisories": self.advisories.iter().map(|a| serde_json::json!({
+                "code": a.code,
+                "parts": a.parts,
+                "msg": a.msg,
+            })).collect::<Vec<_>>(),
+            "not_run": self.not_run.iter().map(NotRun::to_json).collect::<Vec<_>>(),
+        })
+    }
 }
 
 /// The reference's object name for an IR part id — `render.build` flattens the
@@ -2437,9 +2484,18 @@ fn finish_advisories(
 /// open a collector; the code then stays silent, exactly as the reference stays
 /// silent when `E.EVAL_SEAT_DECLINES` is empty.
 ///
+/// `motion` is the source program behind `ir`, which a rule about motion needs.
+/// Without it such a rule gives a [`Review::not_run`] row, never a silent pass.
+///
 /// The advisories come back sorted by `(code, parts)` — a differential compares
 /// SETS, and a stable order keeps a diff readable.
-pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline]) -> Review {
+pub fn review(
+    ir: &AssetIR,
+    body: &[Stmt],
+    tier: Tier,
+    declines: &[SeatDecline],
+    motion: Option<&Motion<'_>>,
+) -> Review {
     let _t = crate::timings::span(crate::timings::Stage::Review);
     let mut out = Review::default();
     if tier == Tier::Off {
@@ -2528,6 +2584,10 @@ pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline])
         advisories.extend(overlap_advisory(&pairs));
         out.overlap_pairs = pairs;
     }
+    let channels = motion
+        .filter(|_| tier >= Tier::Animation)
+        .map(|m| m.channels(ir));
+    out.not_run = coverage::unported(ir, tier, channels.as_deref());
 
     advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));
     out.advisories = advisories;
