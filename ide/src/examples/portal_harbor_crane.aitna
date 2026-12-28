@@ -763,7 +763,8 @@ portal_harbor_crane = shape {
   let low_luff: Scalar = 0.42
   let far_limit: Scalar = heel_y + boom_length * cos(low_luff) + sheave_r
   let reach_pick: Scalar = mixn(1.10, far_limit, outreach)
-  let reach_drop: Scalar = mixn(max(0.88, (half_gauge + 0.30) / 0.8), 1.12, inreach)
+  # the drop is never farther out than the pick, so the ropes are shortest at cycle 0
+  let reach_drop: Scalar = min(mixn(max(0.88, (half_gauge + 0.30) / 0.8), 1.12, inreach), reach_pick)
   let pick_z: Scalar = 0.13 * when_is(tool, 0) + 0.064 * when_is(tool, 1) + 0.106 * when_is(tool, 2) + tool_drop * soft
   let drop_z: Scalar = 0.375 * when_is(tool, 0) + 0.085 * (when_is(tool, 1) + when_is(tool, 2)) + tool_drop * soft
   let carry_z: Scalar = carry_height + tool_drop * soft
@@ -814,7 +815,7 @@ portal_harbor_crane = shape {
     taper((base_half - 0.03, half_gauge, sill_top) + down, 0.085, 0.06, (0.19, 0.19, -0.068), 0.11, 0.11) } },
     cone(0.20, 0.035, 0.175) |> move((0, 0, 0.0175))])
   attach legs to:(portal_top @ center)
-  # gussets under the deck, foot plates, and black-yellow bumpers on the sills
+  # foot plates on the sills, collars and a stiffening frame under the deck
   part leg_trim = group([mirror(axis: x) of { mirror(axis: y) of { group([
       slab((base_half - 0.03, half_gauge, sill_top + 0.004) + down, (0.115, 0.066, 0.010)),
       slab((0.19, 0.19, -0.074), (0.126, 0.126, 0.010))]) } },
@@ -882,7 +883,6 @@ portal_harbor_crane = shape {
   finish catwalk with: galvanized
 
   # ======================= the rams ==========================
-  fn foot_uv(x: Scalar): Scalar = 0.5 + x / 0.42
   part ram_foot_a = ch_clevis(bend: ram_tilt(cycle), pin_radius: 0.02, tongue_width: 0.05, arm_length: ram_arm, arm_thickness: 0.04, stock: 0.014)
   part ram_foot_b = ch_clevis(bend: ram_tilt(cycle), pin_radius: 0.02, tongue_width: 0.05, arm_length: ram_arm * soft, arm_thickness: 0.04, stock: 0.014)
   attach ram_foot_a to:(plat_top @ (0.5 - 0.07 / 0.42, 0.5 + 0.42 / 1.04)) by:ram_foot_a.foot
@@ -1000,7 +1000,7 @@ portal_harbor_crane = shape {
   attach mast_kit to:(plat_top @ center)
   finish mast_kit with: graphite
   let cab_sign: Scalar = 2 * cab_side - 1
-  # flanges, a door, ports and service pipes; `side_x` is the face of the tapered column
+  # collars, two doors and service pipes; `side_x` is the face of the tapered column
   fn side_x(z: Scalar): Scalar = mixn(0.085, 0.060, z / tower_height)
   fn side_y(z: Scalar): Scalar = mixn(0.075, 0.050, z / tower_height)
   fn collar(z: Scalar): Solid = slab((0, mast_y, z), (2 * side_x(z) + 0.014, 2 * side_y(z) + 0.014, 0.008))
@@ -1028,7 +1028,7 @@ portal_harbor_crane = shape {
   attach cab to:(plat_top @ center)
   part house = machine_house(paint_hue: paint_hue, paint_value: paint_value) |> move((0, -0.235, 0) + on_plat)
   attach house to:(plat_top @ center)
-  # the winch: a grooved drum between two holed flanges
+  # the winch: a grooved drum with three spoked flanges
   let winch: Vec = (travel_at(0), -0.18, plat_z + 0.24)
   part winch_drum = group([
     drum_x(0.026, 0.172) |> move(winch),
@@ -1082,7 +1082,7 @@ portal_harbor_crane = shape {
     slab((0, -half_gauge - 0.045, sill_z + 0.09), (0.05, 0.02, 0.13)), drum_y(0.007, 0.06) |> move(reel),
     slab((0.16, -half_gauge, sill_top + 0.050), (0.10, 0.05, 0.11)), slab((-0.12, -half_gauge, sill_top + 0.030), (0.07, 0.05, 0.07)),
     bar(reel + (0.066, 0, 0), (0.066, -half_gauge - 0.075, sill_z - 0.03), 0.0028),
-    slab((0.05, -half_gauge - 0.055, sill_z - 0.0), (0.06, 0.05, 0.012))]) |> move(down)
+    slab((0.05, -half_gauge - 0.055, sill_z), (0.06, 0.05, 0.012))]) |> move(down)
   attach reel_frame to:(portal_top @ center)
   finish reel_frame with: galvanized
   let reel_at: Vec = reel + (travel_at(0), 0, 0)

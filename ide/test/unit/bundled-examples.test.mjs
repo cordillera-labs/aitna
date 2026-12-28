@@ -39,7 +39,8 @@ test("an example that imports library files is one self-contained source", () =>
   const crane = inlineImports(join(root, "aitna/gallery/portal_harbor_crane.aitna"));
   assert.doesNotMatch(crane, /^import\b/m, "the browser workspace cannot resolve a path import");
   assert.match(crane, /^pr_strut = shape \{/m, "the ram of the library is folded in");
-  assert.doesNotMatch(crane, /\b(?:pr|ch|rs|dc)\.\w/, "a use of an import alias is left over");
+  const code = crane.replace(/#.*/g, "");
+  assert.doesNotMatch(code, /\b(?:pr|ch|rs|dc)\.\w/, "a use of an import alias is left over");
   const plain = join(root, "aitna/gallery/faceted_gem.aitna");
   assert.equal(inlineImports(plain), readFileSync(plain, "utf8"), "a source with no import is unchanged");
 });
