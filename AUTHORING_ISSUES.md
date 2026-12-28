@@ -2770,7 +2770,8 @@ do the tilt: the realizer applies a joint after the boolean.
 **Kind:** a documented override that is silent and has no effect · found with AF-62
 (2026-12-28) · BOTH kernels
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** The match read array copies only
+(`u__0__body`), and a plain instance has no copy index.
 
 ```
 let brass: Material = material(name: "BR", base_colour: (0.9, 0.6, 0.1), metallic: 1)
@@ -2832,7 +2833,8 @@ again for a param that does.
 **Kind:** false positive on thin tubes · found with AF-62 (2026-12-28) · measured in
 the Rust review; the reference has the same parity walk, not measured
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** `B-OVERLAP` confirms its witness by winding
+number. `B-HIDDEN` had the same defect.
 
 `portal_harbor_crane` at commit `1392871`, with `boom_length: 1.8188,
 tower_height: 0.727, portal_height: 0.45, rail_gauge: 0.6868, boom_bays: 10,
@@ -2860,7 +2862,9 @@ moves, so `B-CLASH` grades it.
 **Kind:** silent loss of a channel · found with AF-62 (2026-12-28) · measured in Rust;
 the Python checker is silent too
 
-**STATUS — OPEN, untriaged.**
+**STATUS — PARTIAL (2026-12-28), both kernels.** A coupled channel that feeds a material is
+now in both lists. **OPEN:** `aitna export glb` writes no material clip. It warns with
+`W-ANIM-MATERIAL`.
 
 ```
 d = shape {
@@ -2910,7 +2914,8 @@ in the IDE still cannot use the mechanism library, except by a copy of the file.
 
 **Kind:** misleading message · found with AF-62 (2026-12-28) · BOTH checkers
 
-**STATUS — OPEN, untriaged.**
+**STATUS — PARTIAL (2026-12-28), both checkers.** The message now names the point and tells
+the author to annotate `Vec`. **OPEN:** whether `Point + Vec` is legal needs a ruling.
 
 ```
 fn raised(a: Point): Solid = cube(0.1) |> move(a + (0, 0, 1))
@@ -2928,7 +2933,8 @@ with a literal.
 **Kind:** wrong geometry, silent · found by `mesh_equiv` on `portal_harbor_crane`
 (2026-12-28) · Rust realizer (native and browser)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), Rust.** `manifold-rust` 0.10.0 repairs the ear clipper.
+With 0.9.2, 33 of 150 random plates with 1 to 7 holes were wrong.
 
 ```
 d = shape {
@@ -2950,7 +2956,8 @@ spokes.
 **Kind:** a small error in the reference mesh · found with AF-70 (2026-12-28) · Blender
 backend
 
-**STATUS — OPEN, untriaged.**
+**STATUS — OPEN, needs a ruling.** The trigger is a float32 normal at z ≠ 0, and `SOLIDIFY`
+extrudes along it. A solidify in the frame of the profile fixes it and can move goldens.
 
 ```
 t = shape {
@@ -2971,7 +2978,7 @@ is right in both kernels, and the crane uses it for its ropes.
 **Kind:** checker divergence · found by `diag_surface` on `portal_harbor_crane`
 (2026-12-28) · Rust only
 
-**STATUS — OPEN, untriaged.** `part a = lib.unit(x: 1, y: 2)` and
+**STATUS — FIXED (2026-12-28), Rust.** `part a = lib.unit(x: 1, y: 2)` and
 `part b = lib.unit(x: 1, y: 2)`: the Python checker suggests a `let`, and `aitna check`
 does not. The crane writes one size of its second clevis as `ram_arm * soft`, so the two
 calls are not one expression.
@@ -2983,7 +2990,7 @@ calls are not one expression.
 **Kind:** IR divergence · found by `ir_equiv` on `portal_harbor_crane` (2026-12-28) ·
 Rust only
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), Rust.**
 
 ```
 unit = shape {
@@ -3010,7 +3017,7 @@ crane gives each turning part of its tool a hinge of its own on one driver.
 **Kind:** IR divergence · found by `ir_equiv` on `portal_harbor_crane` (2026-12-28) ·
 Rust only
 
-**STATUS — OPEN, untriaged.** With
+**STATUS — FIXED (2026-12-28), Rust.** The value of a segment keeps its exact ends. With
 `fn line(x: Scalar): Path = segment((x, -0.02, 0), (x, 0.02, 0))` and
 `joint j = hinge wheel to:(axis(line(0.1))) -> a = turn`, the reference writes the exact
 `x.pivot` and `x.axis` of the joint, and the Rust compiler writes neither. With the

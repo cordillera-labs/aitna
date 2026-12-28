@@ -5497,6 +5497,12 @@ class Checker:
                     other = rt if lv else lt
                     if _permissive(other):
                         return T(VEC)
+                    if other.sort == POINT:
+                        self.err("E-SORT",
+                                 f"'{e.op}' has no {lt.sort} {e.op} {rt.sort} form — a "
+                                 f"point is the same tuple as a vector, so annotate the "
+                                 f"value `Vec` to compute with it (§3.3)", e)
+                        return T(VEC)
                     self.err("E-SORT",
                              f"'{e.op}' has no Vec {e.op} Scalar form — add a Vec, "
                              f"e.g. `v {e.op} (d, d, d)` if a uniform shift is meant "
