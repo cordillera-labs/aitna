@@ -1929,10 +1929,9 @@ goldens moved, with Alex's approval: `maintenance_gantry` (joint parents) and
 
 Eight `geo_review` goldens moved too, with Alex's approval: `maintenance_gantry` in each
 of the three tiers, and `chain_tentacle`, `frigate`, `mining_crawler`, `tentacle_lash` and
-`work_lamp` in the animation tier (AF-34, point 4). The kernels disagree on one gantry
-pair, and Rust is right: the flap is 0.035 deep in `bracket_stem` at rest and 0.038 at the
-end of its swing, and the reference drops a pair that overlaps at rest. It is pinned as
-`clash-rest-dropped`, which raises the known count of the mechanism tier to 153.
+`work_lamp` in the animation tier (AF-34, point 4). The gantry's
+mechanism record also shows a true overlap: the flap is 0.035 deep in `bracket_stem` at
+rest and 0.038 at the end of its swing. Both kernels report it.
 
 **OPEN: one `mesh_equiv` golden waits for approval** — `maintenance_gantry`, the part
 `upper__arm__service__inspection_flap`. The golden holds the flap 1.2 above its bracket,

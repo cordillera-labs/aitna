@@ -2,2658 +2,3952 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__11__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__13__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__15__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__17__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__19__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__1__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__21__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__23__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__25__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__27__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__3__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__5__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__7__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__0__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.012030100037113604,
       "parts": [
         "chain_falls__0__link_body",
         "hook"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.015517660055100727,
       "parts": [
         "chain_falls__0__link_body",
         "lower_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.011462433025183967,
       "parts": [
         "chain_falls__0__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__11__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0009496962692553991,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__12__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__13__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0009496962692553991,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__14__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__15__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0009496962692553991,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__16__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__17__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0009496962692553991,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__18__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__19__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__1__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0009496962692553991,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__20__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__21__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0009496962692553991,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__22__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__23__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0009496962692553991,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__24__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__25__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0009496962692553991,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__27__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00770213569282815,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__3__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007999992713942857,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__5__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__7__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007276184717609939,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__10__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008685731264915723,
       "parts": [
         "chain_falls__10__link_body",
         "hook"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.015033963353974238,
       "parts": [
         "chain_falls__10__link_body",
         "lower_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.011462433025183967,
       "parts": [
         "chain_falls__10__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.021667393160362158,
       "parts": [
         "chain_falls__10__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__11__link_body",
         "chain_falls__12__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0038051642570860844,
+      "parts": [
+        "chain_falls__11__link_body",
+        "chain_falls__13__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__11__link_body",
         "chain_falls__14__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0038051642570860844,
+      "parts": [
+        "chain_falls__11__link_body",
+        "chain_falls__15__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__11__link_body",
         "chain_falls__16__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0038051642570860844,
+      "parts": [
+        "chain_falls__11__link_body",
+        "chain_falls__17__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__11__link_body",
         "chain_falls__18__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0038051642570860844,
+      "parts": [
+        "chain_falls__11__link_body",
+        "chain_falls__19__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.008000000444649177,
+      "parts": [
+        "chain_falls__11__link_body",
+        "chain_falls__1__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__11__link_body",
         "chain_falls__20__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0038051642570860844,
+      "parts": [
+        "chain_falls__11__link_body",
+        "chain_falls__21__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__11__link_body",
         "chain_falls__22__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0038051642570860844,
+      "parts": [
+        "chain_falls__11__link_body",
+        "chain_falls__23__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__11__link_body",
         "chain_falls__24__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0038051642570860844,
+      "parts": [
+        "chain_falls__11__link_body",
+        "chain_falls__25__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__11__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0038051642570860844,
+      "parts": [
+        "chain_falls__11__link_body",
+        "chain_falls__27__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__11__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444650044,
+      "parts": [
+        "chain_falls__11__link_body",
+        "chain_falls__3__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__11__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.006535602098443246,
+      "parts": [
+        "chain_falls__11__link_body",
+        "chain_falls__5__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__11__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__11__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444651129,
+      "parts": [
+        "chain_falls__11__link_body",
+        "chain_falls__9__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.010675286870882029,
       "parts": [
         "chain_falls__11__link_body",
         "hook"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007111902088792118,
       "parts": [
         "chain_falls__11__link_body",
         "lower_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.010643790670703224,
       "parts": [
         "chain_falls__11__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02199999975518916,
       "parts": [
         "chain_falls__11__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__13__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007318201424471012,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__14__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__15__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007318201424471012,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__16__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__17__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007318201424471012,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__18__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__19__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__1__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007318201424471012,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__20__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__21__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007318201424471012,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__22__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__23__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007318201424471012,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__24__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__25__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007318201424471012,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__27__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00770213569282815,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__3__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007999992713942857,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__5__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__7__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007276184717609939,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__12__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.01494021521017659,
+      "parts": [
+        "chain_falls__12__link_body",
+        "lower_sheave"
+      ],
+      "rest": 0.012322328968787714,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.013349365618119394,
       "parts": [
         "chain_falls__12__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02028578175360515,
       "parts": [
         "chain_falls__12__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__13__link_body",
         "chain_falls__14__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__13__link_body",
         "chain_falls__16__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__13__link_body",
         "chain_falls__18__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444649177,
+      "parts": [
+        "chain_falls__13__link_body",
+        "chain_falls__1__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__13__link_body",
         "chain_falls__20__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__13__link_body",
         "chain_falls__22__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__13__link_body",
         "chain_falls__24__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__13__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__13__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444650044,
+      "parts": [
+        "chain_falls__13__link_body",
+        "chain_falls__3__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__13__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.006535602098443246,
+      "parts": [
+        "chain_falls__13__link_body",
+        "chain_falls__5__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__13__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__13__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444651129,
+      "parts": [
+        "chain_falls__13__link_body",
+        "chain_falls__9__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00429719075331745,
       "parts": [
         "chain_falls__13__link_body",
         "lower_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.010643790670703224,
       "parts": [
         "chain_falls__13__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.021999999755190423,
       "parts": [
         "chain_falls__13__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__15__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__17__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__19__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__1__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__21__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__23__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__25__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__27__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00770213569282815,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__3__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007999992713942857,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__5__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__7__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007276184717609939,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__14__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.013527142011308628,
+      "parts": [
+        "chain_falls__14__link_body",
+        "lower_sheave"
+      ],
+      "rest": 0.011879197738901857,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.011462433025183967,
       "parts": [
         "chain_falls__14__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.022287744772746726,
       "parts": [
         "chain_falls__14__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__15__link_body",
         "chain_falls__16__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__15__link_body",
         "chain_falls__18__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444649177,
+      "parts": [
+        "chain_falls__15__link_body",
+        "chain_falls__1__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__15__link_body",
         "chain_falls__20__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__15__link_body",
         "chain_falls__22__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__15__link_body",
         "chain_falls__24__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__15__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__15__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444650044,
+      "parts": [
+        "chain_falls__15__link_body",
+        "chain_falls__3__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__15__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.006535602098443246,
+      "parts": [
+        "chain_falls__15__link_body",
+        "chain_falls__5__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__15__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__15__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444651129,
+      "parts": [
+        "chain_falls__15__link_body",
+        "chain_falls__9__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.010643790670703224,
       "parts": [
         "chain_falls__15__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02199999975518916,
       "parts": [
         "chain_falls__15__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__17__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00783999188483068,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__18__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__19__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__1__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00783999188483068,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__20__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__21__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00783999188483068,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__22__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__23__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00783999188483068,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__24__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__25__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00783999188483068,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__27__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00770213569282815,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__3__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007999992713942857,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__5__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__7__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007276184717609939,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__16__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.013582515941205867,
       "parts": [
         "chain_falls__16__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02028578175360515,
       "parts": [
         "chain_falls__16__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__17__link_body",
         "chain_falls__18__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444649177,
+      "parts": [
+        "chain_falls__17__link_body",
+        "chain_falls__1__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__17__link_body",
         "chain_falls__20__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__17__link_body",
         "chain_falls__22__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__17__link_body",
         "chain_falls__24__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__17__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__17__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444650044,
+      "parts": [
+        "chain_falls__17__link_body",
+        "chain_falls__3__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__17__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.006535602098443246,
+      "parts": [
+        "chain_falls__17__link_body",
+        "chain_falls__5__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__17__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__17__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444651129,
+      "parts": [
+        "chain_falls__17__link_body",
+        "chain_falls__9__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.010643790670703224,
       "parts": [
         "chain_falls__17__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02199999975518916,
       "parts": [
         "chain_falls__17__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__19__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__1__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0046162789029325696,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__20__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__21__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0046162789029325696,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__22__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__23__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0046162789029325696,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__24__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__25__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0046162789029325696,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__27__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00770213569282815,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__3__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007999992713942857,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__5__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__7__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007276184717609939,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__18__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.011462433025183967,
       "parts": [
         "chain_falls__18__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.021979431591237695,
       "parts": [
         "chain_falls__18__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444649177,
+      "parts": [
+        "chain_falls__19__link_body",
+        "chain_falls__1__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__19__link_body",
         "chain_falls__20__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__19__link_body",
         "chain_falls__22__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__19__link_body",
         "chain_falls__24__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__19__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__19__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444650044,
+      "parts": [
+        "chain_falls__19__link_body",
+        "chain_falls__3__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__19__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.006535602098443246,
+      "parts": [
+        "chain_falls__19__link_body",
+        "chain_falls__5__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__19__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__19__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444651129,
+      "parts": [
+        "chain_falls__19__link_body",
+        "chain_falls__9__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.010643790670703224,
       "parts": [
         "chain_falls__19__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.021999999755189868,
       "parts": [
         "chain_falls__19__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__1__link_body",
         "chain_falls__20__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
+      "parts": [
+        "chain_falls__1__link_body",
+        "chain_falls__21__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__1__link_body",
         "chain_falls__22__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
+      "parts": [
+        "chain_falls__1__link_body",
+        "chain_falls__23__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__1__link_body",
         "chain_falls__24__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
+      "parts": [
+        "chain_falls__1__link_body",
+        "chain_falls__25__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__1__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
+      "parts": [
+        "chain_falls__1__link_body",
+        "chain_falls__27__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__1__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
+      "parts": [
+        "chain_falls__1__link_body",
+        "chain_falls__3__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__1__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
+      "parts": [
+        "chain_falls__1__link_body",
+        "chain_falls__5__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__1__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
+      "parts": [
+        "chain_falls__1__link_body",
+        "chain_falls__7__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__1__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
+      "parts": [
+        "chain_falls__1__link_body",
+        "chain_falls__9__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.010967014250504996,
       "parts": [
         "chain_falls__1__link_body",
         "hook"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.021999999755189476,
       "parts": [
         "chain_falls__1__link_body",
         "lower_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.010643790670703224,
       "parts": [
         "chain_falls__1__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02199999975518916,
       "parts": [
         "chain_falls__1__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__21__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007445870352526877,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__22__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__23__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007445870352526877,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__24__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__25__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007445870352526877,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__27__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00770213569282815,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__3__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007999992713942857,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__5__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__7__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007276184717609939,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__20__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.012499999278226407,
       "parts": [
         "chain_falls__20__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.022140305424235875,
       "parts": [
         "chain_falls__20__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__21__link_body",
         "chain_falls__22__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444649394,
+      "parts": [
+        "chain_falls__21__link_body",
+        "chain_falls__23__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__21__link_body",
         "chain_falls__24__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444649394,
+      "parts": [
+        "chain_falls__21__link_body",
+        "chain_falls__25__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__21__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444649394,
+      "parts": [
+        "chain_falls__21__link_body",
+        "chain_falls__27__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__21__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444650044,
+      "parts": [
+        "chain_falls__21__link_body",
+        "chain_falls__3__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__21__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.006535602098443246,
+      "parts": [
+        "chain_falls__21__link_body",
+        "chain_falls__5__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__21__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__21__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444651129,
+      "parts": [
+        "chain_falls__21__link_body",
+        "chain_falls__9__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.010643790670703224,
       "parts": [
         "chain_falls__21__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02199999975518916,
       "parts": [
         "chain_falls__21__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__22__link_body",
         "chain_falls__23__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__22__link_body",
         "chain_falls__25__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__22__link_body",
         "chain_falls__27__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00770213569282815,
       "parts": [
         "chain_falls__22__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__22__link_body",
         "chain_falls__3__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007999992713942857,
       "parts": [
         "chain_falls__22__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__22__link_body",
         "chain_falls__5__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__22__link_body",
         "chain_falls__7__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007276184717609939,
       "parts": [
         "chain_falls__22__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__22__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.011462433025183967,
       "parts": [
         "chain_falls__22__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02184827122335619,
       "parts": [
         "chain_falls__22__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__23__link_body",
         "chain_falls__24__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444649394,
+      "parts": [
+        "chain_falls__23__link_body",
+        "chain_falls__25__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__23__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444649394,
+      "parts": [
+        "chain_falls__23__link_body",
+        "chain_falls__27__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__23__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444650044,
+      "parts": [
+        "chain_falls__23__link_body",
+        "chain_falls__3__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__23__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.006535602098443246,
+      "parts": [
+        "chain_falls__23__link_body",
+        "chain_falls__5__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__23__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__23__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444651129,
+      "parts": [
+        "chain_falls__23__link_body",
+        "chain_falls__9__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.010643790670703224,
       "parts": [
         "chain_falls__23__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.021999999755194205,
       "parts": [
         "chain_falls__23__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__24__link_body",
         "chain_falls__25__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__24__link_body",
         "chain_falls__27__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00770213569282815,
       "parts": [
         "chain_falls__24__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__24__link_body",
         "chain_falls__3__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007999992713942857,
       "parts": [
         "chain_falls__24__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__24__link_body",
         "chain_falls__5__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__24__link_body",
         "chain_falls__7__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007276184717609939,
       "parts": [
         "chain_falls__24__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__24__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.011462433025183967,
       "parts": [
         "chain_falls__24__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02028578175360515,
       "parts": [
         "chain_falls__24__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__25__link_body",
         "chain_falls__26__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444649394,
+      "parts": [
+        "chain_falls__25__link_body",
+        "chain_falls__27__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__25__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444650044,
+      "parts": [
+        "chain_falls__25__link_body",
+        "chain_falls__3__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__25__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.006535602098443246,
+      "parts": [
+        "chain_falls__25__link_body",
+        "chain_falls__5__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__25__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__25__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444651129,
+      "parts": [
+        "chain_falls__25__link_body",
+        "chain_falls__9__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.010643790670703224,
       "parts": [
         "chain_falls__25__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02199999975518916,
       "parts": [
         "chain_falls__25__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__26__link_body",
         "chain_falls__27__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00770213569282815,
       "parts": [
         "chain_falls__26__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__26__link_body",
         "chain_falls__3__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007999992713942857,
       "parts": [
         "chain_falls__26__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__26__link_body",
         "chain_falls__5__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__26__link_body",
         "chain_falls__7__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007276184717609939,
       "parts": [
         "chain_falls__26__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__26__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.011462433025183967,
       "parts": [
         "chain_falls__26__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.022066313595730493,
+      "parts": [
+        "chain_falls__26__link_body",
+        "upper_sheave"
+      ],
+      "rest": 0.014810282845206569,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__27__link_body",
         "chain_falls__2__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444650044,
+      "parts": [
+        "chain_falls__27__link_body",
+        "chain_falls__3__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__27__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.006535602098443246,
+      "parts": [
+        "chain_falls__27__link_body",
+        "chain_falls__5__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__27__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__27__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444651129,
+      "parts": [
+        "chain_falls__27__link_body",
+        "chain_falls__9__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.010643790670703224,
+      "parts": [
+        "chain_falls__27__link_body",
+        "upper_block"
+      ],
+      "rest": 0.009870141500890824,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__2__link_body",
         "chain_falls__3__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0077021304971536305,
       "parts": [
         "chain_falls__2__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__2__link_body",
         "chain_falls__5__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0077021304971536305,
       "parts": [
         "chain_falls__2__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__2__link_body",
         "chain_falls__7__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0077021304971536305,
       "parts": [
         "chain_falls__2__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__2__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.014372843829035198,
       "parts": [
         "chain_falls__2__link_body",
         "lower_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0135721756175579,
       "parts": [
         "chain_falls__2__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02234182096930132,
       "parts": [
         "chain_falls__2__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__3__link_body",
         "chain_falls__4__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444651996,
+      "parts": [
+        "chain_falls__3__link_body",
+        "chain_falls__5__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__3__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444651996,
+      "parts": [
+        "chain_falls__3__link_body",
+        "chain_falls__7__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__3__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008000000444651996,
+      "parts": [
+        "chain_falls__3__link_body",
+        "chain_falls__9__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.008752451706129242,
       "parts": [
         "chain_falls__3__link_body",
         "lower_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02199999975518916,
       "parts": [
         "chain_falls__3__link_body",
         "lower_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.010643790670703224,
       "parts": [
         "chain_falls__3__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02199999975518916,
       "parts": [
         "chain_falls__3__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__4__link_body",
         "chain_falls__5__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007999994078184951,
       "parts": [
         "chain_falls__4__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__4__link_body",
         "chain_falls__7__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007999994078184951,
       "parts": [
         "chain_falls__4__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__4__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.017846310455431086,
       "parts": [
         "chain_falls__4__link_body",
         "hook"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.014782419689529338,
       "parts": [
         "chain_falls__4__link_body",
         "lower_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.012499999278225019,
       "parts": [
         "chain_falls__4__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.021064100545377426,
       "parts": [
         "chain_falls__4__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__5__link_body",
         "chain_falls__6__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.006535585937375569,
+      "parts": [
+        "chain_falls__5__link_body",
+        "chain_falls__7__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__5__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.006535585937375569,
+      "parts": [
+        "chain_falls__5__link_body",
+        "chain_falls__9__link_body"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.009771728925412742,
       "parts": [
         "chain_falls__5__link_body",
         "hook"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.0072483868200716355,
       "parts": [
         "chain_falls__5__link_body",
         "lower_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.021999999755190423,
       "parts": [
         "chain_falls__5__link_body",
         "lower_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.010643790670703224,
       "parts": [
         "chain_falls__5__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.021999999755189868,
       "parts": [
         "chain_falls__5__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__6__link_body",
         "chain_falls__7__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__6__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.01873719097886358,
       "parts": [
         "chain_falls__6__link_body",
         "hook"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.013534364462564367,
       "parts": [
         "chain_falls__6__link_body",
         "lower_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.011462433025183967,
       "parts": [
         "chain_falls__6__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.022140305424235875,
       "parts": [
         "chain_falls__6__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__7__link_body",
         "chain_falls__8__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.008923835368008974,
       "parts": [
         "chain_falls__7__link_body",
         "lower_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.021999999755194205,
       "parts": [
         "chain_falls__7__link_body",
         "lower_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.010643790670703224,
       "parts": [
         "chain_falls__7__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02199999975518916,
       "parts": [
         "chain_falls__7__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.00800000044464923,
       "parts": [
         "chain_falls__8__link_body",
         "chain_falls__9__link_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.014130717738348347,
       "parts": [
         "chain_falls__8__link_body",
         "hook"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.014780963987747303,
       "parts": [
         "chain_falls__8__link_body",
         "lower_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.013856211893250548,
       "parts": [
         "chain_falls__8__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02184827122335619,
       "parts": [
         "chain_falls__8__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.007872848604412659,
       "parts": [
         "chain_falls__9__link_body",
         "lower_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.02199999975518916,
       "parts": [
         "chain_falls__9__link_body",
         "lower_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.010643790670703224,
       "parts": [
         "chain_falls__9__link_body",
         "upper_block"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.021999999755194205,
       "parts": [
         "chain_falls__9__link_body",
         "upper_sheave"
       ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],

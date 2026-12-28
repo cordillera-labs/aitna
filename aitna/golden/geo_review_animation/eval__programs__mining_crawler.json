@@ -2,18 +2,32 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.02953803277916589,
       "parts": [
-        "rig_l__ram",
-        "rig_l__sleeve"
+        "digger_arm__bucket",
+        "digger_arm__stick"
       ],
+      "rest": 0.014091171243965575,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.019999996109399565,
+      "parts": [
+        "rig_l__ram",
+        "rig_l__sleeve"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.019999996109399565,
       "parts": [
         "rig_r__ram",
         "rig_r__sleeve"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {

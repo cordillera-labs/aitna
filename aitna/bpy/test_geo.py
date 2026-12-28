@@ -1206,6 +1206,99 @@ def test_motion_clash():
           CLASH_PIN, "intensive", absent=("B-CLASH",))
 
 
+# The Rust twins of the next fixtures are in `rust/aitna-core/src/review/clash.rs`
+# and `detach.rs`.
+CLASH_SEATED = """
+t = shape {{
+  param run: ratio in 0..1 = 0
+  let bar: Solid = cube((1.4, 0.14, 0.1)) |> move((0, 0, 0.05))
+  let end: Solid = cube((0.4, 0.14, {h})) |> move((0.6, 0, {z}))
+  part rail = bar ∪ end
+  part car = cube((0.16, 0.14, 0.08)) |> move((-0.5, 0, 0.13))
+  joint ride = slide car to:segment((-0.5, 0, 0.14), (0.5, 0, 0.14)) -> s = run
+  animate run loop
+}}
+"""
+CLASH_WHEEL = """
+t = shape {
+  param roll: angle in 0..tau = 0
+  part beam = cube((0.9, 0.08, 0.1))
+  part wheel = cyl(0.1, 0.06) |> rotx(pi / 2) |> move((0.3, 0.05, -0.04))
+  joint turn = hinge wheel to:segment((0.3, 0, -0.04), (0.3, 1, -0.04)) -> a = roll
+  animate roll loop
+}
+"""
+CLASH_FAST = """
+t = shape {
+  param swing: angle in 0..pi = 0
+  param slow: angle in 0..tau = 0
+  let hip: Frame = pivot((0, 0, 0.3), about:(0, 0, 1))
+  let far: Frame = pivot((3, 0, 0), about:(0, 0, 1))
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm  = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  part dial = cube((0.1, 0.1, 0.1)) |> move((3, 0, 0))
+  joint sweep = hinge arm to:hip.normal -> a = swing
+  joint turn = hinge dial to:far.normal -> b = slow
+  animate swing loop period: 1
+  animate slow loop period: 12
+}
+"""
+
+
+def test_clash_baseline():
+    check("motion clash: a seated carriage that travels is silent",
+          CLASH_SEATED.format(h=0.1, z=0.05), "mechanism", absent=("B-CLASH",))
+    check("motion clash: a seated carriage that hits a stop fires",
+          CLASH_SEATED.format(h=0.16, z=0.08), "animation", present=("B-CLASH",))
+    check("motion clash: a round wheel that turns in its beam is silent",
+          CLASH_WHEEL, "mechanism", absent=("B-CLASH",))
+    check("motion clash: a channel of 12 cycles is not held still",
+          CLASH_FAST, "animation", present=("B-CLASH",))
+
+
+# --- B-DETACH: a GEOMETRY channel that drives a limb off its body.
+DETACH_LIMB = """
+t = shape {{
+  param gait: ratio in 0..1 = 0
+  part body = cube((0.4, 0.4, 0.4))
+  part limb = cube((0.5, 0.1, 0.1)) |> move((0.4, 0, 0)) |> {pose}
+  animate gait pingpong
+}}
+"""
+DETACH_LIFT = """
+t = shape {
+  param up: ratio in 0..1 = 0
+  part floor = cube((1, 1, 0.1))
+  part lift = cube((0.2, 0.2, 0.2)) |> move((0, 0, 0.15 + up))
+  animate up pingpong
+}
+"""
+DETACH_PAIR = """
+t = shape {
+  param gait: ratio in 0..1 = 0
+  part left = cube((0.2, 0.2, 0.2)) |> move((gait, 0, 0))
+  part right = cube((0.2, 0.2, 0.2)) |> move((0.1 - gait, 0, 0))
+  animate gait pingpong
+}
+"""
+
+
+def test_detach():
+    for name, src, want in (
+            ("a limb that slides off its body fires",
+             DETACH_LIMB.format(pose="move((gait * 0.3, 0, 0))"), [["body", "limb"]]),
+            ("a limb that pivots on its body is silent",
+             DETACH_LIMB.format(pose="rotz(gait * 0.6)"), []),
+            ("a lift that leaves the floor is silent", DETACH_LIFT, []),
+            ("two parts that both move are not a mount", DETACH_PAIR, [])):
+        nodes = parse(src)
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
+        got = [a["parts"] for a in Rnd.detach_advisories(sd, nodes)]
+        (PASS.append(name) if got == want
+         else FAIL.append(f"detach: {name}: got {got}, want {want}"))
+
+
 # --- the tier ladder's distinguishing case: the DOMAIN reaches the post but
 # the DECLARED animation only sweeps a safe subrange. A game asset is judged
 # by what it ships (animation tier: silent); a physical object is judged by
@@ -5991,6 +6084,8 @@ def main():
     test_rest_pose_analysis()
     test_overlap_semantics()
     test_motion_clash()
+    test_clash_baseline()
+    test_detach()
     test_mechanism_tier()
     test_seat_zero_dof()
     test_instanced_idle_channel()

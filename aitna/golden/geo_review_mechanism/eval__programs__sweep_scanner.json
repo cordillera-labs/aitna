@@ -1,5 +1,16 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "depth": 0.05811789724319473,
+      "parts": [
+        "rigid_head",
+        "sensor_dish"
+      ],
+      "rest": 0.04400002993711292,
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 5,
   "ok": true,

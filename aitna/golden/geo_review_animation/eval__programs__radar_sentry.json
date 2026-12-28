@@ -10,18 +10,12 @@
     },
     {
       "code": "B-CLASH",
-      "parts": [
-        "arm",
-        "dish"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
+      "depth": 0.0203134441815395,
       "parts": [
         "dish",
         "turntable"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {

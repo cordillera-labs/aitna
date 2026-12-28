@@ -17,6 +17,26 @@
       "suppressed": false
     },
     {
+      "code": "B-CLASH",
+      "depth": 0.03728155473188516,
+      "parts": [
+        "legs__0__hip",
+        "legs__0__shin"
+      ],
+      "rest": 0.013715907803945951,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.037281543997951735,
+      "parts": [
+        "legs__1__hip",
+        "legs__1__shin"
+      ],
+      "rest": 0.013715907803945951,
+      "suppressed": false
+    },
+    {
       "code": "B-LOOSE",
       "parts": [
         "legs__0__hip",
