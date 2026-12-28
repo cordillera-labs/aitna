@@ -55,6 +55,9 @@ These are defects against the present spec. They do not wait for a ruling here.
   mesh joins vertices by index. The chart joins points by fraction of arc length.
   A mark on a loft with unequal profiles can therefore leave the surface. Read
   from the source, not measured.
+- **D-e. A third section is dropped with no message.** `loft(a, b, c)` passes the
+  check and builds the loft of `a` and `b` only. `loft([a, b, c])` passes the check
+  and fails in the realizer. `smooth: true` and `ruled: true` pass and do nothing.
 
 ## 3. The denotation
 
@@ -119,6 +122,26 @@ D-d.
 present two-section lofts. The loft stays non-metric (`spread:` is legal, `gap:`
 is `E-CAP`), because the surface is warped in general. The front side follows the
 ruling on D-c.
+
+### 3.4 The default, and the name of the other choice
+
+Smooth is the convention in the code-CAD libraries. Checked in their sources on
+2026-12-28:
+
+| Library | Default for 3 or more sections | Straight joins |
+|---|---|---|
+| Open CASCADE `BRepOffsetAPI_ThruSections` | smoothed, `ruled = false` | `ruled = true` |
+| CadQuery `Workplane.loft` | smoothed, `ruled=False` | `ruled=True` |
+| build123d `loft` | smoothed, `ruled=False` | `ruled=True` |
+| BOSL2 (OpenSCAD) `skin` | STRAIGHT | the only choice between the given profiles |
+
+So `loft([a, b, c], ruled: true)` joins consecutive sections with ruled surfaces.
+It is ONE surface or ONE solid. A chain of separate lofts of filled sections has a
+pair of coincident caps inside the body at each shared section, so the chain is not an equal substitute.
+`ruled:` on two sections is legal and changes nothing.
+
+An unknown named argument (`smooth: true`) and a third positional section
+(`loft(a, b, c)`) must be `E-ARG`, and the message must show the list form.
 
 ## 4. Regions as parts
 
@@ -195,13 +218,14 @@ says how far a small number of sections can go, not what an author must write.
 - **A region with a curved outline,** for the same reason.
 - **Continuity between two different surfaces** (tangent or curvature match).
 - **Guide rails, and tangents given at the end sections.**
-- **A crease at one section.** Two lofts that share the section give it today.
+- **A crease at one section only.** `ruled: true` creases every section. Two lofts
+  that share a section give one crease today.
 
 ## 8. Work breakdown
 
 Each step has its own test, and each ships in both realizers.
 
-1. **The defects D-a to D-d,** with goldens reviewed. They need no new syntax,
+1. **The defects D-a to D-e,** with goldens reviewed. They need no new syntax,
    except that D-c needs ruling L6.
 2. **Regions as geometry** (§4), on the surfaces that exist. No new syntax.
 3. **`loft([…])`**: grammar and checker, both evaluators, both realizers, the
@@ -226,7 +250,7 @@ of circles converges to its exact surface as the mesh refines.
 
 | # | Question | Recommendation |
 |---|---|---|
-| **L1** | Is `loft([a, b, c])` smooth by default? | YES. A straight chain is already available as separate lofts, and "through these sections" means a smooth form to most authors. |
+| **L1** | Is `loft([a, b, c])` smooth by default, with `ruled: true` for straight joins? | YES to both (§3.4). It is the CAD convention, and `ruled` is the name that the CAD libraries use. |
 | **L2** | Retire `skin`? | YES, with an error that names `loft([…])`. No corpus file uses it, and glTF uses "skin" for bone deformation. |
 | **L3** | Spacing in `u`: uniform, or by the distance between the sections? | UNIFORM, as `catmull` does. Sections with very unequal spacing can overshoot. The docs say to space them evenly. |
 | **L4** | Correspondence: the rule of §3.2? | YES. Equal piece counts pair piece by piece, other sections pair by arc length. |
