@@ -2199,6 +2199,42 @@ def test_loft_sheet_and_chart():
         want = 2 * (0.6 - cut(0.1)) if want is None else want
         (PASS if abs(vol - want) < 1e-5 and facts(o)[2] == 0 else FAIL).append(
             f"region round: {nm}" + f" — {vol}, want {want}")
+    # `hull` (op-sem §3.6). A 48-gon has the area `24 r² sin 7.5°`.
+    ring = lambda r: 24 * r * r * math.sin(math.pi / 24)                            # noqa: E731
+    for nm, e, want in (
+            ("two discs", "hull([disc(0.5), disc(0.5) |> move((0, 0, 1))])", ring(0.5)),
+            ("two circles", "hull([circle(0.5), circle(0.5) |> move((0, 0, 1))])", ring(0.5)),
+            ("a turn", "hull([disc(0.5), disc(0.5) |> move((0, 0, 1))]) |> rotate(0.7, (1, 2, 3))",
+             ring(0.5)),
+            ("points", "hull([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (0.1, 0.1, 0.1)])", 1 / 6),
+            ("a tent", "hull([quad(1), segment((0, 0, 1), (0, 0, 0.5))])", 1 / 3),
+            ("a cut cube", "hull(cube(1) ∖ cyl(0.2, 3))", 1),
+            ("edges", "hull(edges(cube(1)))", 1),
+            ("a thin one", "hull([quad(1), quad(1) |> move((0, 0, 0.001))])", 1e-3),
+            ("a slot", "hull([disc(0.3), disc(0.3) |> move((1, 0, 0))]) |> extrude(0.2)",
+             0.2 * (ring(0.3) + 0.6)),
+            ("a mirrored slot", "hull([disc(0.3), disc(0.3) |> move((1, 0, 0))]) "
+             "|> scale((-1, 1, 1)) |> rotx(0.4) |> extrude(0.2)", 0.2 * (ring(0.3) + 0.6)),
+            ("a slot in a vertical plane", "hull(disc(0.3) |> rotx(pi / 2), disc(0.3) "
+             "|> rotx(pi / 2) |> move((1, 0, 0)), flat: true) |> extrude(0.2)",
+             0.2 * (ring(0.3) + 0.6))):
+        o = build(f"t = shape {{\n  part p = {e}\n}}")["p"]
+        me = o.data
+        me.calc_loop_triangles()
+        vol = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        (PASS if abs(vol - want) < 1e-5 and facts(o)[2] == 0 else FAIL).append(
+            f"hull: {nm}" + f" — {vol}, want {want}")
+    o = build("t = shape {\n  part p = hull([disc(0.3), disc(0.3) |> move((1, 0, 0))])\n}")["p"]
+    (PASS if len(o.data.polygons) == 1 and o.data.polygons[0].normal.z > 0.999 else FAIL).append(
+        "hull: a flat hull is one face, and its front is up")
+    for pts, want in (("(0, 0, 0), (1, 0, 0), (0, 0, 1)", (0, 1, 0)),
+                      ("(0, 0, 1), (1, 0, 0), (0, 0, 0)", (0, 1, 0)),
+                      ("(0, 0, 0), (0, 1, 0), (0, 0, 1)", (1, 0, 0))):
+        o = build(f"t = shape {{\n  part p = hull({pts}, flat: true)\n}}")["p"]
+        n = tuple(o.data.polygons[0].normal)
+        (PASS if max(abs(a - b) for a, b in zip(n, want)) < 1e-6 else FAIL).append(
+            f"hull: the front of a vertical flat hull is {want} — {n}")
     # AF-93: collinear points in the outline of a 2-D boolean gave a triangle with no normal,
     # and `extrude` then moved a corner the wrong way. The volume is the area times the depth.
     for nm, e in (("a union", "disc(0.5) ∪ quad(1.3, 0.3)"),

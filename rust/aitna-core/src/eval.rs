@@ -1742,6 +1742,13 @@ impl<'a> Env<'a> {
                         return self.loft_through(items, named);
                     }
                 }
+                // `a |> hull(b)` is `hull(a, b)`, and `a` can be a list
+                if let ExprKind::Call { head, pos, named } = &r.kind {
+                    if matches!(&head.kind, ExprKind::Name(h) if h == "hull") {
+                        let operands: Vec<_> = std::iter::once(&**l).chain(pos).collect();
+                        return self.eval_hull(&operands, named);
+                    }
+                }
                 let subj = self.eval(l)?;
                 self.apply_transform(subj, r)
             }
@@ -4570,6 +4577,7 @@ impl<'a> Env<'a> {
                     b: Some(Box::new(b)),
                 })))
             }
+            "hull" => self.eval_hull(&pos.iter().collect::<Vec<_>>(), named),
             // The CALL forms of the build ops. Every one of these reads `n.pos[i]`
             // POSITIONALLY in the reference — no `_parg`, so no named fallback:
             // routing them through `parg` would silently accept `extrude(height:…)`
@@ -5151,9 +5159,9 @@ impl<'a> Env<'a> {
                 if !pos.is_empty() =>
             {
                 let subj = self.eval(&pos[0])?;
-                let name = Expr { kind: ExprKind::Name(head.into()), span };
+                let name = ExprKind::Name(head.into()).spanned(span);
                 let (pos, named) = (pos[1..].to_vec(), named.to_vec());
-                let call = Expr { kind: ExprKind::Call { head: Box::new(name), pos, named }, span };
+                let call = ExprKind::Call { head: Box::new(name), pos, named }.spanned(span);
                 self.apply_transform(subj, &call)
             }
             // The reference's builtin-dispatch fallthrough (`evaluator.py:584`)
@@ -5196,6 +5204,68 @@ impl<'a> Env<'a> {
             Some(e) => Ok(json!(self.eval(e)?.as_f64()?)),
         }
     }
+    /// `hull(a, b, …)` (`evaluator.py::_hull`): the convex hull of the operands and of what
+    /// is in them. There is at least one (`check_operands`).
+    fn eval_hull(&mut self, operands: &[&Expr], named: &[(String, Expr)]) -> Result<Val, String> {
+        if let Some(msg) = crate::sem::hull_arg_errors(named).first() {
+            return Err(format!("E-ARG: {msg}"));
+        }
+        let flat = operands[0].in_plane.get();
+        let (mut items, mut loose) = (Vec::new(), Vec::new());
+        for e in operands {
+            self.hull_items(e, &mut items, &mut loose)?;
+        }
+        if !loose.is_empty() {
+            items.push(Geo::Path { pts: json!(loose), pieces: Vec::new(), seg: None });
+        }
+        let geo = Geo::Hull { items };
+        match crate::hull::flat_points(&geo).map(|pts| crate::hull::span(&pts).0) {
+            Some(0 | 1) => return Err(crate::hull::NO_AREA.into()),
+            Some(2) if !flat => return Err(crate::hull::FLAT_SOLID.into()),
+            Some(3) if flat => return Err(crate::hull::NOT_FLAT.into()),
+            None if flat => return Err(crate::hull::NOT_SEEN.into()),
+            _ => {}
+        }
+        Ok(Val::Geo(Box::new(geo)))
+    }
+
+    /// The items of a `hull`, in the order of the text, and its loose points.
+    fn hull_items(
+        &mut self,
+        e: &Expr,
+        items: &mut Vec<Geo>,
+        loose: &mut Vec<[f64; 3]>,
+    ) -> Result<(), String> {
+        // a list is no value, so a name is followed to it
+        let (node, at) = self.follow(e);
+        if let ExprKind::List(xs) = &node.kind {
+            return self.in_scope(at, |env| {
+                xs.iter().try_for_each(|x| env.hull_items(x, items, loose))
+            });
+        }
+        // a `group` value holds geometry alone, so its points are read here
+        if let ExprKind::Call { head, pos, .. } = &node.kind {
+            if let (ExprKind::Name(h), [x]) = (&head.kind, &pos[..]) {
+                if h == "group" {
+                    return self.in_scope(at, |env| env.hull_items(x, items, loose));
+                }
+            }
+        }
+        match self.eval(e)? {
+            Val::Vec(v) if v.len() == 2 => loose.push([v[0], v[1], 0.0]),
+            Val::Vec(v) => loose.push(Val::Vec(v).v3()?),
+            Val::Geo(g) => {
+                let from = items.len();
+                Self::flatten_geo(*g, items);
+                if items[from..].iter().any(|g| !crate::hull::has_points(g)) {
+                    return Err(HULL_OPERAND.into());
+                }
+            }
+            _ => return Err(HULL_OPERAND.into()),
+        }
+        Ok(())
+    }
+
     /// `loft([a, b, c, …])` (`evaluator.py::_loft_through`). A list of two IS
     /// `loft(a, b)`.
     fn loft_through(&mut self, items: &[Expr], named: &[(String, Expr)]) -> Result<Val, String> {
@@ -5980,6 +6050,10 @@ fn segment_val(a: [f64; 3], b: [f64; 3], x: Option<[[Exact; 3]; 2]>) -> Val {
         seg: Some(std::rc::Rc::new(crate::geo::SegEnds(x))),
     }))
 }
+
+/// The text of the error for an operand of `hull` that has no points.
+const HULL_OPERAND: &str =
+    "`hull` takes solids, flat regions, paths and points, in one list (§3.6)";
 
 /// The runtime twin of the checker's E-ARG for a wrong number of operands
 /// (`evaluator.py::_check_operands`).

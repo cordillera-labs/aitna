@@ -168,7 +168,7 @@ def transform_arities(head):
 # operand. A surplus operand was dropped in silence (AF-94, AF-96).
 OPERANDS = {
     "group": (1, 1, "ONE list: `group([a, b])`"),
-    "hull": (1, 1, "ONE group: `hull([a, b])`"),
+    "hull": (1, 1 << 30, "shapes, paths or points: `hull(a, b)` or `hull([a, b])`"),
     "bridge": (2, 2, "two solids: `bridge(a, b)`"),
     "smoothmin": (2, 2, "two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
     "section": (1, 2, "a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
@@ -460,6 +460,20 @@ _ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh",
 def ordinal(i):
     """The name of item `i` (from 0) of a list in a message."""
     return _ORDINALS[i] if i < len(_ORDINALS) else f"no. {i + 1}"
+
+
+def hull_arg_errors(named):
+    """The E-ARG messages for the named arguments of a `hull` call: one text for both
+    checkers and both evaluators (`sem.rs::hull_arg_errors`)."""
+    out = []
+    for k, v in named.items():
+        if k != "flat":
+            out.append(f"`hull` has no argument `{k}:` — its one named argument is "
+                       f"`flat:`, which states that the hull is a flat region: "
+                       f"`hull(a, b, flat: true)`")
+        elif getattr(v, "id", None) not in BOOLS:
+            out.append("`flat:` of a `hull` is the word `true` or `false`")
+    return out
 
 
 def loft_arg_errors(npos, nlist, named):
