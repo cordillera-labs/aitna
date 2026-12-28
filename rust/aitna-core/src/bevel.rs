@@ -163,11 +163,15 @@ struct Corner {
 /// `sel` is `None` for a global bevel (every face edge over the 40° limit) and
 /// `Some(segments)` for the selective form, where each entry is one world-space
 /// edge of an `Edges` value.
+///
+/// `owners` names the operand that owns each new face; without it the new faces stay
+/// unclaimed.
 pub fn bevel(
     m: &Mesh,
     width: f64,
     segments: i64,
     sel: Option<&[(Vec3, Vec3)]>,
+    owners: Option<&crate::select::Owners>,
 ) -> Result<Mesh, String> {
     let segs = segments.max(1) as usize;
     let w = if sel.is_some() {
@@ -597,6 +601,20 @@ pub fn bevel(
         merged.insert(v, ());
     }
 
+    // The ids of the faces on each side of an edge, and around a vertex. An edge of a
+    // region can lie on one triangle only, so the ids come from the triangles: two
+    // operands with coplanar faces share one region.
+    let mut side: HashMap<(u32, u32), u32> = HashMap::new();
+    let mut round_v: HashMap<u32, Vec<u32>> = HashMap::new();
+    for (t, &i) in r.tris.iter().zip(&r.src) {
+        let id = m.prov_of(i as usize);
+        for k in 0..3 {
+            side.insert((t[k], t[(k + 1) % 3]), id);
+            round_v.entry(t[k]).or_default().push(id);
+        }
+    }
+    let mut claims: Vec<(usize, u32)> = Vec::new(); // (first triangle, id) of each new face
+
     let first_new = out.tris.len();
     let mut strips: Vec<crate::shade::Strip> = Vec::new();
     for e in &face_edges {
@@ -633,6 +651,10 @@ pub fn bevel(
         let ra = rings[&((e.a, e.b), e.a)].clone();
         let rb = rings[&((e.a, e.b), e.b)].clone();
         let first = out.tris.len();
+        if let Some(o) = owners {
+            let ids = [(e.a, e.b), (e.b, e.a)].into_iter().filter_map(|k| side.get(&k).copied());
+            claims.push((first, o.made(ids)));
+        }
         for k in 0..ra.len() - 1 {
             // WINDING, verified on the measured cube: `r0` traverses a -> b with
             // its interior on the left, so the strip runs r1-side first.
@@ -699,6 +721,9 @@ pub fn bevel(
         if dot(newell, nsum) < 0.0 {
             lp.reverse();
         }
+        if let Some(o) = owners {
+            claims.push((out.tris.len(), o.made(round_v[&v].iter().copied())));
+        }
         if segs > 1 {
             emit_round_corner(&mut out, &lp, &planes, w, segs.div_ceil(2));
         } else {
@@ -716,6 +741,14 @@ pub fn bevel(
     // purpose rather than a measured fix; `scan_pylon_cluster::dish` is a
     // shelled solid whose cavity survives the bevel unchanged.
     crate::shade::bevel_field(m, &mut out, first_new, &strips, segs);
+    if !claims.is_empty() {
+        let mut prov: Vec<u32> = (0..out.tris.len()).map(|i| out.prov_of(i)).collect();
+        let ends = claims.iter().skip(1).map(|c| c.0).chain([prov.len()]);
+        for (&(from, id), to) in claims.iter().zip(ends) {
+            prov[from..to].fill(id);
+        }
+        out.set_prov(prov);
+    }
     Ok(out)
 }
 
@@ -1406,7 +1439,7 @@ mod tests {
         let mut cube = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
         let id = 0x4000_0009;
         cube.stamp(id);
-        let m = bevel(&cube, 0.1, 1, None).unwrap();
+        let m = bevel(&cube, 0.1, 1, None, None).unwrap();
         let claimed = (0..m.tris.len()).filter(|&i| m.prov_of(i) == id).count();
         assert_eq!(claimed, 12, "the six inset faces, two triangles each");
         assert!(m.tris.len() > 12, "the chamfer adds triangles");
@@ -1437,7 +1470,7 @@ mod tests {
         // 24 verts, 26 faces, volume 7.562666716258 (f32 storage), and the
         // corner triangle at (1,1,1) is (0.8,0.8,1) (0.8,1,0.8) (1,0.8,0.8).
         let m = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
-        let b = bevel(&m, 0.2, 1, None).unwrap();
+        let b = bevel(&m, 0.2, 1, None, None).unwrap();
         let r = region::merge(&b);
         assert_eq!(r.pos.len(), 24, "one vertex per (face, corner)");
         assert_eq!(r.regions.len(), 26, "6 squares + 12 chamfers + 8 corners");
@@ -1464,7 +1497,7 @@ mod tests {
         // verts, 50 faces, volume 5.233505794199, and the side face's corner at
         // the rim vertex (1,0,1) is (0.923463, 0.184776, 0.8).
         let m = bm_cone(1.0, 1.0, 2.0, 8);
-        let b = bevel(&m, 0.2, 1, None).unwrap();
+        let b = bevel(&m, 0.2, 1, None, None).unwrap();
         let r = region::merge(&b);
         assert_eq!(r.pos.len(), 48);
         assert_eq!(r.regions.len(), 50);
@@ -1480,7 +1513,7 @@ mod tests {
         // per facet, so only the two rims reach the limit — 146 = 48 side quads
         // + 2 caps + 96 chamfers, and NO corner face.
         let m = bm_cone(1.0, 1.0, 2.0, 48);
-        let b = bevel(&m, 0.05, 1, None).unwrap();
+        let b = bevel(&m, 0.05, 1, None, None).unwrap();
         let r = region::merge(&b);
         assert_eq!(r.pos.len(), 192);
         assert_eq!(r.regions.len(), 146);
@@ -1495,7 +1528,7 @@ mod tests {
         // Blender's grid fill, so the volume lands within the patch's own
         // discretisation, not on it.
         let m = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
-        let b = bevel(&m, 0.2, 4, None).unwrap();
+        let b = bevel(&m, 0.2, 4, None, None).unwrap();
         assert!(is_watertight(&b));
         let v = b.signed_volume();
         assert!(
@@ -1516,7 +1549,7 @@ mod tests {
         // corner face; 480 is five 48-gon rings per rim. The two rim edges at a
         // rim vertex SHARE their arc column.
         let m = bm_cone(0.055, 0.055, 0.04, 48);
-        let b = bevel(&m, 0.018, 4, None).unwrap();
+        let b = bevel(&m, 0.018, 4, None, None).unwrap();
         let r = region::merge(&b);
         assert_eq!(r.pos.len(), 480);
         assert_eq!(r.regions.len(), 434);
@@ -1581,7 +1614,7 @@ mod tests {
         assert!(!plain_x.is_empty(), "the unbeveled cap has a +x face");
         let plain: HashSet<_> = cap_keys(&cyl).into_iter().collect();
 
-        let b = bevel(&cyl, 0.006, 1, None).unwrap();
+        let b = bevel(&cyl, 0.006, 1, None, None).unwrap();
         // THE GUARANTEE: the bevel introduces no NEW `x` on the flat interior.
         assert!(
             cap_x(&b).is_subset(&plain_x),
@@ -1602,7 +1635,7 @@ mod tests {
         );
         // A face that is EXACTLY axial to begin with keeps its single key.
         let cube = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
-        let bc = bevel(&cube, 0.2, 1, None).unwrap();
+        let bc = bevel(&cube, 0.2, 1, None, None).unwrap();
         let top: HashSet<_> = bc
             .tris
             .iter()
@@ -1636,15 +1669,15 @@ mod tests {
         // 1.0 case. And a 0.18 x 0.06 x 0.008 bar at width 0.005 clamps to
         // 0.004, half its thickness.
         let cube = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
-        let a = bevel(&cube, 1.5, 1, None).unwrap();
-        let b = bevel(&cube, 1.0, 1, None).unwrap();
+        let a = bevel(&cube, 1.5, 1, None, None).unwrap();
+        let b = bevel(&cube, 1.0, 1, None, None).unwrap();
         assert!((a.signed_volume() - b.signed_volume()).abs() < 1e-12);
         assert!(a.pos.iter().all(|p| p.iter().all(|&x| x.abs() < 1.0 + 1e-12)));
         assert!(approx_has(&a, [0.0, 0.0, 1.0]));
 
         let bar = bm_box([-0.09, -0.03, -0.004], [0.09, 0.03, 0.004]);
-        let c = bevel(&bar, 0.005, 1, None).unwrap();
-        let d = bevel(&bar, 0.004, 1, None).unwrap();
+        let c = bevel(&bar, 0.005, 1, None, None).unwrap();
+        let d = bevel(&bar, 0.004, 1, None, None).unwrap();
         assert!((c.signed_volume() - d.signed_volume()).abs() < 1e-15);
         // the clamp is GLOBAL: a fat body beside a thin one takes the thin
         // one's limit. Measured on a 2-cube unioned with a 0.2-thick slab at
@@ -1670,7 +1703,7 @@ mod tests {
             .unwrap()
             .expect("the bolt union");
         assert!(crate::csg::operand_passes_gate(&u), "the union itself is sound");
-        let b = bevel(&u, 0.004, 1, None).unwrap();
+        let b = bevel(&u, 0.004, 1, None, None).unwrap();
         assert!(
             crate::csg::operand_passes_gate(&b),
             "the beveled bolt must still pass the kernel's own input gate"
@@ -1698,7 +1731,7 @@ mod tests {
         let b = bm_box([0.1, -0.13, -0.02], [1.55, 0.13, 0.12]);
         let c = bm_box([2.35, -0.12, -0.1], [2.72, 0.12, 0.16]);
         let u = crate::csg::fold_union(&[a, b, c]).unwrap().expect("the boom");
-        let r = bevel(&u, 0.03, 4, None).unwrap();
+        let r = bevel(&u, 0.03, 4, None, None).unwrap();
         assert!(is_watertight(&r), "the boom stays closed through the round");
     }
 
@@ -1714,7 +1747,7 @@ mod tests {
         ]
         .into_iter()
         .collect();
-        let b = bevel(&m, 0.2, 1, Some(&sel)).unwrap();
+        let b = bevel(&m, 0.2, 1, Some(&sel), None).unwrap();
         assert!(is_watertight(&b));
         let r = region::merge(&b);
         // 6 originals + 4 chamfers, and no corner face: at each corner exactly

@@ -5503,7 +5503,8 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
 /// `_ENUM_ARG_KEYS` (`evaluator.py:4769`): named args whose value is an enum WORD
 /// (`facing:inward`, `dist:poisson`, …), not a part reference — `_first_name` skips
 /// them so a selector's enum word can never be mistaken for the owning part.
-const ENUM_ARG_KEYS: [&str; 7] = ["facing", "corner", "cap", "ends", "dist", "yaw", "pattern"];
+const ENUM_ARG_KEYS: [&str; 8] =
+    ["facing", "corner", "cap", "ends", "dist", "yaw", "pattern", "made"];
 
 /// The first `Name` referenced anywhere under an expr (`_first_name`,
 /// `evaluator.py:4772`) — the region-owner fallback: the part a selector or surface
@@ -5817,21 +5818,41 @@ fn is_faces_head(head: &Expr) -> bool {
 /// NARROWS to X's faces facing N — the grammar binds `normal:`/`axis:` to the
 /// operand call, so peel it off (bare operand = geo, arg = narrow family). Owner
 /// is None ("search every part").
+///
+/// `faces from X(made: bevel)` keeps the faces that a bevel made on X, and the two
+/// filters combine.
 fn faces_from_region(from_expr: &Expr, env: &mut Env) -> (Value, i64) {
     let mut narrow: Option<[f64; 3]> = None;
+    let mut made: Option<&str> = None;
     let operand: &Expr = match &from_expr.kind {
         ExprKind::Call { head, named, .. } => {
             let get = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+            made = made_word(get("made"));
             match get("normal").or_else(|| get("axis")) {
                 Some(e) => {
                     narrow = Some(sel_vec(e, env));
                     head.as_ref()
                 }
+                None if made.is_some() => head.as_ref(),
                 None => from_expr,
             }
         }
         _ => from_expr,
     };
+    (json!(["region", Value::Null, provenance(operand, made, narrow, env)]), 3)
+}
+
+/// The word of `made:`. The checker refuses a word that is not in `select::MADE_BY`.
+fn made_word(e: Option<&Expr>) -> Option<&str> {
+    match &e?.kind {
+        ExprKind::Name(w) => Some(w),
+        _ => None,
+    }
+}
+
+/// The selector for the faces that `operand` contributed. The key `made` is on the
+/// wire only when the source has the filter.
+fn provenance(operand: &Expr, made: Option<&str>, narrow: Option<[f64; 3]>, env: &mut Env) -> Value {
     let geo = match env.eval(operand).ok().and_then(|v| v.geo().ok()) {
         Some(g) => serde_json::to_value(&g).unwrap_or(Value::Null),
         None => Value::Null,
@@ -5840,7 +5861,10 @@ fn faces_from_region(from_expr: &Expr, env: &mut Env) -> (Value, i64) {
     if let Some(nn) = narrow {
         sel["normal"] = json!([nn[0], nn[1], nn[2]]);
     }
-    (json!(["region", Value::Null, sel]), 3)
+    if let Some(by) = made {
+        sel["made"] = json!(by);
+    }
+    sel
 }
 
 /// Classify a surface-selector `Call` (`call`) with an optional `on` host
@@ -5873,7 +5897,16 @@ fn selector_region(
     // `vocab.SURFACE_SELECTORS` table (`evaluator.py:5018`), and `faces` is NOT in
     // that table — so without the branch the selector fell through to the whole-part
     // fallback and repainted the entire solid.
+    // `faces(s, made: bevel)` is `faces from s(made: bevel)` on the part that holds `s`.
     if h == "faces" {
+        if let Some(by) = made_word(named_get("made")) {
+            let ExprKind::Call { pos, .. } = &call.kind else { return None };
+            let narrow = named_get("normal").map(|e| sel_vec(e, env));
+            let sel = provenance(pos.first()?, Some(by), narrow, env);
+            // the operand of a boolean is no part, and any part can hold its faces
+            let part = owner().filter(|o| names.parts.contains(o));
+            return Some((json!(["region", part, sel]), 3));
+        }
         let normal_e = named_get("normal")?;
         let n = sel_vec(normal_e, env);
         let sel = json!({ "kind": "normal", "normal": [n[0], n[1], n[2]], "family": true });

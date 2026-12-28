@@ -1590,6 +1590,59 @@ def _bevel(obj, width, segments=1):
     return obj
 
 
+_SRC_ATTR = "aitna_src"                # the face that a face of a beveled mesh came from
+
+
+def _made_faces(obj, child, by):
+    """Read the faces of `obj` before the op `by` bevels it. Return the function that stamps
+    each new face with its owner: the FIRST operand of `child` among the faces on both sides
+    of the edge, or among the faces around the vertex for a corner (AF-136).
+
+    Blender copies the attributes of a FACE through a bevel: a new face reads one of the
+    faces that it lies between. (It interpolates those of a vertex.) A new face is not
+    parallel to that source face. Each of its vertices comes from the nearest vertex of the
+    source face, so a face on an edge has two such vertices and a corner has one."""
+    me = obj.data
+    ids = me.attributes.get(PROV_ATTR)
+    if ids is None:
+        return lambda _obj: None
+    owner = G.owner_table(child)
+    around, source, at = {}, [], {}
+    for p in me.polygons:
+        vs = [at.setdefault(tuple(me.vertices[v].co), v) for v in p.vertices]
+        source.append((p.normal.copy(), [(v, me.vertices[v].co.copy()) for v in vs]))
+        for k in [frozenset(e) for e in zip(vs, vs[1:] + vs[:1])] + [frozenset((v,)) for v in vs]:
+            around.setdefault(k, set()).add(ids.data[p.index].value)
+    src = me.attributes.new(_SRC_ATTR, "INT", "FACE")
+    src.data.foreach_set("value", range(len(me.polygons)))
+
+    def claim(obj):
+        me = obj.data
+        src, ids = me.attributes[_SRC_ATTR], me.attributes[PROV_ATTR]
+        for p in me.polygons:
+            normal, vs = source[src.data[p.index].value]
+            if p.normal.dot(normal) > 1.0 - 1e-6:
+                continue                          # the bevel moved the edges of this face
+            near = around.get(frozenset(
+                min(vs, key=lambda q: (q[1] - me.vertices[v].co).length_squared)[0]
+                for v in p.vertices))
+            if near is None:                      # the edge of the source face next to `p`
+                k = min(range(len(vs)), key=lambda k: _seg_dist(
+                    p.center, vs[k][1], vs[(k + 1) % len(vs)][1]))
+                near = around[frozenset((vs[k][0], vs[(k + 1) % len(vs)][0]))]
+            own = min((owner.get(i, (len(owner), i)) for i in near if i), default=None)
+            if own is not None:
+                ids.data[p.index].value = G.made_id(own[1], by)
+        me.attributes.remove(me.attributes[_SRC_ATTR])
+    return claim
+
+
+def _seg_dist(p, a, b):
+    d = b - a
+    t = max(0.0, min(1.0, (p - a).dot(d) / (d.length_squared or 1.0)))
+    return (p - a - d * t).length
+
+
 def _solidify(obj, t):
     if obj is None:                  # an inner op produced nothing (e.g. an empty
         return None                  # section) — drop cleanly, don't AttributeError
@@ -2675,10 +2728,12 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         if segs > 1 and getattr(g, "sel", None) is None and _mesh_plane(obj) is not None:
             bpy.data.objects.remove(obj, do_unlink=True)
             raise ValueError(_loft.NO_ROUND)
+        claim = _made_faces(obj, g.child, G.MADE_BY[segs > 1])
         if getattr(g, "sel", None) is None:
             obj = _bevel(obj, g.width, segs)     # global — all edges
         else:
             obj = _bevel_selective(obj, g.width, g.sel, mat, segs)
+        claim(obj)
         _FIELD.extend(_shade.bevel_field(field, src, _mesh_of(obj), max(1, int(segs))))
         return obj
 

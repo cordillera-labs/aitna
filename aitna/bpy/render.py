@@ -1353,7 +1353,7 @@ def _polys_tubular(obj, caps, facing="outward", rail=None, tol_deg=30.0):
 PROV_FALLBACKS = []
 
 
-def _polys_from_geo(obj, geo, bdir=None):
+def _polys_from_geo(obj, geo, bdir=None, made=None):
     """Boolean PROVENANCE: faces of `obj` contributed by `geo` (the operand a
     union/diff/intersect consumed). FAST PATH — read the `aitna_prov` face id layer
     the realizer stamped (see realize._stamp_prov) and keep faces whose id is in the
@@ -1362,7 +1362,8 @@ def _polys_from_geo(obj, geo, bdir=None):
     faces (id 0) exist and the id set matched none, drop to the proximity probe below."""
     if geo is None:
         return set()
-    ids = G.prov_ids(geo)
+    # `made: bevel` keeps the faces that a bevel made on the operand
+    ids = G.made_ids(geo, made) if made else G.prov_ids(geo)
     a = obj.data.attributes.get(R.PROV_ATTR)
     if ids and a is not None and a.domain == "FACE" and a.data_type == "INT":
         vals = a.data
@@ -1376,6 +1377,8 @@ def _polys_from_geo(obj, geo, bdir=None):
         PROV_FALLBACKS.append((ids, "prov-layer has unknown (0) faces; id set matched none"))
     else:
         PROV_FALLBACKS.append((ids, "prov-layer absent (remesh?) or operand untagged"))
+    if made:                                   # the surface of the operand has no such face
+        return set()
     return _polys_from_geo_proximity(obj, geo, bdir)
 
 
@@ -1467,7 +1470,7 @@ def _select_polys(obj, sel, bdir=None):
         return _polys_tubular(obj, sel.get("caps") or [],
                               sel.get("facing", "outward"), sel.get("rail"))
     if kind == "provenance":
-        polys = _polys_from_geo(obj, sel.get("geo"), bdir)
+        polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"))
         if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
             polys = polys & _polys_by_normal(obj, sel["normal"])
         return polys

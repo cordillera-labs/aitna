@@ -3388,6 +3388,9 @@ class Env:
         # PRINCIPLED selector — stable regardless of realizer polygon order).
         frm = n.clause_expr.get("from")
         src = frm if frm is not None else (n.pos[0] if n.pos else None)
+        if "made" in n.named or isinstance(frm, A.Call) and "made" in frm.named:
+            raise EvalError("`faces(…, made: …)` names faces for a `finish`; it has no "
+                            "chart, so nothing can mount on it")
         nrm = None
         if "normal" in n.named:
             nrm = self._v3(self.eval(n.named["normal"]))
@@ -7045,7 +7048,7 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
 
 # named args whose VALUE is an enum word / policy, never a part reference — `_first_name`
 # must skip them or it grabs e.g. `facing:outward`'s `outward` as the finished part.
-_ENUM_ARG_KEYS = {"facing", "corner", "cap", "ends", "dist", "yaw", "pattern"}
+_ENUM_ARG_KEYS = {"facing", "corner", "cap", "ends", "dist", "yaw", "pattern", "made"}
 
 
 def _first_name(node):
@@ -7074,6 +7077,24 @@ def _first_name(node):
                         walk(x)
     walk(node)
     return found
+
+
+def _provenance(env, operand, filters):
+    """The selector for the faces that `operand` contributed. The key `made` is on the
+    wire only when the source has the filter."""
+    geo = None
+    if env is not None and operand is not None:
+        try:
+            geo = env.eval(operand)
+        except EvalError:
+            geo = None
+    sel = {"kind": "provenance", "geo": geo}
+    narrow = filters.get("normal", filters.get("axis"))
+    if narrow is not None:                    # realizer intersects with the normal family
+        sel["normal"] = _sel_vec(env, narrow)
+    if isinstance(filters.get("made"), A.Name):
+        sel["made"] = filters["made"].id
+    return sel
 
 
 def _finish_owner(node, parts, bindings):
@@ -7339,6 +7360,12 @@ def _finish_target(node, parts: set, bindings: dict, env=None, seat_mats=None,
         h = node.head
         on = node.clause_expr.get("on")
         owner = _finish_owner(on, parts, bindings) if on is not None else None
+        if h == "faces" and "made" in node.named and "from" not in node.clause_expr:
+            # `faces from s(made: …)` on the part that holds `s`. The operand of a
+            # boolean is no part, and any part can hold its faces.
+            sel = _provenance(env, node.pos[0] if node.pos else None, node.named)
+            who = _finish_owner(node, parts, bindings)
+            return ("region", who if who in parts else None, sel)
         if h == "faces" and "normal" in node.named and "from" not in node.clause_expr:
             sel = {"kind": "normal", "normal": _sel_vec(env, node.named["normal"]),
                    "family": True}
@@ -7415,24 +7442,14 @@ def _finish_target(node, parts: set, bindings: dict, env=None, seat_mats=None,
             # the seam floor) without the base's sides. The grammar binds `normal:`
             # (or `axis:`) to the operand call X, not to `faces`, so peel it off
             # here: the bare operand is the provenance geo, the arg is the narrow.
-            narrow = None
+            filters = {}
             if isinstance(from_expr, A.Call) and \
-                    ("normal" in from_expr.named or "axis" in from_expr.named):
-                key = "normal" if "normal" in from_expr.named else "axis"
-                narrow = _sel_vec(env, from_expr.named[key])
+                    not {"normal", "axis", "made"}.isdisjoint(from_expr.named):
+                filters = from_expr.named
                 from_expr = A.Name(from_expr.line, from_expr.col, id=from_expr.head)
-            geo = None
-            if env is not None:
-                try:
-                    geo = env.eval(from_expr)
-                except EvalError:
-                    geo = None
             # provenance owner is unknown (the faces may live in whichever part
             # absorbed the operand) → None means "search every part".
-            sel = {"kind": "provenance", "geo": geo}
-            if narrow is not None:                    # realizer intersects with the normal family
-                sel["normal"] = narrow
-            return ("region", owner, sel)
+            return ("region", owner, _provenance(env, from_expr, filters))
     return ("region", _finish_owner(node, parts, bindings), {"kind": "whole"})
 
 

@@ -5399,3 +5399,26 @@ The table is in
 [agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md).
 `B-FLOAT` becomes `W-FLOAT`, with an exemption for a part that stands on the ground
 plane of the scene. The sweep is not built.
+
+## A bevel belongs to its operand, and `made:` selects it (RULED by Alex 2026-12-28)
+
+A `bevel` after a boolean makes faces that lie on no operand. Rust gave them to nobody, so they kept
+the finish of the part. Blender gave each one to the face on one side of the edge, and the side
+changed with the pose of the part and with the order of the operands (AF-136).
+
+- **The default.** The faces that a `bevel` or a `round` makes belong to the operand whose edge they
+  replace, so `faces from X` includes them. "By default I would assume the cut faces get the same
+  texture and you use a cut selector if you want them different."
+- **Between two operands the FIRST one wins**: the left side of a boolean, the first item of a
+  `weld`. A corner takes the first operand around its vertex. The order of the source is the one
+  order that a pose, a param and a kernel do not change.
+- **The selector is `made:`**, with the words `bevel` and `round`: `faces(s, made: bevel)`,
+  `faces from raw(made: bevel)`. It combines with `normal:`. Another word is `E-ARG`, and a filter
+  that matches no face is `B-FINISH-EMPTY`.
+- **How it is stored.** A new face has the id `made_id(owner, op)`, one number that names both. The
+  provenance layer keeps one number per face through a boolean, so no second layer is necessary.
+  `faces from X` matches the ids of X and the ids made on them.
+- **Not covered.** The seam of `weld(fillet:)` and the blend of `smoothmin` come from a remesh, which
+  drops the operands. `made:` has no word for them.
+
+No corpus asset changed: the finishes of all 334 files have the same areas as before.

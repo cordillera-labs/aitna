@@ -382,7 +382,14 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       Not statically checkable (face geometry isn't in the type); realizer rejects ties.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
-      Faces newly created by round/bevel/weld are not yet separately selectable.
+      A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.
+      Between two operands it belongs to the FIRST one: `a` of `a ∪ b`, `a` of `a ∖ b`, the
+      first item of a `weld`. A corner belongs to the first operand around its vertex.
+faces s made:w · faces from X made:w : → Group(Surface{OneSided,Edges})   w ∈ {bevel, round}
+    † only the faces that the op `w` made on the operand; it combines with `normal:`.
+      Another word is `E-ARG`. A filter that matches no face is `B-FINISH-EMPTY`. The
+      faces have no chart, so they take a `finish` and no mount. The seam of a
+      `weld(fillet:)` has no such word: a remesh makes it, and it drops the operands.
 cylindrical|conical|spherical on s axis:(v) : s:Solid → Surface{OneSided,Edges} (curved face; NON-Planar)
                                 (no `on` ⇒ E-SORT; non-Solid host ⇒ E-SORT)
 

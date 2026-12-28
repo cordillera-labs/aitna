@@ -3068,6 +3068,10 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 *width,
                 *segments,
                 picked.as_deref(),
+                child
+                    .as_deref()
+                    .map(|c| crate::select::Owners::new(c, crate::select::MADE_BY[usize::from(*segments > 1)]))
+                    .as_ref(),
             )?))
         }
 

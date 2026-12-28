@@ -6212,6 +6212,47 @@ def test_revolve_offaxis_and_angled():
         FAIL.append(f"revolve-offaxis/angled: raised {type(exc).__name__}: {exc}")
 
 
+def test_made_selector():
+    """The owner of a face that a `bevel` or a `round` makes, and the selector `made:`
+    (AF-136). `rust/aitna-core/tests/made_selector.rs` holds the same table."""
+    import math as _m
+    root = _m.sqrt(2)
+    cube = 12 * 0.8 * 0.1 * root + 8 * _m.sqrt(3) / 2 * 0.01
+    # a rim of `boss`, a circle of 48 steps and radius 0.3: the chamfer goes 0.02 in or out
+    step, inner = 0.6 * _m.sin(_m.pi / 48), 0.3 * _m.cos(_m.pi / 48)
+
+    def ring(out):
+        return 48 * step * (2 + out / inner) / 2 * 0.02 * root
+    rim, seam = ring(-0.02), ring(0.02)
+    for part, sel, want in (
+            ("raw |> bevel(0.1)", "faces from raw", 6 * 0.64 + cube),
+            ("raw |> bevel(0.1)", "faces from raw(made: bevel)", cube),
+            ("raw |> bevel(0.1)", "faces(p, made: bevel)", cube),
+            ("raw |> bevel(0.1)", "faces(raw, made: bevel)", cube),
+            ("raw |> bevel(0.1)", "faces(p, made: round)", 0),
+            ("raw |> bevel(0.1)", "faces(p, normal: (0, 0, 1), made: bevel)", 0),
+            ("raw |> bevel(0.1)", "faces(p, normal: (0, 1, 1), made: bevel)", 0.08 * root),
+            ("(raw ∪ boss) |> bevel(0.02)", "faces from boss(made: bevel)", rim),
+            ("(raw ∪ boss) |> bevel(0.02) |> rotx(0.7)", "faces from boss(made: bevel)", rim),
+            ("(boss ∪ raw) |> bevel(0.02)", "faces from boss(made: bevel)", rim + seam),
+            ("(boss ∪ raw) |> bevel(0.02) |> rotx(0.7)", "faces from boss(made: bevel)",
+             rim + seam),
+            ("(raw ∖ bore) |> bevel(0.02)", "faces from bore(made: bevel)", 0),
+            ("(raw |> bevel(0.1)) ∖ bore", "faces from raw(made: bevel)", cube),
+            ("raw |> bevel(0.1)", "faces from bore", 0)):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            "t = shape {\n  let raw: Solid = cube(1)\n"
+            "  let boss: Solid = cyl(0.3, 0.8) |> move((0, 0, 0.6))\n"
+            f"  let bore: Solid = cyl(0.15, 3)\n  part p = {part}\n"
+            f"  finish ({sel}) with: material(base_colour: (1, 0, 0))\n}}"), {})
+        me = objs[0].data
+        red = {k for k, m in enumerate(me.materials) if m and m.diffuse_color[1] < 0.01}
+        got = sum(p.area for p in me.polygons if p.material_index in red)
+        (PASS if abs(got - want) < 1e-4 else FAIL).append(
+            f"made: {part}: {sel}: area {got}, want {want}")
+
+
 def test_texture_space_follows_placement():
     # R13/R18: an instance pose is a PLACEMENT, so the `aitna_tex` attribute
     # (the texture-space position every texture mapping reads) leaves it out.
@@ -6325,6 +6366,7 @@ def test_boolean_texture_space():
 
 def main():
     test_boolean_texture_space()
+    test_made_selector()
     test_texture_space_follows_placement()
     test_charted_marks()
     test_relief_fuzz()

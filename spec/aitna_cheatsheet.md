@@ -353,6 +353,13 @@ faces from notch                  a CURVED face a boolean made (provenance) → 
                                   Provenance survives `weld`/∪ folds: after `part chain_run =
                                   weld(links) ∪ end_ring`, `finish (faces from end_ring)` still
                                   paints just the ring.
+                                  A bevel or a round belongs to the operand whose edge it cuts, so
+                                  `faces from end_ring` includes them. Between two operands the
+                                  FIRST one written owns it (`a` of `a ∪ b`, the first in a weld).
+faces(p, made: bevel)             only the faces that a `bevel` made (`made: round` for a `round`):
+                                  `finish (faces(p, made: bevel)) with: steel` is a worn edge.
+                                  `faces from raw(made: bevel)` keeps those of one operand, and
+                                  `normal:` combines with it. For a finish only, not for a mount.
 faces from <halfspace>            the PLANAR face a `halfspace` cut — one selector for BOTH
                                   `finish` AND mount: `surface slant = faces from cutter` then
                                   `finish slant …` OR `grid(…) on slant of {…}` (the slanted cut
@@ -409,6 +416,7 @@ names a feature by MEANING and either finds it or SAYS SO (`B-FINISH-EMPTY`,
 | one specific edge | `(∂ top) ∩ (∂ front)` — the edge two faces share |
 | part of an edge | `edge @ 0.3..0.7` |
 | one face | `faces(s, normal:(0,0,1))`, or `faces from <operand>` for a boolean-made face |
+| the chamfers or the rounds of a part | `faces(p, made: bevel)`, `faces(p, made: round)` |
 | a named boundary | `ribbon.left_rail` |
 | ONE copy of an array to differ | `of [a, a, hero, a]` — vary the copy by POSITION |
 | one copy painted differently | `finish bank with:[m0, m1, …]` — the cycle names each copy |
