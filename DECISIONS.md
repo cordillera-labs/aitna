@@ -5410,8 +5410,6 @@ plane of the scene. BUILT 2026-12-28.
   The other 21 have a part that touches nothing and stands on nothing.
 - **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.
 
-plane of the scene. The sweep is not built.
-
 ## A bevel belongs to its operand, and `made:` selects it (RULED by Alex 2026-12-28)
 
 A `bevel` after a boolean makes faces that lie on no operand. Rust gave them to nobody, so they kept
