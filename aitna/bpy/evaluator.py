@@ -157,6 +157,12 @@ def resolve_to_expr(e, dm):
     return e
 
 
+# The runtime half of the `axis(…)` argument rule; `checker.py` holds the static
+# half. The Rust twin is `eval::AXIS_ARG_MSG`.
+AXIS_ARG_MSG = ("axis(…) needs a straight line — a `segment(a, b)` or a "
+                "direction `(x, y, z)`")
+
+
 def exact_target_expr(e, dm) -> bool:
     """Does a joint target's EXPRESSION admit an exact `axis` / `segment`
     value? The Rust joint layer reads them off the constructors only
@@ -1491,13 +1497,27 @@ class Env:
             if xmd is not None:
                 return XTup.of(("axis", mid, d), xmd)
             return ("axis", mid, d)
-        v = self._v3(s) if isinstance(s, tuple) else (0.0, 0.0, 1.0)
-        if isinstance(s, tuple) and len(s) == 3 and not isinstance(s[0], str):
+        if isinstance(s, tuple) and s and not isinstance(s[0], str):
+            v = self._v3(s)
             xv = XN._ex3(s)
             if xv is not None:
                 z = XN.ZERO
                 return XTup.of(("axis", (0.0, 0.0, 0.0), v), ((z, z, z), xv))
-        return ("axis", (0.0, 0.0, 0.0), v)
+            return ("axis", (0.0, 0.0, 0.0), v)
+        # a Path VALUE that is one straight piece (a transformed segment)
+        pts = None
+        if not isinstance(s, (tuple, int, float, str)):
+            try:
+                pts = self._geo_path_pts(s)
+            except EvalError:
+                pass
+        if pts and len(pts) == 2:
+            a, b = pts
+            return ("axis", tuple((a[k] + b[k]) / 2 for k in range(3)),
+                    tuple(b[k] - a[k] for k in range(3)))
+        # No line can be read here. A default direction would turn the joint
+        # about the wrong line with no diagnostic.
+        raise EvalError(AXIS_ARG_MSG)
 
     # A FRAME value is ("frame", origin, normal, up, right): a point of attachment
     # plus an orthonormal basis.  `normal` is the default joint axis (so a joint
@@ -6688,8 +6708,10 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                                  (a[2] + b[2]) / 2)
                         axis = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
                         pivx = axx = None        # a rail's chord is INEXACT
-            except EvalError:
-                pass
+            except EvalError as e:
+                if str(e) == AXIS_ARG_MSG:
+                    print(f"  ! joint '{st.name}': {e}")
+                    EVAL_SKIPS.append((sd.name, f"joint {st.name}", str(e)))
         if st.reversed:
             # D8: the rotation SIGN is a free authoring param — default is RH
             # about the port's outward normal; `reversed` picks the other
