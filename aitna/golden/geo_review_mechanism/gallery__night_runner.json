@@ -63,7 +63,7 @@
     "wheel_rear_right__spokes",
     "wheel_rear_right__tire"
   ],
-  "pieces": 10,
+  "pieces": 11,
   "rel": "aitna/gallery/night_runner.aitna",
   "shape": "night_runner",
   "tier": "mechanism"
