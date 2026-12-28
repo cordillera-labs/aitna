@@ -1869,7 +1869,8 @@ pub fn normal_rgb(slope_u: f64, slope_v: f64) -> [u8; 3] {
 /// Convert an authored procedural height field to a glTF tangent-space normal
 /// texture. The height is the [`luminance`] of the pattern, and the gradient is
 /// a central difference per UV unit of `unit_m` metres, so the result does not
-/// depend on `px`.
+/// depend on `px`. Row 0 is `v = 0`, so `v` runs DOWN the image, and glTF's green
+/// axis points up it: the slope along the bitangent is `-dh/dv`.
 pub fn bake_normal(spec: &TexSpec, px: u32, unit_m: f64) -> Image {
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
     let eps = 0.5 / px as f64;
@@ -1882,7 +1883,7 @@ pub fn bake_normal(spec: &TexSpec, px: u32, unit_m: f64) -> Image {
             let dh_dv = (height(u, v + eps) - height(u, v - eps)) / (2.0 * eps);
             rgb.extend_from_slice(&normal_rgb(
                 slope_of(dh_du, unit_m),
-                slope_of(dh_dv, unit_m),
+                slope_of(-dh_dv, unit_m),
             ));
         }
     }

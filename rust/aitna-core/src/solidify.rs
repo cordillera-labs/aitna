@@ -199,7 +199,7 @@ fn even_scales(m: &Mesh, vn: &[Vec3]) -> Vec<f64> {
 
 /// The boundary edges of a triangle mesh — those used by exactly ONE triangle —
 /// each in its own triangle's loop direction.
-fn boundary_edges(m: &Mesh) -> Vec<(u32, u32)> {
+pub(crate) fn boundary_edges(m: &Mesh) -> Vec<(u32, u32)> {
     use std::collections::HashMap;
     let mut seen: HashMap<(u32, u32), (i32, (u32, u32))> = HashMap::new();
     for t in &m.tris {

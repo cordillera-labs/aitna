@@ -16,6 +16,7 @@ from . import geo as G
 from .. import rigmath as _rigmath
 from .. import coplanar as _coplanar
 from . import curve as _curve
+from . import shade as _shade
 from . import loft as _loft
 
 _CYL_SEG = 48
@@ -109,9 +110,60 @@ def _mesh_pts(path):
     unscaled — there is no piece to rescale."""
     if not path.pieces:
         return path.pts
-    steps = [n if isinstance(pc, G.Line) else _scaled(n)
-             for pc, n in ((pc, _curve.canonical_steps(pc)) for pc in path.pieces)]
-    return _curve.sample_pieces(path.pieces, steps=steps)
+    return _curve.sample_pieces(path.pieces, steps=_mesh_steps(path))
+
+
+def _mesh_steps(path):
+    """The step count of each piece of `path`, at the active profile."""
+    return [n if isinstance(pc, G.Line) else _scaled(n)
+            for pc, n in ((pc, _curve.canonical_steps(pc)) for pc in path.pieces)]
+
+
+def _mesh_sides(path, mat):
+    """The tangents of the denoted curve at the two ends of each step of
+    `_mesh_pts(path)`, after `mat` (`shade.path_sides`)."""
+    return _shade.xform_sides(
+        _shade.path_sides(path.pieces, _mesh_pts(path), _mesh_steps(path)), mat)
+
+
+# --------------------------------------------------------------------------- #
+#  the shading normals of the part under construction (`shade.py`)             #
+# --------------------------------------------------------------------------- #
+# The smooth surfaces that the nodes realized so far describe, in the frame of the
+# meshes they made. The matrix goes DOWN the tree, so every leaf of a part records its
+# facets in one frame, and a boolean or a join has nothing to do. Rust keeps the same
+# field on the mesh (`Mesh::field`), because its transforms go up the tree.
+_FIELD = _shade.NormalField()
+
+
+@contextlib.contextmanager
+def _own_field():
+    """Collect the field of a nested `realize` apart from the part's field: a profile in
+    its own frame, a selector's copy of a solid, or the child of an op that replaces
+    its surface. The caller merges what it needs."""
+    global _FIELD
+    saved, _FIELD = _FIELD, _shade.NormalField()
+    try:
+        yield _FIELD
+    finally:
+        _FIELD = saved
+
+
+def _mesh_of(obj):
+    return ([tuple(v.co) for v in obj.data.vertices],
+            [tuple(p.vertices) for p in obj.data.polygons])
+
+
+def _posed_field(field, mat):
+    """Merge a field recorded in a profile's or a rail's own frame."""
+    field.transform(mat)
+    _FIELD.extend(field)
+
+
+def _loop_sides(field, pts):
+    """The outline tangents of each step of a closed loop of a flat region."""
+    pts = [tuple(p) for p in pts]
+    return [field.side(a, b) for a, b in zip(pts, pts[1:] + pts[:1])]
 
 
 def _bake(bm, mat: G.Mat4, local=None):
@@ -637,6 +689,12 @@ def _extrude_wall(prof_geo, height, mat):
         bm.faces.new([bot[i], bot[i + 1], top[i + 1], top[i]])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
+    field = _shade.NormalField()
+    for i, (t0, t1) in enumerate(_mesh_sides(base, pmat)):
+        (a, b), up = pts[i:i + 2], (0.0, 0.0, height)
+        n0, n1 = _shade.cross(t0, up), _shade.cross(t1, up)
+        field.push_poly([a, b, _shade.add(b, up), _shade.add(a, up)], [n0, n1, n1, n0])
+    _posed_field(field, mat)
     obj = _obj_from_bm(bm, "extrude_wall")
     _xform_mesh(obj, mat, local=pts + [(p[0], p[1], p[2] + height) for p in pts])
     return obj
@@ -656,10 +714,12 @@ def _unwrap_xf(g):
 
 
 def _profile_section(prof_geo):
-    """Reduce a sweep profile to `(verts2d, loops, faces)` for lofting along a rail.
+    """Reduce a sweep profile to `(verts2d, loops, faces, sides)` for lofting along a rail.
       verts2d : 2-D section coords (the profile's X,Y; Z is the section plane)
       loops   : list of (ordered vert-index list, closed?) to bridge into walls
       faces   : end-cap polygons (only for a closed section that bounds an area)
+      sides   : for each loop, the tangents of the denoted outline at the two ends of
+                each step (`shade.path_sides`); empty for the fallback section
 
     Two kinds of profile, matching the checker's typing exactly:
       • a Path (circle/rect/polyline/catmull, possibly transformed) — its points ARE
@@ -680,7 +740,8 @@ def _profile_section(prof_geo):
     if isinstance(base, tuple) and len(base) == 3 and base[0] == "segment":
         a, b = base[1], base[2]
         pa, pb = mat.xform_point(a), mat.xform_point(b)
-        return [(pa[0], pa[1]), (pb[0], pb[1])], [([0, 1], False)], []
+        return ([(pa[0], pa[1]), (pb[0], pb[1])], [([0, 1], False)], [],
+                [_shade.path_sides([], [pa, pb])])
     if base is not None and type(base).__name__ == "Path":
         # a Path PROFILE (an outline) → a Surface, NEVER a solid: no end caps. An open
         # path gives a ribbon/wall; a closed outline (circle/rect) gives a tube SHELL.
@@ -691,9 +752,10 @@ def _profile_section(prof_geo):
             pts = pts[:-1]                    # drop the repeated closing point
         verts2d = [(p[0], p[1]) for p in pts]
         idx = list(range(len(verts2d)))
-        return verts2d, [(idx, closed)], []
+        return verts2d, [(idx, closed)], [], [_mesh_sides(base, mat)]
 
-    prof = realize(prof_geo, G.Mat4()) if prof_geo is not None else None
+    with _own_field() as field:
+        prof = realize(prof_geo, G.Mat4()) if prof_geo is not None else None
     if prof is not None and prof.data.polygons:
         me = prof.data
         verts2d = [(v.co.x, v.co.y) for v in me.vertices]
@@ -702,14 +764,15 @@ def _profile_section(prof_geo):
         pbm.from_mesh(me)
         pbm.edges.ensure_lookup_table()
         loops = [(L, True) for L in _profile_loops(pbm, base)]
+        sides = [_loop_sides(field, [me.vertices[i].co for i in L]) for L, _ in loops]
         pbm.free()
         bpy.data.objects.remove(prof, do_unlink=True)
-        return verts2d, loops, faces
+        return verts2d, loops, faces, sides
     if prof is not None:
         bpy.data.objects.remove(prof, do_unlink=True)
     # neither a face nor a path → small square section so the sweep still builds.
     return ([(-0.025, -0.025), (0.025, -0.025), (0.025, 0.025), (-0.025, 0.025)],
-            [([0, 1, 2, 3], True)], [(0, 1, 2, 3)])
+            [([0, 1, 2, 3], True)], [(0, 1, 2, 3)], [])
 
 
 def _open_profile_obj(prof_geo, mat=None):
@@ -738,7 +801,19 @@ def _open_profile_obj(prof_geo, mat=None):
     return _obj_from_bm(bm, "revolve_profile")
 
 
-def _bm_sweep(prof_geo, rail_pts, check=False):
+def _open_meridian(prof_geo):
+    """`(points, step tangents, closed)` of the chain `_open_profile_obj` builds."""
+    base, xf = _unwrap_xf(prof_geo)
+    if type(base).__name__ == "Path":
+        pts, sides = [tuple(xf.xform_point(p)) for p in _mesh_pts(base)], _mesh_sides(base, xf)
+    else:
+        pts = [tuple(xf.xform_point(p)) for p in base[1:]]
+        sides = _shade.path_sides([], pts)
+    closed = _shade.length(_shade.sub(pts[0], pts[-1])) < 1e-6
+    return pts[:-1] if closed else pts, sides, closed
+
+
+def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None):
     """Sweep a profile along a polyline rail. The profile may be a flat REGION
     (disc/quad/ngon/polygon/annulus/sector/planar-CSG → a solid tube) OR a Path:
     a CLOSED path (circle/rect) → a tube, an OPEN path (polyline/catmull, e.g. an
@@ -747,7 +822,9 @@ def _bm_sweep(prof_geo, rail_pts, check=False):
     _profile_section).
 
     `check` REFUSES a tube whose wall folds through itself (`_check_walls`). It is
-    false for an `Edges` rail — an edge trace is decoration, not an operand."""
+    false for an `Edges` rail — an edge trace is decoration, not an operand.
+
+    `field` receives the wall's normals. `rail_sides` holds the rail's step tangents."""
     pts = [Vector(p) for p in rail_pts]
     if len(pts) < 2:
         return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.01))
@@ -759,11 +836,12 @@ def _bm_sweep(prof_geo, rail_pts, check=False):
     rail_closed = len(pts) > 2 and (pts[0] - pts[-1]).length < 1e-6
     if rail_closed:
         pts = pts[:-1]
-    verts2d, loops, faces = _profile_section(prof_geo)
+    verts2d, loops, faces, sides = _profile_section(prof_geo)
 
     bm = bmesh.new()
+    frames = _section_frames(pts, rail_closed)
     rings = [[bm.verts.new(P + u * x + v * y) for (x, y) in verts2d]
-             for (P, u, v) in _section_frames(pts, rail_closed)]
+             for (P, u, v) in frames]
     # arc-length U per ring (normalized 0..1 ALONG the rail) — the coordinate a
     # travelling emissive trace scrolls along. V wraps around the section. Continuous
     # across an assembled polyline (M1), so a trace flows smoothly down the whole edge.
@@ -789,6 +867,10 @@ def _bm_sweep(prof_geo, rail_pts, check=False):
                 vp, vq = p / nsec, q / nsec
                 for lp, (uu, vv) in zip(f.loops, ((ui, vp), (ui, vq), (uj, vq), (uj, vp))):
                     lp[uv].uv = (uu, vv)
+    if field is not None:
+        _sweep_field(field, rings, frames, loops, sides,
+                     rail_sides or _shade.path_sides([], [tuple(p) for p in rail_pts]),
+                     rail_closed)
     # The refusal is decided HERE, on the wall faces alone and before the caps join
     # them — see `_check_walls` for why the caps must stay out of it.
     if check and faces:
@@ -800,6 +882,38 @@ def _bm_sweep(prof_geo, rail_pts, check=False):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     return bm
+
+
+def _sweep_field(field, rings, frames, loops, sides, rail_sides, rail_closed):
+    """Record the wall of a sweep (`realize.rs::bm_sweep` states the rule): the normal at
+    a ring is normal to the outline tangent, posed by the ring's frame, and to the
+    direction ALONG the wall. That is the rail tangent where the rail is smooth at the
+    ring, and the wall edge at a corner of the rail."""
+    n, span = len(rings), len(rail_sides)
+    co = [[tuple(v.co) for v in ring] for ring in rings]
+
+    def along(i, end):
+        own = rail_sides[i][end]
+        j = i + 1 if end else i - 1
+        if not rail_closed and not 0 <= j < span:
+            return own
+        near = rail_sides[j % span][1 - end]
+        return own if _shade.smooth_join(*((own, near) if end else (near, own))) else None
+
+    def posed(i, t):
+        _, u, v = frames[i]
+        return _shade.add(_shade.muls(tuple(u), t[0]), _shade.muls(tuple(v), t[1]))
+
+    for i in range(span):
+        i1 = (i + 1) % n
+        a, b, da, db = co[i], co[i1], along(i, 0), along(i, 1)
+        for (loop, _), steps in zip(loops, sides):
+            for k, (tp, tq) in enumerate(steps):
+                p, q = loop[k], loop[(k + 1) % len(loop)]
+                wp, wq = _shade.sub(b[p], a[p]), _shade.sub(b[q], a[q])
+                field.push_poly([a[p], a[q], b[q], b[p]], [
+                    _shade.cross(posed(i, tp), da or wp), _shade.cross(posed(i, tq), da or wq),
+                    _shade.cross(posed(i1, tq), db or wq), _shade.cross(posed(i1, tp), db or wp)])
 
 
 def _tri_crosses(p, q):
@@ -1452,6 +1566,16 @@ def _solidify(obj, t):
     return obj
 
 
+def _solidified(field, obj, op):
+    """Run the SOLIDIFY op on `obj` and record the field of the result."""
+    if obj is None:
+        return None
+    src = _mesh_of(obj)
+    obj = op(obj)
+    _FIELD.extend(_shade.solidify_field(field, src, _mesh_of(obj)[0]))
+    return obj
+
+
 def _shell(obj, t):
     """Hollow a closed Solid to a wall of thickness `t` (Solidify gives the closed
     mesh an inner skin, so the wall reads from any cut/opening)."""
@@ -1581,23 +1705,28 @@ def _hull(objs):
 def _profile_loops_3d(geo):
     """The 3-D boundary vertex loops of a profile (its own transform baked) — a
     Prim/Surface region via its realized face, a Path via its point chain (realize
-    returns None for a bare Path). Used by loft to skin between two profiles."""
-    obj = realize(geo, G.Mat4()) if geo is not None else None
+    returns None for a bare Path). Used by loft to skin between two profiles.
+    Each loop comes with the outline tangents of its steps."""
+    with _own_field() as field:
+        obj = realize(geo, G.Mat4()) if geo is not None else None
     if obj is not None and obj.data.polygons:
         bm = bmesh.new(); bm.from_mesh(obj.data)
         bm.verts.ensure_lookup_table(); bm.edges.ensure_lookup_table()
         loops = [[bm.verts[i].co.copy() for i in L]
                  for L in _profile_loops(bm, _unwrap_xf(geo)[0])]
         bm.free(); bpy.data.objects.remove(obj, do_unlink=True)
-        return loops
+        return [(L, _loop_sides(field, L)) for L in loops]
     if obj is not None:
         bpy.data.objects.remove(obj, do_unlink=True)
     base, mat = _unwrap_xf(geo) if geo is not None else (None, G.Mat4())
     if base is not None and type(base).__name__ == "Path":
         pts = [Vector(mat.xform_point(p)) for p in _mesh_pts(base)]
+        sides = _mesh_sides(base, mat)
         if len(pts) > 2 and (pts[0] - pts[-1]).length < 1e-6:
             pts = pts[:-1]
-        return [pts]
+        elif pts:                       # the loft closes an open chain with a line
+            sides += _shade.path_sides([], [tuple(pts[-1]), tuple(pts[0])])
+        return [(pts, sides)]
     return []
 
 
@@ -1615,14 +1744,15 @@ def _piece_steps(pc):
     return n if isinstance(pc, G.Line) else _scaled(n)
 
 
-def _bm_loft(a_geo, b_geo):
+def _bm_loft(a_geo, b_geo, field=None):
     """Skin between two profiles. By SORT: two FILLED regions (disc/quad) → a capped
     Solid; two CLOSED loops with a Path outline (circle/…) → an uncapped tube; two OPEN
     Paths → a sheet (mirrors the sweep/extrude rule). A profile that has nothing to loft
     is refused. Mismatched vert counts of two closed loops are bridged best-effort."""
     sa, sb = _loft.path_section(a_geo), _loft.path_section(b_geo)
     if sa and sb and _loft.topology(sa[0], sb[0]) == "open":
-        return _bm_loft_sheet(_loft.sheet_pairs(sa[1], sb[1], _piece_steps))
+        return _bm_loft_sheet(_loft.sheet_pairs(sa[1], sb[1], _piece_steps),
+                              _loft.sheet_sides(sa[1], sb[1], _piece_steps), field)
     la, lb = _profile_loops_3d(a_geo), _profile_loops_3d(b_geo)
     for loops, which in ((la, "first"), (lb, "second")):
         if not loops:
@@ -1631,30 +1761,40 @@ def _bm_loft(a_geo, b_geo):
         if sec and _loft.kind(sec[0]) == "open":
             raise ValueError(_loft.TOPOLOGY_MSG)
     for loops, which in ((la, "first"), (lb, "second")):
-        if len(loops[0]) < 3:
+        if len(loops[0][0]) < 3:
             raise ValueError(_loft.short_ring_msg(which))
     bm = bmesh.new()
-    va = [bm.verts.new(p) for p in la[0]]
-    vb = [bm.verts.new(p) for p in lb[0]]
+    va = [bm.verts.new(p) for p in la[0][0]]
+    vb = [bm.verts.new(p) for p in lb[0][0]]
     if _is_fill(a_geo) and _is_fill(b_geo):          # both filled → capped Solid
         bm.faces.new(va)
         bm.faces.new(list(reversed(vb)))
         edges = [e for e in bm.edges if e.is_boundary]
-        bmesh.ops.bridge_loops(bm, edges=edges)
+        band = bmesh.ops.bridge_loops(bm, edges=edges)["faces"]
     else:                                            # an outline → uncapped tube
         ea = [bm.edges.new((va[i], va[(i + 1) % len(va)])) for i in range(len(va))]
         eb = [bm.edges.new((vb[i], vb[(i + 1) % len(vb)])) for i in range(len(vb))]
-        bmesh.ops.bridge_loops(bm, edges=ea + eb)
+        band = bmesh.ops.bridge_loops(bm, edges=ea + eb)["faces"]
+    if field is not None:
+        _band_field(field, band, (va, la[0][1]), (vb, lb[0][1]))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     return bm
 
 
-def _bm_loft_sheet(pairs):
+def _band_field(field, faces, *rings):
+    """Record a ruled band between two rings of bmesh vertices, each `(verts, sides)`."""
+    ring = {tuple(v.co): (r, i, sides)
+            for r, (vs, sides) in enumerate(rings) for i, v in enumerate(vs)}
+    field.extend(_shade.band_field([[tuple(v.co) for v in f.verts] for f in faces], ring))
+
+
+def _bm_loft_sheet(pairs, sides=(), field=None):
     """The open sheet between two paired sections: one quad for each step, wound to
     the side that the chart calls the front (`chart._loft_ribbon`, profile × ruling).
     `recalc_face_normals` must not run here: on an open sheet it picks a side by a
-    heuristic. Two equal consecutive samples share one vertex."""
+    heuristic. Two equal consecutive samples share one vertex. `sides` holds the
+    section tangents of each step (`loft.sheet_sides`)."""
     bm = bmesh.new()
     cols = []
     for side in (0, 1):
@@ -1668,29 +1808,34 @@ def _bm_loft_sheet(pairs):
         vs = list(dict.fromkeys((a[k], a[k + 1], b[k + 1], b[k])))
         if len(vs) >= 3:
             bm.faces.new(vs)
+            if field is not None:
+                field.push_poly(*_shade.sheet_facet(pairs[k], pairs[k + 1], sides[k]))
     bm.normal_update()
     return bm
 
 
-def _bm_skin(profiles):
+def _bm_skin(profiles, field=None):
     """A surface skinned THROUGH N profiles: bridge each consecutive pair of boundary
     loops (bmesh handles differing vertex counts). Uncapped — the checker types `skin`
     as a Surface (add a `fill`/cap for a closed solid). Needs ≥2 usable profiles."""
     loops = []
     for p in profiles:
         L = _profile_loops_3d(p)
-        if L and len(L[0]) >= 3:
+        if L and len(L[0][0]) >= 3:
             loops.append(L[0])
     if len(loops) < 2:
         return None
     bm = bmesh.new()
-    ring_edges = []
-    for pts in loops:
+    ring_edges, rings = [], []
+    for pts, sides in loops:
         vs = [bm.verts.new(pt) for pt in pts]
+        rings.append((vs, sides))
         ring_edges.append([bm.edges.new((vs[i], vs[(i + 1) % len(vs)]))
                            for i in range(len(vs))])
     for i in range(len(ring_edges) - 1):
-        bmesh.ops.bridge_loops(bm, edges=ring_edges[i] + ring_edges[i + 1])
+        got = bmesh.ops.bridge_loops(bm, edges=ring_edges[i] + ring_edges[i + 1])
+        if field is not None:
+            _band_field(field, got["faces"], rings[i], rings[i + 1])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     return bm
@@ -1767,9 +1912,11 @@ def _bridge(obj_a, obj_b):
     # open both solids at the selected caps, then bridge the resulting boundary loops.
     bmesh.ops.delete(bm, geom=[pa, pb], context="FACES_ONLY")
     edges = [e for e in bm.edges if e.is_boundary]
-    bmesh.ops.bridge_loops(bm, edges=edges)
+    band = bmesh.ops.bridge_loops(bm, edges=edges)["faces"]
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
+    # the band joins two loops of mesh vertices, and their curves are not known
+    _shade.crease([[tuple(v.co) for v in f.verts] for f in band], _FIELD)
     return _obj_from_bm(bm, "bridge")
 
 
@@ -1984,7 +2131,8 @@ def _raw_segments(g, mat):
     """World-space edge segments selected by a non-shared `Edges` node → list of
     ((x,y,z),(x,y,z)). Realizes the source solid with `mat` (so coords are world)."""
     if g.by == "boundary":
-        obj = realize(_face_host(g.child), mat)
+        with _own_field():
+            obj = realize(_face_host(g.child), mat)
         if obj is None:
             return []
         bm = bmesh.new(); bm.from_mesh(obj.data); bm.normal_update()
@@ -2008,7 +2156,8 @@ def _raw_segments(g, mat):
                 segs.append((tuple(e.verts[0].co), tuple(e.verts[1].co)))
         bm.free(); bpy.data.objects.remove(obj, do_unlink=True)
         return segs
-    obj = realize(g.child, mat)
+    with _own_field():
+        obj = realize(g.child, mat)
     if obj is None:
         return []
     bm = bmesh.new(); bm.from_mesh(obj.data); bm.normal_update()
@@ -2383,6 +2532,10 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
     if t == "Prim":
         loc = []
         bm = _bm_prim(g, _loc=loc)
+        bm.verts.index_update()
+        _posed_field(_shade.prim_field(
+            g.kind, g.params, loc or [tuple(v.co) for v in bm.verts],
+            [tuple(v.index for v in f.verts) for f in bm.faces]), mat)
         _bake(bm, mat, local=loc or None)
         return _obj_from_bm(bm, g.kind)
 
@@ -2398,6 +2551,8 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         bm.normal_update()
         _bake(bm, mat, local=[tuple(v) for v in g.verts])
         obj = _obj_from_bm(bm, "mark")
+        # a relief arrives as faces alone, so its smooth pieces are not known
+        _shade.crease(_shade.mesh_polys(obj.data)[0], _FIELD)
         if getattr(g, "spans", None):
             # region reliefs: PER-FACE provenance (each face belongs to its most
             # specific contributing mark) — pre-stamped here, so the bottom-up
@@ -2419,13 +2574,17 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         return obj
 
     if t == "Bevel":
-        obj = realize(g.child, mat)
+        with _own_field() as field:
+            obj = realize(g.child, mat)
         if obj is None:
             return None
-        segs = getattr(g, "segments", 1)
+        segs, src = getattr(g, "segments", 1), _mesh_of(obj)
         if getattr(g, "sel", None) is None:
-            return _bevel(obj, g.width, segs)    # global — all edges
-        return _bevel_selective(obj, g.width, g.sel, mat, segs)
+            obj = _bevel(obj, g.width, segs)     # global — all edges
+        else:
+            obj = _bevel_selective(obj, g.width, g.sel, mat, segs)
+        _FIELD.extend(_shade.bevel_field(field, src, _mesh_of(obj), max(1, int(segs))))
+        return obj
 
     if t == "Op":
         a = realize(g.a, mat, True)
@@ -2489,6 +2648,7 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         if r > 0 and base is not None:
             try:
                 base = _sdf_close(base, r)         # rolling-ball fillet (closing)
+                _shade.crease(_shade.mesh_polys(base.data)[0], _FIELD)
             except Exception as exc:
                 print(f"  ! weld fillet (close) failed ({exc}); leaving hard union")
         return base
@@ -2499,16 +2659,19 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         if a is None: return b
         if b is None: return a
         try:
-            return _sdf_smin(a, b, g.k)            # true SDF smooth-minimum
+            obj = _sdf_smin(a, b, g.k)             # true SDF smooth-minimum
+            _shade.crease(_shade.mesh_polys(obj.data)[0], _FIELD)
+            return obj
         except Exception as exc:
             print(f"  ! smoothmin failed ({exc}); leaving hard union")
             return _join([a, b])
 
     if t == "Extrude":
-        obj = realize(g.profile, mat)
+        with _own_field() as field:
+            obj = realize(g.profile, mat)
         if obj is None:                      # an OPEN Path profile → a ruled WALL (no caps)
             return _extrude_wall(g.profile, g.height, mat)
-        return _solidify(obj, g.height)
+        return _solidified(field, obj, lambda o: _solidify(o, g.height))
 
     if t == "Sweep":
         if type(g.rail).__name__ == "Edges":
@@ -2522,10 +2685,15 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
             for pts in _edges_paths(g.rail, mat):
                 if len(pts) < 2:
                     continue
-                objs.append(_obj_from_bm(_bm_sweep(g.profile, pts), "edge_tube"))
+                objs.append(_obj_from_bm(
+                    _bm_sweep(g.profile, pts, rail_sides=_shade.edge_sides(pts),
+                              field=_FIELD), "edge_tube"))
             return _join([o for o in objs if o is not None])
         rail_pts = _mesh_pts(g.rail) if g.rail else []
-        bm = _bm_sweep(g.profile, rail_pts, check=True)
+        field = _shade.NormalField()
+        bm = _bm_sweep(g.profile, rail_pts, check=True, field=field,
+                       rail_sides=_mesh_sides(g.rail, G.Mat4()) if g.rail else None)
+        _posed_field(field, mat)
         _bake(bm, mat)
         return _obj_from_bm(bm, "sweep")
 
@@ -2538,23 +2706,37 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         return None  # a bare path is not renderable on its own
 
     if t == "Shell":
-        return _shell(realize(g.child, mat), g.thickness)
+        with _own_field() as field:
+            obj = realize(g.child, mat)
+        return _solidified(field, obj, lambda o: _shell(o, g.thickness))
 
     if t == "Offset":
-        child = realize(g.child, mat)
+        with _own_field() as field:
+            child = realize(g.child, mat)
         if child is None:
             return None
         # an OPEN surface (ribbon/sheet) offsets as a sheet (contour or parallel);
         # a closed Solid uses the Minkowski SDF offset.
         if _is_open_mesh(child):
-            return _surface_offset(child, g.distance)
-        return _sdf_offset(child, g.distance)
+            src = _mesh_of(child)
+            obj = _surface_offset(child, g.distance)
+            _FIELD.extend(_shade.offset_field(field, src, _mesh_of(obj)[0]))
+            return obj
+        obj = _sdf_offset(child, g.distance)
+        _shade.crease(_shade.mesh_polys(obj.data)[0], _FIELD)
+        return obj
 
     if t == "Hull":
-        return _hull([realize(it, mat) for it in g.items])
+        with _own_field() as field:
+            obj = _hull([realize(it, mat) for it in g.items])
+        # the hull of flat solids is a polytope; one of a curved solid has no facet map
+        if obj is not None and field.patches:
+            _shade.crease(_shade.mesh_polys(obj.data)[0], _FIELD)
+        return obj
 
     if t == "Loft":
-        bm = _bm_loft(g.a, g.b)
+        bm = _bm_loft(g.a, g.b, field := _shade.NormalField())
+        _posed_field(field, mat)
         _bake(bm, mat)
         return _obj_from_bm(bm, "loft")
 
@@ -2569,9 +2751,10 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         return _fracture(realize(g.child, mat), g)
 
     if t == "Skin":
-        bm = _bm_skin(g.profiles)
+        bm = _bm_skin(g.profiles, field := _shade.NormalField())
         if bm is None:
             return None
+        _posed_field(field, mat)
         _bake(bm, mat)
         return _obj_from_bm(bm, "skin")
 
@@ -2580,10 +2763,15 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         # bounds). `circle`/`rect`/closed `polyline` are Paths; their loop caps to a
         # face. Loop is in the profile's local space; bake the outer transform after.
         loops = _profile_loops_3d(g.child)
-        if not loops or len(loops[0]) < 3:
+        if not loops or len(loops[0][0]) < 3:
             return None
         bm = bmesh.new()
-        vs = [bm.verts.new(p) for p in loops[0]]
+        ring, sides = loops[0]
+        field = _shade.NormalField()
+        for a, b, t in zip(ring, ring[1:] + ring[:1], sides):
+            field.push_rim(tuple(a), tuple(b), t)
+        _posed_field(field, mat)
+        vs = [bm.verts.new(p) for p in ring]
         try:
             bm.faces.new(vs)
         except ValueError:
@@ -2662,7 +2850,8 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         # mat)` would) moves a translated/instanced revolve off the Z axis before the
         # SCREW, which then spins it about the wrong axis — it collapses onto the origin
         # at a bogus radius. So realize the profile local, screw, and transform after.
-        obj = realize(g.profile, G.Mat4())
+        with _own_field() as field:
+            obj = realize(g.profile, G.Mat4())
         filled_profile = obj is not None
         if filled_profile:
             # FILLED-Surface profile: `realize` returns a triangle FAN (see
@@ -2680,10 +2869,13 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
             bm.faces.ensure_lookup_table()
             bmesh.ops.dissolve_faces(bm, faces=bm.faces[:])
             bm.to_mesh(obj.data)
+            meridians = [[tuple(v.co) for v in f.verts] for f in bm.faces]
+            meridians = [(c, _loop_sides(field, c), True) for c in meridians]
             bm.free()
             obj.data.update()
         else:                                 # OPEN profile (Path/segment) → a lathed shell
             obj = _open_profile_obj(g.profile)
+            meridians = [_open_meridian(g.profile)] if obj is not None else []
         if obj is None:
             return None
         # the lathe makes its vertices in the profile's own frame; its texture
@@ -2713,6 +2905,9 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
             bm.free()
             obj.data.update()
         _orient_lathe(obj, g.angle)
+        polys = _shade.mesh_polys(obj.data)[0]
+        for chain, sides, closed in meridians:
+            _posed_field(_shade.lathe_field(polys, chain, sides, closed), mat)
         _xform_mesh(obj, mat)
         return obj
 
@@ -4184,6 +4379,7 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
     materials can be keyframed (material-channel animation on an instrument panel)."""
     objs = []
     for name, g in parts:
+        _FIELD.__init__()                 # the smooth surfaces of this part alone
         try:
             grp, base = unwrap_group(g) if (cycles and name in cycles and mat_for) else (None, None)
             if grp is not None:
@@ -4199,5 +4395,6 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
         if o is not None:
             o.name = name
             tex_frame(o)
+            _shade.apply(o, _FIELD)
             objs.append(o)
     return objs

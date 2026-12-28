@@ -152,6 +152,69 @@ pub(crate) fn line_pieces(pts: &[[f64; 3]]) -> Vec<Piece> {
         .collect()
 }
 
+/// The exact curve behind the sampled points of one `Path` of a part. The wire
+/// leaves `Path.pieces` out, so the compiler keeps the pair beside the part's
+/// `geo` (`PartNode::curves`), and the realizer finds the pieces by the points.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Curve {
+    pub pts: Vec<[f64; 3]>,
+    pub pieces: Vec<Piece>,
+}
+
+impl Geo {
+    /// The nodes that this node's GEOMETRY reads, in field order.
+    pub fn children_mut(&mut self) -> Vec<&mut Geo> {
+        match self {
+            Geo::Xf { child, .. }
+            | Geo::Offset { child, .. }
+            | Geo::Fracture { child, .. }
+            | Geo::Shell { child, .. }
+            | Geo::Faces { child, .. } => child.as_deref_mut().into_iter().collect(),
+            Geo::Group { items, .. } | Geo::Weld { items, .. } => items.iter_mut().collect(),
+            Geo::Smin { a, b, .. }
+            | Geo::Op { a, b, .. }
+            | Geo::Loft { a, b }
+            | Geo::Bridge { a, b } => a.as_deref_mut().into_iter().chain(b.as_deref_mut()).collect(),
+            Geo::Bevel { child, sel, .. } => {
+                child.as_deref_mut().into_iter().chain(sel.as_deref_mut()).collect()
+            }
+            Geo::Edges { child, other, .. } => {
+                child.as_deref_mut().into_iter().chain(other.as_deref_mut()).collect()
+            }
+            Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
+                profile.as_deref_mut().into_iter().collect()
+            }
+            Geo::Sweep { profile, rail } => {
+                profile.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The CURVED paths of this value, for `PartNode::curves`. A path whose
+    /// pieces are all lines is the polyline its points state, so it is left out.
+    pub fn curves(&mut self) -> Vec<Curve> {
+        let mut out: Vec<Curve> = Vec::new();
+        let mut stack = vec![self];
+        while let Some(g) = stack.pop() {
+            if let Geo::Path { pts, pieces } = g {
+                if pieces.iter().all(|p| matches!(p, Piece::Line { .. })) {
+                    continue;
+                }
+                let sampled = crate::curve::sample_pieces(pieces);
+                let same = serde_json::from_value::<Vec<[f64; 3]>>(pts.clone())
+                    .is_ok_and(|p| p == sampled);
+                if same && !out.iter().any(|c| c.pts == sampled) {
+                    out.push(Curve { pts: sampled, pieces: pieces.clone() });
+                }
+                continue;
+            }
+            stack.extend(g.children_mut());
+        }
+        out
+    }
+}
+
 /// `skip_serializing_if` for a `bool` that is never written when false.
 fn is_false(b: &bool) -> bool {
     !*b
