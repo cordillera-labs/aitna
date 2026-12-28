@@ -227,6 +227,49 @@ fn a_flat_set_with_the_sort_solid_is_refused() {
 }
 
 #[test]
+fn the_word_flat_states_the_sort() {
+    // `h` is 0 at build
+    for e in [
+        "disc(0.3) |> move((0, 0, h)), disc(0.3) |> move((1, 0, h)), flat: true",
+        "[disc(0.3) |> rotx(1), disc(0.3) |> rotx(1) |> move((1, 0, 0))], flat: true",
+        "[disc(0.3) |> rotx(h + pi / 2), disc(0.3) |> rotx(pi / 2) |> move((1, 0, 0))], flat: true",
+    ] {
+        let area = measure(&build("disc(0.3)").unwrap()).0[2] + 0.6;
+        assert!(sorts(&format!("hull({e}) |> extrude(0.1)")).is_empty(), "{e}");
+        close(volume(&format!("hull({e}) |> extrude(0.1)")), 0.1 * area, e);
+    }
+    assert_eq!(sorts("hull(disc(1), flat: false) |> extrude(1)"), vec!["E-SORT"]);
+    for e in ["disc(1), flat: 1", "disc(1), ruled: true"] {
+        assert_eq!(sorts(&format!("hull({e})")), vec!["E-ARG"], "{e}");
+        assert!(build(&format!("hull({e})")).unwrap_err().contains("E-ARG"), "{e}");
+    }
+    for (e, text) in [
+        ("disc(1), flat: false", "all points lie in one plane"),
+        ("disc(1), (0, 0, 1), flat: true", "do not lie in one plane"),
+        ("disc(1), cube(1), flat: true", "does not take a solid"),
+    ] {
+        let err = build(&format!("hull({e})")).expect_err(e);
+        assert!(err.contains(text), "{e}: {err}");
+    }
+}
+
+#[test]
+fn the_front_of_a_flat_hull_does_not_depend_on_the_order() {
+    // the first of z, y, x that is not 0 is positive
+    for (pts, want) in [
+        ("(0, 0, 0), (1, 0, 0), (0, 1, 1)", [0.0, -0.5, 0.5]),
+        ("(0, 1, 1), (1, 0, 0), (0, 0, 0)", [0.0, -0.5, 0.5]),
+        ("(0, 0, 0), (1, 0, 0), (0, 0, 1)", [0.0, 0.5, 0.0]),
+        ("(0, 0, 1), (1, 0, 0), (0, 0, 0)", [0.0, 0.5, 0.0]),
+        ("(0, 0, 0), (0, 1, 0), (0, 0, 1)", [0.5, 0.0, 0.0]),
+        ("(0, 0, 1), (0, 1, 0), (0, 0, 0)", [0.5, 0.0, 0.0]),
+    ] {
+        let a = measure(&build(&format!("hull({pts}, flat: true)")).unwrap()).0;
+        (0..3).for_each(|i| close(a[i], want[i], pts));
+    }
+}
+
+#[test]
 fn a_value_without_points_is_refused() {
     for (e, code) in [
         ("3", "E-SORT"),

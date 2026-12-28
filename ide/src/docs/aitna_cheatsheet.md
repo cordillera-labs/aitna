@@ -303,7 +303,7 @@ faces     faces(plate) → [Surface]    edges(plate) → [Path]
 section   section(solid, plane(normal:(0,0,1), at:(px,py,pz)))   the flat cross-section where the plane cuts the
             solid → a planar Surface (then extrude/thicken it). `at:` is OPTIONAL — omit it and the cut goes through
             the solid's CENTRE; `plane` carries the cut normal (and optional point).
-hull      hull(a, b, c)  ·  hull([a, b, c])     the tightest CONVEX shape around everything in it (cf. weld, which
+hull      hull(a, b, c)  ·  hull([a, b, c])  ·  hull(…, flat: true)     the tightest CONVEX shape around everything in it (cf. weld, which
             keeps concavities). Items: solids, flat shapes, paths and points, in any mix; a group or a list is fine too.
             A cylinder from two discs, a cone-like duct when they differ, a rock from points:
               hull([disc(0.5), disc(0.5) |> move((0, 0, 1))])      →  Solid, the same as cyl(0.5, 1), standing on z = 0
@@ -311,7 +311,9 @@ hull      hull(a, b, c)  ·  hull([a, b, c])     the tightest CONVEX shape aroun
             A SLOT: all items in one plane give a flat Surface, so extrude it:
               hull([disc(0.2), disc(0.2) |> move((length, 0, 0))]) |> extrude(0.1)
             Flat = each z is a NUMBER in the text, and all are the same (a param in x or y is fine). With a param or a tilt in z it is a
-            Solid, and points that end up in one plane are then a build error. Draw a slot in z = 0, then move or turn the hull.
+            Solid, and points that end up in one plane are then a build error. Say `flat: true` there, for a flat Surface in any plane:
+              hull(disc(0.2) |> move((0, 0, height)), disc(0.2) |> move((1, 0, height)), flat: true) |> extrude(0.1)
+            Without it: draw the slot in z = 0, then move or turn the hull.
             No `halfspace` (cut a solid with it first), no Frame.
 ```
 

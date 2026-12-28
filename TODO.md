@@ -13,9 +13,10 @@ backlog, oldest entries last.
 ## 2026-12-28 — `hull` over any set of points (`feat/hull`, on top of `fix/region-defects`)
 
 `hull` is in the Rust kernel, and it takes solids, flat regions, paths and points (AF-170,
-op-sem §3.6). The rule that decides between a flat region and a solid waits for a ruling
-(DECISIONS, "`hull` takes any set of points"), with the question of an explicit word for a
-flat hull. `hull(a, b)` and `hull([a, b])` are one form (ruled).
+op-sem §3.6). The rule that decides between a flat region and a solid is ratified, and
+`flat: true` states a flat hull where the text does not show it (DECISIONS, "`hull` takes any
+set of points"). `hull(a, b)` and `hull([a, b])` are one form (ruled). Next: merge `main` when
+it has region-round and region-defects, and pin the wasm size again.
 
 ## 2026-12-28 — the naming law (branch `fix/naming-law`)
 

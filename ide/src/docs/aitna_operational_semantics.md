@@ -654,7 +654,7 @@ it explicitly or apply `f` before grouping.
 mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)
 field : Solid          → Solid{Field}           (DROP Faces,Edges)
 hull  : Group | value… → Solid{Field,Faces,Edges}   (one or more operands)
-                       | Surface{Planar,OneSided,Edges}   (the text shows one plane)
+                       | Surface{Planar,OneSided,Edges}   (the text shows one plane, or `flat: true`)
 ```
 
 **`hull`.** `hull(x)` is the convex hull of the set of all points of `x`. `hull(a, b, …)` is
@@ -680,10 +680,17 @@ hull  : Group | value… → Solid{Field,Faces,Edges}   (one or more operands)
 - *The sort.* The hull of an operand with a level is a `Surface{Planar}`: the convex region,
   with the front of a `disc` at that place. Every other hull is a `Solid`. So a parameter never
   changes the sort. The checker decides this from the text.
+- *`flat:`* states the sort, and the level is then not read. `hull(…, flat: true)` is a
+  `Surface{Planar}` in any plane, and `hull(…, flat: false)` is a `Solid`. The value is the word
+  `true` or `false`. Another value and another named argument are `E-ARG`.
+- *The front* of a flat hull has a positive z in the frame of the `hull` expression. When the
+  plane holds the z axis, the front has a positive y. When it holds the y axis too, the front
+  has a positive x.
 - *At build* the points are a line when none is farther than 1e-6 of the size of the set from
   it, and flat by the same measure. Points on one line, or fewer than three points, are an
   error. A flat set that has the sort `Solid` is an error too. No kernel makes a mesh with no
-  volume in its place.
+  volume in its place. With `flat: true`, points that are not in one plane are an error, and so
+  are a solid and a `section`, whose points only the mesh knows.
 - *The result.* A `Solid` is closed, its facets are planar and its corners are points of the
   operand. It does not depend on the order of the items. A flat hull has no exact outline, so
   its `round`, and a `loft` through three or more sections with it, are `E-CAP`.

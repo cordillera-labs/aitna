@@ -2983,6 +2983,14 @@ POS["a hull of bounded, pointed and path operands"] = _HULL.format(
     "[cube(1) ∩ halfspace(normal: (0, 0, 1)), circle(1), point(0, 0, 2), group([(1, 2, 3)])]", "")
 for _nm, _call in (("loose", "ends, disc(1)"), ("in a pipe", "disc(1)) |> hull((1, 0)")):
     POS[f"a hull of operands {_nm} is flat"] = _HULL.format(_call, " |> extrude(0.1)")
+# `flat:` states the sort, where the text does not show it
+for _nm, _call in (("a param is the height", "disc(1) |> move((0, 0, w)), (3, 0, w), flat: true"),
+                   ("a tilt", "[disc(w) |> rotx(1), (3, 0, 0)], flat: true"),
+                   ("in a pipe", "disc(w)) |> hull((3, 0, w), flat: true")):
+    POS[f"a hull stated flat: {_nm}"] = _HULL.format(_call, " |> extrude(0.1)")
+NEG["a hull stated solid"] = ("E-SORT", _HULL.format("disc(1), flat: false", " |> extrude(0.1)"))
+NEG["`flat:` of a hull is a word"] = ("E-ARG", _HULL.format("disc(1), flat: 1", ""))
+NEG["a hull has no other argument"] = ("E-ARG", _HULL.format("disc(1), ruled: true", ""))
 NEG["a hull of nothing is E-ARG"] = ("E-ARG", _HULL.format("", ""))
 NEG["a hull checks each loose operand"] = ("E-SORT", _HULL.format("cube(1), 3", ""))
 NEG["a shape named after a head is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """

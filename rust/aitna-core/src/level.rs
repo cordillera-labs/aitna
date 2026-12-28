@@ -315,9 +315,16 @@ impl Reader {
 }
 
 /// The mark is on the first operand, and it holds for all of them.
-fn set(operands: &[&Expr], env: &Env) {
+/// The argument `flat:` states the answer, and it replaces the reading.
+fn set(operands: &[&Expr], args: &[(String, Expr)], env: &Env) {
+    let word = named(args, "flat").and_then(|v| match &v.kind {
+        ExprKind::Name(id) if id == "true" || id == "false" => Some(id == "true"),
+        _ => None,
+    });
     let mut r = Reader { left: BUDGET };
-    operands[0].in_plane.set(r.same(operands.iter().copied(), env, 0).is_some());
+    operands[0].in_plane.set(
+        word.unwrap_or_else(|| r.same(operands.iter().copied(), env, 0).is_some()),
+    );
 }
 
 /// Find every `hull` below `e`, with the scopes that are open there.
@@ -326,14 +333,14 @@ fn visit<'a>(e: &'a Expr, env: &Env<'a>) {
     match &e.kind {
         ExprKind::Closure { params, body } => return visit_block(body, &binders(params, env)),
         ExprKind::Pipe(l, r) => match &r.kind {
-            ExprKind::Call { head, pos, .. } if is_hull(head) => {
-                set(&std::iter::once(&**l).chain(pos).collect::<Vec<_>>(), env)
+            ExprKind::Call { head, pos, named } if is_hull(head) => {
+                set(&std::iter::once(&**l).chain(pos).collect::<Vec<_>>(), named, env)
             }
-            _ if is_hull(r) => set(&[l], env),
+            _ if is_hull(r) => set(&[l], &[], env),
             _ => {}
         },
-        ExprKind::Call { head, pos, .. } if !pos.is_empty() && is_hull(head) => {
-            set(&pos.iter().collect::<Vec<_>>(), env)
+        ExprKind::Call { head, pos, named } if !pos.is_empty() && is_hull(head) => {
+            set(&pos.iter().collect::<Vec<_>>(), named, env)
         }
         _ => {}
     }

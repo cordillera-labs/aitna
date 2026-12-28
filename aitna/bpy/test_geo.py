@@ -2137,7 +2137,10 @@ def test_loft_sheet_and_chart():
             ("a slot", "hull([disc(0.3), disc(0.3) |> move((1, 0, 0))]) |> extrude(0.2)",
              0.2 * (ring(0.3) + 0.6)),
             ("a mirrored slot", "hull([disc(0.3), disc(0.3) |> move((1, 0, 0))]) "
-             "|> scale((-1, 1, 1)) |> rotx(0.4) |> extrude(0.2)", 0.2 * (ring(0.3) + 0.6))):
+             "|> scale((-1, 1, 1)) |> rotx(0.4) |> extrude(0.2)", 0.2 * (ring(0.3) + 0.6)),
+            ("a slot in a vertical plane", "hull(disc(0.3) |> rotx(pi / 2), disc(0.3) "
+             "|> rotx(pi / 2) |> move((1, 0, 0)), flat: true) |> extrude(0.2)",
+             0.2 * (ring(0.3) + 0.6))):
         o = build(f"t = shape {{\n  part p = {e}\n}}")["p"]
         me = o.data
         me.calc_loop_triangles()
@@ -2148,6 +2151,13 @@ def test_loft_sheet_and_chart():
     o = build("t = shape {\n  part p = hull([disc(0.3), disc(0.3) |> move((1, 0, 0))])\n}")["p"]
     (PASS if len(o.data.polygons) == 1 and o.data.polygons[0].normal.z > 0.999 else FAIL).append(
         "hull: a flat hull is one face, and its front is up")
+    for pts, want in (("(0, 0, 0), (1, 0, 0), (0, 0, 1)", (0, 1, 0)),
+                      ("(0, 0, 1), (1, 0, 0), (0, 0, 0)", (0, 1, 0)),
+                      ("(0, 0, 0), (0, 1, 0), (0, 0, 1)", (1, 0, 0))):
+        o = build(f"t = shape {{\n  part p = hull({pts}, flat: true)\n}}")["p"]
+        n = tuple(o.data.polygons[0].normal)
+        (PASS if max(abs(a - b) for a, b in zip(n, want)) < 1e-6 else FAIL).append(
+            f"hull: the front of a vertical flat hull is {want} — {n}")
     # AF-93: collinear points in the outline of a 2-D boolean gave a triangle with no normal,
     # and `extrude` then moved a corner the wrong way. The volume is the area times the depth.
     for nm, e in (("a union", "disc(0.5) ∪ quad(1.3, 0.3)"),

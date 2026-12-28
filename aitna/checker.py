@@ -7394,6 +7394,8 @@ class Checker:
             return T(SOLID, FIELD)
         if h == "hull":
             # the convex hull of a set of points (§3.6)
+            for msg in vocab.hull_arg_errors(e.named):
+                self.err("E-ARG", msg, e)
             if e.pos:
                 for p in e.pos:
                     self._check_hull_operand(p)

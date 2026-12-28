@@ -3336,18 +3336,12 @@ fn hull(items: &[Geo], mat: &Mat4) -> Result<Option<Mesh>, String> {
     if pts.is_empty() {
         return Ok(None);
     }
-    let (dim, size, mut n) = hull::span(pts);
+    let (dim, size, n) = hull::span(pts);
     let mut m = Mesh::new();
     match dim {
         0 | 1 => return Err(hull::NO_AREA.into()),
         2 => {
-            // the region faces the way a `disc` of this frame faces
-            let o = mat.xform_point([0.0; 3]);
-            let ax = |v: Vec3| sub(mat.xform_point(v), o);
-            let up = muls(cross(ax([1.0, 0.0, 0.0]), ax([0.0, 1.0, 0.0])), mat.linear_det());
-            if dot(n, up) < 0.0 {
-                n = muls(n, -1.0);
-            }
+            let n = hull::front(n, mat);
             let ring: Vec<u32> = hull::outline(pts, n, size).into_iter().map(|p| m.vert(p)).collect();
             m.face(&ring);
             m.field.rims = cloud.field.rims;

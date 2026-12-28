@@ -536,8 +536,17 @@ pub const NO_AREA: &str = "`hull` has no shape here: there are fewer than three 
 
 /// The text of the error for a flat set that has the sort `Solid`.
 pub const FLAT_SOLID: &str = "`hull` is a solid here, but all points lie in one plane. For a \
-    solid, move one shape out of the plane. For a flat region, write the shapes in the plane \
-    z = 0 inside the `hull(…)`, with numbers for each z, and then move the region (§3.6)";
+    solid, move one shape out of the plane. For a flat region, write \
+    `hull(…, flat: true)` (§3.6)";
+
+/// The text of the error for a set that is not flat, in a hull that the text calls flat.
+pub(crate) const NOT_FLAT: &str = "`hull(…, flat: true)` is a flat region, but its points do \
+    not lie in one plane. Move the shapes into one plane, or remove `flat: true` for a solid \
+    (§3.6)";
+
+/// The text of the error for a flat hull of values whose points only the mesh knows.
+pub(crate) const NOT_SEEN: &str = "`hull(…, flat: true)` takes flat primitives, paths and \
+    points, and what you make from them. It does not take a solid or a `section` (§3.6)";
 
 /// The number of dimensions that a point set spans, by [`FLAT_REL`], its size, and the
 /// unit normal of its plane when it spans two or more.
@@ -618,6 +627,24 @@ pub(crate) fn flat_points(g: &Geo) -> Option<Vec<Vec3>> {
         Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => all(items),
         _ => None,
     }
+}
+
+/// `n` or `-n`: the front of a flat hull in the frame `mat` (op-sem §3.6). It has a
+/// positive z there, as a `disc` has. A plane that holds the z axis takes the sign from
+/// y, and then from x.
+pub(crate) fn front(n: Vec3, mat: &crate::mat4::Mat4) -> Vec3 {
+    let o = mat.xform_point([0.0; 3]);
+    let ax = |v: Vec3| sub(mat.xform_point(v), o);
+    let (x, y, z) = (ax([1.0, 0.0, 0.0]), ax([0.0, 1.0, 0.0]), ax([0.0, 0.0, 1.0]));
+    let det = mat.linear_det();
+    for (a, b) in [(x, y), (z, x), (y, z)] {
+        let up = cross(a, b);
+        let s = dot(n, up) * det;
+        if s.abs() > FLAT_REL * dot(up, up).sqrt() * det.abs() {
+            return if s > 0.0 { n } else { n.map(|c| -c) };
+        }
+    }
+    n
 }
 
 /// The corners of the hull of a flat set, counter-clockwise about `n`.

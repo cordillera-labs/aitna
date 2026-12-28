@@ -876,6 +876,15 @@ BOUNDARY = [
     ("hull_flat_a_name",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull(ends) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_stated_flat",
+     "fn slot(a: Surface): Surface = hull(a, a |> move((1, 0, 0)), flat: true)\n"
+     "s = shape {\n  param w: distance in 0..2 = 1\n"
+     "  part a = slot(disc(0.2) |> rotx(1)) |> extrude(0.1)\n"
+     "  part b = disc(1) |> move((0, 0, w)) |> hull((3, 0, w), flat: true) |> extrude(0.1)\n}\n",
+     "CLEAN"),
+    ("hull_stated_solid", "d = hull(disc(1), flat: false) |> extrude(0.1)\n", "E-SORT"),
+    ("hull_flat_is_a_word", "d = hull(disc(1), flat: 1)\n", "E-ARG"),
+    ("hull_no_other_argument", "d = hull(disc(1), ruled: true)\n", "E-ARG"),
     ("hull_solid_a_param_is_the_height",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull([disc(1), disc(1) |> move((0, 0, w))]) |> extrude(0.1)\n}\n", "E-SORT"),

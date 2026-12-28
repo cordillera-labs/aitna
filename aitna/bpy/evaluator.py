@@ -801,7 +801,8 @@ class Env:
         r = n.right
         if (r.id if isinstance(r, A.Name) else getattr(r, "head", None)) == "hull":
             # `a |> hull(b)` is `hull(a, b)`
-            return self._hull([subj] + [self.eval(p) for p in getattr(r, "pos", [])], n.left)
+            return self._hull([subj] + [self.eval(p) for p in getattr(r, "pos", [])], n.left,
+                              getattr(r, "named", {}))
         return self.apply_transform(subj, r)
 
     def _ev_At(self, n: A.At):
@@ -3321,11 +3322,13 @@ class Env:
         return G.Offset(self.eval(n.pos[0]), d)
 
     def _call_hull(self, n: A.Call):
-        return self._hull([self.eval(p) for p in n.pos], n.pos[0])
+        return self._hull([self.eval(p) for p in n.pos], n.pos[0], n.named)
 
-    def _hull(self, v, operand):
+    def _hull(self, v, operand, named):
         """`hull(a, b, …)`: the convex hull of the values `v` and of what is in them
         (§3.6). `operand` is the first expression: the text decides the sort (`level.py`)."""
+        for msg in _vocab.hull_arg_errors(named):
+            raise EvalError(f"E-ARG: {msg}")
         items, loose = [], []
         try:
             _hull.items(v, items, loose)
@@ -3339,8 +3342,10 @@ class Env:
             dim = _hull.span(pts)[0]
             if dim < 2:
                 raise EvalError(_hull.NO_AREA)
-            if dim == 2 and not getattr(operand, "in_plane", False):
-                raise EvalError(_hull.FLAT_SOLID)
+            if (dim == 2) != getattr(operand, "in_plane", False):
+                raise EvalError(_hull.FLAT_SOLID if dim == 2 else _hull.NOT_FLAT)
+        elif getattr(operand, "in_plane", False):
+            raise EvalError(_hull.NOT_SEEN)
         return geo
 
     def _check_loft_args(self, n: A.Call, npos: int, nlist=None):

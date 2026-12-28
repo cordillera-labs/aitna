@@ -4,7 +4,8 @@
 `z = c`, and a `Solid` in every other case (op-sem §3.6). The checker reads the answer for
 the sort, and the evaluator reads the same answer to refuse a flat point set that has the
 sort `Solid`. So there is one reader. `parse` calls `mark` on the finished tree, and it
-puts `in_plane = True` on the first operand of such a `hull`.
+puts `in_plane = True` on the first operand of such a `hull`. The argument `flat:` states
+the answer, and it replaces the reading.
 
 The LEVEL of an expression is the number `c`, or None when the text does not show one. A
 number is a literal, or arithmetic on literals, directly or through a `let`. A `param`, a
@@ -215,9 +216,11 @@ class _Reader:
         return None if z is None or shift is None else z + shift
 
 
-def _set(operands, fr):
+def _set(operands, named, fr):
     """The mark is on the first operand, and it holds for all of them."""
-    operands[0].in_plane = _Reader().same(operands, fr, 0) is not None
+    word = getattr(named.get("flat"), "id", None)
+    operands[0].in_plane = word == "true" if word in ("true", "false") \
+        else _Reader().same(operands, fr, 0) is not None
 
 
 def _visit(n, fr):
@@ -237,11 +240,11 @@ def _visit(n, fr):
     elif isinstance(n, A.Pipe):
         r = n.right
         if isinstance(r, A.Name) and r.id == "hull":
-            _set([n.left], fr)
+            _set([n.left], {}, fr)
         elif isinstance(r, A.Call) and r.head == "hull":
-            _set([n.left] + list(r.pos), fr)
+            _set([n.left] + list(r.pos), r.named, fr)
     elif isinstance(n, A.Call) and n.head == "hull" and n.pos:
-        _set(n.pos, fr)
+        _set(n.pos, n.named, fr)
     for c in _children(n):
         _visit(c, fr)
 

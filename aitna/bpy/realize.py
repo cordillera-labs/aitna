@@ -1756,10 +1756,7 @@ def _hull(items, mat):
         raise ValueError(_hull_v.NO_AREA)
     bm = bmesh.new()
     if dim == 2:
-        # the region faces the way a `disc` of this frame faces
-        o, x, y = (Vector(mat.xform_point(p)) for p in ((0, 0, 0), (1, 0, 0), (0, 1, 0)))
-        if (x - o).cross(y - o).dot(Vector(n)) * mat.linear_det() < 0.0:
-            n = tuple(-c for c in n)
+        n = _hull_v.front(n, mat)
         bm.faces.new([bm.verts.new(p) for p in _hull_v.outline(pts, n, size)])
         bm.normal_update()
         field.patches.clear()

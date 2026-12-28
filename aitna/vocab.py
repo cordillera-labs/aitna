@@ -462,6 +462,20 @@ def ordinal(i):
     return _ORDINALS[i] if i < len(_ORDINALS) else f"no. {i + 1}"
 
 
+def hull_arg_errors(named):
+    """The E-ARG messages for the named arguments of a `hull` call: one text for both
+    checkers and both evaluators (`sem.rs::hull_arg_errors`)."""
+    out = []
+    for k, v in named.items():
+        if k != "flat":
+            out.append(f"`hull` has no argument `{k}:` — its one named argument is "
+                       f"`flat:`, which states that the hull is a flat region: "
+                       f"`hull(a, b, flat: true)`")
+        elif getattr(v, "id", None) not in BOOLS:
+            out.append("`flat:` of a `hull` is the word `true` or `false`")
+    return out
+
+
 def loft_arg_errors(npos, nlist, named):
     """The E-ARG messages for a `loft` call: one text for both checkers and both
     evaluators (`sem.rs::loft_arg_errors` is the Rust twin). `npos` counts the

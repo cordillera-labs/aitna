@@ -9381,6 +9381,9 @@ impl Sem {
             }
             "hull" => {
                 // the convex hull of a set of points (§3.6)
+                for msg in hull_arg_errors(named) {
+                    self.err("E-ARG", msg);
+                }
                 match pos.first() {
                     Some(p) => {
                         for x in pos {
@@ -10989,6 +10992,23 @@ pub(crate) fn ordinal(i: usize) -> String {
         "tenth",
     ];
     NAMES.get(i).map_or_else(|| format!("no. {}", i + 1), |s| s.to_string())
+}
+
+/// The E-ARG messages for the named arguments of a `hull` call: one text for both
+/// checkers and both evaluators (`vocab.py::hull_arg_errors`).
+pub(crate) fn hull_arg_errors(named: &[(String, Expr)]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (k, v) in named {
+        if k != "flat" {
+            out.push(format!(
+                "`hull` has no argument `{k}:` — its one named argument is `flat:`, which \
+                 states that the hull is a flat region: `hull(a, b, flat: true)`"
+            ));
+        } else if !matches!(&v.kind, ExprKind::Name(id) if BOOLS.contains(&id.as_str())) {
+            out.push("`flat:` of a `hull` is the word `true` or `false`".into());
+        }
+    }
+    out
 }
 
 /// The E-ARG messages for a `loft` call: one text for both checkers and both

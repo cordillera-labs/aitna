@@ -19,9 +19,12 @@ FACET_REL = 2e-7
 NO_AREA = ("`hull` has no shape here: there are fewer than three points, or all "
            "points lie on one line. Add a point off the line (§3.6)")
 FLAT_SOLID = ("`hull` is a solid here, but all points lie in one plane. For a "
-              "solid, move one shape out of the plane. For a flat region, write the shapes in "
-              "the plane z = 0 inside the `hull(…)`, with numbers for each z, and then move "
-              "the region (§3.6)")
+              "solid, move one shape out of the plane. For a flat region, write "
+              "`hull(…, flat: true)` (§3.6)")
+NOT_FLAT = ("`hull(…, flat: true)` is a flat region, but its points do not lie in one plane. "
+            "Move the shapes into one plane, or remove `flat: true` for a solid (§3.6)")
+NOT_SEEN = ("`hull(…, flat: true)` takes flat primitives, paths and points, and what you make "
+            "from them. It does not take a solid or a `section` (§3.6)")
 OPERAND = "`hull` takes solids, flat regions, paths and points, in one list (§3.6)"
 
 # a place on a solid and an appearance value have no points
@@ -110,6 +113,21 @@ def flat_points(g):
     if isinstance(g, (G.Group, G.Weld, G.Hull)):
         return all_of(g.items)
     return None
+
+
+def front(n, mat):
+    """`n` or `-n`: the front of a flat hull in the frame `mat` (op-sem §3.6). It has a
+    positive z there, as a `disc` has. A plane that holds the z axis takes the sign from
+    y, and then from x."""
+    o, *ax = (mat.xform_point(p) for p in ((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)))
+    x, y, z = (_sub(a, o) for a in ax)
+    det = mat.linear_det()
+    for a, b in ((x, y), (z, x), (y, z)):
+        up = _cross(a, b)
+        s = _dot(n, up) * det
+        if abs(s) > FLAT_REL * _norm(up) * abs(det):
+            return n if s > 0.0 else tuple(-c for c in n)
+    return n
 
 
 def outline(pts, n, size):

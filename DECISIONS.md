@@ -5096,11 +5096,11 @@ The choices below fulfil the ruling. Alex has not ruled on them one by one.
 
 ## `hull` takes any set of points, and the text decides if it is flat (2026-12-28)
 
-**Status: PROPOSED.** Alex asked for `hull` in the Rust kernel and over simple shapes: "It's
+**Status: RATIFIED (Alex, 2026-12-28).** Alex ruled that the rule for the sort is right, and
+that `flat: true` must exist. The details of `flat:` below are choices of the
+implementation. Alex asked for `hull` in the Rust kernel and over simple shapes: "It's
 the convex hull of a set of points, and any object which is defined as simply a set of points
-[...] you should be able to compute a hull." Alex has not ruled on the rules below, except
-where a rule says so. The
-normative text is op-sem §3.6.
+[...] you should be able to compute a hull." The normative text is op-sem §3.6.
 
 - **Both forms work (RULED by Alex 2026-12-28):** "both forms of hull syntax should work."
   `hull(a, b)` is `hull([a, b])`, as `weld` takes loose operands or a group.
@@ -5117,8 +5117,13 @@ normative text is op-sem §3.6.
   are points on one line. Before, Blender gave a mesh with volume 0, or nothing at all.
 - **What the rule does not see.** A flat region that comes in through a `Surface` parameter of a
   `fn`, an imported `fn`, or a tilted plane has no level, so its hull is a solid. The author
-  draws the slot in z = 0 inside the call, and then moves or turns it. An explicit word for a
-  flat hull (`hull([…], flat: true)`) can remove this limit. It is not built.
+  writes `flat: true` there, or draws the slot in z = 0 and then moves the hull.
+- **`flat:` states the sort.** `flat: true` gives a flat region in any plane, and the build
+  refuses points that are not in one plane. `flat: false` gives a solid. The value is a word and
+  not an expression, as in `ruled:` of `loft`, so a param never changes the sort. A solid and a
+  `section` are refused with `flat: true` (DEFERRED, "`flat: true` of a `section`").
+- **The front does not depend on the order of the items.** It has a positive z, as a `disc` has.
+  A vertical plane has no such side, so the sign comes from y, and then from x.
 - **One reader.** `aitna/level.py` and `rust/aitna-core/src/level.rs` read the text once, after
   the parse, and mark the operand. The checker reads the mark for the sort, and the evaluator
   reads it for the error. The evaluator does not know the types of the checker.

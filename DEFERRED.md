@@ -978,6 +978,17 @@ whichever is first.
 (`agent-plans/2026-10-21-composed-surface-appearance.md`, §10.1). Its first
 unwrap is the six box groups packed apart in one atlas.
 
+## `flat: true` of a `section` — parked (2026-12-28)
+
+`hull(section(s, p), flat: true)` is a build error, although a section is flat. The evaluator
+tests that the points lie in one plane, and only the mesh knows the points of a section. The
+wire node `Hull` does not say that the author stated a flat hull, so the realizer cannot make the
+test in its place.
+
+**Exit:** put the statement on the wire node, and let both realizers refuse points that are not
+in one plane. **Trigger:** an author needs the hull of a section, or another wire change opens
+the node.
+
 ## The swept VOLUME of a self-crossing sweep — parked behind a robust convex hull
 
 Deferred 2026-08-06, with the sweep refusal (`DECISIONS.md`, "A `sweep` that

@@ -2902,4 +2902,4 @@ two `circle` paths or four points gave no part and no message. A `halfspace`, a 
 accepted too.
 
 `hull` now takes any set of points in both kernels (op-sem §3.6). The sort comes from the text, and
-the rule is a PROPOSED decision (DECISIONS, "`hull` takes any set of points").
+the rule is a ratified decision (DECISIONS, "`hull` takes any set of points").

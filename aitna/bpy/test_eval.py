@@ -5677,6 +5677,7 @@ def test_hull():
     for e, dim in (("hull([disc(1), disc(1) |> move((1, 0, 0))])", 2),
                    ("[disc(1), disc(1) |> move((1, 0, 0))] |> hull()", 2),
                    ("hull(quad(1) |> round(0.2)) |> rotx(1)", 2), ("hull(annulus(0.2, 1))", 2),
+                   ("hull(disc(1) |> rotx(1), (3, 0, 0), flat: true)", 2),
                    ("hull([disc(1) ∖ disc(0.5), (0, 0, 0.001)])", 3)):
         v = _loft_value(e)
         ok(f"hull: {e} spans {dim}", H.span(H.flat_points(v))[0] == dim and L.is_region(v) == (dim == 2))
@@ -5684,6 +5685,12 @@ def test_hull():
                     ("hull([disc(1) |> rotx(1), circle(2) |> rotx(1)])", H.FLAT_SOLID),
                     ("hull([(0, 0, 0), (1, 1, 1), (2, 2, 2)])", H.NO_AREA),
                     ("hull((1, 2, 3))", H.NO_AREA), ("hull([])", H.NO_AREA),
+                    ("hull(disc(1), flat: false)", H.FLAT_SOLID),
+                    ("hull(disc(1), (0, 0, 1), flat: true)", H.NOT_FLAT),
+                    ("disc(1) |> hull((0, 0, 1), flat: true)", H.NOT_FLAT),
+                    ("hull(disc(1), cube(1), flat: true)", H.NOT_SEEN),
+                    ("hull(disc(1), flat: 1)",
+                     "E-ARG: `flat:` of a `hull` is the word `true` or `false`"),
                     ("hull([cube(1), 3])", H.OPERAND), ("hull(ring(5, 1))", H.OPERAND),
                     ("hull(planar(normal: (0, 0, 1)) on cube(1))", H.OPERAND),
                     ("hull([disc(1), quad(1)]) |> round(0.1)", L.NO_ROUND)):
