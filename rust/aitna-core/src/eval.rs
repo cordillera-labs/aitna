@@ -3796,7 +3796,7 @@ impl<'a> Env<'a> {
         // before the transform arms below run the builtin and hide a callable
         // binding of the same name (E-SHADOW-HEAD)
         self.refuse_callable_shadow(head)?;
-        check_operands(head, pos.len() + 1)?;
+        check_operands(head, crate::sem::operand_count(head, pos.len() + 1, named))?;
         check_transform_arity(head, pos.len())?;
         match head {
             // `move`/`rot*`/`rotate`/`scale` keep exact parameters exact (the IR
@@ -4170,7 +4170,7 @@ impl<'a> Env<'a> {
         // A prim's params hold the lowering of each value; with the IR 6.0
         // switch ON, each exact param also rides in `$x` (`Env._prim`).
         let prim = |kind: &str, ps: Vec<(&str, P)>| Ok(Val::Geo(Box::new(prim_geo(kind, ps))));
-        check_operands(head, pos.len())?;
+        check_operands(head, crate::sem::operand_count(head, pos.len(), named))?;
         match head {
             "cube" => {
                 let a = self.parg(pos, named, 0, "size")?;

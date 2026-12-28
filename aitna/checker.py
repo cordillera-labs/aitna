@@ -6650,8 +6650,7 @@ class Checker:
 
         # a wrong number of operands. A group is mapped by a second call on the same node.
         if not (e.pos and id(e.pos[0]) in self._elem_override):
-            # `sweep(profile: p)` names its operand
-            msg = vocab.operand_error(h, len(e.pos) + (h == "sweep" and "profile" in e.named),
+            msg = vocab.operand_error(h, vocab.operand_count(h, len(e.pos), e.named),
                                       e.clause_expr)
             if msg is not None:
                 self.err("E-ARG", msg, e)

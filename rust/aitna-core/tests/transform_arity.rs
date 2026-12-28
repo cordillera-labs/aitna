@@ -76,6 +76,11 @@ fn a_wrong_number_of_operands_gives_the_text_of_the_checker() {
         "cube(1) |> shell(0.1, 0.2)",
         "quad(1) |> extrude(1, 2)",
         "cube(1) |> round(0.1, 0.2)",
+        "disc(1, 2)",
+        "disc()",
+        "quad(1, 2, 3)",
+        "sector(1, 0, 1, 2)",
+        "disc(1, radius: 2)",
         "sweep(disc(1), disc(1)) along segment((0, 0, 0), (0, 0, 1))",
     ] {
         let src = format!("x = shape {{\n  part p = {part}\n}}\n");

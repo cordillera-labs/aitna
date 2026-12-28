@@ -8451,10 +8451,8 @@ impl Sem {
 
         // a wrong number of operands. A group is mapped by a second call on the same node.
         if !pos.first().is_some_and(|p| self.elem_override.contains_key(&expr_id(p))) {
-            // `sweep(profile: p)` names its operand
-            let named_one = h == "sweep" && named.iter().any(|(k, _)| k == "profile");
             let from = Self::clause(clauses, "from").is_some();
-            if let Some(msg) = operand_error(h, pos.len() + usize::from(named_one), from) {
+            if let Some(msg) = operand_error(h, operand_count(h, pos.len(), named), from) {
                 self.err("E-ARG", msg);
             }
         }
@@ -13248,6 +13246,21 @@ fn transform_arity(h: &str) -> Option<usize> {
     }
 }
 
+/// The operands of a call (`vocab.operand_count`): its positional args, and its named
+/// parameters.
+pub(crate) fn operand_count(h: &str, npos: usize, named: &[(String, Expr)]) -> usize {
+    let names: &[&str] = match h {
+        "sweep" => &["profile"],
+        "disc" | "circle" => &["radius"],
+        "quad" | "rect" => &["w", "h"],
+        "ngon" => &["sides", "radius"],
+        "annulus" => &["inner", "outer"],
+        "sector" | "arc" => &["radius", "a0", "a1"],
+        _ => &[],
+    };
+    npos + named.iter().filter(|(k, _)| names.contains(&k.as_str())).count()
+}
+
 /// The E-ARG text for a geometry head with `n` operands, or `None` when the count is right
 /// (`vocab.operand_error`). The subject of a pipe is an operand. `from`: the call has a
 /// `from` clause. The checker and the evaluator both raise this text.
@@ -13273,6 +13286,20 @@ pub(crate) fn operand_error(h: &str, n: usize, from: bool) -> Option<String> {
         "revolve" => (1, 2, "a profile and one angle: `p |> revolve(tau)`"),
         "round" => (1, 2, "a shape and one radius: `s |> round(0.02)`"),
         "bevel" => (1, 2, "a shape and one width: `s |> bevel(0.02)`"),
+        // flat primitives and paths; a named parameter is an operand too (AF-97)
+        "disc" => (1, 1, "one radius: `disc(0.5)`"),
+        "quad" => (1, 2, "a width and a height: `quad(1, 0.6)`"),
+        "square" => (1, 1, "one side: `square(1)`"),
+        "plane" => (0, 1, "one size: `plane(1)`"),
+        "ngon" => (2, 2, "a side count and a radius: `ngon(6, 0.5)`"),
+        "polygon" => (1, 1, "ONE list of points: `polygon([(0, 0), (1, 0), (0, 1)])`"),
+        "annulus" => (2, 2, "an inner and an outer radius: `annulus(0.2, 0.4)`"),
+        "sector" => (1, 3, "a radius and two angles: `sector(0.5, 0, pi)`"),
+        "circle" => (1, 1, "one radius: `circle(0.5)`"),
+        "rect" => (1, 2, "a width and a height: `rect(1, 0.6)`"),
+        "segment" => (2, 2, "two points: `segment((0, 0, 0), (0, 0, 1))`"),
+        "arc" => (4, 4, "a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
+        "elbow" => (0, 0, "its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`"),
         _ => return None,
     };
     // `faces from s`: the clause holds the solid
@@ -15182,10 +15209,10 @@ mod tests {
         // `loft` profiles must agree topologically — both open Paths or both closed
         // loops (a Surface or a closed Path). An open curve lofted to a closed loop
         // is ill-posed → E-CAP (checker.py 5279). Surfaced by the fuzz_sem CSG lever.
-        assert_eq!(codes("d = loft(arc(1, 0, 1), disc(1))"), vec!["E-CAP"]);
+        assert_eq!(codes("d = loft(arc((0, 0, 0), 1, 0, 1), disc(1))"), vec!["E-CAP"]);
         assert_eq!(codes("d = loft(circle(1), segment((0,0,0), (1,0,0)))"), vec!["E-CAP"]);
         // matching topology is clean: two open Paths, or two closed loops.
-        assert!(codes("d = loft(arc(1, 0, 1), segment((0,0,0), (1,0,0)))")
+        assert!(codes("d = loft(arc((0, 0, 0), 1, 0, 1), segment((0,0,0), (1,0,0)))")
             .iter()
             .all(|c| *c != "E-CAP"));
         assert!(codes("d = loft(disc(1), quad(1, 1))").iter().all(|c| *c != "E-CAP"));
@@ -15209,12 +15236,12 @@ mod tests {
         ] {
             assert_eq!(codes(src), Vec::<&str>::new(), "{src}");
         }
-        assert_eq!(codes("d = loft([disc(1), disc(1), arc(1, 0, 1)])"), vec!["E-CAP"]);
+        assert_eq!(codes("d = loft([disc(1), disc(1), arc((0, 0, 0), 1, 0, 1)])"), vec!["E-CAP"]);
         assert_eq!(codes("d = loft([disc(1), disc(1), cube(1)])"), vec!["E-SORT"]);
         assert_eq!(codes("d = loft(cube(1), disc(1))"), vec!["E-SORT"]);
         assert_eq!(codes("d = loft(disc(1), [disc(1)])"), vec!["E-SORT"]);
         // an Any/unknown operand tolerates (no false positive).
-        assert!(codes("s = shape {\n  fn mk() = arc(1, 0, 1)\n  part b = loft(mk(), disc(1))\n}")
+        assert!(codes("s = shape {\n  fn mk() = arc((0, 0, 0), 1, 0, 1)\n  part b = loft(mk(), disc(1))\n}")
             .iter()
             .all(|c| *c != "E-CAP"));
     }
@@ -15802,7 +15829,7 @@ mod tests {
 
     #[test]
     fn fill_open_path_is_ecap() {
-        assert_eq!(codes("d = fill(arc(1, 0, 1))"), vec!["E-CAP"]);
+        assert_eq!(codes("d = fill(arc((0, 0, 0), 1, 0, 1))"), vec!["E-CAP"]);
     }
 
     #[test]
@@ -15838,7 +15865,7 @@ mod tests {
         );
         // a mark on a non-Surface (a Path) → E-SORT.
         assert_eq!(
-            esort("s = shape {\n  surface m = disc(0.1) on arc(1, 0, 1) @ (50%, 50%)\n}"),
+            esort("s = shape {\n  surface m = disc(0.1) on arc((0, 0, 0), 1, 0, 1) @ (50%, 50%)\n}"),
             vec!["E-SORT"]
         );
         // a non-disc/quad profile (annulus) → E-CAP.

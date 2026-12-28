@@ -1417,7 +1417,7 @@ fn advisory_i_couple_fires_on_parallel_uncoupled_joints() {
 fn advisory_i_travel_fires_on_curved_slide_anchor() {
     let src = "travel_rig = shape {\n  \
         part car = box((-1,-1,-1), (1,1,1))\n  \
-        joint sl = slide car to: (arc((0,0,0), (1,1,0), (2,0,0))) -> d: distance in 0..1\n}";
+        joint sl = slide car to: (arc((0,0,0), 1, 0, pi)) -> d: distance in 0..1\n}";
     assert_eq!(count_code(src, "I-TRAVEL"), 1);
     // a straight segment rail is what a slide wants → no steer.
     let straight = "travel_rig2 = shape {\n  \

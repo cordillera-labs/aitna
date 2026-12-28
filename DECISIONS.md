@@ -5097,12 +5097,14 @@ The choices below fulfil the ruling. Alex has not ruled on them one by one.
 ## A geometry head refuses a wrong number of operands (2026-12-28)
 
 Alex approved the fix of `hull(a, b)` (AF-94), so that no argument is ignored in silence. This change
-applies the same rule to the 20 heads of `vocab.OPERANDS` (AF-96). Alex has not ruled on those one
+applies the same rule to the geometry heads of `vocab.OPERANDS` (AF-96) and to the flat primitives and
+paths (AF-97). Alex has not ruled on those one
 by one.
 
 - **One table** gives the fewest operands, the most, and the legal form that the message shows. The
   checker and the build raise one text, in both kernels.
 - **The subject of a pipe is an operand**, because `x |> f(a)` is `f(x, a)`.
+- **A named parameter is an operand** of a primitive or a path: `disc(1, radius: 2)` has two.
 - **An optional value stays optional**: `thicken(s)`, `shell(s)`, `offset(s)`, `round(s)`,
   `revolve(p)` and `section(s)` keep their defaults. So `lo` counts operands and not settings.
 

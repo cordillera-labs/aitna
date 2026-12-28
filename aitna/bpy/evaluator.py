@@ -1035,7 +1035,7 @@ class Env:
         if h == "then":
             return _easing.then(self.eval(n.pos[0]), self.eval(n.pos[1]))
         # primitive / combinator / build op
-        self._check_operands(h, len(n.pos), n.clause_expr)
+        self._check_operands(h, _vocab.operand_count(h, len(n.pos), n.named), n.clause_expr)
         meth = getattr(self, "_call_" + h, None)
         if meth is not None:
             return meth(n)
@@ -2591,7 +2591,8 @@ class Env:
             # built-in and hide it. A `fn` or `shape` of that name never got this
             # far: `Env.__init__` refused it.
             self._maybe_fn(h)
-        self._check_operands(h, len(call.pos) + 1, call.clause_expr)
+        self._check_operands(h, _vocab.operand_count(h, len(call.pos) + 1, call.named),
+                             call.clause_expr)
         meth = getattr(self, "_xf_" + h, None)
         if meth is not None:
             # arity from the SAME single source the checker uses (vocab.TRANSFORM_SIG),

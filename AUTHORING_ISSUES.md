@@ -2856,21 +2856,34 @@ with the same text, for a surplus operand and for a missing one. The heads: `gro
 `double_sided`, `extrude`, `thicken`, `shell`, `offset`, `revolve`, `round`, `bevel`.
 
 No program in the corpus, the library, the IDE examples, the README or the cheatsheet used a dropped
-argument. AF-97 is the same defect in the flat primitives.
+argument. AF-97 was the same defect in the flat primitives.
 
 ---
 
-## AF-97 — the flat primitives and some paths drop a surplus argument
+## AF-97 — the flat primitives and some paths dropped a surplus argument
 
-**Kind:** silent wrong output, both checkers accept it · found by the probe of AF-96 (2026-12-28)
+**Kind:** silent wrong output, both checkers accepted it · found by the probe of AF-96 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** `disc`, `quad`, `square`, `plane`, `ngon`, `polygon`, `annulus`, `sector`,
+`circle`, `rect`, `segment`, `arc` and `elbow` are in the table of AF-96. A named parameter counts as an
+operand, so `disc(1, radius: 2)` is `E-ARG` too. `elbow(a, b, c)` put every point at the origin; it takes
+its points by name only.
+
+No program in the corpus, the library or the IDE examples changed its verdict. Five test sources used an
+`arc` without a center, which never built. They have a center now, and their expected codes stay.
+
+---
+
+## AF-98 — an unknown named argument of a geometry head is dropped in silence
+
+**Kind:** silent wrong output, both checkers accept it · found while AF-97 was fixed (2026-12-28)
 
 **STATUS — OPEN, untriaged.**
 
-`disc(1, 2)`, `quad(1, 2, 3)`, `square(1, 2)`, `ngon(5, 1, 2)`, `polygon([…], 2)`,
-`annulus(1, 2, 3)`, `sector(1, 0, 1, 2)`, `circle(1, 2)`, `rect(1, 2, 3)`, `segment(a, b, c)` and
-`arc(c, r, a0, a1, x)` give no diagnostic. The solid primitives (`cube`, `cyl`, `sphere`, …),
-`polyline` and `catmull` give `E-ARG`. `disc()` and `quad()` also pass the checker, and the build
-then fails.
+`disc(1, foo: 2)`, `quad(1, height: 2)`, `cube(1) |> round(0.1, foo: 2)`, `quad(1) |> extrude(1, foo: 2)`,
+`smoothmin(a, b, foo: 2)` and `segment(a, b, foo: 2)` give no diagnostic. So `quad(1, height: 2)` is a
+square of side 1: the parameter is `h`. The solid primitives, `elbow`, `loft` and the frame
+combinators give `E-ARG`.
 
-**Proposed fix.** `vocab.PRIM_PARAMS` has the counts. Use the check of the solid primitives for the
-flat ones too.
+**Proposed fix.** Add the legal names to the table of AF-96, and refuse every other name. Measure the
+corpus first.

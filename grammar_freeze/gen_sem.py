@@ -416,7 +416,7 @@ BOUNDARY = [
      "  anchor rail = segment((0,0,0), (0,0,1))\n  attach b to:rail\n}\n", "E-DOF"),
     # E-CAP (capability-facet: right sort, wrong facet)
     ("extrude_nonplanar_surface", "d = extrude(cylindrical on cyl(1,2), 0.2)\n", "E-CAP"),
-    ("fill_open_path", "d = fill(arc(1, 0, 1))\n", "E-CAP"),
+    ("fill_open_path", "d = fill(arc((0, 0, 0), 1, 0, 1))\n", "E-CAP"),
     ("bevel_smoothed_solid", "d = bevel(sphere(1), 0.1)\n", "E-CAP"),
     ("faces_smoothed_solid", "d = faces(sphere(1))\n", "E-CAP"),
     ("round_curved_surface", "d = round(cylindrical on cyl(1,2))\n", "E-CAP"),
@@ -425,14 +425,14 @@ BOUNDARY = [
     # is ill-posed → E-CAP (`_inf_Call` loft, checker.py 5279). A distinct
     # capability site from the surface-op E-CAPs above; surfaced by the fuzz_sem
     # CSG lever (was unported to sem.rs — loft had no topological gate).
-    ("loft_topology_mismatch", "d = loft(arc(1, 0, 1), disc(1))\n", "E-CAP"),
+    ("loft_topology_mismatch", "d = loft(arc((0, 0, 0), 1, 0, 1), disc(1))\n", "E-CAP"),
     # `loft` takes two profiles by position, or ONE list of them, and `ruled:`. A third profile used
     # to be dropped with no message, a list passed the check and failed in the
     # realizer, and an unknown named argument did nothing → E-ARG.
     ("loft_three_profiles", "d = loft(disc(1), disc(2), disc(3))\n", "E-ARG"),
     ("loft_short_list", "d = loft([disc(1)])\n", "E-ARG"),
     ("loft_computed_list", "d = loft(map(count:3) of { i -> disc(1) })\n", "E-ARG"),
-    ("loft_list_topology", "d = loft([disc(1), circle(1), arc(1, 0, 1)])\n", "E-CAP"),
+    ("loft_list_topology", "d = loft([disc(1), circle(1), arc((0, 0, 0), 1, 0, 1)])\n", "E-CAP"),
     ("loft_list_solid", "d = loft([disc(1), disc(1), cube(1)])\n", "E-SORT"),
     ("loft_unknown_named", "d = loft(disc(1), disc(2), smooth:true)\n", "E-ARG"),
     ("loft_ruled_word", "d = loft([disc(1), disc(2), disc(1)], ruled:3)\n", "E-ARG"),
@@ -567,7 +567,7 @@ BOUNDARY = [
     # a charted mark whose `on` host is a non-Surface (a Path) → E-SORT
     # (`_inf_charted_embed`, checker.py 500).
     ("mark_on_nonsurface_host",
-     "s = shape {\n  surface m = (disc(0.2) on arc(1, 0, 1)) @ (0.5, 0.5)\n}\n",
+     "s = shape {\n  surface m = (disc(0.2) on arc((0, 0, 0), 1, 0, 1)) @ (0.5, 0.5)\n}\n",
      "E-SORT"),
     # a charted-mark profile that is not disc/quad (v1) → E-CAP
     # (`_inf_charted_embed`, checker.py 487); an annulus mark is a planned extension.
@@ -835,6 +835,8 @@ BOUNDARY = [
     # `hull` takes one group; a second operand was dropped in silence (AF-94)
     ("hull_two_args", "d = hull(cube(1), sphere(1))\n", "E-ARG"),
     # a surplus or a missing operand (AF-96)
+    ("disc_two_args", "d = disc(1, 2)\n", "E-ARG"),
+    ("segment_three_points", "d = segment((0,0,0), (0,0,1), (1,1,1))\n", "E-ARG"),
     ("group_two_args", "d = group(cube(1), cube(2))\n", "E-ARG"),
     ("extrude_two_heights", "d = quad(1) |> extrude(1, 2)\n", "E-ARG"),
     ("bridge_one_arg", "d = bridge(cube(1))\n", "E-ARG"),

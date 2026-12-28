@@ -2220,6 +2220,10 @@ POS["the fewest and the most operands"] = """
 g = shape {
   let s: Solid = cube(1)
   part a = s |> shell |> round |> bevel(0.01)
+  part f = quad(1) |> extrude(0.1)
+  part h = sector(radius: 1, a0: 0, a1: 1) |> extrude(0.1)
+  part i = sweep(disc(radius: 0.1)) along arc((0, 0, 0), radius: 1, a0: 0, a1: 1)
+  part j = ngon(sides: 6, radius: 1) |> extrude(0.1)
   part b = thicken(quad(1)) |> offset(0.01)
   part c = group([s, s |> move((2, 0, 0))])
   part d = sweep(disc(0.02)) along (edges from s)
@@ -2922,6 +2926,20 @@ for _nm, _call in (
         ("revolve", "revolve(polyline([(1, 0, 0), (1, 0, 1)]), pi, 2)"),
         ("round", "cube(1) |> round(0.1, 0.2)"),
         ("bevel", "cube(1) |> bevel(0.1, 0.2)"),
+        ("disc", "disc(1, 2)"),
+        ("disc without a radius", "disc()"),
+        ("disc with its radius twice", "disc(1, radius: 2)"),
+        ("quad", "quad(1, 2, 3)"),
+        ("square", "square(1, 2)"),
+        ("ngon", "ngon(5, 1, 2)"),
+        ("polygon", "polygon([(0, 0), (1, 0), (0, 1)], 2)"),
+        ("annulus", "annulus(1, 2, 3)"),
+        ("sector", "sector(1, 0, 1, 2)"),
+        ("circle", "circle(1, 2) |> extrude(1)"),
+        ("rect", "rect(1, 2, 3) |> extrude(1)"),
+        ("segment", "sweep(disc(0.1)) along segment((0, 0, 0), (0, 0, 1), (1, 1, 1))"),
+        ("arc", "sweep(disc(0.1)) along arc((0, 0, 0), 1, 0, 1, 2)"),
+        ("elbow", "sweep(disc(0.1)) along elbow((0, 0, 0), (1, 0, 0), (1, 1, 0))"),
         ("boundary", "sweep(disc(0.1)) along boundary(quad(1), quad(2))")):
     NEG[f"a wrong number of operands is E-ARG: {_nm}"] = (
         "E-ARG", "asset = shape {\n  part a = " + _call + "\n}\n")

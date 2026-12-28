@@ -187,7 +187,29 @@ OPERANDS = {
     "revolve": (1, 2, "a profile and one angle: `p |> revolve(tau)`"),
     "round": (1, 2, "a shape and one radius: `s |> round(0.02)`"),
     "bevel": (1, 2, "a shape and one width: `s |> bevel(0.02)`"),
+    # flat primitives and paths; a named parameter is an operand too (AF-97)
+    "disc": (1, 1, "one radius: `disc(0.5)`"),
+    "quad": (1, 2, "a width and a height: `quad(1, 0.6)`"),
+    "square": (1, 1, "one side: `square(1)`"),
+    "plane": (0, 1, "one size: `plane(1)`"),
+    "ngon": (2, 2, "a side count and a radius: `ngon(6, 0.5)`"),
+    "polygon": (1, 1, "ONE list of points: `polygon([(0, 0), (1, 0), (0, 1)])`"),
+    "annulus": (2, 2, "an inner and an outer radius: `annulus(0.2, 0.4)`"),
+    "sector": (1, 3, "a radius and two angles: `sector(0.5, 0, pi)`"),
+    "circle": (1, 1, "one radius: `circle(0.5)`"),
+    "rect": (1, 2, "a width and a height: `rect(1, 0.6)`"),
+    "segment": (2, 2, "two points: `segment((0, 0, 0), (0, 0, 1))`"),
+    "arc": (4, 4, "a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
+    "elbow": (0, 0, "its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`"),
 }
+
+
+def operand_count(head, npos, named):
+    """The operands of a call: its positional args, and its named parameters."""
+    names = {"sweep": ("profile",), "arc": ("radius", "a0", "a1")}.get(head)
+    if names is None and head in OPERANDS:
+        names = prim_names(head) if head in PRIM_PARAMS else ()
+    return npos + sum(1 for k in named if k in (names or ()))
 
 
 def operand_error(head, n, clauses=()):
