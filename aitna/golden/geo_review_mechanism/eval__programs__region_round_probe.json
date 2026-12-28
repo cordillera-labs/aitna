@@ -1,0 +1,27 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 17,
+  "ok": true,
+  "parts": [
+    "bracket",
+    "grown",
+    "lid",
+    "link",
+    "m_cap",
+    "m_center",
+    "m_edge",
+    "plate",
+    "rail",
+    "sheet",
+    "stretch",
+    "tray",
+    "turned",
+    "tyre",
+    "washer"
+  ],
+  "pieces": 13,
+  "rel": "aitna/eval/programs/region_round_probe.aitna",
+  "shape": "region_round_probe",
+  "tier": "mechanism"
+}
