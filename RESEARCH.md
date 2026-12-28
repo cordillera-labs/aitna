@@ -6912,3 +6912,11 @@ a wall thinner than that counts one hit of two, so a point in the AIR behind the
 as inside. A ray that clips the corner of a thin tube does the same at any wall thickness.
 `B-CLASH`, `B-OVERLAP` and `B-HIDDEN` therefore confirm a witness with the winding number
 before they report. A new rule that asks "is this point inside" must do so too.
+
+## Most of a repeated compile is not evaluation (2026-12-28)
+
+A bake of a coupled channel compiles the asset once for each key. Of the 140 ms of one key of
+the harbor crane, 35 % found the line and column of statements with a scan from the top of the
+source, for each statement. A third converted geometry to JSON and back in the seat pass.
+`byte_to_linecol` now keeps the line starts of the last sources, keyed by their TEXT, and an
+instance part takes its seat as JSON. Profile before you make the evaluator faster.

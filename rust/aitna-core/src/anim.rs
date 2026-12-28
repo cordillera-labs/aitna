@@ -936,15 +936,6 @@ impl PhaseMemo {
     }
 }
 
-/// The binding of one key: the session's `params` and the channel at `value`.
-/// The channel wins over a slider of the same name, because the key is the
-/// value that the animation gives to that param.
-fn bound(params: &Params, channel: &str, value: f64) -> Params {
-    let mut binding = params.clone();
-    binding.insert(channel.to_string(), crate::exactnum::Num::from(value));
-    binding
-}
-
 /// Bake one asset's full animation record — the `aitna anim --json` contract.
 ///
 /// The bake binds no param, so every param takes its default: the CLI has no
@@ -1207,13 +1198,11 @@ pub fn channel_tracks_of(
             .map(|i| lo + (hi - lo) * (i as f64) / ((n - 1) as f64))
             .collect();
         let mut joints: BTreeMap<String, Vec<f64>> = BTreeMap::new();
-        for v in &values {
-            let binding = bound(params, &c.name, *v);
-            let phased = crate::compile::compile_static_with_params(
-                shape, body, src, source, &binding, program, base_dir, resolver,
-            )?;
-            let dv: HashMap<&str, f64> =
-                phased.joints.iter().map(|j| (j.id.as_str(), j.rest)).collect();
+        let bound: Vec<_> = values.iter().map(|v| crate::exactnum::Num::from(*v)).collect();
+        let rests = crate::compile::joint_rests(
+            shape, body, src, source, params, program, base_dir, resolver, &c.name, &bound,
+        )?;
+        for dv in &rests {
             for jn in targets {
                 let x = dv
                     .get(jn.as_str())
@@ -1466,9 +1455,11 @@ pub fn bake_clip(
 ) -> Result<GltfClip, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
     let ctx = clip_ctx(body, params, program, base_dir, resolver, ir);
-    bake_from_ctx(
-        shape, body, src, source, program, base_dir, resolver, &ctx, "loop", None, keys,
-    )
+    crate::part_memo::with(|| {
+        bake_from_ctx(
+            shape, body, src, source, program, base_dir, resolver, &ctx, "loop", None, keys,
+        )
+    })
 }
 
 /// Bake one NAMED clip per `specs` entry — the `--clip NAME=chan,chan` mode of

@@ -64,6 +64,7 @@ pub mod finish;
 pub mod fmath;
 /// The memo of repeated user `fn` calls inside one evaluation environment.
 pub mod fn_memo;
+mod part_memo;
 pub mod geo;
 pub mod geom;
 /// SHA-256, for the IDE cache keys the Python service also computes.

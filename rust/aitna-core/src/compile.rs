@@ -48,21 +48,28 @@ use crate::token::Span;
 /// yields the exclusive end col directly (matches `parser.py::_tok_end`). An
 /// offset at/past EOF clamps to the end position.
 pub(crate) fn byte_to_linecol(src: &str, byte: u32) -> (i64, i64) {
-    let byte = byte as usize;
-    let mut line: i64 = 1;
-    let mut col: i64 = 1;
-    for (i, ch) in src.char_indices() {
-        if i >= byte {
-            break;
-        }
-        if ch == '\n' {
-            line += 1;
-            col = 1;
-        } else {
-            col += 1;
-        }
+    // A compile asks for the span of each statement of a few files, so the line
+    // starts of the last ones stay. The TEXT is the key, never its address.
+    type Lines = (Box<str>, Vec<usize>);
+    thread_local! {
+        static LINES: std::cell::RefCell<Vec<Lines>> = const { std::cell::RefCell::new(Vec::new()) };
     }
-    (line, col)
+    LINES.with(|l| {
+        let mut l = l.borrow_mut();
+        let i = l.iter().position(|(text, _)| **text == *src).unwrap_or_else(|| {
+            let starts = std::iter::once(0).chain(src.match_indices('\n').map(|(i, _)| i + 1));
+            l.truncate(15);
+            l.push((src.into(), starts.collect()));
+            l.len() - 1
+        });
+        l[..=i].rotate_right(1);
+        let byte = (byte as usize).min(src.len());
+        let line = l[0].1.partition_point(|&s| s <= byte);
+        // a byte inside a character counts that character
+        let from = l[0].1[line - 1];
+        let col = src[from..].char_indices().take_while(|(i, _)| from + i < byte).count();
+        (line as i64, col as i64 + 1)
+    })
 }
 
 /// The repo-relative `source` path, mirroring `ir.py::_src_path` for the case the
@@ -1166,7 +1173,7 @@ impl<'a> Imports<'a> {
         resolver: &'a crate::modules::Resolver,
     ) -> Imports<'a> {
         let Some(dir) = base_dir else { return Imports::empty(resolver) };
-        let mut cache = HashMap::new();
+        let mut cache = crate::part_memo::take_modules();
         let mut stack = Vec::new();
         let mut out = BTreeMap::new();
         for st in program {
@@ -1176,6 +1183,7 @@ impl<'a> Imports<'a> {
                 out.insert(crate::modules::alias_of(alias.as_deref(), spec), m);
             }
         }
+        crate::part_memo::put_modules(cache);
         Imports { modules: out, resolver }
     }
 
@@ -1371,7 +1379,15 @@ pub fn joint_rests<'a>(
             return Ok(first.chain(s.rests.iter().map(|direct| rests(&ir, direct))).collect());
         }
     }
-    values.iter().map(|v| at(v, None).map(|ir| rests(&ir, &[]))).collect()
+    // The compiles share each part that the param does not reach.
+    crate::part_memo::with(|| values.iter().map(|v| at(v, None).map(|ir| rests(&ir, &[]))).collect())
+}
+
+/// What one `part` statement gives to its shape ([`crate::part_memo`]).
+#[derive(Clone)]
+enum KeptPart {
+    Direct(Box<PartNode>, Vec<String>),
+    Instance(Box<Harvest>),
 }
 
 /// The further values of one param that a compile evaluates its direct joints at
@@ -1426,6 +1442,7 @@ fn compile_shape<'a>(
     let mut env = imports.env(body, binding.clone(), program);
     let params = shape_params(body, program, &imports)?;
     let cls = Classifier::new(body, src, source);
+    let memo = crate::part_memo::Body::enter(shape, body, src, program, base_dir, &binding);
     let mut parts = Vec::new();
     let mut anchors = Vec::new();
     // Harvested instance/combinator nodes are collected as the parts are visited
@@ -1496,10 +1513,22 @@ fn compile_shape<'a>(
                     .flatten();
                 let _rec_part =
                     crate::instance_records::part_scope(name, rec_host.as_deref());
+                let kept = match memo.as_ref().and_then(|m| m.get(name)) {
+                    Some(KeptPart::Direct(part, notes)) => {
+                        skips.extend(notes);
+                        parts.push(*part);
+                        continue;
+                    }
+                    Some(KeptPart::Instance(h)) => Some(*h),
+                    None => None,
+                };
+                let again = kept.is_some();
                 // A combinator (`mirror(…) of {closure}`) or a direct instance
                 // (`sub(args) |> …`) harvests into `::`-keyed nodes; its parts land
                 // inline (declaration order), the rest is stashed for the merge.
-                let harvest = if let Some(comb) =
+                let harvest = if again {
+                    kept
+                } else if let Some(comb) =
                     combinator_of(value, &names, names.here(), home, &imports)
                 {
                     // `chain` is a SEQUENTIAL fold (placement i depends on copy
@@ -1520,6 +1549,9 @@ fn compile_shape<'a>(
                     None
                 };
                 if let Some(h) = harvest {
+                    if let Some(m) = memo.as_ref().filter(|_| !again) {
+                        m.put(name, KeptPart::Instance(Box::new(h.clone())));
+                    }
                     parts.extend(h.parts);
                     h_joints.extend(h.joints);
                     h_anchors.extend(h.anchors);
@@ -1555,7 +1587,8 @@ fn compile_shape<'a>(
                 // A DIRECT part expression can raise non-fatal notes of its own —
                 // a raw-geo stamp on a chart records `W-LAYOUT` overflow through the
                 // evaluator's skip sink (the harvest path passes its own vector).
-                skips.extend(env.take_skips());
+                let notes = env.take_skips();
+                skips.extend(notes.iter().cloned());
                 // `_eval_assembly_graph` (`evaluator.py:4079`) wraps the part's
                 // `env.eval` in try/except: a NON-strict compile drops the part and
                 // records `"{shape}:{part}: {ExcType}: {msg}"` on `AssetIR.skips`.
@@ -1580,6 +1613,10 @@ fn compile_shape<'a>(
                     curves: geo.curves(),
                     extra: cls.part_extra(value, name, &mut env),
                 });
+                if let Some(m) = &memo {
+                    let part = Box::new(parts.last().expect("pushed above").clone());
+                    m.put(name, KeptPart::Direct(part, notes));
+                }
             }
             StmtKind::Named {
                 tag: NamedTag::Anchor,
@@ -2986,6 +3023,12 @@ fn attach_seat_pass(
         }
         moved.insert(name.clone());
         for ix in ixs {
+            if parts[ix].instance.is_some() {
+                // no environment binds this part, so its JSON takes the seat as it is
+                let geo = std::mem::take(&mut parts[ix].geo);
+                parts[ix].geo = pose_geo(std::slice::from_ref(&mat), geo);
+                continue;
+            }
             let child: Geo =
                 serde_json::from_value(parts[ix].geo.clone()).map_err(|e| e.to_string())?;
             let seated = Geo::Xf {
@@ -3000,9 +3043,7 @@ fn attach_seat_pass(
             // never existed (its members live under `::` ids), and the caller poses
             // its PORT RECORD instead, which is what `_pose_rig` does to `rig.anchors`
             // on the same bake.
-            if parts[ix].instance.is_none() {
-                env.seat(&name, Val::Geo(Box::new(seated)));
-            }
+            env.seat(&name, Val::Geo(Box::new(seated)));
         }
         // …and the instance's PORT RECORD rides the same bake — `_apply_mat` on a
         // rigged Group runs `_pose_rig`, which poses `rig.anchors` through
@@ -6674,6 +6715,7 @@ fn norm(v: &[f64]) -> f64 {
 
 /// The harvested nodes of one unseated instance (`_finalize_assembly_graph` +
 /// the `_inst_*_meta` inheritance in `ir.py`).
+#[derive(Clone)]
 struct Harvest {
     parts: Vec<PartNode>,
     joints: Vec<JointNode>,
@@ -6744,6 +6786,7 @@ struct StampDist {
 /// Deferring is required so the ownership propagation + the instance-parent mate
 /// edge can read the top-level `part_owner` / `attach_parent` the joint layer
 /// fills in (`_finalize_assembly_graph` runs after `_resolve_joint_membership`).
+#[derive(Clone)]
 struct InstanceBlock {
     /// The boundary node id (the instancing part / inline mount subject).
     st_name: String,
