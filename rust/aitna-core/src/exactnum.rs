@@ -263,6 +263,57 @@ impl Exact {
         matches!(self, Exact::Q(v) if v.is_zero())
     }
 
+    /// The same value in the same FORM: equal parts, and each field coefficient
+    /// in the same field. Stricter than `==`, which compares values: an operation
+    /// can leave the first scope for one form of a value and not for another.
+    pub(crate) fn same_repr(&self, o: &Exact) -> bool {
+        fn rat(a: &BigRational, b: &BigRational) -> bool {
+            a.numer() == b.numer() && a.denom() == b.denom()
+        }
+        match (self, o) {
+            (Exact::Q(a), Exact::Q(b)) => rat(a, b),
+            (Exact::P(a), Exact::P(b)) => {
+                a.len() == b.len()
+                    && a.iter().zip(b).all(|((j, x), (k, y))| {
+                        j == k
+                            && match (x, y) {
+                                (Coef::Q(x), Coef::Q(y)) => rat(x, y),
+                                // `exact_field::field` interns each field
+                                (Coef::K(x), Coef::K(y)) => {
+                                    Rc::ptr_eq(&x.f, &y.f)
+                                        && x.c.len() == y.c.len()
+                                        && x.c.iter().zip(&y.c).all(|((a, u), (b, v))| a == b && rat(u, v))
+                                }
+                                _ => false,
+                            }
+                    })
+            }
+            _ => false,
+        }
+    }
+
+    /// An estimate of the bytes this value holds on the heap, itself included.
+    pub(crate) fn heap_bytes(&self) -> usize {
+        // two integer buffers, each with an allocator header
+        fn rat(v: &BigRational) -> usize {
+            (32 + (v.numer().bits() + v.denom().bits()) / 8) as usize
+        }
+        std::mem::size_of::<Exact>()
+            + match self {
+                Exact::Q(v) => rat(v),
+                Exact::P(t) => t
+                    .iter()
+                    .map(|(_, c)| {
+                        std::mem::size_of::<(u32, Coef)>()
+                            + match c {
+                                Coef::Q(v) => rat(v),
+                                Coef::K(k) => k.c.values().map(|v| 96 + rat(v)).sum(),
+                            }
+                    })
+                    .sum(),
+            }
+    }
+
     pub fn is_integer(&self) -> bool {
         matches!(self, Exact::Q(v) if v.is_integer())
     }
@@ -1003,6 +1054,22 @@ impl Num {
         self.x.is_some()
     }
 
+    /// The same f64 bits and the same exact form ([`Exact::same_repr`]), or both
+    /// INEXACT. `==` compares the f64 values alone.
+    pub(crate) fn same_repr(&self, o: &Num) -> bool {
+        same_float(self.f, o.f)
+            && match (&self.x, &o.x) {
+                (None, None) => true,
+                (Some(a), Some(b)) => Rc::ptr_eq(a, b) || a.same_repr(b),
+                _ => false,
+            }
+    }
+
+    /// See [`Exact::heap_bytes`].
+    pub(crate) fn heap_bytes(&self) -> usize {
+        self.x.as_ref().map_or(0, |x| x.heap_bytes())
+    }
+
     fn bin(&self, o: &Num, ex: impl Fn(&Exact, &Exact) -> Result<Exact, Inexact>, fl: impl Fn(f64, f64) -> f64) -> Num {
         if let (Some(a), Some(b)) = (&self.x, &o.x) {
             if let Ok(e) = ex(a, b) {
@@ -1193,6 +1260,27 @@ impl NumVec {
             Some(e) => Num { f: self.f[i], x: Some(Rc::new(e)) },
             None => Num::from(self.f[i]),
         }
+    }
+
+    /// [`Num::same_repr`] of each component.
+    pub(crate) fn same_repr(&self, o: &NumVec) -> bool {
+        self.f.len() == o.f.len()
+            && self.f.iter().zip(&o.f).all(|(a, b)| same_float(*a, *b))
+            && match (&self.x, &o.x) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.iter().zip(b.iter()).all(|(a, b)| match (a, b) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => a.same_repr(b),
+                    _ => false,
+                }),
+                _ => false,
+            }
+    }
+
+    /// See [`Exact::heap_bytes`].
+    pub(crate) fn heap_bytes(&self) -> usize {
+        std::mem::size_of_val(&self.f[..])
+            + self.x.as_ref().map_or(0, |x| x.iter().map(|e| e.as_ref().map_or(0, Exact::heap_bytes)).sum())
     }
 
     pub fn nums(&self) -> Vec<Num> {

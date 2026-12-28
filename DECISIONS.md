@@ -5068,6 +5068,36 @@ An inline small rational inside `Exact` was not taken. `Exact::Q` and
 each reader. The profile of the car puts less than a tenth of the remaining
 instructions in the allocations that it would remove.
 
+## A repeated `fn` call is kept only where its key is complete (2026-12-28)
+
+A program that models a surface as a `fn` calls it for the same point many
+times: 86 % of the 474,000 calls of one car repeat. `aitna-core/src/fn_memo.rs`
+keeps the result of a call inside one `Env`. Its module docs give the key and the
+invalidation rule. The choice was to narrow what it keeps, so that each rule is
+short and complete:
+
+- **It keeps scalar and tuple calls of pure bodies alone.** The body is an
+  allow-list: arithmetic, comparisons, tuples, `let` blocks, the scalar builtins
+  and other such `fn`s. A body of this kind has no branch, so the names it reads
+  are known from its text, and a kept call can note the same dependencies
+  (`Env::note_dep`) as an evaluated one. A `fn` that gives geometry or a
+  material is evaluated each time, because the call can mint a `mid`, file a
+  note or file an instance record.
+- **The key holds values, not a claim that a scope is lexical.** `Env::lookup`
+  walks the caller's frames, so a free name can resolve to a caller's local. The
+  key holds that value, or the fact that no frame binds the name.
+- **A block that declares a `fn` turns the memo off** while it is in scope,
+  because the declaration can shadow the callee of an inner call.
+- **`seat`, `unseat`, `invalidate_moved_memos` and `memo_restore` drop the kept
+  calls that read a free name.** An epoch in the key would keep dead entries.
+- **The kept entries of a thread hold at most 24 MiB**, by estimate. A full memo
+  starts again; it does not rank its entries.
+
+The memo is a cache of the Rust evaluator and no part of the language. The
+Python reference does not have it. `AITNA_FN_MEMO=off` turns it off in the CLI,
+and `AITNA_FN_MEMO=verify` evaluates each kept call again and panics on a
+difference.
+
 ## `B-CLASH` in the Rust core: what the port fixes about the contract (2026-12-28)
 
 Alex approved the port, and approved it BEFORE the code rename. The three rulings

@@ -60,6 +60,8 @@ pub mod exactnum;
 /// PBR records, and the slot each triangle carries.
 pub mod finish;
 pub mod fmath;
+/// The memo of repeated user `fn` calls inside one evaluation environment.
+pub mod fn_memo;
 pub mod geo;
 pub mod geom;
 /// SHA-256, for the IDE cache keys the Python service also computes.
