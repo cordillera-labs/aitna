@@ -37,6 +37,8 @@ pub mod checker;
 pub mod compile;
 pub mod csg;
 pub mod curve;
+/// Whether a `param` reaches a shape through its DOF expressions alone.
+pub mod dof_reach;
 /// Easing curves — the pure `[0,1] → ℝ` shapers an `animate … ease:` names.
 pub mod easing;
 /// Checker-gated structured source edits for the static IDE.

@@ -961,6 +961,18 @@ impl<'a> Env<'a> {
         (self.cache.clone(), self.cache_file.clone())
     }
 
+    /// Give the `param` `name` another value. `readers` are the names whose value
+    /// reads it ([`crate::dof_reach::dof_only`]); their memo entries go. The rest
+    /// of the environment stays, so the caller must know that nothing else read
+    /// the old value.
+    pub(crate) fn rebind(&mut self, name: &str, v: Num, readers: &HashSet<String>) {
+        self.binding.insert(name.to_string(), v);
+        self.memo.forget_scoped();
+        for n in readers {
+            self.cache.remove(n);
+        }
+    }
+
     /// Restore a [`Env::memo_snapshot`].
     pub fn memo_restore(&mut self, snap: (HashMap<String, Val>, HashMap<String, Val>)) {
         self.memo.forget_scoped();

@@ -893,30 +893,36 @@ struct PhaseArgs<'a> {
 /// IR: the closing key of a seamless loop repeats the first one, and a
 /// ping-pong curve visits each value twice. The memo key is the value's f64
 /// BIT pattern, so a hit is an identical input and the output stays the same
-/// bit for bit (plan §7). A key with a new value compiles as before.
+/// bit for bit (plan §7). The new values of a curve go to
+/// [`crate::compile::joint_rests`] together, which needs one compile for all of
+/// them where the channel moves DOFs and nothing else.
 #[derive(Default)]
 struct PhaseMemo {
     rests: HashMap<(String, u64), HashMap<String, f64>>,
 }
 
 impl PhaseMemo {
-    fn rests(
-        &mut self,
-        a: &PhaseArgs<'_>,
-        channel: &str,
-        value: f64,
-    ) -> Result<&HashMap<String, f64>, String> {
-        let key = (channel.to_string(), value.to_bits());
-        if !self.rests.contains_key(&key) {
-            let binding = bound(a.params, channel, value);
-            let phased = crate::compile::compile_static_with_params(
-                a.shape, a.body, a.src, a.source, &binding, a.program, a.base_dir, a.resolver,
-            )?;
-            let dv: HashMap<String, f64> =
-                phased.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
-            self.rests.insert(key.clone(), dv);
+    /// Make sure that the memo holds the rests at each value of `curve`.
+    fn fill(&mut self, a: &PhaseArgs<'_>, channel: &str, curve: &[f64]) -> Result<(), String> {
+        let mut seen = BTreeSet::new();
+        let new: Vec<f64> = curve
+            .iter()
+            .copied()
+            .filter(|v| seen.insert(v.to_bits()) && !self.rests.contains_key(&(channel.to_string(), v.to_bits())))
+            .collect();
+        let values: Vec<_> = new.iter().map(|v| crate::exactnum::Num::from(*v)).collect();
+        let rests = crate::compile::joint_rests(
+            a.shape, a.body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver, channel, &values,
+        )?;
+        for (v, r) in new.iter().zip(rests) {
+            self.rests.insert((channel.to_string(), v.to_bits()), r);
         }
-        Ok(&self.rests[&key])
+        Ok(())
+    }
+
+    /// The rests at one value of a curve that [`PhaseMemo::fill`] took.
+    fn rests(&self, channel: &str, value: f64) -> &HashMap<String, f64> {
+        &self.rests[&(channel.to_string(), value.to_bits())]
     }
 }
 
@@ -932,9 +938,9 @@ fn bound(params: &Params, channel: &str, value: f64) -> Params {
 /// Bake one asset's full animation record — the `aitna anim --json` contract.
 ///
 /// The bake binds no param, so every param takes its default: the CLI has no
-/// slider. A coupled channel re-enters the compile once per phase with its
-/// driver bound, which is how a nested or imported coupled DOF resolves in its
-/// OWN scope rather than the caller's.
+/// slider. A coupled channel re-enters the compile with its driver bound
+/// ([`crate::compile::joint_rests`]), which is how a nested or imported coupled
+/// DOF resolves in its OWN scope rather than the caller's.
 #[allow(clippy::too_many_arguments)]
 pub fn bake(
     shape: &str,
@@ -1019,8 +1025,9 @@ pub fn bake(
                 // joint's actuated DOF (`render.drive_rig`'s coupled branch).
                 let mut tracks: HashMap<&str, Vec<f64>> =
                     c.targets.iter().map(|jn| (jn.as_str(), Vec::new())).collect();
+                memo.fill(&args, &c.name, &curve)?;
                 for s in &curve {
-                    let dv = memo.rests(&args, &c.name, *s)?;
+                    let dv = memo.rests(&c.name, *s);
                     for jn in &c.targets {
                         let v = dv
                             .get(jn.as_str())
@@ -1722,8 +1729,9 @@ fn bake_from_ctx(
             Bucket::Coupled => {
                 let mut tracks: HashMap<&str, Vec<f64>> =
                     c.targets.iter().map(|jn| (jn.as_str(), Vec::new())).collect();
+                memo.fill(&args, &c.name, &curve)?;
                 for s in &curve {
-                    let dv = memo.rests(&args, &c.name, *s)?;
+                    let dv = memo.rests(&c.name, *s);
                     for jn in &c.targets {
                         let v = dv
                             .get(jn.as_str())
