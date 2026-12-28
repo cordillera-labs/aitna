@@ -3398,3 +3398,24 @@ The reference names the anchor `drive::knuckle::pin_ax`, and Rust names it
 equal. The hatch keeps its library units one level deep.
 
 **Proposed fix.** Join the levels with `::` in the anchor ids of a harvested instance.
+
+---
+
+## AF-132 — each copy of a stamped unit gets the finish slots of all the copies
+
+**Kind:** size, and a kernel divergence · found by `material_equiv` on `iris_hatch`
+(2026-12-28) · both kernels
+
+**STATUS — OPEN, untriaged.** A unit with `finish leaf with: a` and `finish (faces from knob)
+with: b`, stamped three times, gives each `leaf` four material slots: `a`, and one `b` per
+copy. Eight blades with three such finishes have 25 slots each. The provenance key is the
+source position of the operand, which all the copies share.
+
+The kernels disagree when the operand is not the same in all the copies. In an early
+`iris_hatch`, blade 0 had a cap inside the operand `crest`, and the others had not. The
+reference still gave 25 slots to each blade. Rust gave 18 to blade 0 and 24 to the others.
+The painted faces were the same. The hatch now keeps the cap out of a painted operand.
+
+**Proposed fix.** Match a `faces from` finish of a unit against the parts of its own copy
+only.
+

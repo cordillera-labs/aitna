@@ -155,14 +155,12 @@ iris_blade = shape {
   let arm: Solid = capsule(arm_length, 0.017) ∪ ngon(20, 0.027) ∖ ngon(20, 0.012 + clearance / 2) |> extrude(0.010) |> rotz(arm_angle) |> move((0, 0, arm_low))
   # the drive pin runs in a slot of the ring, below the arm
   let drive_pin: Solid = peg(0.012, lever * cos(arm_angle), lever * sin(arm_angle), arm_low - clearance - 0.011, arm_low + 0.005)
-  # a painted tongue on the tip; blade 0 also carries the cap over the point where all
+  # a painted tongue on the tip, 1 mm proud; blade 0 also carries the cap over the point where all
   # the tips meet
-  let tongue_r: Scalar = cap_radius + clearance + 0.002
-  let tongue: Solid = polygon([(tongue_r, 0.12 * pin_step * cap_radius), (tongue_r, -0.12 * pin_step * cap_radius), (cap_radius + 0.10, -0.24 * pin_step * cap_radius - 0.024 * pin_step), (cap_radius + 0.12, 0), (cap_radius + 0.10, 0.12 * pin_step * cap_radius)])
-    |> extrude(0.003 + thickness / 2) |> move((-pin_circle, 0, -thickness / 2))
+  let tongue: Solid = layer(between(-0.2 * pin_step, 0.2 * pin_step, 0, cap_radius + clearance + 0.002, cap_radius + 0.12, pitch_d, swing), -thickness / 2, 0.001)
   let bridge_half: Scalar = min(0.004, 0.2 * pin_step * cap_radius)  # it stays on its own plate
-  let cap: Solid = weld(map(count: capped) of { k: index -> peg(cap_radius, -pin_circle, 0, clearance, clearance + 0.004)
-    ∪ (polygon([(0.8 * cap_radius, bridge_half), (0.8 * cap_radius, -bridge_half), (cap_radius + 0.025, -bridge_half), (cap_radius + 0.025, bridge_half)]) |> extrude(clearance + 0.002 + thickness / 3) |> move((-pin_circle, 0, -thickness / 3))) })
+  let cap: Solid = weld(map(count: capped) of { k: index -> peg(cap_radius, -pin_circle, 0, clearance + 0.001, clearance + 0.005)
+    ∪ (polygon([(0.8 * cap_radius, bridge_half), (0.8 * cap_radius, -bridge_half), (cap_radius + 0.025, -bridge_half), (cap_radius + 0.025, bridge_half)]) |> extrude(clearance + 0.003 + thickness / 3) |> move((-pin_circle, 0, -thickness / 3))) })
   part leaf = plate ∪ lip ∪ rivets ∪ post ∪ arm ∪ drive_pin ∪ tongue ∪ cap
   anchor pin_axis = axis(segment((0, 0, arm_low), (0, 0, arm_top)))
   joint swing_blade = hinge leaf to:pin_axis -> a = turn
@@ -330,7 +328,7 @@ iris_hatch = shape {
 
   # ---- the levels, from the floor down ----
   let glass_low: Scalar = -0.022 * soft
-  let plate_top: Scalar = glass_low - 2 * air - 0.004
+  let plate_top: Scalar = glass_low - 2 * air - 0.005
   let lip_low: Scalar = plate_top - 2 * thick - air
   let arm_top: Scalar = lip_low - air - 0.002
   let ring_top: Scalar = arm_top - 0.010 - air

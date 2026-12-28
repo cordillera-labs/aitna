@@ -173,7 +173,7 @@ fn open_share(leaves: &[&Mesh], r: f64, step: f64) -> f64 {
 fn measure(label: &str, blades: usize, outer: f64, bore: f64, thickness: f64, clearance: f64) {
     let steps = 8;
     // the levels, as the asset derives them
-    let plate_top = -0.022 - 2.0 * clearance - 0.004;
+    let plate_top = -0.022 - 2.0 * clearance - 0.005;
     let lip_top = plate_top - thickness - clearance;
     let ring_top = lip_top - thickness - clearance - 0.002 - 0.010 - clearance;
     let (mut free, mut open) = (0.0, 1.0);
@@ -196,6 +196,12 @@ fn measure(label: &str, blades: usize, outer: f64, bore: f64, thickness: f64, cl
                 }
             }
         }
+        // the cap of blade 0 sweeps over the others: they end one clearance below it
+        for m in &leaves[1..] {
+            assert!(cut(m, plate_top + 0.0012).is_empty(), "{label}: a blade stands in the way of the cap");
+        }
+        assert!(cut(leaves[0], plate_top + clearance + 0.0008).len() < cut(leaves[0], plate_top + clearance + 0.0012).len(),
+            "{label}: the cap is lower than one clearance above the blades");
         // no plate reaches down into the layer of the lips, and no lip up into the plates
         let between = lip_top + 0.5 * clearance;
         for (i, m) in leaves.iter().enumerate() {
