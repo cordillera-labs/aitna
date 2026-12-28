@@ -93,6 +93,11 @@ pub struct Mesh {
     /// The smooth surfaces this mesh samples ([`crate::shade`]). It moves with
     /// the mesh, and no geometry reads it.
     pub field: NormalField,
+    /// The first triangle of each quad of a curved wall ([`shade::smooth_face`]);
+    /// the other half is the next triangle. A non-planar quad has a normal and
+    /// corner angles of its own, and `crate::solidify` reads them. An op that
+    /// builds a new mesh or concatenates two keeps no entry of its operands.
+    pub quads: Vec<u32>,
 }
 
 /// The provenance id of a triangle no node has claimed — the reference's

@@ -4093,6 +4093,33 @@ mod tests {
         assert!(drop_advisories(&[]).is_empty());
     }
 
+    #[test]
+    fn a_loft_that_passes_through_itself_is_named() {
+        // four circles; the last one goes back down through the wall, or it does not
+        let ir = |r: f64, z: f64| {
+            let ring = |(r, z): (f64, f64)| {
+                format!(
+                    r#"[{{"$": "Arc", "center": [0.0, 0.0, {z:?}], "radius": {r:?}, "a0": 0.0,
+                         "a1": 6.283185307179586, "u": [1.0, 0.0, 0.0], "v": [0.0, 1.0, 0.0]}}]"#
+                )
+            };
+            let curves = [(0.4, 0.0), (0.4, 1.0), (0.2, 1.02), (r, z)].map(ring).join(",");
+            AssetIR::from_wire(&format!(
+                r#"{{"aitna_ir": 7, "aitna_ir_minor": 0, "shape": "t", "parts": [
+                     {{"id": "in::pot", "geo": {{"$": "Xf", "mat": {{"$": "Mat4", "m":
+                       [1.0,0.0,0.0,0.0, 0.0,1.0,0.0,0.0, 0.0,0.0,1.0,0.0, 0.0,0.0,0.0,1.0]}},
+                       "child": {{"$": "LoftN", "sections": [], "ruled": false,
+                                  "curves": [{curves}]}}}}}}]}}"#
+            ))
+            .expect("the test wire parses")
+        };
+        let out = loft_cross_advisories(&ir(0.5, 0.5));
+        assert_eq!(out.len(), 1);
+        assert_eq!((out[0].code.as_str(), &out[0].parts[..]), ("B-LOFT-CROSS", &["in__pot".to_string()][..]));
+        assert!(out[0].msg.contains("4 sections"), "{}", out[0].msg);
+        assert!(loft_cross_advisories(&ir(0.3, 2.0)).is_empty());
+    }
+
     /// A minimal wire with the joints and channels a `B-SEAT` test needs.
     fn ir_with(joints: &str, channels: &str) -> AssetIR {
         AssetIR::from_wire(&format!(

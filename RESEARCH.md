@@ -6734,3 +6734,13 @@ A polynomial piece is closed under every affine map, and the refusal is only for
 `QuadBez` alone is refused too. Its callers want that: they measure arc length, and a
 non-uniform scale changes the fractions. `loft._baked` needs the map alone, so it has
 its own five lines. An `Arc` keeps its angles there, and `u` and `v` hold the ellipse.
+
+## A non-planar quad has its own normal, and `thicken` reads it (2026-12-28)
+
+The port solidifies a triangle mesh. For a planar face the corner-angle-weighted vertex
+normal is the same on the polygon and on its triangles. For a non-planar quad it is not:
+Blender takes ONE face normal, the cross product of the diagonals, and four corner
+angles of the quad. A `thicken(0.02)` of a sheet through four ribs stood 1.9e-4 off at a
+corner, which is ten times the tolerance of the mesh gate. `Mesh::quads` now records the
+quads that `smooth_face` makes, and `solidify::for_each_corner` reads them. It helps the
+warped quads of a `sweep` ribbon and of a two-section `loft` as well.
