@@ -6929,3 +6929,21 @@ a wall thinner than that counts one hit of two, so a point in the AIR behind the
 as inside. A ray that clips the corner of a thin tube does the same at any wall thickness.
 `B-CLASH`, `B-OVERLAP` and `B-HIDDEN` therefore confirm a witness with the winding number
 before they report. A new rule that asks "is this point inside" must do so too.
+
+## The first frame of the IDE does not wait for the motion (2026-12-28)
+
+`recompileTimed` (`ide/src/main.js`) draws the model at its rest pose and then asks for
+the table that poses the coupled joints (`tracks`). Four things follow.
+
+- **"No table" has two meanings.** `isGeometryChannel` reads a channel with no table as
+  one that rebuilds the mesh. While the table is on its way, that starts a rebuild at
+  8 Hz, and each rebuild cancels the build that makes the table. `awaitsMotion` tells
+  the two apart.
+- **A clock that starts at phase 0 jumps.** The rest pose is the pose at the DEFAULT of
+  the param, and phase 0 is the start of its domain. `solar_concentrator` rests at -0.82
+  of -1.05 to 1.05. A new channel starts at `phaseOfValue(rest)`.
+- **An edit that keeps the rig keeps the old table** until the new one arrives, so a
+  slider drag does not stop the motion. For that time the pose is the pose of the old
+  params. `rigShape` names what the two assets must share.
+- **A build that stops also stops the motion of the build before it**, because the worker
+  drops the older generation. `recompile` clears the badge in its `finally`.

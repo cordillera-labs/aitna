@@ -45,7 +45,7 @@ import {
 import { createSheetPanel } from "./sheet/panel.js";
 import { sampleSheet } from "./sheet/agent.js";
 import { refuseValues, variantAccepts } from "./sheet/sampler.js";
-import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
+import { partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
@@ -143,6 +143,13 @@ let curPath = null;
 let asset = null;          // canonical IR (wire JSON)
 let owner = {};            // part id -> joint id
 let tracks = null;         // /api/tracks result
+// The MOTION of the design on screen: the table that poses its coupled joints
+// (`tracks`). It arrives after the first frame. While it is `pending`, a playing
+// channel that waits for it holds its phase, so the motion starts at the pose on
+// screen. `held` says the same of a motion that a failed build stopped: the last
+// good model has no table, and none is on its way. `done` settles when nothing is
+// pending.
+const motion = { pending: false, held: false, done: Promise.resolve() };
 let rotationalDofs = new Set(); // hinge/spin ids that interpolate modulo one turn
 let geoHash = null;
 let renderedGeoHash = null; // hash of the mesh currently mounted in the viewport
@@ -185,6 +192,18 @@ function setRenderState({ stale = false, failed = false, preview = false } = {})
   }
 }
 
+// Say that the motion is on its way (`#motion-state`). A background rebuild is no
+// edit, so it is `quiet`.
+function setMotionPending(pending, { quiet = false, held = false } = {}) {
+  Object.assign(motion, { pending, held });
+  const el = document.getElementById("motion-state");
+  if (!el) return;
+  const show = pending && !quiet;
+  el.textContent = show ? "motion is on its way…" : "";
+  el.classList.toggle("show", show);
+}
+
+
 // ---- pipeline timings (live-edit plan §4 step 1, ruling P1) ----------------
 // One record per `recompile`: the time from its START (the end of the edit
 // debounce) to the first frame that draws the new mesh — the P1 metric — with
@@ -197,6 +216,9 @@ function setRenderState({ stale = false, failed = false, preview = false } = {})
 const PIPELINE_HISTORY = 50;
 const pipelineHistory = [];
 let pipelineFrame = null;
+// The record whose motion waits for its frame: `motion_ms` is the time to the first
+// frame that poses the coupled joints from the table of this build.
+let motionFrame = null;
 
 // `background` marks a rebuild that no edit started (a geometry channel at
 // 8 Hz, a GIF frame); the P1 metric reads the foreground records only.
@@ -1701,6 +1723,7 @@ const GIF_GEOMETRY_BUDGET_MS = 45_000;
 // show the visitor unchanged.
 async function gifBytes(view = captureView()) {
   if (!channels.size) return { ok: false, reason: "no animation channel" };
+  await motion.done;             // a cycle of a rig that has no table yet stands still
   const names = [...channels.keys()];
   const saved = names.map((n) => {
     const st = channels.get(n);
@@ -2033,6 +2056,9 @@ async function recompile({ background = false } = {}) {
     await recompileTimed(pipe, { background });
   } finally {
     if (!background) foregroundBuilds--;
+    // A build that stopped (an edit, a checker error) makes no motion, and neither
+    // does the build that it replaced. A newer build says itself what is pending.
+    if (motion.pending && pipe.gen === buildGen) setMotionPending(false, { held: !tracks });
     // A recompile that drew no new mesh closes here; one that did closes in
     // `tick`, on the frame that draws it. A progressive build that drew a
     // preview and then stopped closes here with that first frame.
@@ -2110,9 +2136,20 @@ async function recompileTimed(pipe, { background = false } = {}) {
       return;
     }
     const ir = rr.value;
-    await refreshTracks(sceneSource, overlays, rootPath, pipe, session, params);
-    if (!stillCurrent()) { pipe.stop = "stale"; return; }
+    // The first frame does not wait for the motion. The old table stays while the
+    // new one is made when the rig did not change: it still names these joints and
+    // drives them over the same domains, so the motion goes on through an edit.
+    // Otherwise the model stands at its rest pose until the new table arrives.
+    const oldRig = tracks && asset ? rigShape(asset) : null;
     asset = ir.asset;
+    const driven = Object.keys(asset.drivers || {}).length > 0;
+    const newRig = oldRig !== rigShape(asset);
+    if (newRig) tracks = null;
+    setMotionPending(driven, { quiet: background });
+    const loadMotion = () => {
+      motion.done = refreshTracks(sceneSource, overlays, rootPath, pipe, session, params, stillCurrent);
+      return motion.done;
+    };
     rotationalDofs = new Set(asset.joints
       .filter((joint) => !["slide", "travel"].includes(joint.kind))
       .map((joint) => joint.id));
@@ -2127,20 +2164,26 @@ async function recompileTimed(pipe, { background = false } = {}) {
                                           .map((p) => [flat(p.id), p.owner]));
     rebuildAnchorOverlays();
     rebuildMountOverlays();
-    buildControls();
+    buildControls({ rewind: newRig });
     refreshOutline(sceneSource);
+    // Without a session the table comes from the compile worker, beside the build.
+    const beside = session ? null : loadMotion();
     // Rebuild when the hash moved, and also when the viewport does not show
     // the full-quality mesh of this hash: a cancelled build can leave an
     // older mesh, or a preview of this one, on screen.
     if (ir.geo_hash !== geoHash || renderedGeoHash !== ir.geo_hash || !renderedFinal) {
       geoHash = ir.geo_hash;
       await rebuildMeshes(sceneSource, overlays, rootPath,
-        { background, pipe, session, isCurrent: stillCurrent, hash: ir.geo_hash });
+        { background, pipe, session, isCurrent: stillCurrent, hash: ir.geo_hash, loadMotion });
     } else {
       pipe.stop = "geometry-unchanged";
       if (!background) setRenderState({});
-      if (session) sessionCall({ op: "session_close", gen: session });
+      if (session) {
+        await loadMotion();
+        sessionCall({ op: "session_close", gen: session });
+      }
     }
+    await beside;
   }
 }
 
@@ -2168,18 +2211,37 @@ function editorPathForSourcePath(path) {
 const sourceRefIsInCurrentBuffer = (ref) =>
   !!ref && editorPathForSourcePath(ref.path) === curPath;
 
-// `session` is the generation of the build session that holds this compile
-// (`recompileTimed`), or null for the one-call request to the compile worker.
+// What a table of tracks reads of an asset: its joints, their domains and their
+// rests, and the channels that drive them. Two assets with one value here can show
+// one table.
+const rigShape = (a) => JSON.stringify([a.drivers,
+  a.joints.map((j) => [j.id, j.kind, j.dof, j.rest, j.domain, j.parent]),
+  a.channels.map((c) => [c.name, c.domain, c.mode])]);
+
+// The table of the coupled joints. `session` is the generation of the build session
+// that holds this compile (`recompileTimed`), or null for the one-call request to
+// the compile worker. A session makes the table in steps of one compile, so a newer
+// build waits for one step at most.
 async function refreshTracks(source, overlays, rootPath = scenePath || curPath, pipe = null,
-                             session = null, params = {}) {
+                             session = null, params = {}, isCurrent = () => true) {
+  const stale = { ok: false, stale: true };
+  const inSteps = async () => {
+    for (;;) {
+      if (!isCurrent()) return stale;
+      const step = await sessionCall({ op: "session_motion_step", gen: session });
+      if (!step.ok) return step;
+      if (!step.value.more) return sessionCall({ op: "session_tracks", gen: session, samples: 24 });
+    }
+  };
   const r = await timedCall(pipe, "tracks", () => (session
-    ? sessionCall({ op: "session_tracks", gen: session, samples: 24 })
-    : coreTracks(source, corePath(rootPath), params, overlays)));
-  if (rootPath !== (scenePath || curPath)) return false;
-  if (r.stale) return false;          // a newer build replaces this table
+    ? inSteps() : coreTracks(source, corePath(rootPath), params, overlays)));
+  // A newer build replaces this table, and says itself what is pending.
+  if (r.stale || !isCurrent() || rootPath !== (scenePath || curPath)) return false;
   // A refusal is not an error the user must act on: coupled channels stay at
   // rest until a table arrives, exactly as they did when the service was slow.
   tracks = r.ok ? r.value : null;
+  if (r.ok && pipe && motion.pending) motionFrame = pipe;
+  setMotionPending(false);
   return true;
 }
 
@@ -4028,11 +4090,13 @@ async function sessionBakeFull(gen, isCurrent, target = exportTarget) {
 
 // ---- the progressive render (live-edit plan §4 step 2) ---------------------
 // A foreground build with a session shows the new mesh as soon as realize
-// finishes, then refines it in two more stages:
+// finishes, starts its motion, then refines it in two more stages:
 //
-//   1. "mesh"    — every texture channel left out, so each slot shows its
-//                  scalar PBR factors. No raster is baked. This frame is the
-//                  P1 metric. An asset with no raster is complete here.
+//   1. "rest"    — the rest pose. Every texture channel is left out, so each slot
+//                  shows its scalar PBR factors, and no clip is made. This frame
+//                  is the P1 metric. An asset with no raster is complete here.
+//      The motion comes next (`refreshTracks`): the table that poses the coupled
+//      joints. It changes no mesh.
 //   2. "preview" — every raster baked at PREVIEW_BAKE_PX.
 //   3. "full"    — the automatic bake size: the bytes of a clean build. It
 //                  starts when the author is idle (`waitForIdle`).
@@ -4069,7 +4133,8 @@ async function waitForIdle(isCurrent) {
 // geometry hash of the IR this build realizes.
 async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPath,
                              { background = false, pipe = null, session = null,
-                               isCurrent = () => true, hash = geoHash } = {}) {
+                               isCurrent = () => true, hash = geoHash,
+                               loadMotion = null } = {}) {
   buildCount++;
   building = true;
   const want = expectedPath;
@@ -4094,13 +4159,15 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     const progressive = useLocal && !!session && !background;
     const local = useLocal
       ? await timedCall(pipe, "realize", () => (session
-        ? sessionRealize(session, progressive ? "mesh" : "full")
+        ? sessionRealize(session, progressive ? "rest" : "full")
         : wasmRealize(source, corePath(want), overlays)))
       : null;
     if (!requestIsCurrent() || local?.stale) { stale(); return; }  // a newer build replaces it
     if (local && !local.failed) {
       ({ buf, review } = local);
-      final = local.final !== false;
+      // The rest frame shows the model as the final GLB does when it has no texture
+      // to leave out. The clip is not on screen.
+      final = progressive ? !review.omits.includes("textures") : local.final !== false;
     } else if (!serviceUp) {
       // No server to fall back to. State the refusal instead of leaving the
       // last good mesh on screen with no explanation.
@@ -4138,9 +4205,19 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     };
     await showModel(buf, review, { ...show, final, stage: "mesh" });
     if (final) reviewFinal();
-    if (final || !progressive) return;
-
+    if (loadMotion && session) await loadMotion();
+    if (!progressive) return;
     if (!requestIsCurrent()) { stale(); return; }
+    if (final) {
+      // The advisories on the clip (`W-ANIM-*`) and its facts come with the GLB that
+      // holds it. The model on screen is complete, so nothing is drawn again.
+      if (!review.omits.includes("motion")) return;
+      const clip = await timedCall(pipe, "realize_clip", () => sessionRealize(session, "mesh"));
+      if (!requestIsCurrent() || clip.stale) { stale(); return; }
+      if (!clip.failed) takeBuildReview(clip.review, { background: true });
+      return;
+    }
+
     const pv = await timedCall(pipe, "realize_preview",
       () => sessionRealize(session, "preview", exportTarget, PREVIEW_BAKE_PX));
     if (!requestIsCurrent() || pv.stale) { stale(); return; }
@@ -5067,7 +5144,16 @@ async function renderInstanceInspector(container, partId, gen) {
   for (const rec of chain) container.appendChild(renderInstanceRecord(rec));
 }
 
-function buildControls() {
+// The value of the param or the joint that a channel drives, at the pose on screen
+// before the channel moves it.
+function channelRest(name, joint) {
+  if (joint) return jointById(joint)?.rest ?? 0;
+  return Number(paramVals[name] ?? asset.params[name]?.default ?? 0);
+}
+
+// `rewind` starts each playing channel of a coupled joint at the rest pose again: the
+// table of the old rig is gone, so that pose is on screen.
+function buildControls({ rewind = false } = {}) {
   controlsGen++;
   renderVariantPane();
   const box = $("controls");
@@ -5107,9 +5193,12 @@ function buildControls() {
       mode: ch.mode || "",
     };
     const period = ch.period || 1.6;
-    const st = { playing: prev.get(ch.name)?.playing ?? true,
-                 phase: prev.get(ch.name)?.phase ?? 0, meta, period,
-                 direct: directTargets.get(ch.name) || null, name: ch.name };
+    const old = prev.get(ch.name);
+    const direct = directTargets.get(ch.name) || null;
+    const playing = old?.playing ?? true;
+    const restart = !old || (rewind && playing && !direct && asset.drivers?.[ch.name]);
+    const st = { playing, meta, period, direct, name: ch.name,
+                 phase: restart ? phaseOfValue(meta, channelRest(ch.name, direct)) : old.phase };
     const { row, input, val } = slider(ch.name, 0, 1, st.phase, (v) => {
       st.phase = v; st.playing = false; play.classList.remove("on");
       play.textContent = "▶";
@@ -5337,8 +5426,15 @@ let geometryChannelPending = false;
 let geometryChannelBuilding = false;
 let lastGeometryChannelBuild = 0;
 
+// A channel that drives a joint is not one of them while its table is on its way.
 function isGeometryChannel(st) {
-  return !st.direct && !tracks?.channels?.[st.name];
+  if (st.direct || tracks?.channels?.[st.name]) return false;
+  return !awaitsMotion(st);
+}
+
+function awaitsMotion(st) {
+  return (motion.pending || motion.held) && !st.direct && !!asset?.drivers?.[st.name]
+    && !tracks?.channels?.[st.name];
 }
 
 function queueGeometryChannel(st, value, immediate = false) {
@@ -5407,7 +5503,7 @@ function tick(now) {
   if (asset) {
     const dofs = {};
     for (const st of channels.values()) {
-      if (st.playing) {
+      if (st.playing && !awaitsMotion(st)) {
         st.phase = (st.phase + dt / st.period) % 1;
         st.input.value = st.phase;
         st.val.textContent = (st.phase * 100).toFixed(0) + "%";
@@ -5579,6 +5675,10 @@ function tick(now) {
     if (rec.first_frame_ms == null) rec.first_frame_ms = t;
     if (rec.frame_final) rec.full_frame_ms = t;
     if (rec.frame_final || rec.build_done) closePipelineRecord(rec, "frame");
+  }
+  if (motionFrame) {
+    motionFrame.motion_ms = performance.now() - motionFrame.start;
+    motionFrame = null;
   }
 }
 
@@ -6161,6 +6261,8 @@ window.__ideTest = {
   },
   // The tracks table of the last build (`/api/tracks`).
   tracksTest: () => tracks,
+  motionState: () => ({ pending: motion.pending,
+    badge: document.getElementById("motion-state")?.textContent || "" }),
   // Scrub a channel deterministically for animation regressions. Production
   // uses the same `st.phase` in the render loop; this only avoids synthesizing
   // pointer events in a headless browser.

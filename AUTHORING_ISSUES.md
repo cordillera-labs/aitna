@@ -3044,3 +3044,20 @@ Each one is legal, and each one gives a wrong or a surprising result.
    its parts, so the asset is a kit of units on one plain part.
 4. **`B-SEAM` does not see a third part in the gap.** Two flanges with a deck plate
    between them read as a seat that missed by the thickness of the plate.
+
+---
+
+## AF-160 — an edit that shortens the source can hide its own checker error (2026-12-28)
+
+**Kind:** IDE defect · found while a browser test typed a broken design during a build
+
+**STATUS — OPEN, untriaged.** `applyDiags` (`ide/src/main.js`) sends the checker markers
+together with the drop markers and the build markers of the LAST build. When the new
+source is shorter, an old marker lies past its end. CodeMirror then throws
+(`RangeError: Invalid position 93 in document of length 13`), and `recompile` stops
+before it shows the error. The pill says nothing, and the model stays marked stale.
+
+Repro: open a design that has a build advisory (`B-*`), then replace the whole source
+with `rig = shape {`.
+
+Proposal: leave out each old marker that lies past the end of the document.
