@@ -194,6 +194,16 @@ impl Geo {
         }
     }
 
+    /// The copies that a stamped value holds: the items of its groups
+    /// (`evaluator.py::_copies`).
+    pub fn copies(&self) -> usize {
+        match self {
+            Geo::Group { items, .. } => items.iter().map(Geo::copies).sum(),
+            Geo::Xf { child: Some(c), .. } => c.copies(),
+            _ => 1,
+        }
+    }
+
     /// The CURVED paths of this value, for `PartNode::curves`. A path whose
     /// pieces are all lines is the polyline its points state, so it is left out.
     pub fn curves(&mut self) -> Vec<Curve> {
@@ -215,6 +225,17 @@ impl Geo {
             stack.extend(g.children_mut());
         }
         out
+    }
+}
+
+/// [`Geo::copies`] of a wire `geo` payload.
+pub fn wire_copies(v: &Value) -> usize {
+    match v.get("$").and_then(Value::as_str) {
+        Some("Group") => {
+            v.get("items").and_then(Value::as_array).map_or(0, |a| a.iter().map(wire_copies).sum())
+        }
+        Some("Xf") => v.get("child").map_or(1, wire_copies),
+        _ => 1,
     }
 }
 

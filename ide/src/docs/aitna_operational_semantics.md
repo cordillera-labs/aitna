@@ -1057,6 +1057,12 @@ else, so an `on S` clause on `place` is accepted by the grammar and read by no c
 `map` binds a value per index, not a chart coordinate, so it has no chart layout to
 define. Both cases are `E-ARG`, steering to `grid`/`linear`/`ring`/`radial … on S of {…}`.
 
+**The copy limit (AF-145).** One array makes at most 10000 copies. `grid` counts
+`rows × cols`; `linear`, `ring`, `radial`, `map`, `chain` and `scatter` count `count`; and
+the arrays inside a copy count too. The checker refuses a constant count over the limit
+with `E-ARG`. A computed count is refused before a frame exists, with the same text.
+`panel` and `fracture` have the same limit on their pieces, at evaluation only.
+
 **`by:<port>` — the stamping family's seat selector (§C of the seating decisions).**
 `place`, `grid`, `linear`, `ring`, `radial`, `scatter` and `map` take a named argument
 `by:` that names a PORT (`anchor <port> = …`) declared on the stamped thing. Copy `i`
