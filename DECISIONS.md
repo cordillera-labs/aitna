@@ -5435,6 +5435,8 @@ hull syntax should work."
 - New names: `extrude(height:)`, `thicken(thickness:)`, `shell(thickness:)`, `offset(distance:)`,
   `revolve(angle:)`. The position stays legal. Both at once is `E-ARG`.
 - The wire keeps its own parameter names (`w`, `r0`), so the IR does not change.
+- `hull(a, b, …)` becomes legal beside `hull([a, b])`, as `weld` has both. The branch `feat/hull` builds it.
+  Until it lands, `hull(a, b)` is `E-ARG` (AF-94).
 - `size_rename.py` renames a source file and keeps its lines.
 
 **A `strut` is a profile and a thickness.** Ruled by Alex on AF-153: "yes to both, [...] strut uses
