@@ -6980,6 +6980,22 @@ fn harvest_copy(
             _ => None,
         })
         .collect();
+    let params = sem::param_names(sub_body);
+    let given: Vec<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
+    let dofs = if given.iter().all(|k| params.contains(k)) {
+        HashSet::new()
+    } else {
+        sem::shape_drivable(sub_body)
+    };
+    let dofs: Vec<&str> =
+        given.iter().copied().filter(|k| dofs.contains(*k) && !params.contains(k)).collect();
+    let call = crate::signatures::UserCall {
+        kind: "shape", name: sub_name, params: &params, by_name: &dofs, npos: pos.len(),
+        named: &given, words: &[],
+    };
+    if let Some(msg) = crate::signatures::fn_args_error(&call) {
+        return Err(format!("E-ARG: {msg}"));
+    }
     let mut bind: Params = BTreeMap::new();
     let mut parent_refs: HashMap<String, BTreeSet<String>> = HashMap::new();
     let sub_params: Vec<(&str, Option<&str>, Option<&Expr>)> = sub_body

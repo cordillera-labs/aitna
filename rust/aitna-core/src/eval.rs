@@ -29,7 +29,7 @@ use crate::exactnum::{Exact, Num, NumVec};
 use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::mat4::Mat4;
 use crate::relief::{self, MarkGeom};
-use crate::signatures::{call_parts, fn_args_error, signature_error, two_sizes};
+use crate::signatures::{call_parts, fn_args_error, signature_error, two_sizes, UserCall};
 use crate::vocab;
 
 /// One `emboss`/`engrave` graft: wrap the owner part's geo in `Op(op, host, mesh)`
@@ -1291,7 +1291,10 @@ impl<'a> Env<'a> {
     ) -> Result<Vec<Val>, String> {
         let off = usize::from(subject.is_some());
         let names: Vec<&str> = decl.params.iter().map(|(p, _)| p.as_str()).collect();
-        if let Some(msg) = fn_args_error("fn", name, &names, pos.len() + off, named) {
+        let given: Vec<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
+        let (npos, params, named_keys) = (pos.len() + off, &names[..], &given[..]);
+        let call = UserCall { kind: "fn", name, params, npos, named: named_keys, ..Default::default() };
+        if let Some(msg) = fn_args_error(&call) {
             return Err(format!("E-ARG: {msg}"));
         }
         let mut args: Vec<Val> = Vec::with_capacity(decl.params.len());

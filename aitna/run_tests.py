@@ -707,7 +707,7 @@ fancy = shape {
   let body: Solid = box((0, 0, 0), (1, 1, 2))
   # directional edge family → selective chamfer with corner/taper policy
   let verticals = edges(body, direction: (0, 0, 1))
-  part b = body |> bevel(verticals, radius: 0.03, corner: mitre, taper: 0.1)
+  part b = body |> bevel(verticals, radius: 0.03)
   # face family filter, and a provenance set narrowed by axis
   let caps = faces(body, normal: (0, 0, 1))
   let notch: Solid = cyl(0.2, 0.5) |> move((0.5, 0.5, 1.5))

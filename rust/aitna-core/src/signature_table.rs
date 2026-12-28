@@ -128,6 +128,8 @@ pub(crate) static RENAMED_ARGS: &[(&str, &str, &str)] = &[
 /// `vocab.ARG_HINTS`: (head, wrong word -> what to write).
 #[rustfmt::skip]
 pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
+    ("bevel", "corner", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
+    ("bevel", "taper", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("box", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
     ("cone", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
     ("cube", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
@@ -141,5 +143,7 @@ pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
     ("radial", "spread", "it spaces the copies by `radius:` and `count:`"),
     ("ring", "gap", "it spaces the copies by `radius:` and `count:`"),
     ("ring", "spread", "it spaces the copies by `radius:` and `count:`"),
+    ("round", "corner", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
+    ("round", "taper", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("sphere", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
 ];

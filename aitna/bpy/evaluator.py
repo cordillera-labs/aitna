@@ -1087,7 +1087,8 @@ class Env:
     def call_fn(self, fn: FnVal, n: A.Call) -> Any:
         scope: Dict[str, Any] = {}
         params = fn.stmt.params
-        msg = _vocab.fn_args_error(fn.stmt.name, [p for p, _ann in params], len(n.pos), n.named)
+        msg = _vocab.fn_args_error(fn.stmt.name, [p for p, _ann in params], len(n.pos), n.named,
+                                   words=list(n.clause_expr) + list(n.blocks))
         if msg is not None:
             raise EvalError(f"E-ARG: {msg}")
         for i, (pname, _ann) in enumerate(params):
@@ -3784,7 +3785,11 @@ class Env:
         dm = refgraph.defmap(self.sd) if self.sd else {}
         for sc in self.locals:
             dm.update(getattr(sc, "lets", {}))
-        msg = _vocab.fn_args_error(sub.name, [s.name for s in sparams], len(pos), (), "shape")
+        dofs = [s.dof_name for s in sub.body
+                if isinstance(s, A.JointStmt) and s.dof_name and s.dof_domain is not None]
+        words = [*site.clause_expr, *site.blocks] if isinstance(site, A.Call) else ()
+        msg = _vocab.fn_args_error(sub.name, [s.name for s in sparams], len(pos), named, "shape",
+                                   words, dofs)
         if msg is not None:
             raise EvalError(f"E-ARG: {msg}")
         params: Dict[str, float] = {}

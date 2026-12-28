@@ -341,7 +341,7 @@ BOUNDARY = [
     # cap`; with no host it is refused, as both evaluators refuse it.
     ("cap_call_without_host_beside_let_cap",
      "d = shape {\n  let cap = sphere(1)\n  part a = cap(normal: (0, 0, 1))\n}\n",
-     "E-SORT"),
+     "E-ARG"),
     # A local `shape` named after a head is E-SHADOW-HEAD (RATIFIED by Alex,
     # 2026-10-21). The refusal is the ONLY code: the checker still types the call
     # as the instance, so `k:` adds no E-ARG.

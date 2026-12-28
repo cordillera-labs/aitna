@@ -33,7 +33,7 @@ boundary_two_args.aitna E-ARG
 bridge_one_arg.aitna E-ARG
 cap_at_enum.aitna E-ARG
 cap_binding_without_host.aitna CLEAN
-cap_call_without_host_beside_let_cap.aitna E-SORT
+cap_call_without_host_beside_let_cap.aitna E-ARG
 cap_selector_beside_part_named_cap.aitna CLEAN
 cap_selector_on_part_named_cap.aitna CLEAN
 carry_part_depends_on_moving_target.aitna I-CARRY

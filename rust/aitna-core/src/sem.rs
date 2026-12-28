@@ -130,7 +130,7 @@ use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
-use crate::signatures::{fn_args_error, operand_names, signature_error, two_sizes};
+use crate::signatures::{fn_args_error, operand_names, signature_error, two_sizes, UserCall};
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
@@ -7981,12 +7981,13 @@ impl Sem {
         let shadowed = shape_call || self.lookup(h).map(|(form, _)| form == "fn").unwrap_or(false);
         // THE GATE: what the signature of a built-in head does not list is E-ARG
         // (`vocab.SIGNATURES`).
+        let words: Vec<&str> = clauses.iter().map(|(w, _)| w.as_str()).collect();
+        let given: Vec<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
         if !shadowed {
-            let words: Vec<&str> = clauses.iter().map(|(w, _)| w.as_str()).collect();
             if let Some(msg) = signature_error(h, pos.len(), named, &words) {
                 self.err_at(head.span, "E-ARG", msg);
-                // one refusal, and the names inside still resolve
-                for p in pos {
+                // one refusal; a bare word can be an enum (`pattern(noise)`)
+                for p in pos.iter().filter(|p| !matches!(p.kind, ExprKind::Name(_))) {
                     self.infer(p);
                 }
                 return Type::new(ANY);
@@ -8335,7 +8336,12 @@ impl Sem {
             if form == "shape" {
                 if let Some(body) = self.shape_defs.get(h) {
                     let params = param_names(body);
-                    if let Some(msg) = fn_args_error("shape", h, &params, pos.len(), &[]) {
+                    let named: Vec<&str> = given.iter().copied().filter(|k| params.contains(k)).collect();
+                    let call = UserCall {
+                        kind: "shape", name: h, params: &params, npos: pos.len(), named: &named,
+                        words: &words, by_name: &[],
+                    };
+                    if let Some(msg) = fn_args_error(&call) {
                         self.err_at(head.span, "E-ARG", msg);
                     }
                 }
@@ -8364,7 +8370,11 @@ impl Sem {
                 self.fn_arg_shadow(h, pos, named, head.span);
                 if let Some(params) = self.fn_params(h) {
                     let params: Vec<&str> = params.iter().map(String::as_str).collect();
-                    if let Some(msg) = fn_args_error("fn", h, &params, pos.len(), named) {
+                    let call = UserCall {
+                        kind: "fn", name: h, params: &params, npos: pos.len(), named: &given,
+                        words: &words, by_name: &[],
+                    };
+                    if let Some(msg) = fn_args_error(&call) {
                         self.err_at(head.span, "E-ARG", msg);
                     }
                 }
@@ -12891,7 +12901,7 @@ fn const_name_val(id: &str) -> Option<f64> {
     }
 }
 /// The params of a shape body, in order: the positional arguments of its instances.
-fn param_names(body: &[Stmt]) -> Vec<&str> {
+pub(crate) fn param_names(body: &[Stmt]) -> Vec<&str> {
     body.iter()
         .filter_map(|st| match &st.kind {
             StmtKind::Param { name, .. } => Some(name.as_str()),
@@ -13837,7 +13847,7 @@ fn scale_uniform(pos: &[Expr]) -> bool {
     }
 }
 
-fn shape_drivable(body: &[Stmt]) -> HashSet<String> {
+pub(crate) fn shape_drivable(body: &[Stmt]) -> HashSet<String> {
     // Faithful to the reference's drivable set (`checker.py` `run` 641-649 /
     // `shape_sigs`): a shape's params PLUS the INDEPENDENT joint DOFs of its
     // SURVIVING joints — i.e. `m.name in surviving_joint_names and m.dof_name

@@ -160,29 +160,47 @@ pub(crate) fn two_sizes(head: &str) -> String {
     format!("`{head}` has two sizes: give it by position or as `radius:`, not both")
 }
 
-/// The E-ARG text for a call of the user `fn` or `shape` `name` with an argument that has no
-/// parameter, or that is there twice (`vocab.fn_args_error`).
-pub(crate) fn fn_args_error(
-    kind: &str,
-    name: &str,
-    params: &[&str],
-    npos: usize,
-    named: &[(String, Expr)],
-) -> Option<String> {
-    let takes = if params.is_empty() {
+/// A call of a user `fn` or `shape` (`vocab.fn_args_error`).
+#[derive(Default)]
+pub(crate) struct UserCall<'a> {
+    pub kind: &'a str,
+    pub name: &'a str,
+    /// The parameters, in order.
+    pub params: &'a [&'a str],
+    /// The DOFs of a shape: legal by name only.
+    pub by_name: &'a [&'a str],
+    pub npos: usize,
+    pub named: &'a [&'a str],
+    /// The clause words of the call.
+    pub words: &'a [&'a str],
+}
+
+/// The E-ARG text for an argument that has no parameter, that is there twice, or (`fn`) that is
+/// missing; else `None`.
+pub(crate) fn fn_args_error(call: &UserCall) -> Option<String> {
+    let UserCall { kind, name, params, npos, named, .. } = *call;
+    let legal = [params, call.by_name].concat();
+    let takes = if legal.is_empty() {
         "It takes no argument.".to_string()
     } else {
-        format!("It takes {}.", ticked(params, ""))
+        format!("It takes {}.", ticked(&legal, ""))
     };
-    for (k, _) in named {
-        if !params.contains(&k.as_str()) {
-            let hint = nearest_name(k, params)
+    for k in named {
+        if !legal.contains(k) {
+            let hint = nearest_name(k, &legal)
                 .map_or_else(|| ".".to_string(), |near| format!("; did you mean `{near}:`?"));
             return Some(format!("{kind} `{name}` has no parameter `{k}`{hint} {takes}"));
         }
     }
-    if let Some(p) = params.iter().take(npos).find(|p| named.iter().any(|(k, _)| k == **p)) {
+    if let Some(p) = params.iter().take(npos).find(|p| named.contains(p)) {
         return Some(format!("{kind} `{name}` has `{p}` twice, by position and by name"));
     }
-    (npos > params.len()).then(|| format!("{kind} `{name}` got {npos} arguments. {takes}"))
+    if npos > params.len() {
+        return Some(format!("{kind} `{name}` got {npos} arguments. {takes}"));
+    }
+    if let Some(word) = call.words.first() {
+        return Some(format!("{kind} `{name}` takes no `{word}` clause. {takes}"));
+    }
+    let missing = params.iter().skip(npos).find(|p| kind == "fn" && !named.contains(p));
+    missing.map(|p| format!("fn `{name}` needs `{p}`. {takes}"))
 }

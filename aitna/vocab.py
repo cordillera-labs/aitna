@@ -291,7 +291,9 @@ _SPACING = "it spaces the copies by `radius:` and `count:`"
 _COLOURED = "for colours or a range write `texture(pattern: …, colours: …)`"
 _IMAGE_KEY = "it applies to an image: `texture(image: …)`"
 _SEAT = "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"
+_CORNER = "nothing ever read it: a bevel has ONE corner form, and it has no taper"
 ARG_HINTS = {
+    **{(h, k): _CORNER for h in ("bevel", "round") for k in ("corner", "taper")},
     **{(h, k): _SPACING for h in ("ring", "radial") for k in ("gap", "spread")},
     ("pattern", "colours"): _COLOURED, ("pattern", "range"): _COLOURED,
     ("pattern", "decode"): _IMAGE_KEY, ("pattern", "filter"): _IMAGE_KEY,
@@ -365,14 +367,16 @@ def two_sizes(head):
     return f"`{head}` has two sizes: give it by position or as `radius:`, not both"
 
 
-def fn_args_error(name, params, npos, named=(), kind="fn"):
+def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=()):
     """The E-ARG text for a call of the user `fn` or `shape` `name` with an argument that has no
-    parameter, or that is there twice; else None (Rust twin: `signatures.rs::fn_args_error`)."""
-    takes = f"It takes {', '.join(f'`{p}`' for p in params)}." if params \
+    parameter, that is there twice, or (`fn`) that is missing; else None. `words` are its clause
+    words and `by_name` the DOFs of a shape (Rust twin: `signatures.rs::fn_args_error`)."""
+    legal = list(params) + list(by_name)
+    takes = f"It takes {', '.join(f'`{p}`' for p in legal)}." if legal \
         else "It takes no argument."
     for k in named:
-        if k not in params:
-            near = nearest_name(k, params)
+        if k not in legal:
+            near = nearest_name(k, legal)
             hint = f"; did you mean `{near}:`?" if near else "."
             return f"{kind} `{name}` has no parameter `{k}`{hint} {takes}"
     for p in params[:npos]:
@@ -380,6 +384,11 @@ def fn_args_error(name, params, npos, named=(), kind="fn"):
             return f"{kind} `{name}` has `{p}` twice, by position and by name"
     if npos > len(params):
         return f"{kind} `{name}` got {npos} arguments. {takes}"
+    for word in words:
+        return f"{kind} `{name}` takes no `{word}` clause. {takes}"
+    for p in params[npos:]:
+        if kind == "fn" and p not in named:
+            return f"fn `{name}` needs `{p}`. {takes}"
     return None
 
 

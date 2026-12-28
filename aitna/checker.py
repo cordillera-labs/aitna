@@ -1062,7 +1062,8 @@ class Checker:
         """E-ARG for an argument of a user `fn` that has no parameter (AF-114)."""
         st = self._fn_stmt(h)
         if st is not None:
-            msg = vocab.fn_args_error(h, [p for p, _ann in st.params], len(e.pos), e.named)
+            msg = vocab.fn_args_error(h, [p for p, _ann in st.params], len(e.pos), e.named,
+                                      words=list(e.clause_expr) + list(e.blocks))
             if msg is not None:
                 self.err("E-ARG", msg, e)
 
@@ -5737,7 +5738,8 @@ class Checker:
         sd = self.shape_defs.get(h)
         if sd is not None:
             names = [s.name for s in sd.body if isinstance(s, A.ParamStmt)]
-            msg = vocab.fn_args_error(h, names, len(e.pos), (), "shape")
+            msg = vocab.fn_args_error(h, names, len(e.pos), [k for k in e.named if k in names],
+                                      "shape", list(e.clause_expr) + list(e.blocks))
             if msg is not None:
                 self.err("E-ARG", msg, e)
         for p in e.pos: self.infer(p)
@@ -6330,8 +6332,9 @@ class Checker:
             msg = vocab.signature_error(h, len(e.pos), e.named, e.clause_expr, e.blocks)
             if msg is not None:
                 self.err("E-ARG", msg, e)
-                for p in e.pos:                # one refusal, and the names inside still resolve
-                    self.infer(p)
+                for p in e.pos:   # one refusal; a bare word can be an enum (`pattern(noise)`)
+                    if not isinstance(p, A.Name):
+                        self.infer(p)
                 return ANY
         # The stamping family's `by:` seat selector (§C) takes a BARE port name:
         # the port resolves per copy in the STAMPED shape, so an inline selector
