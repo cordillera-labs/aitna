@@ -1,4 +1,4 @@
-"""The exact comparison of two values: EQUAL, APART or UNDECIDED (Part 1 of `B-ZFIGHT`).
+"""The exact comparison of two values: EQUAL, APART or UNDECIDED (Part 1 of `W-ZFIGHT`).
 
 `agent-plans/2026-10-19-zfight-visibility-precision.md` §C.2 defines the
 three outcomes and the two tiers; Part 1 (§E) builds them. This module is the

@@ -1,7 +1,23 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
+      "code": "I-LOOSE",
+      "parts": [
+        "head__yoke",
+        "mast__pole"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "mast__base",
+        "mast__pole"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
       "depth": 0.01441733593765713,
       "parts": [
         "head__yoke",
@@ -11,23 +27,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
-      "parts": [
-        "head__yoke",
-        "mast__pole"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "mast__base",
-        "mast__pole"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "mast__pole",
@@ -42,7 +42,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "mast__base",
         "mast__pole"

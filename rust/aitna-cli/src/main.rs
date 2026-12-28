@@ -92,7 +92,7 @@ fn usage() -> ExitCode {
          aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
-         aitna review --json [--tier=T] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (B-* advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune B-CLASH)\n  \
+         aitna review --json [--tier=T] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (its advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune W-CLASH)\n  \
          aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--timings[=PATH]]\n  \
                                export glTF 2.0 with geometry, materials, and animation\n  \
                                (--timings: the stage times as JSON, on stderr or in PATH)\n  \
@@ -480,7 +480,7 @@ fn review_file_envelope(
         return fail("no top-level shape to review (a library module)".into());
     };
     let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
-    // The compile runs inside a seat-decline collector: `B-SEAT-APPROX` is not a
+    // The compile runs inside a seat-decline collector: `I-SEAT-APPROX` is not a
     // geometry rule, and its evidence exists only while the seat pass runs
     // (`seat_declines`, and `E.EVAL_SEAT_DECLINES` in the reference).
     let (compiled, declines) = aitna_core::seat_declines::collect(|| {

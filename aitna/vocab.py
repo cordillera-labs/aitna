@@ -152,6 +152,10 @@ TRANSFORM_SIG = {
 }
 
 
+# heads that the evaluator builds as a pipe; the call form `f(x, …)` is `x |> f(…)`
+PIPE_HEADS = frozenset(TRANSFORM_SIG) | {"bevel", "round"}
+
+
 def transform_arities(head):
     """Valid positional arg-counts (EXCLUDING the piped subject) for a transform —
     one value per role — derived from TRANSFORM_SIG so the checker and evaluator
@@ -160,11 +164,70 @@ def transform_arities(head):
     return None if sig is None else {len(sig)}
 
 
+# (fewest, most) operands of a geometry head and its legal form. The subject of a pipe is an
+# operand. A surplus operand was dropped in silence (AF-94, AF-96).
+OPERANDS = {
+    "group": (1, 1, "ONE list: `group([a, b])`"),
+    "hull": (1, 1 << 30, "shapes, paths or points: `hull(a, b)` or `hull([a, b])`"),
+    "bridge": (2, 2, "two solids: `bridge(a, b)`"),
+    "smoothmin": (2, 2, "two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
+    "section": (1, 2, "a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
+    "faces": (1, 1, "ONE solid: `faces(s)` or `faces from s`"),
+    "edges": (1, 1, "ONE solid: `edges(s)` or `edges from s`"),
+    "boundary": (1, 1, "ONE shape: `boundary(s)`"),
+    "fill": (1, 1, "ONE closed shape: `fill(p)`"),
+    "mesh": (1, 1, "ONE solid: `mesh(s)`"),
+    "field": (1, 1, "ONE solid: `field(s)`"),
+    "sweep": (1, 1, "ONE profile: `sweep(p) along r`"),
+    "double_sided": (1, 1, "ONE surface: `s |> double_sided`"),
+    "extrude": (1, 2, "a profile and one height: `p |> extrude(0.2)`"),
+    "thicken": (1, 2, "a surface and one thickness: `s |> thicken(0.04)`"),
+    "shell": (1, 2, "a solid and one thickness: `s |> shell(0.04)`"),
+    "offset": (1, 2, "a shape and one distance: `s |> offset(0.02)`"),
+    "revolve": (1, 2, "a profile and one angle: `p |> revolve(tau)`"),
+    "round": (1, 2, "a shape and one radius: `s |> round(0.02)`"),
+    "bevel": (1, 2, "a shape and one width: `s |> bevel(0.02)`"),
+    # flat primitives and paths; a named parameter is an operand too (AF-97)
+    "disc": (1, 1, "one radius: `disc(0.5)`"),
+    "quad": (1, 2, "a width and a height: `quad(1, 0.6)`"),
+    "square": (1, 1, "one side: `square(1)`"),
+    "plane": (0, 1, "one size: `plane(1)`"),
+    "ngon": (2, 2, "a side count and a radius: `ngon(6, 0.5)`"),
+    "polygon": (1, 1, "ONE list of points: `polygon([(0, 0), (1, 0), (0, 1)])`"),
+    "annulus": (2, 2, "an inner and an outer radius: `annulus(0.2, 0.4)`"),
+    "sector": (1, 3, "a radius and two angles: `sector(0.5, 0, pi)`"),
+    "circle": (1, 1, "one radius: `circle(0.5)`"),
+    "rect": (1, 2, "a width and a height: `rect(1, 0.6)`"),
+    "segment": (2, 2, "two points: `segment((0, 0, 0), (0, 0, 1))`"),
+    "arc": (4, 4, "a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
+    "elbow": (0, 0, "its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`"),
+}
+
+
+def operand_count(head, npos, named):
+    """The operands of a call: its positional args, and its named parameters."""
+    names = {"sweep": ("profile",), "arc": ("radius", "a0", "a1")}.get(head)
+    if names is None and head in OPERANDS:
+        names = prim_names(head) if head in PRIM_PARAMS else ()
+    return npos + sum(1 for k in named if k in (names or ()))
+
+
+def operand_error(head, n, clauses=()):
+    """The E-ARG text for a geometry head with `n` operands, or None when the count is
+    right. The checker and the evaluator both raise it (Rust twin: `sem.rs::operand_error`)."""
+    if head not in OPERANDS:
+        return None
+    lo, hi, form = OPERANDS[head]
+    if head in ("faces", "edges") and "from" in clauses:
+        lo = hi = 0                        # `faces from s`: the clause holds the solid
+    return None if lo <= n <= hi else f"`{head}` takes {form} (got {n} operands)"
+
+
 def transform_arity_error(head, n):
     """The E-ARG text for a transform that gets `n` positional args beside its
     subject, or None when the count is right. The checker and the evaluator both
     raise this text (Rust twin: `sem.rs::transform_arity_error`)."""
-    if head == "extrude":       # a build op: a surplus arg is not read
+    if head == "extrude":       # `operand_error` refuses a surplus arg
         return None if n >= 1 else "`extrude` takes a height: `extrude(0.2)` (got 0)"
     arities = transform_arities(head)
     if arities is None or n in arities:
@@ -397,6 +460,20 @@ _ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh",
 def ordinal(i):
     """The name of item `i` (from 0) of a list in a message."""
     return _ORDINALS[i] if i < len(_ORDINALS) else f"no. {i + 1}"
+
+
+def hull_arg_errors(named):
+    """The E-ARG messages for the named arguments of a `hull` call: one text for both
+    checkers and both evaluators (`sem.rs::hull_arg_errors`)."""
+    out = []
+    for k, v in named.items():
+        if k != "flat":
+            out.append(f"`hull` has no argument `{k}:` — its one named argument is "
+                       f"`flat:`, which states that the hull is a flat region: "
+                       f"`hull(a, b, flat: true)`")
+        elif getattr(v, "id", None) not in BOOLS:
+            out.append("`flat:` of a `hull` is the word `true` or `false`")
+    return out
 
 
 def loft_arg_errors(npos, nlist, named):

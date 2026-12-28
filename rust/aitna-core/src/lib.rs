@@ -46,16 +46,16 @@ pub mod edit;
 pub mod edges;
 pub mod eval;
 /// Exact coplanarity and the exact coincident region — the shared kernel of
-/// `B-ZFIGHT`, ported from `aitna/coplanar.py`.
+/// `W-ZFIGHT`, ported from `aitna/coplanar.py`.
 pub mod exact2d;
 /// The exact comparison of two values (EQUAL / APART / UNDECIDED), the API of
-/// the `B-ZFIGHT` exact layer's Part 1.
+/// the `W-ZFIGHT` exact layer's Part 1.
 pub mod exact;
 /// The algebraic tier: exact arithmetic in `Q(zeta_N)(sqrt p ...)`.
 pub mod exact_field;
 /// Constructive reals: the numeric engine of the exact value layer.
 pub mod exact_real;
-/// The number of the exact value layer (`B-ZFIGHT` Part 2): an exact value
+/// The number of the exact value layer (`W-ZFIGHT` Part 2): an exact value
 /// with its lowering, or an INEXACT f64.
 pub mod exactnum;
 /// The finish manifest, resolved onto realized meshes — material slots, their
@@ -68,7 +68,8 @@ pub mod geo;
 pub mod geom;
 /// SHA-256, for the IDE cache keys the Python service also computes.
 pub mod hash;
-/// The 3-D convex hull and its point-in-hull test — `B-CARRY`'s `_lies_inside`.
+/// The 3-D convex hull of a point cloud: the operator `hull`, and the point-in-hull
+/// test of `I-CARRY`.
 pub mod hull;
 /// The web IDE's server envelopes (`/api/ir`, the geometry rebuild key).
 pub mod ide;
@@ -78,6 +79,8 @@ pub mod instance_records;
 pub mod ir;
 /// The IR 6.0 wire of exact values: the `$x` side records and their rewrite.
 pub mod wire6;
+/// Which `hull(…)` gives a flat region: the level of an expression in the text.
+pub mod level;
 pub mod lexer;
 pub mod loft;
 pub mod mat4;
@@ -91,7 +94,7 @@ pub mod pathmath;
 pub mod png;
 /// Numeric-literal roles for the IDE hover annotation (`/api/probe`).
 pub mod probe;
-/// The build-time geometry review (`B-*` advisories).
+/// The build-time geometry review.
 pub mod review;
 /// Span-exact direct-modelling rewrites for the static IDE.
 pub mod rewrite;
@@ -109,7 +112,7 @@ pub mod relief;
 pub mod rigmath;
 pub mod sdf;
 pub mod seat;
-/// The seat-decline side channel `B-SEAT-APPROX` reads.
+/// The seat-decline side channel `I-SEAT-APPROX` reads.
 pub mod seat_declines;
 /// Face SELECTION on a realized mesh — the provenance id and the resolvers a
 /// `finish` target reads.

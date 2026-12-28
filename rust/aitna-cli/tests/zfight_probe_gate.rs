@@ -1,4 +1,4 @@
-//! `B-ZFIGHT` probe gate: five reduced probes graded against their EXACT TRUTH.
+//! `W-ZFIGHT` probe gate: five reduced probes graded against their EXACT TRUTH.
 //!
 //! `geo_review_equiv_gate` grades this review against the Blender goldens and
 //! cannot say which side is wrong when they differ. This gate runs

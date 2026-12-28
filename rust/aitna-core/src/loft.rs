@@ -522,19 +522,33 @@ fn turned(p: &[Vec3], q: &[Vec3], joints: &[usize]) -> bool {
 // --------------------------------------------------------------------------- //
 
 const HOLE: &str = "is a region with a hole, so it has two outlines and not one";
-const OVERLAP: &str = "has a `round` that does not fit: two corners need more than \
-     the whole length of the edge between them. Use a smaller radius";
-const MIXED: &str = "has a `round` at a corner where an arc meets another edge. Only \
-     a corner between two straight edges has an exact fillet";
 const NO_OUTLINE: &str = "has no exact outline — a loft through three or more sections takes a \
      Path, or a `disc`, `quad`, `ngon`, `polygon` or `sector`, moved, turned, scaled or with \
      rounded corners. A boolean of regions is not supported";
 
+// why `round(r)` of a flat region is refused: it has no exact outline
+const OVERLAP: &str = "E-CAP: `round` does not fit this region: two corners need more than \
+     the whole length of the edge between them. Use a smaller radius (§3.4)";
+const MIXED: &str = "E-CAP: `round` of this region has no exact outline: an arc or a curve \
+     meets another edge at a corner. Only a corner between two straight edges has an exact \
+     fillet (§3.4)";
+const BOOLEAN: &str = "E-CAP: `round` of this boolean of regions has no exact outline. Only \
+     a region less holes that touch no other contour has one. Round each region before the \
+     boolean (§3.4)";
+pub(crate) const NO_ROUND: &str = "E-CAP: `round` of this region has no exact outline. It \
+     takes a `quad`, `ngon`, `polygon` or `fill` of a closed Path, moved, turned or scaled \
+     (§3.4)";
+pub(crate) const ROUND_MARK: &str = "E-CAP: a distributed charted mark takes a plain `disc` \
+     or `quad`. A rounded region is a planned extension (§3.9)";
+/// `segments` of a `round` node; a region does not read it.
+const ROUND_SEGMENTS: i64 = 4;
+
 /// The closed outline `pieces` with an arc of radius `r` at every corner between
 /// two lines, tangent to both. The outline starts at the middle of its first arc, where
 /// the corner was. `r = 0` gives arcs of no length, so a sharp section can pair corner
-/// to corner with a rounded one.
-fn corners(pieces: &[Piece], r: f64) -> Result<Vec<Piece>, &'static str> {
+/// to corner with a rounded one. With `whole`, the outline starts at the start of its
+/// first arc, so each corner is one piece.
+fn corners(pieces: &[Piece], r: f64, whole: bool) -> Result<Vec<Piece>, &'static str> {
     let edge = |p: &&Piece| !matches!(p, Piece::Line { a, b } if a == b);
     let pieces: Vec<&Piece> = pieces.iter().filter(edge).collect();
     let n = pieces.len();
@@ -567,7 +581,7 @@ fn corners(pieces: &[Piece], r: f64) -> Result<Vec<Piece>, &'static str> {
             v: a,
         }));
     }
-    let cut_first = cuts[0].is_some();
+    let cut_first = !whole && cuts[0].is_some();
     let mut out: Vec<Piece> = Vec::with_capacity(2 * n + 1);
     for (j, (pc, cut)) in pieces.iter().zip(cuts).enumerate() {
         out.extend(cut);
@@ -604,13 +618,8 @@ pub(crate) fn section(geo: &Geo) -> Result<Section, &'static str> {
         cur = c;
     }
     let pieces = match cur {
-        Geo::Bevel { width, child: Some(c), sel, segments } => {
-            let (p, m) = section(c)?;
-            let region = capped(std::slice::from_ref(&**c));
-            if sel.is_some() || *segments <= 1 || *width < 0.0 || !region {
-                return Err(NO_OUTLINE);
-            }
-            corners(&baked(&p, &m), *width)?
+        Geo::Bevel { width, child: Some(c), .. } if is_rounded(cur) => {
+            corners(&sharp(c).map_err(|_| NO_OUTLINE)?, *width, false).map_err(|_| NO_OUTLINE)?
         }
         Geo::Path { pts, pieces, .. } if pieces.is_empty() => lines(&path_pts_to_v3(pts)),
         Geo::Path { pieces, .. } => pieces.clone(),
@@ -628,19 +637,253 @@ pub(crate) fn section(geo: &Geo) -> Result<Section, &'static str> {
     if pieces.is_empty() { Err(NO_OUTLINE) } else { Ok((pieces, mat)) }
 }
 
-/// [`section`] for a region with rounded corners, without its pieces of no length, else `None`. The mesh of such
-/// a region has its sharp corners, so `loft(a, b)` reads this instead.
-pub(crate) fn rounded(geo: &Geo) -> Option<Section> {
-    let mut base = geo;
+/// Is `geo` a flat filled region? A solid is not one, and neither is a `Path`.
+pub(crate) fn is_region(geo: &Geo) -> bool {
+    match geo {
+        Geo::Xf { child: Some(c), .. }
+        | Geo::Bevel { child: Some(c), .. }
+        | Geo::Offset { child: Some(c), .. } => is_region(c),
+        Geo::Prim { kind, .. } => {
+            matches!(kind.as_str(), "disc" | "quad" | "ngon" | "polygon" | "annulus" | "sector")
+        }
+        Geo::Op { op, a: Some(a), b } => {
+            is_region(a) && (op == "diff" || b.as_deref().is_some_and(is_region))
+        }
+        Geo::Group { items, .. } | Geo::Weld { items, .. } => {
+            !items.is_empty() && items.iter().all(is_region)
+        }
+        Geo::Hull { .. } => {
+            crate::hull::flat_points(geo).is_some_and(|p| crate::hull::span(&p).0 == 2)
+        }
+        _ => false,
+    }
+}
+
+/// Is `geo` the node of `round(r)` on a flat region? The `round` of a solid has the same
+/// node, and `bevel` has one cut.
+pub(crate) fn is_rounded(geo: &Geo) -> bool {
+    matches!(geo, Geo::Bevel { child: Some(c), sel: None, segments, .. }
+        if *segments > 1 && is_region(c))
+}
+
+/// The outline that `round` of the region `child` rounds, in the frame of its node.
+fn sharp(child: &Geo) -> Result<Vec<Piece>, &'static str> {
+    let (p, m) = section(child).map_err(|_| NO_ROUND)?;
+    let mut out = baked(&p, &m);
+    out.retain(|pc| curve::piece_length(pc) > JOINT_EPS);
+    Ok(out)
+}
+
+/// `round(r)` of the flat region `geo`. A region with no corner is its own result. `Err`
+/// when the result has no exact outline.
+pub(crate) fn round_region(geo: Geo, r: f64) -> Result<Geo, &'static str> {
+    let mut base = &geo;
     while let Geo::Xf { child: Some(c), .. } = base {
         base = c;
     }
-    if !matches!(base, Geo::Bevel { .. }) {
+    match base {
+        Geo::Prim { kind, .. } if kind == "disc" || kind == "annulus" => return Ok(geo),
+        Geo::Op { .. } | Geo::Weld { .. } => {
+            let (out, outer, holes) = round_parts(&geo, r, &|g| g)?;
+            return match &outer[..] {
+                [one] if apart(one, &holes) => Ok(out),
+                _ => Err(BOOLEAN),
+            };
+        }
+        _ => {}
+    }
+    if let Geo::Group { items, rig, stamps } = geo {
+        let items = items.into_iter().map(|g| round_region(g, r)).collect::<Result<_, _>>()?;
+        return Ok(Geo::Group { items, rig, stamps });
+    }
+    let edges = sharp(&geo)?;
+    if corners(&edges, r, true)?.len() == edges.len() {
+        return Ok(geo);
+    }
+    let child = Some(Box::new(geo));
+    Ok(Geo::Bevel { width: r, child, sel: None, segments: ROUND_SEGMENTS })
+}
+
+/// The points of an outline, and how far the outline can be from them.
+type Ring = (Vec<Vec3>, f64);
+/// One contour of a region: its ring before `round`, and its ring after.
+type Contour = (Ring, Ring);
+
+/// `round(r)` of a region less its holes, contour by contour: the region, its outer
+/// contours and its holes. `wrap` puts the transforms above `geo` on each part, so that
+/// `round` comes after them.
+fn round_parts(
+    geo: &Geo,
+    r: f64,
+    wrap: &dyn Fn(Geo) -> Geo,
+) -> Result<(Geo, Vec<Contour>, Vec<Contour>), &'static str> {
+    match geo {
+        Geo::Xf { mat, child: Some(c), place } => round_parts(c, r, &|g| {
+            wrap(Geo::Xf { mat: mat.clone(), child: Some(Box::new(g)), place: *place })
+        }),
+        Geo::Op { op, a: Some(a), b: Some(b) } if op == "diff" => {
+            let (a, outer, mut holes) = round_parts(a, r, wrap)?;
+            let (b, more, inner) = round_parts(b, r, wrap)?;
+            if !inner.is_empty() {
+                return Err(BOOLEAN);
+            }
+            holes.extend(more);
+            let (a, b) = (Some(Box::new(a)), Some(Box::new(b)));
+            Ok((Geo::Op { op: op.clone(), a, b }, outer, holes))
+        }
+        Geo::Group { items, .. } | Geo::Weld { items, .. }
+            if !matches!(geo, Geo::Weld { fillet, .. } if *fillet != 0.0) =>
+        {
+            let (mut parts, mut outer) = (Vec::new(), Vec::new());
+            for g in items {
+                let (p, o, inner) = round_parts(g, r, wrap)?;
+                if !inner.is_empty() {
+                    return Err(BOOLEAN);
+                }
+                parts.push(p);
+                outer.extend(o);
+            }
+            let mut out = geo.clone();
+            if let Geo::Group { items, .. } | Geo::Weld { items, .. } = &mut out {
+                *items = parts;
+            }
+            Ok((out, outer, Vec::new()))
+        }
+        Geo::Op { .. } | Geo::Weld { .. } => Err(BOOLEAN),
+        _ => {
+            let out = round_region(wrap(geo.clone()), r)?;
+            let contour = (ring(&wrap(geo.clone()))?, ring(&out)?);
+            Ok((out, vec![contour], Vec::new()))
+        }
+    }
+}
+
+/// The ring of a region of lines and arcs.
+fn ring(geo: &Geo) -> Result<Ring, &'static str> {
+    let (p, m) = section(geo).map_err(|_| BOOLEAN)?;
+    let pieces = baked(&p, &m);
+    let mut off = 0.0f64;
+    for pc in &pieces {
+        match pc {
+            Piece::Arc { radius, a0, a1, u, v, .. } => {
+                let half = 0.5 * (a1 - a0).abs() / curve::canonical_steps(pc) as f64;
+                off = off.max(radius * (1.0 - libm::cos(half)) * (len(*u) + len(*v)));
+            }
+            Piece::Line { .. } => {}
+            _ => return Err(BOOLEAN),
+        }
+    }
+    Ok((curve::sample_pieces(&pieces), off))
+}
+
+/// Are all `holes` inside `outer`, and does no contour touch another one, both before and
+/// after `round`? True only when the bounds prove it.
+fn apart(outer: &Contour, holes: &[Contour]) -> bool {
+    let all: Vec<&Contour> = std::iter::once(outer).chain(holes).collect();
+    [false, true].iter().all(|&after| {
+        let rings: Vec<&Ring> = all.iter().map(|c| if after { &c.1 } else { &c.0 }).collect();
+        (0..rings.len()).all(|i| {
+            let (p, dp) = rings[i];
+            rings[i + 1..].iter().all(|(q, dq)| {
+                gap(p, q) > dp + dq + JOINT_EPS
+                    && in_region(p, q[0]) == (i == 0)
+                    && !in_region(q, p[0])
+            })
+        })
+    })
+}
+
+/// The distance between two polygons in one plane, 0 when they cross.
+fn gap(p: &[Vec3], q: &[Vec3]) -> f64 {
+    let n = newell(p);
+    let side = |x: Vec3, y: Vec3, z: Vec3| dot(cross(sub(y, x), sub(z, x)), n);
+    let to = |p: Vec3, a: Vec3, b: Vec3| {
+        let (d, e) = (sub(b, a), sub(p, a));
+        let l2 = dot(d, d);
+        let t = if l2 > 0.0 { (dot(e, d) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        len(sub(e, muls(d, t)))
+    };
+    let mut best = f64::INFINITY;
+    for s in p.windows(2) {
+        for w in q.windows(2) {
+            let ((a, b), (c, d)) = ((s[0], s[1]), (w[0], w[1]));
+            let (x, y) = (side(a, b, c), side(a, b, d));
+            if x * y <= 0.0 && side(c, d, a) * side(c, d, b) <= 0.0 && (x != 0.0 || y != 0.0) {
+                return 0.0;
+            }
+            best = best.min(to(a, c, d)).min(to(b, c, d)).min(to(c, a, b)).min(to(d, a, b));
+        }
+    }
+    best
+}
+
+/// [`section`] for a region with rounded corners, without its pieces of no length, else
+/// `None`. With `whole`, the outline starts at the start of its first arc and not at the
+/// middle, so each corner is one piece.
+pub(crate) fn rounded(geo: &Geo, whole: bool) -> Option<Section> {
+    let mut mat = Mat4::IDENT;
+    let mut base = geo;
+    while let Geo::Xf { mat: m, child: Some(c), .. } = base {
+        mat = mat.matmul(&crate::chart::as_mat4(m));
+        base = c;
+    }
+    let Geo::Bevel { width, child: Some(c), .. } = base else { return None };
+    if !is_rounded(base) {
         return None;
     }
-    let (mut pieces, mat) = section(geo).ok()?;
+    let mut pieces = corners(&sharp(c).ok()?, *width, whole).ok()?;
     pieces.retain(|pc| curve::piece_length(pc) > JOINT_EPS);
     Some((pieces, mat))
+}
+
+/// The exact box of the rounded region `geo` (a `round` node).
+pub(crate) fn region_bounds(geo: &Geo) -> Option<(Vec3, Vec3)> {
+    let (pieces, _) = rounded(geo, false)?;
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for k in 0..3 {
+        let mut n = [0.0; 3];
+        n[k] = 1.0;
+        for pc in &pieces {
+            let (a, b) = curve::piece_linear_range(pc, n, 0.0);
+            (lo[k], hi[k]) = (lo[k].min(a), hi[k].max(b));
+        }
+    }
+    Some((lo, hi))
+}
+
+/// The step count of one piece in the mesh of a region: an arc takes its part of the
+/// `seg` steps of a whole circle, as a `sector` does.
+pub(crate) fn region_steps(pc: &Piece, seg: usize) -> usize {
+    match pc {
+        Piece::Arc { a0, a1, .. } => {
+            let part = seg as f64 * (a1 - a0).abs() / core::f64::consts::TAU;
+            ((part - 1e-9).ceil() as usize).max(2)
+        }
+        _ => curve::canonical_steps(pc),
+    }
+}
+
+/// Twice the area vector of a closed polygon.
+fn newell(ring: &[Vec3]) -> Vec3 {
+    ring.windows(2)
+        .fold([0.0; 3], |n, w| add(n, cross(sub(w[0], ring[0]), sub(w[1], ring[0]))))
+}
+
+/// Is the point `p` inside the closed polygon `ring`? Both lie in one plane.
+pub(crate) fn in_region(ring: &[Vec3], p: Vec3) -> bool {
+    let n = newell(ring);
+    let k = (0..3).fold(0, |m, i| if n[i].abs() > n[m].abs() { i } else { m });
+    let (x, y) = ((k + 1) % 3, (k + 2) % 3);
+    let mut odd = false;
+    for w in ring.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if (a[y] > p[y]) != (b[y] > p[y])
+            && p[x] < a[x] + (p[y] - a[y]) / (b[y] - a[y]) * (b[x] - a[x])
+        {
+            odd = !odd;
+        }
+    }
+    odd
 }
 
 // --------------------------------------------------------------------------- //
@@ -1289,11 +1532,11 @@ mod tests {
     fn a_rounded_rectangle_is_lines_and_arcs() {
         let (x, y) = (0.5, 0.3);
         let q = lines(&[[-x, -y, 0.0], [x, -y, 0.0], [x, y, 0.0], [-x, y, 0.0], [-x, -y, 0.0]]);
-        let out = corners(&q, 0.15).unwrap();
+        let out = corners(&q, 0.15, false).unwrap();
         assert_eq!(out.len(), 9);
         let total: f64 = out.iter().map(curve::piece_length).sum();
         let want = 2.0 * 1.6 - 8.0 * 0.15 + core::f64::consts::TAU * 0.15;
         assert!((total - want).abs() < 1e-14, "{total} {want}");
-        assert_eq!(corners(&q, 0.31).unwrap_err(), OVERLAP);
+        assert_eq!(corners(&q, 0.31, false).unwrap_err(), OVERLAP);
     }
 }

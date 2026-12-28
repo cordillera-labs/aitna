@@ -1,7 +1,6 @@
 # The severity of each `B-` code
 
-**Status: RATIFIED by Alex, 2026-12-28, with `B-FLOAT` as `W-FLOAT`. The sweep is not
-built.**
+**Status: RATIFIED by Alex, 2026-12-28, with `B-FLOAT` as `W-FLOAT`. BUILT 2026-12-28.**
 
 DECISIONS, "A diagnostic code names a DEFECT CLASS, and its prefix is the
 SEVERITY", deletes the `B-` prefix. It asks the implementer to propose the severity
@@ -43,8 +42,8 @@ because a scene of separate objects is correct. But it is also the finding that
 caught the worst defect of the former `sensor_tower`: a deck and a sensor in the air.
 
 The ruling is **`W-FLOAT`, with a structural exemption**: a part that stands on
-the ground plane of the scene does not float. The corpus shows how many of the 76
-remain after that. If many correct ones remain, ask again.
+the ground plane of the scene does not float. With the lowest point of the scene as
+the ground, 46 of 77 assets keep the warning, and 25 of those are probes.
 
 ## The sweep, after the ruling
 

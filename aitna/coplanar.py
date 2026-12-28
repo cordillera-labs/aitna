@@ -1,8 +1,8 @@
-"""Exact coplanarity and the exact coincident region — the shared kernel of `B-ZFIGHT`.
+"""Exact coplanarity and the exact coincident region — the shared kernel of `W-ZFIGHT`.
 
-This module holds the two EXACT predicates DECISIONS ratified for `B-ZFIGHT`
-("B-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter" and
-"B-ZFIGHT exposure reads the exact coincident region, not one probe per face").
+This module holds the two EXACT predicates DECISIONS ratified for `W-ZFIGHT`
+("W-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter" and
+"W-ZFIGHT exposure reads the exact coincident region, not one probe per face").
 It is stdlib-only and imports no `bpy`, so the Blender review
 (`aitna/bpy/realize.py`) and a plain differential test can both call it, and so
 the Rust mirror (`rust/aitna-core/src/exact2d.rs` + `review.rs`) has ONE
@@ -37,7 +37,7 @@ VERDICT entirely. DECISIONS keeps it as a candidate filter that "must probe its
 neighbor buckets so a tie cannot hide a pair"; grouping on the exact key is the
 limit of that requirement — a filter that cannot hide any pair at all — so this
 module groups on the exact key and the rounded key survives only in the
-`B-ZFIGHT` message, which still names the plane.
+`W-ZFIGHT` message, which still names the plane.
 
 # 2. The exact coincident region, read by its vertical cross-section
 

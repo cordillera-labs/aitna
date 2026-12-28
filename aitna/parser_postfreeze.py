@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import List
 from .lexer_postfreeze import Tok, lex
 from . import ast as A
+from . import level
 from . import vocab
 
 
@@ -1248,4 +1249,5 @@ class Parser:
 
 
 def parse(src: str) -> List[A.Node]:
-    return Parser(lex(src)).parse_program()
+    stmts = Parser(lex(src)).parse_program()
+    return level.mark(stmts) if "hull" in src else stmts

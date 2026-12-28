@@ -9,6 +9,7 @@ the let-graph is acyclic, so a cycle here is a bug, not user error).
 """
 from __future__ import annotations
 from dataclasses import dataclass, field, replace
+import copy
 import math
 from fractions import Fraction
 from .. import fmath
@@ -29,6 +30,7 @@ from . import geo as G
 from . import curve as _curve
 from .. import units as _units
 from . import chart as _chart
+from . import hull as _hull
 from . import loft as _loft
 from . import arrange as _arrange
 from .. import exactnum as XN
@@ -81,7 +83,7 @@ class ChartedMark:
 
 class XFrame(tuple):
     """A Frame VALUE `("frame", origin, normal, up, right)` whose components are
-    the f64 LOWERING of an EXACT frame (ruling Q15, `B-ZFIGHT` Part 2). `x`
+    the f64 LOWERING of an EXACT frame (ruling Q15, `W-ZFIGHT` Part 2). `x`
     holds the exact `(origin, normal, up, right)`. Every consumer reads the
     tuple's floats; only the consumers of the first scope read `x` (`_v3x`,
     `.origin`, `rotate(a, F)`). A transform of the frame builds a plain tuple,
@@ -102,7 +104,7 @@ def frame_x(v):
 
 class XTup(tuple):
     """An anchor VALUE `("axis", pivot, dir)` or `("segment", a, b)` whose two
-    vectors are EXACT (`B-ZFIGHT` Part 2, exact joint pivots). The tuple holds
+    vectors are EXACT (`W-ZFIGHT` Part 2, exact joint pivots). The tuple holds
     the f64 values every consumer reads, computed as before; `x` holds the
     exact pair. Only the joint layer (`_eval_direct_joints`) and the anchor
     node (`ir.compile_ir`) read `x`. A transform builds a plain tuple, so the
@@ -302,6 +304,8 @@ class BlockScope(dict):
     def __init__(self):
         super().__init__()
         self.lets: Dict[str, A.Node] = {}
+        # `let` name -> the `mid`s that its unit minted (`Env._unit_mids`)
+        self.unit_mids: Dict[str, frozenset] = {}
 
 
 class Scope:
@@ -401,6 +405,9 @@ class Env:
         # written while a resolution is in flight, so it costs nothing on a
         # shape with no derived bindings.
         self.deps: Dict[str, set] = {}
+        # Material identity through a `let`: see `_unit_mids`.
+        self.unit_mids: Dict[str, frozenset] = {}
+        self._shared_mids: set = set()
         self._dep_stack: List[set] = []
         # part -> seat host (`relation_resolution.seat_host_map`), computed on
         # first use and only while an instance-record collector is open — the
@@ -454,12 +461,14 @@ class Env:
     def lookup(self, name: str):
         for sc in reversed(self.locals):
             if name in sc:
-                return sc[name]
+                own = getattr(sc, "unit_mids", {}).get(name)
+                return _own_materials(sc[name], own) if own else sc[name]
         if name in self.params:
             return self.params[name]
         if name in self.cache:
             self._note_dep(name)
-            return self.cache[name]
+            own = self.unit_mids.get(name)
+            return _own_materials(self.cache[name], own) if own else self.cache[name]
         if name in self.defs:
             val = self._resolve_def(name)
             self._note_dep(name)
@@ -488,6 +497,31 @@ class Env:
                 f"sibling sub-shape or a file-level fn/let, evaluate with the program: "
                 f"eval_shape(sd, params, program=<file nodes>).")
         raise EvalError(f"unbound name '{name}'")
+
+    def _unit_mids(self, val, start: int) -> frozenset:
+        """The `mid`s that belong to the UNIT `val`, the value of a `let` whose
+        evaluation began at `_MID_LOG[start]`. Empty when `val` is not a unit.
+
+        To name an expression does not change the result (the naming law). A unit
+        that is written out at each use has materials of its own at each use, so
+        each read of the name gives them new `mid`s (`_own_materials`). The Rust
+        core evaluates the expression again at each use.
+
+        A material that the unit receives from this scope (`m(paint: steel)`) is
+        not the unit's own: every use shares it. Its definition can evaluate for
+        the first time inside this `let`, so `_shared_mids` holds the mints of
+        every definition that is not a unit."""
+        if not (isinstance(val, G.Group) and val.rig is not None and val.rig.finishes):
+            return frozenset()
+        shared, todo, seen = set(), [self], set()
+        while todo:
+            env = todo.pop()
+            if env is None or id(env) in seen:
+                continue
+            seen.add(id(env))
+            shared |= env._shared_mids
+            todo += [env.outer, *env.modules.values()]
+        return frozenset(_MID_LOG[start:]) - shared
 
     def _note_dep(self, name: str):
         """Record `name` (and everything ITS evaluation touched) in every
@@ -525,6 +559,7 @@ class Env:
         # The definition sees its own scope alone. A caller's binder or block `let`
         # can have the name of something that the definition reads.
         callers, self.locals = self.locals, []
+        minted = len(_MID_LOG)
         try:
             if isinstance(st, A.ParamStmt):
                 val = self.params.get(name)
@@ -536,6 +571,9 @@ class Env:
                 if isinstance(val, FnVal):
                     _refuse_callable_head("let", name)
                 self.cache[name] = val
+                own = self._unit_mids(val, minted)
+                if own:
+                    self.unit_mids[name] = own
             elif isinstance(st, A.FnStmt):
                 self.cache[name] = FnVal(st, self)
             elif isinstance(st, A.PartStmt):
@@ -553,6 +591,8 @@ class Env:
             self.locals = callers
             self.deps[name] = self._dep_stack.pop()
             self._resolving.discard(name)
+            if name not in self.unit_mids:
+                self._shared_mids.update(_MID_LOG[minted:])
         return self.cache[name]
 
     # ------------------------------------------------------------------ #
@@ -574,7 +614,7 @@ class Env:
         return m(node)
 
     def _ev_Num(self, n: A.Num):
-        # the exact design value of the literal's TEXT (`B-ZFIGHT` Part 2);
+        # the exact design value of the literal's TEXT (`W-ZFIGHT` Part 2);
         # a synthesized node has no text, and its f64 is its value
         if n.text is not None:
             return XN.lit(n.text, n.ratio)
@@ -678,6 +718,8 @@ class Env:
             # Paths). `∂ (planar on s normal:n)` / `∂ (faces s)[k]` → the face's edge
             # loop. Anything else (a closed solid, already-edge value) passes through —
             # the checker forbids `∂` of a closed shell (no single boundary).
+            if isinstance(n.operand, A.VecLit):
+                self._check_operands("boundary", len(n.operand.items))
             v = self.eval(n.operand)
             if isinstance(v, (G.SurfaceSel, G.Faces)):
                 return G.Edges(child=v, by="boundary")
@@ -792,10 +834,12 @@ class Env:
         try:
             for st in n.stmts:
                 if isinstance(st, A.LetStmt):
+                    minted = len(_MID_LOG)
                     val = self.eval(st.expr)
                     if isinstance(val, FnVal):
                         _refuse_callable_head("let", st.name)
                     scope[st.name] = val
+                    scope.unit_mids[st.name] = self._unit_mids(val, minted)
                     scope.lets[st.name] = st.expr
                 elif isinstance(st, A.FnStmt):
                     _refuse_callable_head("fn", st.name)
@@ -806,7 +850,12 @@ class Env:
 
     def _ev_Pipe(self, n: A.Pipe):
         subj = self.eval(n.left)
-        return self.apply_transform(subj, n.right)
+        r = n.right
+        if (r.id if isinstance(r, A.Name) else getattr(r, "head", None)) == "hull":
+            # `a |> hull(b)` is `hull(a, b)`
+            return self._hull([subj] + [self.eval(p) for p in getattr(r, "pos", [])], n.left,
+                              getattr(r, "named", {}))
+        return self.apply_transform(subj, r)
 
     def _ev_At(self, n: A.At):
         # derived anchors: `solid @ center`/`@ axis` measure the geometry → a Frame
@@ -924,7 +973,7 @@ class Env:
             return v.kind in _vocab.SURFACE_PRIM_KINDS
         if isinstance(v, G.Revolve):
             return True
-        if isinstance(v, G.Xf):
+        if isinstance(v, G.Xf) or _loft.is_rounded(v):
             return self._is_surface_value(v.child)
         return False
 
@@ -1044,9 +1093,13 @@ class Env:
         if h == "then":
             return _easing.then(self.eval(n.pos[0]), self.eval(n.pos[1]))
         # primitive / combinator / build op
+        self._check_operands(h, _vocab.operand_count(h, len(n.pos), n.named), n.clause_expr)
         meth = getattr(self, "_call_" + h, None)
         if meth is not None:
             return meth(n)
+        # `round(x, r)` is `x |> round(r)`, as `offset(x, d)` is `x |> offset(d)`
+        if h in _vocab.PIPE_HEADS and n.pos:
+            return self.apply_transform(self.eval(n.pos[0]), replace(n, pos=n.pos[1:]))
         raise EvalError(f"unsupported head '{h}'")
 
     def _maybe_fn(self, name: str):
@@ -1135,7 +1188,7 @@ class Env:
 
     def _v3x(self, val) -> G.Vec:
         """`_v3`, with each EXACT component kept exact: the vector coercion of
-        the sites whose values stay exact in the first scope of `B-ZFIGHT`
+        the sites whose values stay exact in the first scope of `W-ZFIGHT`
         Part 2 (a transform's parameters, a prim's size, a layout's offset).
         Every other site reads `_v3`, which is an explicit lowering point."""
         if isinstance(val, tuple):
@@ -1154,7 +1207,7 @@ class Env:
     def _prim(kind: str, params: dict) -> "G.Prim":
         """A `G.Prim` whose `params` hold the f64 LOWERING of each value. Each
         param whose value is exact (an Exact, or a tuple or list of them) also
-        rides in `Prim.x` (`B-ZFIGHT` Part 2): the 6.0 wire writes it exact. An int param (a count) is exact as it is."""
+        rides in `Prim.x` (`W-ZFIGHT` Part 2): the 6.0 wire writes it exact. An int param (a count) is exact as it is."""
         low, ex = {}, {}
         for k, v in params.items():
             low[k] = XN.lower(v)
@@ -1780,7 +1833,7 @@ class Env:
         """§D.1's `inset` for one seat: 0 unless the port names a FLAT face AND
         the host is a tier-1 analytic primitive (`chart.Chart.seat`). Every
         other host falls back to origin-at-frame (§E) — no longer silently:
-        `report`, when a list, receives the one sentence naming WHY (B-SEAT-
+        `report`, when a list, receives the one sentence naming WHY (W-SEAT-
         APPROX, DECISIONS.md "§F.1 closed").
 
         No record when `face` or `ch` is None — a bare frame attach (no
@@ -2097,9 +2150,11 @@ class Env:
             return self._prim_aabb(geo)
         if isinstance(geo, G.Xf):
             return self._aabb_xform(geo.mat, self._geo_aabb(geo.child))
+        if _loft.is_rounded(geo):
+            return _loft.region_bounds(geo)
         if isinstance(geo, G.Bevel):
             return self._geo_aabb(geo.child)
-        if isinstance(geo, (G.Group, G.Weld)):
+        if isinstance(geo, (G.Group, G.Weld, G.Hull)):   # a hull has the bounds of its points
             bb = None
             for it in geo.items: bb = self._aabb_union(bb, self._geo_aabb(it))
             return bb
@@ -2210,8 +2265,15 @@ class Env:
                 return None
             return self._pts_aabb(pts)
         if isinstance(geo, G.Bevel):
-            return self._geo_aabb_x(geo.child)
-        if isinstance(geo, (G.Group, G.Weld)):
+            bb = self._geo_aabb_x(geo.child)
+            if bb is not None and _loft.is_rounded(geo):
+                # exact when each side of the box keeps a part of a straight edge
+                a, b = _loft.region_bounds(geo), self._geo_aabb(geo.child)
+                size = max(b[1][k] - b[0][k] for k in range(3))
+                if any(abs(p[k] - q[k]) > 1e-12 * size for p, q in zip(a, b) for k in range(3)):
+                    return None
+            return bb
+        if isinstance(geo, (G.Group, G.Weld, G.Hull)):
             bbs = [self._geo_aabb_x(it) for it in geo.items]
             if not bbs or any(b is None for b in bbs):
                 return None
@@ -2315,6 +2377,8 @@ class Env:
         if isinstance(geo, G.Xf):
             pts = self._geo_path_pts(geo.child)
             return [geo.mat.xform_point(p) for p in pts] if pts else None
+        if _loft.is_rounded(geo):
+            return _curve.sample_pieces(_loft.rounded(geo)[0])
         if isinstance(geo, G.Bevel):
             return self._geo_path_pts(geo.child)
         return None
@@ -2382,6 +2446,8 @@ class Env:
         if isinstance(geo, G.Xf):
             got = self._geo_path_pieces(geo.child)
             return (got[0], geo.mat @ got[1]) if got else None
+        if _loft.is_rounded(geo):
+            return _loft.rounded(geo)
         if isinstance(geo, G.Bevel):
             return self._geo_path_pieces(geo.child)
         return None
@@ -2567,7 +2633,7 @@ class Env:
                 shape = spec.head if spec.head in ("box", "cyl") else "box"
                 if spec.pos:
                     thick = float(scope.eval(spec.pos[-1]))
-        # a frame position is INEXACT in the first scope of `B-ZFIGHT` Part 2
+        # a frame position is INEXACT in the first scope of `W-ZFIGHT` Part 2
         # (TECH_DEBT, "frame values are inexact"): an explicit lowering point
         items = [self._strut(XN.lower(fa.pos), XN.lower(fb.pos), thick, shape)
                  for fa, fb in zip(a.frames, b.frames)]
@@ -2586,6 +2652,8 @@ class Env:
             # built-in and hide it. A `fn` or `shape` of that name never got this
             # far: `Env.__init__` refused it.
             self._maybe_fn(h)
+        self._check_operands(h, _vocab.operand_count(h, len(call.pos) + 1, call.named),
+                             call.clause_expr)
         meth = getattr(self, "_xf_" + h, None)
         if meth is not None:
             # arity from the SAME single source the checker uses (vocab.TRANSFORM_SIG),
@@ -2610,6 +2678,11 @@ class Env:
                                      "sweep", "loft", "fill", "weld", "smoothmin"):
             return self._build_piped(subj, call)
         raise EvalError(f"unsupported transform '{h}'")
+
+    def _check_operands(self, h: str, n: int, clauses=()):
+        msg = _vocab.operand_error(h, n, clauses)
+        if msg is not None:
+            raise EvalError(f"E-ARG: {msg}")
 
     def _check_transform_arity(self, h: str, n: int):
         msg = _vocab.transform_arity_error(h, n)
@@ -2738,7 +2811,7 @@ class Env:
                     baked = [G.Line(a, b) for a, b in zip(w, w[1:])]
                 nj["path_pieces"] = baked
             if jx:
-                # the exact record rides the same laws (`B-ZFIGHT` Part 2)
+                # the exact record rides the same laws (`W-ZFIGHT` Part 2)
                 if "pivot" in jx:
                     px = _xpose_point(mat, jx["pivot"])
                     if px is not None:
@@ -3110,6 +3183,21 @@ class Env:
         default_seg = 1 if call.head == "bevel" else 4
         segs = int(round(float(self.named(call, "segments",
                                           self.named(call, "cuts", default_seg)))))
+        base = subj
+        while isinstance(base, G.Xf):
+            base = base.child
+        # `closed path |> fill` is the Path itself
+        flat = G.Fill(subj) if isinstance(base, G.Path) else subj
+        if _loft.is_region(flat):
+            if call.head == "bevel" and sel is None:
+                return subj                  # no edge to cut (W-BEVEL-FLAT)
+            if call.head == "round":
+                if sel is not None or w < 0.0:
+                    raise EvalError(_loft.NO_ROUND)
+                try:
+                    return _loft.round_region(flat, w)
+                except ValueError as exc:
+                    raise EvalError(str(exc))
         return G.Bevel(w, subj, sel=sel, segments=max(1, segs))
     _xf_round = _xf_bevel
 
@@ -3289,14 +3377,31 @@ class Env:
         return G.Offset(self.eval(n.pos[0]), d)
 
     def _call_hull(self, n: A.Call):
-        v = self.eval(n.pos[0])
-        if isinstance(v, G.Group):
-            items = list(v.items)
-        elif isinstance(v, list):
-            items = v
-        else:
-            items = [v]
-        return G.Hull(items)
+        return self._hull([self.eval(p) for p in n.pos], n.pos[0], n.named)
+
+    def _hull(self, v, operand, named):
+        """`hull(a, b, …)`: the convex hull of the values `v` and of what is in them
+        (§3.6). `operand` is the first expression: the text decides the sort (`level.py`)."""
+        for msg in _vocab.hull_arg_errors(named):
+            raise EvalError(f"E-ARG: {msg}")
+        items, loose = [], []
+        try:
+            _hull.items(v, items, loose)
+        except ValueError as exc:
+            raise EvalError(str(exc))
+        if loose:
+            items.append(G.Path(loose))
+        geo = G.Hull(items)
+        pts = _hull.flat_points(geo)
+        if pts is not None:
+            dim = _hull.span(pts)[0]
+            if dim < 2:
+                raise EvalError(_hull.NO_AREA)
+            if (dim == 2) != getattr(operand, "in_plane", False):
+                raise EvalError(_hull.FLAT_SOLID if dim == 2 else _hull.NOT_FLAT)
+        elif getattr(operand, "in_plane", False):
+            raise EvalError(_hull.NOT_SEEN)
+        return geo
 
     def _check_loft_args(self, n: A.Call, npos: int, nlist=None):
         # the runtime twin of the checker's E-ARG: a third profile is never dropped
@@ -4237,7 +4342,7 @@ class Env:
         of a periodic axis (not the full span) keeps posts at both ends — its
         endpoints are distinct points.
 
-        A chart coordinate is INEXACT in the first scope of `B-ZFIGHT` Part 2
+        A chart coordinate is INEXACT in the first scope of `W-ZFIGHT` Part 2
         (a chart samples a realized surface), so the spec is lowered here: an
         explicit lowering point, the same one the Rust port computes in f64."""
         spec, anchor = XN.lower(spec), XN.lower(anchor)
@@ -4509,6 +4614,8 @@ class Env:
             raise EvalError(
                 "a mark inside a `<layout> on S of {…}` distribution must NOT carry "
                 "its own `on <face>`/`@ (u,v)` — the layout hosts it in S's chart (§3.9)")
+        if _loft.is_rounded(probe):
+            raise EvalError(_loft.ROUND_MARK)
         if self._as_mark_profile(probe) is None:
             return None                       # a Solid/part → rigid seat stamping
         ch = _chart.surface_chart(self, host, self._enum_word(n, "facing", "outward"))
@@ -4836,7 +4943,7 @@ class Env:
             v = self._v3x(self.eval(n.named["normal"]))
             live = [abs(c) > 1e-6 for c in v]
             if sum(live) and XN.all_exact(v):
-                # the exact reflection (`B-ZFIGHT` Part 2): H = I − 2nnᵀ/(n·n)
+                # the exact reflection (`W-ZFIGHT` Part 2): H = I − 2nnᵀ/(n·n)
                 # is rational on a rational normal, with no square root
                 reflect = (G.Mat4.scale(tuple(-1 if hit else 1 for hit in live))
                            if sum(live) == 1 else G.Mat4.reflect(v))
@@ -4961,7 +5068,7 @@ EVAL_SKIPS: List[Tuple[str, str, str]] = []
 # (a side channel so the 3-tuple return + its 9 call sites stay untouched). build()
 # reads it immediately after its eval_assembly call (see render.build).
 EVAL_FINISHES: List["G.Finish"] = []
-# B-SEAT-APPROX rows (`{"part", "reason"}`) harvested the SAME way, at the SAME
+# I-SEAT-APPROX rows (`{"part", "reason"}`) harvested the SAME way, at the SAME
 # site, as EVAL_FINISHES — never stamped from a nested re-evaluation (RESEARCH:
 # EVAL_FINISHES nested-clobber applies here identically).
 EVAL_SEAT_DECLINES: List[dict] = []
@@ -4991,12 +5098,16 @@ EVAL_SEAT_DECLINES: List[dict] = []
 # only thing the token means — unchanged.
 _MID_MINT: Dict[Tuple[int, int, int, int], int] = {}
 _MID_DEPTH = [0]
+# Every minted token, in order. The slice that one evaluation adds names the
+# materials that it constructed (`Env._unit_mids`).
+_MID_LOG: List[str] = []
 
 
 def reset_material_ids() -> None:
     """Drop the mint table. The top-level compile entry calls this, so the same
     program compiled twice mints the same tokens."""
     _MID_MINT.clear()
+    _MID_LOG.clear()
 
 
 def mint_material_id(span) -> str:
@@ -5004,7 +5115,30 @@ def mint_material_id(span) -> str:
     key = tuple(int(x) for x in span) if span else (0, 0, 0, 0)
     k = _MID_MINT.get(key, 0)
     _MID_MINT[key] = k + 1
-    return "%d:%d:%d:%d#%d" % (key[0], key[1], key[2], key[3], k)
+    mid = "%d:%d:%d:%d#%d" % (key[0], key[1], key[2], key[3], k)
+    _MID_LOG.append(mid)
+    return mid
+
+
+def _own_materials(unit: G.Group, own: frozenset) -> G.Group:
+    """`unit` for one more use of its name: each material in `own` gets a new
+    `mid`, and two finishes that share a material still share it. The geometry is
+    the same object. `Env._unit_mids` states the law."""
+    new: Dict[str, G.MaterialDef] = {}
+
+    def fresh(m):
+        if not isinstance(m, G.MaterialDef) or m.mid not in own:
+            return m
+        if m.mid not in new:
+            span = m.mid.partition("#")[0].split(":")
+            new[m.mid] = replace(m, mid=mint_material_id(span))
+        return new[m.mid]
+
+    out = copy.copy(unit)
+    out.rig = replace(unit.rig, finishes=[
+        replace(f, material=fresh(f.material), cycle=[fresh(c) for c in f.cycle])
+        for f in unit.rig.finishes])
+    return out
 
 
 def _resolve_part_relations(sd: A.ShapeDef):
@@ -5057,7 +5191,7 @@ class _AssemblyGraph:
     # it as the host fallback for `parent_part` / the `instance-parent` edge /
     # per-copy root `attach_parent`, and NOTHING geometric reads it.
     site_host: Dict[str, str] = field(default_factory=dict)
-    # B-SEAT-APPROX (DECISIONS.md "§F.1 closed"): one {"part", "reason"} row per
+    # I-SEAT-APPROX (DECISIONS.md "§F.1 closed"): one {"part", "reason"} row per
     # `attach`/seating-joint whose seat depth the law DECLINED to compute — the
     # part still seats (origin-at-frame, §E), but the lint names why the inset
     # is 0 rather than a computed depth. Filled at the SAME sites that build
@@ -5888,7 +6022,7 @@ def _mark_poly_2d(m, cx, cy, frame=None):
 
 def _joint_target_x(raw, posed, mat, tup_ok=True):
     """The EXACT `(pivot, axis)` a joint reads off its target value `raw`
-    (`B-ZFIGHT` Part 2): an exact frame gives (origin, normal), an exact axis
+    (`W-ZFIGHT` Part 2): an exact frame gives (origin, normal), an exact axis
     (pivot, dir), an exact segment (midpoint, chord). `posed` says the target
     rides the subject's seat `mat` (`_pose_anchor`), with the laws of
     `_apply_mat`: a point is a point, an axis direction a vector, a frame
@@ -6772,7 +6906,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             return env._apply_mat(val, part_mat)
 
         pivot, axis = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
-        # the EXACT pivot, axis and rest (`B-ZFIGHT` Part 2, ruling Q16):
+        # the EXACT pivot, axis and rest (`W-ZFIGHT` Part 2, ruling Q16):
         # computed beside the f64 ones, and the row's f64 values become their
         # lowering at the end. None = INEXACT. The Rust twin is
         # `compile::eval_direct_joints`.
@@ -7146,7 +7280,7 @@ def _seat_finish_region(f: "G.Finish", mat: Optional["G.Mat4"]) -> "G.Finish":
     attached at the composition site (`attach gauge to:boiler_wall … by:back`).
     The harvest bakes that seat into the instance's GEOMETRY (`_apply_mat`
     above); the frozen plane must move with it, or its face-membership match
-    goes stale and the finish paints nothing (B-FINISH-EMPTY). A `side`/
+    goes stale and the finish paints nothing (W-FINISH-EMPTY). A `side`/
     `lateral`/`tubular`/`normal`/`provenance`/`whole` region resolves against
     the REALIZED (already-seated) mesh at APPLY time, so it needs no
     compensation here — only the two analytic-plane kinds do."""
@@ -7204,8 +7338,8 @@ def _mark_decal_region(node, mexpr, parts, bindings, env, seat_mats, reliefs):
     over the host's base material. The footprint is computed EXACTLY as the
     relief pass computes it (`_relief_footprint`), so a decal lands on the same
     area an `emboss` of the same mark would. A non-metric / uncharted host has
-    no analytic footprint → paints nothing (a build-time B-FINISH-EMPTY, mirroring
-    relief's B-DROP), never the whole part."""
+    no analytic footprint → paints nothing (a build-time W-FINISH-EMPTY, mirroring
+    relief's E-DROP), never the whole part."""
     empty = ("region", None, {"kind": "provenance", "geo": None})
     if env is None:
         return empty
@@ -7321,7 +7455,7 @@ def _finish_target(node, parts: set, bindings: dict, env=None, seat_mats=None,
                         planes.append({"point": pt, "normal": nrm})
             # ALWAYS a capplanes region (never a whole-part fallback): a cap that can't
             # resolve (a cap-less host) yields zero planes → paints NOTHING and trips
-            # B-FINISH-EMPTY, rather than silently recolouring the entire part.
+            # W-FINISH-EMPTY, rather than silently recolouring the entire part.
             return ("region", cowner, {"kind": "capplanes", "planes": planes})
         # surface selectors, single-sourced with the MOUNT path (vocab.SURFACE_SELECTORS)
         # so a selector usable as a mount host is also a material target, and vice versa.
@@ -7339,7 +7473,7 @@ def _finish_target(node, parts: set, bindings: dict, env=None, seat_mats=None,
                 # scaled (its world normal ≠ the authored local `normal:`), and (b) keeps a
                 # parallel face elsewhere on the solid from being recoloured (which a bare
                 # world-normal family match would grab). A cap-less/off-axis plane that
-                # matches no real face paints nothing → B-FINISH-EMPTY, never whole-part.
+                # matches no real face paints nothing → W-FINISH-EMPTY, never whole-part.
                 if on is not None and env is not None:
                     pl = _planar_plane(env, on, N)
                     if pl is not None:

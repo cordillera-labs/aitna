@@ -288,6 +288,12 @@ offset    gear2d |> offset(-0.02)              Solid→Solid (Minkowski) / Surfa
             flat region grows its outline in-plane; a curved sheet (ribbon) shifts along its FRONT normal (parallel surface):
             a positive `d` moves to the front, a negative `d` to the back
 round     cube(1) |> round(0.05)               fillet-all (global counterpart of selective bevel)
+          quad(1, 0.6) |> round(0.1)           a FLAT region: every corner becomes an exact arc of radius r. Then use it anywhere:
+            `quad(1, 0.6) |> round(0.1) |> extrude(0.05)` = a plate with smooth vertical corners. `quad`/`ngon`/`polygon` (concave too).
+            Holes are fine: `(quad(1) ∖ quad(0.3)) |> round(0.05)` rounds the outline and the hole. Round BEFORE a `∪`/`∩`,
+            and before a `∖` that cuts the edge: `(quad(1) |> round(0.1)) ∪ disc(0.6)`; the other order is E-CAP.
+            `bevel` of a flat region does NOTHING (W-BEVEL-FLAT): use `round(r)` for its corners, or `bevel` after `extrude`.
+            E-CAP too: a `sector`, and an r larger than the edges can hold (a `quad(w, h)` takes at most min(w, h)/2).
 shell     cube(1) |> shell(0.04)               hollow a Solid to an even-thickness wall. Solid ONLY (a Surface has no
             interior — `shell <Surface>` is E-SORT → use `thicken` for thickness, `offset` for a parallel wall)
 faces     faces(plate) → [Surface]    edges(plate) → [Path]
@@ -297,8 +303,18 @@ faces     faces(plate) → [Surface]    edges(plate) → [Path]
 section   section(solid, plane(normal:(0,0,1), at:(px,py,pz)))   the flat cross-section where the plane cuts the
             solid → a planar Surface (then extrude/thicken it). `at:` is OPTIONAL — omit it and the cut goes through
             the solid's CENTRE; `plane` carries the cut normal (and optional point).
-hull      hull(group([a, b, c]))                the tightest CONVEX wrapper around a bundle of solids (cf. weld, which
-            keeps concavities). Takes a `group([...])`.
+hull      hull(a, b, c)  ·  hull([a, b, c])  ·  hull(…, flat: true)     the tightest CONVEX shape around everything in it (cf. weld, which
+            keeps concavities). Items: solids, flat shapes, paths and points, in any mix; a group or a list is fine too.
+            A cylinder from two discs, a cone-like duct when they differ, a rock from points:
+              hull([disc(0.5), disc(0.5) |> move((0, 0, 1))])      →  Solid, the same as cyl(0.5, 1), standing on z = 0
+              hull([(0,0,0), (1,0,0), (0,1,0), (0.3,0.3,1)])       →  Solid
+            A SLOT: all items in one plane give a flat Surface, so extrude it:
+              hull([disc(0.2), disc(0.2) |> move((length, 0, 0))]) |> extrude(0.1)
+            Flat = each z is a NUMBER in the text, and all are the same (a param in x or y is fine). With a param or a tilt in z it is a
+            Solid, and points that end up in one plane are then a build error. Say `flat: true` there, for a flat Surface in any plane:
+              hull(disc(0.2) |> move((0, 0, height)), disc(0.2) |> move((1, 0, height)), flat: true) |> extrude(0.1)
+            Without it: draw the slot in z = 0, then move or turn the hull.
+            No `halfspace` (cut a solid with it first), no Frame.
 ```
 
 `offset`/`round` are **sort-polymorphic, not field-gated** — offsetting one shape
@@ -343,7 +359,7 @@ faces from notch                  a CURVED face a boolean made (provenance) → 
                                   X must NAME the operand (a `let`/part) — provenance keys on its
                                   identity, so bind it first (an inline `faces from (halfspace(…))`
                                   selects nothing → E-BIND). `finish (faces from cutter)` on a
-                                  region that matches no face warns `B-FINISH-EMPTY` at build.
+                                  region that matches no face warns `W-FINISH-EMPTY` at build.
                                   Provenance survives `weld`/∪ folds: after `part chain_run =
                                   weld(links) ∪ end_ring`, `finish (faces from end_ring)` still
                                   paints just the ring.
@@ -395,8 +411,8 @@ apart. No positional `[k]` edge picks, no literal points. (Filter is named-arg, 
 refuses it (`E-ARG`). An ordinal names whatever happens to be third: bevel an edge,
 add a hole, change a `count`, and `[3]` names something else with NO diagnostic —
 the failure is silent, which is the one thing a selector must never be. A selector
-names a feature by MEANING and either finds it or SAYS SO (`B-FINISH-EMPTY`,
-`B-FINISH-AMBIGUOUS`). What you reach for instead:
+names a feature by MEANING and either finds it or SAYS SO (`W-FINISH-EMPTY`,
+`W-FINISH-AMBIGUOUS`). What you reach for instead:
 
 | you want | write |
 |---|---|
@@ -515,7 +531,7 @@ fracture  solid |> fracture(dist:grid, nx:4, ny:1, nz:2, gap:0.02)              
             rock, diced masonry/blocks. (Reach for `panel` for RAISED plating on a face; `fracture` genuinely SPLITS a solid.)
             ⚠ `panel`/`inset`/`fracture` take EVERY setting BY NAME — `panel(depth:0.2)`, never a bare positional
             (a bare positional is dropped, depth silently stays 0.04 → E-ARG flags it now). Only the piped subject is positional.
-coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
+coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(a, b, …)
 ```
 
 A per-element shape op (`bevel`/`round`/`offset`/`extrude`/`thicken`/`shell`/
@@ -618,7 +634,7 @@ by:(planar(normal:(0,0,-1)) on plate)`, or the declared form `anchor sole = plan
 (0,0,-1)) on body` then `by:sole`. On a CURVED host a flat face touches at one point, so the
 seat pushes in by the sagitta and the rim sits flush: no hairline gap on a cylinder, cone or
 sphere, and no author arithmetic. The inset is 0 everywhere it is not exact — a flat host, a
-bore (the rim buries, and `B-OVERLAP` reports the depth), a host outside the four analytic
+bore (the rim buries, and `W-OVERLAP` reports the depth), a host outside the four analytic
 primitives, a face that overhangs the host, and `place` over a `FrameSet` (a frame carries no
 host). `by:` with a FRAME port keeps today's behaviour exactly: a frame names no face, so
 there is nothing to rest. See `spec/aitna_operational_semantics.md` §5, "Seat inset".
@@ -1306,6 +1322,9 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         The band flows continuously across an assembled
         loop (M1). For a coarser edge-by-edge CHASE instead, `map(edges(s)) of { e -> sweep(p) along
         e }` then a material CYCLE `finish w with:[m0,m1,m2,…]` staggers a pulse copy-to-copy.
+        A param that picks a DESIGN (a tooth count, a number of planets) takes a choice set:
+        `param teeth: count in <13, 17, 21> = 17`. A range `lo..hi` is a value that a hand can sweep, so the
+        `mechanism` review moves it through the range as if it were a motion. It does not move a choice.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —
@@ -1505,6 +1524,10 @@ let scuffed: Material = material(base_colour:(0.6,0.62,0.65), metallic:0.9,
 # SAME physical grain whatever its size — `scale:` is per-region (right for bands/
 # decals, wrong for grain). Smooth patterns (wave/voronoi/noise) need a LARGER
 # normal-range swing than stepped ones (dots/grid/checker) to read at equal depth.
+# CUTS: a solid pattern (uv:box, the default) fills the part, so a cut or a bevel shows
+# the inside of the pattern. Use `pitch:` for a part that you cut: a cut never moves
+# the pattern. `scale:` fits the pattern to the part's bounding box, so a cut that
+# makes the part smaller also squashes the pattern.
 # `pitch:` needs a METRIC mapping: under `uv:chart` on a `conical`/`spherical` surface
 # (chart units are angles) it is `E-TEX-METRIC` — use `scale:` there.
 let brushed: Material = material(base_colour:(0.62,0.64,0.68), metallic:1.0,
@@ -1739,7 +1762,7 @@ asset = shape {
   `cyl` even though those `Field`-only solids don't expose the `Faces` facet to the
   type system. `axis:` is OPTIONAL for `spherical` (a sphere has no axis; the whole
   surface is selected either way) and defaults to `(0,0,1)` for `cylindrical`/`conical`.
-  A region finish that resolves to ZERO faces paints nothing and warns **`B-FINISH-EMPTY`**
+  A region finish that resolves to ZERO faces paints nothing and warns **`W-FINISH-EMPTY`**
   (build-tier) — the usual causes are an OFF-AXIS `normal:` (e.g. `(1,1,0)` on a box —
   give a real face's outward normal) or a `faces from <operand>` whose operand contributes
   no face on that solid (fully carved away, or not part of it). Don't ignore it silently.
@@ -1747,6 +1770,9 @@ asset = shape {
   Solid = …` then `faces from peg`), NOT an inline sub-expression. Provenance is
   tracked per-operand across the WHOLE boolean tree, so `faces from pipe` still
   resolves when `pipe` was unioned several ops before a later cut.
+- **Bright worn edges on a coated top:** `finish body with:bare_steel`, then
+  `finish (faces(body, normal:(0,0,1))) with:black_oxide`. A face selector leaves a 45° bevel out, so the
+  edge stays bare. `cylindrical` takes that bevel in, so do not coat the wall the same way.
 - **…and two operands that SHARE a base solid are not distinguishable.** Provenance is
   keyed on the source position of the node that INTRODUCED a face, so
   `let a = base |> move((-0.2,0,0))` and `let b = base |> move((0.2,0,0))` both resolve
@@ -2086,8 +2112,8 @@ directive in a comment: `# aitna-ignore: I-MOUNT, S-MAGIC` (this line),
 `# aitna-ignore-next: I-CARRY` (the line below), or `# aitna-ignore-file: …`
 (whole file; omit codes ⇒ all). Put it on the line the diagnostic reports.
 Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
-VALID; fix the program. The same directive silences build-tier `B-*` rules from
-the renderer (e.g. `B-CARRY`). Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
+VALID; fix the program. The same directive silences the geometry review of
+a build (e.g. `I-CARRY`). Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
 (3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional). Bare `e` is NOT a
 constant — it is a free author name (edge, elevation, …). Don't reuse the constant
 names as param/let/DOF names — your declaration would win (shadowing the constant,
