@@ -119,7 +119,7 @@ fn children(g: &Geo) -> Vec<&Geo> {
             v
         }
         Geo::Group { items, stamps, .. } => items.iter().chain(stamps.iter()).collect(),
-        Geo::Weld { items, .. } => items.iter().collect(),
+        Geo::Weld { items, .. } | Geo::Hull { items } => items.iter().collect(),
         Geo::LoftN { sections, .. } => sections.iter().collect(),
         Geo::Smin { a, b, .. } | Geo::Op { a, b, .. } | Geo::Loft { a, b } | Geo::Bridge { a, b } => {
             let mut v = one(a);
@@ -301,7 +301,11 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
         }
         // the curves are a function of the sections, so they are not mixed again
         Geo::LoftN { ruled, .. } => h.u64(u64::from(*ruled)),
-        Geo::Xf { .. } | Geo::Loft { .. } | Geo::Bridge { .. } | Geo::Sweep { .. } => {}
+        Geo::Xf { .. }
+        | Geo::Loft { .. }
+        | Geo::Bridge { .. }
+        | Geo::Sweep { .. }
+        | Geo::Hull { .. } => {}
     }
 }
 

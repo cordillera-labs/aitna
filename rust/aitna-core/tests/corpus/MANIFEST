@@ -164,6 +164,7 @@ eval__programs__hazard_rail.aitna ACCEPT
 eval__programs__hexapod.aitna ACCEPT
 eval__programs__hologram_conduit_cube.aitna ACCEPT
 eval__programs__hull_detail_panel.aitna ACCEPT
+eval__programs__hull_probe.aitna ACCEPT
 eval__programs__hydrant_cap.aitna ACCEPT
 eval__programs__hydraulic_ram.aitna ACCEPT
 eval__programs__idle_beacon.aitna ACCEPT

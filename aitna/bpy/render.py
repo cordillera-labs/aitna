@@ -189,6 +189,10 @@ def _load_image(spec, bdir, decode="srgb"):
     except Exception:
         print(f"  ! image not found: {spec[:60]}{'…' if len(spec) > 60 else ''} (skipping)")
         return None
+    if 0 in img.size:       # Blender loads any file; only the size shows that it decoded
+        print(f"  ! not a readable image: {spec[:60]}{'…' if len(spec) > 60 else ''} (skipping)")
+        bpy.data.images.remove(img)
+        return None
     img.name = key
     try:
         img.colorspace_settings.name = _DECODE_COLORSPACE[decode]

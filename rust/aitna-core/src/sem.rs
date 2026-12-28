@@ -5302,6 +5302,96 @@ impl Sem {
         })
     }
 
+    /// `_written`: the expression behind a chain of `let` names (and `anchor` names).
+    fn written(&self, e: &Expr, anchors: bool) -> Expr {
+        let mut n = e.clone();
+        for _ in 0..32 {
+            let ExprKind::Name(id) = &n.kind else { break };
+            let anchor = || {
+                self.shape_body.as_ref()?.iter().find_map(|st| match &st.kind {
+                    StmtKind::Named { tag: NamedTag::Anchor, name, value } if name == id => {
+                        Some(value.clone())
+                    }
+                    _ => None,
+                })
+            };
+            let d = (self.block_lets.iter().rev().find_map(|f| f.get(id).cloned()))
+                .or_else(|| self.resolve_let_expr(id))
+                .or_else(|| match self.lookup(id) {
+                    Some(("let", _)) => self.top_lets.get(id).cloned(),
+                    _ => None,
+                })
+                .or_else(|| if anchors { anchor() } else { None });
+            let Some(d) = d else { break };
+            n = d;
+        }
+        n
+    }
+
+    /// `_unbounded`: does the text show a solid that a `halfspace` does not bound?
+    fn unbounded(&self, e: &Expr, depth: usize) -> bool {
+        let n = self.written(e, false);
+        if depth > 32 {
+            return false;
+        }
+        let any = |xs: &[Expr]| xs.iter().any(|x| self.unbounded(x, depth + 1));
+        match &n.kind {
+            ExprKind::Pipe(l, _) => self.unbounded(l, depth + 1),
+            ExprKind::Bin(op, l, r) => {
+                let a = self.unbounded(l, depth + 1);
+                match op.as_str() {
+                    "∖" | "difference" => a,
+                    "∩" | "intersect" => a && self.unbounded(r, depth + 1),
+                    _ => a || self.unbounded(r, depth + 1),
+                }
+            }
+            ExprKind::List(items) => any(items),
+            ExprKind::Call { pos, .. } => match call_head(&n) {
+                Some("halfspace") => true,
+                Some("field" | "mesh" | "weld") => any(pos),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// `_check_hull_operand`: infer the operand of a `hull`, and refuse a value that has
+    /// no points (§3.6).
+    fn check_hull_operand(&mut self, n: &Expr) {
+        if let ExprKind::List(items) = &n.kind {
+            for it in items {
+                self.check_hull_operand(it);
+            }
+            return;
+        }
+        let mut t = self.infer(n);
+        while t.sort == GROUP {
+            match t.elem {
+                Some(e) => t = *e,
+                None => break,
+            }
+        }
+        let shape = t.sort == SOLID || t.sort == SURFACE;
+        if shape && self.unbounded(n, 0)
+            || t.sort == SOLID && t.has(FIELD) && t.has(FACES) && !t.has(EDGES)
+        {
+            self.err_at(n.span, "E-CAP", "`hull` needs a bounded solid, and a `halfspace` has no \
+                end. Cut a solid with it first: `hull(s ∩ halfspace(…))` (§3.6)".into());
+        } else if t.sort == SURFACE && (t.has(INCIDENT) || t.has(crate::types::CHARTED)) {
+            self.err_at(n.span, "E-CAP", "`hull` needs a shape with points of its own, and this is \
+                a place on a solid. Use the solid, or a flat shape at that place (§3.6)".into());
+        } else if !shape
+            && !matches!(t.sort.as_str(), s if s == PATH || s == POINT || s == VEC
+                || s == GROUP || s == ANY || s == crate::types::EMPTY)
+            && call_head(&self.written(n, true)) != Some("point")
+            // a `fn` under the name `hull` is E-SHADOW-HEAD, and its argument is no operand
+            && !self.fn_valued(&ExprKind::Name("hull".into()).bare(), 0)
+        {
+            self.err_at(n.span, "E-SORT", format!("`hull` takes solids, flat regions, paths and \
+                points, in one list — got {} (§3.6)", t.sort));
+        }
+    }
+
     /// `_check_region_round`: E-CAP for a `round(r)` of a flat region that has no exact
     /// outline, where the source shows it. `loft::round_region` decides every other case
     /// at build time.
@@ -5325,6 +5415,11 @@ impl Sem {
                 _ => break,
             };
             n = next;
+        }
+        if call_head(&n) == Some("hull") {
+            self.err("E-CAP", "`round` of a `hull` has no exact outline. Round the shapes \
+                inside the hull (§3.4)".into());
+            return;
         }
         let boolean = match &n.kind {
             ExprKind::Bin(op, ..) => {
@@ -8054,6 +8149,22 @@ impl Sem {
                 }
             }
         }
+        // A constant count over the limit. The evaluator refuses a computed one.
+        let counts: Option<Vec<f64>> = crate::vocab::copy_counts(h)
+            .iter()
+            .map(|&(k, slot, dflt)| {
+                let arg = slot
+                    .and_then(|i| pos.get(i))
+                    .or_else(|| named.iter().find(|(n, _)| n == k).map(|(_, v)| v));
+                arg.map_or(Some(dflt), |a| self.const_fold(a))
+            })
+            .collect();
+        if let Some(over) = counts
+            .filter(|c| !c.is_empty())
+            .and_then(|c| crate::vocab::copies_over(h, &c))
+        {
+            self.err_at(head.span, "E-ARG", over);
+        }
         // A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
         // third axis for gap's z component to price, so a literal 3+-tuple
         // `gap:` is refused loudly rather than silently truncated (`grid_gap`,
@@ -9308,8 +9419,24 @@ impl Sem {
                 t(SOLID, &[FIELD])
             }
             "hull" => {
-                self.parg(pos, 0);
-                t(SOLID, &[FIELD, FACES, EDGES])
+                // the convex hull of a set of points (§3.6)
+                for msg in hull_arg_errors(named) {
+                    self.err("E-ARG", msg);
+                }
+                match pos.first() {
+                    Some(p) => {
+                        for x in pos {
+                            self.check_hull_operand(x);
+                        }
+                        // the text decides ([`crate::level`])
+                        if p.in_plane.get() {
+                            t(SURFACE, &[PLANAR, ONESIDED, EDGES])
+                        } else {
+                            t(SOLID, &[FIELD, FACES, EDGES])
+                        }
+                    }
+                    None => t(SOLID, &[FIELD, FACES, EDGES]),
+                }
             }
             "weld" => {
                 self.infer_named_and_clauses(named, clauses, &[]);
@@ -10909,6 +11036,23 @@ pub(crate) fn ordinal(i: usize) -> String {
         "tenth",
     ];
     NAMES.get(i).map_or_else(|| format!("no. {}", i + 1), |s| s.to_string())
+}
+
+/// The E-ARG messages for the named arguments of a `hull` call: one text for both
+/// checkers and both evaluators (`vocab.py::hull_arg_errors`).
+pub(crate) fn hull_arg_errors(named: &[(String, Expr)]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (k, v) in named {
+        if k != "flat" {
+            out.push(format!(
+                "`hull` has no argument `{k}:` — its one named argument is `flat:`, which \
+                 states that the hull is a flat region: `hull(a, b, flat: true)`"
+            ));
+        } else if !matches!(&v.kind, ExprKind::Name(id) if BOOLS.contains(&id.as_str())) {
+            out.push("`flat:` of a `hull` is the word `true` or `false`".into());
+        }
+    }
+    out
 }
 
 /// The E-ARG messages for a `loft` call: one text for both checkers and both
@@ -13309,7 +13453,7 @@ pub(crate) fn operand_count(h: &str, npos: usize, named: &[(String, Expr)]) -> u
 pub(crate) fn operand_error(h: &str, n: usize, from: bool) -> Option<String> {
     let (lo, hi, form) = match h {
         "group" => (1, 1, "ONE list: `group([a, b])`"),
-        "hull" => (1, 1, "ONE group: `hull([a, b])`"),
+        "hull" => (1, 1 << 30, "shapes, paths or points: `hull(a, b)` or `hull([a, b])`"),
         "bridge" => (2, 2, "two solids: `bridge(a, b)`"),
         "smoothmin" => (2, 2, "two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
         "section" => (1, 2, "a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
