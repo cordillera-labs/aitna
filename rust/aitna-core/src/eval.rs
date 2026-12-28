@@ -586,6 +586,19 @@ pub struct Env<'a> {
     /// that module's. Decode is a property of one file's own uses, so no imports
     /// are needed to compute it.
     tex_cur: Option<Rc<crate::texdecode::Elab>>,
+    /// The value of each numeric literal TEXT this environment has evaluated:
+    /// plain, under `°`, and under `◌` (the slots of [`LitUnit`]). The value of a
+    /// literal depends on its text alone, so an entry never goes stale. The table
+    /// holds at most one row per distinct literal of the program.
+    lits: HashMap<String, [Option<Num>; 3]>,
+}
+
+/// The angle unit a literal carries: the slot of its value in [`Env::lits`].
+#[derive(Clone, Copy)]
+enum LitUnit {
+    Plain = 0,
+    Degrees = 1,
+    Turns = 2,
 }
 
 /// One imported module's file scope: its top-level `fn` declarations, its
@@ -669,7 +682,24 @@ impl<'a> Env<'a> {
             seat_hosts: None,
             file_program: None,
             tex_cur: None,
+            lits: HashMap::new(),
         }
+    }
+
+    /// The value of a numeric literal under `unit`, parsed on the first use of
+    /// its text. A bad literal is not stored, so each use reports it.
+    fn literal(&mut self, text: &str, unit: LitUnit) -> Result<Num, String> {
+        if let Some(n) = self.lits.get(text).and_then(|row| row[unit as usize].as_ref()) {
+            return Ok(n.clone());
+        }
+        let plain = parse_lit(text)?;
+        let n = match unit {
+            LitUnit::Plain => plain,
+            LitUnit::Degrees => crate::exactnum::deg_num(&plain),
+            LitUnit::Turns => crate::exactnum::turns_num(&plain),
+        };
+        self.lits.entry(text.to_string()).or_default()[unit as usize] = Some(n.clone());
+        Ok(n)
     }
 
     /// The decode elaboration of the file that is evaluating now (see
@@ -1225,7 +1255,7 @@ impl<'a> Env<'a> {
     /// Evaluate an expression.
     pub fn eval(&mut self, e: &Expr) -> Result<Val, String> {
         match &e.kind {
-            ExprKind::Num(s) => Ok(Val::Num(parse_lit(s)?)),
+            ExprKind::Num(s) => Ok(Val::Num(self.literal(s, LitUnit::Plain)?)),
             ExprKind::Str(s) => Ok(Val::Str(s.clone())),
             ExprKind::Name(id) => self.lookup(id),
             ExprKind::Vec(items) => {
@@ -1236,6 +1266,13 @@ impl<'a> Env<'a> {
                 Ok(Val::Vec(NumVec::from_nums(out)))
             }
             ExprKind::Unary(op, x) => {
+                if let ExprKind::Num(s) = &x.kind {
+                    match op.as_str() {
+                        "°" => return Ok(Val::Num(self.literal(s, LitUnit::Degrees)?)),
+                        "◌" => return Ok(Val::Num(self.literal(s, LitUnit::Turns)?)),
+                        _ => {}
+                    }
+                }
                 let v = self.eval(x)?;
                 match op.as_str() {
                     "-" | "neg" if is_texture_val(&v) => {
@@ -6071,5 +6108,52 @@ mod chart_coord_tests {
         // hence `Ok`) either way; the guard exists for future call paths.
         let coords = scatter_coords(5, 1.0, f64::NAN, "jittered").expect("saturates, does not error");
         assert!(coords.iter().all(|&(u, v)| u.is_finite() && v.is_finite()));
+    }
+}
+
+#[cfg(test)]
+mod literal_tests {
+    //! [`Env::literal`] keeps the value of a literal text for each unit slot. The
+    //! value, its exact form and the refusal of a bad text are those of a parse
+    //! at each use.
+    use super::*;
+
+    fn num(text: &str) -> Expr {
+        ExprKind::Num(text.into()).bare()
+    }
+
+    #[test]
+    fn each_use_reads_the_parsed_value() {
+        let mut env = Env::from_body(&[]);
+        for text in ["12.5", ".5", "0", "0.0", "20%", "0.1", "340282366920938463463374607431768211457"] {
+            let plain = parse_lit(text).unwrap();
+            let unit = |u: &str| ExprKind::Unary(u.into(), Box::new(num(text))).bare();
+            // the units first and last, so no slot answers for another
+            for _ in 0..2 {
+                for (e, want) in [
+                    (unit("°"), crate::exactnum::deg_num(&plain)),
+                    (num(text), plain.clone()),
+                    (unit("◌"), crate::exactnum::turns_num(&plain)),
+                    (unit("-"), plain.neg()),
+                ] {
+                    let got = env.eval(&e).unwrap().as_num().unwrap();
+                    assert_eq!(got.f().to_bits(), want.f().to_bits(), "{e:?}");
+                    assert_eq!(got.wire(), want.wire(), "{e:?}");
+                }
+            }
+        }
+        assert_eq!(env.lits.len(), 7);
+    }
+
+    #[test]
+    fn a_bad_literal_reports_each_time() {
+        let mut env = Env::from_body(&[]);
+        for text in ["1.2.3", "1e5", "x%"] {
+            let want = Exact::literal(text).unwrap_err();
+            for e in [num(text), num(text), ExprKind::Unary("°".into(), Box::new(num(text))).bare()] {
+                assert_eq!(env.eval(&e).unwrap_err(), want);
+            }
+        }
+        assert!(env.lits.is_empty());
     }
 }
