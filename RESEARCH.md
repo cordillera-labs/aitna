@@ -6659,10 +6659,11 @@ number (`review/clash.rs::winds`). `B-OVERLAP` still has the walk alone (TECH_DE
 
 ## A channel that runs `c` cycles in the shared loop is sampled at `n / gcd(n, c)` phases (2026-12-28)
 
-`harbor_crane` runs `spreader_extend` 12 times in its loop. The 12 samples of
-`B-CLASH` read it at ONE phase, so the spreader holds still in the sweep. 7 corpus
-assets have a channel that 12 samples read at fewer than 6 phases. This is the mechanism of the note on
-`W-ANIM-DEAD` in `anim.rs`. 13 samples read each channel at 13 phases.
+`harbor_crane` runs `spreader_extend` 12 times in its loop. 12 samples of `B-CLASH`
+read it at ONE phase, so the spreader held still in the sweep. 7 corpus assets had a
+channel that 12 samples read at fewer than 6 phases. This is the mechanism of the
+note on `W-ANIM-DEAD` in `anim.rs`. `fair_count` (`rigmath`, both kernels) takes the
+next count that shares no factor with any cycle count.
 
 ## Two costs that made the exact measure slow, and neither moved a verdict (2026-12-28)
 

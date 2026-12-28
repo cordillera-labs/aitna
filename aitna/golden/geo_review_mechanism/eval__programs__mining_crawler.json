@@ -2,18 +2,52 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.03989992575261668,
       "parts": [
-        "rig_l__ram",
-        "rig_l__sleeve"
+        "digger_arm__boom",
+        "digger_arm__stick"
       ],
+      "rest": 0.027058964773488806,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.051598490360794065,
+      "parts": [
+        "digger_arm__boom",
+        "digger_arm__turret_base"
+      ],
+      "rest": 0.04645568088258965,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.03133300843074608,
+      "parts": [
+        "digger_arm__bucket",
+        "digger_arm__stick"
+      ],
+      "rest": 0.014091171243965575,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.019999996109399565,
+      "parts": [
+        "rig_l__ram",
+        "rig_l__sleeve"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.019999996109399565,
       "parts": [
         "rig_r__ram",
         "rig_r__sleeve"
       ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],

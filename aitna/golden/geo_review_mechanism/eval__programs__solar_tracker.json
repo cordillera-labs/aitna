@@ -1,5 +1,26 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "depth": 0.010366082031757559,
+      "parts": [
+        "back_frame",
+        "panel"
+      ],
+      "rest": 0.0012711809688747567,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.010366082031757559,
+      "parts": [
+        "front_frame",
+        "panel"
+      ],
+      "rest": 0.0012711788448147544,
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 9,
   "ok": true,

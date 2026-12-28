@@ -2,10 +2,12 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.010000003511667663,
       "parts": [
         "cleat",
         "slug"
       ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],
