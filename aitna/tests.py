@@ -31,7 +31,7 @@ Three layers:
   2. eval/parser/sup — aitna.bpy.test_eval     (AST→Geo IR, parse edges, ignores)
   3. library compat  — aitna.library_compat    (real library files + curated importers)
   3b. transcendental — aitna.test_fmath        (fmath == libm 0.2.16, bit for bit)
-  3c. B-ZFIGHT kernel — aitna.test_coplanar    (exact coplanarity + coincident
+  3c. W-ZFIGHT kernel — aitna.test_coplanar    (exact coplanarity + coincident
                                                 region == the Rust port, case
                                                 for case)
   3d. exact values   — aitna.test_exact       (EQUAL/APART/UNDECIDED == the
@@ -44,7 +44,7 @@ Three layers:
   3g. naming law     — aitna.test_naming_law  (a corpus rewrite: an expression
                                                 and its name give one result;
                                                 the Rust half is a cargo test)
-  4. geometry B-*    — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
+  4. geometry review — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
   5. render parity   — aitna.bpy.test_render_parity (RUNS IN BLENDER: the reference
                                                 against the Rust GLB, ΔE00 per pixel;
                                                 needs `cargo build --release -p aitna-cli`)
@@ -87,7 +87,7 @@ SUITES = (
     ("aitna.bpy.test_arrange", "region arrangement (§3.9)", None),
     ("aitna.test_fmath", "fmath (byte-exact transcendentals)", []),
     ("aitna.test_rigmath", "rigmath (pure pose core)", None),
-    ("aitna.test_coplanar", "B-ZFIGHT exact kernel (differential)", []),
+    ("aitna.test_coplanar", "W-ZFIGHT exact kernel (differential)", []),
     ("aitna.test_exact", "exact comparison API (parity fixture)", []),
     ("aitna.test_exactnum", "exact value layer + IR 6.0 wire (parity fixture)", None),
     ("aitna.test_mechanisms", "mechanism library", None),
@@ -185,7 +185,7 @@ def main(argv):
     not_run = []
     if "--no-geo" not in argv:
         for label, marker, script in (
-                ("geometry (Blender)", "geometry (B-*) tests:", "test_geo.py"),
+                ("geometry (Blender)", "geometry review tests:", "test_geo.py"),
                 ("rig parity (Blender)", "rig parity tests:", "test_rig_parity.py"),
                 ("render parity (Blender)", "render parity tests:",
                  "test_render_parity.py"),

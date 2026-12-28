@@ -1,9 +1,9 @@
-//! `B-DETACH`: a moving part that slides OFF its mount. The port of
+//! `W-DETACH`: a moving part that slides OFF its mount. The port of
 //! `render.py::detach_advisories`.
 //!
 //! The subject is a GEOMETRY channel: an `animate` line whose param reaches no
-//! joint and no material, so each frame builds the model again. `B-CLASH` and
-//! `B-CARRY` read the rig and never see such a motion.
+//! joint and no material, so each frame builds the model again. `W-CLASH` and
+//! `I-CARRY` read the rig and never see such a motion.
 //!
 //! # The contract
 //!
@@ -13,20 +13,20 @@
 //! ```text
 //! joined(a, b)  ⟺  max( pen(A, B), pen(B, A) ) > eps       at rest
 //! moves(a, i)   ⟺  the centre of a's box is over 1e-3 from its rest place
-//! apart(a, b, i) ⟺ no surface contact within the tolerance of `B-FLOAT`, and
+//! apart(a, b, i) ⟺ no surface contact within the tolerance of `W-FLOAT`, and
 //!                  neither part inside the other, at sample i
-//! B-DETACH      ⟺  joined(a, b)  ∧  exactly one of a, b ever moves
+//! W-DETACH      ⟺  joined(a, b)  ∧  exactly one of a, b ever moves
 //!                  ∧  apart(a, b, i) for some sample i
 //! ```
 //!
-//! `pen` and `eps` are those of `B-OVERLAP`. Two parts that share VOLUME at rest
+//! `pen` and `eps` are those of `W-OVERLAP`. Two parts that share VOLUME at rest
 //! are one mechanism. Flush contact is not that evidence: a lift that stands on
 //! the floor leaves it by design. When both parts move, neither is the mount of
 //! the other: two leg groups in antiphase pass through each other and are not
 //! joined.
 //!
 //! The channel is read at `n` phases of one loop, and `n` is a parameter
-//! ([`super::Options::detach_samples`]). TIME IS SAMPLED, as in `B-CLASH`.
+//! ([`super::Options::detach_samples`]). TIME IS SAMPLED, as in `W-CLASH`.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -79,7 +79,7 @@ pub(super) fn detach(
         rows.extend(found);
         if let Some(why) = failed.first() {
             not_run.push(NotRun {
-                code: "B-DETACH".into(),
+                code: "W-DETACH".into(),
                 reason: Reason::Error,
                 msg: format!(
                     "{} of {samples} samples of channel '{}' do not build: {why}",
@@ -156,7 +156,7 @@ fn changed_parts(
             continue;
         }
         let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || {
-            format!("B-DETACH {name}")
+            format!("W-DETACH {name}")
         });
         let solid = realize_value(geo)?.map(|mut m| {
             m.transform(w);
@@ -220,7 +220,7 @@ fn sweep(
             let mut names = vec![a.clone(), b.clone()];
             names.sort();
             Advisory {
-                code: "B-DETACH".into(),
+                code: "W-DETACH".into(),
                 msg: format!(
                     "parts '{}' and '{}' are joined at rest but lose contact in {n}/{} sampled \
                      frames of '{}' — the moving part slides off its mount. If they're meant to \
@@ -255,7 +255,7 @@ mod tests {
     fn rows(r: &Review) -> Vec<Vec<&str>> {
         r.advisories
             .iter()
-            .filter(|a| a.code == "B-DETACH")
+            .filter(|a| a.code == "W-DETACH")
             .map(|a| a.parts.iter().map(String::as_str).collect())
             .collect()
     }

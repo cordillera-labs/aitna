@@ -80,7 +80,7 @@ pub enum Stage {
     /// channels and the JSON chunk. In `aitna-wasm`'s `build_glb`, with the
     /// bakes inside it taken out.
     GlbWrite,
-    /// The build-time geometry review, the `B-*` advisories:
+    /// The build-time geometry review:
     /// [`crate::review::review`]. The part realize inside it counts as
     /// [`Stage::Realize`].
     Review,

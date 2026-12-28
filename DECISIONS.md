@@ -288,8 +288,8 @@ The stability argument runs the OTHER way from the intuition that motivated the
 exception. An ordinal is the less stable representation, because its failure is
 SILENT: bevel an edge, add a hole or change a `count`, and `[3]` names a different
 feature with no diagnostic possible — index 3 always exists. A meaning-based
-selector fails LOUDLY at the same moment, and says what to do: `B-FINISH-EMPTY`
-("a normal that matches no face is usually OFF-AXIS…") and `B-FINISH-AMBIGUOUS`
+selector fails LOUDLY at the same moment, and says what to do: `W-FINISH-EMPTY`
+("a normal that matches no face is usually OFF-AXIS…") and `W-FINISH-AMBIGUOUS`
 ("the normal names a whole family here; narrow it"). Ties and degeneracies are an
 AUTHORSHIP problem with a diagnostic attached, not a representation problem.
 
@@ -1356,22 +1356,22 @@ modulo the rewritten line's own provenance columns, no second asset trips
 `E-POLYGON-FLAT`, and the diagnostic never fires on a 2-tuple or a
 literal-zero 3-tuple (both front ends, live-probed).
 
-## `B-SELECT-EMPTY` — one build-time code for any selector that matches nothing (2026-07-31)
+## `W-SELECT-EMPTY` — one build-time code for any selector that matches nothing (2026-07-31)
 
 A selector that resolves to the empty set is one author error. Today it has four
 outcomes, measured 2026-07-31:
 
 | consumer | selector matches nothing | the author gets |
 |---|---|---|
-| `finish` on a region | `B-FINISH-EMPTY` | a build advisory, and the IDE shows it |
+| `finish` on a region | `W-FINISH-EMPTY` | a build advisory, and the IDE shows it |
 | `finish` on a part / subpart | — | a `print()` at three sites, invisible to the IDE |
 | `bevel` / `round` with `edges` | — | nothing; the unmodified solid |
 | `emboss` / `attach` on an unchartable face | `E-CAP` | the statement is dropped |
 
-Ratified (Alex): **`B-SELECT-EMPTY` is the name, and it covers geometry and
+Ratified (Alex): **`W-SELECT-EMPTY` is the name, and it covers geometry and
 finishes alike.** A miss is a fact about the selector, not about what consumes it.
 
-The existing code already agrees. `B-FINISH-EMPTY` branches on the SELECTOR kind
+The existing code already agrees. `W-FINISH-EMPTY` branches on the SELECTOR kind
 (`normal` / `planarplane` / `provenance`) and writes its hints about selectors: an
 off-axis normal, a provenance operand that is fully carved away. Only the code name
 and the phrase "painted nothing" are consumer-shaped. So this renames a diagnostic
@@ -1393,10 +1393,10 @@ so that is a refusal. One analysis and one code; the severity follows the cost.
 `aitna/bpy/render.py` (the emit site and `FINISH_MISS`), `aitna/bpy/evaluator.py`
 (3 comments), `aitna/bpy/ide_worker.py`, `aitna/bpy/test_geo.py` (5 fixtures),
 `ide/src/main.js`, `spec/aitna_cheatsheet.md`, `spec/aitna_operational_semantics.md`,
-and one comment in `rust/aitna-core/src/compile.rs`. `B-FINISH-AMBIGUOUS` is a
+and one comment in `rust/aitna-core/src/compile.rs`. `W-FINISH-AMBIGUOUS` is a
 different condition and is unaffected.
 
-`FINISH_MISS` also carries `B-DECAL-DIST-CYL`, which is an unsupported-feature
+`FINISH_MISS` also carries `W-DECAL-DIST-CYL`, which is an unsupported-feature
 notice and not a selector miss. The channel wants a name that is not `FINISH_MISS`
 once it carries a general code.
 
@@ -1587,11 +1587,11 @@ Three reasons, and the third is general:
 2. An authored part that should seat by its base can put its origin there, which is
    what a port already does.
 3. **Prefer the default whose failure mode is observable.** Origin-at-frame fails
-   toward overlap, and `B-OVERLAP` already detects and grades it by depth. Base
+   toward overlap, and `W-OVERLAP` already detects and grades it by depth. Base
    seating fails toward a hairline gap on a curved host, and the lint that would
-   catch it is `B-SEAM` — which SKIPS already-attached pairs by design, because
+   catch it is `I-SEAM` — which SKIPS already-attached pairs by design, because
    attachment is supposed to guarantee contact. Making base seating the default
-   would break that guarantee and then require `B-SEAM` to make a tolerance
+   would break that guarantee and then require `I-SEAM` to make a tolerance
    judgment on exactly the pairs it currently trusts. Overlap needs no such
    judgment: volumes either interpenetrate or they do not, and the depth is a
    number.
@@ -1623,7 +1623,7 @@ writing it.** Without them it is silent rather than wrong.
 
 The curvature matrix falls out of the definition rather than being its own rule.
 Two rows deserve naming: **flat on concave is inset 0** (no placement of a flat
-face inside a bore touches everywhere, so the rim buries and `B-OVERLAP` reports
+face inside a bore touches everywhere, so the rim buries and `W-OVERLAP` reports
 the depth), and **convex on concave with matching radii is conforming** — `g ≡ 0`,
 which the definition gives without knowing it is a special case.
 
@@ -1632,7 +1632,7 @@ mounted part's transform and that transform rides the IR wire. An inset sampled
 from a mesh is a function of tessellation, not of the source: two backends at
 different resolutions would emit different wires from identical source. So the law
 applies where the inset is ANALYTIC and falls back to origin-at-frame elsewhere —
-the line `B-DECAL-DIST-CYL` already draws.
+the line `W-DECAL-DIST-CYL` already draws.
 
 Two sub-questions stay open in the plan's §F and neither reopens the law: §F.9
 (exactly which hosts are analytic — a property of the host primitive, not of the
@@ -1678,7 +1678,7 @@ language does NOT solve geodesics numerically.
 |---|---|---|---|
 | developable | `planar`, `cylindrical`, `conical`, sweep / ribbon | unroll, then Euclidean — exact | none |
 | spherical | `spherical` | great-circle distance; cells bounded by great-circle arcs — exact | none |
-| general | general `revolve`, `loft`, swept tube | chart-space — approximate | `B-REGION-APPROX` |
+| general | general `revolve`, `loft`, swept tube | chart-space — approximate | `I-REGION-APPROX` |
 
 **The sphere is not the hard case.** It is not developable, but its geodesics are
 great circles, so distance is closed-form and a spherical Voronoi diagram is an
@@ -1853,7 +1853,7 @@ to a layout would silently change a shape's parameter surface — against the
 language's guarantee that DOF come only from explicit `param`s (§3.8, §12).
 
 **The real gap was the relation edge, not the lifting.** `place` poses N copies and
-registers no `attach_parent` edge, so `B-LOOSE` fires on correctly seated geometry.
+registers no `attach_parent` edge, so `I-LOOSE` fires on correctly seated geometry.
 `AUTHORING_ISSUES.md` AF-2 measured the cost on a real asset: an author rewrote a
 bolt bank from `grid … on` to a hand-centred bank plus an explicit `attach` purely
 to satisfy the linter, and "the exported geometry is byte-identical". When the fix
@@ -2213,25 +2213,25 @@ the window; the arms; the `Line` closed forms; the selection and tie rules.
 The `Arc` path adds a `u = tan(θ/2)` substitution with a branch split at odd
 multiples of `π` — spelled normatively in §5.4.
 
-## §F.1 closed: the depth law declines WITH a `B-SEAT-APPROX` advisory (RATIFIED 2026-08-02)
+## §F.1 closed: the depth law declines WITH an `I-SEAT-APPROX` advisory (RATIFIED 2026-08-02)
 
 **Decision.** When the depth law declines to compute an inset for an attach
 that names a seating face, the seat still falls back to origin-at-frame (§E,
-unchanged) — and the build now emits a `B-SEAT-APPROX` advisory naming the
-CAUSE. The advisory is Blender-lint tier (`B-*`), like `B-LOOSE`/`B-ZFIGHT`:
+unchanged) — and the build now emits an `I-SEAT-APPROX` advisory naming the
+CAUSE. The advisory is Blender-lint tier (`B-*`), like `I-LOOSE`/`W-ZFIGHT`:
 geometry stays valid whichever way it goes. A bare frame attach with no face
 port takes no inset and no lint — the law was never asked for depth there.
 
 *Amended 2026-08-13:* the clause "no Rust port, no gate" was true of the whole
 `B-*` ladder when this was ratified, and is no longer. `TODO.md` item 3 ports
-the ladder so a static IDE can review without Blender, and `B-SEAT-APPROX` went
-with `B-ZFIGHT` in that port (`rust/aitna-core/src/review.rs`, graded by
+the ladder so a static IDE can review without Blender, and `I-SEAT-APPROX` went
+with `W-ZFIGHT` in that port (`rust/aitna-core/src/review.rs`, graded by
 `grammar_freeze/geo_review_equiv.py`). Nothing about the DECISION changes —
 degrade with a lint, not silently — only where the lint is computed.
 
 **Why now.** §A0.9 set the precedent (degrade-with-a-lint over silent
 degradation), and §D was the odd one out: it degraded silently, leaving
-`B-OVERLAP` to fire on the SYMPTOM with no way to say "this host has no
+`W-OVERLAP` to fire on the SYMPTOM with no way to say "this host has no
 analytic inset". The lint became shippable when the declined set became small
 and nameable — tier 2 (step 8), then exact root isolation, then the Cauchy Arc
 rule each shrank it. Every remaining decline is one actionable sentence:
@@ -2765,9 +2765,9 @@ The test on any proposed lint: can a correct, intended asset reach zero
 warnings without contorting? If not, the lint is mis-tiered or the
 language is missing a declaration.
 
-## B-CARRY and the bearing: silence on a body of revolution, and on a declared host (RATIFIED 2026-08-07)
+## I-CARRY and the bearing: silence on a body of revolution, and on a declared host (RATIFIED 2026-08-07)
 
-`B-CARRY` says "this part is seated on a rotor and the rig does not carry it".
+`I-CARRY` says "this part is seated on a rotor and the rig does not carry it".
 A BEARING breaks that reading: a fixed part passes through, or stands on, a
 rotating one, and the stator must NOT ride the rotor. The remedy the message
 prints (`attach lamp to:(… on optic …)`) is then wrong. `AUTHORING_ISSUES.md`
@@ -2788,7 +2788,7 @@ another joint further along the same axis is a LINK, not a bearing
 (`_carries_a_chain`) — it holds that joint's sub-chain still, and the sub-chain
 turns about its own axis, which the rotor's motion does move.
 
-**C — an explicit mount already answers the question.** `B-CARRY` asks who
+**C — an explicit mount already answers the question.** `I-CARRY` asks who
 carries this part. When the author named a host — `attach`, a `by:` port, a
 `let`-hosted or stamped host (`render.py::_explicit_hosts`) — the question has an
 answer and the advisory does not ask again.
@@ -2806,7 +2806,7 @@ way.
 **Why not the z-span fraction we first proposed.** The first form of A was "the
 candidate straddles the axis AND its z-overlap with the rotor exceeds a large
 fraction of the rotor's z-extent". The corpus refutes it. The z-overlap ratio of
-every `B-CARRY` hit, measured before the change: the AF-12 lamp 1.00, but the
+every `I-CARRY` hit, measured before the change: the AF-12 lamp 1.00, but the
 crane's beacon 0.0032 / −0.0033 / 0.0224 (its lens does not even touch — see the
 `eps` entry in `RESEARCH.md`). Hits the fix must KEEP sit at 1.00 as well —
 `radar_sentry` arm (a genuine broken rotor chain), `drawer_cabinet` carcass,
@@ -2815,7 +2815,7 @@ sits at 0.00. The two false positives sit at opposite ends of that axis and the
 hits to keep sit on top of both, so no fraction separates them. A ratio tuned to
 clear the crane silences four working hits.
 
-**Why not silence-only, and why both parts.** A `-- aitna-ignore B-CARRY`
+**Why not silence-only, and why both parts.** A `-- aitna-ignore I-CARRY`
 comment on the pair is AF-3's suppression-scope gap in a second instance, and it
 buries a legitimate arrangement under a directive an author must repeat. A
 bearing is a recognisable geometric shape and a declared host is a recognisable
@@ -2828,14 +2828,14 @@ positive that looks the same: a coaxial part that SHOULD ride the rotor and does
 not. `DEFERRED.md` ("A coaxial stator that should ride the rotor") holds the open
 question and the shape a note for it would take.
 
-## B-CARRY reads contact exactly, at zero DOF, and does not name the host as the rider (RATIFIED 2026-08-08)
+## I-CARRY reads contact exactly, at zero DOF, and does not name the host as the rider (RATIFIED 2026-08-08)
 
-`B-CARRY` asks "is this part seated on a rotor the rig does not carry?". Before
+`I-CARRY` asks "is this part seated on a rotor the rig does not carry?". Before
 this change it answered with `eps = max(0.02, (tmx.z − tmn.z) · 0.5)` — a contact
 tolerance scaled by the ROTOR's own height — and it read the scene at each
 joint's authored `rest:`. A measurement over all 661 (joint, candidate) pairs in
 the 293-file corpus graded every firing from its source (`RESEARCH.md`, the two
-`B-CARRY` entries). With the AF-12 exemptions in place the advisory reported 5
+`I-CARRY` entries). With the AF-12 exemptions in place the advisory reported 5
 true positives against 16 false ones at the animation tier. Three calls follow.
 
 **A — contact is an EXACT comparison of two faces.** `realize.py::_carry_contact`
@@ -2885,7 +2885,7 @@ Both conditions carry their weight. Containment is proper because a part seated
 on a rotor of exactly its own footprint — a box on a box — is the true positive
 the rule exists for. The underside condition separates "the rotor is nested in
 the candidate" from "a wide part rests on a small rotor": a table top on a
-turntable contains that turntable's footprint too, and B-CARRY must still fire on
+turntable contains that turntable's footprint too, and I-CARRY must still fire on
 it. At exact flushness the advisory fires, which is the safe side and the pose
 `attach` produces. `CARRY_WIDE_TOP` and its ablation twin pin that boundary.
 
@@ -2913,13 +2913,13 @@ shape as C and out of its reach: the candidate is the host, but it does NOT
 contain the rotor's footprint. `drawer_cabinet`'s drawer front stands proud of
 its carcass, `gondola_line`'s gondola hangs below its cable, `hanging_chain`'s
 chain swings clear of its eye. A bbox containment test cannot see those.
-`TECH_DEBT.md` ("B-CARRY still reads two hosts as riders") holds the residual
+`TECH_DEBT.md` ("I-CARRY still reads two hosts as riders") holds the residual
 and the shape of the next step. Five of the seven went silent on 2026-08-13 —
-see "B-CARRY reads the rotor's solid, not its box".
+see "I-CARRY reads the rotor's solid, not its box".
 
-## B-CARRY reads the rotor's solid, not its box (RATIFIED 2026-08-13)
+## I-CARRY reads the rotor's solid, not its box (RATIFIED 2026-08-13)
 
-`B-CARRY` asks "is this part seated on a rotor the rig does not carry?". The
+`I-CARRY` asks "is this part seated on a rotor the rig does not carry?". The
 orientation guard that answers "no, the candidate is the HOST" was a BOX test:
 `realize.py::_wraps_footprint` asks whether the candidate's XY footprint
 properly contains the rotor's. Seven false positives survived it, and every one
@@ -2965,7 +2965,7 @@ at n = 9, 14 and 22 the worst case is still a true-positive maximum of 0.0260
 against a false-positive minimum of 0.2647. The threshold is READ OFF that gap;
 it is not fitted to the false positives, which is what killed the 2026-08-08
 scale-relative ratio (`RESEARCH.md`, "A scale-relative contact ratio does not
-separate B-CARRY's populations").
+separate I-CARRY's populations").
 
 **What it silences.** Five of the seven: `archive_drawers` slide_bottom ←
 `carcass`, `block_and_tackle` upper_wheel_spin ← `upper_block`, `coolant_loop`
@@ -2977,7 +2977,7 @@ reports 5 true positives against 2 false ones at the animation tier.
 something this change must not invent. `gondola_line` ride ← `cable` is a RAIL
 relation that no containment measure sees (`vol_frac` 0.0057). `hanging_chain`
 chain_sway ← `hanger_eye` is a pair of interlinked rings whose volume, vertex
-and area fractions are all 0.0000. `TECH_DEBT.md` ("B-CARRY still reads two
+and area fractions are all 0.0000. `TECH_DEBT.md` ("I-CARRY still reads two
 hosts as riders") holds both, with the exact clause the first one wants and the
 reason no constant ships for the second.
 
@@ -3304,7 +3304,7 @@ reach the evaluator's freeze path from source any more, so that path is
 DEFENSIVE-only (TECH_DEBT.md records the stale baked goldens the retirement
 leaves for the next Blender bake wave).
 
-## B-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter
+## W-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter
 
 Ratified 2026-08-13, IMPLEMENTED the same day (`aitna/coplanar.py`,
 `rust/aitna-core/src/exact2d.rs`, both read by
@@ -3346,7 +3346,7 @@ The neighbor-bucket probe the ruling asks for has nothing left to do.
 the two kernels against one committed fixture,
 `grammar_freeze/coplanar_cases.json`.
 
-## B-ZFIGHT exposure reads the exact coincident region, not one probe per face
+## W-ZFIGHT exposure reads the exact coincident region, not one probe per face
 
 Ratified 2026-08-13, IMPLEMENTED the same day
 (`aitna/coplanar.py::coincident_region` and its port
@@ -3407,7 +3407,7 @@ advisory names it.
 so both kernels apply it to the same canonical sequence; no corpus region comes
 near it.
 
-**The measured consequence is a LARGE drop in the corpus `B-ZFIGHT` count, and
+**The measured consequence is a LARGE drop in the corpus `W-ZFIGHT` count, and
 every advisory it removes was a false positive.** The retired bounding-box test
 matched two faces that meet along a LINE. Measured on `conveyor_tee`:
 `base_slab`'s `−X` face spans `y ∈ [−0.5, 0.5]`, `z ∈ [0, 0.06]` and
@@ -3637,7 +3637,7 @@ vertices at the plate's MID plane, `z = 0.62` (measured: `polygons[16] =
 [2, 13, 12, 0]`, area 0.0, normal `(0, 0, 1)`, both vertex pairs coincident). The
 real top face is at `z = 0.6375`, and `0.0175 < dtol = 0.02 · 0.92 = 0.0184`, so
 `_polys_on_plane` took the ring of ghosts AND the top face. They share no vertex,
-so `_face_components` answered 2 and `B-FINISH-AMBIGUOUS` fired on all 36
+so `_face_components` answered 2 and `W-FINISH-AMBIGUOUS` fired on all 36
 reflector copies — which was the whole of that code's corpus evidence. The Rust
 port refused the zero-area triangles and answered 1. RESEARCH.md's zero-area
 entry holds the full measurement; its open question is settled here.
@@ -3667,7 +3667,7 @@ selector rule changed.
 
 ---
 
-## The B-OVERLAP probe set is a function of the surface, not of the vertex order (RATIFIED 2026-08-15)
+## The W-OVERLAP probe set is a function of the surface, not of the vertex order (RATIFIED 2026-08-15)
 
 **The ruling.** `render.py::_surface_probes` keeps EVERY vertex of the mesh and
 tops the set up to the budget with area-weighted low-discrepancy points inside
@@ -3745,7 +3745,7 @@ world BVH it already built for the candidate filter. A distance and the
 component of an offset along a unit normal are invariant under a rigid map, so
 the depth is the same number — but the parity ray is NOT direction-invariant at
 a grazing face, so the two kernels must cast the same one. World `+Z` on both
-sides is that ray. `B-CLASH` keeps its per-pair rest frame, because its parts
+sides is that ray. `W-CLASH` keeps its per-pair rest frame, because its parts
 move per sample; the walk then casts that frame's `+Z`.
 
 **Why the gate and not a tolerance on the offset.** "The offset must be nearly
@@ -3772,12 +3772,12 @@ parts pose correctly; the REVIEW read the direct set, so it graded a rig it had
 not built. The two lists differ on any asset whose rig lives in an instanced
 shape, and they moved two shipped codes in opposite directions:
 
-* `B-SEAT` never asked about an instanced pivot. On `chain_probe` the reference
+* `W-SEAT` never asked about an instanced pivot. On `chain_probe` the reference
   emitted no advisory at all, because its direct joint list is empty, while the
   hinge `spine::N__flex` seats at the anchor segment's midpoint `(0.5, 0, 0)`.
   Same class: `chain_tentacle`, `mirror_scan_rig`, `frigate`, `mining_crawler`.
-* `B-SEAM` graded parts the rig articulates. `B-SEAM` exempts an articulated
-  part, because the rig governs its pose and `B-CARRY`/`B-DETACH` cover it. On
+* `I-SEAM` graded parts the rig articulates. `I-SEAM` exempts an articulated
+  part, because the rig governs its pose and `I-CARRY`/`W-DETACH` cover it. On
   `hexapod` the `thigh` hinge lives in the instanced `leg` shape, so the
   reference graded `body` against `legs__N__thigh` and fired on a part its own
   rig moves.
@@ -3786,10 +3786,10 @@ shape, and they moved two shipped codes in opposite directions:
 that list to `AssetIR.joints`, which is what the Rust port reads. The review, the
 IR and the port therefore name one joint set, and a joint that poses a part is a
 joint the review can see. Nothing new is computed: `geo_review` already builds
-the same graph for `B-SEAM`'s `attach_parent`.
+the same graph for `I-SEAM`'s `attach_parent`.
 
 **Scope.** The standard rung still filters that list to the ANIMATED channels
-before `B-SEAT` and `B-CARRY` read it. Widening the source widens what the
+before `W-SEAT` and `I-CARRY` read it. Widening the source widens what the
 filter can select from; it does not change the filter.
 
 ---
@@ -3829,7 +3829,7 @@ rotor's solid sample inside the candidate's hull; `CARRY_INSIDE_FRAC` is 0.1.
 | `p3_thick` | the same shim at 1.1e-4 | 0.0000 | 0.0000 | 0.0000 |
 | `p4_taper` | a cover rising 0.5 mm over 0.28 m | 0.2564 | 0.0000 | 0.0000 |
 
-`B-CARRY` was SILENCED on `p1_shim` and `p4_taper` and now fires on both, which
+`I-CARRY` was SILENCED on `p1_shim` and `p4_taper` and now fires on both, which
 is the port's answer. A dished lid that rises half a millimetre over a quarter
 metre is ordinary authored geometry, so the defect is not reachable only by a
 pathological input.
@@ -3857,9 +3857,9 @@ exit is the same halfspace treatment applied per convex piece, not here.
 
 ---
 
-## The `B-OVERLAP` candidate filter has two clauses — a surface crossing OR containment (RATIFIED by Alex 2026-08-15)
+## The `W-OVERLAP` candidate filter has two clauses — a surface crossing OR containment (RATIFIED by Alex 2026-08-15)
 
-**The ruling.** A part pair is a `B-OVERLAP` candidate when the two world
+**The ruling.** A part pair is a `W-OVERLAP` candidate when the two world
 surfaces INTERSECT, or when an ISLAND of one part lies inside the other's solid.
 The second clause is new, it is SYMMETRIC, and both kernels compute it the same
 way — `render.py::overlap_pairs` and `review.rs::overlap_pairs`, clause for
@@ -3922,32 +3922,32 @@ what makes a scan safe where a single-vertex test is not.
   measures depth ~0 and falls below `eps`. This is the docstring's own law:
   `attach` is the composition primitive, and counting contact would make it
   lint-dirty by construction.
-* **A buried part fires `B-OVERLAP` and `B-HIDDEN` together.** That is correct
-  and intended. `B-OVERLAP`'s docstring claims buried parts ("a part buried
-  inside another"), and the two codes name different remedies: `B-HIDDEN` says
-  the part is not visible, `B-OVERLAP` says the volumes are not physical.
+* **A buried part fires `W-OVERLAP` and `I-HIDDEN` together.** That is correct
+  and intended. `W-OVERLAP`'s docstring claims buried parts ("a part buried
+  inside another"), and the two codes name different remedies: `I-HIDDEN` says
+  the part is not visible, `W-OVERLAP` says the volumes are not physical.
 
-**What moved.** The reference gained **46 `B-OVERLAP` pair rows across 19
+**What moved.** The reference gained **46 `W-OVERLAP` pair rows across 19
 assets** on the animation golden tree, and lost none. Every one is a part
 embedded in another — studs in a plate, dials in a panel, a lens in a housing, a
-chip in a body. The `standard` tree did not move at all: `B-OVERLAP` does not
+chip in a body. The `standard` tree did not move at all: `W-OVERLAP` does not
 run below the animation rung. The animation grading went 20 FAIL to 19 FAIL.
 
 **What this does NOT close.** The animation rung still carries no baseline. Its
 survivors are a DIFFERENT question, and the measurement that describes them is
-RESEARCH.md, "Every surviving `B-OVERLAP` row is ONE class".
+RESEARCH.md, "Every surviving `W-OVERLAP` row is ONE class".
 
-**Where the contract lives.** `spec/` does not state `B-OVERLAP`'s predicate. It
+**Where the contract lives.** `spec/` does not state `W-OVERLAP`'s predicate. It
 names the code twice as an observable consequence — `aitna_operational_semantics.md`
 §5 "Seat inset" and `aitna_cheatsheet.md`'s seating note both say a rim buried in
-a bore makes `B-OVERLAP` report the depth. Both sentences stay true: the second
+a bore makes `W-OVERLAP` report the depth. Both sentences stay true: the second
 clause only WIDENS what fires, and it never removes a pair the first clause
 admits. **This entry owns the predicate**; the two `spec/` sentences own the
 consequence.
 
 ---
 
-## `B-HIDDEN` reads the OPEN interior — every vertex STRICTLY in (RATIFIED by Alex 2026-08-18)
+## `I-HIDDEN` reads the OPEN interior — every vertex STRICTLY in (RATIFIED by Alex 2026-08-18)
 
 **The ruling.** A part is hidden when EVERY vertex of it lies STRICTLY inside
 another solid. A vertex exactly ON the host's surface does NOT count as inside.
@@ -3963,7 +3963,7 @@ rationals — so `On` is one answer, not two.
 **Why a boundary vertex is not a burial.** Two parts that share a face put every
 vertex of that face exactly on the host's surface. The part is not invisible:
 one of its faces is the host's face, and whatever is outside that face sees it.
-`B-ZFIGHT` is the code that describes exactly this arrangement, and it tests
+`W-ZFIGHT` is the code that describes exactly this arrangement, and it tests
 exposure explicitly — it fires only when the shared region's outward side is
 AIR.
 
@@ -3973,13 +3973,13 @@ and all three start at `x = 0.0`, so four vertices of each inner section lie
 exactly on the outer section's minimum-`x` face. The reference emitted BOTH:
 
 ```
-boom_crane    B-HIDDEN [boom_section_b]  B-HIDDEN [boom_section_c]
-              B-ZFIGHT [boom_section_a, boom_section_b]   (+2 more)
+boom_crane    I-HIDDEN [boom_section_b]  I-HIDDEN [boom_section_c]
+              W-ZFIGHT [boom_section_a, boom_section_b]   (+2 more)
 ```
 
 The part cannot be both invisible and shimmering. `tilted_mount` and `map_probe`
 carry the SAME shape — a box sunk flush into a bigger box — and the reference
-gives them `B-ZFIGHT` alone. What separated `boom_crane` from them was not a
+gives them `W-ZFIGHT` alone. What separated `boom_crane` from them was not a
 rule: `_all_inside` cast the object's local `+Z`, `boom_crane`'s shared face is
 VERTICAL so the ray never crossed the sheet it started on, and the count came
 out odd. The reference's boundary answer was a by-product of the shared face's
@@ -3994,14 +3994,14 @@ because `boom_crane`'s `boom_section_b` (4 in, 4 on) and `tilted_mount`'s `face`
 "An axis-aligned parity ray needs an EXACT tie-break", holds that measurement.
 
 **What moved, measured on the re-baked animation tree (298 assets).** The
-reference lost `boom_crane`'s two `B-HIDDEN` rows and NOTHING else: `new 0,
+reference lost `boom_crane`'s two `I-HIDDEN` rows and NOTHING else: `new 0,
 changed 2`, and the second changed asset (`raw_stamp_probe`) moved only in
-`B-OVERLAP`'s ungraded depth EVIDENCE, by one part in 1e9, with its row set and
-its pair set identical. `B-ZFIGHT` still names all three `boom_crane` pairs
+`W-OVERLAP`'s ungraded depth EVIDENCE, by one part in 1e9, with its row set and
+its pair set identical. `W-ZFIGHT` still names all three `boom_crane` pairs
 (`boom_section_a`+`b`, `a`+`c`, `b`+`c`), which is the advisory the arrangement
 earns. The animation rung went **19 FAIL to 18 FAIL** and the `standard` tree is
 BYTE-IDENTICAL (`new 0, changed 0`; 281 pass, 0 fail, `GATE: on baseline`) —
-`B-HIDDEN` does not run below the animation rung.
+`I-HIDDEN` does not run below the animation rung.
 
 The port already read the open interior by accident of its exact parity walk;
 this ruling makes it the stated law on both kernels and makes it independent of
@@ -4015,9 +4015,9 @@ LAZILY for the same reason: `tri_soup` fills Blender's own triangulation cache,
 and a mesh triangulated at a different point in the pass moves `_probe_depth`'s
 evidence numbers by an ULP.
 
-## The `B-OVERLAP` depth is an EXACT, ORDER-FREE measure — the verdict keeps `depth > eps` (RATIFIED by Alex 2026-08-18)
+## The `W-OVERLAP` depth is an EXACT, ORDER-FREE measure — the verdict keeps `depth > eps` (RATIFIED by Alex 2026-08-18)
 
-**The ruling.** `B-OVERLAP` still fires on `depth > eps`. What changes is how the
+**The ruling.** `W-OVERLAP` still fires on `depth > eps`. What changes is how the
 depth is computed: it becomes an exact function of the two welded meshes, with no
 probe set and no sampling. `render.py::_overlap_depth` and
 `review.rs::overlap_depth` are the one definition, on both kernels.
@@ -4058,7 +4058,7 @@ verdict CONTINUOUS in the geometry, and continuity is what makes it portable.
 1. **ORDER-FREE.** `C` is a function of the vertex and triangle SETS of the two
    meshes: every vertex is read, and a midpoint is named by the geometry of its
    own edge. There is no probe PLACEMENT for two kernels to disagree about. The
-   witness is the class this retires — RESEARCH, "Every surviving `B-OVERLAP` row
+   witness is the class this retires — RESEARCH, "Every surviving `W-OVERLAP` row
    is ONE class": 43 rows of the 2026-08-15 tree where one kernel's probes landed
    in the intersection volume and the other's did not, so one depth was a real
    number and the other exactly 0. **Every row of that class is now closed.**
@@ -4104,7 +4104,7 @@ belongs to the measure and not to one kernel's ray, and it closed both rows.
 inside interval `d(·, ∂Y)` is the lower envelope of one convex function per
 triangle of `Y`, so its maximizer sits at a breakpoint of that envelope.
 Enumerating those breakpoints exactly costs a per-triangle-PAIR solve — `O(|Y|²)`
-per edge — and `B-CLASH` inherits the measure once per swept sample. The midpoint
+per edge — and `W-CLASH` inherits the measure once per swept sample. The midpoint
 is the interval's own canonical point: exact, order-free, and it reads the same
 interior distance the maximizer would to within the interval's own curvature. On
 the case the term exists for — a bar through a plate — the deepest point of a
@@ -4119,10 +4119,10 @@ the edge. Without it the reference does not finish `solar_concentrator`.
 
 **What moved, measured on the re-baked animation tree (298 assets).** With the
 measure alone, before the relation exemption: the rung went **18 FAIL to 12
-FAIL** and the unpinned divergent rows went **57 to 25**. Every `B-OVERLAP` row
+FAIL** and the unpinned divergent rows went **57 to 25**. Every `W-OVERLAP` row
 of the `gauges`, `gondola_line`, `harbor_crane`, `mining_crawler`,
 `nested_finish_probe`, `orbital_dock`, `pan_tilt_sentry`, `pile_driver` and
-`truss_probe` group left. The `standard` tree is BYTE-IDENTICAL: `B-OVERLAP` does
+`truss_probe` group left. The `standard` tree is BYTE-IDENTICAL: `W-OVERLAP` does
 not run below the animation rung, and the re-bake reports `new 0, changed 0`.
 
 **What still cannot agree to the last digit.** The reference's edge set comes
@@ -4137,10 +4137,10 @@ about twice its former wall time, which the ruling accepts: the bake is offline
 and committed. The port pays it inside `review`, where the release gate
 (`geo_review_equiv_gate`) runs both rungs in 224 s.
 
-## `B-OVERLAP` asks UNRELATED pairs only (RATIFIED by Alex 2026-08-18)
+## `W-OVERLAP` asks UNRELATED pairs only (RATIFIED by Alex 2026-08-18)
 
-**The ruling.** `B-OVERLAP` skips a pair when either part is articulated, or when
-the two share an attach component. That is `B-LOOSE`'s own exemption set, read
+**The ruling.** `W-OVERLAP` skips a pair when either part is articulated, or when
+the two share an attach component. That is `I-LOOSE`'s own exemption set, read
 off the ONE relation map `logical_relations` / `_logical_relations` builds — the
 map that already carries the group-level attach edge.
 
@@ -4148,8 +4148,8 @@ map that already carries the group-level attach edge.
 bottom seated on a curved host sinks by the sagitta (opsem §5), which is ~0.0101
 on `seat_inset_probe`'s own numbers — twenty times that pair's `eps`. So a
 related pair's contact discipline belongs to the seating law, not to this rule.
-`attach` is the composition primitive, and `B-OVERLAP` must not make it
-lint-dirty by construction. A future `B-OVERSEAT` can compare the MEASURED
+`attach` is the composition primitive, and `W-OVERLAP` must not make it
+lint-dirty by construction. A future `I-OVERSEAT` can compare the MEASURED
 penetration against the PRESCRIBED inset, which the IR knows exactly; DEFERRED
 carries it.
 
@@ -4193,11 +4193,11 @@ reach and hold, or the advisories carry no information.
   gate on which rules RUN — and do not become a severity.
 - Every B-code must be auditable against the bar: for each rule, name the
   correct model that could trigger it, and either exempt that model
-  structurally (as `B-OVERLAP`'s relation exemption does) or demote the rule
-  below the warning bar. `B-CLASH` is the first rule designed under this test:
+  structurally (as `W-OVERLAP`'s relation exemption does) or demote the rule
+  below the warning bar. `W-CLASH` is the first rule designed under this test:
   a correctly seated travelling carriage must stay silent, so its baseline is
   the depth CHANGE over rest, and the constant seat-inset depth belongs to
-  `B-OVERSEAT` (TODO, "Next work").
+  `I-OVERSEAT` (TODO, "Next work").
 - A budget skip is not a pass. When a refusal ceiling skips a measurement,
   the skip is announced on the command line and carried as a structured field
   in the JSON return, so "not measured" never reads as "clean".
@@ -4482,9 +4482,9 @@ From the texture-sort plan, §0:
 
 Each spelling may change in review; the rename then is a codemod.
 
-## `B-ZFIGHT` answers with an exact gap from the denotation and a visibility model from a render target (DIRECTION RATIFIED by Alex 2026-10-19)
+## `W-ZFIGHT` answers with an exact gap from the denotation and a visibility model from a render target (DIRECTION RATIFIED by Alex 2026-10-19)
 
-The question `B-ZFIGHT` answers is "will this model show z-fight artifacts in
+The question `W-ZFIGHT` answers is "will this model show z-fight artifacts in
 the renderer I target". The answer has two owners. The denotation owns the
 gap: how far apart two co-facing surfaces are. The render target owns the
 threshold: the smallest separation it resolves at a view distance, including
@@ -4506,7 +4506,7 @@ mesh-level comparison.
 Not decided here: the number type, the exact value chain, plane provenance
 through booleans, the render-target input, and the advisory text. Each is a
 Part of `agent-plans/2026-10-19-zfight-visibility-precision.md` and is
-ratified on its own. Until Part 5 ships, the interim rule ("B-ZFIGHT
+ratified on its own. Until Part 5 ships, the interim rule ("W-ZFIGHT
 coplanarity is an exact predicate") stays in force.
 
 **Ruled with it: the within-part rule does not change until it is designed
@@ -4522,7 +4522,7 @@ useful authoring lint. The four radial `test_geo.py` seeds stay red until then.
 ## The value layer is EXACT; a float is a lowering (DIRECTION RATIFIED by Alex 2026-10-20)
 
 A numeric value in the language is its exact design value: a rational, an
-element of the number field of the `B-ZFIGHT` plan's algebraic tier, or an
+element of the number field of the `W-ZFIGHT` plan's algebraic tier, or an
 explicitly INEXACT value where no exact form exists (a sample, a solve, a
 quantity read from a realized mesh). The evaluator computes with exact values.
 A float appears only when a backend LOWERS the denotation: the realizer, the
@@ -4553,7 +4553,7 @@ scope is the algebraic tier (literals, constants, field arithmetic, transform
 parameters, prim sizes, ring and radial steps); everything else is an explicit
 INEXACT value until it moves into an exact tier.
 
-## Rulings on the exact value layer and the `B-ZFIGHT` inputs (RATIFIED by Alex 2026-10-20)
+## Rulings on the exact value layer and the `W-ZFIGHT` inputs (RATIFIED by Alex 2026-10-20)
 
 These rule open questions of `agent-plans/2026-10-19-zfight-visibility-precision.md`
 (§F). The plan keeps the evidence; this entry keeps the rulings.
@@ -4612,11 +4612,11 @@ These rule open questions of `agent-plans/2026-10-19-zfight-visibility-precision
   - a flush decal is painted into the host's material, in source order, and
     has no geometry of its own (operational semantics §3.9).
 
-  `B-ZFIGHT` therefore reports coplanarity that NO construct explains: two
+  `W-ZFIGHT` therefore reports coplanarity that NO construct explains: two
   parts that the author placed into one plane by hand. Where a construct
   implies an order but its realization still leaves co-facing coplanar faces,
   that is a defect of the compiler, and the construct's own advisory reports
-  it (for example `B-SEAT-APPROX` when the depth law declines). **Why:** a
+  it (for example `I-SEAT-APPROX` when the depth law declines). **Why:** a
   declaration would make the author restate an intent that the construct
   already states. A hidden offset is the ambiguous authoring §A reports.
 
@@ -4679,7 +4679,7 @@ These rule open questions of `agent-plans/2026-10-19-zfight-visibility-precision
 
 ## The exact value layer's wire form and its frames (RULED by Alex 2026-10-21)
 
-These rule the three questions the `B-ZFIGHT` Part 2 build opened
+These rule the three questions the `W-ZFIGHT` Part 2 build opened
 (`agent-plans/2026-10-19-zfight-visibility-precision.md` §F, Q13 to Q15).
 
 - **Q13, an inexact value on the 6.0 wire is a bare JSON number.** The
@@ -4704,7 +4704,7 @@ These rule the three questions the `B-ZFIGHT` Part 2 build opened
   The same rule holds for an `axis` or `frame` anchor node. **Why:** the
   lowering is unique (correctly rounded), so every rig consumer, the IDE's
   JavaScript pose port among them, reads one f64 and needs no exact reader.
-  The consumers that need the exact value (the review, a later `B-ZFIGHT`
+  The consumers that need the exact value (the review, a later `W-ZFIGHT`
   Part) read the record. It is the pattern the `Xf` already uses: the exact
   chain beside one rounded matrix. The cost is the bytes of the record.
 
@@ -4877,7 +4877,7 @@ as proposed. The plan holds the reasons; this entry is the record.
   each with a length scale. G3 (visibility) waits for an asset.
 - **S8.** Material `mix` and `layer` ship now (R7 and milestone L). Every
   channel mixes linearly, `ior` included.
-- **S9.** The new wire constructs join IR 6.0 with `B-ZFIGHT` Part 2 if Part 2
+- **S9.** The new wire constructs join IR 6.0 with `W-ZFIGHT` Part 2 if Part 2
   is not yet released when they are ready; otherwise they take the next major.
 - **S10.** The GLB bakes per part on a unique unwrap. The Blender reference
   bakes the same raster. Procedural zoom in Blender is a later, optional port.
@@ -4931,7 +4931,7 @@ plan holds the reasons.
   incremental compilation only if the target is still missed. A cached or
   parallel build equals a clean serial build bit for bit.
 
-## Rulings on `B-ZFIGHT` Part 3, plane provenance (RATIFIED by Alex 2026-10-22)
+## Rulings on `W-ZFIGHT` Part 3, plane provenance (RATIFIED by Alex 2026-10-22)
 
 Alex approved the recommendations of Q17 to Q25 in
 `agent-plans/2026-10-19-zfight-visibility-precision.md` (§F, design in §K).
@@ -5093,12 +5093,65 @@ The choices below fulfil the ruling. Alex has not ruled on them one by one.
 - **`round(r)` of a region is an arc of radius `r`.** The `round` of a SOLID starts `r`
   from the edge (the setback) at every angle. The two agree at 90° and differ at other angles.
   A radius is what a 2-D fillet means in a CAD program.
-- **`bevel` of a region is not a section.** `bevel` has the type Solid → Solid, so the
-  checker refuses it. A `polygon` states the same outline.
+- **`bevel` of a region has no effect**, so a loft takes the outline without it (the ruling
+  "A `bevel` of a flat region is a warning" below). A `polygon` states a cut corner.
 - **A boolean of regions stays `E-CAP`.** An exact outline needs the exact intersection of
   lines, arcs and cubics, and a rule for a result of two pieces.
-- **`loft(a, b)` reads the rounded outline too**, so that the two forms agree. Its other
-  results stay. The realizer still aligns its two rings on their samples.
+- **`loft(a, b)` reads the rounded outline too**, so that the two forms agree. The realizer
+  still aligns its two rings on their samples.
+
+## A geometry head refuses a wrong number of operands (2026-12-28)
+
+Alex approved the fix of `hull(a, b)` (AF-94), so that no argument is ignored in silence. This change
+applies the same rule to the geometry heads of `vocab.OPERANDS` (AF-96) and to the flat primitives and
+paths (AF-97). Alex has not ruled on those one
+by one.
+
+- **One table** gives the fewest operands, the most, and the legal form that the message shows. The
+  checker and the build raise one text, in both kernels.
+- **The subject of a pipe is an operand**, because `x |> f(a)` is `f(x, a)`.
+- **A named parameter is an operand** of a primitive or a path: `disc(1, radius: 2)` has two.
+- **An optional value stays optional**: `thicken(s)`, `shell(s)`, `offset(s)`, `round(s)`,
+  `revolve(p)` and `section(s)` keep their defaults. So `lo` counts operands and not settings.
+
+## A `bevel` of a flat region is a warning, and the region stays (2026-12-28)
+
+Ruled by Alex: a bevel of a flat shape "might just warn that it's doing nothing, and then maybe
+recommend a round" (AF-95).
+
+- **`W-BEVEL-FLAT` in both checkers, and no error.** The type and the value of the region do not
+  change, so the program builds. The message recommends `round(r)` for the corners of the region,
+  and `bevel` after `extrude` for the edges of the solid.
+- **Before, the type became `Solid`.** So `quad(1) |> bevel(0.1) |> extrude(0.1)` and a `loft` of
+  such a region were `E-SORT`, and a part with it was accepted in silence.
+- **A cut count changes nothing.** `bevel(0.1, segments: 3)` of a region also has no effect.
+
+`round(x, r)` and `bevel(x, r)` now build. The checker accepted the call form, because it reads
+`x |> f(…)` as `f(x, …)`, and `offset(x, d)` always built. The same rule now holds for `move`,
+`scale`, `rotx`/`roty`/`rotz`, `rotate` and `align`, which had the same defect.
+
+## `round(r)` of a flat region is one exact outline for every reader (2026-12-28)
+
+Ruled by Alex: `round` works everywhere on a flat shape (AF-90). The rule is op-sem §3.4,
+"Rounded corners of a flat region". Alex has not ruled on the choices below one by one.
+
+- **No exact outline is `E-CAP`.** Before, both kernels kept the sharp corners in silence.
+  No corpus asset used `round` on a region (450 shapes measured), so no result is lost.
+- **The wire does not change.** The `Bevel` node stays, and each reader asks `loft.rounded`
+  for the outline. A lowering to a `polygon` of samples was the other option. It loses the
+  arcs, so the walls get facets and a finer mesh has nothing to refine.
+- **A region with no corner is its own result.** `disc |> round(r)` is that disc, and it can
+  still be a charted mark. A second `round` finds no corner.
+- **The chart takes the box of the rounded outline**, with the axes of the sharp region. A
+  `quad` keeps its chart. The box of an `ngon` or a `polygon` can become smaller.
+- **A region less holes rounds each contour.** The hole must be inside, and no contour can
+  touch another one. The evaluator lowers it to a boolean of rounded regions. Every other
+  boolean stays `E-CAP`: its corners are intersections of arcs, and an author who rounds each
+  region first states which corners get the arc.
+- **The proof of "touches no other contour" is a bound** on sampled outlines. So a gap below
+  the sampling error (about 2e-3 of an arc radius) is refused, and never accepted by mistake.
+- **A distributed charted mark refuses a rounded profile.** Its footprint is a `disc` or a
+  `quad` (§3.9), and a rigid flat seat in its place would be a different thing.
 
 ## The shading normal is the normal of the denoted surface (2026-12-28)
 
@@ -5265,16 +5318,16 @@ Python reference does not have it. `AITNA_FN_MEMO=off` turns it off in the CLI,
 and `AITNA_FN_MEMO=verify` evaluates each kept call again and panics on a
 difference.
 
-## `B-CLASH` in the Rust core: what the port fixes about the contract (2026-12-28)
+## `W-CLASH` in the Rust core: what the port fixes about the contract (2026-12-28)
 
 Alex approved the port, and approved it BEFORE the code rename. The three rulings
-of 2026-08-19 (TODO, "`B-CLASH`") hold. The port had to choose the details below.
+of 2026-08-19 (TODO, "`W-CLASH`") hold. The port had to choose the details below.
 Alex ruled on items 2, 3 and 5 on 2026-12-28. The normative text is the module note
 of `rust/aitna-core/src/review/clash.rs`.
 
 1. **The order changed.** "A diagnostic code names a DEFECT CLASS" puts the rename
-   before the clash rule. The port came first, so the code is `B-CLASH` in both
-   kernels, and the rename sweeps it with the others.
+   before the clash rule. The port came first, with the old prefix, and the rename
+   swept the code with the others (2026-12-28).
 2. **The baseline is the TRUE rest depth (RATIFIED).** The ruling says that the
    baseline is the depth change over rest. `overlap_depth` reads vertices and chord
    midpoints, so it is a lower bound, and the bound moves when a mesh only turns.
@@ -5300,13 +5353,13 @@ answer: `no-source`, `budget`, `no-domain` or `error`.
 The CLI prints each row on stderr and sends it in the JSON, and the IDE shows it.
 A rule with no subject gives no row, so an empty list means a complete review.
 
-## `B-DETACH`: shared VOLUME is the evidence of a joint, and exactly one part moves (2026-12-28)
+## `W-DETACH`: shared VOLUME is the evidence of a joint, and exactly one part moves (2026-12-28)
 
 Alex asked for the rule in the Rust core. The Python rule asked `BVHTree.overlap`
 whether two parts are joined. That test runs on f32 and answers a flush contact
 arbitrarily, so no second kernel can reproduce it. Both kernels now read measures
 that they already share: a pair is joined when it interpenetrates at rest by
-`B-OVERLAP`'s measure and threshold, and it is apart when `B-FLOAT`'s contact test
+`W-OVERLAP`'s measure and threshold, and it is apart when `W-FLOAT`'s contact test
 finds nothing. The contract is the module note of `review/detach.rs`.
 
 - **Flush contact is not a joint (RATIFIED by Alex 2026-12-28).** A lift that stands
@@ -5376,4 +5429,14 @@ next (`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
 The table is in
 [agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md).
 `B-FLOAT` becomes `W-FLOAT`, with an exemption for a part that stands on the ground
-plane of the scene. The sweep is not built.
+plane of the scene. BUILT 2026-12-28.
+
+- **The stage is metadata.** Each record of the JSON has `stage`: `check`, `build` or
+  `review`. The IDE reads it, not the prefix. The names `W-DETACH`, `I-CARRY` and
+  `E-DROP` each have two sources now.
+- **The ground is the lowest point of the scene, plus the contact tolerance** (the
+  implementer's choice). Many assets do not have their base at `z = 0`: that reading
+  left 56 assets with a `W-FLOAT`, and the lowest point left 46 of 77.
+- **`W-FLOAT` stays a warning.** Of the 46, 25 are probes that lay out loose pieces.
+  The other 21 have a part that touches nothing and stands on nothing.
+- **There is no alias.** `# aitna-ignore: B-…` in a source has no effect.

@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CARRY",
+      "code": "I-CARRY",
       "joint": "gun::traverse",
       "parts": [
         "gun__base"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "dish__pedestal",
         "hull_body"
@@ -17,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "gun__base",
         "hull_body"
@@ -25,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "hull_body",
         "pods"
@@ -33,7 +33,7 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "hull_body",
@@ -60,7 +60,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "dish__head",
         "dish__pedestal"

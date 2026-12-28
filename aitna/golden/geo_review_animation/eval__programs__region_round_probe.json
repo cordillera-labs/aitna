@@ -1,0 +1,122 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "m_cap",
+        "plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "m_center",
+        "sheet"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "m_edge",
+        "washer"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "bracket"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "grown"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "lid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "link"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "stretch"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "turned"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "plate",
+          "m_cap",
+          0.020000003385396477
+        ],
+        [
+          "washer",
+          "m_edge",
+          0.019999504248522374
+        ]
+      ],
+      "parts": [
+        "m_cap",
+        "m_edge",
+        "plate",
+        "washer"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "bracket",
+    "grown",
+    "lid",
+    "link",
+    "m_cap",
+    "m_center",
+    "m_edge",
+    "plate",
+    "rail",
+    "sheet",
+    "stretch",
+    "turned",
+    "tyre",
+    "washer"
+  ],
+  "pieces": 12,
+  "rel": "aitna/eval/programs/region_round_probe.aitna",
+  "shape": "region_round_probe",
+  "tier": "animation"
+}

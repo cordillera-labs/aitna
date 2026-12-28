@@ -939,6 +939,9 @@ fn assemble(
         }));
     }
     notes.extend(finish_notes.iter().cloned());
+    for n in &mut notes {
+        n["stage"] = "build".into();
+    }
     if !notes.is_empty() {
         review["advisories"] = serde_json::json!(notes);
     }
