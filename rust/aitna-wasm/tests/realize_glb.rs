@@ -891,13 +891,20 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// loop"): `hologram_conduit_cube` sweeps a `disc`, and its wall quads now split
 /// on the diagonal that Blender takes. The JSON chunk and the byte length are
 /// unchanged; only POSITION and TEXCOORD_0 values move, with their triangles.
+///
+/// Re-pinned a fourth time, deliberately, for the shading normals (DECISIONS, "The
+/// shading normal is the normal of the denoted surface"). Each primitive gains a
+/// NORMAL accessor. `weld_probe` has an indexed layout, so it also writes a vertex
+/// again at a sharp edge: 44 656 vertices for 42 052. The two textured assets
+/// already wrote one vertex per triangle corner. Read through the indices, every
+/// triangle corner has the POSITION and the TEXCOORD_0 bytes of the previous pin.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 1_518_688, 0x6a11_1764_bc2e_9537),
-        ("eval__programs__hologram_conduit_cube.aitna", 113_180, 0x891e_2ae7_fdcc_dfea),
-        ("eval__programs__tex_flow_probe.aitna", 5_236, 0x3a69_7348_76e1_7693),
+        ("eval__programs__weld_probe.aitna", 2_087_104, 0x29be_65a5_df3c_e759),
+        ("eval__programs__hologram_conduit_cube.aitna", 168_044, 0x9059_44ca_0ee3_4fa5),
+        ("eval__programs__tex_flow_probe.aitna", 5_808, 0xa5c5_c0a3_5824_8b29),
     ];
     for (asset, len, hash) in want {
         let src = corpus(asset);
