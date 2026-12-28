@@ -1,0 +1,1626 @@
+{
+  "advisories": [
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "wheel_front_left__back_plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "wheel_front_right__back_plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "wheel_rear_left__back_plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "wheel_rear_right__back_plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "afterburners",
+        "carbon_trim"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "afterburners",
+        "diffuser_fins"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "afterburners",
+        "exhausts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "afterburners",
+        "intake"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "body_sides"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "canopy_shell"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "carbon_trim"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "diffuser_fins"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "glazing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "gloss_band"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "head_lamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "intake_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "neon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "pods"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "rear_wing__supports"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "seams"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "vent_beds"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "vent_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_shell",
+        "wells"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_sides",
+        "carbon_trim"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_sides",
+        "gloss_band"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_sides",
+        "head_lamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_sides",
+        "intake_core"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_sides",
+        "neon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_sides",
+        "seams"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_sides",
+        "skirts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body_sides",
+        "splitter"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "canopy_shell",
+        "glazing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "canopy_shell",
+        "vent_beds"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "canopy_shell",
+        "vent_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "carbon_trim",
+        "diffuser_fins"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "carbon_trim",
+        "exhausts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "carbon_trim",
+        "splitter"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "carbon_trim",
+        "tub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "diffuser_fins",
+        "exhausts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "diffuser_fins",
+        "tub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "exhausts",
+        "intake"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "glazing",
+        "seams"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "gloss_band",
+        "head_lamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "gloss_band",
+        "intake_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "gloss_band",
+        "neon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "gloss_band",
+        "rear_wing__supports"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "gloss_band",
+        "seams"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "gloss_band",
+        "tail_lamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "head_lamps",
+        "neon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "head_lamps",
+        "seams"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "intake",
+        "intake_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "intake",
+        "tail_lamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "intake_core",
+        "neon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "intake_core",
+        "skirts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "intake_core",
+        "tub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "neon",
+        "rear_wing__endplates"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "neon",
+        "seams"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "neon",
+        "skirts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "rear_wing__endplates",
+        "rear_wing__foils"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "rear_wing__foils",
+        "rear_wing__supports"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "rear_wing__foils",
+        "rear_wing__wing_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "rear_wing__supports",
+        "tail_lamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "seams",
+        "vent_beds"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "seams",
+        "vent_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "splitter",
+        "tub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "splitter",
+        "wells"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "tub",
+        "wells"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "vent_beds",
+        "vent_blades"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "vent_beds",
+        "wells"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_left__back_plate",
+        "wheel_front_left__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_left__brake_disc",
+        "wheel_front_left__caliper"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_left__caliper",
+        "wheel_front_left__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_left__hub",
+        "wheel_front_left__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_left__rim_barrel",
+        "wheel_front_left__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_left__rim_barrel",
+        "wheel_front_left__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_left__rim_barrel",
+        "wheel_front_left__tire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_left__rim_light",
+        "wheel_front_left__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_left__rim_light",
+        "wheel_front_left__tire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_right__back_plate",
+        "wheel_front_right__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_right__brake_disc",
+        "wheel_front_right__caliper"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_right__caliper",
+        "wheel_front_right__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_right__hub",
+        "wheel_front_right__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_right__rim_barrel",
+        "wheel_front_right__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_right__rim_barrel",
+        "wheel_front_right__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_right__rim_barrel",
+        "wheel_front_right__tire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_right__rim_light",
+        "wheel_front_right__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_front_right__rim_light",
+        "wheel_front_right__tire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_left__back_plate",
+        "wheel_rear_left__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_left__brake_disc",
+        "wheel_rear_left__caliper"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_left__caliper",
+        "wheel_rear_left__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_left__hub",
+        "wheel_rear_left__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_left__rim_barrel",
+        "wheel_rear_left__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_left__rim_barrel",
+        "wheel_rear_left__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_left__rim_barrel",
+        "wheel_rear_left__tire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_left__rim_light",
+        "wheel_rear_left__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_left__rim_light",
+        "wheel_rear_left__tire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_right__back_plate",
+        "wheel_rear_right__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_right__brake_disc",
+        "wheel_rear_right__caliper"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_right__caliper",
+        "wheel_rear_right__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_right__hub",
+        "wheel_rear_right__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_right__rim_barrel",
+        "wheel_rear_right__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_right__rim_barrel",
+        "wheel_rear_right__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_right__rim_barrel",
+        "wheel_rear_right__tire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_right__rim_light",
+        "wheel_rear_right__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel_rear_right__rim_light",
+        "wheel_rear_right__tire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "body_sides",
+          "wheel_front_left__spokes",
+          0.3909302042993495
+        ],
+        [
+          "body_sides",
+          "wheel_front_right__spokes",
+          0.3909302042993495
+        ],
+        [
+          "body_sides",
+          "wheel_front_left__brake_disc",
+          0.31306247663531306
+        ],
+        [
+          "body_sides",
+          "wheel_front_right__brake_disc",
+          0.31306247663531306
+        ],
+        [
+          "body_shell",
+          "wheel_front_left__brake_disc",
+          0.2893930292116282
+        ],
+        [
+          "body_shell",
+          "wheel_front_right__brake_disc",
+          0.2893930292116282
+        ],
+        [
+          "gloss_band",
+          "carbon_trim",
+          0.2796581408422562
+        ],
+        [
+          "body_sides",
+          "wheel_front_left__rim_barrel",
+          0.2555962748431767
+        ],
+        [
+          "body_sides",
+          "wheel_front_right__rim_barrel",
+          0.25559627470796037
+        ],
+        [
+          "gloss_band",
+          "wells",
+          0.2370956376020512
+        ],
+        [
+          "body_shell",
+          "tail_lamps",
+          0.21579863635783167
+        ],
+        [
+          "body_shell",
+          "gloss_band",
+          0.19856234361790764
+        ],
+        [
+          "body_sides",
+          "wheel_rear_left__tire",
+          0.1829273765260114
+        ],
+        [
+          "body_sides",
+          "wheel_rear_right__tire",
+          0.1829273765260114
+        ],
+        [
+          "body_shell",
+          "glazing",
+          0.17973262186863953
+        ],
+        [
+          "body_sides",
+          "gloss_band",
+          0.16838669241368004
+        ],
+        [
+          "body_sides",
+          "head_lamps",
+          0.14026056847551643
+        ],
+        [
+          "intake",
+          "tail_lamps",
+          0.13870744853357253
+        ],
+        [
+          "body_shell",
+          "intake_blades",
+          0.13446970496310165
+        ],
+        [
+          "body_shell",
+          "wheel_front_left__tire",
+          0.1317851114730043
+        ],
+        [
+          "body_shell",
+          "wheel_front_right__tire",
+          0.1317851114730043
+        ],
+        [
+          "body_sides",
+          "wheel_front_left__tire",
+          0.12282618851818299
+        ],
+        [
+          "body_sides",
+          "wheel_front_right__tire",
+          0.12282618851818299
+        ],
+        [
+          "body_shell",
+          "body_sides",
+          0.12102406122794715
+        ],
+        [
+          "body_shell",
+          "carbon_trim",
+          0.12014632551960387
+        ],
+        [
+          "gloss_band",
+          "tail_lamps",
+          0.12009306002868604
+        ],
+        [
+          "body_sides",
+          "skirts",
+          0.1192000371165219
+        ],
+        [
+          "body_shell",
+          "head_lamps",
+          0.11779567983335108
+        ],
+        [
+          "carbon_trim",
+          "diffuser_fins",
+          0.08505621337442061
+        ],
+        [
+          "intake",
+          "diffuser_fins",
+          0.07721710148247296
+        ],
+        [
+          "body_sides",
+          "intake_core",
+          0.0689279636602076
+        ],
+        [
+          "gloss_band",
+          "intake",
+          0.06476828888624131
+        ],
+        [
+          "body_shell",
+          "diffuser_fins",
+          0.060052951013627946
+        ],
+        [
+          "skirts",
+          "neon",
+          0.058120939355055655
+        ],
+        [
+          "intake",
+          "exhausts",
+          0.05537484969880063
+        ],
+        [
+          "tub",
+          "wells",
+          0.053250014859185874
+        ],
+        [
+          "gloss_band",
+          "intake_blades",
+          0.03843680411011649
+        ],
+        [
+          "intake",
+          "carbon_trim",
+          0.03640358918713622
+        ],
+        [
+          "body_sides",
+          "wells",
+          0.028896035650832055
+        ],
+        [
+          "wheel_rear_left__brake_disc",
+          "wheel_rear_left__caliper",
+          0.025000035809611566
+        ],
+        [
+          "wheel_rear_right__brake_disc",
+          "wheel_rear_right__caliper",
+          0.025000035809611566
+        ],
+        [
+          "wheel_front_right__brake_disc",
+          "wheel_front_right__caliper",
+          0.024999976437829738
+        ],
+        [
+          "wheel_front_left__brake_disc",
+          "wheel_front_left__caliper",
+          0.024999976437811974
+        ],
+        [
+          "gloss_band",
+          "seams",
+          0.023691961829752778
+        ],
+        [
+          "tub",
+          "intake_core",
+          0.020299970907590514
+        ],
+        [
+          "tub",
+          "splitter",
+          0.019999996109893614
+        ],
+        [
+          "gloss_band",
+          "head_lamps",
+          0.016986909727438344
+        ],
+        [
+          "tub",
+          "carbon_trim",
+          0.016000032721716524
+        ],
+        [
+          "tub",
+          "diffuser_fins",
+          0.014986038086665916
+        ],
+        [
+          "body_sides",
+          "neon",
+          0.014916732575338773
+        ],
+        [
+          "seams",
+          "neon",
+          0.013827699591625987
+        ],
+        [
+          "wheel_rear_left__tire",
+          "wheel_rear_left__rim_barrel",
+          0.011738846668320922
+        ],
+        [
+          "wheel_rear_right__tire",
+          "wheel_rear_right__rim_barrel",
+          0.011738839565219771
+        ],
+        [
+          "body_sides",
+          "seams",
+          0.010430562407348408
+        ],
+        [
+          "wheel_front_left__tire",
+          "wheel_front_left__rim_barrel",
+          0.009634707768763906
+        ],
+        [
+          "wheel_front_right__tire",
+          "wheel_front_right__rim_barrel",
+          0.009634707768763906
+        ],
+        [
+          "intake",
+          "intake_blades",
+          0.007949888877589005
+        ],
+        [
+          "gloss_band",
+          "rear_wing__supports",
+          0.007749328245631633
+        ],
+        [
+          "body_sides",
+          "carbon_trim",
+          0.007724721490494939
+        ],
+        [
+          "rear_wing__foils",
+          "rear_wing__supports",
+          0.007207852810181621
+        ],
+        [
+          "body_shell",
+          "rear_wing__supports",
+          0.006830635890261823
+        ],
+        [
+          "skirts",
+          "intake_core",
+          0.006775786086063188
+        ],
+        [
+          "wheel_front_left__hub",
+          "wheel_front_left__spokes",
+          0.0064583753712496
+        ],
+        [
+          "wheel_front_right__hub",
+          "wheel_front_right__spokes",
+          0.0064583753712496
+        ],
+        [
+          "vent_beds",
+          "seams",
+          0.0063125906834717695
+        ],
+        [
+          "body_shell",
+          "vent_beds",
+          0.006231316636966985
+        ],
+        [
+          "body_shell",
+          "seams",
+          0.006179487075934286
+        ],
+        [
+          "body_shell",
+          "canopy_shell",
+          0.0059939597510804375
+        ],
+        [
+          "body_shell",
+          "pods",
+          0.00597947241146981
+        ],
+        [
+          "wheel_rear_right__hub",
+          "wheel_rear_right__spokes",
+          0.005812902040014688
+        ],
+        [
+          "wheel_rear_left__hub",
+          "wheel_rear_left__spokes",
+          0.005812874189821511
+        ],
+        [
+          "wheel_front_left__rim_barrel",
+          "wheel_front_left__spokes",
+          0.005795179951266537
+        ],
+        [
+          "wheel_front_right__rim_barrel",
+          "wheel_front_right__spokes",
+          0.005795179951266537
+        ],
+        [
+          "wheel_rear_left__rim_barrel",
+          "wheel_rear_left__rim_light",
+          0.005541898279849111
+        ],
+        [
+          "wheel_rear_right__rim_barrel",
+          "wheel_rear_right__rim_light",
+          0.005541898279849111
+        ],
+        [
+          "wheel_front_left__rim_barrel",
+          "wheel_front_left__rim_light",
+          0.005434207116055494
+        ],
+        [
+          "wheel_front_right__rim_barrel",
+          "wheel_front_right__rim_light",
+          0.0054341937896211345
+        ],
+        [
+          "carbon_trim",
+          "exhausts",
+          0.0051961542225352235
+        ],
+        [
+          "vent_beds",
+          "vent_blades",
+          0.005194435788738264
+        ],
+        [
+          "wheel_rear_right__rim_barrel",
+          "wheel_rear_right__spokes",
+          0.005108518555552333
+        ],
+        [
+          "wheel_rear_left__rim_barrel",
+          "wheel_rear_left__spokes",
+          0.005108503656233084
+        ],
+        [
+          "rear_wing__foils",
+          "rear_wing__endplates",
+          0.004999995208891029
+        ],
+        [
+          "exhausts",
+          "afterburners",
+          0.004999995207558759
+        ],
+        [
+          "carbon_trim",
+          "afterburners",
+          0.004999995207492146
+        ],
+        [
+          "intake",
+          "afterburners",
+          0.0049999952074699415
+        ],
+        [
+          "glazing",
+          "seams",
+          0.0043483855601494205
+        ],
+        [
+          "gloss_band",
+          "neon",
+          0.0035926593744168567
+        ],
+        [
+          "vent_blades",
+          "seams",
+          0.003262121595901467
+        ],
+        [
+          "wheel_rear_left__rim_barrel",
+          "wheel_rear_left__back_plate",
+          0.0031981124591213246
+        ],
+        [
+          "wheel_rear_right__rim_barrel",
+          "wheel_rear_right__back_plate",
+          0.0031981124591213246
+        ],
+        [
+          "wheel_front_left__rim_barrel",
+          "wheel_front_left__back_plate",
+          0.0031967949749322436
+        ],
+        [
+          "wheel_front_right__rim_barrel",
+          "wheel_front_right__back_plate",
+          0.0031967949749322436
+        ],
+        [
+          "body_shell",
+          "neon",
+          0.0031278520657985597
+        ],
+        [
+          "rear_wing__foils",
+          "rear_wing__wing_light",
+          0.002450351331336477
+        ],
+        [
+          "diffuser_fins",
+          "exhausts",
+          0.0022523148646188054
+        ]
+      ],
+      "parts": [
+        "afterburners",
+        "body_shell",
+        "body_sides",
+        "canopy_shell",
+        "carbon_trim",
+        "diffuser_fins",
+        "exhausts",
+        "glazing",
+        "gloss_band",
+        "head_lamps",
+        "intake",
+        "intake_blades",
+        "intake_core",
+        "neon",
+        "pods",
+        "rear_wing__endplates",
+        "rear_wing__foils",
+        "rear_wing__supports",
+        "rear_wing__wing_light",
+        "seams",
+        "skirts",
+        "splitter",
+        "tail_lamps",
+        "tub",
+        "vent_beds",
+        "vent_blades",
+        "wells",
+        "wheel_front_left__back_plate",
+        "wheel_front_left__brake_disc",
+        "wheel_front_left__caliper",
+        "wheel_front_left__hub",
+        "wheel_front_left__rim_barrel",
+        "wheel_front_left__rim_light",
+        "wheel_front_left__spokes",
+        "wheel_front_left__tire",
+        "wheel_front_right__back_plate",
+        "wheel_front_right__brake_disc",
+        "wheel_front_right__caliper",
+        "wheel_front_right__hub",
+        "wheel_front_right__rim_barrel",
+        "wheel_front_right__rim_light",
+        "wheel_front_right__spokes",
+        "wheel_front_right__tire",
+        "wheel_rear_left__back_plate",
+        "wheel_rear_left__brake_disc",
+        "wheel_rear_left__caliper",
+        "wheel_rear_left__hub",
+        "wheel_rear_left__rim_barrel",
+        "wheel_rear_left__rim_light",
+        "wheel_rear_left__spokes",
+        "wheel_rear_left__tire",
+        "wheel_rear_right__back_plate",
+        "wheel_rear_right__brake_disc",
+        "wheel_rear_right__caliper",
+        "wheel_rear_right__hub",
+        "wheel_rear_right__rim_barrel",
+        "wheel_rear_right__rim_light",
+        "wheel_rear_right__spokes",
+        "wheel_rear_right__tire"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "body_shell",
+        "rear_wing__endplates"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "body_shell",
+        "wheel_front_left__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "body_shell",
+        "wheel_front_right__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "body_shell",
+        "wheel_rear_left__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "body_shell",
+        "wheel_rear_right__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "body_sides",
+        "rear_wing__endplates"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "glazing",
+        "intake"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "gloss_band",
+        "skirts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "gloss_band",
+        "wheel_front_left__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "gloss_band",
+        "wheel_front_right__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "gloss_band",
+        "wheel_rear_left__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "gloss_band",
+        "wheel_rear_right__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "head_lamps",
+        "neon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "intake",
+        "splitter"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "rear_wing__endplates",
+        "seams"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "seams",
+        "skirts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "tub",
+        "wheel_front_left__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "tub",
+        "wheel_front_right__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "wells",
+        "wheel_front_left__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "wells",
+        "wheel_front_right__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "wells",
+        "wheel_rear_left__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "wells",
+        "wheel_rear_right__rim_light"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 573,
+  "ok": true,
+  "parts": [
+    "afterburners",
+    "body_shell",
+    "body_sides",
+    "canopy_shell",
+    "carbon_trim",
+    "diffuser_fins",
+    "exhausts",
+    "glazing",
+    "gloss_band",
+    "head_lamps",
+    "intake",
+    "intake_blades",
+    "intake_core",
+    "neon",
+    "pods",
+    "rear_wing__endplates",
+    "rear_wing__foils",
+    "rear_wing__supports",
+    "rear_wing__wing_light",
+    "seams",
+    "skirts",
+    "splitter",
+    "tail_lamps",
+    "tub",
+    "vent_beds",
+    "vent_blades",
+    "wells",
+    "wheel_front_left__back_plate",
+    "wheel_front_left__brake_disc",
+    "wheel_front_left__caliper",
+    "wheel_front_left__hub",
+    "wheel_front_left__rim_barrel",
+    "wheel_front_left__rim_light",
+    "wheel_front_left__spokes",
+    "wheel_front_left__tire",
+    "wheel_front_right__back_plate",
+    "wheel_front_right__brake_disc",
+    "wheel_front_right__caliper",
+    "wheel_front_right__hub",
+    "wheel_front_right__rim_barrel",
+    "wheel_front_right__rim_light",
+    "wheel_front_right__spokes",
+    "wheel_front_right__tire",
+    "wheel_rear_left__back_plate",
+    "wheel_rear_left__brake_disc",
+    "wheel_rear_left__caliper",
+    "wheel_rear_left__hub",
+    "wheel_rear_left__rim_barrel",
+    "wheel_rear_left__rim_light",
+    "wheel_rear_left__spokes",
+    "wheel_rear_left__tire",
+    "wheel_rear_right__back_plate",
+    "wheel_rear_right__brake_disc",
+    "wheel_rear_right__caliper",
+    "wheel_rear_right__hub",
+    "wheel_rear_right__rim_barrel",
+    "wheel_rear_right__rim_light",
+    "wheel_rear_right__spokes",
+    "wheel_rear_right__tire"
+  ],
+  "pieces": 5,
+  "rel": "aitna/gallery/night_runner.aitna",
+  "shape": "night_runner",
+  "tier": "animation"
+}
