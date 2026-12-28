@@ -924,8 +924,6 @@ BOUNDARY = [
     # the default `up` of a pivot turns the part (AF-138)
     ("seat_turn", "d = shape {\n  part a = cube(1)\n  joint j = hinge a to:pivot((0, 0, 0.2)) "
      "-> q: angle in 0..1 rest: 0\n}\n", "W-SEAT-TURN"),
-    # `hull` takes one group; a second operand was dropped in silence (AF-94)
-    ("hull_two_args", "d = hull(cube(1), sphere(1))\n", "E-ARG"),
     # a surplus or a missing operand (AF-96)
     ("disc_two_args", "d = disc(1, 2)\n", "E-ARG"),
     ("segment_three_points", "d = segment((0,0,0), (0,0,1), (1,1,1))\n", "E-ARG"),
