@@ -3273,7 +3273,8 @@ report the limited width as a build error.
 **Kind:** a part that builds at one size and fails at another · found with AF-133
 (2026-12-28) · Rust realizer (native and browser)
 
-**STATUS — OPEN, untriaged.** AF-57 and AF-62 had the same message and another cause.
+**STATUS — OPEN.** PR #81 removes the test that refuses these parts; run this program again
+when it lands. AF-57 and AF-62 had the same message and another cause.
 
 ```
 d = shape {
@@ -3356,7 +3357,7 @@ its own, for example `faces from bevel` or a named bevel.
 
 ---
 
-## AF-137 — a non-uniform `scale` does not scale an `extrude` height or a bevel
+## AF-137 — a `scale` does not scale the length of `extrude`, `thicken`, `shell`, `offset`, `bevel` or `round`
 
 **Kind:** wrong geometry, silent · found with AF-136 (2026-12-28) · measured in Rust; the
 reference gave the same height on the gearbox
@@ -3370,12 +3371,23 @@ d = shape {
 }
 ```
 
-`a` is 1 high and `b` is 0.5 high. A scale in x and y changes both. A bevel before the scale
-also keeps its width and its angle of 45°, so `cyl(…) |> bevel(0.008) |>
-scale((1, 1, 0.5))` does not give a flat chamfer.
+`a` is 1 high and `b` is 0.5 high. A scale in x and y changes both. A UNIFORM scale has the
+same defect. Measured in Rust with `scale((0.5, 0.5, 0.5))`:
 
-**Proposed fix.** Apply the matrix to the built solid when it is not a similarity, or refuse
-the program.
+| program | result | correct |
+|---|---|---|
+| `disc(0.2) |> extrude(1)` | 1 high | 0.5 |
+| `disc(0.2) |> thicken(0.4)` | 0.4 thick | 0.2 |
+| `cube(1) |> offset(0.2)` | 0.9 wide | 0.7 |
+| `cube(1) |> bevel(0.2)` | volume 0.0477 | 0.1003 |
+
+`shell` and `round` also keep their length. Both realizers push the matrix down to the leaf
+and then apply the length in the world. RESEARCH says so for the uniform scale ("a length
+that the matrix does not scale"), as a property of the code and not as a rule of the
+language.
+
+**Proposed fix.** When the matrix is not an isometry, build the node in its own frame and
+apply the matrix to the result. This moves each golden that has such a scale.
 
 ---
 
