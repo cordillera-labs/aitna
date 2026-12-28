@@ -2265,8 +2265,8 @@ fn surface_mate_target(
 /// `to:` — it is pure, so computing the source frame twice costs nothing but the
 /// ordering it buys is wire-visible in `skips`.
 #[allow(clippy::too_many_arguments)]
-fn statement_attach_mat<'a>(
-    st: &'a Stmt,
+fn statement_attach_mat(
+    st: &Stmt,
     subject: Option<&Geo>,
     ports: Option<&PortRec>,
     // `_attach_mat`'s `source_override` (`evaluator.py:1352`): the seat source is
@@ -2348,8 +2348,8 @@ fn port_tag(g: &AnchorGeom) -> Option<&'static str> {
 /// args-bound or variant port is exact.
 ///
 /// Returns one `Ti` per copy, in copy order.
-fn distribute_attach<'a>(
-    st: &'a Stmt,
+fn distribute_attach(
+    st: &Stmt,
     dist: &StampDist,
     env: &mut Env,
     inst_ports: &InstPorts,
@@ -6341,8 +6341,9 @@ fn imported_shape<'a>(
 
 /// Detect an instance: a pipe chain whose base is a `Call` to a sibling shape
 /// (`_resolved_instance_expr` for the direct case). Returns the sub-shape + args
-/// + the pipe transforms to pose it by. `None` for a plain-geometry part. `value` is
-/// written in `at`, and a `let` name in it stands for its expression.
+/// + the pipe transforms to pose it by. `None` for a plain-geometry part.
+///
+/// `value` is written in `at`, and a `let` name in it stands for its expression.
 fn instance_of<'a>(
     value: &'a Expr,
     scope: &StampScope<'a>,
