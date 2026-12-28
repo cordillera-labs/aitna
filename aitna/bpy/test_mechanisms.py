@@ -305,6 +305,13 @@ def test_chain():
     check("chain of three", problems(open(T.CHAIN).read()))
 
 
+def test_demos():
+    """The demos that move two units at once, or one unit through its range."""
+    for name in ("walker_leg", "two_joint_arm"):
+        check(f"demo {name}",
+              problems(open(os.path.join(T.LIB, name + ".aitna")).read()))
+
+
 def test_teeth():
     """The probe catches a broken mechanism. Without these rows a green suite
     would not show that it can go red."""
@@ -323,7 +330,7 @@ def test_teeth():
 
 
 def main():
-    for test in (test_defaults, test_sizes, test_chain, test_teeth):
+    for test in (test_defaults, test_sizes, test_chain, test_demos, test_teeth):
         try:
             test()
         except Exception as exc:
