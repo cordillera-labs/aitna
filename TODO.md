@@ -143,9 +143,11 @@ bake, the full bake when the author is idle). On `kalliope` the P1 p95 is
 The full bake is now staged, one stage for each material
 (`bake_begin`, `bake_step`, `bake_finish`; plan §2.3, MERGED as #43): an edit during the full bake of
 `solar_concentrator` draws its first frame 5 s later, not 20 to 25 s.
-Next is plan step 3, the stage caches. Its first targets are the per-key
-compiles of the coupled channels (`solar_concentrator`: 26 compiles, 3.45 s
-before its first frame) and the full bake. Open from step 2 (TECH_DEBT): an edit
+The first frame no longer waits for the motion, and one compile serves all the
+keys of a clock (2026-12-28, plan §2.3.1).
+Next is plan step 3, the stage caches. Its first targets are the mesh of an
+unchanged part (`sensor_tower`: 2.5 s of meshes before its first frame) and the
+full bake. Open from step 2 (TECH_DEBT): an edit
 waits for ONE stage of the full bake (the largest is a tile bake of 2.6 s
 native), the staged bake repeats the unmemoised decal, flow and image work,
 and the 256 px preview size is chosen, not measured.

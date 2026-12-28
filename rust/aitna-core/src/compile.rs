@@ -4886,15 +4886,14 @@ fn eval_direct_joints<'a>(
         if let Some(node) = dof_expr.or(dof_default) {
             let v = env.eval(node);
             dof = dof_num(&v);
-            match v {
-                // A joint whose DOF expr fails to evaluate silently FREEZES at 0
-                // (`evaluator.py:4650–4656`) — the reference makes that LOUD by
-                // recording an EVAL_SKIPS row, which `ir.py:315–319` wraps as
-                // `"<shape>:joint <name>: dof frozen: <err>"`. The freeze itself
-                // was already ported; the DIAGNOSTIC is wire-visible (`.skips`),
-                // so it has to ride along byte-for-byte.
-                Err(e) => skips.push(format!("{shape}:joint {name}: dof frozen: {e}")),
-                Ok(_) => {}
+            // A joint whose DOF expr fails to evaluate silently FREEZES at 0
+            // (`evaluator.py:4650–4656`) — the reference makes that LOUD by
+            // recording an EVAL_SKIPS row, which `ir.py:315–319` wraps as
+            // `"<shape>:joint <name>: dof frozen: <err>"`. The freeze itself
+            // was already ported; the DIAGNOSTIC is wire-visible (`.skips`),
+            // so it has to ride along byte-for-byte.
+            if let Err(e) = v {
+                skips.push(format!("{shape}:joint {name}: dof frozen: {e}"));
             }
         }
 
