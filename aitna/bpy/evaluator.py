@@ -7269,7 +7269,8 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
                     continue
         except EvalError:
             continue
-        tgt = _finish_target(st.target, parts, surfaces, env, seat_mats, reliefs)
+        with _irec.suspended():
+            tgt = _finish_target(st.target, parts, surfaces, env, seat_mats, reliefs)
         out.append(G.Finish(target=tgt, material=mat, uv=st.uv,
                             specificity=SPEC.get(tgt[0], 0), cycle=cycle))
     return out

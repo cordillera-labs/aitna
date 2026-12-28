@@ -1772,6 +1772,40 @@ def test_instance_records_nested_distribution():
            sorted(p.id for p in a.parts))
 
 
+def test_instance_records_ignore_a_finish_selector():
+    # `finish (faces from w)` evaluates `w` a second time, to name its faces. The
+    # distribution in `w` must file its copies once, under the part that owns
+    # them, and never as a rootless `0`, `1` (found on `sensor_tower`).
+    nodes = parse("""
+p = shape {
+  let studs: Solid = weld(linear(count: 2, offset: (1, 0, 0)) of { cube(0.5) })
+  part body = cube(3) ∪ studs
+  finish (faces from studs) with:material(base_colour: (1, 0, 0))
+}
+""")
+    a = ir.compile_ir(nodes[0], {}, program=nodes, source="inline.aitna",
+                      instance_records=True)
+    got = [r.path for r in a.instance_records]
+    _check("finish selector: each copy has one record, under its part",
+           got == ["body::0", "body::1"], got)
+    # and the same inside an instanced unit: no copy under the name of the unit
+    nodes = parse("""
+unit = shape {
+  let studs: Solid = weld(linear(count: 2, offset: (1, 0, 0)) of { cube(0.5) })
+  part body = cube(3) ∪ studs
+  finish (faces from studs) with:material(base_colour: (1, 0, 0))
+}
+kit = shape {
+  part top = unit()
+}
+""")
+    a = ir.compile_ir(nodes[1], {}, program=nodes, source="inline.aitna",
+                      instance_records=True)
+    got = [r.path for r in a.instance_records]
+    _check("finish selector in a unit: no record under the unit's own name",
+           got == ["body::0", "body::1"], got)
+
+
 def test_instance_records_are_opt_in():
     # The overlay is EXPLANATION, not model semantics: without the flag there are
     # no records, and the JSON wire is byte-identical to a compile that never knew
@@ -1946,6 +1980,7 @@ def main():
               test_material_identity_tokens,
               test_instance_records_solar_field,
               test_instance_records_nested_distribution,
+              test_instance_records_ignore_a_finish_selector,
               test_instance_records_are_opt_in,
               test_service_tracks_bind_params,
               test_axis_of_a_named_line,

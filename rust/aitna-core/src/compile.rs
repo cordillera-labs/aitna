@@ -5885,8 +5885,9 @@ fn shape_finishes(
                 None => continue,
             },
         };
-        let (mut target, specificity) =
-            finish_target(subject, &surfaces, env, &reliefs, src);
+        let (mut target, specificity) = crate::instance_records::suspended(|| {
+            finish_target(subject, &surfaces, env, &reliefs, src)
+        });
         // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
         // attach seat into a charted plane. Gated on the shape carrying an
         // `attach` at all — `seat_mats` is empty otherwise, exactly like the
