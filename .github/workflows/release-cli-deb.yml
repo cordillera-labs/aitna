@@ -55,11 +55,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+      # The byte-exact IR differential needs Python 3.12 or later: `math.hypot`
+      # and `math.dist` of 3.10 (the Python of Ubuntu 22.04) and 3.11 round the
+      # last bit differently (RESEARCH.md, issue #2).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       # Fast tests include executable GLB export, checking, and wasm tests.
-      # The 418-PASS strict IR baseline currently fails by the same 19 shapes
-      # on BOTH debug and release Ubuntu runners (issue #2). Rather than
-      # silently repinning it, run the full differential on both main and head
-      # in the SAME runner and fail on any new/changed discrepancy.
+      # The full IR differential runs on both main and head in the SAME runner
+      # and fails on any new or changed discrepancy.
       - name: Test language, WASM and GLB CLI (debug)
         working-directory: rust
         run: |
