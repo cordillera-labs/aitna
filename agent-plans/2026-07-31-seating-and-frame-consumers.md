@@ -6,7 +6,7 @@ RATIFIED and filed in `DECISIONS.md` (2026-08-01), as are §A0.1–§A0.5 and
 §A0.8–§A0.12. **Every §G step, 0 through 8, is now implemented in both front
 ends** — step 8 (the depth law's tier 2) was the LAST build-order item and
 landed 2026-08-02. §F.1 is CLOSED (ratified 2026-08-02): the law declines WITH
-a `B-SEAT-APPROX` advisory naming the cause — see DECISIONS, "§F.1 closed",
+an `I-SEAT-APPROX` advisory naming the cause — see DECISIONS, "§F.1 closed",
 and the TODO entry on shrinking its fire set with new analytic inset branches.
 Nothing in this plan remains LIVE except the step-8 rider on the swept-tube
 descriptor, now tracked in that TODO entry. Step 8's constants question is
@@ -386,7 +386,7 @@ numerically.
 |---|---|---|---|
 | **developable** | `planar`, `cylindrical`, `conical`, sweep / ribbon | unroll, then Euclidean — exact | none |
 | **spherical** | `spherical` | great-circle distance; Voronoi cells bounded by great-circle arcs — exact | none |
-| **general** | general `revolve`, `loft`, swept tube | chart-space distance — metrically approximate | `B-REGION-APPROX` |
+| **general** | general `revolve`, `loft`, swept tube | chart-space distance — metrically approximate | `I-REGION-APPROX` |
 
 ##### Why not refuse the general tier, and why not solve it
 
@@ -418,7 +418,7 @@ chosen. What makes it acceptable is that **the tier is a static property of the
 chart, so the checker states it before anything runs.** The author is never
 silently approximate.
 
-`B-REGION-APPROX` (Info tier — the result is usable, and on a shallow profile it
+`I-REGION-APPROX` (Info tier — the result is usable, and on a shallow profile it
 is very close): *"a region on `<host>` uses chart-space distance, not surface
 distance — a general surface of revolution has no closed-form geodesic. The
 partition is approximate where the profile curves sharply."*
@@ -930,7 +930,7 @@ principal direction — a cylinder is flat along its axis and curved across it. 
 
 Two rows deserve their names said out loud. **Flat on concave is inset 0**: no
 placement of a flat face inside a bore touches everywhere, so the rim buries and
-`B-OVERLAP` reports the depth, which is the observable failure (§E). **Convex on
+`W-OVERLAP` reports the depth, which is the observable failure (§E). **Convex on
 concave with matching radii is conforming**: `g ≡ 0`, and the definition gives 0
 without knowing it is a special case.
 
@@ -963,7 +963,7 @@ it breaks reproducibility rather than geometry.
 
 An analytic inset is a pure function of the source. **So the law applies exactly
 where the inset is analytic, and falls back to origin-at-frame everywhere else** —
-the same line `B-DECAL-DIST-CYL` already draws for distributed decals.
+the same line `W-DECAL-DIST-CYL` already draws for distributed decals.
 
 **Corrected 2026-08-01: this line said "where the chart is metric", which
 contradicted §D.3 above it.** §D.3 gives closed-form `g` for `conical`,
@@ -986,14 +986,14 @@ on the frame. Three reasons, and the third is the general one:
 2. An authored part that should seat by its base can put its origin there, which is
    what a port already does.
 3. **Prefer the default whose failure mode is observable.** Origin-at-frame fails
-   toward overlap. `B-OVERLAP` already detects it and already grades it by depth —
+   toward overlap. `W-OVERLAP` already detects it and already grades it by depth —
    its own comment says "a hair's overshoot on a recess reads nothing like a part
    buried in another, and the remedy differs", and flush contact is exempt.
 
 Base-seating fails toward a hairline gap on a curved host, and the lint that would
-catch it is `B-SEAM` — which **skips already-attached pairs by design**, because
+catch it is `I-SEAM` — which **skips already-attached pairs by design**, because
 attachment is supposed to guarantee contact. Making base-seating the default would
-break that guarantee and then require `B-SEAM` to make a tolerance judgment on
+break that guarantee and then require `I-SEAM` to make a tolerance judgment on
 exactly the pairs it currently trusts. Overlap needs no such judgment: volumes
 either interpenetrate or they do not, and the depth is a number.
 
@@ -1198,9 +1198,9 @@ either interpenetrate or they do not, and the depth is a number.
    **§A0.9 sets the precedent, and it narrows this question to one point.** There,
    the same choice was ratified as degrade-with-a-lint rather than refuse. §D
    currently degrades SILENTLY — it falls back to origin-at-frame and leaves
-   `B-OVERLAP` to report the consequence. So the question is no longer "is the
-   restriction acceptable" but **"does §D owe the author a `B-SEAT-APPROX` at the
-   moment it declines to compute the inset?"** `B-OVERLAP` fires on the symptom,
+   `W-OVERLAP` to report the consequence. So the question is no longer "is the
+   restriction acceptable" but **"does §D owe the author an `I-SEAT-APPROX` at the
+   moment it declines to compute the inset?"** `W-OVERLAP` fires on the symptom,
    not on the cause, and it cannot say "this host has no analytic inset".
 2. **The site-override spelling — ANSWERED (Alex, 2026-08-01): use `by:`.**
    `place(seats, by: rim)`, as a named argument on the combinator call.
@@ -1223,7 +1223,7 @@ either interpenetrate or they do not, and the depth is a number.
    It is a new built-in selector with its own naming question, so it needs a cold
    blind-author probe per `DECISIONS.md`.
 4. **Does the concave case want its own Info lint?** §D.2 row 3 deliberately buries
-   the rim. `B-OVERLAP` will report it, and an author who meant it has no way to
+   the rim. `W-OVERLAP` will report it, and an author who meant it has no way to
    say so.
 5. **Lifting a single-frame consumer over a `FrameSet` — ANSWERED (Alex,
    2026-08-01): no lifting. `place` registers the relation instead.**
@@ -1243,7 +1243,7 @@ either interpenetrate or they do not, and the depth is a number.
    correctness and needed no decision.
 
    **The real gap is the relation edge, not the lifting.** `place` poses N copies
-   and registers no `attach_parent` edge, so `B-LOOSE` fires on them. That is
+   and registers no `attach_parent` edge, so `I-LOOSE` fires on them. That is
    `AUTHORING_ISSUES.md` AF-2, measured on a real asset: an author rewrote a bolt
    bank from `grid … on` to a hand-centred bank plus an explicit `attach` purely
    to satisfy the linter, and "the exported geometry is byte-identical".
@@ -1318,7 +1318,7 @@ either interpenetrate or they do not, and the depth is a number.
    removes the `(u, v)` question — a cell is its closed boundary `Path`, so it
    needs no coordinates of its own. §A0.9 sets the distance it partitions by:
    great-circle on a sphere and unrolled-Euclidean on a developable, both exact;
-   chart-space with `B-REGION-APPROX` on a general revolve.
+   chart-space with `I-REGION-APPROX` on a general revolve.
 
    One implementation note follows from that. `_voronoi_cells(seeds, rect2d)`
    (`aitna/bpy/evaluator.py:1886`) serves tier 1 directly, since an unrolled
@@ -1424,10 +1424,10 @@ step 8 (tier 2, the monotone-revolve root find) remains.
 front ends, all suites green (commits `d74cf4a`, `4d09ba9`, `0d07f48`+`a92e129`,
 `32887b2`). **Step 7 is DONE** — the stamping family (`grid`/`linear`/`ring`/
 `radial`/`scatter … on S`) and `let`-hosted attach targets now register a "rides
-on" edge for the `B-LOOSE`/`B-FLOAT` lint (closes `AF-2`). Blender-backend lint
+on" edge for the `I-LOOSE`/`W-FLOAT` lint (closes `AF-2`). Blender-backend lint
 only, so the "both front ends" rule does not apply. An intensive-tier scan of the
-287-file corpus (0 errored) measured the effect: `B-LOOSE` fires dropped from 1025
-across 165 files to 977 across 146 files; `B-FLOAT` is unchanged at 326 fires
+287-file corpus (0 errored) measured the effect: `I-LOOSE` fires dropped from 1025
+across 165 files to 977 across 146 files; `W-FLOAT` is unchanged at 326 fires
 across 91 files. No geometry changed. §F.0's items 1–2 are DONE (`442f081`); item 3
 (the IR region field, wire 2.2) is DONE pending the review-commit and item 4 is
 RESOLVED (inferred parameter) — see the §F.0 progress note and DECISIONS.md.
@@ -1533,7 +1533,7 @@ budget the port and a negative corpus case with each step.
    inset; `chart_stamps` publishes the per-copy host contact the inset reads).
    The Rust port record carries the live `Surface` rather than three
    `#[serde(skip)]` fields — see the §F.0 progress note. §F.1 stays OPEN — the
-   law still declines SILENTLY, and no `B-SEAT-APPROX` was invented.
+   law still declines SILENTLY, and no `I-SEAT-APPROX` was invented.
 
    **Prerequisites — §F.0's three work items, restated here so this list is
    self-contained:** a Surface-valued anchor that emits something, an evaluator
@@ -1555,10 +1555,10 @@ budget the port and a negative corpus case with each step.
    and their text is already written.
 7. **The stamping family registers its relation edge** (§F.5, and it closes
    `AUTHORING_ISSUES.md` AF-2). `place`/`grid`/`ring`/`radial`/`linear` … `of {…}`
-   pose copies onto a named host and emit no `attach_parent` edge, so `B-LOOSE`
+   pose copies onto a named host and emit no `attach_parent` edge, so `I-LOOSE`
    fires on geometry that is correctly seated. AF-2 notes the resolution machinery
    exists (`relation_resolution._attach_hidden_host_parts:149`). Measure that the
-   corpus's `B-LOOSE` fires DROP and that no geometry moves — this changes lint
+   corpus's `I-LOOSE` fires DROP and that no geometry moves — this changes lint
    output, not shape.
 8. **The depth law's tier 2** (§F.9) — a general `revolve` host. **The scheme is
    NORMATIVE and lands in the spec before the code.** Two backends must agree

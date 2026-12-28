@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "post_left",
         "top_beam"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "post_right",
         "top_beam"

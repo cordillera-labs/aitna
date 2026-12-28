@@ -120,7 +120,7 @@ function realizeReply(out) {
     return { ok: false, error: review.error || "the realizer produced no mesh" };
   }
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
-    code: "B-SKIP", msg: p.error, parts: [p.name],
+    code: "E-DROP", stage: "build", msg: p.error, parts: [p.name],
   }));
   // The realizer's OWN advisories — the `W-ANIM-*` set (`aitna-wasm/src/realize.rs`)
   // that says which declared channels the exported clip does not carry. This
@@ -132,6 +132,7 @@ function realizeReply(out) {
   for (const a of review.advisories || []) {
     advisories.push({
       code: a.code,
+      stage: a.stage,
       msg: a.message || a.msg || "",
       parts: Array.isArray(a.parts) ? a.parts : [],
       channel: a.channel || "",

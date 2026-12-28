@@ -119,7 +119,7 @@ class Chart:
         self.seat = seat
         # `seat_reason` — WHY `seat` is None, when the decline is nameable at
         # mint time (a `revolve` that fails the axial-plane gate). Empty when
-        # the host kind never attempts a seat descriptor at all — the B-SEAT-
+        # the host kind never attempts a seat descriptor at all — the W-SEAT-
         # APPROX lint (evaluator.py `_seat_inset`) falls back to a generic
         # reason there (DECISIONS.md, "§F.1 closed").
         self.seat_reason = seat_reason
@@ -282,7 +282,7 @@ def seat_inset(seat, v, w_u, w_v, e_uu, e_vu, e_uv, e_vv, report=None):
     loop — so tier 1 keeps its bytes and the corner rule is single-sourced.
 
     `report` — an optional list. When a DECLINE drops the inset to 0 (tier 2's
-    window/gate, or W2), this appends one sentence naming why (B-SEAT-APPROX,
+    window/gate, or W2), this appends one sentence naming why (I-SEAT-APPROX,
     DECISIONS.md "§F.1 closed"). A legitimate zero inset (a `plane` host, or a
     rectangle that sits flush) never appends — `report` names only a DECLINE,
     never a computed value. Passing `report` never changes the returned float."""
@@ -331,7 +331,7 @@ def _revolve_ctx(seat, v, W, report=None):
     seat, so the window it cuts cannot lose a corner's hit.
 
     `report` — see `seat_inset`: an optional list a decline appends its reason
-    to (B-SEAT-APPROX)."""
+    to (I-SEAT-APPROX)."""
     pieces, sigma, v0, v1 = seat[1], seat[2], seat[3], seat[4]
     lens = [_curve.piece_length(p) for p in pieces]
     L = sum(lens)
@@ -1441,7 +1441,7 @@ _REVOLVE_SEAT_DECLINE = ("the profile is off the +x axial half-plane, or "
 def _revolve_seat(ev, prof, sigma):
     """The tier-2 host descriptor of a `revolve` profile (opsem §5.4): a pair
     `(seat, reason)` — `seat` is None and `reason` names the decline
-    (B-SEAT-APPROX, DECISIONS.md "§F.1 closed") when this profile does not
+    (I-SEAT-APPROX, DECISIONS.md "§F.1 closed") when this profile does not
     mint one.
 
     THE AXIAL-PLANE GATE. `Φ(x, y, z) = (hypot(x, y), z)` maps any profile to a

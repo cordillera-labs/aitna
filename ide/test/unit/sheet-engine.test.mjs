@@ -21,9 +21,9 @@ test("a checker error fails the cell; advice does not", () => {
 
 test("a built cell names each part that is not in its image", () => {
   assert.equal(partWarning([], [{ code: "W-ANIM-GEOM", msg: "still", parts: [] }]), "");
-  assert.equal(partWarning([], [{ code: "B-SKIP", msg: "empty solid", parts: ["rim"] }]),
+  assert.equal(partWarning([], [{ code: "E-DROP", msg: "empty solid", parts: ["rim"] }]),
     "1 part missing. rim: empty solid");
-  assert.match(partWarning([{ part: "lid", line: 3, message: "E-CAP: no face" }], [{ code: "B-SKIP", msg: "x", parts: ["a"] }]),
+  assert.match(partWarning([{ part: "lid", line: 3, message: "E-CAP: no face" }], [{ code: "E-DROP", msg: "x", parts: ["a"] }]),
     /^2 parts missing\. lid: E-CAP: no face · a: x$/);
 });
 

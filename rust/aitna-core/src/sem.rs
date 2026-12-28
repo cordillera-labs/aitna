@@ -13577,7 +13577,7 @@ fn math2_x(h: &str, a: Num, b: Num) -> Option<FoldX> {
 /// [`scalar_fold`] on the value layer: the twin of the Python folder with
 /// `exact=True`. Literals, constants, arithmetic, comparisons and the math
 /// fns are the evaluator's, so W-WHERE-REST decides a tie as the evaluator
-/// does (`B-ZFIGHT` Part 2).
+/// does (`W-ZFIGHT` Part 2).
 fn scalar_fold_x(
     n: &Expr,
     env: &HashMap<&str, Num>,

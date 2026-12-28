@@ -136,8 +136,8 @@ stamping family (`grid`/`linear`/`ring`/`radial`/`scatter … on S`), through a 
 feeds the same graph, not only `opaque_attach_warnings`. `render.py`'s
 `_logical_relations` unions both edge kinds into the same union-find as
 `attach_parent`. An intensive-tier scan of the 287-file corpus (0 errored) measured
-the effect: `B-LOOSE` fires dropped from 1025 across 165 files to 977 across 146
-files; `B-FLOAT` is unchanged at 326 fires across 91 files. No geometry changed —
+the effect: `I-LOOSE` fires dropped from 1025 across 165 files to 977 across 146
+files; `W-FLOAT` is unchanged at 326 fires across 91 files. No geometry changed —
 the edit touches only the lint's relation graph.
 
 `relation_advisories` / `_logical_relations` (`aitna/bpy/render.py`) build their
@@ -145,9 +145,9 @@ graph exclusively from `attach_parent` edges between parts. Two other constructs
 place geometry *onto a named host* and register nothing:
 
 - `grid rows:3 cols:2 on (planar on pusher_frame normal:(0,-1,0)) of { bolt_hex }`
-  — mounts a bank on a part's face, then `B-LOOSE` fires on the bolts and the frame.
+  — mounts a bank on a part's face, then `I-LOOSE` fires on the bolts and the frame.
 - `attach X to:(planar on <let> …)` — charts and seats correctly against a `let`,
-  but the host is not a part, so no edge exists and `B-LOOSE` fires against
+  but the host is not a part, so no edge exists and `I-LOOSE` fires against
   whichever part contains that `let`.
 
 I rewrote the bolt bank from `grid … on` to a hand-centred bank plus an explicit
@@ -166,7 +166,7 @@ warnings"* (`opaque_attach_warnings`). So the `let`-hosted case is already
 **Proposed fix**, two independent pieces:
 
 1. **`let`-hosted attach:** when `relation_advisories` / `_logical_relations`
-   (`aitna/bpy/render.py`) build the union-find used for `B-LOOSE` / `B-FLOAT`,
+   (`aitna/bpy/render.py`) build the union-find used for `I-LOOSE` / `W-FLOAT`,
    union in the hidden-host edge from `_attach_hidden_host_parts` as well as
    `attach_parent`. Deliberately keep `attach_parent` itself untouched — that edge
    carries rig/assembly semantics and a `let` genuinely isn't an assembly node. Only
@@ -177,7 +177,7 @@ warnings"* (`opaque_attach_warnings`). So the `let`-hosted case is already
    resolution over the combinator's `on` clause and feed the result into the same
    lint-side relation graph.
 
-If instead the current behaviour is intended, then `B-LOOSE`'s remedy is the thing
+If instead the current behaviour is intended, then `I-LOOSE`'s remedy is the thing
 to change: "`attach` one to the other if it should ride it" is advice the author
 already followed — via `on` — and the message gives them no way to tell that it
 didn't count.
@@ -187,7 +187,7 @@ didn't count.
 
 ---
 
-## AF-3 — `B-CARRY` is gravity-shaped, and has no suppression scope between "one line" and "whole file"
+## AF-3 — `I-CARRY` is gravity-shaped, and has no suppression scope between "one line" and "whole file"
 
 **Kind:** lint accuracy + suppression granularity
 
@@ -201,7 +201,7 @@ above target top + vertically touching" with no supporting face anywhere. The ri
 is to require real support (area overlap against a genuinely up-facing top region, or
 reuse `_contact_analysis`) instead of bbox adjacency. Also a correction to the entry:
 per-PART suppression already exists — `geo_review`'s `keep()` maps an advisory to its
-parts' declaration lines — so `-- aitna-ignore: B-CARRY` on each seated part works. What
+parts' declaration lines — so `-- aitna-ignore: I-CARRY` on each seated part works. What
 is missing is per-JOINT scope; file-level was chosen because 16 parts meant 16 lines.
 
 `carry_advisories` (`aitna/bpy/realize.py:1871`) is an explicitly Z-up predicate:
@@ -211,7 +211,7 @@ static part sits above the piston axis and inside the ram's narrow footprint. Re
 **16 advisories, all false**, and no authoring change can dodge them — the parts are
 symmetric about the piston axis by construction.
 
-The only available escape was `-- aitna-ignore-file: B-CARRY`, which also blinds any
+The only available escape was `-- aitna-ignore-file: I-CARRY`, which also blinds any
 genuine carry miss in the file. That is a bad trade to be forced into.
 
 **Proposed fix**, cheapest first:
@@ -257,7 +257,7 @@ strict *and* says so.
 
 ---
 
-## AF-5 — `B-CARRY`'s remedy names an `of` clause that no joint form has
+## AF-5 — `I-CARRY`'s remedy names an `of` clause that no joint form has
 
 **Kind:** diagnostic wording
 
@@ -284,12 +284,12 @@ for a different construct.
 
 **Kind:** diagnostic detail
 
-**STATUS — DONE (`d5da033`).** `overlap_pairs` returns `(a, b, depth)`; `B-OVERLAP`
-sorts deepest-first and prints each depth; `B-ZFIGHT` names the shared plane (normal +
-signed offset). Depths print unitless at `.4f`, matching `B-CLASH`'s existing style while
+**STATUS — DONE (`d5da033`).** `overlap_pairs` returns `(a, b, depth)`; `W-OVERLAP`
+sorts deepest-first and prints each depth; `W-ZFIGHT` names the shared plane (normal +
+signed offset). Depths print unitless at `.4f`, matching `W-CLASH`'s existing style while
 keeping sub-mm overlaps visible.
 
-> `B-OVERLAP: 1 interpenetrating part-pair(s) ('pusher_gauge'+'pusher_dial')`
+> `W-OVERLAP: 1 interpenetrating part-pair(s) ('pusher_gauge'+'pusher_dial')`
 
 Overlapping by 2 mm because I recessed a dial two millimetres too deep, or
 overlapping catastrophically? The message doesn't say, and the two call for
@@ -297,7 +297,7 @@ completely different responses. I wrote a bbox-dump probe to find out — and
 `overlap_pairs` / `_probe_depth` **already compute** the penetration depth and throw
 it away.
 
-Same for `B-ZFIGHT`: naming the coincident plane (or even just its normal) would
+Same for `W-ZFIGHT`: naming the coincident plane (or even just its normal) would
 have pointed me straight at the bore/gland radius collision instead of the four
 candidate faces I reasoned through by hand.
 
@@ -372,7 +372,7 @@ everywhere. But the follow-up question — *where is X now, in world coordinates
 has no answer short of writing a Blender probe. I wrote `bbox.py` early and then
 leaned on it constantly: verifying clearances against the robot footprint, checking
 the stowed pad against the wall plane, confirming the feed flange landed on the block
-face, diagnosing `B-OVERLAP`.
+face, diagnosing `W-OVERLAP`.
 
 Deriving it by hand is possible but unpleasant: the chart's `u` axis is "the first of
 local +X/+Y/+Z not parallel to `n̂`" and `v = n̂ × u`, so predicting where `at:(0.19,
@@ -511,15 +511,15 @@ for them. The most expensive checks are locked to the slowest path.
 
 ---
 
-## AF-12 — `B-CARRY` reads a BEARING as an unbound seat, and no rig spelling answers it
+## AF-12 — `I-CARRY` reads a BEARING as an unbound seat, and no rig spelling answers it
 
 **Kind:** false positive · geometric advisory · costs a real re-design
 
 **STATUS — FIXED (2026-08-07).** Found while authoring
 `aitna/eval/programs/gear_spinner_beacon.aitna` (the animated-symmetry re-author).
 
-**What shipped.** `B-CARRY` now stays silent on two arrangements, and the design
-record is `DECISIONS.md` "B-CARRY and the bearing":
+**What shipped.** `I-CARRY` now stays silent on two arrangements, and the design
+record is `DECISIONS.md` "I-CARRY and the bearing":
 
 - **The bearing.** `realize.py::_axisymmetric` asks whether the candidate is a
   body of revolution about the rotor's own axis. It rotates a sample of the
@@ -531,7 +531,7 @@ record is `DECISIONS.md` "B-CARRY and the bearing":
   further along the same axis — that part is a link, not a bearing.
 - **The explicit mount.** `render.py::_explicit_hosts` gives `carry_advisories`
   the host the author named (`attach`, a `by:` port, a `let`-hosted or stamped
-  host). `B-CARRY` asks who carries a part; when the author already said, it does
+  host). `I-CARRY` asks who carries a part; when the author already said, it does
   not ask again.
 
 The repro below now falls silent. `tower_crane.aitna` loses all four hits.
@@ -567,7 +567,7 @@ carry_probe = shape {
   animate optic_spin loop period: 1.6
 }
 ```
-→ `B-CARRY: part 'lamp' is seated on 'optic' … but isn't carried by it`.
+→ `I-CARRY: part 'lamp' is seated on 'optic' … but isn't carried by it`.
 The lamp is the lamp. It is meant to stand still inside the shutter.
 
 **What the asset did instead.** The beacon's first draft raised three of these.
@@ -588,7 +588,7 @@ preference:
    `optic_axis` and knows `lamp`'s footprint is centred on that same axis. A
    stator on the rotor's own axis is a recognisable shape, and the advisory could
    simply not fire on it.
-2. A `B-CARRY` exemption keyed on the pair, not the file (this is AF-3's
+2. An `I-CARRY` exemption keyed on the pair, not the file (this is AF-3's
    suppression-scope gap in a second instance).
 3. Failing both, a second sentence in the message naming the bearing case, so an
    author reads it as a question rather than a defect.
@@ -1811,7 +1811,7 @@ top = shape { part x = u(w: 0.1, bend: 0.9) }
 
 The checker accepts the domain `0..hi`. The joint of the instance carries the
 domain `(0, 0.5)`, so it does follow `w`. But `evaluator.shape_params`, which
-feeds a slider and the domain sweep of `B-CLASH`, evaluates the domain at the
+feeds a slider and the domain sweep of `W-CLASH`, evaluates the domain at the
 DEFAULT sizes, so it answers `(0, 1)` at every `w`. And `bend: 0.9` is accepted
 (AF-31). This is the spelling an author wants for "the swing range follows from
 the sizes". It is not usable until the readers agree and a value is held to it.
@@ -1858,11 +1858,11 @@ gives the author no obvious handle to finish.
 **Kind:** false negative in the build-tier review · found by breaking the clevis
 on purpose (2026-12-28) · the Python review
 
-**STATUS — OPEN.** The first half is `B-OVERSEAT` (DEFERRED), whose trigger
+**STATUS — OPEN.** The first half is `I-OVERSEAT` (DEFERRED), whose trigger
 fired on 2026-08-18. This entry adds the repro and the second half.
 
 **1. A jointed pair that overlaps AT REST has no rule.** `clash_advisories`
-skips it ("interpenetrates at rest — B-OVERLAP's job"), and `overlap_pairs`
+skips it ("interpenetrates at rest — W-OVERLAP's job"), and `overlap_pairs`
 asks unrelated pairs only. In `clevis_hinge.aitna`, replace the bore radius
 `pin_radius + clearance` with `pin_radius - 0.001`. The knuckle is then cut into
 by the pin at every pose, and the mechanism tier raises nothing. A tongue wider
@@ -1878,7 +1878,7 @@ triangulation.
 
 The same points also INVENT a clash: as a block moves along its rail, a phantom
 point in the bore comes near the rail's surface and reads as shallow penetration.
-`rail_carriage` at some sizes raises `B-CLASH` with a depth near 0.0004 this way.
+`rail_carriage` at some sizes raises `W-CLASH` with a depth near 0.0004 this way.
 With points off `calc_loop_triangles`, the same rule raises nothing.
 
 **3. `_probe_depth` trusts one parity ray — FIXED by #69,** which confirms a point with
@@ -1886,7 +1886,7 @@ the winding number. A ray that grazes an edge miscounts,
 and a point far from the solid then reads as inside it (measured: a point 0.37
 below a link, depth 0.00007).
 
-**4. `B-SEAT` compared a POSED part with an UNPOSED pivot — FIXED (2026-12-28), both
+**4. `W-SEAT` compared a POSED part with an UNPOSED pivot — FIXED (2026-12-28), both
 kernels.** The rule read the part's bounds after the rest pose and the pivot before it,
 so a joint fired as soon as its parent rested away from 0. Both sides are now read at
 zero DOF. Five false warnings go away in the corpus goldens (`chain_tentacle` 2, `frigate`,
@@ -1898,7 +1898,7 @@ a look at the seat, so a part that turns about a far centre on purpose always fi
 
 `aitna/bpy/test_mechanisms.py` measures every pair itself for these reasons.
 **Do not read zero warnings at the mechanism tier as proof of clearance.** A port
-of `B-CLASH` to Rust should not copy points 2 and 3.
+of `W-CLASH` to Rust should not copy points 2 and 3.
 
 ---
 
@@ -2616,14 +2616,14 @@ mesh gate.
 
 ---
 
-## AF-58 — a fully subtracted part gives no `B-EMPTY` in Rust
+## AF-58 — a fully subtracted part gives no `W-EMPTY` in Rust
 
 **Kind:** Rust review, silent · (2026-12-28)
 
 **STATUS — FIXED (2026-12-28).** `review.rs::has_no_object` names the values for
 which the Blender realizer returns no object: a Path, an Edges value, a `section`
 that misses, a `fracture` of nothing, and an operation on such values alone. Every
-other empty part stays in the review and gives `B-EMPTY`. `aitna export glb` still
+other empty part stays in the review and gives `W-EMPTY`. `aitna export glb` still
 writes no node for it and returns 0.
 
 ```
@@ -2633,9 +2633,9 @@ gone = shape {
 }
 ```
 
-`aitna review` lists the part `keep` only: no `B-EMPTY`, no part error. `aitna
+`aitna review` lists the part `keep` only: no `W-EMPTY`, no part error. `aitna
 export glb` writes one part and returns 0. `aitna/bpy/test_geo.py` requires
-`B-EMPTY` for this case in Blender.
+`W-EMPTY` for this case in Blender.
 
 `review.rs::realize_parts` reads `Ok(None)` as "a bare Path, not a part" and
 goes to the next part. A boolean that leaves nothing also returns `Ok(None)`.
@@ -2819,7 +2819,7 @@ d = shape {
 }
 ```
 
-The car stops before the wall at every `reach`. Both kernels report a `B-CLASH` at
+The car stops before the wall at every `reach`. Both kernels report a `W-CLASH` at
 `reach≈1.21, turn≈0.94`. A driver is each param in the closure of the DOF expression, so
 the sweep moves `reach`. The joint then follows the new size, and the meshes stay at
 the default size. That pose cannot exist. An assembly that derives a motion from its
@@ -2835,13 +2835,13 @@ again for a param that does.
 
 ---
 
-## AF-65 — `B-OVERLAP` reports a deep overlap between parts that do not touch
+## AF-65 — `W-OVERLAP` reports a deep overlap between parts that do not touch
 
 **Kind:** false positive on thin tubes · found with AF-62 (2026-12-28) · measured in
 the Rust review; the reference has the same parity walk, not measured
 
-**STATUS — FIXED (2026-12-28), both kernels.** `B-OVERLAP` confirms its witness by winding
-number. `B-HIDDEN` had the same defect.
+**STATUS — FIXED (2026-12-28), both kernels.** `W-OVERLAP` confirms its witness by winding
+number. `I-HIDDEN` had the same defect.
 
 `portal_harbor_crane` at commit `1392871`, with `boom_length: 1.8188,
 tower_height: 0.727, portal_height: 0.45, rail_gauge: 0.6868, boom_bays: 10,
@@ -2853,14 +2853,14 @@ settings of that version fired.
 
 **Cause.** `inside` casts a ray along +Z and restarts it `1e-4` after each hit. A ray
 that clips the edge of a thin tube has its two hits closer than that, counts one, and a
-point in the air reads as inside. `B-CLASH` met the same defect and confirms each witness
-with the winding number (`review/clash.rs`, "Each witness is confirmed"). `B-OVERLAP` does
+point in the air reads as inside. `W-CLASH` met the same defect and confirms each witness
+with the winding number (`review/clash.rs`, "Each witness is confirmed"). `W-OVERLAP` does
 not.
 
 **What the crane does instead.** The lattice is now the part that the luffing joint
-moves, so `B-CLASH` grades it.
+moves, so `W-CLASH` grades it.
 
-**Proposed fix.** Confirm the witness of `B-OVERLAP` in the same way.
+**Proposed fix.** Confirm the witness of `W-OVERLAP` in the same way.
 
 ---
 
@@ -3046,10 +3046,10 @@ Each one is legal, and each one gives a wrong or a surprising result.
    composition site: `finish top.lamps with:pulse`. The cheatsheet now says so.
    Proposal: follow the param through the call.
 3. **A seat on a `let` operand binds no part.** `attach bolts to:(planar(…) on plate)`
-   with `let plate` inside `part body = plate ∪ …` seats the bolts, but `B-LOOSE` still
+   with `let plate` inside `part body = plate ∪ …` seats the bolts, but `I-LOOSE` still
    calls `body` and `bolts` unrelated. A unit that is itself attached to a port binds all
    its parts, so the asset is a kit of units on one plain part.
-4. **`B-SEAM` does not see a third part in the gap.** Two flanges with a deck plate
+4. **`I-SEAM` does not see a third part in the gap.** Two flanges with a deck plate
    between them read as a seat that missed by the thickness of the plate.
 
 ---
@@ -3077,7 +3077,7 @@ pairs with other solids gives `boolean operand a self-intersects` at 7 of 11 pos
 along Z. The kernel stores float32, so the tilted end face is not flat. The same pair on a
 cardinal axis passes at all 11.
 
-**4. Two rules do not see a relation inside a nested instance.** `B-LOOSE` reports two parts
+**4. Two rules do not see a relation inside a nested instance.** `I-LOOSE` reports two parts
 that an `attach` or a joint of the sub-shape relates. The id of an anchor two instances
 down also differs: `upper::arm::service::pin_ax` in Python, and
 `upper::arm__service__pin_ax` in Rust. `ir_equiv` fails on it.

@@ -947,8 +947,8 @@ def gen_degenerate_instancing(seed: int):
     SAME place — a `mirror` across a plane through a symmetric body, a `linear`/`grid`
     at zero spacing, a `radial` at zero radius around a rotation-symmetric body.
     Random spacings/offsets/radii never land exactly zero (measure-zero), so these
-    coincident-copy cases — doubled co-facing faces → within-part B-ZFIGHT — are
-    otherwise unfuzzed. Every case MUST raise B-ZFIGHT (verified real guard: the
+    coincident-copy cases — doubled co-facing faces → within-part W-ZFIGHT — are
+    otherwise unfuzzed. Every case MUST raise W-ZFIGHT (verified real guard: the
     within-part pass off → none fire). Returns (name, src)."""
     r = random.Random((seed * 0x27D4EB2F) & 0xFFFFFFFF)
     name = f"degen{seed}"

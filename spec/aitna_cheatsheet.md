@@ -343,7 +343,7 @@ faces from notch                  a CURVED face a boolean made (provenance) → 
                                   X must NAME the operand (a `let`/part) — provenance keys on its
                                   identity, so bind it first (an inline `faces from (halfspace(…))`
                                   selects nothing → E-BIND). `finish (faces from cutter)` on a
-                                  region that matches no face warns `B-FINISH-EMPTY` at build.
+                                  region that matches no face warns `W-FINISH-EMPTY` at build.
                                   Provenance survives `weld`/∪ folds: after `part chain_run =
                                   weld(links) ∪ end_ring`, `finish (faces from end_ring)` still
                                   paints just the ring.
@@ -395,8 +395,8 @@ apart. No positional `[k]` edge picks, no literal points. (Filter is named-arg, 
 refuses it (`E-ARG`). An ordinal names whatever happens to be third: bevel an edge,
 add a hole, change a `count`, and `[3]` names something else with NO diagnostic —
 the failure is silent, which is the one thing a selector must never be. A selector
-names a feature by MEANING and either finds it or SAYS SO (`B-FINISH-EMPTY`,
-`B-FINISH-AMBIGUOUS`). What you reach for instead:
+names a feature by MEANING and either finds it or SAYS SO (`W-FINISH-EMPTY`,
+`W-FINISH-AMBIGUOUS`). What you reach for instead:
 
 | you want | write |
 |---|---|
@@ -618,7 +618,7 @@ by:(planar(normal:(0,0,-1)) on plate)`, or the declared form `anchor sole = plan
 (0,0,-1)) on body` then `by:sole`. On a CURVED host a flat face touches at one point, so the
 seat pushes in by the sagitta and the rim sits flush: no hairline gap on a cylinder, cone or
 sphere, and no author arithmetic. The inset is 0 everywhere it is not exact — a flat host, a
-bore (the rim buries, and `B-OVERLAP` reports the depth), a host outside the four analytic
+bore (the rim buries, and `W-OVERLAP` reports the depth), a host outside the four analytic
 primitives, a face that overhangs the host, and `place` over a `FrameSet` (a frame carries no
 host). `by:` with a FRAME port keeps today's behaviour exactly: a frame names no face, so
 there is nothing to rest. See `spec/aitna_operational_semantics.md` §5, "Seat inset".
@@ -1739,7 +1739,7 @@ asset = shape {
   `cyl` even though those `Field`-only solids don't expose the `Faces` facet to the
   type system. `axis:` is OPTIONAL for `spherical` (a sphere has no axis; the whole
   surface is selected either way) and defaults to `(0,0,1)` for `cylindrical`/`conical`.
-  A region finish that resolves to ZERO faces paints nothing and warns **`B-FINISH-EMPTY`**
+  A region finish that resolves to ZERO faces paints nothing and warns **`W-FINISH-EMPTY`**
   (build-tier) — the usual causes are an OFF-AXIS `normal:` (e.g. `(1,1,0)` on a box —
   give a real face's outward normal) or a `faces from <operand>` whose operand contributes
   no face on that solid (fully carved away, or not part of it). Don't ignore it silently.
@@ -2086,8 +2086,8 @@ directive in a comment: `# aitna-ignore: I-MOUNT, S-MAGIC` (this line),
 `# aitna-ignore-next: I-CARRY` (the line below), or `# aitna-ignore-file: …`
 (whole file; omit codes ⇒ all). Put it on the line the diagnostic reports.
 Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
-VALID; fix the program. The same directive silences build-tier `B-*` rules from
-the renderer (e.g. `B-CARRY`). Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
+VALID; fix the program. The same directive silences the geometry review of
+a build (e.g. `I-CARRY`). Named math constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ`, `phi`/`φ`, `plastic`
 (3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional). Bare `e` is NOT a
 constant — it is a free author name (edge, elevation, …). Don't reuse the constant
 names as param/let/DOF names — your declaration would win (shadowing the constant,
