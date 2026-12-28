@@ -49,6 +49,8 @@ const EXAMPLES = [
     "One aperture param opens six blades; animate … pingpong loops it."],
   ["aitna/gallery/portal_harbor_crane.aitna", "portal_harbor_crane.aitna",
     "A dockside crane at work: one clock drives travel, slew, level luffing, hoist and grab, on rams from the mechanism library."],
+  ["aitna/eval/programs/sensor_tower.aitna", "sensor_tower.aitna",
+    "A coastal watchtower: a turning radar, and two pan/tilt heads that wake on one alert param."],
 ];
 
 const check = process.argv.includes("--check");
