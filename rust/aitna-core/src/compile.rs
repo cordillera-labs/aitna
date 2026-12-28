@@ -1314,6 +1314,84 @@ pub fn compile_static_with_params<'a>(
     base_dir: Option<&std::path::Path>,
     resolver: &'a crate::modules::Resolver,
 ) -> Result<AssetIR, String> {
+    compile_shape(shape, body, src, source, param_values, program, base_dir, resolver, None)
+}
+
+/// The joint rests (`joint id → AssetIR::joints[..].rest`) of a shape at each of
+/// `values` of ONE `param`, over the binding `param_values`. Entry `i` holds what
+/// [`compile_static_with_params`] gives with `param` bound to `values[i]`, bit
+/// for bit, and the first value that does not compile gives its error.
+///
+/// Where `param` reaches the shape only through the DOF expressions of its direct
+/// joints ([`crate::dof_reach::dof_only`] is the rule), ONE compile serves all the
+/// values. Otherwise each value costs one compile.
+#[allow(clippy::too_many_arguments)]
+pub fn joint_rests<'a>(
+    shape: &str,
+    body: &'a [Stmt],
+    src: &str,
+    source: Option<&str>,
+    param_values: &Params,
+    program: &'a [Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &'a crate::modules::Resolver,
+    param: &str,
+    values: &[Num],
+) -> Result<Vec<HashMap<String, f64>>, String> {
+    let mut binding = param_values.clone();
+    let mut at = |v: &Num, more: Option<&mut DofSamples>| {
+        binding.insert(param.to_string(), v.clone());
+        compile_shape(shape, body, src, source, &binding, program, base_dir, resolver, more)
+    };
+    // The direct joints come first in `ir.joints`. A harvested joint keeps its rest.
+    let rests = |ir: &AssetIR, direct: &[f64]| -> HashMap<String, f64> {
+        let at = |(i, j): (usize, &JointNode)| (j.id.clone(), direct.get(i).copied().unwrap_or(j.rest));
+        ir.joints.iter().enumerate().map(at).collect()
+    };
+    let (first, more) = match values {
+        [] => return Ok(Vec::new()),
+        [first, more @ ..] => (first, more),
+    };
+    if !more.is_empty() {
+        if let Ok(readers) = crate::dof_reach::dof_only(body, program, param) {
+            let mut s = DofSamples { param, first, more, readers, rests: Vec::with_capacity(more.len()) };
+            let ir = at(first, Some(&mut s))?;
+            let first = std::iter::once(rests(&ir, &[]));
+            return Ok(first.chain(s.rests.iter().map(|direct| rests(&ir, direct))).collect());
+        }
+    }
+    values.iter().map(|v| at(v, None).map(|ir| rests(&ir, &[]))).collect()
+}
+
+/// The further values of one param that a compile evaluates its direct joints at
+/// ([`joint_rests`]). The caller has the proof that the param reaches nothing
+/// else.
+struct DofSamples<'s> {
+    param: &'s str,
+    /// The value that the compile itself binds.
+    first: &'s Num,
+    more: &'s [Num],
+    /// The names whose value reads `param`.
+    readers: HashSet<String>,
+    /// Out: per value of `more`, the rest of each direct joint, in the order of
+    /// `AssetIR::joints`.
+    rests: Vec<Vec<f64>>,
+}
+
+/// The body of [`compile_static_with_params`]. `samples` asks for the rests of the
+/// direct joints at more values of one param, and changes nothing in the result.
+#[allow(clippy::too_many_arguments)]
+fn compile_shape<'a>(
+    shape: &str,
+    body: &'a [Stmt],
+    src: &str,
+    source: Option<&str>,
+    param_values: &Params,
+    program: &'a [Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &'a crate::modules::Resolver,
+    samples: Option<&mut DofSamples<'_>>,
+) -> Result<AssetIR, String> {
     let _t = crate::timings::span(crate::timings::Stage::Evaluate);
     // The `mid` scope: `material(…)` spans in THIS body are line/col in `src`. The
     // outermost call also drops the mint table (see [`crate::eval::MidScope`]).
@@ -1714,6 +1792,19 @@ pub fn compile_static_with_params<'a>(
     let mut rows = eval_direct_joints(
         shape, body, &mut env, &rel, &mut skips, &seat_mats, &inst_ports,
     );
+    if let Some(s) = samples {
+        for v in s.more {
+            env.rebind(s.param, v.clone(), &s.readers);
+            // A DOF that fails at `v` freezes at 0. Its skip row belongs to an
+            // asset that nobody asked for.
+            let mut unread = Vec::new();
+            let at_v = eval_direct_joints(
+                shape, body, &mut env, &rel, &mut unread, &seat_mats, &inst_ports,
+            );
+            s.rests.push(at_v.iter().map(|j| wire_rest(j.dof_value)).collect());
+        }
+        env.rebind(s.param, s.first.clone(), &s.readers);
+    }
 
     let site_hosts = relations::distribution_site_hosts(body);
     let carriers = port_carriers(body, home, &imports, &blocks, &rows, &rel, &site_hosts);
@@ -5097,6 +5188,20 @@ fn resolve_joint_membership(
     (part_owner, edges)
 }
 
+/// The `rest` of a joint on the wire.
+///
+/// 🔴 `float(j.get("dof_value", 0.0) or 0.0)` (`ir.py:1122`). The `or` is
+/// load-bearing on the wire: Python reads `-0.0` as FALSY, so a NEGATIVE ZERO dof
+/// value reaches the wire as `+0.0`. `part gun = turret.cannon(yaw: -scan …)` at
+/// `scan = 0` is exactly that case.
+fn wire_rest(dof_value: f64) -> f64 {
+    if dof_value == 0.0 {
+        0.0
+    } else {
+        dof_value
+    }
+}
+
 /// Emit a `JointNode` from a resolved row (`ir.py:1006–1109`, the non-instance
 /// branch). Mount classification reuses the C2 `Classifier`.
 fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> JointNode {
@@ -5318,11 +5423,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         mount,
         pivot: j.pivot.to_vec(),
         axis: j.axis.to_vec(),
-        // 🔴 `float(j.get("dof_value", 0.0) or 0.0)` (`ir.py:1122`). The `or` is
-        // load-bearing on the wire: Python reads `-0.0` as FALSY, so a NEGATIVE
-        // ZERO dof value reaches the wire as `+0.0`. `part gun = turret.cannon(yaw:
-        // -scan …)` at `scan = 0` is exactly that case.
-        rest: if j.dof_value == 0.0 { 0.0 } else { j.dof_value },
+        rest: wire_rest(j.dof_value),
         dof: j.dof_name.clone(),
         dof_kind: j.dof_kind.clone(),
         domain: j.domain.map(|(lo, hi)| vec![lo, hi]),
