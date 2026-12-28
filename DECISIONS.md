@@ -5043,3 +5043,37 @@ Nothing is built yet.
   evaluates a closed form and needs no arc-length table.
 - **A body panel is a region of one surface** (`S @ (a..b, c..d)`), so two panels
   agree along their shared line with no continuity constraint.
+
+## `B-CLASH` in the Rust core: what the port fixes about the contract (2026-12-28)
+
+Alex approved the port, and approved it BEFORE the code rename. The three rulings
+of 2026-08-19 (TODO, "`B-CLASH`") hold. The port had to choose the details below.
+**Alex has not ruled on items 2 to 5.** The normative text is the module note of
+`rust/aitna-core/src/review/clash.rs`.
+
+1. **The order changed.** "A diagnostic code names a DEFECT CLASS" puts the rename
+   before the clash rule. The port came first, so the code is `B-CLASH` in both
+   kernels, and the rename sweeps it with the others.
+2. **The baseline is the TRUE rest depth.** The ruling says that the baseline is
+   the depth change over rest. `overlap_depth` reads vertices and chord midpoints,
+   so it is a lower bound, and the bound moves when a mesh only turns. The
+   difference of two lower bounds reported 72 pairs of `solar_concentrator` at
+   `mechanism`, where most forks keep one depth. With the true rest depth, 4 remain. The baseline is therefore the
+   supremum, by branch and bound (`rest_depth`). The depth in motion stays the
+   lower bound, so the rule never states more than the motion created.
+3. **The kernels share the pose plan, sample for sample.** A shared loop in which a
+   channel runs `c` cycles reads it at `n / gcd(n, c)` phases. The port keeps that
+   law, because the ruling asks for one verdict at any count, and it ANNOUNCES a
+   channel that it reads at fewer than half of `n` phases. The better law is a
+   count with no common factor with any `c`. That is a change of both kernels.
+4. **The ceiling counts contact triangles**, 250 000 at `animation` and 400 000 at
+   `mechanism`: about twice the heaviest corpus asset. A clock would give two
+   answers on two machines.
+5. **The browser runs the review.** It ran none before, at any tier. A worker of its
+   own runs it after the final frame, so no build and no check waits for it.
+
+**A review states what it did not measure.** `Review::not_run` holds one row for
+each rule that the tier asks for, that has a subject, and that gave no complete
+answer: `not-ported`, `no-source`, `budget`, `sampling`, `no-domain` or `error`.
+The CLI prints each row on stderr and sends it in the JSON, and the IDE shows it.
+A rule with no subject gives no row, so an empty list means a complete review.

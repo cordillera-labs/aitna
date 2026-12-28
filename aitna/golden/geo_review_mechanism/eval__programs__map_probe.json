@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "stack__0__bar",
+    "stack__1__bar"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/map_probe.aitna",
+  "shape": "map_probe",
+  "tier": "mechanism"
+}
