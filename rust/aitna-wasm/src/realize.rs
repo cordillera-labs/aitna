@@ -639,20 +639,41 @@ fn bake_animation(
     }
     animation_of(&mut || {
         bake_named_clips(
-            name, body, src, Some(path), params, prog, base_dir, resolver, ir, DEFAULT_KEYS, clip_specs,
+            name,
+            body,
+            src,
+            Some(path),
+            params,
+            prog,
+            base_dir,
+            resolver,
+            ir,
+            DEFAULT_KEYS,
+            clip_specs,
         )
     })
 }
 
 /// Run one bake. A failure must not cost the caller its geometry: the GLB still
 /// ships, and the reason lands in the review beside the parts.
-fn animation_of(bake: &mut dyn FnMut() -> Result<(Vec<GltfClip>, Vec<String>), String>) -> Animation {
+fn animation_of(
+    bake: &mut dyn FnMut() -> Result<(Vec<GltfClip>, Vec<String>), String>,
+) -> Animation {
     let anim_error = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(bake)) {
-        Ok(Ok((clips, clip_notes))) => return Animation { clips, clip_notes, anim_error: None },
+        Ok(Ok((clips, clip_notes))) => {
+            return Animation {
+                clips,
+                clip_notes,
+                anim_error: None,
+            }
+        }
         Ok(Err(msg)) => msg,
         Err(panic) => format!("panic: {}", panic_message(&panic)),
     };
-    Animation { anim_error: Some(anim_error), ..Animation::default() }
+    Animation {
+        anim_error: Some(anim_error),
+        ..Animation::default()
+    }
 }
 
 /// The clips of [`bake_animation`] with no `--clip` list, over the joint rests that
@@ -662,7 +683,12 @@ fn bake_animation_shared(
     ir: &aitna_core::ir::AssetIR,
     memo: &mut aitna_core::anim::PhaseMemo,
 ) -> Animation {
-    animation_of(&mut || Ok((vec![bake_clip_shared(a, ir, DEFAULT_KEYS, memo)?], Vec::new())))
+    animation_of(&mut || {
+        Ok((
+            vec![bake_clip_shared(a, ir, DEFAULT_KEYS, memo)?],
+            Vec::new(),
+        ))
+    })
 }
 
 /// The APPEARANCE clip of `ir` for the profile `prof`.

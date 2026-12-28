@@ -63,8 +63,9 @@ use aitna_core::profile::Profile;
 use wasm_bindgen::prelude::*;
 
 use super::{
-    assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clip, parse_profile,
-    realize_parts, shape_at, timed, Animation, BakeWarm, PartOut, RealizeOut, Realized, NO_ENTRY,
+    assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clip,
+    parse_profile, realize_parts, shape_at, timed, Animation, BakeWarm, PartOut, RealizeOut,
+    Realized, NO_ENTRY,
 };
 
 /// The texture sizes that [`BuildSession::realize_preview`] takes: the sizes
@@ -204,13 +205,26 @@ fn entry_args<'a>(
     src: &'a str,
     path: &'a str,
 ) -> Option<(PhaseArgs<'a>, &'a AssetIR)> {
-    let (Some(Ok(program)), Some(Ok(ir)), Ok(params), Ok((resolver, base_dir))) = (prog, ir, params, workspace)
+    let (Some(Ok(program)), Some(Ok(ir)), Ok(params), Ok((resolver, base_dir))) =
+        (prog, ir, params, workspace)
     else {
         return None;
     };
     let (shape, body) = shape_at(program, entry_index(program, path)?);
     let base_dir = Some(base_dir.as_path());
-    Some((PhaseArgs { params, shape, body, src, source: Some(path), program, base_dir, resolver }, ir))
+    Some((
+        PhaseArgs {
+            params,
+            shape,
+            body,
+            src,
+            source: Some(path),
+            program,
+            base_dir,
+            resolver,
+        },
+        ir,
+    ))
 }
 
 impl BuildSession {
@@ -288,8 +302,15 @@ impl BuildSession {
             return Err(fail(msg.clone()));
         }
         if self.realized.is_none() {
-            let (a, ir) = entry_args(&self.prog, &self.ir, &self.params, &self.workspace, &self.src, &self.path)
-                .expect("checked above");
+            let (a, ir) = entry_args(
+                &self.prog,
+                &self.ir,
+                &self.params,
+                &self.workspace,
+                &self.src,
+                &self.path,
+            )
+            .expect("checked above");
             self.realized = Some(realize_parts(ir, a.body, a.src, a.base_dir));
         }
         Ok(prof)
@@ -298,15 +319,25 @@ impl BuildSession {
     /// [`BuildSession::prepare_parts`], and make the animation once.
     fn prepare(&mut self, profile: Option<&str>) -> Result<&'static Profile, RealizeOut> {
         let prof = self.prepare_parts(profile)?;
-        let (a, ir) = entry_args(&self.prog, &self.ir, &self.params, &self.workspace, &self.src, &self.path)
-            .expect("checked above");
+        let (a, ir) = entry_args(
+            &self.prog,
+            &self.ir,
+            &self.params,
+            &self.workspace,
+            &self.src,
+            &self.path,
+        )
+        .expect("checked above");
         if self.anim.is_none() {
-            let motion = self.motion.get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, DEFAULT_KEYS));
+            let motion = self
+                .motion
+                .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, DEFAULT_KEYS));
             self.anim = Some(bake_animation_shared(&a, ir, &mut motion.memo));
         }
         if !self.mat_clips.contains_key(prof.name) {
             let mc = material_clip(
-                prof, a.shape, a.body, a.src, &self.path, a.params, a.program, a.base_dir, a.resolver, ir,
+                prof, a.shape, a.body, a.src, &self.path, a.params, a.program, a.base_dir,
+                a.resolver, ir,
             );
             self.mat_clips.insert(prof.name, mc);
         }
@@ -420,7 +451,11 @@ impl BuildSession {
     /// steps; [`BuildSession::channel_tracks`] and the clip then report it.
     pub fn motion_step(&mut self) -> String {
         let (more, t) = aitna_core::timings::collect(crate::clock, || self.step_motion());
-        if more { t.to_json().to_string() } else { String::new() }
+        if more {
+            t.to_json().to_string()
+        } else {
+            String::new()
+        }
     }
 
     /// The body of [`BuildSession::motion_step`]: `true` when it did something.
@@ -429,11 +464,19 @@ impl BuildSession {
             return false;
         }
         self.compiled();
-        let Some((a, ir)) = entry_args(&self.prog, &self.ir, &self.params, &self.workspace, &self.src, &self.path)
-        else {
+        let Some((a, ir)) = entry_args(
+            &self.prog,
+            &self.ir,
+            &self.params,
+            &self.workspace,
+            &self.src,
+            &self.path,
+        ) else {
             return false;
         };
-        let motion = self.motion.get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, DEFAULT_KEYS));
+        let motion = self
+            .motion
+            .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, DEFAULT_KEYS));
         motion.step(&a).unwrap_or(false)
     }
 
@@ -456,10 +499,20 @@ impl BuildSession {
             if let Some(Err(msg)) = &self.ir {
                 return Ok(serde_json::json!({ "error": msg }));
             }
-            let (a, ir) = entry_args(&self.prog, &self.ir, &self.params, &self.workspace, &self.src, &self.path)
-                .expect("checked above");
-            let motion = self.motion.get_or_insert_with(|| Motion::new(&a, ir, n, DEFAULT_KEYS));
-            let tracks = aitna_core::anim::channel_tracks_shared(&a, &self.path, n, ir, &mut motion.memo);
+            let (a, ir) = entry_args(
+                &self.prog,
+                &self.ir,
+                &self.params,
+                &self.workspace,
+                &self.src,
+                &self.path,
+            )
+            .expect("checked above");
+            let motion = self
+                .motion
+                .get_or_insert_with(|| Motion::new(&a, ir, n, DEFAULT_KEYS));
+            let tracks =
+                aitna_core::anim::channel_tracks_shared(&a, &self.path, n, ir, &mut motion.memo);
             Ok(match tracks {
                 Ok(t) => serde_json::to_value(&t).map_err(|e| JsError::new(&e.to_string()))?,
                 Err(msg) => serde_json::json!({ "error": msg }),
@@ -562,10 +615,23 @@ impl BuildSession {
                 let (Some(real), Ok((_, base_dir))) = (s.realized.as_ref(), &s.workspace) else {
                     unreachable!("prepared")
                 };
-                assemble(&shape, real, &still, None, Some(base_dir.as_path()), prof, None, false, None)
+                assemble(
+                    &shape,
+                    real,
+                    &still,
+                    None,
+                    Some(base_dir.as_path()),
+                    prof,
+                    None,
+                    false,
+                    None,
+                )
             });
-            let omits: Vec<&str> =
-                [(textures, "textures"), (moves, "motion")].iter().filter(|(on, _)| *on).map(|(_, w)| *w).collect();
+            let omits: Vec<&str> = [(textures, "textures"), (moves, "motion")]
+                .iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, w)| *w)
+                .collect();
             out.note("omits", serde_json::json!(omits));
             out.final_quality = false;
             out
