@@ -3051,3 +3051,29 @@ Each one is legal, and each one gives a wrong or a surprising result.
    its parts, so the asset is a kit of units on one plain part.
 4. **`B-SEAM` does not see a third part in the gap.** Two flanges with a deck plate
    between them read as a seat that missed by the thickness of the plate.
+
+---
+
+## AF-93 — Python shares one material between the copies of a named sub-assembly
+
+**Kind:** Python evaluator, silent · (2026-12-28)
+
+```
+import "lib/piston_ram" as pr
+x = shape {
+  let v = pr.strut()
+  part p = linear(count: 2, offset: (0.5, 0, 0)) of { v }
+}
+```
+
+With `of { pr.strut() }`, both kernels give each copy its own `mid`. With the `let`,
+Python gives both copies the `mid` of the first, and Rust does not. The colours are
+the same. The difference is the number of GLB material slots.
+
+`test_naming_law` finds it on `portal_harbor_crane` (`part rams`), but only when the
+random sample picks that site, so the Python gate fails on some runs. Replay:
+`python3 -m aitna.test_naming_law --seed=3430152730`.
+
+**Probable cause, not proved.** Python evaluates the `let` once and reuses the value,
+materials included. **Proposed fix.** Decide which grouping `spec/aitna_asset_ir.md`
+means, then make the two kernels agree.
