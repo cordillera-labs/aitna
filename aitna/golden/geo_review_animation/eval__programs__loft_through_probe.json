@@ -1,0 +1,151 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "bent"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "core"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "drop"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "duct"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "nose"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "panel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "squashed"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "stepped"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "canopy",
+        "m_canopy"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cap_pin",
+        "vase"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "hood",
+        "m_hood"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "m_vase",
+        "vase"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "canopy",
+          "m_canopy",
+          0.03271369166978914
+        ],
+        [
+          "vase",
+          "m_vase",
+          0.030404603221588947
+        ],
+        [
+          "hood",
+          "m_hood",
+          0.02741012535399285
+        ],
+        [
+          "vase",
+          "cap_pin",
+          0.01999998082990197
+        ]
+      ],
+      "parts": [
+        "canopy",
+        "cap_pin",
+        "hood",
+        "m_canopy",
+        "m_hood",
+        "m_vase",
+        "vase"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "bent",
+    "canopy",
+    "cap_pin",
+    "core",
+    "drop",
+    "duct",
+    "hood",
+    "m_canopy",
+    "m_hood",
+    "m_vase",
+    "nose",
+    "panel",
+    "squashed",
+    "stepped",
+    "vase"
+  ],
+  "pieces": 11,
+  "rel": "aitna/eval/programs/loft_through_probe.aitna",
+  "shape": "loft_through_probe",
+  "tier": "animation"
+}

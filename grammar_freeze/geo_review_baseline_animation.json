@@ -5,6 +5,7 @@
     "B-FLOAT",
     "B-ZFIGHT",
     "B-SEAT-APPROX",
+    "B-LOFT-CROSS",
     "B-SEAT",
     "B-DROP",
     "B-FINISH-EMPTY",
@@ -26,8 +27,8 @@
     "known_asset": 27,
     "no_golden": 0,
     "no_shape": 4,
-    "overlap_depth_logged": 457,
-    "pass": 280,
+    "overlap_depth_logged": 461,
+    "pass": 281,
     "ref_fail": 0,
     "skip": 0,
     "stale_known": 0
