@@ -1843,13 +1843,13 @@ fn compile_shape<'a>(
         let host_part = seat_host
             .clone()
             .or_else(|| site_hosts.get(&block.st_name).cloned());
-        // An instance mounted on a port that moves rides the joint `part_owner` names:
-        // the joint on the instance itself, or the joint inside its host.
-        let host_owner = if carriers.contains_key(&block.st_name) {
-            part_owner.get(&block.st_name).cloned()
-        } else {
-            seat_host.as_ref().and_then(|h| part_owner.get(h).cloned())
-        };
+        // The joint that moves the instance as a whole: a joint on the instance itself,
+        // or the joint that moves its mount. The root joints of its own rig ride that
+        // joint. An anonymous subject has no `part`, so its host can be the only answer.
+        let host_owner = part_owner
+            .get(&block.st_name)
+            .or_else(|| seat_host.as_ref().and_then(|h| part_owner.get(h)))
+            .cloned();
         if let Some(inst) = instances.iter_mut().find(|i| i.id == block.st_name) {
             inst.parent_part = host_part.clone();
             inst.parent_joint = host_owner.clone();

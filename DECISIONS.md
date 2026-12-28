@@ -5104,6 +5104,9 @@ instance exposed its anchors. The recorded parent stays the instance, so no wire
 record changed; only the joint that carries the member is resolved through the port.
 A port that names no single part belongs to the instance as a whole.
 
+**A joint on a whole assembly carries the joints inside it** (ruled by Alex,
+2026-12-28). It is the same expectation: what is fixed to a moving thing moves with it.
+
 **The ram's eye and its rod are one solid piece** (ruled by Alex, 2026-12-28). The
 default eye used to touch the rod along a line.
 

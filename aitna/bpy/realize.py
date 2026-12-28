@@ -3024,7 +3024,12 @@ def seat_advisories(objs, joints, part_owner=None):
     steer is to mount (`by:<port>`) or author the part at its pivot. A distant
     pivot on a seated/authored-in-place part is legitimate (a crank) — this
     only fires when the pivot lies OUTSIDE the part's bbox by more than half
-    its diagonal."""
+    its diagonal.
+
+    BOTH SIDES ARE READ AT ZERO DOF. `j["pivot"]` is written in the frame the
+    author drew the part in, so the part's bounds must be too. The posed bounds
+    include every ancestor's rest DOF: `maintenance_gantry`'s flap hangs under a
+    boom that rests at 0.45, and read 1.26 away from a hinge it touches."""
     by = {o.name: o for o in objs}
     out = []
     for j in joints:
@@ -3033,7 +3038,7 @@ def seat_advisories(objs, joints, part_owner=None):
         tgt = by.get(j["part"])
         if tgt is None:
             continue
-        mn, mx = _world_bbox(tgt)
+        mn, mx = _zero_dof_bbox(tgt)
         piv = Vector(j["pivot"])
         diag = (mx - mn).length or 1e-9
         # distance from the pivot to the bbox (0 inside)

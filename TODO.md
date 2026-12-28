@@ -21,8 +21,6 @@ the denoted surface"). Next: the tolerance-based resolution settings, a separate
 `aitna/assets/lib` holds eleven parameterized mechanisms with the ports `foot` and
 `pad`, and a chain of three. DECISIONS, "The mechanism library". Two suites guard
 it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruling:
-- **AF-35, the open half**: a joint on a whole assembly leaves the assembly's own
-  joints behind (`maintenance_gantry`'s boom does not slew). The fix moves two goldens.
 - **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
 - **AF-38**, the Rust kernel misreads a path port, and a port of an aligned instance.
 - **AF-31 / AF-32**, nothing holds a caller to a domain or to a `where`.
