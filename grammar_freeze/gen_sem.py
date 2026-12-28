@@ -104,7 +104,12 @@ BOUNDARY = [
     ("unknown_head", "d = frobnicate(1)\n", "E-NAME"),
     ("stmt_keyword_as_expr", "d = attach(x)\n", "E-NAME"),
     # E-SORT (dimension-by-sort + arg-sort)
-    ("extrude_solid", "d = extrude(cube(1))\n", "E-SORT"),
+    ("extrude_solid", "d = extrude(cube(1), 0.2)\n", "E-SORT"),
+    # a transform without its argument (AF-59)
+    ("scale_missing_factor", "d = cube(1) |> scale()\n", "E-ARG"),
+    ("scale_three_scalars", "d = cube(1) |> scale(1, 2, 3)\n", "E-ARG"),
+    ("extrude_missing_height", "d = disc(1) |> extrude()\n", "E-ARG"),
+    ("extrude_call_missing_height", "d = extrude(disc(1))\n", "E-ARG"),
     ("prim_arg_vec_radius", "d = cyl((1,2,3), 2)\n", "E-SORT"),
     ("arith_solid_plus", "d = cube(1) + cube(2)\n", "E-SORT"),
     ("angle_unit_solid", "d = (cube(1))°\n", "E-SORT"),
@@ -410,7 +415,7 @@ BOUNDARY = [
      "s = shape {\n  part b = cyl(1, 2)\n"
      "  anchor rail = segment((0,0,0), (0,0,1))\n  attach b to:rail\n}\n", "E-DOF"),
     # E-CAP (capability-facet: right sort, wrong facet)
-    ("extrude_nonplanar_surface", "d = extrude(cylindrical on cyl(1,2))\n", "E-CAP"),
+    ("extrude_nonplanar_surface", "d = extrude(cylindrical on cyl(1,2), 0.2)\n", "E-CAP"),
     ("fill_open_path", "d = fill(arc(1, 0, 1))\n", "E-CAP"),
     ("bevel_smoothed_solid", "d = bevel(sphere(1), 0.1)\n", "E-CAP"),
     ("faces_smoothed_solid", "d = faces(sphere(1))\n", "E-CAP"),

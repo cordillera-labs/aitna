@@ -1528,6 +1528,21 @@ asset = shape {
 }
 """)
 
+NEG["E-ARG scale without its factor"] = ("E-ARG", """
+b = shape {
+  part a = cube(1) |> scale()
+}
+""")
+NEG["E-ARG scale with three scalars for a VECTOR"] = ("E-ARG", """
+b = shape {
+  part a = cube(1) |> scale(1, 2, 3)
+}
+""")
+NEG["E-ARG extrude without its height"] = ("E-ARG", """
+b = shape {
+  part a = disc(1) |> extrude()
+}
+""")
 NEG["E-ARG rotate with a bare-scalar axis (dropped form)"] = ("E-ARG", """
 asset = shape {
   part p = cube(1) |> rotate(0.5, 0, 0, 1)

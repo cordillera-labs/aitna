@@ -6751,6 +6751,31 @@ syntax refuses it.
 **The gate that covers it:** the `HOLDS` pairs of `aitna/test_naming_law.py`, in both
 kernels.
 
+## A turn breaks the coincident faces of a boolean (2026-12-28)
+
+Two operands often share a plane: the bases of an outer and an inner cone, the caps of
+a tube. In the frame the author wrote, that plane is axis-aligned, and the float32
+operands of the kernel agree on it exactly. After a rotation each vertex rounds on its
+own. The two planes then differ by about 1e-9, and the exact kernel cuts every pair of
+their triangles.
+
+Measured on `cone ∖ cone` with a shared base (AF-57), at seven angles: 958 to 1328
+triangles for 380, 423 to 1174 crossing pairs, and a genus from -13 to 16. The
+volume stays right to 9 digits, the status is `NoError`, and the surface is closed, so
+no other check sees it. The next boolean refuses the mesh as an operand.
+
+The corpus held one case, under a wrong name. `octopod_strider` turns four of its eight
+equal legs, and their volume was 1.6e-3 from the Blender golden, against 7.3e-5 for the
+legs with no turn. Four pins of `mesh_equiv.py` gave the bevel as the cause. In the authored
+frame all eight legs agree, and the pins are gone.
+
+A larger tolerance is not the fix. `manifold-rust` 0.9.2 imports an f32 mesh with the
+f64 epsilon (`from_mesh_gl` passes `use_single = false`). With the float32 tolerance set by hand, the crossings and the genus stay the same.
+
+The fix is the frame: `realize.rs::authored_frame` runs the boolean without the turn and
+poses the result. The uniform scale stays inside, because `extrude`, `offset`, `bevel`
+and `shell` hold a length that the matrix does not scale.
+
 ## One compile for all the keys of a coupled channel: where a param hides (2026-12-28)
 
 A bake reads the joint rests at each key of a coupled channel. When the param

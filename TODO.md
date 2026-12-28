@@ -18,8 +18,8 @@ AF-55). Fourteen are fixed: each kernel has one resolver from a name to its expr
 and scope (`Env::follow`, `Scope.follow`). What is left waits on a ruling: AF-49 (the
 default of a `param` that reads a `let`), AF-54 (the sort of a named `frame.normal` or
 port) and AF-25 (a named list). AF-36 (a driver in a `fn` body) is open too.
-AF-56 to AF-60 came from the same session: an imported scalar, a boolean after a
-rotation, a missing `B-EMPTY`, a compiler panic, and `at:center`. AF-61 (`connect` of a
+AF-56 to AF-60 came from the same session. AF-56 to AF-59 are fixed, with AF-38 (branch
+`fix/rust-kernel-defects`); AF-60, `at:center`, is open. AF-61 (`connect` of a
 moved FrameSet) came from the fix, and it needs a ruling.
 
 ## 2026-12-28 — shading normals from the denoted surface (`feat/smooth-normals`)
@@ -34,7 +34,8 @@ the denoted surface"). Next: the tolerance-based resolution settings, a separate
 `pad`, and a chain of three. DECISIONS, "The mechanism library". Two suites guard
 it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruling:
 - **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
-- **AF-38**, the Rust kernel misreads a path port, and a port of an aligned instance.
+- **AF-38, the open half**: an `arc` or `polyline` port does not ride the pose of its
+  instance, in both kernels.
 - **AF-31 / AF-32**, nothing holds a caller to a domain or to a `where`.
 - **AF-34**, the mechanism tier misses a jointed pair that overlaps at rest. Read it
   before you trust `B-CLASH` (Rust has it since #61).

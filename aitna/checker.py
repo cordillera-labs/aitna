@@ -6880,13 +6880,9 @@ class Checker:
             # from) — e.pos[0] is the piped subject, so the arg count is len-1. Catches
             # the silent-wrong class: `rotate a x y` (incomplete axis) or `move 1 2 3`
             # (3 scalars where a vector is wanted) used to read only pos[1]/pos[0].
-            arities = vocab.transform_arities(h)
-            if arities is not None and (len(e.pos) - 1) not in arities:
-                hint = ("an angle and an axis VECTOR: `rotate a (x,y,z)` (use "
-                        "rotx/roty/rotz for an axis-aligned turn)" if h == "rotate" else
-                        f"{sorted(arities)[0]} arg(s): `{h} "
-                        + ("(x,y,z)`" if h in ("move", "scale") else "angle`"))
-                self.err("E-ARG", f"`{h}` takes {hint} (got {len(e.pos) - 1})", e)
+            arity_msg = vocab.transform_arity_error(h, len(e.pos) - 1)
+            if arity_msg is not None:
+                self.err("E-ARG", arity_msg, e)
             # `rotate(a, F, about: p)` states two pivots — the Frame already
             # carries one (its origin). Refuse the conflict here, statically.
             _axis_is_frame = (h == "rotate" and len(argts) > 1
@@ -6923,6 +6919,9 @@ class Checker:
             self._no_named(e, h, "scale is positional: scale (x,y,z)")
             uniform = self._scale_uniform(e)
             for p in e.pos[1:]: self.infer(p)
+            arity_msg = vocab.transform_arity_error(h, len(e.pos) - 1)
+            if arity_msg is not None:
+                self.err("E-ARG", arity_msg, e)
             return t if uniform else t.drop(FIELD)
         if h == "deg" or h in SCALAR_FNS:
             argts = [self.infer(p) for p in e.pos]
@@ -6974,6 +6973,9 @@ class Checker:
         if h == "extrude":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
+            arity_msg = vocab.transform_arity_error(h, len(e.pos) - 1)
+            if arity_msg is not None:
+                self.err("E-ARG", arity_msg, e)
             if t.has(CHARTED):
                 self.err("E-CAP", "a charted mark raises into relief with "
                          "`emboss <mark> depth:…` (or `engrave`), not `extrude` "

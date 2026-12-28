@@ -718,12 +718,12 @@ fn assembly_animations(
         match sub_mod {
             None => {
                 for (alias, m) in imports.iter() {
-                    env.add_module(alias, &m.nodes);
+                    env.add_import(alias, m);
                 }
             }
             Some(m) => {
                 for (alias, child) in &m.imports {
-                    env.add_module(alias, &child.nodes);
+                    env.add_import(alias, child);
                 }
             }
         }
@@ -963,7 +963,7 @@ pub fn bake(
     let mut env = Env::from_body(body);
     env.add_file_lets(program);
     for (alias, m) in imports.iter() {
-        env.add_module(alias, &m.nodes);
+        env.add_import(alias, m);
     }
     let stamps = assembly_animations(body, program, &imports, &ir);
     let channels = resolve_channels(body, &mut env, &rig_names, &ir.drivers, stamps);
@@ -1175,7 +1175,7 @@ pub fn channel_tracks_of(
     let mut env = Env::from_body(body);
     env.add_file_lets(program);
     for (alias, m) in imports.iter() {
-        env.add_module(alias, &m.nodes);
+        env.add_import(alias, m);
     }
     let stamps = assembly_animations(body, program, &imports, ir);
     let channels = resolve_channels(body, &mut env, &rig_names, &ir.drivers, stamps);
@@ -1616,7 +1616,7 @@ pub(crate) fn resolved_channels(
     let mut env = Env::from_body(body);
     env.add_file_lets(program);
     for (alias, m) in imports.iter() {
-        env.add_module(alias, &m.nodes);
+        env.add_import(alias, m);
     }
     let stamps = assembly_animations(body, program, &imports, ir);
     resolve_channels(body, &mut env, &rig_names, &ir.drivers, stamps)

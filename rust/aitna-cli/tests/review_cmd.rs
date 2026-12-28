@@ -115,3 +115,29 @@ fn a_bad_knob_is_a_usage_error() {
         assert_eq!(out.status.code(), Some(2), "{bad}");
     }
 }
+
+/// AF-58: Blender emits an object with no vertices for a boolean that left
+/// nothing, and none for a bare path. Each row is the verdict of the reference.
+#[test]
+fn a_fully_subtracted_part_is_b_empty() {
+    const SRC: &str = "gone = shape {
+  part keep = cube(0.2)
+  part p = cube(1) ∖ cube(2)
+  part posed = (cube(1) ∩ (cube(1) |> move((5, 0, 0)))) |> bevel(0.02) |> move((0, 0, 1))
+  part flat = (disc(1) ∖ disc(2)) |> extrude(0.2)
+  part rail = polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0)]) |> move((0, 0, 3))
+  part rails = mirror(axis: x) of { polyline([(1, 0, 0), (2, 0, 0)]) }
+}
+";
+    let (env, _) = review("empty", SRC, "standard");
+    assert_eq!(env["parts"], serde_json::json!(["keep", "p", "posed", "flat"]));
+    let empty: Vec<&serde_json::Value> = env["advisories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["code"] == "B-EMPTY")
+        .map(|a| &a["parts"][0])
+        .collect();
+    assert_eq!(empty, ["flat", "p", "posed"]);
+    assert_eq!(env["part_errors"], serde_json::json!({}));
+}

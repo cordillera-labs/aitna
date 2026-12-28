@@ -684,6 +684,11 @@ struct ModScope<'a> {
     nodes: &'a [Stmt],
     /// The module's decode elaboration, built on first use.
     tex: Option<Rc<crate::texdecode::Elab>>,
+    /// The module's OWN imports, not yet registered. [`Env::in_module`] moves
+    /// them to `mods` on the first entry.
+    imports: Option<&'a std::collections::BTreeMap<String, Rc<crate::modules::Module>>>,
+    /// The file scopes of the module's own imports, by the MODULE's aliases.
+    mods: HashMap<String, ModScope<'a>>,
 }
 
 impl<'a> Env<'a> {
@@ -808,6 +813,29 @@ impl<'a> Env<'a> {
     /// Register one imported module's top-level bindings under its alias, so
     /// `alias.fn(…)` resolves (see [`Env::mod_scopes`]).
     pub fn add_module(&mut self, alias: &str, nodes: &'a [Stmt]) {
+        let sc = self.module_scope(nodes);
+        self.mod_scopes.insert(alias.to_string(), sc);
+    }
+
+    /// Register one RESOLVED import: its bindings, its own source text and path,
+    /// and its own imports. An imported `fn` body runs in ITS module's file scope,
+    /// so an instance record collected inside it measures its spans against that
+    /// text and reports that path — the reference gets the same from its
+    /// per-module `Env(..., source_path=…)`.
+    pub fn add_import(&mut self, alias: &str, m: &'a crate::modules::Module) {
+        let sc = self.import_scope(m);
+        self.mod_scopes.insert(alias.to_string(), sc);
+    }
+
+    fn import_scope(&mut self, m: &'a crate::modules::Module) -> ModScope<'a> {
+        let mut sc = self.module_scope(&m.nodes);
+        sc.src = Some(m.src.clone());
+        sc.path = m.path.to_str().map(str::to_string);
+        sc.imports = Some(&m.imports);
+        sc
+    }
+
+    fn module_scope(&mut self, nodes: &'a [Stmt]) -> ModScope<'a> {
         let mut sc = ModScope { nodes, ..ModScope::default() };
         for st in nodes {
             match &st.kind {
@@ -820,18 +848,7 @@ impl<'a> Env<'a> {
                 _ => {}
             }
         }
-        self.mod_scopes.insert(alias.to_string(), sc);
-    }
-
-    /// Name one registered module's own source text and path. An imported `fn`
-    /// body runs in ITS module's file scope, so an instance record collected
-    /// inside it measures its spans against that text and reports that path — the
-    /// reference gets the same from its per-module `Env(..., source_path=…)`.
-    pub fn set_module_file(&mut self, alias: &str, src: &str, path: Option<&str>) {
-        if let Some(sc) = self.mod_scopes.get_mut(alias) {
-            sc.src = Some(src.to_string());
-            sc.path = path.map(str::to_string);
-        }
+        sc
     }
 
     /// Publish one harvested instance boundary's port record (see
@@ -1257,6 +1274,20 @@ impl<'a> Env<'a> {
         pos: &[Expr],
         named: &[(String, Expr)],
     ) -> Result<Val, String> {
+        let args = self.bind_args(name, decl, subject, pos, named)?;
+        self.run_fn(name, decl, args)
+    }
+
+    /// The arguments of a call in declaration order, evaluated in the CALLER's
+    /// scope.
+    fn bind_args(
+        &mut self,
+        name: &str,
+        decl: &FnDecl,
+        subject: Option<Val>,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+    ) -> Result<Vec<Val>, String> {
         let off = usize::from(subject.is_some());
         let mut args: Vec<Val> = Vec::with_capacity(decl.params.len());
         for (i, (pname, _ann)) in decl.params.iter().enumerate() {
@@ -1284,6 +1315,11 @@ impl<'a> Env<'a> {
             };
             args.push(v);
         }
+        Ok(args)
+    }
+
+    /// A call whose arguments are values: the kept result, or the body.
+    fn run_fn(&mut self, name: &str, decl: &FnDecl, args: Vec<Val>) -> Result<Val, String> {
         #[cfg(test)]
         if self.memo.mode == fn_memo::Mode::Naive {
             if let Some(v) = fn_memo::naive::get(name, &args) {
@@ -1405,11 +1441,8 @@ impl<'a> Env<'a> {
         Ok(v)
     }
 
-    /// `call_fn` on an IMPORTED fn: the file-scope triple — `fn` declarations,
-    /// `let`/`def` bindings, memo — is swapped for the MODULE's for the duration of
-    /// the call, then swapped back with the module's memo retained. The reference
-    /// gets this for free by holding one `Env` per module file
-    /// (`_lookup_import_fn`); this port holds one `Env` and lends it the scope.
+    /// `call_fn` on an IMPORTED fn. The arguments evaluate in the CALLER's scope,
+    /// before the module's scope goes in ([`Env::in_module`]).
     fn call_module_fn(
         &mut self,
         alias: &str,
@@ -1419,40 +1452,69 @@ impl<'a> Env<'a> {
         pos: &[Expr],
         named: &[(String, Expr)],
     ) -> Result<Val, String> {
-        let Some(sc) = self.mod_scopes.get_mut(alias) else {
+        let args = self.bind_args(name, decl, subject, pos, named)?;
+        self.in_module(alias, |env| env.run_fn(name, decl, args))
+    }
+
+    /// The value of a top-level `let`/`def` of an imported module (`alias.name`):
+    /// `menv.lookup(name)` in `_ev_FieldAcc`. The module's scope is a file scope,
+    /// so the locals of the reader are not visible to it.
+    fn module_value(&mut self, alias: &str, name: &str) -> Result<Val, String> {
+        self.in_module(alias, |env| {
+            let locals = env.locals.take();
+            let fn_scopes = std::mem::take(&mut env.fn_scopes);
+            let local_fns = std::mem::take(&mut env.local_fns);
+            env.file_depth += 1;
+            let out = env.lookup(name);
+            env.file_depth -= 1;
+            env.local_fns = local_fns;
+            env.fn_scopes = fn_scopes;
+            env.locals.restore(locals);
+            out
+        })
+    }
+
+    /// Run `f` in the file scope of an imported module: its `fn` declarations, its
+    /// `let`/`def` bindings, its memo and its OWN imports replace the current ones,
+    /// and then go back with the memo retained. The reference gets this for free by
+    /// holding one `Env` per module file (`_find_module`); this port holds one
+    /// `Env` and lends it the scope.
+    fn in_module<T>(
+        &mut self,
+        alias: &str,
+        f: impl FnOnce(&mut Env<'a>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let Some(mut sc) = self.mod_scopes.remove(alias) else {
             return Err(format!("unbound import alias '{alias}'"));
         };
-        let mod_fns = std::mem::take(&mut sc.fns);
-        let mod_defs = std::mem::take(&mut sc.defs);
-        let mod_cache = std::mem::take(&mut sc.cache);
+        for (a, m) in sc.imports.take().into_iter().flatten() {
+            let child = self.import_scope(m);
+            sc.mods.insert(a.clone(), child);
+        }
         // The module's own file, for the duration of the call.
-        let mod_file = sc.src.clone().map(|src| (src, sc.path.clone()));
+        let _rec_file = sc
+            .src
+            .as_ref()
+            .map(|src| crate::instance_records::push_file(src, sc.path.as_deref()));
         // The module's own decode elaboration, for the duration of the call.
         let mod_tex = sc.tex.take().unwrap_or_else(|| {
             Rc::new(crate::texdecode::elaborate(sc.nodes, &HashMap::new(), "", None))
         });
         let saved_tex = self.tex_cur.replace(mod_tex);
-        let _rec_file = mod_file
-            .as_ref()
-            .map(|(src, path)| crate::instance_records::push_file(src, path.as_deref()));
-        let saved = (
-            std::mem::replace(&mut self.fn_file, mod_fns),
-            std::mem::replace(&mut self.defs_file, mod_defs),
-            std::mem::replace(&mut self.cache_file, mod_cache),
-        );
-        let out = self.call_user_fn(name, decl, subject, pos, named);
-        let mod_tex = std::mem::replace(&mut self.tex_cur, saved_tex);
-        let back = (
-            std::mem::replace(&mut self.fn_file, saved.0),
-            std::mem::replace(&mut self.defs_file, saved.1),
-            std::mem::replace(&mut self.cache_file, saved.2),
-        );
-        if let Some(sc) = self.mod_scopes.get_mut(alias) {
-            sc.fns = back.0;
-            sc.defs = back.1;
-            sc.cache = back.2;
-            sc.tex = mod_tex;
-        }
+        // The names in flight belong to the reader's file.
+        let resolving = std::mem::take(&mut self.resolving);
+        let swap = |env: &mut Env<'a>, sc: &mut ModScope<'a>| {
+            std::mem::swap(&mut env.fn_file, &mut sc.fns);
+            std::mem::swap(&mut env.defs_file, &mut sc.defs);
+            std::mem::swap(&mut env.cache_file, &mut sc.cache);
+            std::mem::swap(&mut env.mod_scopes, &mut sc.mods);
+        };
+        swap(self, &mut sc);
+        let out = f(self);
+        swap(self, &mut sc);
+        self.resolving = resolving;
+        sc.tex = std::mem::replace(&mut self.tex_cur, saved_tex);
+        self.mod_scopes.insert(alias.to_string(), sc);
         out
     }
 
@@ -1699,6 +1761,11 @@ impl<'a> Env<'a> {
             // reads those two through `instance_port_geom`, on the `to:` arm.
             ExprKind::Field(base, member) => {
                 if let ExprKind::Name(id) = &base.kind {
+                    // `alias.member` — a `let`/`def` of an imported module, in the
+                    // module's own scope
+                    if self.mod_scopes.get(id).is_some_and(|m| m.defs.contains_key(member)) {
+                        return self.module_value(id, member);
+                    }
                     match self.inst_ports.get(id).and_then(|r| r.get(member)) {
                         Some(crate::compile::AnchorGeom::Frame { origin, normal, up, right }) => {
                             return Ok(Val::Frame {
@@ -1708,8 +1775,12 @@ impl<'a> Env<'a> {
                                 right: *right, x: None,
                             })
                         }
-                        Some(crate::compile::AnchorGeom::Region(g)) => {
-                            return Ok(Val::Geo(g.clone()))
+                        Some(
+                            crate::compile::AnchorGeom::Region(g)
+                            | crate::compile::AnchorGeom::Rail(g),
+                        ) => return Ok(Val::Geo(g.clone())),
+                        Some(&crate::compile::AnchorGeom::Segment { a, b }) => {
+                            return Ok(segment_val(a, b))
                         }
                         _ => {}
                     }
@@ -3695,7 +3766,7 @@ impl<'a> Env<'a> {
         }
     }
 
-    fn apply_transform(&mut self, subj: Val, right: &Expr) -> Result<Val, String> {
+    pub(crate) fn apply_transform(&mut self, subj: Val, right: &Expr) -> Result<Val, String> {
         // A trailing clause on the pipe RHS (`x |> panel on <face> rows:…`) is ONE
         // `A.Call` in the reference, with the operand hung on `clause_expr[word]`;
         // the frozen AST wraps the call in a `Clause` node instead. Unwrap it so the
@@ -3715,6 +3786,7 @@ impl<'a> Env<'a> {
         // before the transform arms below run the builtin and hide a callable
         // binding of the same name (E-SHADOW-HEAD)
         self.refuse_callable_shadow(head)?;
+        check_transform_arity(head, pos.len())?;
         match head {
             // `move`/`rot*`/`rotate`/`scale` keep exact parameters exact (the IR
             // 6.0 switch ON): the matrix carries its chain (`B-ZFIGHT` Part 2).
@@ -3829,7 +3901,7 @@ impl<'a> Env<'a> {
             // `a |> bridge b` (`_build_piped` bridge, evaluator.py:2084): the piped
             // subject is the first solid.
             "bridge" => {
-                let b = self.eval(&pos[0])?.geo()?;
+                let b = self.eval(arg(pos, 0, head)?)?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Bridge {
                     a: Some(Box::new(subj.geo()?)),
                     b: Some(Box::new(b)),
@@ -3903,7 +3975,7 @@ impl<'a> Env<'a> {
             // `fillet:`, whose default IS 0.0, so there the `or` is invisible).
             "smoothmin" => {
                 let k = self.smin_k(named)?;
-                let b = self.eval(&pos[0])?.geo()?;
+                let b = self.eval(arg(pos, 0, head)?)?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Smin {
                     a: Some(Box::new(subj.geo()?)),
                     b: Some(Box::new(b)),
@@ -4442,14 +4514,15 @@ impl<'a> Env<'a> {
             // `extrude(profile, height)` (`_call_extrude`, evaluator.py:2091) — the
             // pipe form `|> extrude h` is the same node.
             "extrude" => {
-                let profile = self.eval(&pos[0])?.geo()?;
-                let h = self.eval(&pos[1])?.as_num()?;
+                check_transform_arity("extrude", pos.len().saturating_sub(1))?;
+                let profile = self.eval(arg(pos, 0, "extrude")?)?.geo()?;
+                let h = self.eval(arg(pos, 1, "extrude")?)?.as_num()?;
                 Ok(Val::Geo(Box::new(extrude_geo(profile, &h))))
             }
             // `thicken(profile, t?)` (`_call_thicken`, evaluator.py:2180) — an
             // Extrude with the sheet-metal default thickness 0.04.
             "thicken" => {
-                let profile = self.eval(&pos[0])?.geo()?;
+                let profile = self.eval(arg(pos, 0, "thicken")?)?.geo()?;
                 let t = if pos.len() > 1 {
                     self.eval(&pos[1])?.as_num()?
                 } else {
@@ -4460,7 +4533,7 @@ impl<'a> Env<'a> {
             // `shell(x, t?)` (`_call_shell`, evaluator.py:2185) — hollow a solid to a
             // wall; `t` defaults to 0.04.
             "shell" => {
-                let child = self.eval(&pos[0])?.geo()?;
+                let child = self.eval(arg(pos, 0, "shell")?)?.geo()?;
                 let t = if pos.len() > 1 {
                     self.eval(&pos[1])?.as_f64()?
                 } else {
@@ -4475,8 +4548,8 @@ impl<'a> Env<'a> {
             // auto-face loft between two built SOLIDS: no profiles, no args beyond
             // the two solids. The face pick + skin live in the realizer.
             "bridge" => {
-                let a = self.eval(&pos[0])?.geo()?;
-                let b = self.eval(&pos[1])?.geo()?;
+                let a = self.eval(arg(pos, 0, "bridge")?)?.geo()?;
+                let b = self.eval(arg(pos, 1, "bridge")?)?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Bridge {
                     a: Some(Box::new(a)),
                     b: Some(Box::new(b)),
@@ -4485,7 +4558,7 @@ impl<'a> Env<'a> {
             // `double_sided x` (`_call_double_sided`, evaluator.py:724) — marks a
             // one-sided surface two-sided. Geometrically a PASSTHROUGH: it emits NO
             // node, so the subject's tree reaches the wire unwrapped.
-            "double_sided" => self.eval(&pos[0]),
+            "double_sided" => self.eval(arg(pos, 0, "double_sided")?),
             // `group [g0, g1, …]` (`_call_group`, evaluator.py:3254) — collect raw
             // geo into one `Group` VALUE (`rig` null, `stamps` empty — `geo_to_json`
             // walks every dataclass field, so both ride the wire regardless). A
@@ -4517,7 +4590,7 @@ impl<'a> Env<'a> {
                 } else {
                     0.0
                 };
-                let child = self.eval(&pos[0])?.geo()?;
+                let child = self.eval(arg(pos, 0, "offset")?)?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Offset {
                     child: Some(Box::new(child)),
                     distance: d,
@@ -4527,8 +4600,8 @@ impl<'a> Env<'a> {
             // binary field blend, both operands POSITIONAL. `k` goes through the
             // `… or 0.05` read, so `k:0` is 0.05, not 0.
             "smoothmin" => {
-                let a = self.eval(&pos[0])?.geo()?;
-                let b = self.eval(&pos[1])?.geo()?;
+                let a = self.eval(arg(pos, 0, "smoothmin")?)?.geo()?;
+                let b = self.eval(arg(pos, 1, "smoothmin")?)?.geo()?;
                 let k = self.smin_k(named)?;
                 Ok(Val::Geo(Box::new(Geo::Smin {
                     a: Some(Box::new(a)),
@@ -4587,12 +4660,9 @@ impl<'a> Env<'a> {
             // along …` WOULD diverge here (`{"$":"Path",…}` for `["segment",…]`); that
             // needs those fields widened to a raw `Value`, not another `Geo` variant.
             "segment" => {
-                let a = self.eval(&pos[0])?.v3()?;
-                let b = self.eval(&pos[1])?.v3()?;
-                Ok(Val::Geo(Box::new(Geo::Path {
-                    pts: json!([vec_json(a), vec_json(b)]),
-                    pieces: vec![Piece::Line { a, b }],
-                })))
+                let a = self.eval(arg(pos, 0, "segment")?)?.v3()?;
+                let b = self.eval(arg(pos, 1, "segment")?)?.v3()?;
+                Ok(segment_val(a, b))
             }
             // `axis(<segment>|<vec>)` (`_call_axis`, evaluator.py:1129) — a rotation
             // line. A `segment` argument gives the CHORD's midpoint and direction;
@@ -5801,6 +5871,32 @@ fn check_loft_args(npos: usize, named: &[(String, Expr)]) -> Result<(), String> 
         Some(msg) => Err(format!("E-ARG: {msg}")),
         None => Ok(()),
     }
+}
+
+/// The value of `segment(a, b)`: a path of one line.
+fn segment_val(a: [f64; 3], b: [f64; 3]) -> Val {
+    Val::Geo(Box::new(Geo::Path {
+        pts: json!([vec_json(a), vec_json(b)]),
+        pieces: vec![Piece::Line { a, b }],
+    }))
+}
+
+/// The runtime twin of the checker's E-ARG for a transform
+/// (`evaluator.py::_check_transform_arity`): an entry point that does not run the
+/// checker gets the checker's text. `n` counts the args beside the subject.
+fn check_transform_arity(head: &str, n: usize) -> Result<(), String> {
+    match crate::sem::transform_arity_error(head, n as isize) {
+        Some(msg) => Err(format!("E-ARG: {msg}")),
+        None => Ok(()),
+    }
+}
+
+/// Positional argument `i` of a call of `head`, or an error when the call does
+/// not have it.
+fn arg<'e>(pos: &'e [Expr], i: usize, head: &str) -> Result<&'e Expr, String> {
+    pos.get(i).ok_or_else(|| {
+        format!("E-ARG: `{head}` needs {} positional arg(s) (got {})", i + 1, pos.len())
+    })
 }
 
 /// The declaration half of E-SHADOW-HEAD for one compile: a `fn` at file or

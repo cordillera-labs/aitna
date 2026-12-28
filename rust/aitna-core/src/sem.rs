@@ -8751,18 +8751,8 @@ impl Sem {
                 // reads) — pos[0] is the piped subject, so the arg count is len-1.
                 // Catches `rotate a x y` (incomplete axis) / `move 1 2 3` (3 scalars
                 // where a vector is wanted). world/local are unconstrained.
-                if let Some(ar) = transform_arity(h) {
-                    let n = pos.len() as isize - 1;
-                    if n != ar as isize {
-                        let hint = if h == "rotate" {
-                            "an angle and an axis VECTOR: `rotate a (x,y,z)` (use rotx/roty/rotz for an axis-aligned turn)".to_string()
-                        } else if h == "move" {
-                            format!("{ar} arg(s): `{h} (x,y,z)`")
-                        } else {
-                            format!("{ar} arg(s): `{h} angle`")
-                        };
-                        self.err("E-ARG", format!("`{h}` takes {hint} (got {n})"));
-                    }
+                if let Some(msg) = transform_arity_error(h, pos.len() as isize - 1) {
+                    self.err("E-ARG", msg);
                 }
                 // `rotate(a, F, about: p)` states two pivots — the Frame already
                 // carries one (its origin). Refuse the conflict statically.
@@ -8819,6 +8809,9 @@ impl Sem {
                 let uniform = scale_uniform(pos);
                 for p in pos.iter().skip(1) {
                     self.infer(p);
+                }
+                if let Some(msg) = transform_arity_error(h, pos.len() as isize - 1) {
+                    self.err("E-ARG", msg);
                 }
                 // A NON-UNIFORM scale breaks the exact signed-distance field, so
                 // the reference drops the `Field` facet (`checker.py` 4969-4974,
@@ -8888,6 +8881,9 @@ impl Sem {
                 let subj = self.parg(pos, 0);
                 for p in pos.iter().skip(1) {
                     self.infer(p);
+                }
+                if let Some(msg) = transform_arity_error(h, pos.len() as isize - 1) {
+                    self.err("E-ARG", msg);
                 }
                 if subj.has(crate::types::CHARTED) {
                     self.err("E-CAP", "a charted mark raises into relief with `emboss <mark> depth:…` (or `engrave`), not `extrude`".into());
@@ -13124,13 +13120,33 @@ fn pipe_op_params(h: &str) -> Option<&'static [&'static str]> {
 
 /// `vocab.transform_arities` (vocab.py 126): the single valid positional arg-count
 /// (EXCLUDING the piped subject) for a transform head, or `None` (`world`/`local`
-/// are unconstrained). `scale` is validated separately (no arity gate).
+/// are unconstrained).
 fn transform_arity(h: &str) -> Option<usize> {
     match h {
-        "move" | "rotx" | "roty" | "rotz" | "align" => Some(1),
+        "move" | "scale" | "rotx" | "roty" | "rotz" | "align" => Some(1),
         "rotate" => Some(2),
         _ => None,
     }
+}
+
+/// The E-ARG text for a transform that gets `n` positional args beside its
+/// subject, or `None` when the count is right (`vocab.transform_arity_error`). The
+/// checker and the evaluator both raise this text.
+pub(crate) fn transform_arity_error(h: &str, n: isize) -> Option<String> {
+    if h == "extrude" {
+        // a build op: a surplus arg is not read
+        return (n < 1).then(|| "`extrude` takes a height: `extrude(0.2)` (got 0)".to_string());
+    }
+    if transform_arity(h)? as isize == n {
+        return None;
+    }
+    let hint = match h {
+        "rotate" => "an angle and an axis VECTOR: `rotate a (x,y,z)` (use rotx/roty/rotz for an axis-aligned turn)".to_string(),
+        "scale" => "one factor or one VECTOR of factors: `scale(2)` or `scale((x,y,z))`".to_string(),
+        "move" => "1 arg(s): `move (x,y,z)`".to_string(),
+        _ => format!("1 arg(s): `{h} angle`"),
+    };
+    Some(format!("`{h}` takes {hint} (got {n})"))
 }
 
 /// The `(min, max)` scalar arity of a variadic math head (`vocab.MATHV`).
@@ -15454,9 +15470,9 @@ mod tests {
     fn extrude_dimension_by_sort() {
         // Path outline → Surface (no error); Surface fill → Solid (no error);
         // a Solid operand is neither → E-SORT.
-        assert!(codes("d = extrude(circle(1))").is_empty());
-        assert!(codes("d = extrude(disc(1))").is_empty());
-        assert_eq!(codes("d = extrude(cube(1))"), vec!["E-SORT"]);
+        assert!(codes("d = extrude(circle(1), 0.2)").is_empty());
+        assert!(codes("d = extrude(disc(1), 0.2)").is_empty());
+        assert_eq!(codes("d = extrude(cube(1), 0.2)"), vec!["E-SORT"]);
     }
 
     #[test]
@@ -15614,9 +15630,9 @@ mod tests {
     #[test]
     fn extrude_nonplanar_surface_is_ecap() {
         // a curved (non-Planar) Surface has the right SORT but wrong FACET.
-        assert_eq!(codes("d = extrude(cylindrical on cyl(1,2))"), vec!["E-CAP"]);
+        assert_eq!(codes("d = extrude(cylindrical on cyl(1,2), 0.2)"), vec!["E-CAP"]);
         // a planar surface extrudes cleanly.
-        assert!(codes("d = extrude(disc(1))").is_empty());
+        assert!(codes("d = extrude(disc(1), 0.2)").is_empty());
     }
 
     #[test]

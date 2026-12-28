@@ -324,7 +324,10 @@ fn realize_parts(
             Ok(Ok(Some(m))) => m,
             // No mesh of its own (a bare Path/Edges value) — the reference emits
             // no object for it either, so it is not a part of the review.
-            Ok(Ok(None)) => continue,
+            Ok(Ok(None)) if has_no_object(&p.geo) => continue,
+            // A boolean that left nothing. The reference emits an object with no
+            // vertices, and `B-EMPTY` reads it.
+            Ok(Ok(None)) => Mesh::default(),
             Ok(Err(msg)) => {
                 errs.insert(name, msg);
                 continue;
@@ -363,6 +366,24 @@ fn realize_parts(
         out.push((name, mesh));
     }
     (out, errs, boxes, locals, diags, rotors)
+}
+
+/// For a part that realized to NO mesh: does the reference emit no object for it?
+/// The Blender realizer returns `None` for a Path, for an Edges value, for a
+/// `section` that misses and for a `fracture` of nothing, and an operation on such
+/// a value alone passes the `None` on (`realize.py::_realize_dispatch`). Every
+/// other empty value, a boolean that left nothing first of all, is an object with
+/// no vertices.
+fn has_no_object(geo: &serde_json::Value) -> bool {
+    let all = |key: &str| geo[key].as_array().is_some_and(|xs| xs.iter().all(has_no_object));
+    match geo["$"].as_str() {
+        Some("Path" | "Edges" | "Section" | "Fracture") => true,
+        Some("Xf" | "Bevel" | "Shell" | "Offset") => has_no_object(&geo["child"]),
+        Some("Extrude") => has_no_object(&geo["profile"]),
+        Some("Group" | "Weld") => all("items"),
+        Some("Op" | "Smin" | "Bridge") => has_no_object(&geo["a"]) && has_no_object(&geo["b"]),
+        _ => false,
+    }
 }
 
 fn vec3_or_zero(v: &[f64]) -> Vec3 {

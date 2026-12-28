@@ -1986,7 +1986,19 @@ Rust check does not.
 **Kind:** kernel divergence, silent in Rust · found when `mechanism_chain` failed
 `ir_equiv` (2026-12-28) · Rust only; the Python reference is right
 
-**STATUS — OPEN, untriaged.** No corpus asset uses either spelling, so `ir_equiv`
+**STATUS — FIXED (2026-12-28), with two forms OPEN.** The cause of item 2 was
+wider than the port. `compile.rs::transform_mat` was a second reader of the pose
+pipes. It ignored `align`, and it ignored the pivot of `rotz(a, about: p)` and
+of `rotate(a, <frame>)`. The WHOLE instance stayed un-posed, not the port alone. An
+instance now takes its pose from `Env::apply_transform`, the reader that every
+other subject uses. A path port is now in the port record, and `travel` accepts a
+`segment` (a direct `travel … to:<segment>` had no path either).
+Still open, in Rust: a path port that a second instance forwards (`anchor s =
+g.stroke`, read as `m.s`), and `path(axis(…))`, a head that the Rust evaluator
+does not have. Still open, in BOTH kernels, for a ruling: only a `segment` port
+rides the pose of its instance. An `arc`, `polyline` or `catmull` port stays where
+the sub-shape wrote it (`_pose_anchor_value`), so `guide() |> move(…)` leaves its
+rail behind. Rust now agrees with the reference on this. No corpus asset uses either spelling, so `ir_equiv`
 did not measure them before.
 
 ```
@@ -2529,7 +2541,11 @@ over the `let`s.
 
 **Kind:** Rust, loud, at compile · (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28).** `Env::in_module` evaluates the `let` in the
+scope of its module, with the module's own imports. The environments for the
+declared params, the channels, the ports and the finishes of a sub-shape had no
+imports at all, so a default `= h.r` or a `finish a with: h.steel` in an
+instanced shape failed too. All of them now come from `Imports::env`.
 
 ```
 # h.aitna
@@ -2555,7 +2571,14 @@ already holds the `let` of the module.
 
 **Kind:** Rust realizer, loud · (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), one spelling OPEN.** The suspected cause was half
+right. The rounding is the trigger, and the harm is not a small crossing: the
+kernel cut the shared base plane of the two cones into slivers (1166 triangles for
+380, genus 16). `bell` alone exported that mesh in silence. A boolean below a turn
+now runs in the frame the author wrote, and the pose applies to the result
+(`realize.rs::authored_frame`; RESEARCH, "A turn breaks the coincident faces of a
+boolean"). Still open: two operands that EACH carry the turn, `(a |> roty(t)) ∖ (b
+|> roty(t))`, have no common authored frame.
 
 ```
 x = shape {
@@ -2590,7 +2613,11 @@ mesh gate.
 
 **Kind:** Rust review, silent · (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28).** `review.rs::has_no_object` names the values for
+which the Blender realizer returns no object: a Path, an Edges value, a `section`
+that misses, a `fracture` of nothing, and an operation on such values alone. Every
+other empty part stays in the review and gives `B-EMPTY`. `aitna export glb` still
+writes no node for it and returns 0.
 
 ```
 gone = shape {
@@ -2618,7 +2645,12 @@ Edges value.
 
 **Kind:** Rust, panic · (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28) for the transforms and `extrude`.** The checker and
+the evaluator of each kernel raise one text (`vocab.transform_arity_error`,
+`sem.rs::transform_arity_error`). `scale(1, 2, 3)` is refused too: the reference
+evaluator already refused it, and Rust read the first number alone. Still open:
+both checkers accept `smoothmin()`, `bridge()`, `thicken()`, `shell()` and
+`offset()` without an operand. The Rust compile now gives an error, not a panic.
 
 ```
 x = shape { part p = cube(1) |> rotate(axis: (0, 0, 1), angle: 0.5) }
