@@ -5044,6 +5044,30 @@ Nothing is built yet.
 - **A body panel is a region of one surface** (`S @ (a..b, c..d)`), so two panels
   agree along their shared line with no continuity constraint.
 
+## An exact number is cheaper, not different: literals once, small operands on the stack (2026-12-28)
+
+The Rust evaluator spent about half of its time on exact numbers. Four changes
+in `aitna-core` remove most of that cost. No value, exact form or wire byte
+changes, and the Python reference does not change.
+
+- **`Env::literal` keeps the value of each literal text**, one slot for each
+  unit (none, `°`, `◌`). It is a table in the `Env`, not a field of the AST
+  node: a cell in `ExprKind::Num` holds an `Rc`, changes the derived traits of
+  the AST, and touches each of its readers.
+- **`rat_to_f64` is one f64 division when both integers fit 53 bits.** Both are
+  then exact in an f64, and IEEE 754 defines the quotient as the correctly
+  rounded value of the real `n / d`, ties to even. That is the definition of
+  the lowering. The exact zero returns `+0.0` before the division.
+- **`+ - * /` and the comparison use `i128` when all four parts fit an `i64`.**
+  `canonical` gives the form of `BigRational::new`. A wider operand takes the
+  bigint path.
+- **`squarefree_split` divides on machine words** when the cofactor fits 64 bits.
+
+An inline small rational inside `Exact` was not taken. `Exact::Q` and
+`as_rational` expose a `&BigRational`, so the form of the type would change for
+each reader. The profile of the car puts less than a tenth of the remaining
+instructions in the allocations that it would remove.
+
 ## `B-CLASH` in the Rust core: what the port fixes about the contract (2026-12-28)
 
 Alex approved the port, and approved it BEFORE the code rename. The three rulings

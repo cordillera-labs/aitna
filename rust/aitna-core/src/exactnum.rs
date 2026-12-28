@@ -107,6 +107,66 @@ fn qi(n: i64) -> BigRational {
     BigRational::from_integer(BigInt::from(n))
 }
 
+/// The numerator and the denominator of `v` when both fit an `i64`.
+fn small(v: &BigRational) -> Option<(i128, i128)> {
+    Some((v.numer().to_i64()?.into(), v.denom().to_i64()?.into()))
+}
+
+/// The rational `n / d` in the canonical form of [`BigRational::new`] (lowest
+/// terms, positive denominator), for `d != 0` and neither value `i128::MIN`.
+fn canonical(n: i128, d: i128) -> BigRational {
+    let (mut a, mut b) = (n.unsigned_abs(), d.unsigned_abs());
+    // Euclid's algorithm, on 64-bit words from the first step that allows it
+    while b != 0 {
+        if let (Ok(mut x), Ok(mut y)) = (u64::try_from(a), u64::try_from(b)) {
+            while y != 0 {
+                (x, y) = (y, x % y);
+            }
+            a = x.into();
+            break;
+        }
+        (a, b) = (b, a % b);
+    }
+    let g = if d < 0 { -(a as i128) } else { a as i128 };
+    let (n, d) = if g == 1 { (n, d) } else { (n / g, d / g) };
+    BigRational::new_raw(BigInt::from(n), BigInt::from(d))
+}
+
+/// `a + b` (or `a - b`) of two rationals. When the four parts fit an `i64`, each
+/// cross product is at most 2^126 and the arithmetic stays on the stack.
+fn qadd(a: &BigRational, b: &BigRational, sub: bool) -> BigRational {
+    if let (Some((an, ad)), Some((bn, bd))) = (small(a), small(b)) {
+        let (x, y) = (an * bd, bn * ad);
+        if let Some(n) = if sub { x.checked_sub(y) } else { x.checked_add(y) } {
+            return canonical(n, ad * bd);
+        }
+    }
+    if sub { a - b } else { a + b }
+}
+
+fn qmul(a: &BigRational, b: &BigRational) -> BigRational {
+    match (small(a), small(b)) {
+        (Some((an, ad)), Some((bn, bd))) => canonical(an * bn, ad * bd),
+        _ => a * b,
+    }
+}
+
+/// `a / b`; a zero `b` panics, as `BigRational`'s own division does.
+fn qdiv(a: &BigRational, b: &BigRational) -> BigRational {
+    match (small(a), small(b)) {
+        (Some((an, ad)), Some((bn, bd))) if bn != 0 => canonical(an * bd, ad * bn),
+        _ => a / b,
+    }
+}
+
+/// The order of two rationals. The denominators are positive.
+fn qcmp(a: &BigRational, b: &BigRational) -> std::cmp::Ordering {
+    match (small(a), small(b)) {
+        (Some((an, ad)), Some((bn, bd))) => (an * bd).cmp(&(bn * ad)),
+        _ => a.cmp(b),
+    }
+}
+
 /// An exact real value: a rational (the fast path), or the polynomial
 /// `sum c_k pi^k` (`k` ascending, no zero coefficient, never one rational
 /// constant term).
@@ -237,7 +297,7 @@ impl Exact {
     // ---- arithmetic
     pub fn add(&self, o: &Exact) -> Result<Exact, Inexact> {
         if let (Exact::Q(a), Exact::Q(b)) = (self, o) {
-            return Ok(Exact::Q(a + b));
+            return Ok(Exact::Q(qadd(a, b, false)));
         }
         let mut d: BTreeMap<u32, Coef> = self.terms().into_iter().collect();
         for (k, c) in o.terms() {
@@ -259,14 +319,14 @@ impl Exact {
 
     pub fn sub(&self, o: &Exact) -> Result<Exact, Inexact> {
         if let (Exact::Q(a), Exact::Q(b)) = (self, o) {
-            return Ok(Exact::Q(a - b));
+            return Ok(Exact::Q(qadd(a, b, true)));
         }
         self.add(&o.neg())
     }
 
     pub fn mul(&self, o: &Exact) -> Result<Exact, Inexact> {
         if let (Exact::Q(a), Exact::Q(b)) = (self, o) {
-            return Ok(Exact::Q(a * b));
+            return Ok(Exact::Q(qmul(a, b)));
         }
         let mut d: BTreeMap<u32, Coef> = BTreeMap::new();
         for (ka, ca) in self.terms() {
@@ -287,7 +347,7 @@ impl Exact {
     /// every power of `self` is at least `m`.
     pub fn div(&self, o: &Exact) -> Result<Exact, Inexact> {
         if let (Exact::Q(a), Exact::Q(b)) = (self, o) {
-            return Ok(Exact::Q(a / b));
+            return Ok(Exact::Q(qdiv(a, b)));
         }
         let ot = o.terms();
         if ot.len() != 1 {
@@ -378,7 +438,7 @@ impl Exact {
     /// caller then compares the lowerings).
     pub fn cmp_exact(&self, o: &Exact) -> Option<i32> {
         if let (Exact::Q(a), Exact::Q(b)) = (self, o) {
-            return Some(match a.cmp(b) {
+            return Some(match qcmp(a, b) {
                 std::cmp::Ordering::Less => -1,
                 std::cmp::Ordering::Equal => 0,
                 std::cmp::Ordering::Greater => 1,
@@ -632,6 +692,21 @@ pub fn rat_to_f64(v: &BigRational) -> f64 {
     if v.is_zero() {
         return 0.0;
     }
+    // One division when both integers are exact in an f64 (below 2^53 in
+    // magnitude): IEEE 754 defines the quotient as the correctly rounded value of
+    // the real `n / d`, ties to even, which is the definition of this function.
+    // The quotient lies in [2^-53, 2^53], so it is normal and nonzero, and it
+    // takes the sign of `n` (the denominator is positive). Zero returned above.
+    if v.numer().bits() <= 53 && v.denom().bits() <= 53 {
+        if let (Some(n), Some(d)) = (v.numer().to_i64(), v.denom().to_i64()) {
+            return n as f64 / d as f64;
+        }
+    }
+    rat_to_f64_wide(v)
+}
+
+/// [`rat_to_f64`] of a nonzero rational of any size, by integer division.
+fn rat_to_f64_wide(v: &BigRational) -> f64 {
     let neg = v.is_negative();
     let n = v.numer().abs();
     let d = v.denom().clone();
@@ -1223,6 +1298,88 @@ mod tests {
         for (n, d) in [(1i64, 3i64), (-2, 7), (355, 113), (1, 1 << 40), (9007199254740993, 9007199254740992)] {
             let v = BigRational::new(BigInt::from(n), BigInt::from(d));
             assert_eq!(rat_to_f64(&v), n as f64 / d as f64, "{n}/{d}");
+        }
+    }
+
+    /// Integers at each width boundary of the small paths, both signs, then
+    /// seeded values of every bit length up to 80.
+    fn edge_ints() -> Vec<BigInt> {
+        let mut out = vec![BigInt::zero()];
+        for k in [0usize, 1, 2, 10, 31, 32, 33, 52, 53, 54, 62, 63, 64, 65, 100] {
+            for d in -1i64..=1 {
+                out.push((BigInt::one() << k) + d);
+            }
+        }
+        let mut x = 0x9e37_79b9_7f4a_7c15u64;
+        for i in 0..160usize {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            out.push((BigInt::from(x) * BigInt::from(x.rotate_left(29))) >> (127 - i % 80));
+        }
+        let neg: Vec<BigInt> = out.iter().map(|v| -v).collect();
+        out.extend(neg);
+        out
+    }
+
+    fn edge_rationals() -> Vec<BigRational> {
+        let ints = edge_ints();
+        let mut out: Vec<BigRational> = Vec::new();
+        for (i, n) in ints.iter().enumerate() {
+            for j in [1usize, 7, 50, 111, 190] {
+                let d = &ints[(i * 31 + j * 17) % ints.len()];
+                if !d.is_zero() {
+                    out.push(BigRational::new(n.clone(), d.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn one_division_is_the_wide_lowering() {
+        let ints = edge_ints();
+        let mut fast = 0;
+        for n in &ints {
+            for d in ints.iter().filter(|d| d.is_positive()) {
+                let v = BigRational::new(n.clone(), d.clone());
+                if v.is_zero() {
+                    assert_eq!(rat_to_f64(&v).to_bits(), 0.0f64.to_bits(), "an exact zero lowers to +0.0");
+                    continue;
+                }
+                fast += usize::from(v.numer().bits() <= 53 && v.denom().bits() <= 53);
+                assert_eq!(rat_to_f64(&v).to_bits(), rat_to_f64_wide(&v).to_bits(), "{v}");
+            }
+        }
+        assert!(fast > 10_000, "the fast path is exercised: {fast}");
+    }
+
+    #[test]
+    fn small_arithmetic_is_the_bigint_arithmetic() {
+        // the PARTS must agree, not the value: the wire writes them
+        let same = |x: &BigRational, y: &BigRational| x.numer() == y.numer() && x.denom() == y.denom();
+        let vals = edge_rationals();
+        let mut fast = 0;
+        for (i, a) in vals.iter().enumerate() {
+            for b in vals.iter().skip(i % 211).step_by(211) {
+                fast += usize::from(small(a).is_some() && small(b).is_some());
+                assert!(same(&qadd(a, b, false), &(a + b)), "{a} + {b}");
+                assert!(same(&qadd(a, b, true), &(a - b)), "{a} - {b}");
+                assert!(same(&qmul(a, b), &(a * b)), "{a} * {b}");
+                if !b.is_zero() {
+                    assert!(same(&qdiv(a, b), &(a / b)), "{a} / {b}");
+                }
+                assert_eq!(qcmp(a, b), a.cmp(b), "{a} <=> {b}");
+            }
+        }
+        assert!(fast > 2_000, "the small path is exercised: {fast}");
+        // the widest operands of the small path
+        for n in [i64::MIN, i64::MAX] {
+            let (a, b) = (qi(n), q(n, i64::MAX - 1));
+            for (x, y) in [(&a, &a), (&a, &b), (&b, &a), (&b, &b)] {
+                assert!(same(&qadd(x, y, false), &(x + y)) && same(&qadd(x, y, true), &(x - y)));
+                assert!(same(&qmul(x, y), &(x * y)) && same(&qdiv(x, y), &(x / y)));
+            }
         }
     }
 
