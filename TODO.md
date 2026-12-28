@@ -402,7 +402,7 @@ all until `B-OVERSEAT` is built.
    also takes `grammar_freeze/clash_divergences.json` and the `not_run` rows.
    The severity table is proposed in
    [agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md)
-   and waits for a ruling (one open question: `B-FLOAT`).
+   and RATIFIED 2026-12-28 (`B-FLOAT` becomes `W-FLOAT`). Next: the sweep.
 1. ~~**`B-CLASH`**~~ **BUILT 2026-12-28** (`review/clash.rs`; DECISIONS,
    "`B-CLASH` in the Rust core"). The CLI, the wasm
    module and the IDE run it at both motion tiers, and `Review::not_run` announces

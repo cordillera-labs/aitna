@@ -3459,7 +3459,8 @@ differential against upstream C++ Manifold v3.5.2 settled it: crossing-freedom
 is not part of EITHER kernel's contract (RESEARCH, "The boolean kernels
 guarantee topological validity, NOT crossing-freedom"). So the gate is right
 and the kernel is right; the input class is what must change. `check_operand`
-stays exactly as it is, on every operand.
+stays exactly as it is, on every operand. **AMENDED 2026-12-28:** see "The kernel's
+own output skips the crossing test".
 
 **The recognition is in the GROUP's frame, and every test is exact.** Each
 leaf must be an `Xf` chain over a `Geo::Extrude`, every matrix in the chain
@@ -5283,3 +5284,34 @@ finds nothing. The contract is the module note of `review/detach.rs`.
 - **The rule belongs to the tier.** Python ran it only for `--geo-check intensive`,
   the old name of `animation`, and only when no joint moved. It now runs at both
   motion tiers, for every geometry channel.
+
+## The kernel's own output skips the crossing test, and a review rule reports it (RATIFIED by Alex 2026-12-28)
+
+This amends "A same-slab extrusion group composes in 2-D", which kept
+`csg::check_operand` strict on every operand.
+
+- **The exemption.** An operand that the CSG kernel itself made skips the crossing
+  test. It still must be closed, consistently wound, and not zero-thickness. Every
+  other operand passes the full gate. `Mesh::kernel_mark` holds a fingerprint of the
+  positions and the triangles, so an edit after the boolean ends the exemption.
+- **The result is checked.** `csg::boolean` proves that each result is closed. The
+  next boolean did that before, and a last step has no next boolean.
+- **The evidence.** With `manifold-rust` 0.10.0, 31 of 120 random weld chains were
+  refused. Without the test all 120 gave a closed result, and the volume agreed to
+  1e-5 for two orders of the union. The strict ruling rested on 0.9.2, which also
+  folded each face with two holes.
+- **It is not silent.** Alex asked for a report with the depth or the volume. The
+  review states the depth, an upper bound on the volume, and the number of triangle
+  pairs. The depth is the least move that undoes the crossing.
+- **Two severities (the implementer's choice, not ruled).** A crossing deeper than
+  1e-6 of the part's box diagonal is `W-SELF-CROSS`. A shallower one is rounding, which
+  a correct model can receive, so it is `I-SELF-CROSS` ("Zero errors and warnings is an
+  achievable state"). Six corpus parts have one, and all six are rounding: at most
+  4.6e-8 deep.
+
+## The severity of each `B-` code (RATIFIED by Alex 2026-12-28)
+
+The table is in
+[agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md).
+`B-FLOAT` becomes `W-FLOAT`, with an exemption for a part that stands on the ground
+plane of the scene. The sweep is not built.

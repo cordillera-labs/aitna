@@ -2580,6 +2580,13 @@ now runs in the frame the author wrote, and the pose applies to the result
 boolean"). Still open: two operands that EACH carry the turn, `(a |> roty(t)) ∖ (b
 |> roty(t))`, have no common authored frame.
 
+That spelling is PARTLY closed by the exemption for the kernel's own output
+(DECISIONS, "The kernel's own output skips the crossing test"). Seven angles were
+tried with the collar. Five now export a closed mesh, whose volume is that of the
+unturned part to 7 digits, and the review gives `W-SELF-CROSS` (0.7e-6 to 1.3e-6 deep, 564 to 1174
+pairs): the slivers are still there. The angles 0.3 and 1.1 still stop, with `boolean
+operand a is not a closed oriented surface`.
+
 ```
 x = shape {
   let bell = (cone(0.075, 0.1, 0.02) |> move((0, 0, -0.05))) ∖ (cone(0.07, 0.094, 0.0144) |> move((0, 0, -0.053)))

@@ -181,9 +181,59 @@ fn closed_and_oriented(m: &Mesh) -> Result<(), String> {
 /// Broadphase is a uniform grid over triangle AABBs, so the cost is linear in
 /// the triangle count for the meshes this corpus builds.
 fn self_intersects(m: &Mesh) -> bool {
+    let mut hit = false;
+    each_crossing(m, &mut |_, _| {
+        hit = true;
+        true
+    });
+    hit
+}
+
+/// What the proper crossings of one mesh amount to.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Crossing {
+    /// The number of triangle pairs that cross.
+    pub pairs: usize,
+    /// The deepest crossing. The depth of one crossing is the least move that
+    /// undoes it: the distance from the nearer end of the edge to the plane of the
+    /// triangle, or from the hit point to the nearest side of the triangle.
+    pub depth: f64,
+    /// An UPPER BOUND on the volume that the surface encloses twice. A pair with
+    /// depth `d` adds `d` times the area of its smaller triangle.
+    pub volume_bound: f64,
+}
+
+/// The [`Crossing`] of `m`, or `None` when no two of its triangles cross.
+pub(crate) fn crossing(m: &Mesh) -> Option<Crossing> {
+    let mut c = Crossing::default();
+    each_crossing(m, &mut |depth, area| {
+        c.pairs += 1;
+        c.depth = c.depth.max(depth);
+        c.volume_bound += depth * area;
+        false
+    });
+    (c.pairs > 0).then_some(c)
+}
+
+thread_local! {
+    /// The deepest [`Crossing`] that the gate let through since the last
+    /// [`take_admitted_crossing`].
+    static ADMITTED: std::cell::Cell<Option<Crossing>> = const { std::cell::Cell::new(None) };
+}
+
+/// Take, and clear, the deepest crossing that a boolean of this thread accepted
+/// in an operand of the kernel's own making. A caller that wants the answer for
+/// one part takes it before and after it realizes the part.
+pub(crate) fn take_admitted_crossing() -> Option<Crossing> {
+    ADMITTED.with(std::cell::Cell::take)
+}
+
+/// Call `visit` with the depth of each proper crossing of two non-adjacent
+/// triangles, and the area of the smaller triangle, until `visit` returns true.
+fn each_crossing(m: &Mesh, visit: &mut dyn FnMut(f64, f64) -> bool) {
     let n = m.tris.len();
     if n < 4 {
-        return false;
+        return;
     }
     let tri = |i: usize| {
         let t = m.tris[i];
@@ -192,6 +242,14 @@ fn self_intersects(m: &Mesh) -> bool {
             m.pos[t[1] as usize],
             m.pos[t[2] as usize],
         ]
+    };
+    let area = |p: [Vec3; 3]| {
+        let c = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
+        0.5 * dot3(c, c).sqrt()
+    };
+    let crosses = |(i, j): (usize, usize), visit: &mut dyn FnMut(f64, f64) -> bool| {
+        let (p, q) = (tri(i), tri(j));
+        tris_cross(p, q).is_some_and(|d| visit(d, area(p).min(area(q))))
     };
     // grid cell = the mean triangle AABB diagonal, so each triangle lands in a
     // handful of cells.
@@ -238,8 +296,11 @@ fn self_intersects(m: &Mesh) -> bool {
             for j in 0..n {
                 if j != i && !share_vertex(m.tris[i], m.tris[j]) {
                     let pair = if i < j { (i, j) } else { (j, i) };
-                    if tested.insert(pair) && tris_cross(tri(pair.0), tri(pair.1)) {
-                        return true;
+                    if !tested.insert(pair) {
+                        continue;
+                    }
+                    if crosses(pair, &mut *visit) {
+                        return;
                     }
                 }
             }
@@ -264,13 +325,15 @@ fn self_intersects(m: &Mesh) -> bool {
                     continue;
                 }
                 let pair = if i < j { (i, j) } else { (j, i) };
-                if tested.insert(pair) && tris_cross(tri(pair.0), tri(pair.1)) {
-                    return true;
+                if !tested.insert(pair) {
+                    continue;
+                }
+                if crosses(pair, &mut *visit) {
+                    return;
                 }
             }
         }
     }
-    false
 }
 
 fn share_vertex(a: [u32; 3], b: [u32; 3]) -> bool {
@@ -284,16 +347,21 @@ fn share_vertex(a: [u32; 3], b: [u32; 3]) -> bool {
 /// volume somewhere and are not crossings. Only a STRICT sign change of the
 /// two endpoints against the other triangle's plane, with a strictly interior
 /// hit, counts.
-fn tris_cross(p: [Vec3; 3], q: [Vec3; 3]) -> bool {
-    edge_through(p, q) || edge_through(q, p)
+/// The answer is the depth of the deeper crossing ([`Crossing::depth`]).
+fn tris_cross(p: [Vec3; 3], q: [Vec3; 3]) -> Option<f64> {
+    match (edge_through(p, q), edge_through(q, p)) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    }
 }
 
-fn edge_through(e: [Vec3; 3], t: [Vec3; 3]) -> bool {
+fn edge_through(e: [Vec3; 3], t: [Vec3; 3]) -> Option<f64> {
     let n = cross3(sub3(t[1], t[0]), sub3(t[2], t[0]));
     let area2 = dot3(n, n);
     if area2 == 0.0 {
-        return false;
+        return None;
     }
+    let mut deepest: Option<f64> = None;
     for (a, b) in [(e[0], e[1]), (e[1], e[2]), (e[2], e[0])] {
         let da = dot3(n, sub3(a, t[0]));
         let db = dot3(n, sub3(b, t[0]));
@@ -310,10 +378,21 @@ fn edge_through(e: [Vec3; 3], t: [Vec3; 3]) -> bool {
             .iter()
             .all(|&(u, v)| dot3(n, cross3(sub3(v, u), sub3(x, u))) > 0.0);
         if inside {
-            return true;
+            // The least move that undoes the crossing: pull the nearer end back to
+            // the plane, or move the edge across the nearest side of the triangle.
+            let to_side = [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
+                .iter()
+                .map(|&(u, v)| {
+                    let (side, r) = (sub3(v, u), sub3(x, u));
+                    let c = cross3(side, r);
+                    (dot3(c, c) / dot3(side, side)).sqrt()
+                })
+                .fold(f64::INFINITY, f64::min);
+            let d = (da.abs().min(db.abs()) / area2.sqrt()).min(to_side);
+            deepest = Some(deepest.map_or(d, |x| x.max(d)));
         }
     }
-    false
+    deepest
 }
 
 fn sub3(a: Vec3, b: Vec3) -> Vec3 {
@@ -353,6 +432,16 @@ pub(crate) fn operand_passes_gate(m: &Mesh) -> bool {
 /// The full input gate, on the WELDED mesh: closed, consistently wound,
 /// non-degenerate in volume, and free of self-crossings.
 fn check_operand(m: &Mesh, which: &str) -> Result<(), String> {
+    check_closed(m, which)?;
+    if self_intersects(m) {
+        return Err(format!("boolean operand {which} self-intersects"));
+    }
+    Ok(())
+}
+
+/// The part of [`check_operand`] that each operand must pass: closed,
+/// consistently wound, and not zero-thickness.
+fn check_closed(m: &Mesh, which: &str) -> Result<(), String> {
     if m.tris.is_empty() {
         return Err(format!("boolean operand {which} has no triangles"));
     }
@@ -361,9 +450,6 @@ fn check_operand(m: &Mesh, which: &str) -> Result<(), String> {
     })?;
     if m.signed_volume() == 0.0 {
         return Err(format!("boolean operand {which} is zero-thickness"));
-    }
-    if self_intersects(m) {
-        return Err(format!("boolean operand {which} self-intersects"));
     }
     Ok(())
 }
@@ -402,7 +488,20 @@ fn check_operand(m: &Mesh, which: &str) -> Result<(), String> {
 /// mesh for no gain.
 fn to_kernel(m: &Mesh, which: &str) -> Result<Operand, String> {
     let w = gated(m);
-    check_operand(&w, which)?;
+    // The kernel's own output is exempt from the crossing test, and from that test
+    // alone (DECISIONS, "The kernel's own output skips the crossing test").
+    if m.is_kernel_output() {
+        check_closed(&w, which)?;
+        if let Some(c) = crossing(&w) {
+            ADMITTED.with(|x| {
+                if x.get().is_none_or(|old| old.depth < c.depth) {
+                    x.set(Some(c));
+                }
+            });
+        }
+    } else {
+        check_operand(&w, which)?;
+    }
     let mesh = MeshGL {
         num_prop: 3,
         vert_properties: w
@@ -746,6 +845,7 @@ fn pair_ids(a: &Mesh, b: &Mesh) -> Option<(Mesh, Mesh, PairBack)> {
         let mut out = Mesh {
             pos: m.pos.clone(),
             tris: m.tris.clone(),
+            kernel_mark: m.kernel_mark, // the same positions and triangles
             ..Mesh::default()
         };
         if ids.iter().any(|&i| i != crate::realize::PROV_UNSET) {
@@ -827,6 +927,12 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
     // here: the repair runs, and every signed island the repair flipped is
     // flipped back, so a cavity stays a cavity.
     recalc_preserve_cavities(&mut out);
+    // An operand can now carry a crossing of the kernel's own making, so the
+    // result proves its topology here, and not at the next boolean, which a last
+    // step does not have.
+    closed_and_oriented(&out)
+        .map_err(|why| format!("the kernel returned an open surface ({why})"))?;
+    out.mark_kernel_output();
     out.field = both_fields(a, b);
     Ok(Some(out))
 }
@@ -1566,6 +1672,74 @@ mod tests {
             }
         }
         assert!(chains > 30, "only {chains} chains reached the second union");
+    }
+
+    /// A rod of radius `r` and length 1.5 through the shaft of
+    /// [`a_long_weld_chain_builds_in_each_order`], in the general pose number `k`.
+    fn tilted_rod(k: usize) -> Mesh {
+        use crate::realize::bm_cone;
+        let u = |j: usize| (((k * 7 + j) as f64) * 0.618_033_988_75).fract();
+        let r = 0.03 + 0.05 * u(1);
+        let mut m = bm_cone(r, r, 1.5, 48);
+        let (t, y, z) = (0.4 + 1.1 * u(2), 6.0 * u(3) - 3.0, 2.0 * u(4) - 1.0);
+        for p in m.pos.iter_mut() {
+            let q = [libm::cos(t) * p[0] + libm::sin(t) * p[2], p[1], libm::cos(t) * p[2] - libm::sin(t) * p[0]];
+            *p = [
+                libm::cos(y) * q[0] - libm::sin(y) * q[1],
+                libm::sin(y) * q[0] + libm::cos(y) * q[1],
+                q[2] + z,
+            ];
+        }
+        m
+    }
+
+    /// REGRESSION (2026-12-28). The kernel's own output can cross itself by about
+    /// 1e-9. The strict test then refused it as the next operand, and one weld
+    /// chain in four did not build. Each chain must build, must be closed, and
+    /// must have one volume for two orders of the union.
+    #[test]
+    fn a_long_weld_chain_builds_in_each_order() {
+        use crate::realize::bm_cone;
+        let mut crossed = 0;
+        for chain in 0..5 {
+            let rods: Vec<Mesh> = (0..6).map(|i| tilted_rod(chain * 6 + i)).collect();
+            let mut volumes = Vec::new();
+            for order in [[0, 1, 2, 3, 4, 5], [4, 2, 0, 5, 1, 3]] {
+                let mut acc = bm_cone(0.5, 0.35, 4.0, 8);
+                for i in order {
+                    acc = boolean(&acc, &rods[i], "union")
+                        .unwrap_or_else(|e| panic!("chain {chain}, rod {i}: {e}"))
+                        .unwrap();
+                    assert!(closed_and_oriented(&acc).is_ok(), "chain {chain}, rod {i}");
+                    crossed += usize::from(self_intersects(&acc));
+                }
+                volumes.push(acc.signed_volume());
+            }
+            assert!((volumes[0] - volumes[1]).abs() < 1e-5, "chain {chain}: {volumes:?}");
+        }
+        assert!(crossed > 0, "the fixture no longer holds the defect");
+    }
+
+    /// The exemption belongs to the kernel's output alone. An edit after the
+    /// boolean ends it, and a pose keeps it.
+    #[test]
+    fn an_edit_ends_the_exemption_of_a_kernel_output() {
+        let a = bm_box([0.0; 3], [1.0; 3]);
+        let b = bm_box([0.5; 3], [2.0; 3]);
+        let mut m = boolean(&a, &b, "union").unwrap().unwrap();
+        assert!(m.is_kernel_output());
+        m.transform(&Mat4::IDENT);
+        assert!(m.is_kernel_output(), "a pose keeps it");
+        let mut moved = m.clone();
+        moved.pos[0][0] += 0.25;
+        assert!(!moved.is_kernel_output(), "a moved vertex ends it");
+        // a concatenation that really crosses is still refused
+        let mut joined = m.clone();
+        joined.extend(&bm_box([0.25; 3], [1.5; 3]));
+        assert!(!joined.is_kernel_output());
+        assert!(boolean(&joined, &bm_box([-5.0; 3], [5.0; 3]), "intersect")
+            .unwrap_err()
+            .contains("self-intersects"));
     }
 
     /// The sum of the absolute areas of the triangles that lie in the plane
