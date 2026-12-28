@@ -116,23 +116,41 @@ The Node figure for evaluation includes the parse and the IR serialization.
 - **Nine untextured cells of the car take about 48 s in one worker.** Three or four
   workers bring that to about 15 s. The median design of the corpus builds in
   0.2 s, so its sheet takes about 2 s. These three are estimates.
-- **The GPU does not help the evaluation.** A debugger took 32 stack samples of the
-  native compile. 31 were inside the `fn`s of the program, usually several calls
-  deep. 19 were inside exact rational arithmetic (`gcd`, big-integer division).
-  This is a small sample: read it as "most" and "about half".
-- **So three different fixes apply,** in this order:
-  1. *Make a call cheaper.* Reuse the result of a `fn` call with the same arguments,
-     and reduce the cost of the exact numbers without a change to any value. This
-     helps every edit, and the first build also.
-  2. *Compute less.* `loft([a, b, c])` (PR #58) replaces most strip points with a few
-     sections.
-  3. *Do not repeat unchanged work.* This is incremental compilation, step 6 of the
-     live-edit plan. It needs the link from a `param` to the values that read it.
-- **Incremental compilation alone does not make every control fast.** A colour
-  control changes little. `wheelbase` or `body_style` changes most of the car, so
-  almost nothing can be reused.
-- **The first task of step 1 is to measure fix 1:** how many `fn` calls repeat, and
-  what the exact numbers cost.
+- **The GPU does not help the evaluation.** The time goes to the program's own
+  functions, on the CPU.
+
+### 6.1 Where the evaluation time goes (measured 2026-12-28, prototypes only)
+
+On the car, one compile makes 474,024 `fn` calls, and 86 % of them repeat an earlier
+call. It parses number literals 1.47 million times, for 286 different literals. In
+90 % of the exact results, both integers fit in 16 bits.
+
+| Prototype, on the car | CPU time of one compile |
+|---|---|
+| none | 4.1 s |
+| reuse the result of a repeated `fn` call | 1.4 s |
+| that, and cheaper exact numbers | 1.0 s |
+
+The IR stayed byte-identical on 668 of 668 programs. The times are native, on a
+loaded machine. The WebAssembly times are not measured.
+
+**Slow animated programs have another cause.** The exporter compiles the whole
+program again for each pose sample: 69 times for `orbital_dock`, 37 for
+`tower_crane`. The two fixes above help these little or not at all.
+
+### 6.2 The order of the fixes
+
+1. **Cheaper exact numbers:** parse each literal once, and convert small fractions
+   with one division. These are small changes, and no value changes.
+2. **Reuse of `fn` results.** A correct key covers each name that the body reads from
+   outside the call, the function that each inner name resolves to, and a part that
+   moves later. The cache must not hide a side effect, and its memory needs a limit.
+   The prototype does not meet all of these conditions.
+3. **`loft([a, b, c])`** (PR #58), so that a program computes fewer points.
+4. **Incremental compilation** (step 6 of the live-edit plan). Its first target is
+   the repeated compile for each pose sample. For controls, it helps one that
+   changes little, such as a colour. It helps little for `wheelbase` or
+   `body_style`, which change most of the car.
 
 Sheet cells use the untextured mesh first and add small textures when they are ready.
 
