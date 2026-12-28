@@ -42,8 +42,12 @@
 //   op "supersede"       { gen }   — a newer build started; drop older ones
 //   op "session_open"    { gen, source, path, params, overlays } — compile
 //                        once, answer the `ir` envelope
+//   op "session_motion_step" { gen } — make some of the joint rests that the
+//                        tracks and the clip read, at most one compile;
+//                        answers `{ more }`
 //   op "session_tracks"  { gen, samples } — the `tracks` envelope
-//   op "session_realize" { gen, stage: "mesh" | "preview" | "full", target, size }
+//   op "session_realize" { gen, stage: "rest" | "mesh" | "preview" | "full",
+//                        target, size }
 //   op "session_bake_begin"  { gen, target } — plan the STAGED full bake;
 //                        answers `{ steps }`
 //   op "session_bake_step"   { gen, index } — bake the rasters of material `index`
@@ -120,7 +124,7 @@ function realizeReply(out) {
     return { ok: false, error: review.error || "the realizer produced no mesh" };
   }
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
-    code: "B-SKIP", msg: p.error, parts: [p.name],
+    code: "E-DROP", stage: "build", msg: p.error, parts: [p.name],
   }));
   // The realizer's OWN advisories — the `W-ANIM-*` set (`aitna-wasm/src/realize.rs`)
   // that says which declared channels the exported clip does not carry. This
@@ -132,6 +136,7 @@ function realizeReply(out) {
   for (const a of review.advisories || []) {
     advisories.push({
       code: a.code,
+      stage: a.stage,
       msg: a.message || a.msg || "",
       parts: Array.isArray(a.parts) ? a.parts : [],
       channel: a.channel || "",
@@ -156,6 +161,8 @@ function realizeReply(out) {
       advisories,
       target: review.target || null,
       animation: review.animation || null,
+      // What a first frame leaves out (`BuildSession::realize_rest`).
+      omits: review.omits || [],
     },
     transfer: [glb.buffer],
   };
@@ -214,6 +221,10 @@ function mergeTimings(finish, steps) {
     unstaged_ms: sum("unstaged_ms"),
     stages: [...stages.values()],
     spans: [...steps, finish].flatMap((r) => r.spans || []),
+    joint_rests: {
+      shared: [...steps, finish].reduce((a, r) => a + (r.joint_rests?.shared || 0), 0),
+      alone: [...steps, finish].reduce((a, r) => a + (r.joint_rests?.alone || 0), 0),
+    },
   };
 }
 
@@ -237,7 +248,19 @@ function sessionOp(mod, msg) {
     return { ok: true, value: {} };
   }
   if (!s) return STALE;
-  if (op === "session_tracks") return { json: s.channel_tracks(msg.samples || 0) };
+  // The motion (the tracks and the clip) is STAGED as the full bake below is: one
+  // message for each compile, so a newer edit waits for at most one.
+  if (op === "session_motion_step") {
+    const t = s.motion_step();
+    if (t) (session.motionTimings ||= []).push(JSON.parse(t));
+    return { ok: true, value: { more: !!t } };
+  }
+  if (op === "session_tracks") {
+    const value = JSON.parse(s.channel_tracks(msg.samples || 0));
+    if (value.error) return { ok: false, error: value.error };
+    if (value.timings) value.timings = mergeTimings(value.timings, session.motionTimings || []);
+    return { ok: true, value };
+  }
   // The STAGED full bake (live-edit plan, step 2 follow-up): `begin` plans it
   // and returns the stage count, each `step` bakes ONE material, and `finish`
   // writes the GLB, whose bytes equal those of `session_realize` "full". Each
@@ -261,7 +284,8 @@ function sessionOp(mod, msg) {
   }
   if (op === "session_realize") {
     const target = msg.target || "generic";
-    const out = msg.stage === "mesh" ? s.realize_mesh(target)
+    const out = msg.stage === "rest" ? s.realize_rest(target)
+      : msg.stage === "mesh" ? s.realize_mesh(target)
       : msg.stage === "preview" ? s.realize_preview(target, msg.size)
       : s.realize_full(target);
     return realizeReply(out);
@@ -269,7 +293,7 @@ function sessionOp(mod, msg) {
   return { ok: false, error: `unknown op ${op}` };
 }
 
-const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_tracks",
+const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_tracks",
   "session_realize", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
 
 self.onmessage = async (ev) => {
@@ -330,7 +354,7 @@ self.onmessage = async (ev) => {
     } else if (op === "version") {
       self.postMessage({ id, ok: true, value: { version: mod.version(),
         realize_arity: mod.realize_glb_with_overlays.length,
-        session: typeof mod.BuildSession === "function" } });
+        session: typeof mod.BuildSession?.prototype?.realize_rest === "function" } });
       return;
     } else {
       self.postMessage({ id, ok: false, error: `unknown op ${op}` });

@@ -65,7 +65,7 @@ Three layers: **`aitna.run_tests`** (type checker / diagnostics / parse — incl
 suppression and the `E-ANIM`/`I-CARRY`/`I-MOUNT` edge cases); **`aitna.bpy
 .test_eval`** (AST→Geo IR, the tricky parse cases like `a - b` vs `a(-b)` and
 `-deg(20)`, and `aitna-ignore` scoping — pure Python, no Blender); **`aitna.bpy
-.test_geo`** (RUNS IN BLENDER: asserts `B-CARRY`/`B-ZFIGHT`/`B-HIDDEN` fire on
+.test_geo`** (RUNS IN BLENDER: asserts `I-CARRY`/`W-ZFIGHT`/`I-HIDDEN` fire on
 the right synthetic cases, the tier scoping, and suppression). These caught
 three real bugs on first run — an evaluator name-shadow, a suppression-code regex
 gap, and inward box normals — so keep them green.
@@ -105,13 +105,13 @@ split by layer:
 - **`I-CARRY`** (symbolic, in the checker, default-on improve): a part *attached*
   onto a joint's moving target but left outside its subtree. Verifies a DECLARED
   mount; zero geometry, zero false positives; runs without Blender.
-- the **`B-*` build-tier geometry review** (needs real meshes, so it lives here,
-  not in the type checker — hence `B-`, distinct from the checker's `E-/W-/I-/S-`),
+- the **geometry review** (needs real meshes, so it lives here, not in the type
+  checker; its codes have the same severity prefixes, and `stage` tells them apart),
   selected by **`--geo-check off|standard|intensive`** (default `standard`). All
-  `B-*` codes are suppressible with `# aitna-ignore: B-…` on the relevant part's
+  `W-` and `I-` codes are suppressible with `# aitna-ignore: W-…` on the relevant part's
   line (or `-file`).
   - **`standard`** (DEFAULT): cheap quality checks —
-    - **`B-CARRY`** — UNDECLARED carry miss: a part centred on a moving target,
+    - **`I-CARRY`** — UNDECLARED carry miss: a part centred on a moving target,
       rising above its top and vertically touching it (not floating → not a
       gimbal; centred → not a side bracket), yet not carried. **Scoped to
       animated joints** (declared `animate` / the `--anim` target), so it skips
@@ -119,15 +119,15 @@ split by layer:
       oriented (Z-up) — the "above + seated" prior keeps FPs low but won't catch
       sideways/hanging mounts; that orientation-free coverage is the symbolic
       layer's job (`I-CARRY`/`I-MOUNT` key off authored connection, not gravity).
-    - **`B-ZFIGHT`** — coincident COPLANAR faces from two parts that BOTH face
+    - **`W-ZFIGHT`** — coincident COPLANAR faces from two parts that BOTH face
       into air (a stripe flush on a floor): a visible flicker. Signed-normal
       buckets (so a hidden back-to-back interface doesn't match) + an exterior
       test (so a part's underside resting on another's top doesn't either). On
       the corpus: 3 genuine flags, no false positives.
-  - **`intensive`**: full audit — `B-CARRY` on EVERY joint (catches
+  - **`intensive`**: full audit — `I-CARRY` on EVERY joint (catches
     organizational misses whose *rendered output is unchanged*, e.g. loader_arm's
-    `gripper_palm` on a non-animated elbow) **+** `B-HIDDEN` (a part fully
-    enclosed in another solid — invisible, wasted geometry) **+** `B-OVERLAP`
+    `gripper_palm` on a non-animated elbow) **+** `I-HIDDEN` (a part fully
+    enclosed in another solid — invisible, wasted geometry) **+** `W-OVERLAP`
     (an informational count of interpenetrating part-pairs, not a per-pair
     warning). Opt-in: noisier and O(parts²).
   - **`off`** — no geometric review.

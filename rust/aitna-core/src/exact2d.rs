@@ -1,5 +1,5 @@
 //! Exact coplanarity and the exact coincident region — the shared kernel of
-//! `B-ZFIGHT`, ported from `aitna/coplanar.py`.
+//! `W-ZFIGHT`, ported from `aitna/coplanar.py`.
 //!
 //! Read `aitna/coplanar.py`'s module docstring first: it is the normative
 //! description of BOTH kernels, and every function here is named after its
@@ -8,7 +8,7 @@
 //! * a face's plane is the CANONICAL exact integer tuple `(A, B, C, D)` with
 //!   `gcd = 1` and `(A, B, C)` a positive multiple of the winding normal, so
 //!   two faces are coplanar AND co-facing exactly when their keys are equal
-//!   (DECISIONS, "B-ZFIGHT coplanarity is an exact predicate; the rounded key
+//!   (DECISIONS, "W-ZFIGHT coplanarity is an exact predicate; the rounded key
 //!   is a filter" — grouping on the exact key is the limit of a filter that
 //!   cannot hide a pair, so the rounded key survives only in the message);
 //! * the coincident region is never BUILT and needs no polygon boolean: every
@@ -17,7 +17,7 @@
 //!   erases its triangulation;
 //! * the probes are the canonical vertical slab decomposition of that region —
 //!   a function of the region alone, so both kernels probe the same points
-//!   (DECISIONS, "B-ZFIGHT exposure reads the exact coincident region, not one
+//!   (DECISIONS, "W-ZFIGHT exposure reads the exact coincident region, not one
 //!   probe per face").
 //!
 //! # Why this crate carries its own big integer

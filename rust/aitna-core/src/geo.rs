@@ -237,7 +237,7 @@ pub struct SegEnds(pub Option<[[crate::exactnum::Exact; 3]; 2]>);
 #[allow(clippy::large_enum_variant)]
 pub enum Geo {
     /// A row-major 4×4 matrix (`geo_to_json` tags `Mat4` specially). `x` is
-    /// its exact form (`B-ZFIGHT` Part 2): `m` is then
+    /// its exact form (`W-ZFIGHT` Part 2): `m` is then
     /// its lowering, and the 6.0 wire writes the chain in its place
     /// ([`crate::wire6`]).
     Mat4 {

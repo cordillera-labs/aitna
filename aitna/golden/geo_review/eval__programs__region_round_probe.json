@@ -1,58 +1,51 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "bracket"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "grown"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "lid"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "link"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "rail"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "stretch"
       ],
       "suppressed": false
     },
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "turned"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "tyre"
       ],
       "suppressed": false
     }

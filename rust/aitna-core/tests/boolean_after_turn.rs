@@ -33,8 +33,6 @@ fn a_turned_boolean_is_the_turn_of_the_boolean() {
             ("", " |> rotx(0.3) |> move((1, 2, 3))"),
             ("", " |> rotate(1.3, (1, 1, 0))"),
             ("", " |> rotz(0.4) |> rotx(2)"),
-            // the extrusion keeps its height under a scale, so the solid is not
-            // the unscaled one times 8
             (" |> scale(2)", " |> roty(0.7)"),
         ] {
             let still = part(scale, which).unwrap();

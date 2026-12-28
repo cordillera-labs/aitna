@@ -1,4 +1,4 @@
-//! The `B-ZFIGHT` exact-kernel differential — Rust side.
+//! The `W-ZFIGHT` exact-kernel differential — Rust side.
 //!
 //! `crate::exact2d` and `aitna/coplanar.py` must answer IDENTICALLY on
 //! identical face inputs. `grammar_freeze/coplanar_cases.json` holds the

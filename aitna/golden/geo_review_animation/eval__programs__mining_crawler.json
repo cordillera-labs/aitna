@@ -1,7 +1,39 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
+      "code": "I-LOOSE",
+      "parts": [
+        "cab",
+        "chassis"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cab",
+        "strobe"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cab",
+        "visor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "chassis",
+        "deck"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
       "depth": 0.02953803277916589,
       "parts": [
         "digger_arm__bucket",
@@ -11,7 +43,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.019999996109399565,
       "parts": [
         "rig_l__ram",
@@ -21,7 +53,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.019999996109399565,
       "parts": [
         "rig_r__ram",
@@ -31,39 +63,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
-      "parts": [
-        "cab",
-        "chassis"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "cab",
-        "strobe"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "cab",
-        "visor"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "chassis",
-        "deck"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "cab",

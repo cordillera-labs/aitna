@@ -14,7 +14,7 @@ checking clearances at full extension is usually the point.
 
 Used throughout the Reroute wall-pusher work: verifying the stowed pad cleared a
 robot's footprint, confirming a swept feed line landed on the block face rather than
-in mid-air, and turning "B-OVERLAP: 'a'+'b'" into an actual number.
+in mid-air, and turning "W-OVERLAP: 'a'+'b'" into an actual number.
 """
 import os
 import sys

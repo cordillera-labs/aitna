@@ -724,7 +724,7 @@ ASSETS = [
 
     # ---- r33: FINISH ON A SEATED PART'S OWN FACE. Validates the engine fix — a face-
     #      region finish (`planar on P`/`cap on P`) on a part that is `attach`ed now lands
-    #      on the SEATED faces (was B-FINISH-EMPTY: the plane was charted in the part's
+    #      on the SEATED faces (was W-FINISH-EMPTY: the plane was charted in the part's
     #      pre-attach frame). Each brief's natural authoring seats a part on a host AND
     #      gives that seated part a DISTINCT finish on its OWN top face. No construct
     #      named. Graded by build + look: the seated part's top face is painted. ----

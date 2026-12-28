@@ -152,6 +152,14 @@ table is brief §3.3; this section states the ones the checker decides):
 Γ ⊢ a |> scale … : S{Φ \ {Field}}       (keep Faces/Edges/Planar/Closed; DROP Field)
 ```
 
+**A transform moves the whole denotation.** `⟦a |> scale(s)⟧ = S·⟦a⟧`, where `S` is the linear map of
+`s`. So a scale also scales each length that `a` holds: the height of an `extrude`, the thickness of a
+`thicken` or a `shell`, the distance of an `offset`, the size of a `bevel` or a `round`, the radius of
+a blend, and the `gap:` of a `fracture`. `disc(1) |> extrude(1) |> scale(2)` is 4 wide and 2 high. For
+a solid, `volume(a |> scale(s)) = |det S| · volume(a)`. Under a non-uniform scale such a length has one
+value for each direction: `cube(1) |> bevel(0.1) |> scale((1, 1, 2))` has chamfers that are twice as
+high as they are wide. To keep a length, write it after the `scale`.
+
 Each transform requires its arguments: `rotate` takes two, each other transform takes
 one, and `scale` takes one factor or one VECTOR of factors. `extrude` requires its
 height. The checker refuses a missing argument, and the evaluator refuses it with the
@@ -387,7 +395,7 @@ faces from X                  : X:Solid → Group(Surface{OneSided,Edges})      
       first item of a `weld`. A corner belongs to the first operand around its vertex.
 faces s made:w · faces from X made:w : → Group(Surface{OneSided,Edges})   w ∈ {bevel, round}
     † only the faces that the op `w` made on the operand; it combines with `normal:`.
-      Another word is `E-ARG`. A filter that matches no face is `B-FINISH-EMPTY`. The
+      Another word is `E-ARG`. A filter that matches no face is `W-FINISH-EMPTY`. The
       faces have no chart, so they take a `finish` and no mount. The seam of a
       `weld(fillet:)` has no such word: a remesh makes it, and it drops the operands.
 cylindrical|conical|spherical on s axis:(v) : s:Solid → Surface{OneSided,Edges} (curved face; NON-Planar)
@@ -572,7 +580,7 @@ SOLID loft of three or more sections is its centroid.
 sections (§3.7.1), and 10 steps between two sections (1 when `ruled`). A quad starts at
 the lower section and the lower sample, `[S(k, r), S(k+1, r), S(k+1, r+1), S(k, r+1)]`.
 Its bounds are the bounds of the loft. A wall that passes through itself is the build
-advisory `B-LOFT-CROSS`.
+advisory `W-LOFT-CROSS`.
 
 **Rounded corners of a flat region.** `round(r)` of a `Surface{Planar}` puts an arc of
 radius `r`, tangent to both edges, at every corner between two straight edges, convex or
@@ -1420,7 +1428,7 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
     the host face's CURRENT material (a prior finish, bare clay, or an earlier
     decal — stacked decals layer in source order). Where the mask is 0 the base
     shows through unchanged. Metric host only (flat/cap/cylinder wall); a
-    non-metric/uncharted host paints nothing (`B-FINISH-EMPTY`, mirroring
+    non-metric/uncharted host paints nothing (`W-FINISH-EMPTY`, mirroring
     relief's build-time drop). `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
     un-raised path.
@@ -1887,7 +1895,7 @@ mountable analytic surface.
 
 **Two rows named out loud.** A flat face on a CONCAVE host insets 0 — no
 placement of a flat face inside a bore touches everywhere, so the rim buries and
-`B-OVERLAP` reports the depth, which is the observable failure. A convex face
+`W-OVERLAP` reports the depth, which is the observable failure. A convex face
 that CONFORMS to a concave host insets 0 as well, and the definition gives that
 without a special case.
 

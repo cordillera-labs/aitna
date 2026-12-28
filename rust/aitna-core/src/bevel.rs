@@ -1065,7 +1065,7 @@ fn ear_clip(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2]) -> Option<Vec<[u32; 3]>
 /// A bevel moves a boundary vertex INSIDE its own region's plane. It must not
 /// move it ALONG that plane's normal: the reference's modifier rounds the edge
 /// band and leaves the rest of the face on the face's original plane, and the
-/// exact plane key (`exact2d::face_plane`) that `B-ZFIGHT` reads is destroyed
+/// exact plane key (`exact2d::face_plane`) that `W-ZFIGHT` reads is destroyed
 /// by a single ULP of drift along the normal.
 ///
 /// The offset `w/s · (â + b̂)` is in the plane in EXACT arithmetic, because `â`
@@ -1084,7 +1084,7 @@ fn ear_clip(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2]) -> Option<Vec<[u32; 3]>
 /// that coordinate still agrees, and the face keys to ONE plane — the same
 /// plane the UNBEVELED face keyed to. Measured on `bench_grinder`: the wheel's
 /// beveled cap goes from 46 distinct keys over 46 facets to the split the
-/// unbeveled cylinder already had, and the `B-ZFIGHT` against the spindle
+/// unbeveled cylinder already had, and the `W-ZFIGHT` against the spindle
 /// returns.
 ///
 /// An OBLIQUE region gets no such guarantee, and cannot: no rounding of
