@@ -40,3 +40,23 @@ top = shape {
         assert_eq!(p["slots"][0]["name"], want, "{name}");
     }
 }
+
+/// AF-66: one clock turns an arm AND blinks a lamp.
+#[test]
+fn a_coupled_channel_also_animates_a_material() {
+    let env = run(
+        "anim",
+        "coupled",
+        "d = shape {
+  param cycle: angle in 0..tau = 0
+  part lamp = cube(0.1)
+  part arm = cube(0.1) |> move((1, 0, 0))
+  joint turn_arm = hinge arm to:(axis(segment((1, 0, 0), (1, 0, 1)))) -> a = cycle
+  finish lamp with: material(emission: (1, 0, 0), emission_strength: 1 + sin(cycle))
+  animate cycle loop period: 4
+}
+",
+    );
+    assert_eq!(env["channels"]["coupled"], serde_json::json!(["cycle"]));
+    assert_eq!(env["channels"]["material"], serde_json::json!(["cycle"]));
+}

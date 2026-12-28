@@ -2283,7 +2283,8 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
         each joint's DOF magnitude (E.dof_values), so a sub-shape's `gait(phase)`
         resolves in its own scope.
       * material    — (name, meta): a param that feeds a `finish` MATERIAL (an
-        emission/colour/alpha channel). Keyframed by re-evaluating the material
+        emission/colour/alpha channel). A `coupled` channel that also feeds one is
+        in both lists. Keyframed by re-evaluating the material
         manifest per frame and writing the Principled inputs — no mesh rebuild, so
         it composes natively with the rig (a pulsing light on a spinning part).
       * geom        — (name, meta): a param that feeds geometry (a rigid transform
@@ -2368,6 +2369,8 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
             targets = [jn for jn in drivers[name] if jn in rig]
             (coupled if targets else geom).append(
                 (name, meta, targets) if targets else (name, meta))
+            if targets and name in mat_drivers:   # one clock can turn an arm AND
+                material.append((name, meta))     # blink a lamp
         elif name in mat_drivers:       # feeds a finish material → keyframe appearance
             material.append((name, meta))
         else:

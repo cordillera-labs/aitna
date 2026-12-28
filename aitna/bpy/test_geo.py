@@ -1345,6 +1345,32 @@ def test_finish_subpart():
         FAIL.append(f"finish instance.part: raised {type(exc).__name__}: {exc}")
 
 
+def test_coupled_material_channel():
+    """One clock turns an arm AND blinks a lamp: the channel is `coupled` and
+    `material` (AF-66)."""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+d = shape {
+  param cycle: angle in 0..tau = 0
+  part lamp = cube(0.1)
+  part arm = cube(0.1) |> move((1, 0, 0))
+  joint turn_arm = hinge arm to:(axis(segment((1, 0, 0), (1, 0, 1)))) -> a = cycle
+  finish lamp with: material(emission: (1, 0, 0), emission_strength: 1 + sin(cycle))
+  animate cycle loop period: 4
+}
+"""
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "d"
+        nodes = _parse(src)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
+        _objs, rig = Rnd.build(nodes, {})
+        got = [[c[0] for c in b] for b in Rnd.resolve_channels(sd, rig, None, nodes, None)]
+        (PASS if got == [[], ["cycle"], ["cycle"], []] else FAIL).append(
+            f"a coupled channel also animates a material {got}")
+    except Exception as exc:
+        FAIL.append(f"coupled material channel: raised {type(exc).__name__}: {exc}")
+
+
 # --- B-OVERLAP means PENETRATION, never contact: a flush stack (the attach-seat
 # geometry) must stay silent; a block half-buried in the floor must be named.
 OV_FLUSH = """
@@ -6306,6 +6332,7 @@ def main():
     test_subshape_finish_inherit_override()
     test_subshape_finish_names_and_seat()
     test_finish_subpart()
+    test_coupled_material_channel()
     test_material_channel_anim()
     test_material_cycle_anim()
     test_cycle_survives_transform()
