@@ -3147,7 +3147,7 @@ top = shape {
 exporter bakes the place of each copy into its vertices, so the buffers differ and no
 later step can share them. glTF lets three nodes share one mesh. The cheatsheet calls the
 result of `place` an `InstancedMesh`. In `iris_hatch`, the seven blades without the cap
-are one shape of 0.24 MB, written seven times.
+are one shape of 0.33 MB, written seven times.
 
 **Proposed fix.** Keep the mesh of a stamped part in the axes of its unit, put the stamp
 into the node, and let equal parts share one `meshes` entry.
@@ -3212,7 +3212,7 @@ nothing.
 
 ---
 
-## AF-123 — the first frame in the IDE waits for 48 compiles of the animation
+## AF-123 — the first frame in the IDE waits for 41 to 65 compiles of the animation
 
 **Kind:** speed · found with AF-120 (2026-12-28) · IDE and Rust
 
@@ -3225,9 +3225,9 @@ adds 24 more compiles. Measured on one machine:
 | asset | compiles | first frame |
 |---|---|---|
 | `portal_harbor_crane` | 49 | 6.95 s |
-| `iris_hatch`, an early version | 42 | 4.5 s |
-| the same, its lamps read `aperture` too | 66 | 6.7 s |
-| the same, without its `animate` line | 1 | 1.0 s |
+| `iris_hatch` | 42 | 4.4 s |
+| an early `iris_hatch` whose lamps read `aperture` too | 66 | 6.7 s |
+| `iris_hatch` without its `animate` line | 1 | 0.9 s |
 
 **Why the shortcut does not apply.** `compile::joint_rests` serves all the keys with one
 compile when `dof_reach::dof_only` accepts the param. It refuses the hatch twice. The
@@ -3250,7 +3250,7 @@ of the unit, and through the body of a pure `fn`.
 twice for each part, joint and finish of each copy, and that function counts the lines
 from byte 0. In a profile of one compile of `iris_hatch` (`valgrind --tool=callgrind`),
 `source_ref_value` is 30 % of `compile_static_in`. The cost is the number of records times
-the size of the file, so a comment makes each compile slower. AF-123 multiplies it by 48.
+the size of the file, so a comment makes each compile slower. AF-123 multiplies it.
 
 **Proposed fix.** One table of line starts per source, and a binary search.
 
