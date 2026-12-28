@@ -642,6 +642,77 @@ pub fn channel_tracks(
     })
 }
 
+/// Run the build-time GEOMETRY REVIEW (`aitna_core::review`) over a buffer's
+/// entry-point shape at one tier: the `aitna review --json` envelope, field for
+/// field (`Review::envelope`). `not_run` names each rule that the tier asks for
+/// and that this core did not complete, so a caller never reads "not measured"
+/// as "clean".
+///
+/// Arguments read like [`ir_wire`]'s; `tier` is `off`, `standard`, `animation`
+/// or `mechanism`. The review realizes every part again, and the call blocks its
+/// thread until it ends: the IDE gives it a worker of its own. A refusal answers
+/// `{ "error": "…" }`, not an exception.
+#[wasm_bindgen]
+pub fn review_module(
+    src: &str,
+    path: &str,
+    params_json: &str,
+    overlays_json: &str,
+    tier: &str,
+) -> Result<String, JsError> {
+    with_timings(|| {
+        let refuse = |msg: String| Ok(serde_json::json!({ "error": msg }));
+        let Some(tier) = aitna_core::review::Tier::parse(tier) else {
+            return refuse(format!("unknown review tier {tier:?}"));
+        };
+        let params = match aitna_core::compile::params_from_json(params_json) {
+            Ok(p) => p,
+            Err(e) => return refuse(format!("params: {e}")),
+        };
+        let (resolver, base_dir) = workspace(path, overlays_json)?;
+        let prog = match aitna_core::parse(src) {
+            Ok(p) => p,
+            Err(e) => return refuse(format!("parse: {}", e.message())),
+        };
+        let (shape, body) = match aitna_core::ide::pick_shape(&prog, path, None) {
+            Ok(s) => s,
+            Err(msg) => return refuse(msg),
+        };
+        // The seat-decline collector is open around the compile: that is the
+        // only moment when the evidence of `B-SEAT-APPROX` exists.
+        let (compiled, declines) = aitna_core::seat_declines::collect(|| {
+            aitna_core::compile::compile_static_with_params(
+                shape,
+                body,
+                src,
+                Some(path),
+                &params,
+                &prog,
+                Some(base_dir.as_path()),
+                &resolver,
+            )
+        });
+        let ir = match compiled {
+            Ok(ir) => ir,
+            Err(msg) => return refuse(msg),
+        };
+        let motion = aitna_core::review::Motion {
+            shape,
+            body,
+            src,
+            source: Some(path),
+            params: &params,
+            program: &prog,
+            base_dir: Some(base_dir.as_path()),
+            resolver: &resolver,
+        };
+        let out = aitna_core::review::review(
+            &ir, body, tier, &declines, Some(&motion), Default::default(),
+        );
+        Ok(out.envelope(path, shape, tier))
+    })
+}
+
 /// Read an `aitna_ir` wire string and re-emit it in canonical form (validates
 /// the version + normalizes formatting). Round-trips byte-for-byte on
 /// well-formed wire; a wrong major or malformed JSON throws.

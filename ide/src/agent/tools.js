@@ -13,7 +13,7 @@
  *   setSource(text)              -> { ok, diagnostics }        (applies + checks)
  *   check()                      -> { parsed, diagnostics }
  *   editSource(op, args)         -> { ok, source?, error?, … } (checker-gated)
- *   realizeSummary()             -> { parts:[{name,aabb}], advisories, … }
+ *   realizeSummary()             -> { parts:[{name,aabb}], advisories, not_run, … }
  *   outline()                    -> the parse-only structure tree
  *   probe(line, col)             -> the literal's meaning, or null
  *   applyRewrite(op, args)       -> { ok, error? }
@@ -106,7 +106,8 @@ export const TOOL_SPECS = [
     description:
       "Build the mesh and report a SUMMARY: one row per realized part with its "
       + "rest-pose world bounding box, plus the physical-review advisories (B-* codes: "
-      + "floating parts, z-fighting, dropped parts). Call it to verify that the form "
+      + "floating parts, z-fighting, dropped parts, parts that clash in motion). `not_run` "
+      + "names each rule that was NOT measured: do not read its silence as clean. Call it to verify that the form "
       + "you authored has the size, position and contact you intended. It never "
       + "returns raw geometry.",
     input_schema: OBJ({}),
@@ -285,6 +286,11 @@ export function compactRealize(summary) {
     })), MAX_PARTS),
     advisories: clampList((summary.advisories || []).map((a) => ({
       code: a.code, parts: a.parts, msg: clampText(a.msg, 200),
+    })), MAX_ADVISORIES),
+    // The rules that gave no answer: an empty advisory list is clean only when
+    // this list is empty too.
+    not_run: clampList((summary.not_run || []).map((n) => ({
+      code: n.code, reason: n.reason, msg: clampText(n.msg, 200),
     })), MAX_ADVISORIES),
   };
 }

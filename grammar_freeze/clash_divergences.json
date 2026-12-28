@@ -1,0 +1,572 @@
+{
+ "_": "The pinned B-CLASH divergences of grammar_freeze/geo_review_equiv.py, by rung, asset and reason. DIVERGENCE_REASONS there states each reason and its measurement. Delete a pin the day its reason is fixed: a pin that no longer fires fails the gate.",
+ "pins": {
+  "animation": {
+   "aitna/eval/programs/banked_racetrack.aitna": {
+    "clash-rest-dropped": [
+     ["lights__0__end_cap", "lights__0__lens"],
+     ["lights__0__lens", "lights__1__end_cap"],
+     ["lights__0__lens", "lights__1__lens"],
+     ["lights__6__end_cap", "lights__6__lens"]
+    ]
+   },
+   "aitna/eval/programs/block_and_tackle.aitna": {
+    "clash-probe-miss": [
+     ["chain_falls__10__link_body", "chain_falls__11__link_body"],
+     ["chain_falls__10__link_body", "chain_falls__13__link_body"],
+     ["chain_falls__10__link_body", "chain_falls__15__link_body"],
+     ["chain_falls__10__link_body", "chain_falls__17__link_body"],
+     ["chain_falls__10__link_body", "chain_falls__19__link_body"],
+     ["chain_falls__10__link_body", "chain_falls__21__link_body"],
+     ["chain_falls__10__link_body", "chain_falls__23__link_body"],
+     ["chain_falls__10__link_body", "chain_falls__25__link_body"],
+     ["chain_falls__10__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__10__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__10__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__10__link_body", "chain_falls__7__link_body"],
+     ["chain_falls__10__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__13__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__15__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__17__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__19__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__21__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__23__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__25__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__6__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__8__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__12__link_body", "chain_falls__13__link_body"],
+     ["chain_falls__12__link_body", "chain_falls__15__link_body"],
+     ["chain_falls__12__link_body", "chain_falls__17__link_body"],
+     ["chain_falls__12__link_body", "chain_falls__19__link_body"],
+     ["chain_falls__12__link_body", "chain_falls__21__link_body"],
+     ["chain_falls__12__link_body", "chain_falls__23__link_body"],
+     ["chain_falls__12__link_body", "chain_falls__25__link_body"],
+     ["chain_falls__12__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__12__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__12__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__12__link_body", "chain_falls__7__link_body"],
+     ["chain_falls__12__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__14__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__16__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__18__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__20__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__22__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__24__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__26__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__6__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__8__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__14__link_body", "chain_falls__15__link_body"],
+     ["chain_falls__14__link_body", "chain_falls__17__link_body"],
+     ["chain_falls__14__link_body", "chain_falls__19__link_body"],
+     ["chain_falls__14__link_body", "chain_falls__21__link_body"],
+     ["chain_falls__14__link_body", "chain_falls__23__link_body"],
+     ["chain_falls__14__link_body", "chain_falls__25__link_body"],
+     ["chain_falls__14__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__14__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__14__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__14__link_body", "chain_falls__7__link_body"],
+     ["chain_falls__14__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__15__link_body", "chain_falls__16__link_body"],
+     ["chain_falls__15__link_body", "chain_falls__18__link_body"],
+     ["chain_falls__15__link_body", "chain_falls__20__link_body"],
+     ["chain_falls__15__link_body", "chain_falls__22__link_body"],
+     ["chain_falls__15__link_body", "chain_falls__24__link_body"],
+     ["chain_falls__15__link_body", "chain_falls__26__link_body"],
+     ["chain_falls__15__link_body", "chain_falls__6__link_body"],
+     ["chain_falls__15__link_body", "chain_falls__8__link_body"],
+     ["chain_falls__15__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__16__link_body", "chain_falls__17__link_body"],
+     ["chain_falls__16__link_body", "chain_falls__19__link_body"],
+     ["chain_falls__16__link_body", "chain_falls__21__link_body"],
+     ["chain_falls__16__link_body", "chain_falls__23__link_body"],
+     ["chain_falls__16__link_body", "chain_falls__25__link_body"],
+     ["chain_falls__16__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__16__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__16__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__16__link_body", "chain_falls__7__link_body"],
+     ["chain_falls__16__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__17__link_body", "chain_falls__18__link_body"],
+     ["chain_falls__17__link_body", "chain_falls__20__link_body"],
+     ["chain_falls__17__link_body", "chain_falls__22__link_body"],
+     ["chain_falls__17__link_body", "chain_falls__24__link_body"],
+     ["chain_falls__17__link_body", "chain_falls__26__link_body"],
+     ["chain_falls__17__link_body", "chain_falls__6__link_body"],
+     ["chain_falls__17__link_body", "chain_falls__8__link_body"],
+     ["chain_falls__17__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__18__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__18__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__18__link_body", "chain_falls__7__link_body"],
+     ["chain_falls__18__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__19__link_body", "chain_falls__20__link_body"],
+     ["chain_falls__19__link_body", "chain_falls__22__link_body"],
+     ["chain_falls__19__link_body", "chain_falls__24__link_body"],
+     ["chain_falls__19__link_body", "chain_falls__26__link_body"],
+     ["chain_falls__19__link_body", "chain_falls__6__link_body"],
+     ["chain_falls__19__link_body", "chain_falls__8__link_body"],
+     ["chain_falls__19__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__20__link_body", "chain_falls__21__link_body"],
+     ["chain_falls__20__link_body", "chain_falls__23__link_body"],
+     ["chain_falls__20__link_body", "chain_falls__25__link_body"],
+     ["chain_falls__20__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__20__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__20__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__20__link_body", "chain_falls__7__link_body"],
+     ["chain_falls__20__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__21__link_body", "chain_falls__22__link_body"],
+     ["chain_falls__21__link_body", "chain_falls__24__link_body"],
+     ["chain_falls__21__link_body", "chain_falls__26__link_body"],
+     ["chain_falls__21__link_body", "chain_falls__6__link_body"],
+     ["chain_falls__21__link_body", "chain_falls__8__link_body"],
+     ["chain_falls__21__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__22__link_body", "chain_falls__23__link_body"],
+     ["chain_falls__22__link_body", "chain_falls__25__link_body"],
+     ["chain_falls__22__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__22__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__22__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__22__link_body", "chain_falls__7__link_body"],
+     ["chain_falls__22__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__23__link_body", "chain_falls__24__link_body"],
+     ["chain_falls__23__link_body", "chain_falls__25__link_body"],
+     ["chain_falls__23__link_body", "chain_falls__26__link_body"],
+     ["chain_falls__23__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__23__link_body", "chain_falls__6__link_body"],
+     ["chain_falls__23__link_body", "chain_falls__8__link_body"],
+     ["chain_falls__23__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__24__link_body", "chain_falls__25__link_body"],
+     ["chain_falls__24__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__24__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__24__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__24__link_body", "chain_falls__7__link_body"],
+     ["chain_falls__24__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__25__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__25__link_body", "chain_falls__6__link_body"],
+     ["chain_falls__25__link_body", "chain_falls__8__link_body"],
+     ["chain_falls__25__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__26__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__26__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__26__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__26__link_body", "chain_falls__7__link_body"],
+     ["chain_falls__26__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__27__link_body", "chain_falls__6__link_body"],
+     ["chain_falls__27__link_body", "chain_falls__8__link_body"],
+     ["chain_falls__27__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__3__link_body", "chain_falls__4__link_body"],
+     ["chain_falls__3__link_body", "chain_falls__6__link_body"],
+     ["chain_falls__3__link_body", "chain_falls__8__link_body"],
+     ["chain_falls__5__link_body", "chain_falls__6__link_body"],
+     ["chain_falls__5__link_body", "chain_falls__8__link_body"],
+     ["chain_falls__6__link_body", "chain_falls__7__link_body"],
+     ["chain_falls__6__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__7__link_body", "chain_falls__8__link_body"],
+     ["chain_falls__8__link_body", "chain_falls__9__link_body"]
+    ],
+    "clash-rest-dropped": [
+     ["chain_falls__26__link_body", "upper_sheave"]
+    ]
+   },
+   "aitna/eval/programs/chain_tentacle.aitna": {
+    "clash-rest-dropped": [
+     ["arm__0__link", "root"]
+    ]
+   },
+   "aitna/eval/programs/conveyor_curved.aitna": {
+    "clash-probe-miss": [
+     ["cleat_2", "tile_base"]
+    ]
+   },
+   "aitna/eval/programs/conveyor_tee.aitna": {
+    "clash-probe-miss": [
+     ["out_cleats__7__cleat", "out_rail_b"]
+    ]
+   },
+   "aitna/eval/programs/gantry_arm.aitna": {
+    "clash-rest-dropped": [
+     ["fore", "upper"]
+    ]
+   },
+   "aitna/eval/programs/hangar_lamp.aitna": {
+    "clash-rest-misread": [
+     ["arms__0__arm_assembly", "arms__1__arm_assembly"]
+    ]
+   },
+   "aitna/eval/programs/kneeling_walker.aitna": {
+    "clash-rest-dropped": [
+     ["legs__0__hip", "legs__0__shin"],
+     ["legs__1__hip", "legs__1__shin"]
+    ]
+   },
+   "aitna/eval/programs/mining_crawler.aitna": {
+    "clash-rest-dropped": [
+     ["digger_arm__bucket", "digger_arm__stick"]
+    ]
+   },
+   "aitna/eval/programs/mirror_scan_rig.aitna": {
+    "clash-rest-dropped": [
+     ["pods__0__dish", "pods__0__fork"],
+     ["pods__1__dish", "pods__1__fork"]
+    ]
+   },
+   "aitna/eval/programs/octopod_strider.aitna": {
+    "clash-rest-dropped": [
+     ["legs_a__0__limb", "legs_b__0__limb"],
+     ["legs_a__1__limb", "legs_b__1__limb"],
+     ["legs_a__2__limb", "legs_b__2__limb"],
+     ["legs_a__3__limb", "legs_b__3__limb"]
+    ]
+   },
+   "aitna/eval/programs/pan_tilt_camera.aitna": {
+    "clash-rest-dropped": [
+     ["camera_body", "yaw_base"]
+    ]
+   },
+   "aitna/eval/programs/sensor_dome.aitna": {
+    "clash-rest-dropped": [
+     ["access_panel", "dome_body"]
+    ]
+   },
+   "aitna/eval/programs/solar_concentrator.aitna": {
+    "clash-rest-misread": [
+     ["heliostat_field__0__7__fork", "heliostat_field__0__7__reflector"],
+     ["heliostat_field__2__8__fork", "heliostat_field__2__8__reflector"]
+    ]
+   },
+   "aitna/eval/programs/station_clock.aitna": {
+    "clash-nested-channel": [
+     ["clock_head__hand", "pillar_post"]
+    ]
+   },
+   "aitna/eval/programs/strider_mech.aitna": {
+    "clash-rest-dropped": [
+     ["legs__1__shin", "legs__1__thigh"]
+    ]
+   },
+   "aitna/eval/programs/tentacle_lash.aitna": {
+    "clash-rest-dropped": [
+     ["seg0", "seg1"]
+    ]
+   },
+   "aitna/eval/programs/tower_crane.aitna": {
+    "clash-probe-miss": [
+     ["cab_glass", "hook_cables"],
+     ["cab_shell", "hook_cables"]
+    ],
+    "clash-rest-dropped": [
+     ["cab_shell", "yellow_super"],
+     ["dark_super", "yellow_super"]
+    ]
+   },
+   "aitna/eval/programs/work_lamp.aitna": {
+    "clash-rest-dropped": [
+     ["head", "upper_arm"]
+    ]
+   }
+  },
+  "mechanism": {
+   "aitna/eval/programs/banked_racetrack.aitna": {
+    "clash-rest-dropped": [
+     ["lights__0__end_cap", "lights__0__lens"],
+     ["lights__0__lens", "lights__1__end_cap"],
+     ["lights__0__lens", "lights__1__lens"],
+     ["lights__5__end_cap", "lights__5__lens"],
+     ["lights__6__end_cap", "lights__6__lens"]
+    ]
+   },
+   "aitna/eval/programs/beam_scanner.aitna": {
+    "clash-rest-dropped": [
+     ["post_right", "scanner__carriage"]
+    ]
+   },
+   "aitna/eval/programs/block_and_tackle.aitna": {
+    "clash-probe-miss": [
+     ["chain_falls__11__link_body", "chain_falls__13__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__15__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__17__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__19__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__1__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__21__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__23__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__25__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__11__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__1__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__13__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__15__link_body", "chain_falls__1__link_body"],
+     ["chain_falls__15__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__15__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__15__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__17__link_body", "chain_falls__1__link_body"],
+     ["chain_falls__17__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__17__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__17__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__19__link_body", "chain_falls__1__link_body"],
+     ["chain_falls__19__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__19__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__19__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__1__link_body", "chain_falls__21__link_body"],
+     ["chain_falls__1__link_body", "chain_falls__23__link_body"],
+     ["chain_falls__1__link_body", "chain_falls__25__link_body"],
+     ["chain_falls__1__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__1__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__1__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__1__link_body", "chain_falls__7__link_body"],
+     ["chain_falls__1__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__21__link_body", "chain_falls__23__link_body"],
+     ["chain_falls__21__link_body", "chain_falls__25__link_body"],
+     ["chain_falls__21__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__21__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__21__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__21__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__23__link_body", "chain_falls__25__link_body"],
+     ["chain_falls__23__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__23__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__23__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__23__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__25__link_body", "chain_falls__27__link_body"],
+     ["chain_falls__25__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__25__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__25__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__27__link_body", "chain_falls__3__link_body"],
+     ["chain_falls__27__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__27__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__3__link_body", "chain_falls__5__link_body"],
+     ["chain_falls__3__link_body", "chain_falls__7__link_body"],
+     ["chain_falls__3__link_body", "chain_falls__9__link_body"],
+     ["chain_falls__5__link_body", "chain_falls__7__link_body"],
+     ["chain_falls__5__link_body", "chain_falls__9__link_body"]
+    ],
+    "clash-rest-dropped": [
+     ["chain_falls__12__link_body", "lower_sheave"],
+     ["chain_falls__14__link_body", "lower_sheave"],
+     ["chain_falls__26__link_body", "upper_sheave"],
+     ["chain_falls__27__link_body", "upper_block"]
+    ]
+   },
+   "aitna/eval/programs/chain_probe.aitna": {
+    "clash-rest-dropped": [
+     ["spine__0__bar", "spine__1__bar"],
+     ["spine__1__bar", "spine__2__bar"]
+    ]
+   },
+   "aitna/eval/programs/chain_tentacle.aitna": {
+    "clash-rest-dropped": [
+     ["arm__0__link", "arm__1__link"],
+     ["arm__0__link", "root"],
+     ["arm__3__link", "arm__4__link"]
+    ]
+   },
+   "aitna/eval/programs/conveyor_curved.aitna": {
+    "clash-rest-dropped": [
+     ["cleat_4", "tile_base"],
+     ["cleat_7", "tile_base"]
+    ],
+    "clash-probe-miss": [
+     ["cleat_2", "tile_base"]
+    ]
+   },
+   "aitna/eval/programs/conveyor_straight.aitna": {
+    "clash-rest-misread": [
+     ["belt_surface", "cleats__2__bar"],
+     ["cleats__4__bar", "cleats__6__bar"]
+    ],
+    "clash-rest-dropped": [
+     ["belt_surface", "roller_far"],
+     ["belt_surface", "roller_near"],
+     ["chassis", "cleats__7__bar"],
+     ["cleats__0__bar", "cleats__3__bar"],
+     ["cleats__1__bar", "roller_far"],
+     ["cleats__1__bar", "roller_near"],
+     ["cleats__4__bar", "roller_far"],
+     ["cleats__4__bar", "roller_near"]
+    ]
+   },
+   "aitna/eval/programs/conveyor_tee.aitna": {
+    "clash-rest-dropped": [
+     ["base_slab", "left_cleats__2__cleat"],
+     ["junction_cap", "out_cleats__1__cleat"],
+     ["left_cleats__1__cleat", "out_cleats__6__cleat"],
+     ["out_cleats__1__cleat", "right_rail_a"],
+     ["out_cleats__3__cleat", "out_rail_a"]
+    ],
+    "clash-probe-miss": [
+     ["left_cleats__6__cleat", "out_cleats__7__cleat"]
+    ]
+   },
+   "aitna/eval/programs/frigate.aitna": {
+    "clash-rest-dropped": [
+     ["manipulator_arm__fore", "manipulator_arm__upper"]
+    ]
+   },
+   "aitna/eval/programs/gantry_arm.aitna": {
+    "clash-rest-dropped": [
+     ["fore", "upper"]
+    ]
+   },
+   "aitna/eval/programs/hangar_lamp.aitna": {
+    "clash-rest-dropped": [
+     ["arms__0__arm_assembly", "arms__1__arm_assembly"]
+    ]
+   },
+   "aitna/eval/programs/hexapod.aitna": {
+    "clash-rest-dropped": [
+     ["legs__1__shin", "legs__1__thigh"],
+     ["legs__2__shin", "legs__2__thigh"],
+     ["legs__4__shin", "legs__4__thigh"],
+     ["legs__5__shin", "legs__5__thigh"]
+    ]
+   },
+   "aitna/eval/programs/kneeling_walker.aitna": {
+    "clash-rest-dropped": [
+     ["legs__0__hip", "legs__0__shin"],
+     ["legs__1__hip", "legs__1__shin"]
+    ]
+   },
+   "aitna/eval/programs/lib/radar.aitna": {
+    "clash-rest-dropped": [
+     ["dish", "head"],
+     ["dish", "pedestal"]
+    ]
+   },
+   "aitna/eval/programs/loader_arm.aitna": {
+    "clash-rest-dropped": [
+     ["forearm", "shoulder_boom"]
+    ]
+   },
+   "aitna/eval/programs/loader_arm_v2.aitna": {
+    "clash-rest-dropped": [
+     ["forearm", "shoulder_boom"]
+    ]
+   },
+   "aitna/eval/programs/maintenance_gantry.aitna": {
+    "clash-rest-dropped": [
+     ["column", "upper__arm__root_collar"]
+    ]
+   },
+   "aitna/eval/programs/mining_crawler.aitna": {
+    "clash-rest-dropped": [
+     ["digger_arm__boom", "digger_arm__stick"],
+     ["digger_arm__boom", "digger_arm__turret_base"],
+     ["digger_arm__bucket", "digger_arm__stick"]
+    ]
+   },
+   "aitna/eval/programs/mirror_scan_rig.aitna": {
+    "clash-rest-dropped": [
+     ["pods__0__dish", "pods__0__fork"],
+     ["pods__0__dish", "pods__0__post"],
+     ["pods__1__dish", "pods__1__fork"],
+     ["pods__1__dish", "pods__1__post"]
+    ]
+   },
+   "aitna/eval/programs/octopod_strider.aitna": {
+    "clash-rest-dropped": [
+     ["legs_a__0__limb", "legs_b__0__limb"],
+     ["legs_a__1__limb", "legs_b__1__limb"],
+     ["legs_a__2__limb", "legs_b__2__limb"],
+     ["legs_a__3__limb", "legs_b__3__limb"]
+    ]
+   },
+   "aitna/eval/programs/orbital_dock.aitna": {
+    "clash-rest-misread": [
+     ["spoke_y", "wings__1__sail"]
+    ],
+    "clash-probe-miss": [
+     ["dock_pylon_2__brace_a", "wings__1__sail"]
+    ],
+    "clash-rest-dropped": [
+     ["spine", "wings__0__sail"],
+     ["spine", "wings__0__spar"],
+     ["spine", "wings__1__sail"],
+     ["spine", "wings__1__spar"],
+     ["wings__0__sail", "wings__0__yoke"],
+     ["wings__0__spar", "wings__0__yoke"],
+     ["wings__1__sail", "wings__1__yoke"],
+     ["wings__1__spar", "wings__1__yoke"]
+    ]
+   },
+   "aitna/eval/programs/pan_tilt_camera.aitna": {
+    "clash-rest-dropped": [
+     ["camera_body", "yaw_base"]
+    ]
+   },
+   "aitna/eval/programs/sensor_dome.aitna": {
+    "clash-rest-dropped": [
+     ["access_panel", "dome_body"]
+    ]
+   },
+   "aitna/eval/programs/sensor_mast_array.aitna": {
+    "clash-rest-dropped": [
+     ["lower_pod__head", "lower_pod__mount"],
+     ["lower_pod__head", "lower_pod__pan_base"],
+     ["upper_pod__head", "upper_pod__mount"],
+     ["upper_pod__head", "upper_pod__pan_base"]
+    ]
+   },
+   "aitna/eval/programs/solar_concentrator.aitna": {
+    "clash-rest-dropped": [
+     ["heliostat_field__1__10__pedestal", "heliostat_field__1__10__reflector"],
+     ["heliostat_field__2__10__pedestal", "heliostat_field__2__10__reflector"],
+     ["heliostat_field__2__11__pedestal", "heliostat_field__2__11__reflector"]
+    ]
+   },
+   "aitna/eval/programs/solar_tracker.aitna": {
+    "clash-rest-dropped": [
+     ["back_frame", "panel"],
+     ["front_frame", "panel"]
+    ]
+   },
+   "aitna/eval/programs/spaceship_patrol.aitna": {
+    "clash-rest-dropped": [
+     ["dish__dish", "dish__head"],
+     ["dish__dish", "dish__pedestal"]
+    ]
+   },
+   "aitna/eval/programs/strider_mech.aitna": {
+    "clash-rest-dropped": [
+     ["legs__1__shin", "legs__1__thigh"]
+    ]
+   },
+   "aitna/eval/programs/sweep_scanner.aitna": {
+    "clash-rest-dropped": [
+     ["rigid_head", "sensor_dish"]
+    ]
+   },
+   "aitna/eval/programs/tentacle_lash.aitna": {
+    "clash-rest-dropped": [
+     ["seg0", "seg1"],
+     ["seg1", "seg2"]
+    ]
+   },
+   "aitna/eval/programs/tilted_mount.aitna": {
+    "clash-rest-dropped": [
+     ["base", "face"]
+    ]
+   },
+   "aitna/eval/programs/tower_crane.aitna": {
+    "clash-probe-miss": [
+     ["cab_glass", "hook_cables"]
+    ],
+    "clash-rest-dropped": [
+     ["cab_shell", "yellow_super"],
+     ["dark_super", "yellow_super"],
+     ["trolley", "yellow_super"]
+    ]
+   },
+   "aitna/eval/programs/watch_post.aitna": {
+    "clash-rest-dropped": [
+     ["head__housing", "post"]
+    ]
+   },
+   "aitna/eval/programs/work_lamp.aitna": {
+    "clash-rest-dropped": [
+     ["head", "upper_arm"]
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "base",
+    "housing",
+    "spindle",
+    "wheel"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/bench_grinder.aitna",
+  "shape": "bench_grinder",
+  "tier": "mechanism"
+}

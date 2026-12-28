@@ -359,8 +359,15 @@ all until `B-OVERSEAT` is built.
    by the implementer and ratified before the sweep. One mechanical sweep
    across both kernels, the differential, the goldens (a deliberate re-bake)
    and the IDE review surface. DECISIONS, "A diagnostic code names a DEFECT
-   CLASS". Lands BEFORE the clash rule so it is born `W-CLASH`.
-1. **`B-CLASH` → born `W-CLASH`** — it inherits the measure per swept sample. The measure is
+   CLASS". ~~Lands BEFORE the clash rule so it is born `W-CLASH`.~~ **ORDER
+   CHANGED 2026-12-28 (Alex):** the clash rule was ported first, under the name
+   `B-CLASH`. This rename is the next step and takes `B-CLASH` with the rest. It
+   also takes `grammar_freeze/clash_divergences.json` and the `not_run` rows.
+1. ~~**`B-CLASH`**~~ **BUILT 2026-12-28** (`review/clash.rs`; DECISIONS,
+   "`B-CLASH` in the Rust core", items 2 to 5 wait on Alex). The CLI, the wasm
+   module and the IDE run it at both motion tiers, and `Review::not_run` announces
+   what a review did not measure. The defects of the PYTHON rule are in TECH_DEBT.
+   The design notes and the rulings, for the record: it inherits the measure per swept sample. The measure is
    best-first and band-scoped, so a pair costs about what its contact region
    costs; a sweep multiplies that by the sample count. Read `review.rs`'s
    `B-OVERLAP` section note before designing it. Alex ruled on the three open
@@ -380,7 +387,8 @@ all until `B-OVERSEAT` is built.
      constant seat-inset depth belongs to `B-OVERSEAT`. The governing
      principle is now a DECISIONS entry ("Zero errors and warnings is an
      achievable state").
-2. **`B-DETACH`.**
+2. **`B-DETACH`.** The Rust core announces it as `not-ported` on an asset with a
+   geometry channel (8 corpus assets).
 3. The B-code ports' round-5 note below is now stale in one respect: `B-CLASH`
    no longer reuses "`B-OVERLAP`'s probe depth" — there is no probe depth. It
    reuses `overlap_depth`.

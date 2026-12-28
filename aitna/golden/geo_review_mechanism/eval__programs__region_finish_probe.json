@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "pipe",
+    "slab"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/region_finish_probe.aitna",
+  "shape": "region_finish_probe",
+  "tier": "mechanism"
+}

@@ -52,7 +52,9 @@ it. Ratified 2026-07-22 (execution ordering in `ROADMAP.md` Phase 3):
   manifold-GUARANTEED triangle booleans — exactly `Op(diff/union)` + relief, and a
   strict upgrade over Blender for the web target (watertight output; robust on the
   co-planar / near-degenerate inputs that hung the reference — RESEARCH.md's 1e-7
-  off-line weld). We are NOT bug-for-bug matching Blender's triangulation; the ε-gate
+  off-line weld). We are NOT bug-for-bug matching Blender's triangulation of planar
+  faces (a non-planar quad has one shared split, see "A non-planar quad splits at the
+  first corner of its loop"); the ε-gate
   matches the intended SOLID (volume / topology / sampled surface-distance). That is
   WHY the byte-exact→ε boundary sits precisely at mesh baking.
 - **B-Rep/NURBS kernels (Truck, Fornjot) = REJECTED for the port.** Adopting one
@@ -4967,3 +4969,165 @@ animation belong to a different design than the one on screen.
 ## The fixed wasm budget is replaced by a size ratchet (RATIFIED by Alex 2026-10-25)
 
 Ruling Q-f of the realizer port set a soft budget of 1 MiB brotli for the IDE wasm bundle. The bundle sits at 1,241,766 B, and the first frame under 1 s at p95 has priority over the download size. A budget that is always exceeded guards nothing. The ratchet replaces it: `rust/aitna-wasm/wasm-size-baseline.json` holds the measured size, and `check-wasm-size.py` fails a build that grows by more than the larger of 1 % and 8 KiB. The same tree gives the same bytes, so the margin only has to absorb honest change, and a growth is then a reviewed number in the PR diff. A change of toolchain makes the sizes not comparable, so the check warns and does not fail.
+
+## A non-planar quad splits at the first corner of its loop (RATIFIED by Alex, 2026-12-28)
+
+A quad whose corners are not coplanar has no surface of its own. Each of its two
+diagonals gives a different one. The Blender reference and the Rust realizer did
+not always choose the same diagonal, so one program had two shapes. On an early
+`night_runner` the volume of one part differed by 1.35e-4 relative, and a surface
+distance by 1.6 mm.
+
+**The rule, for both realizers.** The quad `[p0, p1, p2, p3]` splits on `p0–p2`.
+If that diagonal folds the quad back on itself, it splits on `p1–p3`. "Folds" is
+`(p1−p0)×(p2−p0) · (p3−p0)×(p2−p0) > 0`. The code is `realize.rs::quad_folds` and
+`realize.py::_quad_folds`.
+
+**Why this rule.** It is the rule that Blender already applies, in its tessellator
+and in its EXACT boolean (RESEARCH, "Blender splits a quad at the first corner of
+its loop"). Thus Rust moves to Blender, and the reference surfaces stay.
+
+- It compares no lengths. A rule that takes the shorter diagonal must decide
+  equal lengths, and each symmetric twisted loft has them. There f32 and f64
+  noise would select the surface.
+- The fold test can only flip on noise when the two normals are perpendicular.
+  The nearest quad of the corpus has a cosine of 0.0038 between them, out of
+  67 454 non-planar quads. A quad with three collinear corners also gives a dot
+  product near zero, but it is planar, so both splits give the same surface.
+- A reversal that keeps the first corner keeps the diagonal. So a mirrored part
+  has the mirrored surface.
+- A concave planar quad folds on its outside diagonal, so it needs no other case.
+
+**The cost: the loop is part of the contract.** A loop that starts one corner later
+gives the other surface. Two constructors make non-planar quads, and each states
+its loop:
+
+- `sweep`: the wall quad is `[a[p], a[q], b[q], b[p]]`, with `p → q` along the
+  profile loop. `_profile_loops` / `profile_loops` fix the direction of that loop.
+  A prim walks its vertex indexes down for `disc`, `ngon` and the inner rim of an
+  `annulus`, and up for the rest. Any other region follows its face winding.
+- `loft`: the band quad is the one of `bmesh.ops.bridge_loops`, `[b, b_next,
+  a_next, a]`. `realize.rs::bridge_rings` states the direction of the walk.
+
+**A boolean must keep the diagonal.** The EXACT solver removes the diagonal of a
+quad that it cuts. `realize.py::_split_twisted` makes that diagonal an edge of the
+operand first.
+
+**What we did not do.** Blender could emit triangles by the old Rust rule, or both
+sides could take a new geometric rule. Both change the reference surfaces. We
+measured the smallest such change, one winding-based direction for all profile
+loops: it moved the metrics of parts in 36 assets. The rule above moved two.
+
+`aitna/golden/quad_split.json` pins the rule. `rust/aitna-core/tests/quad_split.rs`
+and `aitna/bpy/test_geo.py` read it.
+
+## A loft through three or more sections is smooth; `ruled: true` is the straight one (2026-12-28)
+
+Ruled by Alex. The design, its evidence and its build order are in
+[agent-plans/2026-12-28-smooth-loft-and-surface-regions.md](agent-plans/2026-12-28-smooth-loft-and-surface-regions.md).
+Nothing is built yet.
+
+- **`loft([a, b, c])` denotes one smooth surface through its sections.** At each
+  fixed section parameter, the points of the sections are the control points of a
+  `catmull`. `loft([a, b])` equals `loft(a, b)`, which stays ruled.
+- **Why smooth is the default.** Open CASCADE, CadQuery and build123d smooth a loft
+  by default and call the other choice `ruled`. An author who knows one of them
+  reads our form correctly.
+- **Why not a chain of two-section lofts.** The author must then choose a strip
+  count, and an authored count is denotation, so no resolution setting refines it.
+- **`skin` retires.** No corpus file uses it, and glTF uses the word for bone
+  deformation.
+- **The spacing is uniform**, as in `catmull`. Sections with equal piece counts pair
+  piece by piece. The compiler first splits other sections at the arc-length
+  fractions of each other's joints, so that every backend, a shader included,
+  evaluates a closed form and needs no arc-length table.
+- **A body panel is a region of one surface** (`S @ (a..b, c..d)`), so two panels
+  agree along their shared line with no continuity constraint.
+
+## An exact number is cheaper, not different: literals once, small operands on the stack (2026-12-28)
+
+The Rust evaluator spent about half of its time on exact numbers. Four changes
+in `aitna-core` remove most of that cost. No value, exact form or wire byte
+changes, and the Python reference does not change.
+
+- **`Env::literal` keeps the value of each literal text**, one slot for each
+  unit (none, `°`, `◌`). It is a table in the `Env`, not a field of the AST
+  node: a cell in `ExprKind::Num` holds an `Rc`, changes the derived traits of
+  the AST, and touches each of its readers.
+- **`rat_to_f64` is one f64 division when both integers fit 53 bits.** Both are
+  then exact in an f64, and IEEE 754 defines the quotient as the correctly
+  rounded value of the real `n / d`, ties to even. That is the definition of
+  the lowering. The exact zero returns `+0.0` before the division.
+- **`+ - * /` and the comparison use `i128` when all four parts fit an `i64`.**
+  `canonical` gives the form of `BigRational::new`. A wider operand takes the
+  bigint path.
+- **`squarefree_split` divides on machine words** when the cofactor fits 64 bits.
+
+An inline small rational inside `Exact` was not taken. `Exact::Q` and
+`as_rational` expose a `&BigRational`, so the form of the type would change for
+each reader. The profile of the car puts less than a tenth of the remaining
+instructions in the allocations that it would remove.
+
+## A repeated `fn` call is kept only where its key is complete (2026-12-28)
+
+A program that models a surface as a `fn` calls it for the same point many
+times: 86 % of the 474,000 calls of one car repeat. `aitna-core/src/fn_memo.rs`
+keeps the result of a call inside one `Env`. Its module docs give the key and the
+invalidation rule. The choice was to narrow what it keeps, so that each rule is
+short and complete:
+
+- **It keeps scalar and tuple calls of pure bodies alone.** The body is an
+  allow-list: arithmetic, comparisons, tuples, `let` blocks, the scalar builtins
+  and other such `fn`s. A body of this kind has no branch, so the names it reads
+  are known from its text, and a kept call can note the same dependencies
+  (`Env::note_dep`) as an evaluated one. A `fn` that gives geometry or a
+  material is evaluated each time, because the call can mint a `mid`, file a
+  note or file an instance record.
+- **The key holds values, not a claim that a scope is lexical.** `Env::lookup`
+  walks the caller's frames, so a free name can resolve to a caller's local. The
+  key holds that value, or the fact that no frame binds the name.
+- **A block that declares a `fn` turns the memo off** while it is in scope,
+  because the declaration can shadow the callee of an inner call.
+- **`seat`, `unseat`, `invalidate_moved_memos` and `memo_restore` drop the kept
+  calls that read a free name.** An epoch in the key would keep dead entries.
+- **The kept entries of a thread hold at most 24 MiB**, by estimate. A full memo
+  starts again; it does not rank its entries.
+
+The memo is a cache of the Rust evaluator and no part of the language. The
+Python reference does not have it. `AITNA_FN_MEMO=off` turns it off in the CLI,
+and `AITNA_FN_MEMO=verify` evaluates each kept call again and panics on a
+difference.
+
+## `B-CLASH` in the Rust core: what the port fixes about the contract (2026-12-28)
+
+Alex approved the port, and approved it BEFORE the code rename. The three rulings
+of 2026-08-19 (TODO, "`B-CLASH`") hold. The port had to choose the details below.
+**Alex has not ruled on items 2 to 5.** The normative text is the module note of
+`rust/aitna-core/src/review/clash.rs`.
+
+1. **The order changed.** "A diagnostic code names a DEFECT CLASS" puts the rename
+   before the clash rule. The port came first, so the code is `B-CLASH` in both
+   kernels, and the rename sweeps it with the others.
+2. **The baseline is the TRUE rest depth.** The ruling says that the baseline is
+   the depth change over rest. `overlap_depth` reads vertices and chord midpoints,
+   so it is a lower bound, and the bound moves when a mesh only turns. The
+   difference of two lower bounds reported 72 pairs of `solar_concentrator` at
+   `mechanism`, where most forks keep one depth. With the true rest depth, 4 remain. The baseline is therefore the
+   supremum, by branch and bound (`rest_depth`). The depth in motion stays the
+   lower bound, so the rule never states more than the motion created.
+3. **The kernels share the pose plan, sample for sample.** A shared loop in which a
+   channel runs `c` cycles reads it at `n / gcd(n, c)` phases. The port keeps that
+   law, because the ruling asks for one verdict at any count, and it ANNOUNCES a
+   channel that it reads at fewer than half of `n` phases. The better law is a
+   count with no common factor with any `c`. That is a change of both kernels.
+4. **The ceiling counts contact triangles**, 250 000 at `animation` and 400 000 at
+   `mechanism`: about twice the heaviest corpus asset. A clock would give two
+   answers on two machines.
+5. **The browser runs the review.** It ran none before, at any tier. A worker of its
+   own runs it after the final frame, so no build and no check waits for it.
+
+**A review states what it did not measure.** `Review::not_run` holds one row for
+each rule that the tier asks for, that has a subject, and that gave no complete
+answer: `not-ported`, `no-source`, `budget`, `sampling`, `no-domain` or `error`.
+The CLI prints each row on stderr and sends it in the JSON, and the IDE shows it.
+A rule with no subject gives no row, so an empty list means a complete review.

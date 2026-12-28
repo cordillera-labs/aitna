@@ -1,0 +1,28 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "crosshead",
+        "ram"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "anvil",
+    "columns",
+    "connecting_rod",
+    "crosshead",
+    "flywheel",
+    "lower_tie",
+    "ram"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/stamp_press.aitna",
+  "shape": "stamp_press",
+  "tier": "mechanism"
+}

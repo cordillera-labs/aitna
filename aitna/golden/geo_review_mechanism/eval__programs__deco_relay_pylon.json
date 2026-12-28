@@ -1,0 +1,19 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 17,
+  "ok": true,
+  "parts": [
+    "base",
+    "beacon",
+    "collar",
+    "flutes",
+    "mast",
+    "shaft",
+    "spire"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/deco_relay_pylon.aitna",
+  "shape": "deco_relay_pylon",
+  "tier": "mechanism"
+}

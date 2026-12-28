@@ -10,7 +10,10 @@ tier BELOW that, where byte-exactness is physically unavailable:
     agreement, whatever kernel the port picks.
   * A different CSG kernel triangulates the SAME solid differently by design
     (`DECISIONS.md`, "Geometry backend: a MESH kernel"). Bug-for-bug Blender
-    triangulation is a declared non-goal.
+    triangulation of a PLANAR face is a declared non-goal. The split of a
+    NON-PLANAR quad is not free: each diagonal is a different surface, so both
+    realizers use one rule (`DECISIONS.md`, "A non-planar quad splits at the
+    first corner of its loop").
 
 So the contract this file enforces is `mesh == denote(ir)` within ε, measured on
 properties of the SOLID rather than of its triangulation. The metric set is
@@ -121,8 +124,11 @@ Rules the contract fixes, each because a reader could otherwise choose wrong:
      solid, so the divergence-theorem volume is POSITIVE. A negative-determinant
      transform must be compensated by reversing the winding, not left to the
      consumer (this file does exactly that on the Blender side).
-  3. **Triangles only.** No quads, no n-gons. The realizer owns its own
-     triangulation; the metrics are triangulation-invariant by construction.
+  3. **Triangles only.** No quads, no n-gons. The realizer owns the
+     triangulation of a PLANAR face; the volume and the probe distances do not
+     depend on it. They DO depend on the diagonal of a non-planar quad, so the
+     realizer must split that quad by the shared rule (`DECISIONS.md`, "A
+     non-planar quad splits at the first corner of its loop").
   4. **f64 JSON numbers.** The Rust realizer computes in f64. Do NOT round to f32
      to "match Blender" — the f32 floor is the REFERENCE's limitation, and
      matching it would throw away precision the gate could otherwise use.
@@ -143,8 +149,8 @@ scale, so every tolerance is scale-relative and no asset needs a hand-tuned numb
 
   metric        gated  tolerance                     why this number
   -----------   -----  ---------------------------   --------------------------------
-  volume        yes    |V_ref| * 1e-4,               A retriangulation of the same
-                       floor 1e-9 * diag**3          surface changes the divergence
+  volume        yes    |V_ref| * 1e-4,               A retriangulation of a PLANAR
+                       floor 1e-9 * diag**3          face changes the divergence
                                                      integral by EXACTLY zero, so a
                                                      different kernel is not a source
                                                      of volume error. The real sources
@@ -178,7 +184,8 @@ scale, so every tolerance is scale-relative and no asset needs a hand-tuned numb
                                                      as loose as the volume tolerance:
                                                      volume absorbs seam
                                                      retriangulation, a probe distance
-                                                     does not.
+                                                     does not. The other diagonal of a
+                                                     non-planar quad moves both.
   ref_tris      NO     recorded only                 Triangulation is kernel-dependent
   ref_verts     NO     recorded only                 by ratified decision. Recorded for
                                                      review context (a golden whose
@@ -826,8 +833,9 @@ def mesh_metrics(verts, tris, probe_box: list[float] | None = None) -> dict:
     diag = math.sqrt(sum((hi[a] - lo[a]) ** 2 for a in range(3)))
 
     # ---- volume: the divergence theorem over the triangles. A retriangulation
-    # of the same closed surface gives the identical sum, which is exactly why
-    # this is the headline metric of a kernel-agnostic differential.
+    # of a PLANAR face gives the identical sum, which is exactly why this is the
+    # headline metric of a kernel-agnostic differential. The other diagonal of a
+    # non-planar quad is another surface and gives another sum.
     vol = 0.0
     for i0, i1, i2 in tris:
         a, b, c = verts[i0], verts[i1], verts[i2]
@@ -971,7 +979,7 @@ def selftest() -> list[str]:
             bad.append(f"{name}: expected metric {want_metric!r}, got {sorted(keys)}")
 
     case("identical", rv, rt, False)
-    # A retriangulation of the SAME solid must PASS — that is the whole premise.
+    # A retriangulation of planar faces must PASS — that is the whole premise.
     retri = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5),
              (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6),
              (0, 2, 4), (2, 6, 4), (1, 5, 3), (5, 7, 3)]
