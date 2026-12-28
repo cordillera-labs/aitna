@@ -1,0 +1,84 @@
+# walker_leg — a reusable leg: a hip hinge and a shin that ends in a wheel.
+# Extracted from the leg of `hinge_walker`, with real pins: the hip pin is fixed
+# in the hip's fork, the axle in the shin's fork, and both the shin and the
+# wheel turn on a bored fit. The leg stands on its `foot`, the face that bolts
+# to the body: attach it to the UNDERSIDE of a body and it hangs. `pad` is the
+# far point of the wheel, where it meets the ground. Drive `swing` and
+# `wheel_turn`:
+#
+#     import "walker_leg" as wl
+#     attach wl.leg(swing: sin(stride) * 0.4, wheel_turn: wheel, leg_length: 0.3)
+#         to:((planar(normal: (0, 0, -1)) on body) @ (0.5, 0.2)) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one.
+# MOTION. The shape holds `swing` where the wheel still clears the plane the leg
+# is bolted to. `wheel_turn` is free.
+# MATERIALS. Finish the parts of an instance: `finish my_leg.wheel with:rubber`;
+# the others are `hip` and `shin`.
+let steel: Material = material(name: "LegSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+let amber: Material = material(name: "LegAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
+
+leg = shape {
+  param swing: angle in -1.2..1.2 = 0
+  param wheel_turn: angle in 0..tau = 0
+  param leg_length: distance in 0.18..0.6 = 0.25  # hip axis to wheel axis
+  param shin_width: distance in 0.02..0.08 = 0.04  # along the pins
+  param wheel_radius: distance in 0.03..0.1 = 0.05
+  param wheel_width: distance in 0.015..0.08 = 0.03
+  param pin_radius: distance in 0.006..0.015 = 0.008  # hip pin and axle
+  param stock: distance in 0.006..0.02 = 0.01  # plate and ear thickness
+  param clearance: distance in 0.0015..0.004 = 0.003  # radial, both bores
+  # derived sizes
+  let bore_radius: distance = pin_radius + clearance
+  let knuckle_radius: distance = pin_radius * 1.6 + clearance
+  let side_gap: distance = clearance * 5 / 3
+  let shin_half: distance = shin_width / 2
+  let shin_depth: distance = knuckle_radius * 0.8  # half depth of the bar
+  let hip_inner: distance = shin_half + side_gap
+  let hip_outer: distance = hip_inner + stock
+  let hip_z: distance = stock + knuckle_radius * 10 / 7
+  let wheel_inner: distance = wheel_width / 2 + side_gap
+  let wheel_outer: distance = wheel_inner + stock
+  let axle_z: distance = hip_z + leg_length
+  let crown_top: distance = axle_z - wheel_radius - clearance * 2  # the fork's floor, under the wheel
+  # the clear swing: the wheel keeps one clearance off the hip plate's plane
+  let swing_limit: angle = min(pi / 2, acos(max(-1, (wheel_radius + stock + clearance - hip_z) / leg_length)))
+  let held_swing: angle = min(max(swing, -swing_limit), swing_limit)
+  fn on_pin(r: distance, l: distance, z: distance): Solid = cyl(r, l) |> roty(pi / 2) |> move((0, 0, z))
+  # a pair of ears: from z_low up to a boss on the pin axis z
+  fn ears(slot_half: distance, ear_half: distance, z_low: distance, z: distance): Solid = {
+    let cheeks: Solid = box((-ear_half, -knuckle_radius, z_low), (ear_half, knuckle_radius, z)) ∪ on_pin(knuckle_radius, ear_half * 2, z)
+    let slot: Solid = box((-slot_half, -knuckle_radius * 2, z_low), (slot_half, knuckle_radius * 2, z + knuckle_radius * 2))
+    result cheeks ∖ slot
+  }
+  let plate: Solid = box((-hip_outer - stock, -knuckle_radius * 2.5, 0), (hip_outer + stock, knuckle_radius * 2.5, stock))
+  part hip = plate ∪ ears(hip_inner, hip_outer, stock, hip_z) ∪ on_pin(pin_radius, hip_outer * 2 + stock, hip_z)
+  # shin: knuckle, bar, and a crown that carries the wheel's fork and axle
+  let crown_half: distance = max(wheel_outer, shin_half)
+  let crown: Solid = box((-crown_half, -knuckle_radius, crown_top - stock), (crown_half, knuckle_radius, crown_top))
+  let bar: Solid = box((-shin_half, -shin_depth, hip_z), (shin_half, shin_depth, crown_top - stock / 2))
+  let shank: Solid = on_pin(knuckle_radius, shin_width, hip_z) ∪ bar ∖ on_pin(bore_radius, shin_width * 1.25, hip_z)
+  part shin = shank ∪ crown ∪ ears(wheel_inner, wheel_outer, crown_top, axle_z) ∪ on_pin(pin_radius, wheel_outer * 2 + stock, axle_z)
+  part wheel = on_pin(wheel_radius, wheel_width, axle_z) ∖ on_pin(bore_radius, wheel_width * 1.25, axle_z)
+  anchor hip_ax = axis(segment((-hip_outer, 0, hip_z), (hip_outer, 0, hip_z)))
+  anchor axle_ax = axis(segment((-wheel_outer, 0, axle_z), (wheel_outer, 0, axle_z)))
+  anchor foot = (planar(normal: (0, 0, -1)) on hip) @ center
+  anchor pad = (planar(normal: (0, 0, 1)) on wheel) @ center
+  joint stride = hinge shin to:hip_ax -> a = held_swing
+  joint tread = hinge wheel on stride to:axle_ax -> r = wheel_turn
+  finish hip with:steel
+  finish shin with:steel
+  finish wheel with:amber
+}
+
+# showcase demo: two legs under a body, half a stride apart
+walker_leg = shape {
+  param stride: angle in 0..tau = 0
+  part body = box((-0.12, -0.2, 0.36), (0.12, 0.2, 0.46))
+  surface belly = planar(normal: (0, 0, -1)) on body
+  attach leg(swing: sin(stride) * 0.4, wheel_turn: stride) to:(belly @ (0.5, 0.2)) by:foot
+  attach leg(swing: sin(stride + pi) * 0.4, wheel_turn: stride) to:(belly @ (0.5, 0.8)) by:foot
+  finish body with:steel
+  animate stride loop period: 1.6
+}

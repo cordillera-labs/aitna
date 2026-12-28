@@ -14,6 +14,7 @@
 # SWING. The shape derives the clear range from the sizes and holds `bend`
 # inside it: a long, thick or low arm stops before it reaches the plate or the
 # face the hinge stands on. A payload on `pad` is not in that range.
+# CARRYING. `mechanism_chain` shows how a payload on `pad` moves with it.
 # MATERIALS. Finish the parts of an instance: `finish my_hinge.bracket
 # with:brass`, `finish my_hinge.tongue with:brass`.
 let steel: Material = material(name: "HingeSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)

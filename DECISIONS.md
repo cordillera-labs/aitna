@@ -5052,6 +5052,9 @@ both, so `attach next to:last.pad by:next.foot` joins any two of them. A mechani
 adds a port only where it needs one. An older port name stays as a second name
 for the same place.
 
+The port names are the ruling. The paragraphs below record choices made while
+the library was built, and Alex has not ruled on them.
+
 **A mechanism derives, it does not refuse.** Its sizes are `param`s with a
 domain, and every combination inside the domains is a valid mechanism: the bore,
 the walls, the ears and the stroke are `let`s over those sizes. The alternative
@@ -5063,6 +5066,21 @@ the joint reads the motion parameter clamped into it. The declared domain stays
 the range of the default sizes. The clear range counts the mechanism and the face
 it stands on. It does not count a payload on `pad`, which the shape cannot see.
 
+**A hold may shorten a declared domain.** The declared domains did not change, and
+two of them reach poses where the original parts collided. `double_clevis` now holds
+`lift` at -0.406 (declared -0.5, a 1.5 mm bind). `u_joint` holds `rock` at 0.4 and
+`sway` at 0.45, and gives less `rock` to a large `sway` (declared 0.5 for both, a
+2.1 mm clash). The demos stay inside the new ranges.
+
+**A constant-radius track is a hinge.** `rail_carriage` and `cleat_belt` turn their
+blocks about the arc's centre. An instance with a `travel` joint breaks when it is
+moved or attached (AF-39), and a hinge also gives a payload an axis to ride.
+
 **A material is a composition-site `finish`**, not a parameter: `finish
 my_hinge.tongue with:brass`. The part names are therefore part of the interface.
 The language has no parameter of sort `Material` (AF-33).
+
+**The three fixtures stay as they are.** `hinge_walker`, `rail_carrier` and
+`belt_curve` feed the wire goldens, so `walker_leg`, `two_joint_arm`,
+`rail_carriage` and `cleat_belt` are new files with real pins, bores and stops, and
+not edits of the fixtures.

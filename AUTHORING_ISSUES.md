@@ -1875,5 +1875,183 @@ is. `clash_advisories` then measures an overlap at rest that does not exist, and
 skips the pair for the whole sweep. `Mesh.calc_loop_triangles` gives the real
 triangulation.
 
-`aitna/bpy/test_mechanisms.py` measures every pair itself for these two reasons.
-**Do not read zero warnings at the mechanism tier as proof of clearance.**
+The same points also INVENT a clash: as a block moves along its rail, a phantom
+point in the bore comes near the rail's surface and reads as shallow penetration.
+`rail_carriage` at some sizes raises `B-CLASH` with a depth near 0.0004 this way.
+With points off `calc_loop_triangles`, the same rule raises nothing.
+
+**3. `_probe_depth` trusts one parity ray.** A ray that grazes an edge miscounts,
+and a point far from the solid then reads as inside it (measured: a point 0.37
+below a link, depth 0.00007).
+
+**4. `B-SEAT` compares a POSED part with an UNPOSED pivot.** `seat_advisories`
+takes the part's bounds after the rest pose and `j["pivot"]` before it. A joint
+that rides another joint then fires as soon as the parent rests away from 0.
+`double_clevis` with `arm_length: 0.4` fires at its default `swing: 0.25` and is
+silent at `swing: 0`. It also says "the part carries no seat" without a look at the
+seat, so a part that turns about a far centre on purpose always fires
+(`rail_carriage`'s `on_curve`, `cleat_belt`).
+
+`aitna/bpy/test_mechanisms.py` measures every pair itself for these reasons.
+**Do not read zero warnings at the mechanism tier as proof of clearance.** A port
+of `B-CLASH` to Rust should not copy points 2 and 3.
+
+---
+
+## AF-35 — a payload on a moving port is placed, but it does not ride
+
+**Kind:** a specified limit that no diagnostic reports · found when one library
+mechanism was attached to the `pad` of another (2026-12-28) · BOTH kernels
+
+**STATUS — OPEN. Needs a ruling: the fix changes a normative sentence.**
+
+```
+import "rail_slide" as rs
+top = shape {
+  param s: ratio in 0..1 = 0.4
+  part g = rs.guide(travel: s)
+  part knob = cube(0.02)
+  attach knob to:g.pad
+}
+```
+
+Both checkers accept it with no diagnostic. The knob sits on the carriage at
+`s = 0` and stays there when the carriage moves. `attach_parent` records the host
+as `g`, the instance. `part_owner` has no joint for `g`, so nothing carries the
+knob. A mechanism attached to the port does the same thing: its root joint gets no
+parent.
+
+The operational semantics (section 5) state this limit: "imported/helper internals
+do not become the direct parent of the attached part unless the language one day
+exposes such anchors explicitly." An `anchor` read off an instance (`g.pad`) is now
+such an explicit exposure, and three texts already read as if the port carried: the
+same section ("an attached rigged subassembly rides the owning joint of its
+attached host"), the cheatsheet's kit pattern, and the old header of `rail_slide`.
+
+**A second gap beside it.** An instance that is the SUBJECT of a joint does not
+hand that joint to its own root joints. In `joint r = slide arm to:rail -> s = run`
+with `arm = clevis()`, the bracket slides and the tongue stays behind.
+
+**The spelling that works today** is `mechanism_chain.aitna`: a mounting plate, a
+direct part of the caller, repeats the motion of the pad, and the next mechanism
+attaches to the plate. It has four costs. The caller repeats the motion value, so
+the plate leaves the pad when the mechanism holds that value at a limit. It needs a
+line that the mechanism exposes, once per DOF. `align(inst.port)` reads the port
+BEFORE the instance's own `attach` seat, so each stage must be placed with `move`
+or `align` and then attached at the same place. And it raises three false `I-CARRY`.
+
+**Proposed fix.** Resolve `to:inst.port` to the sub-part that the anchor's
+expression names, and take that sub-part's owning joint as the parent. No corpus
+asset attaches to a port of an instance that has joints, so no golden moves. It
+needs the same change in `evaluator.py` and `compile.rs`, and one sentence of the
+spec. Until then, a diagnostic at the attach would at least say that the payload
+stays behind.
+
+---
+
+## AF-36 — a joint does not see a driver that is read inside a `fn` body
+
+**Kind:** silent loss of a driver, the same root as AF-24 · found while
+`cleat_belt` was written (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+belt = shape {
+  param drive: ratio in 0..1 = 0
+  fn along_rail(n: index): ratio = mod(drive + n / 6, 1)
+  part lead = cleat(station: along_rail(0))   # the joint of `cleat` reads `station`
+}
+```
+
+`assembly_drivers` does not list `drive`, because `ref_closure` does not enter the
+body of `along_rail`. The joint then counts as undriven: the mechanism tier sweeps
+each cleat alone over its whole domain and reports clashes that no user can reach.
+Pass the driver as an argument, `along_rail(drive)`, and it is found.
+
+---
+
+## AF-37 — `aitna check` does not read `# aitna-ignore`
+
+**Kind:** the two command lines disagree · found with `mechanism_chain`
+(2026-12-28)
+
+**STATUS — OPEN, untriaged.** `python3 -m aitna.cli` honours the directive and
+prints no diagnostic for `aitna/assets/lib/mechanism_chain.aitna`. `aitna check`
+prints its three `I-CARRY`. The Rust review reads the directive (`review.rs`); the
+Rust check does not.
+
+---
+
+## AF-38 — two ports of an instance that the Rust kernel misreads
+
+**Kind:** kernel divergence, silent in Rust · found when `mechanism_chain` failed
+`ir_equiv` (2026-12-28) · Rust only; the Python reference is right
+
+**STATUS — OPEN, untriaged.** No corpus asset uses either spelling, so `ir_equiv`
+did not measure them before.
+
+```
+guide = shape {
+  part car = cube(0.1) |> move((-0.3, 0, 0.1))
+  anchor stroke = segment((-0.3, 0, 0.1), (0.3, 0, 0.1))
+  anchor pad = (planar(normal: (0, 0, 1)) on car) @ center
+}
+top = shape {
+  param run: ratio in 0..1 = 0
+  part g = guide() |> align(frame(origin: (0, 1, 0), normal: (0, 1, 0)))
+  part plate = cube(0.05) |> align(g.pad)               # 2
+  joint ride = slide plate to:g.stroke -> s = run       # 1
+}
+```
+
+1. **A PATH port.** `slide plate to:g.stroke` gets pivot `(0, 0, 0)` and axis
+   `(0, 0, 1)`, with no skip row. The reference gets the segment. An `axis(…)` port
+   and a `Frame` port are right.
+2. **A port of an instance that a pipe ALIGNED.** `g.pad` is read as if the `align`
+   were absent. `move`, `move(<frame>)` and `rotx` are right.
+
+`mechanism_chain` uses neither: it builds its track from two `Frame` ports
+(`pad` and `pad_end`) and places its middle stage with `move`.
+
+---
+
+## AF-39 — an instance with a `travel` joint breaks when it is moved or attached
+
+**Kind:** wrong pose, silent · found while a curved carriage was measured on a
+bench (2026-12-28) · BOTH kernels (the IR is equal, and the pose law is shared)
+
+**STATUS — OPEN, untriaged.**
+
+```
+tram = shape {
+  param t: ratio in 0..1 = 0
+  part car = cube(0.1)
+  part bed = box((-0.5, -0.1, -0.2), (0.5, 0.1, -0.1))
+  anchor track = polyline([(-0.4, 0, 0), (0.4, 0, 0)])
+  joint ride = travel car to:track -> s = t
+}
+top = shape {
+  param k: ratio in 0..1 = 0.5
+  part a = tram(t: k) |> move((0, 2, 0))
+}
+```
+
+At `k = 0.5` the centre of the car is at `(0, 2, 2)`. It must be at `(0, 2, 0)`.
+The `move` transports the points of the path, which is right, and it also
+transports the mesh of the car. The travel law then applies the frame of the path to
+the mesh as if the mesh were still at the origin, so the offset counts twice, the
+second time turned by the frame. A rotation of the instance rolls the car about its
+track. An `attach` does the same as a `move`.
+
+The mechanism tier can stay silent: a car thrown clear of its rail overlaps
+nothing. `aitna/bpy/test_mechanisms.py` therefore also requires each moving part to
+stay within a running fit of its unit.
+
+**What the library does instead.** `rail_carriage` and `cleat_belt` turn their
+blocks about the centre of the arc with a `hinge`, which poses correctly. A track
+that is not an arc has no such spelling, so the library has none.
+
+**Proposed fix.** Pose the PATH only, and leave the mesh of a part that a `travel`
+joint owns in its authoring frame (with the rotation of the pose carried by the
+path's frame). It needs a ruling, because the part's geometry on the wire changes.

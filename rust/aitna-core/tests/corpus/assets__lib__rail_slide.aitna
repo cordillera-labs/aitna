@@ -1,13 +1,19 @@
 # rail_slide — a reusable linear guide: rail + wrapping carriage.
-# The carriage saddles a raised guide rib with real running clearance (0.002
-# everywhere: groove walls, rib top, and a 0.002 ride height off the bed), and
-# end stops retain it — the stroke is bounded so it never strikes them. Mount
-# the rail by its `foot` port, put payloads on the carriage's `saddle` port
-# (they ride the slide — the moving-parent law), and drive `travel`:
+# The carriage saddles a raised guide rib with real running clearance (groove
+# walls, rib top and ride height off the bed), and end stops retain it — the
+# stroke is bounded so it never strikes them. Mount the rail by its `foot` port,
+# put a payload on the carriage's `pad` port (`saddle` is its older name;
+# `mechanism_chain` shows how the payload rides), and drive `travel`:
 #
 #     import "rail_slide" as rs
-#     attach rs.guide(travel: 0.5 + sin(run) * 0.5)
-#         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
+#     attach rs.guide(travel: 0.5 + sin(run) * 0.5, rail_length: 1.2)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one. The
+# stroke is what the rail leaves free between its stops. A payload wider than
+# the carriage passes over the stops, because `pad` is higher than they are.
+# MATERIALS. Finish the parts of an instance: `finish my_guide.rail
+# with:brass`, `finish my_guide.carriage with:brass`.
 let steel: Material = material(name: "RailSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
 
 let amber: Material = material(name: "CarriageAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
@@ -15,24 +21,46 @@ let amber: Material = material(name: "CarriageAmber", base_colour: (0.9, 0.55, 0
 let slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
 
 guide = shape {
-  param travel: ratio in 0..1 = 0.15
+  param travel: ratio in 0..1 = 0.15  # 0 and 1 are the two ends of the stroke
+  param rail_length: distance in 0.3..2 = 0.6
+  param rail_width: distance in 0.08..0.3 = 0.1
+  param rib_width: distance in 0.012..0.04 = 0.028
+  param carriage_length: distance in 0.05..0.15 = 0.11
+  param stock: distance in 0.01..0.04 = 0.03  # bed, end stops, carriage plate
+  param clearance: distance in 0.001..0.005 = 0.002  # groove, rib top, ride height
+  # derived sizes
+  let rail_half: distance = rail_length / 2
+  let bed_half: distance = rail_width / 2
+  let rib_half: distance = rib_width / 2
+  let rib_top: distance = stock + rib_width * 8 / 7
+  let stop_face: distance = rail_half - stock  # inner face of an end stop
+  let carriage_half: distance = carriage_length / 2
+  let saddle_half: distance = bed_half * 0.9
+  let plate_bottom: distance = rib_top + clearance
+  let plate_top: distance = plate_bottom + stock + clearance / 2
+  let stop_top: distance = plate_top - stock / 3
+  let stroke_half: distance = stop_face - carriage_half - clearance * 2.5
+  let held_travel: ratio = min(max(travel, 0), 1)
   # rail: bed + guide rib + two retaining end stops, one rigid body
-  let bed: Solid = box((-0.3, -0.05, 0), (0.3, 0.05, 0.03))
-  let rib: Solid = box((-0.3, -0.014, 0.03), (0.3, 0.014, 0.062))
-  let stop_a: Solid = box((-0.3, -0.05, 0), (-0.27, 0.05, 0.085))
-  let stop_b: Solid = box((0.27, -0.05, 0), (0.3, 0.05, 0.085))
+  let bed: Solid = box((-rail_half, -bed_half, 0), (rail_half, bed_half, stock))
+  let rib: Solid = box((-rail_half, -rib_half, stock), (rail_half, rib_half, rib_top))
+  let stop_a: Solid = box((-rail_half, -bed_half, 0), (-stop_face, bed_half, stop_top))
+  let stop_b: Solid = box((stop_face, -bed_half, 0), (rail_half, bed_half, stop_top))
   part rail = bed ∪ rib ∪ stop_a ∪ stop_b
-  # carriage: a saddle wrapping the rib — top plate over two skirts, leaving a
-  # 0.002 running clearance to the rib and a 0.002 ride height off the bed;
-  # authored at the stroke START (the slide segment IS the stroke)
-  let plate: Solid = box((-0.055, -0.045, 0.064), (0.055, 0.045, 0.095))
-  let skirt_l: Solid = box((-0.055, -0.045, 0.032), (0.055, -0.016, 0.095))
-  let skirt_r: Solid = box((-0.055, 0.016, 0.032), (0.055, 0.045, 0.095))
-  part carriage = plate ∪ skirt_l ∪ skirt_r |> move((-0.21, 0, 0))
-  anchor stroke = segment((-0.21, 0, 0.062), (0.21, 0, 0.062))
+  # carriage: a saddle wrapping the rib — top plate over two skirts; authored at
+  # the stroke START (the slide segment IS the stroke)
+  let groove_half: distance = rib_half + clearance
+  let ride_z: distance = stock + clearance
+  let plate: Solid = box((-carriage_half, -saddle_half, plate_bottom), (carriage_half, saddle_half, plate_top))
+  let skirt_l: Solid = box((-carriage_half, -saddle_half, ride_z), (carriage_half, -groove_half, plate_top))
+  let skirt_r: Solid = box((-carriage_half, groove_half, ride_z), (carriage_half, saddle_half, plate_top))
+  part carriage = plate ∪ skirt_l ∪ skirt_r |> move((-stroke_half, 0, 0))
+  anchor stroke = segment((-stroke_half, 0, rib_top), (stroke_half, 0, rib_top))
   anchor foot = (planar(normal: (0, 0, -1)) on rail) @ center
+  anchor pad = (planar(normal: (0, 0, 1)) on carriage) @ center
+  anchor pad_end = frame(origin: pad.origin + (stroke_half * 2, 0, 0), normal: (0, 0, 1))  # `pad` at travel 1
   anchor saddle = (planar(normal: (0, 0, 1)) on carriage) @ center
-  joint glide = slide carriage to:stroke -> s = travel
+  joint glide = slide carriage to:stroke -> s = held_travel
   finish rail with:steel
   finish carriage with:amber
 }

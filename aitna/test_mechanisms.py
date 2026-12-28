@@ -18,6 +18,7 @@ import random
 import sys
 
 from . import ast as A
+from . import rigmath
 from .bpy import evaluator as E
 from .checker import check_text
 from .parser_postfreeze import parse
@@ -30,6 +31,22 @@ LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "lib")
 # domain (AUTHORING_ISSUES AF-31): the shape itself must be safe out there.
 MECHANISMS = (
     ("clevis_hinge", "clevis", {"bend": (-3.0, 3.0)}, ("foot", "pad")),
+    ("ball_socket", "ball_stud", {"turn": (0, 6.28), "lean": (-1.5, 1.5)},
+     ("foot", "pad", "tip")),
+    ("double_clevis", "yoke", {"swing": (-2.5, 2.5), "lift": (-1.5, 1.8)},
+     ("foot", "pad")),
+    ("piston_ram", "strut", {"reach": (-0.5, 1.5)}, ("foot", "pad", "pad_end", "eye_ax")),
+    ("rail_slide", "guide", {"travel": (-0.5, 1.5)}, ("foot", "pad", "pad_end", "saddle")),
+    ("u_joint", "cardan", {"rock": (-1.5, 1.5), "sway": (-1.5, 1.5)},
+     ("foot", "pad")),
+    ("two_joint_arm", "arm", {"shoulder": (-3.0, 3.0), "elbow": (-3.0, 3.0)},
+     ("foot", "pad")),
+    ("walker_leg", "leg", {"swing": (-3.0, 3.0), "wheel_turn": (0, 6.28)},
+     ("foot", "pad")),
+    ("rail_carriage", "on_rail", {"travel": (-0.5, 1.5)}, ("foot", "pad", "pad_end")),
+    ("rail_carriage", "on_curve", {"travel": (-0.5, 1.5)},
+     ("foot", "pad", "centre_ax")),
+    ("cleat_belt", "belt", {"drive": (0, 1)}, ("foot", "pad")),
 )
 
 SEEDS = (1, 2)
@@ -51,19 +68,33 @@ def settings(file, shape, motion):
     for seed in SEEDS:
         rng = random.Random(f"{shape}:{seed}")
         out.append((f"seed {seed}", {
-            k: round(rng.uniform(*map(float, d["domain"])), 5)
+            k: (rng.randint(*map(int, d["domain"])) if d["kind"] == "count"
+                else round(rng.uniform(*map(float, d["domain"])), 5))
             for k, d in sizes.items()}))
+    for _label, sizes_of in out:
+        for k, d in sizes.items():
+            if d["kind"] == "count" and k in sizes_of:
+                sizes_of[k] = int(sizes_of[k])
     return out
 
 
 def fixture(file, shape, motion, sizes):
-    """The mechanism on a bench by its `foot`, with its motion left free."""
+    """The mechanism on a bench by its `foot`, with its motion left free.
+
+    The motion rests at 0: `B-SEAT` compares a part's POSED bounds with its
+    unposed pivot, so it is wrong for a chained joint at any other rest pose
+    (AUTHORING_ISSUES AF-34). A `ratio` runs past its domain by an expression,
+    because a `ratio` parameter outside 0..1 is `W-RANGE`."""
     params = size_params(file, shape)
-    drive = "\n".join(
-        f"  param {k}: {params[k]['kind']} in {lo}..{hi} = {params[k]['default']}"
-        for k, (lo, hi) in motion.items())
-    args = ", ".join([f"{k}: {v}" for k, v in sizes.items()]
-                     + [f"{k}: {k}" for k in motion])
+    drive, args = [], [f"{k}: {v}" for k, v in sizes.items()]
+    for k, (lo, hi) in motion.items():
+        if params[k]["kind"] == "ratio":
+            drive.append(f"  param {k}: ratio in 0..1 = {-lo / (hi - lo)}")
+            args.append(f"{k}: {k} * {hi - lo} + {lo}")
+        else:
+            drive.append(f"  param {k}: {params[k]['kind']} in {lo}..{hi} = 0")
+            args.append(f"{k}: {k}")
+    drive, args = "\n".join(drive), ", ".join(args)
     return f'''import "{os.path.join(LIB, file)}" as lib
 fixture = shape {{
 {drive}
@@ -75,13 +106,44 @@ fixture = shape {{
 
 
 def port_fixture(file, shape, port):
+    """A cube on a face port, or a cube that turns about an axis port."""
+    seat = (f"joint turn = hinge marker to:unit.{port} -> a = 0"
+            if port.endswith("_ax") else f"attach marker to:unit.{port}")
     return f'''import "{os.path.join(LIB, file)}" as lib
 fixture = shape {{
   part unit = lib.{shape}()
   part marker = cube(0.01)
-  attach marker to:unit.{port}
+  {seat}
 }}
 '''
+
+
+# the chain of three, and what must ride what: (payload part, host part)
+CHAIN = os.path.join(LIB, "mechanism_chain.aitna")
+CHAIN_RIDES = (("arm__bracket", "guide__carriage"), ("ram_plate", "arm__tongue"),
+               ("ram__sleeve", "arm__tongue"))
+
+
+def chain_drift(samples=12):
+    """[text] for each payload that leaves its host's moving part. The pose of
+    the payload in the frame of its host must be the same at every `cycle`."""
+    nodes = parse(open(CHAIN).read())
+    shape = nodes[-1]
+    _, joints, owner = E.eval_assembly(shape, {}, program=nodes, base_dir=LIB)
+    out, moved = [], 0.0
+    for payload, host in CHAIN_RIDES:
+        for i in range(samples):
+            dofs = E.dof_values(shape, {"cycle": 6.28 * i / samples}, nodes, LIB)
+            worlds = rigmath.part_worlds(joints, owner, dofs)
+            a, b = worlds[payload].rows(), worlds[host].rows()
+            drift = max(abs(x - y) for p, q in zip(a, b) for x, y in zip(p, q))
+            if drift > 1e-9:
+                out.append(f"{payload} leaves {host} by {drift:.4f}")
+                break
+            moved = max(moved, *(abs(a[r][3]) for r in range(3)))
+    if moved < 0.1:
+        out.append("the chain did not move, so this test shows nothing")
+    return out
 
 
 def _problems(src):
@@ -110,6 +172,12 @@ def main():
                 failed.append(f"{shape} [{label}]: {found}")
             else:
                 passed += 1
+    for label, found in (("chain of three", _problems(open(CHAIN).read())),
+                         ("chain of three: every payload rides", chain_drift())):
+        if found:
+            failed.append(f"{label}: {found}")
+        else:
+            passed += 1
     for f in failed:
         print("  FAIL", f)
     print(f"mechanism library tests: {passed} passed, {len(failed)} failed")

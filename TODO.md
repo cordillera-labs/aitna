@@ -10,6 +10,21 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-28 — the mechanism library (branch `feat/mechanism-library`)
+
+`aitna/assets/lib` holds eleven parameterized mechanisms with the ports `foot` and
+`pad`, and a chain of three. DECISIONS, "The mechanism library". Two suites guard
+it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruling:
+- **AF-35**, a payload on the port of a moving instance does not ride. This is the
+  one that limits the library: each stage of a chain needs a mounting plate.
+- **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
+- **AF-38**, the Rust kernel misreads a path port, and a port of an aligned instance.
+- **AF-31 / AF-32**, nothing holds a caller to a domain or to a `where`.
+- **AF-34**, the mechanism tier misses a jointed pair that overlaps at rest. Read it
+  before `B-CLASH` is ported to Rust.
+- **`piston_ram`'s eye** touches its rod along a line at the default sizes.
+  `eye_sink: 0.5` joins them; the default moves only if Alex says so.
+
 ## 2026-10-24 — the animation keys bind the sliders (MERGED as #42)
 
 PR #41 found that each animation key compiled with every slider at its default.
