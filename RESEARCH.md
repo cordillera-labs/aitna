@@ -3424,7 +3424,7 @@ accumulates, so the emitted offsets run `0 … −1` monotonically. Under the RE
 sampler the flow raster takes, `o` and `o ± 1` sample identically, so the
 unwrapped representative is the same picture and a continuous curve. The fold
 aliases only if the band advances more than half the texture between two keys,
-which needs more than 12 cycles per loop at `DEFAULT_KEYS = 24` — the Nyquist
+which needs more than 12 cycles per loop at 24 keys — the Nyquist
 limit every other sampled curve already has.
 
 The same asset shows the second half of the rule: the flow raster ships on the
@@ -6912,6 +6912,14 @@ a wall thinner than that counts one hit of two, so a point in the AIR behind the
 as inside. A ray that clips the corner of a thin tube does the same at any wall thickness.
 `B-CLASH`, `B-OVERLAP` and `B-HIDDEN` therefore confirm a witness with the winding number
 before they report. A new rule that asks "is this point inside" must do so too.
+
+## The glTF exporter of Blender multiplies by `fps_base` (2026-12-28)
+
+Blender plays a scene at `fps / fps_base` frames per second. Its glTF exporter reads the time
+of a key as `frame / (fps * fps_base)` (`io_scene_gltf2`, Blender 5.2). The two agree only at
+`fps_base = 1`. `export.py` set the base for Blender's own law, so a clip whose rate is not a
+whole number had the wrong length: 30 keys over 8 s became 7.03 s. `_set_rate` sets it for the
+exporter, because that scene is only exported.
 
 ## Most of a repeated compile is not evaluation (2026-12-28)
 

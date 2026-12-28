@@ -93,7 +93,7 @@ fn usage() -> ExitCode {
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
          aitna review --json [--tier=T] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (B-* advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune B-CLASH)\n  \
-         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--timings[=PATH]]\n  \
+         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--timings[=PATH]]\n  \
                                export glTF 2.0 with geometry, materials, and animation\n  \
                                (--timings: the stage times as JSON, on stderr or in PATH)\n  \
          aitna dump --json <file|dir>     realize + resolve finishes ONCE per part, emitting\n                                          the union `realize` and `materials` each need — the\n                                          shared-dump input for grammar_freeze's gates (a dir →\n                                          NDJSON)\n"
@@ -2026,7 +2026,7 @@ fn cmd_parse(args: &[String]) -> ExitCode {
 /// launch Blender, Node, a web browser, or a wasm runtime.
 fn cmd_export(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("glb") {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json] [--timings[=PATH]]");
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--json] [--timings[=PATH]]");
         return ExitCode::from(2);
     }
     let mut source: Option<&str> = None;
@@ -2034,6 +2034,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
     let mut target: Option<String> = None;
     let mut texture_size: Option<u32> = None;
     let mut clips = Vec::<serde_json::Value>::new();
+    let mut keys: Option<serde_json::Value> = None;
     let mut params = String::new();
     let mut json = false;
     let mut timings: Option<TimingsSink> = None;
@@ -2041,12 +2042,13 @@ fn cmd_export(args: &[String]) -> ExitCode {
     while i < args.len() {
         let a = args[i].as_str();
         if matches!(a, "-h" | "--help") {
-            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json] [--timings[=PATH]]");
+            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--json] [--timings[=PATH]]");
             return ExitCode::SUCCESS;
         }
         if matches!(
             a,
             "-o" | "--output" | "--target" | "--clip" | "--params" | "--texture-size"
+                | "--keys-per-second" | "--keys"
         ) {
             let Some(value) = args.get(i + 1) else {
                 eprintln!("aitna export glb: missing value for {a}");
@@ -2056,6 +2058,18 @@ fn cmd_export(args: &[String]) -> ExitCode {
                 "-o" | "--output" => output = Some(value.clone()),
                 "--target" => target = Some(value.clone()),
                 "--params" => params = value.clone(),
+                "--keys-per-second" | "--keys" => {
+                    let name = if a == "--keys" { "count" } else { "per_second" };
+                    let Ok(n) = value.parse::<serde_json::Number>() else {
+                        eprintln!("aitna export glb: {a} needs a number, not {value:?}");
+                        return ExitCode::from(2);
+                    };
+                    if keys.as_ref().is_some_and(|k| k.get(name).is_none()) {
+                        eprintln!("aitna export glb: give one of --keys-per-second and --keys");
+                        return ExitCode::from(2);
+                    }
+                    keys = Some(serde_json::json!({ name: n }));
+                }
                 "--texture-size" => {
                     texture_size = if value == "auto" {
                         None
@@ -2123,6 +2137,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
     };
     let clips_json = (!clips.is_empty()).then(|| serde_json::Value::Array(clips).to_string());
+    let keys_json = keys.map(|k| k.to_string());
     // With `--timings=PATH`, `PATH.reached` lists each stage when it first
     // starts, so a build that is killed at a time limit still says how far it
     // got. The file goes when the record is written.
@@ -2145,6 +2160,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
                         clips_json,
                         target,
                         texture_size,
+                        keys_json,
                     )
                 },
             )
@@ -2157,6 +2173,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
             clips_json,
             target,
             texture_size,
+            keys_json,
         ),
     };
     // The stage record goes out first, so a refused build is measured too. It
@@ -2258,11 +2275,18 @@ fn cmd_export(args: &[String]) -> ExitCode {
             .iter()
             .filter_map(|p| p.get("tris").and_then(serde_json::Value::as_u64))
             .sum();
+        let animation = |k: &str| report.get("animation").and_then(|a| a.get(k)?.as_f64());
+        let clip = match (animation("keys"), animation("duration")) {
+            // the file holds one key more, which closes the loop
+            (Some(n), Some(t)) => format!("{} keys in {t} s, ", n - 1.0),
+            _ => String::new(),
+        };
         println!(
-            "exported {} ({} parts, {} triangles, {} bytes)",
+            "exported {} ({} parts, {} triangles, {}{} bytes)",
             output,
             parts.len(),
             tris,
+            clip,
             glb.len()
         );
     }

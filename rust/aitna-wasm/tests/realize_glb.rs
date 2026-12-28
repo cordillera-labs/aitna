@@ -17,6 +17,12 @@ fn corpus(name: &str) -> String {
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 
+/// These tests read the file at one known count. The default of an export follows
+/// the length of the clip (`aitna-cli/tests/export_glb_cmd.rs`).
+fn keys() -> Option<String> {
+    Some(r#"{"count": 24}"#.into())
+}
+
 /// A parsed GLB: the glTF JSON chunk plus the binary chunk.
 struct Glb {
     doc: Value,
@@ -151,7 +157,7 @@ fn first_positions_zup(g: &Glb) -> Vec<[f32; 3]> {
 
 fn realize(name: &str) -> (Glb, Value) {
     let src = corpus(name);
-    let out = aitna_wasm::realize_glb(&src, name, "", None, None);
+    let out = aitna_wasm::realize_glb(&src, name, "", None, None, keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -213,7 +219,7 @@ fn smoothmin_probe_parts_match_cli() {
 #[test]
 fn a_vertex_splits_only_at_a_sharp_edge() {
     let src = "s = shape {\n  part ball = sphere(0.2)\n  part can = cyl(0.1, 0.3) |> move((1, 0, 0))\n  part crate_ = cube(0.2) |> move((2, 0, 0))\n}\n";
-    let out = aitna_wasm::realize_glb(src, "s.aitna", "", None, None);
+    let out = aitna_wasm::realize_glb(src, "s.aitna", "", None, None, keys());
     let glb = parse_glb(&out.glb());
     let written: Vec<u64> = glb.doc["meshes"]
         .as_array()
@@ -239,7 +245,7 @@ fn a_vertex_splits_only_at_a_sharp_edge() {
 #[test]
 fn a_posed_and_a_scaled_part_have_the_right_world_normals() {
     let src = "s = shape {\n  param r: angle in 0..2 = 0.8\n  part ball = sphere(0.2) |> move((0.5, 0, 0))\n  part egg = sphere(0.2) |> scale((1, 2, 0.5)) |> move((2, 0, 0))\n  joint turn = hinge ball to:axis(segment((0, 0, 0), (0, 1, 0))) -> yaw = r\n}\n";
-    let out = aitna_wasm::realize_glb(src, "s.aitna", "", None, None);
+    let out = aitna_wasm::realize_glb(src, "s.aitna", "", None, None, keys());
     let g = parse_glb(&out.glb());
     let nodes = g.doc["nodes"].as_array().unwrap();
     let arr = |v: &Value, d: &[f32]| -> Vec<f32> {
@@ -362,12 +368,12 @@ fn fracture_probe_carries_skip_reasons() {
 /// `error` and an EMPTY glb — never an exception.
 #[test]
 fn whole_asset_failures_are_envelopes() {
-    let out = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None);
+    let out = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None, keys());
     assert!(out.glb().is_empty());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].as_str().unwrap().starts_with("parse:"));
 
-    let out = aitna_wasm::realize_glb("fn f(x) = x\n", "lib.aitna", "", None, None);
+    let out = aitna_wasm::realize_glb("fn f(x) = x\n", "lib.aitna", "", None, None, keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].as_str().unwrap().contains("no top-level shape"));
 }
@@ -378,7 +384,7 @@ fn whole_asset_failures_are_envelopes() {
 fn params_bind_and_entry_follows_stem() {
     let src = "sized = shape {\n  param w: distance in 0.05..1 = 0.2\n  part body = cube((w, 0.1, 0.1))\n}\nother = shape {\n  part body = cube(0.05)\n}\n";
     // stem picks `sized` even though `other` is last.
-    let out = aitna_wasm::realize_glb(src, "dir/sized.aitna", "{\"w\": 0.5}", None, None);
+    let out = aitna_wasm::realize_glb(src, "dir/sized.aitna", "{\"w\": 0.5}", None, None, keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert_eq!(review["shape"], "sized");
     let glb = parse_glb(&out.glb());
@@ -386,7 +392,7 @@ fn params_bind_and_entry_follows_stem() {
     let max_x = pos.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
     assert!((max_x - 0.25).abs() < 1e-6, "param w=0.5 → half-extent 0.25, got {max_x}");
     // bad params JSON is an envelope too — the entry never throws.
-    let bad = aitna_wasm::realize_glb(src, "dir/sized.aitna", "not json", None, None);
+    let bad = aitna_wasm::realize_glb(src, "dir/sized.aitna", "not json", None, None, keys());
     assert!(bad.glb().is_empty());
     let review: Value = serde_json::from_str(&bad.review()).unwrap();
     assert!(review["error"].as_str().unwrap().starts_with("params:"));
@@ -574,7 +580,7 @@ fn realize_clips(name: &str, clips: &[(&str, &[&str])]) -> (Glb, Value) {
         .iter()
         .map(|(n, cs)| serde_json::json!({ "name": n, "channels": cs }))
         .collect();
-    let out = aitna_wasm::realize_glb(&src, name, "", Some(serde_json::json!(spec).to_string()), None);
+    let out = aitna_wasm::realize_glb(&src, name, "", Some(serde_json::json!(spec).to_string()), None, keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -625,8 +631,7 @@ fn solar_rotation_keys_stay_in_one_quaternion_hemisphere() {
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     let out = aitna_wasm::realize_glb(
-        &src, "solar_concentrator.aitna", "", None, None,
-    );
+        &src, "solar_concentrator.aitna", "", None, None, keys());
     let glb = parse_glb(&out.glb());
     let animation = &glb.doc["animations"][0];
     let mut rotation_tracks = 0;
@@ -784,14 +789,14 @@ fn a_clip_loops_over_its_own_members_timebase() {
 /// Realize one corpus asset for one target profile.
 fn realize_for(name: &str, target: &str) -> (Glb, Value) {
     let src = corpus(name);
-    let out = aitna_wasm::realize_glb(&src, name, "", None, Some(target.to_string()));
+    let out = aitna_wasm::realize_glb(&src, name, "", None, Some(target.to_string()), keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
 
 /// Realize a test-local source for one target profile.
 fn realize_src(src: &str, name: &str, target: Option<&str>) -> (Glb, Value) {
-    let out = aitna_wasm::realize_glb(src, name, "", None, target.map(str::to_string));
+    let out = aitna_wasm::realize_glb(src, name, "", None, target.map(str::to_string), keys());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -908,9 +913,9 @@ fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     ];
     for (asset, len, hash) in want {
         let src = corpus(asset);
-        let none = aitna_wasm::realize_glb(&src, asset, "", None, None).glb();
+        let none = aitna_wasm::realize_glb(&src, asset, "", None, None, keys()).glb();
         let generic =
-            aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into())).glb();
+            aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into()), keys()).glb();
         assert_eq!(digest(&none), digest(&generic), "{asset}: no target == generic");
         assert_eq!(digest(&none), (*len, *hash), "{asset}: the generic bytes moved");
     }
@@ -982,7 +987,7 @@ fn material_clip(src: &str, path: &str) -> aitna_core::anim::MaterialClip {
         None,
         &resolver,
         &ir,
-        aitna_core::anim::DEFAULT_KEYS,
+        aitna_core::anim::PREVIEW_KEYS,
     )
     .expect("the material bake succeeds")
     .expect("the fixture animates a material")
@@ -1140,8 +1145,8 @@ fn godot_refuses_the_uv_pointer_track_it_cannot_import() {
     // …down to the BYTES: a pass that mints no channel must leave no orphan
     // time axis in the BIN chunk either.
     let src = corpus(asset);
-    let g = aitna_wasm::realize_glb(&src, asset, "", None, Some("godot".into())).glb();
-    let gen = aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into())).glb();
+    let g = aitna_wasm::realize_glb(&src, asset, "", None, Some("godot".into()), keys()).glb();
+    let gen = aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into()), keys()).glb();
     assert_eq!(
         digest(&g),
         digest(&gen),
@@ -1203,7 +1208,7 @@ fn generic_leaves_an_emissive_pulse_static_and_says_so() {
 /// caller asked for and say nothing.
 #[test]
 fn an_unknown_profile_is_refused_with_the_list() {
-    let out = aitna_wasm::realize_glb(BEACON, "beacon.aitna", "", None, Some("threejs".into()));
+    let out = aitna_wasm::realize_glb(BEACON, "beacon.aitna", "", None, Some("threejs".into()), keys());
     assert!(out.glb().is_empty());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     let msg = review["error"].as_str().expect("a top-level error");
@@ -1454,7 +1459,7 @@ fn temp_dir(tag: &str) -> PathBuf {
 /// Realize a source that reads files: the native entry resolves a path image
 /// against the directory of `path`.
 fn realize_native(src: &str, path: &std::path::Path) -> (Glb, Value) {
-    let out = aitna_wasm::realize_glb_native(src, path.to_str().unwrap(), "", None, None, None);
+    let out = aitna_wasm::realize_glb_native(src, path.to_str().unwrap(), "", None, None, None, None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -1902,8 +1907,8 @@ fn a_mirror_copy_shows_the_mirror_image_grain() {
 #[test]
 fn timings_ride_beside_the_output_and_change_none_of_it() {
     let src = corpus("eval__programs__weld_probe.aitna");
-    let a = aitna_wasm::realize_glb(&src, "weld_probe.aitna", "", None, None);
-    let b = aitna_wasm::realize_glb(&src, "weld_probe.aitna", "", None, None);
+    let a = aitna_wasm::realize_glb(&src, "weld_probe.aitna", "", None, None, keys());
+    let b = aitna_wasm::realize_glb(&src, "weld_probe.aitna", "", None, None, keys());
     assert_eq!(a.glb(), b.glb());
     assert_eq!(a.review(), b.review());
     assert!(
@@ -1946,7 +1951,7 @@ fn timings_ride_beside_the_output_and_change_none_of_it() {
     );
     assert_eq!(calls("glb_write"), 1);
     // A refused build still carries a record.
-    let bad = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None);
+    let bad = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None, keys());
     let t: Value = serde_json::from_str(&bad.timings()).unwrap();
     assert_eq!(t["aitna_timings"], 1);
 }

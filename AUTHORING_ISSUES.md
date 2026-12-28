@@ -2893,13 +2893,15 @@ of their own.
 
 **Kind:** quality limit with no message · found with AF-62 (2026-12-28) · Rust
 
-**STATUS — OPEN, untriaged.** `anim.rs` bakes `DEFAULT_KEYS` = 24 keys per loop, and the
+**STATUS — FIXED (2026-12-28).** An export takes 24 keys for each second of the clip, and 24
+at least. `--keys-per-second N` and `--keys N` change it, and so does the control beside the
+export button of the IDE (`DECISIONS`, "The keys of an exported clip follow its length").
+
+`anim.rs` baked `DEFAULT_KEYS` = 24 keys per loop, and the
 IDE asks for 24 samples (`main.js`, `op: "tracks"`). A loop of 24 s gets one key per second,
 with a straight line between two keys, and `aitna export glb` has no option for it. An
 action of 1 s in a long work cycle can fall between two keys. The crane starts and stops
 each phase on a 24th of the cycle.
-
-**Proposed fix.** A `--keys N` option, and a default that follows from the duration.
 
 ---
 

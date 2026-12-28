@@ -53,7 +53,7 @@ pub const N_PHASES: usize = 17;
 /// which is what returns `None` and sends a caller here, and it has a Python
 /// twin there (`aitna/rigmath.py::DEFAULT_PERIOD`) — one number, stated once
 /// per language.
-pub use crate::rigmath::DEFAULT_PERIOD;
+pub use crate::rigmath::{KeyRate, DEFAULT_PERIOD, MAX_KEYS};
 
 // --------------------------------------------------------------------------- //
 //  the resolved channel                                                        //
@@ -1109,6 +1109,21 @@ pub struct ChannelTracks {
     pub rig_key: String,
     pub samples: usize,
     pub channels: BTreeMap<String, ChannelTrack>,
+    /// The clip that an export of the asset holds: with [`ClipSpan::keys`] an
+    /// editor states the key count before it exports. `None` for a design that
+    /// moves no joint. The service has no such field, so the envelope of the
+    /// browser adds it ([`ChannelTracks::browser_json`]).
+    #[serde(skip)]
+    pub clip: Option<ClipSpan>,
+}
+
+impl ChannelTracks {
+    /// The envelope of the service, and `clip`.
+    pub fn browser_json(&self) -> Result<serde_json::Value, serde_json::Error> {
+        let mut v = serde_json::to_value(self)?;
+        v["clip"] = serde_json::to_value(self.clip)?;
+        Ok(v)
+    }
 }
 
 /// Sample every COUPLED channel's driven joints across the channel's domain —
@@ -1213,7 +1228,7 @@ pub fn channel_tracks_of(
         }
         out.insert(c.name.clone(), ChannelTrack { domain: [lo, hi], values, joints });
     }
-    Ok(ChannelTracks { rig_key, samples, channels: out })
+    Ok(ChannelTracks { rig_key, samples, channels: out, clip: loop_span(&channels) })
 }
 
 /// `service.py::channel_tracks`'s cache key, byte for byte: the sha256 of a
@@ -1294,15 +1309,62 @@ fn synth_clips(
 //  the glTF clip                                                               //
 // --------------------------------------------------------------------------- //
 
-/// Keyframes per animated property, per cycle of the shared loop. 24 is the
-/// Python export path's own `--frames` default.
+/// The keys of a PREVIEW clip: the live view of an editor bakes one for each edit
+/// and plays the channel tracks, so it pays for this count whatever the length.
 ///
-/// The clip emits `DEFAULT_KEYS + 1` keys: the extra one closes the seam at
-/// `t = duration`, where the phase has advanced a WHOLE number of cycles and the
-/// value equals key 0 again. A player then loops `0 → duration` with no jump.
-/// The `i / n` law still holds — the wrap key is the loop point, not an
-/// off-by-one.
-pub const DEFAULT_KEYS: usize = 24;
+/// An export takes [`KeyRate`], whose default follows the length of the clip. In
+/// both cases the clip emits ONE key more: it closes the seam at `t = duration`,
+/// where the phase has advanced a WHOLE number of cycles and the value equals key 0
+/// again. A player then loops `0 → duration` with no jump.
+pub const PREVIEW_KEYS: KeyRate = KeyRate::Count(24);
+
+/// The length and the key grid of one clip, and the count that `rate` gives it.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+pub struct ClipSpan {
+    pub duration: f64,
+    pub grid: usize,
+}
+
+impl ClipSpan {
+    /// The clip of `channels` on their shared loop.
+    fn of(channels: &[&Channel]) -> ClipSpan {
+        let t = loop_secs(channels);
+        let cycles = channels
+            .iter()
+            .map(|c| (channel_cycles(c.period, t), c.meta.mode.as_deref() == Some("pingpong")));
+        ClipSpan { duration: clip_duration(t), grid: rigmath::key_grid(cycles) }
+    }
+
+    pub fn keys(&self, rate: KeyRate) -> usize {
+        rigmath::clip_keys(rate, self.duration, self.grid)
+    }
+
+    /// The advisory of a clip that is too long for its rate.
+    fn limited(&self, name: &str, rate: KeyRate) -> Option<Advisory> {
+        let KeyRate::PerSecond(r) = rate else { return None };
+        (self.duration * r > MAX_KEYS as f64 + 1e-6).then(|| Advisory {
+            code: "W-ANIM-KEYS".into(),
+            channel: name.into(),
+            message: format!(
+                "clip '{name}' of {} s would get {:.0} keys at {r} per second; it has the \
+                 limit of {MAX_KEYS}, {:.1} per second",
+                self.duration,
+                self.duration * r,
+                MAX_KEYS as f64 / self.duration
+            ),
+        })
+    }
+}
+
+/// The span of the whole-asset loop, or `None` when no channel moves a joint: what
+/// an editor needs to state a key count before the export.
+fn loop_span(channels: &[Channel]) -> Option<ClipSpan> {
+    let rig: Vec<&Channel> = channels
+        .iter()
+        .filter(|c| matches!(c.bucket, Bucket::JointKeyed | Bucket::Coupled))
+        .collect();
+    (!rig.is_empty()).then(|| ClipSpan::of(&rig))
+}
 
 /// One joint's animated node properties. A property this joint never moves is
 /// `None` — a hinge rotates about a fixed pivot, a slide translates without
@@ -1345,6 +1407,8 @@ pub struct GltfClip {
     /// [`GltfClip::advisories`].
     pub material: Vec<String>,
     pub geom: Vec<String>,
+    /// `W-ANIM-KEYS`: this clip has fewer keys than its rate asks for.
+    pub limited: Option<Advisory>,
 }
 
 impl GltfClip {
@@ -1451,7 +1515,7 @@ pub fn bake_clip(
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
     ir: &AssetIR,
-    keys: usize,
+    keys: KeyRate,
 ) -> Result<GltfClip, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
     let ctx = clip_ctx(body, params, program, base_dir, resolver, ir);
@@ -1494,7 +1558,7 @@ pub fn bake_named_clips(
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
     ir: &AssetIR,
-    keys: usize,
+    keys: KeyRate,
     specs: &[(String, Vec<String>)],
 ) -> Result<(Vec<GltfClip>, Vec<String>), String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
@@ -1682,7 +1746,7 @@ fn bake_from_ctx(
     ctx: &ClipCtx,
     name: &str,
     members: Option<&BTreeSet<String>>,
-    keys: usize,
+    keys: KeyRate,
 ) -> Result<GltfClip, String> {
     let ClipCtx {
         joints,
@@ -1702,8 +1766,9 @@ fn bake_from_ctx(
         .filter(|c| is_member(c))
         .collect();
     let t = loop_secs(&timed);
-    let duration = clip_duration(t);
-    let n = keys.max(1);
+    let span = ClipSpan::of(&timed);
+    let duration = span.duration;
+    let n = span.keys(keys);
     let samples = n + 1; // the extra key closes the loop seam
 
     let mut dof_tracks: HashMap<String, Vec<f64>> = rig_names
@@ -1823,6 +1888,7 @@ fn bake_from_ctx(
         ),
         material: material.clone(),
         geom: geom.clone(),
+        limited: if timed.is_empty() { None } else { span.limited(name, keys) },
     })
 }
 
@@ -1937,7 +2003,7 @@ pub fn bake_material_clip(
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
     ir: &AssetIR,
-    keys: usize,
+    keys: KeyRate,
 ) -> Result<Option<MaterialClip>, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
     let ctx = clip_ctx(body, params, program, base_dir, resolver, ir);
@@ -1947,8 +2013,9 @@ pub fn bake_material_clip(
         return Ok(None);
     }
     let t = loop_secs(&chans);
-    let duration = clip_duration(t);
-    let n = keys.max(1);
+    let span = ClipSpan::of(&chans);
+    let duration = span.duration;
+    let n = span.keys(keys);
     let samples = n + 1;
     let curves: Vec<(String, Vec<f64>)> = chans
         .iter()

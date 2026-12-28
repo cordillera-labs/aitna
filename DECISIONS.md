@@ -2522,7 +2522,7 @@ today, taken on purpose.
 
 **A constant channel still gets its keys.** Blender's glTF exporter runs with
 `export_optimize_animation_size=True`, which DROPS a property whose sampled
-values never change. This writer always emits `DEFAULT_KEYS + 1` keys per
+values never change. This writer always emits each key of the clip per
 animated property and reports `W-ANIM-DEAD` beside the file instead. Two
 reasons. Blender's "is this constant" epsilon is an undocumented internal
 that drifts between versions, so a port has nothing to reproduce. And the
@@ -5305,3 +5305,29 @@ finds nothing. The contract is the module note of `review/detach.rs`.
 - **The rule belongs to the tier.** Python ran it only for `--geo-check intensive`,
   the old name of `animation`, and only when no joint moved. It now runs at both
   motion tiers, for every geometry channel.
+
+## The keys of an exported clip follow its length (2026-12-28)
+
+**Ruled:** the author can set the number of keyframes, in the command line and in the IDE.
+
+`rigmath::clip_keys` is the one rule, and `aitna/rigmath.py::clip_keys` is its twin. An
+export takes 24 keys for each second of a clip, and 24 at least. `--keys-per-second N`
+changes the rate and keeps the minimum. `--keys N` is an exact count for each clip. The two
+together are refused. The wasm exporter takes the same option as JSON, and the Blender
+exporter has the same flags. A clip has 2400 keys at most (100 s at the default rate), and
+`W-ANIM-KEYS` names a clip that the limit cuts. The key that closes the loop comes on top.
+
+A RATE GOES UP TO THE GRID when that costs a quarter more at most. The grid is the least
+count with a key on each extreme of each channel: a `pingpong` with `c` cycles turns at
+`(2k + 1) / 2c` of the loop. An exact count is never changed.
+
+THE LIVE VIEW KEEPS 24. A build session bakes `PREVIEW_KEYS` for a clip of any length, and
+the view plays the channel tables. The export and the staged preview run on a worker of
+their own, so a long export does not hold an edit.
+
+What the default costs, over the 88 corpus and gallery assets with a clip: the files grow
+from 35.8 MB to 37.5 MB in total, the median clip goes from 24 to 72 keys, and the harbor
+crane from 24 to 576. The native exports take 87 s in total and took 36 s at 24 keys. Each key
+of a coupled channel can be a compile, and the crane has the most of them: 85 s with that
+count. `part_memo.rs` lets the compiles share each part that the channel does not reach, and
+the crane takes 40 s to 50 s now. In the browser it takes 62 s.

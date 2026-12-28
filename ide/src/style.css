@@ -72,6 +72,18 @@ textarea:focus-visible {
 .export-popover label { align-self: center; color: var(--dim); font-size: 12px; }
 .export-popover button:first-child, .export-popover button:last-child { grid-column: 1 / -1; }
 .export-popover select { min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--edge); }
+.keys-control { display: flex; gap: 5px; min-width: 0; }
+.keys-control input {
+  width: 56px; min-width: 0; background: var(--bg); color: var(--text);
+  border: 1px solid var(--edge); padding: 2px 4px; font: inherit; font-size: 12px;
+}
+.keys-control select {
+  flex: 1; min-width: 0; background: var(--bg); color: var(--text);
+  border: 1px solid var(--edge);
+}
+.keys-count { grid-column: 1 / -1; color: var(--dim); font-size: 11px; }
+.keys-count.err { color: var(--err); }
+.keys-count:empty { display: none; }
 .pill {
   border: 1px solid var(--edge); padding: 1px 10px; border-radius: 9px;
   color: var(--dim); font-size: 11px; white-space: nowrap;
@@ -940,6 +952,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
     color: var(--dim); border: 1px solid var(--edge); background: var(--bg);
     font-size: 12px;
   }
+  .mobile-target-label:has(.keys-control) { grid-column: 1 / -1; }
   #mobile-target-select {
     max-width: 58%; min-width: 0; background: var(--panel); color: var(--text);
     border: 1px solid var(--edge); padding: 4px; font: inherit;

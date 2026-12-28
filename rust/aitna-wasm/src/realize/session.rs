@@ -11,7 +11,10 @@
 //! |---|---|
 //! | [`BuildSession::ir_wire`] | [`crate::ir_wire`] on the same input |
 //! | [`BuildSession::channel_tracks`] | [`crate::channel_tracks`] on the same input |
-//! | [`BuildSession::realize_full`] | [`super::realize_glb_with_overlays`] with no clip list |
+//! | [`BuildSession::realize_full`] | [`super::realize_glb_with_overlays`] with no clip list and 24 keys |
+//!
+//! The session is the LIVE view: it bakes [`PREVIEW_KEYS`] for a clip of any
+//! length, so a long loop costs an edit nothing. An export is a build of its own.
 //!
 //! The tracks reuse the compile only when the slider binding is empty: the
 //! tracks compile with NO binding, so with a binding they compile on their own,
@@ -58,6 +61,7 @@ use wasm_bindgen::prelude::*;
 use super::{
     assemble, bake_animation, compile_entry, entry_index, fail, material_clip, parse_profile,
     realize_parts, shape_at, timed, Animation, BakeWarm, PartOut, RealizeOut, Realized, NO_ENTRY,
+    PREVIEW_KEYS,
 };
 
 /// The texture sizes that [`BuildSession::realize_preview`] takes: the sizes
@@ -281,11 +285,22 @@ impl BuildSession {
                 resolver,
                 ir,
                 &[],
+                PREVIEW_KEYS,
             ));
         }
         if !self.mat_clips.contains_key(prof.name) {
             let mc = material_clip(
-                prof, name, body, &self.src, &self.path, params, prog, base, resolver, ir,
+                prof,
+                name,
+                body,
+                &self.src,
+                &self.path,
+                params,
+                prog,
+                base,
+                resolver,
+                ir,
+                PREVIEW_KEYS,
             );
             self.mat_clips.insert(prof.name, mc);
         }
@@ -417,15 +432,15 @@ impl BuildSession {
                 None => unreachable!("compiled above"),
             };
             Ok(match tracks {
-                Ok(t) => serde_json::to_value(&t).map_err(|e| JsError::new(&e.to_string()))?,
+                Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
                 Err(msg) => serde_json::json!({ "error": msg }),
             })
         })
     }
 
     /// The full-quality GLB and its review: the bytes and the review text of
-    /// [`super::realize_glb_with_overlays`] with no clip list, on the same
-    /// input and `profile`.
+    /// [`super::realize_glb_with_overlays`] with no clip list and
+    /// `{"count": 24}` keys, on the same input and `profile`.
     pub fn realize_full(&mut self, profile: Option<String>) -> RealizeOut {
         timed(|| match self.prepare(profile.as_deref()) {
             Err(out) => out,

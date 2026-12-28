@@ -105,6 +105,11 @@ aitna export glb aitna/eval/programs/control_console.aitna --params '{"desk_widt
 
 # Export with named animation clips and procedural PBR texture baking
 aitna export glb aitna/assets/lib/ball_socket.aitna --clip loop=wobble --texture-size 1024 -o ball_socket.glb
+
+# How densely a clip samples the motion. The default is 24 keys for each second of
+# the clip, and 24 at least. `--keys N` is an exact count for each clip.
+aitna export glb aitna/eval/programs/tower_crane.aitna --keys-per-second 12 -o tower_crane.glb
+aitna export glb aitna/eval/programs/tower_crane.aitna --keys 48 -o tower_crane.glb
 ```
 
 ## Browser Studio (`ide/`)

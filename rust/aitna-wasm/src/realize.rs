@@ -36,7 +36,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use aitna_core::anim::{
-    bake_clip, bake_material_clip, bake_named_clips, GltfClip, MaterialClip, DEFAULT_KEYS,
+    bake_clip, bake_material_clip, bake_named_clips, GltfClip, KeyRate, MaterialClip, MAX_KEYS,
+    PREVIEW_KEYS,
 };
 use aitna_core::ast::StmtKind;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
@@ -146,6 +147,7 @@ pub fn realize_glb(
     params_json: &str,
     clips_json: Option<String>,
     profile: Option<String>,
+    keys_json: Option<String>,
 ) -> RealizeOut {
     timed(|| {
         let params = match parse_params(params_json) {
@@ -160,8 +162,14 @@ pub fn realize_glb(
             Ok(p) => p,
             Err(e) => return e,
         };
+        let keys = match parse_keys(keys_json.as_deref()) {
+            Ok(k) => k,
+            Err(e) => return fail(e),
+        };
         let resolver = aitna_core::modules::Resolver::default();
-        realize_envelope(src, path, &params, &clips, None, &resolver, prof, None)
+        realize_envelope(
+            src, path, &params, &clips, None, &resolver, prof, None, keys,
+        )
     })
 }
 
@@ -180,6 +188,7 @@ pub fn realize_glb_with_overlays(
     overlays_json: &str,
     clips_json: Option<String>,
     profile: Option<String>,
+    keys_json: Option<String>,
 ) -> RealizeOut {
     timed(|| {
         let params = match parse_params(params_json) {
@@ -193,6 +202,10 @@ pub fn realize_glb_with_overlays(
         let prof = match parse_profile(profile.as_deref()) {
             Ok(p) => p,
             Err(e) => return e,
+        };
+        let keys = match parse_keys(keys_json.as_deref()) {
+            Ok(k) => k,
+            Err(e) => return fail(e),
         };
         let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
             HashMap::new()
@@ -221,6 +234,7 @@ pub fn realize_glb_with_overlays(
             &resolver,
             prof,
             None,
+            keys,
         )
     })
 }
@@ -236,6 +250,7 @@ pub fn realize_glb_native(
     clips_json: Option<String>,
     profile: Option<String>,
     texture_size: Option<u32>,
+    keys_json: Option<String>,
 ) -> RealizeOut {
     timed(|| {
         if texture_size.is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048)) {
@@ -253,6 +268,10 @@ pub fn realize_glb_native(
             Ok(p) => p,
             Err(e) => return e,
         };
+        let keys = match parse_keys(keys_json.as_deref()) {
+            Ok(k) => k,
+            Err(e) => return fail(e),
+        };
         let base = Path::new(path)
             .parent()
             .filter(|p| !p.as_os_str().is_empty());
@@ -266,6 +285,7 @@ pub fn realize_glb_native(
             &resolver,
             prof,
             texture_size,
+            keys,
         )
     })
 }
@@ -332,6 +352,30 @@ fn parse_clips(clips_json: Option<&str>) -> Result<Vec<(String, Vec<String>)>, R
 }
 
 /// The whole-asset failure envelope: no GLB, the reason in the review.
+/// The key option of an export: `{"per_second": N}`, `{"count": N}`, or nothing for
+/// the default rate. One of the two, because each states the whole count.
+pub(crate) fn parse_keys(keys_json: Option<&str>) -> Result<KeyRate, String> {
+    let Some(text) = keys_json.filter(|t| !t.trim().is_empty()) else {
+        return Ok(KeyRate::default());
+    };
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("keys: {e}"))?;
+    match (v.get("per_second"), v.get("count")) {
+        (Some(r), None) => match r.as_f64() {
+            Some(r) if r > 0.0 && r <= 240.0 => Ok(KeyRate::PerSecond(r)),
+            _ => Err(format!(
+                "keys per second: {r} is not a number over 0, up to 240"
+            )),
+        },
+        (None, Some(n)) => match n.as_u64() {
+            Some(n) if (2..=MAX_KEYS as u64).contains(&n) => Ok(KeyRate::Count(n as usize)),
+            _ => Err(format!(
+                "keys: {n} is not a whole number from 2 to {MAX_KEYS}"
+            )),
+        },
+        _ => Err("keys: give one of `per_second` and `count`".into()),
+    }
+}
+
 fn fail(msg: String) -> RealizeOut {
     RealizeOut {
         glb: Vec::new(),
@@ -359,6 +403,7 @@ fn realize_envelope(
     resolver: &aitna_core::modules::Resolver,
     prof: &'static Profile,
     texture_size: Option<u32>,
+    keys: KeyRate,
 ) -> RealizeOut {
     let prog = match aitna_core::parse(src) {
         Ok(p) => p,
@@ -374,10 +419,10 @@ fn realize_envelope(
     };
     let real = realize_parts(&ir, body, src, base_dir);
     let anim = bake_animation(
-        name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs,
+        name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs, keys,
     );
     let mat_clip = material_clip(
-        prof, name, body, src, path, params, &prog, base_dir, resolver, &ir,
+        prof, name, body, src, path, params, &prog, base_dir, resolver, &ir, keys,
     );
     assemble(
         &ir.shape,
@@ -608,6 +653,7 @@ fn bake_animation(
     resolver: &aitna_core::modules::Resolver,
     ir: &aitna_core::ir::AssetIR,
     clip_specs: &[(String, Vec<String>)],
+    keys: KeyRate,
 ) -> Animation {
     // A failure here must not cost the caller its geometry: the GLB still
     // ships, and the reason lands in the review beside the parts.
@@ -629,7 +675,7 @@ fn bake_animation(
                 base_dir,
                 resolver,
                 ir,
-                DEFAULT_KEYS,
+                keys,
             )
             .map(|c| (vec![c], Vec::new()))
         } else {
@@ -643,7 +689,7 @@ fn bake_animation(
                 base_dir,
                 resolver,
                 ir,
-                DEFAULT_KEYS,
+                keys,
                 clip_specs,
             )
         }
@@ -681,6 +727,7 @@ fn material_clip(
     base_dir: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
     ir: &aitna_core::ir::AssetIR,
+    keys: KeyRate,
 ) -> Option<MaterialClip> {
     // Sampled only for a target that reads a pointer channel. `generic` asks
     // for none of this and pays nothing, which is what keeps its output
@@ -699,7 +746,7 @@ fn material_clip(
             base_dir,
             resolver,
             ir,
-            DEFAULT_KEYS,
+            keys,
         )
     }))
     .ok()
@@ -818,6 +865,10 @@ fn assemble(
         // and the two channel kinds glTF core cannot carry at all. They are
         // ASSET-level, so the first clip carries them for the whole bake.
         notes.extend(c.advisories.iter().map(
+            |a| serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message}),
+        ));
+        let limited = clips.iter().filter_map(|c| c.limited.as_ref());
+        notes.extend(limited.map(
             |a| serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message}),
         ));
         // A material channel the POINTER lowering carried is exported, so the
@@ -3878,8 +3929,8 @@ struct ExportReport {
 /// argument is in [`write_material_animation`]).
 ///
 /// The fold assumes the band advances less than half the texture between two
-/// keys. `DEFAULT_KEYS` = 24 keys over one cycle advance it by 1/24, so a
-/// channel would need more than 12 cycles per loop to alias — the same
+/// keys. 24 keys over one cycle advance it by 1/24, so with that count a channel
+/// would need more than 12 cycles per loop to alias — the same
 /// Nyquist limit the key count already imposes on every other sampled curve.
 fn unwrapped_offsets(flow: &[f64]) -> Vec<f64> {
     let mut out = Vec::with_capacity(flow.len());
@@ -4111,7 +4162,7 @@ mini = shape {
 }
 ";
         BAKE_MISSES.with(|c| c.set(0));
-        let out = realize_glb(src, "mini.aitna", "", None, None);
+        let out = realize_glb(src, "mini.aitna", "", None, None, None);
         let review: serde_json::Value = serde_json::from_str(&out.review()).unwrap();
         assert!(review.get("error").is_none(), "{review}");
         let glb = out.glb();
@@ -4134,7 +4185,7 @@ mini = shape {
     fn solid_cost(src: &str) -> (serde_json::Value, usize, usize) {
         BAKE_MISSES.with(|c| c.set(0));
         SOLID_BAKES.with(|c| c.set(0));
-        let out = realize_glb(src, "mini.aitna", "", None, None);
+        let out = realize_glb(src, "mini.aitna", "", None, None, None);
         let review: serde_json::Value = serde_json::from_str(&out.review()).unwrap();
         assert!(review.get("error").is_none(), "{review}");
         let glb = out.glb();

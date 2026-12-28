@@ -135,7 +135,7 @@ fn the_bake_of_tower_crane_runs_one_compile_per_coupled_channel() {
     let base = Params::new();
     let ir = compile_static_with_params("tower_crane", body, &src, None, &base, &prog, path.parent(), &r).unwrap();
     let (clip, t) = collect(native_clock, || {
-        aitna_core::anim::bake_clip("tower_crane", body, &src, None, &base, &prog, path.parent(), &r, &ir, 24)
+        aitna_core::anim::bake_clip("tower_crane", body, &src, None, &base, &prog, path.parent(), &r, &ir, aitna_core::anim::PREVIEW_KEYS)
     });
     assert!(clip.unwrap().animates());
     assert_eq!(t.stage_calls(Stage::Evaluate), 2);
