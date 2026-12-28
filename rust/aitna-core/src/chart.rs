@@ -1387,8 +1387,12 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
         let rx = (x - cx) * facing_flip; // inner wall faces the hole
         let ry = (y - cy) * facing_flip;
         let nrm = norm(add(mul(eu, rx), mul(evv, ry)));
-        let t_v = norm(add(mul(eu, dx), mul(evv, dy))); // around the tube
-        (o, nrm, t, t_v)
+        let around = add(mul(eu, dx), mul(evv, dy)); // around the tube
+        // The normal is that of the tube, and `t` and `around` are chords of its samples.
+        // They lean by up to half a step, and a frame that leans shears the part on it.
+        let t_u = norm(sub(t, mul(nrm, dot(t, nrm))));
+        let t_v = norm(cross(nrm, t_u));
+        (o, nrm, t_u, if dot(t_v, around) > 0.0 { t_v } else { mul(t_v, -1.0) })
     });
     let mut ch = Chart::new(sample_fn, e_u, e_v);
     ch.metric = false;

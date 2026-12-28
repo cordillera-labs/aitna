@@ -3772,7 +3772,10 @@ it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
 **Kind:** wrong geometry, small and silent · the value layer, both kernels · found with AF-137
 (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED for the swept tube (2026-12-28).** The tube chart keeps `n̂`, makes `û` orthogonal to it
+and takes `v̂ = n̂ × û`. `orbital_ring`, `inner_track_ring` and `sweep_tube_probe` moved, and one wire golden.
+A LOFT chart keeps its two coordinate directions, which are not orthogonal on purpose (ruled), so
+`banked_racetrack` and `console` keep their lean, and `keeps_lengths` keeps its limit.
 
 ```
 t = shape {

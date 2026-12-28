@@ -945,7 +945,9 @@ surface's own construction, so two backends agree. There are **two chart sources
 - **Ruled surfaces** (`sweep`/`loft`/`revolve` open-profile) carry §3.4's ordered pair
   `(p₁, p₂)` directly: `u` along the first generator (arc-length-fractional), `v` along the
   ruling/profile, `n̂ = ∂p₁ × ∂p₂`. Ribbon = (rail, profile); revolved shell = (angle,
-  meridian). Reused, not re-invented.
+  meridian). Reused, not re-invented. The wall of a swept TUBE keeps the `n̂` of the tube
+  and has an orthogonal basis: `t̂_u` is the rail tangent less its part along `n̂`, and
+  `t̂_v = n̂ × t̂_u`, on the side that goes around the section.
 - **Planar surfaces** (flat primitives, `planar on solid`, planar CSG) take `n̂` from the
   plane + boundary winding and pin `u` from the **same winding**: `t̂_u` = the first
   boundary-edge tangent (`quad`/`ngon`/`polygon`/`fill` — the winding *is* the ordered
