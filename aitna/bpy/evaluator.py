@@ -1036,6 +1036,9 @@ class Env:
         meth = getattr(self, "_call_" + h, None)
         if meth is not None:
             return meth(n)
+        # `round(x, r)` is `x |> round(r)`, as `offset(x, d)` is `x |> offset(d)`
+        if h in _vocab.PIPE_HEADS and n.pos:
+            return self.apply_transform(self.eval(n.pos[0]), replace(n, pos=n.pos[1:]))
         raise EvalError(f"unsupported head '{h}'")
 
     def _maybe_fn(self, name: str):
@@ -3109,13 +3112,15 @@ class Env:
         default_seg = 1 if call.head == "bevel" else 4
         segs = int(round(float(self.named(call, "segments",
                                           self.named(call, "cuts", default_seg)))))
-        if call.head == "round" or sel is None and segs > 1:
-            base = subj
-            while isinstance(base, G.Xf):
-                base = base.child
-            # `closed path |> fill` is the Path itself
-            flat = G.Fill(subj) if isinstance(base, G.Path) else subj
-            if _loft.is_region(flat):
+        base = subj
+        while isinstance(base, G.Xf):
+            base = base.child
+        # `closed path |> fill` is the Path itself
+        flat = G.Fill(subj) if isinstance(base, G.Path) else subj
+        if _loft.is_region(flat):
+            if call.head == "bevel" and sel is None:
+                return subj                  # no edge to cut (W-BEVEL-FLAT)
+            if call.head == "round":
                 if sel is not None or w < 0.0:
                     raise EvalError(_loft.NO_ROUND)
                 try:

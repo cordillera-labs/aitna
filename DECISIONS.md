@@ -5087,12 +5087,28 @@ The choices below fulfil the ruling. Alex has not ruled on them one by one.
 - **`round(r)` of a region is an arc of radius `r`.** The `round` of a SOLID starts `r`
   from the edge (the setback) at every angle. The two agree at 90° and differ at other angles.
   A radius is what a 2-D fillet means in a CAD program.
-- **`bevel` of a region is not a section.** `bevel` has the type Solid → Solid, so the
-  checker refuses it. A `polygon` states the same outline.
+- **`bevel` of a region has no effect**, so a loft takes the outline without it (the ruling
+  "A `bevel` of a flat region is a warning" below). A `polygon` states a cut corner.
 - **A boolean of regions stays `E-CAP`.** An exact outline needs the exact intersection of
   lines, arcs and cubics, and a rule for a result of two pieces.
 - **`loft(a, b)` reads the rounded outline too**, so that the two forms agree. The realizer
   still aligns its two rings on their samples.
+
+## A `bevel` of a flat region is a warning, and the region stays (2026-12-28)
+
+Ruled by Alex: a bevel of a flat shape "might just warn that it's doing nothing, and then maybe
+recommend a round" (AF-95).
+
+- **`W-BEVEL-FLAT` in both checkers, and no error.** The type and the value of the region do not
+  change, so the program builds. The message recommends `round(r)` for the corners of the region,
+  and `bevel` after `extrude` for the edges of the solid.
+- **Before, the type became `Solid`.** So `quad(1) |> bevel(0.1) |> extrude(0.1)` and a `loft` of
+  such a region were `E-SORT`, and a part with it was accepted in silence.
+- **A cut count changes nothing.** `bevel(0.1, segments: 3)` of a region also has no effect.
+
+`round(x, r)` and `bevel(x, r)` now build. The checker accepted the call form, because it reads
+`x |> f(…)` as `f(x, …)`, and `offset(x, d)` always built. The same rule now holds for `move`,
+`scale`, `rotx`/`roty`/`rotz`, `rotate` and `align`, which had the same defect.
 
 ## `round(r)` of a flat region is one exact outline for every reader (2026-12-28)
 

@@ -285,6 +285,8 @@ option that stays correct under `mirror` and non-uniform `scale`.
 Γ ⊢ smoothmin(a,b) : Solid{Field}                  (DROP Faces, Edges; k = smoothness)
 
 bevel : Solid{…,Edges} → Solid{Faces}              (CONSUMES Edges; error if no Edges)
+        | Surface{Planar,Φ} → Surface{Planar,Φ}    (no effect: a region has no edge of a
+                                                    solid; W-BEVEL-FLAT recommends `round`)
 
 offset d : Solid{Φ} → Solid{Φ}                     (metric offset; row UNCHANGED — NOT
          | Surface{Planar,Φ} → Surface{Planar,Φ}    Field-gated: single-shape offset is
@@ -411,6 +413,8 @@ src @ t        : Path{Framed} | Solid{Spine} → Frame   (arc-length fraction t�
   Solid is sampled via its intrinsic rail; `@center` stays the bbox centroid for ALL sorts.
 
 bevel sel? r [corner:e taper:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
+f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/z, rotate, align,
+                      bevel, round, offset, shell, extrude, thicken, revolve
 round/offset sel? r [corner: …] : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
                       sel ∈ Path | Group(Path) | radius-number; other sort ⇒ E-SORT
                       a Path|Group selector must carry Incident (a solid edge) ⇒ else E-CAP
@@ -2647,6 +2651,7 @@ E-TARGET     library code uses a non-portable op (target-polymorphism, §3.7)
 E-IMPORT     import cannot resolve: missing file, cycle, or an invalid module (§4.1)
 W-RANGE      param value legal but outside its kind's natural band
              (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
+W-BEVEL-FLAT a `bevel` of a flat region: it has no effect, and the region stays as it is
 W-CONST      a `param` pinned to a single value — cannot vary; use a `let`
 W-LAYOUT     a `gap:`/`spread:`/`radius:` × count whose span leaves the chart, measured at
              the block anchor (frame centres, not footprint): flat face → frames fall off

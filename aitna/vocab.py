@@ -152,6 +152,10 @@ TRANSFORM_SIG = {
 }
 
 
+# heads that the evaluator builds as a pipe; the call form `f(x, …)` is `x |> f(…)`
+PIPE_HEADS = frozenset(TRANSFORM_SIG) | {"bevel", "round"}
+
+
 def transform_arities(head):
     """Valid positional arg-counts (EXCLUDING the piped subject) for a transform —
     one value per role — derived from TRANSFORM_SIG so the checker and evaluator

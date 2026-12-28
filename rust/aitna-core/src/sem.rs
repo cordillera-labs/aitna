@@ -8939,6 +8939,14 @@ impl Sem {
                         self.err("E-CAP", "bevel's edge selector must be a solid edge (from `edges`/`∂`/`∩` of a Solid) — a free Path or a bare Surface's rim isn't on the solid".into());
                     }
                 }
+                if subj.sort == SURFACE && subj.has(PLANAR) && !selective {
+                    // a bevel cuts the edges of a solid, and a region has none
+                    self.err("W-BEVEL-FLAT", "`bevel` of a flat region has no effect: it cuts \
+                        the edges of a Solid. For the corners of a flat shape use \
+                        `|> round(r)`; for the edges of the solid put `bevel` after \
+                        `extrude` (§3.3)".into());
+                    return Some(subj);
+                }
                 if subj.sort == SOLID && !subj.has(EDGES) && !selective {
                     self.err("E-CAP", "bevel needs Edges (a smoothed/field solid has none) — or pass an explicit edge selector".into());
                 }

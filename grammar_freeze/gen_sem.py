@@ -830,6 +830,8 @@ BOUNDARY = [
     # unit tests instead).
     ("revolve_flat_disc", "d = disc(1) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
     ("revolve_flat_sector", "d = sector(1, 0, pi / 2) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
+    # `bevel` of a flat region has no effect (AF-95)
+    ("bevel_flat_region", "d = quad(1) |> bevel(0.1) |> extrude(0.1)\n", "W-BEVEL-FLAT"),
     # `hull` takes one group; a second operand was dropped in silence (AF-94)
     ("hull_two_args", "d = hull(cube(1), sphere(1))\n", "E-ARG"),
     # W-CONST (a param pinned to a single value isn't a search variable — steer

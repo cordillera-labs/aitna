@@ -3874,8 +3874,10 @@ impl<'a> Env<'a> {
                     None => default_seg,
                 };
                 let subj = subj.geo()?;
-                if (head == "round" || sel.is_none() && segments > 1)
-                    && crate::loft::is_region(&subj)
+                if crate::loft::is_region(&subj) && head == "bevel" && sel.is_none() {
+                    return Ok(Val::Geo(Box::new(subj))); // no edge to cut (W-BEVEL-FLAT)
+                }
+                if crate::loft::is_region(&subj) && head == "round"
                 {
                     if sel.is_some() || w < 0.0 {
                         return Err(crate::loft::NO_ROUND.into());
@@ -5100,6 +5102,17 @@ impl<'a> Env<'a> {
             // (`box`, 0.08). The `with strut …` spelling arrives as a clause and
             // routes through `eval_clause`, but both land in the same code.
             "connect" => self.eval_connect(pos, None),
+            // `round(x, r)` is `x |> round(r)`, as `offset(x, d)` is `x |> offset(d)`
+            // (`vocab.PIPE_HEADS`)
+            "move" | "scale" | "rotx" | "roty" | "rotz" | "rotate" | "align" | "bevel" | "round"
+                if !pos.is_empty() =>
+            {
+                let subj = self.eval(&pos[0])?;
+                let name = Expr { kind: ExprKind::Name(head.into()), span };
+                let (pos, named) = (pos[1..].to_vec(), named.to_vec());
+                let call = Expr { kind: ExprKind::Call { head: Box::new(name), pos, named }, span };
+                self.apply_transform(subj, &call)
+            }
             // The reference's builtin-dispatch fallthrough (`evaluator.py:584`)
             // raises `EvalError(f"unsupported head '{h}'")`. The text is WIRE DATA:
             // a part whose expression raises this degrades to an `AssetIR.skips`

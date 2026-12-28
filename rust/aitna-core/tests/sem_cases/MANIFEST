@@ -23,6 +23,7 @@ bare_at_2tuple.aitna E-ARG
 bare_builtin_head_as_value.aitna E-NAME
 bare_grid_3tuple_gap.aitna E-ARG
 bare_grid_gap_ratio.aitna E-SORT
+bevel_flat_region.aitna W-BEVEL-FLAT
 bevel_smoothed_solid.aitna E-CAP
 bezier_arity.aitna E-ARG
 block_let_named_head_captures_nothing.aitna CLEAN

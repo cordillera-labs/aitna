@@ -7006,6 +7006,13 @@ class Checker:
                          "bevel's edge selector must be a solid edge — from `edges`/`∂`/`∩` "
                          "of a Solid or its faces. A free Path (`catmull …`) or a standalone "
                          "Surface's rim isn't on the solid, so there's no edge to bevel (§10)", e)
+            if t.sort == SURFACE and t.has(PLANAR) and not selective:
+                # a bevel cuts the edges of a solid, and a region has none (ruled 2026-12-28)
+                self.err("W-BEVEL-FLAT",
+                         "`bevel` of a flat region has no effect: it cuts the edges of a "
+                         "Solid. For the corners of a flat shape use `|> round(r)`; for the "
+                         "edges of the solid put `bevel` after `extrude` (§3.3)", e)
+                return t
             if t.sort == SOLID and not t.has(EDGES) and t.sort != "Any" and not selective:
                 self.err("E-CAP",
                          "bevel needs Edges (a smoothed/field solid has none) — or pass "

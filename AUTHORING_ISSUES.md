@@ -2731,7 +2731,7 @@ sections (2026-12-28)
 
 **STATUS — FIXED (2026-12-28).** Every reader takes the exact outline, and a region without
 one is `E-CAP` (op-sem §3.4, "Rounded corners of a flat region"; DECISIONS). `bevel` of a flat
-region is AF-95.
+region is a warning (AF-95).
 
 ```
 x = shape {
@@ -2833,19 +2833,14 @@ two operands is not in the language. AF-96 lists the other heads with this defec
 
 ---
 
-## AF-95 — `bevel` of a flat region does nothing, and `round(x, r)` is not built
+## AF-95 — `bevel` of a flat region did nothing, and `round(x, r)` was not built
 
-**Kind:** silent no-op, and a checker that accepts what the build refuses · found while AF-90
+**Kind:** silent no-op, and a checker that accepted what the build refused · found while AF-90
 was fixed (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
-
-1. `part p = quad(1) |> bevel(0.1)` passes the checker and gives a sharp square. `bevel` has
-   the type Solid → Solid (op-sem §3.3), so a `Surface` must be `E-SORT`.
-2. `round(quad(1), 0.1)`, with the subject inside the call, passes the checker. The build
-   fails with `unsupported head 'round'`. The pipe form is right.
-
-**Proposed fix.** Refuse (1) in both checkers. Build (2) as the pipe form.
+**STATUS — FIXED (2026-12-28).** `bevel` of a flat region is `W-BEVEL-FLAT` in both checkers, and the
+region stays as it is (DECISIONS). `round(x, r)`, `bevel(x, r)` and the call form of the transforms
+build in both kernels as the pipe form does.
 
 ---
 

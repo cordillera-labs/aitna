@@ -5711,6 +5711,18 @@ def test_region_round():
     ok("region round: the rim has its exact length",
        abs(env._path_length(q, env._geo_path_pts(q)) - (3.2 - 0.8 + 0.2 * math.pi)) < 1e-14)
 
+    # `bevel` of a region has no effect (ruled 2026-12-28), and `f(x, …)` is `x |> f(…)`
+    for e in ("quad(1) |> bevel(0.1)", "quad(1) |> bevel(0.1, segments: 3)", "bevel(quad(1), 0.1)"):
+        ok(f"region round: {e} is the region", _loft_value(e) == _loft_value("quad(1)"))
+    for call, pipe in (("round(quad(1), 0.1)", "quad(1) |> round(0.1)"),
+                       ("round(cube(1), 0.1, segments: 2)", "cube(1) |> round(0.1, segments: 2)"),
+                       ("bevel(cube(1), 0.1)", "cube(1) |> bevel(0.1)"),
+                       ("move(cube(1), (1, 0, 0))", "cube(1) |> move((1, 0, 0))"),
+                       ("scale(cube(1), 2)", "cube(1) |> scale(2)"),
+                       ("rotate(cube(1), 1, (0, 0, 1))", "cube(1) |> rotate(1, (0, 0, 1))"),
+                       ("rotz(cube(1), 1, about: center)", "cube(1) |> rotz(1, about: center)")):
+        ok(f"the call form {call}",
+           IR.geo_to_json(_loft_value(call)) == IR.geo_to_json(_loft_value(pipe)))
     try:
         _loft_value("hull(cube(1), sphere(0.4))")
         ok("hull: a second operand is refused", False)

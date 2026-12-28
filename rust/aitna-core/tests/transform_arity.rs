@@ -63,3 +63,21 @@ fn an_instance_pose_without_its_argument_is_an_error() {
     let got = compile_static("x", body, src, None, &BTreeMap::new(), &prog).expect_err("no angle");
     assert!(got.starts_with("E-ARG: `rotx`"), "{got}");
 }
+
+/// `f(x, …)` is `x |> f(…)` for each head that a pipe takes (AF-95).
+#[test]
+fn the_call_form_of_a_pipe_head_builds() {
+    for part in [
+        "round(cube(1), 0.1)",
+        "round(quad(1), 0.1)",
+        "bevel(cube(1), 0.1)",
+        "bevel(quad(1), 0.1)",
+        "move(cube(1), (1, 0, 0))",
+        "scale(cube(1), 2)",
+        "rotz(cube(1), 1, about: center)",
+        "rotate(cube(1), 1, (0, 0, 1))",
+        "align(cube(1), quad(1) @ center)",
+    ] {
+        compile(part).unwrap_or_else(|e| panic!("{part}: {e}"));
+    }
+}

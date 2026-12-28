@@ -292,6 +292,7 @@ round     cube(1) |> round(0.05)               fillet-all (global counterpart of
             `quad(1, 0.6) |> round(0.1) |> extrude(0.05)` = a plate with smooth vertical corners. `quad`/`ngon`/`polygon` (concave too).
             Holes are fine: `(quad(1) ∖ quad(0.3)) |> round(0.05)` rounds the outline and the hole. Round BEFORE a `∪`/`∩`,
             and before a `∖` that cuts the edge: `(quad(1) |> round(0.1)) ∪ disc(0.6)`; the other order is E-CAP.
+            `bevel` of a flat region does NOTHING (W-BEVEL-FLAT): use `round(r)` for its corners, or `bevel` after `extrude`.
             E-CAP too: a `sector`, and an r larger than the edges can hold (a `quad(w, h)` takes at most min(w, h)/2).
 shell     cube(1) |> shell(0.04)               hollow a Solid to an even-thickness wall. Solid ONLY (a Surface has no
             interior — `shell <Surface>` is E-SORT → use `thicken` for thickness, `offset` for a parallel wall)

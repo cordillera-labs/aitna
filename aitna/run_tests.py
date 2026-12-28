@@ -2219,6 +2219,7 @@ g = shape {
 POS["round of a flat region"] = """
 g = shape {
   part a = quad(1, 0.3) |> round(0.15) |> extrude(0.1)
+  part f = round(quad(1, 0.3), 0.15) |> extrude(0.1)
   part b = quad(1, 0.3) |> scale(2) |> round(0.3) |> extrude(0.1)
   part c = (quad(1) |> round(0.1)) ∖ disc(0.2) |> extrude(0.1)
   part d = annulus(0.1, 0.2) |> round(0.5) |> extrude(0.1)
@@ -2872,6 +2873,16 @@ console = shape {
 """
 # a FLAT XY prim (disc/quad/ngon/flat polygon) revolved directly about +Z lathes a flat
 # washer — steer to a polyline/catmull generatrix in the XZ plane.
+LINT["bevel of a flat region has no effect"] = ("W-BEVEL-FLAT", """
+g = shape {
+  part p = quad(1) |> bevel(0.1) |> extrude(0.1)
+}
+""")
+LINT["bevel of a flat section of a loft has no effect"] = ("W-BEVEL-FLAT", """
+g = shape {
+  part p = loft([quad(1) |> bevel(0.1), disc(0.5) |> move((0, 0, 1)), quad(1) |> move((0, 0, 2))])
+}
+""")
 LINT["flat prim revolved about Z lathes flat (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
 washer = shape {
   part w = disc(0.5) |> revolve(tau)
@@ -4163,6 +4174,11 @@ hatch = shape {
   anchor hinge_axis = axis(segment((0, 0, 0), (0, 0, 0.6)))
   joint swing = hinge door to:hinge_axis -> a: angle in 0..1.2 rest: 0
   animate a loop
+}
+""")
+NO_LINT["bevel after extrude cuts the solid"] = ("W-BEVEL-FLAT", """
+g = shape {
+  part p = quad(1) |> extrude(0.1) |> bevel(0.01)
 }
 """)
 NO_LINT["off-axis flat revolve is a real band, not the flat-washer warning"] = ("W-REVOLVE-FLAT", """
