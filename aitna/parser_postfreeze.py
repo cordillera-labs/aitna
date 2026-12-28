@@ -18,6 +18,7 @@ import sys
 from typing import List
 from .lexer_postfreeze import Tok, lex
 from . import ast as A
+from . import level
 from . import vocab
 
 
@@ -1318,4 +1319,5 @@ def parse(src: str) -> List[A.Node]:
     _check_depth(toks)
     if sys.getrecursionlimit() < _RECURSION_LIMIT:
         sys.setrecursionlimit(_RECURSION_LIMIT)      # for this pass and the later ones
-    return Parser(toks).parse_program()
+    stmts = Parser(toks).parse_program()
+    return level.mark(stmts) if "hull" in src else stmts

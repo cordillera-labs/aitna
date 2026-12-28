@@ -17,7 +17,7 @@
 //! them as the Python source does). So the Rust stack depth does not grow with
 //! the tree. A tree is also DROPPED without recursion (`impl Drop for Cr`).
 //!
-//! Neither candidate crate was adopted (the `B-ZFIGHT` plan, §J.5):
+//! Neither candidate crate was adopted (the `W-ZFIGHT` plan, §J.5):
 //! `hyperreal` 0.13.0 does not terminate when it CONSTRUCTS a nested
 //! trigonometric tree (`sin` nested 4 deep, `cos` 5 deep), and `realistic`
 //! 0.8.2 has no `atan2`.

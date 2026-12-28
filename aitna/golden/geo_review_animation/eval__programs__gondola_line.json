@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CARRY",
+      "code": "I-CARRY",
       "joint": "ride",
       "parts": [
         "cable"
@@ -9,7 +9,71 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "I-LOOSE",
+      "parts": [
+        "cable",
+        "pylon_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cable",
+        "pylon_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cable",
+        "sheave_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cable",
+        "sheave_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "footing_left",
+        "pylon_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "footing_right",
+        "pylon_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "pylon_left",
+        "sheave_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "pylon_right",
+        "sheave_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
       "depth": 0.14000022700836384,
       "parts": [
         "gondola",
@@ -19,7 +83,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.1400001072670356,
       "parts": [
         "gondola",
@@ -29,7 +93,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.025000000909624592,
       "parts": [
         "gondola",
@@ -39,7 +103,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.02500000088475754,
       "parts": [
         "gondola",
@@ -49,71 +113,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
-      "parts": [
-        "cable",
-        "pylon_left"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "cable",
-        "pylon_right"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "cable",
-        "sheave_left"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "cable",
-        "sheave_right"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "footing_left",
-        "pylon_left"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "footing_right",
-        "pylon_right"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "pylon_left",
-        "sheave_left"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "pylon_right",
-        "sheave_right"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "pylon_left",
@@ -168,7 +168,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "footing_left",
         "pylon_left"
@@ -176,7 +176,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "footing_right",
         "pylon_right"

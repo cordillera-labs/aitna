@@ -680,7 +680,7 @@ direction and tier; it is a nice-to-have against the current work order, not a
 priority. `agent-plans/2026-08-12-selector-stability-sweep.md` holds the survey, the
 report format, seven open decisions and the risks.
 
-The gap it would close: `B-FINISH-EMPTY` / `B-FINISH-AMBIGUOUS` speak only about the
+The gap it would close: `W-FINISH-EMPTY` / `W-FINISH-AMBIGUOUS` speak only about the
 geometry built at DEFAULT parameters, so a selector that is unambiguous at defaults
 and ambiguous at one end of a slider reports nothing. Cost is one geometry rebuild
 per parameter sample, which is why it is an intensive-tier instrument rather than a
@@ -978,6 +978,17 @@ whichever is first.
 (`agent-plans/2026-10-21-composed-surface-appearance.md`, §10.1). Its first
 unwrap is the six box groups packed apart in one atlas.
 
+## `flat: true` of a `section` — parked (2026-12-28)
+
+`hull(section(s, p), flat: true)` is a build error, although a section is flat. The evaluator
+tests that the points lie in one plane, and only the mesh knows the points of a section. The
+wire node `Hull` does not say that the author stated a flat hull, so the realizer cannot make the
+test in its place.
+
+**Exit:** put the statement on the wire node, and let both realizers refuse points that are not
+in one plane. **Trigger:** an author needs the hull of a section, or another wire change opens
+the node.
+
 ## The swept VOLUME of a self-crossing sweep — parked behind a robust convex hull
 
 Deferred 2026-08-06, with the sweep refusal (`DECISIONS.md`, "A `sweep` that
@@ -994,22 +1005,26 @@ kernel over the closed solid between each pair of consecutive section rings.
 That does NOT work today. At the bend that provokes the fold, the rail turns
 about 52° per sampled step on `buoy_cleats`, so ring `i` and ring `i+1` cross
 each other and the SLAB is itself an illegal operand. The slab must therefore
-be the CONVEX HULL of the two rings, and neither backend has a robust hull
-the kernel can consume (`Geo::Hull` in the Blender reference is Blender's own,
-and it is not ported). Blender's boolean would have to fold the identical
-slabs for the reference to agree, so the two sides move together or not at all.
+be the CONVEX HULL of the two rings. Blender's boolean would have to fold the
+identical slabs for the reference to agree, so the two sides move together or not
+at all.
 
 Cost if it lands: every self-crossing sweep changes shape, so every metric
 golden that covers one re-bakes, and the refusal becomes dead code.
 
-**Trigger:** a robust convex hull enters `aitna-core` (the `Geo::Hull` port is
-the natural carrier), or an authored asset genuinely wants a tube fatter than
-its bend and the refusal blocks it.
+**The hull exists since 2026-12-28:** `Geo::Hull` in both kernels, on
+`aitna-core/src/hull.rs` and `bmesh.ops.convex_hull`. So this half of the old trigger
+is met, and the construction is possible. It is still not free of meaning: a hull fills
+the concavity of a section (an I-beam), and a section that turns between two samples is
+no hull of its ends (`agent-plans/2026-08-06-self-crossing-sweeps-and-text-paths.md` §4.1).
+
+**Trigger:** an authored asset genuinely wants a tube fatter than its bend and the
+refusal blocks it.
 
 
-## A coaxial stator that SHOULD ride the rotor — the residual `B-CARRY` case
+## A coaxial stator that SHOULD ride the rotor — the residual `I-CARRY` case
 
-`DECISIONS.md` "B-CARRY and the bearing" silences `B-CARRY` on a body of
+`DECISIONS.md` "I-CARRY and the bearing" silences `I-CARRY` on a body of
 revolution that stands on a rotor's own axis, and on a part whose host the author
 named. Both silences hide one true case: a coaxial part that OUGHT to ride the
 rotor and does not, because the author forgot the `on <joint>` chain. It has the
@@ -1037,30 +1052,30 @@ silence hid, or the animation-carry keyword lands
 (`agent-plans/2026-06-30-animation-carry-unification.md`) and gives the
 declaration a natural spelling.
 
-## `B-OVERSEAT` — measured penetration against the PRESCRIBED seat inset
+## `I-OVERSEAT` — measured penetration against the PRESCRIBED seat inset
 
-`B-OVERLAP` asks about parts the author never related. A related pair is a
+`W-OVERLAP` asks about parts the author never related. A related pair is a
 different question: the seat law (opsem §5) PRESCRIBES how deep a part sinks
 into its host — a flat bottom on a cylinder wall sinks by the sagitta, 0.0101
 on `seat_inset_probe`'s own numbers — so measured penetration on such a pair is
 not a defect by itself. What would be a defect is penetration that does not
 MATCH the prescribed inset, and the IR knows the prescribed number exactly.
 
-`B-OVERSEAT` is that rule: compare the measured penetration of an attached or
+`I-OVERSEAT` is that rule: compare the measured penetration of an attached or
 jointed pair against the inset the seat computed, and report the difference.
 It needs no new geometry — the depth measure and the seat inset both exist.
 
-**The trigger HAS FIRED (2026-08-18).** It waited on `B-OVERLAP` gaining the
+**The trigger HAS FIRED (2026-08-18).** It waited on `W-OVERLAP` gaining the
 relation exemption, which is what leaves related pairs unasked. That exemption
 landed on both kernels the same day, graded on its own re-bake: DECISIONS,
-"`B-OVERLAP` asks UNRELATED pairs only". It removed 13 rows from the animation
+"`W-OVERLAP` asks UNRELATED pairs only". It removed 13 rows from the animation
 tree and halved the rule's traffic corpus-wide, 903 shared pairs to 451. So a
 related pair's contact discipline now has NO rule at all, and this entry names
 the gap rather than waiting on one. It is unscheduled work, not a parked idea.
 
 ---
 
-## Continuous-time animation interference (`B-CLASH`, `B-DETACH`) — PARKED, with a sound first step
+## Continuous-time animation interference (`W-CLASH`, `W-DETACH`) — PARKED, with a sound first step
 
 **What the rules do today.** `render.py::clash_advisories` samples the declared
 animation at 12 poses on the shared timebase. In `reachable` mode it poses each
@@ -1093,9 +1108,9 @@ zero. Step 1 makes that machinery unnecessary until a case needs a contact TIME,
 not only a yes or no.
 
 **The direction of the undecided case.** If a sound search is ever built, its
-undecided case is grazing contact. For `B-CLASH` that is legal contact, such as a
+undecided case is grazing contact. For `W-CLASH` that is legal contact, such as a
 carriage that slides on its rail, so the undecided case stays SILENT. This is
-the opposite of `B-ZFIGHT`, where an undecided comparison FIRES
+the opposite of `W-ZFIGHT`, where an undecided comparison FIRES
 (`agent-plans/2026-10-19-zfight-visibility-precision.md` §C.2). Each rule with a
 three-outcome verdict must state which way its undecided case falls.
 
@@ -1105,7 +1120,7 @@ motion), OR a tunnelling miss is reported on a real asset.
 
 ---
 
-## `B-ZFIGHT` per LoD level — PARKED (Part 6 of the visibility-precision plan)
+## `W-ZFIGHT` per LoD level — PARKED (Part 6 of the visibility-precision plan)
 
 LoD does not change a consumer's depth buffer; it changes the MESH, and
 decimation can create or remove coincident faces. A level drawn far away is
@@ -1119,10 +1134,10 @@ Nothing exports LoD levels today, so nothing can be checked.
 more than one mesh resolution per part).
 
 
-## The measurements that can revise the `B-ZFIGHT` constants — PARKED, with triggers
+## The measurements that can revise the `W-ZFIGHT` constants — PARKED, with triggers
 
 The constants are ruled (DECISIONS, "Rulings on the exact value layer and the
-`B-ZFIGHT` inputs", Q2): `p = 2⁻⁶⁴`, a degree ceiling of 512 (provisional),
+`W-ZFIGHT` inputs", Q2): `p = 2⁻⁶⁴`, a degree ceiling of 512 (provisional),
 and a node cap of 256 (Part 1 set 1024; Alex ruled 256 on 2026-10-20, PR #19). Neither measurement below blocks Part
 2, because a value above the ceiling still gets a correct verdict from the
 constructive tier.
@@ -1143,7 +1158,7 @@ recovered from f64, 1 093 prims under unshadowed frames not seen).
 A second trigger revisits the ceiling at once: a corpus asset whose field
 degree exceeds 512.
 
-## `B-ZFIGHT` on curved coincident walls (cylinders, cones, spheres) — PARKED
+## `W-ZFIGHT` on curved coincident walls (cylinders, cones, spheres) — PARKED
 
 Two coaxial cylinder walls of equal radius z-fight as two coplanar faces do.
 The exact layer of `agent-plans/2026-10-19-zfight-visibility-precision.md`
@@ -1171,7 +1186,7 @@ missing step, so it waits.
   `planar` chart of an exact prim first), for example the
   resolution-invariant denotation plan
   (`agent-plans/2026-08-01-resolution-invariant-denotation.md`).
-- A `B-ZFIGHT` verdict, or a switch-ON versus switch-OFF tie in the corpus,
+- A `W-ZFIGHT` verdict, or a switch-ON versus switch-OFF tie in the corpus,
   that depends on a frame sampled by `@ (u, v)`. The Part 2 build met one
   such case on a chart coordinate (`orbital_ring`, plan §J.6), and the first
   scope lowers it.

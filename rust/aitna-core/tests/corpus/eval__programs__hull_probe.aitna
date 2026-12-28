@@ -1,0 +1,36 @@
+# `hull`: the convex hull of any set of points (op-sem §3.6).
+#
+#   drum      two discs on one axis: the cylinder.
+#   funnel    two discs that share no axis; the height is a param.
+#   wedge     two discs, one of them tilted: circles in place of discs give the same points.
+#   slot      two discs side by side: a flat region, so `extrude` takes it.
+#   rock      a list of points; the last one is inside, so it is no corner.
+#   tent      a region with rounded corners and a hole, a path, and one point.
+#   shroud    solids: a hull that a boolean then cuts, with a finish on two of its faces.
+#   arm       a link between two bosses, on a joint; its length is a param.
+#   crown     the copies of a `radial` and one point.
+let paint: Material = material(base_colour: (0.72, 0.2, 0.08), roughness: 0.4)
+let grid: Material = material(base_colour: texture(pattern: checker, colours: [(0.15, 0.16, 0.18), (0.6, 0.62, 0.66)], scale: 6), roughness: 0.5)
+let steel: Material = material(base_colour: (0.6, 0.62, 0.66), metallic: 1, roughness: 0.3)
+hull_probe = shape {
+  param rise: distance in 0.2..1 = 0.7
+  param reach: distance in 0.3..0.9 = 0.6
+  let round_end: Surface = disc(0.2)
+  part drum = hull([disc(0.4), disc(0.4) |> move((0, 0, 0.8))])
+  part funnel = hull([disc(0.4), disc(0.2) |> move((0.5, 0, rise))]) |> move((1.5, 0, 0))
+  part wedge = hull([circle(0.4), circle(0.4) |> rotx(0.9) |> move((0, 0, rise))]) |> move((3, 0, 0))
+  part slot = hull([round_end, round_end |> move((reach, 0, 0))]) |> extrude(0.1) |> move((4.2, 0, 0))
+  part rock = hull([(0, 0, 0), (0.7, 0.1, 0.05), (0.2, 0.6, 0), (0.6, 0.6, 0.2), (0.1, 0.2, 0.5), point(0.5, 0.3, 0.6), (0.3, 0.3, 0.2)]) |> move((-1.4, 0, 0))
+  part tent = hull([(quad(0.8) |> round(0.15)) ∖ disc(0.1), arc((0, 0, 0.3), 0.3, 0, pi), (0.1, 0, 0.7)]) |> move((0, 1.5, 0))
+  part shroud = (hull([cube((0.8, 0.6, 0.1)), cube((0.4, 0.3, 0.1)) |> move((0, 0, 0.5))]) ∖ cyl(0.1, 2)) |> move((1.5, 1.5, 0.05))
+  part arm = hull([cyl(0.12, 0.1), cyl(0.07, 0.1) |> move((reach, 0, 0))]) |> move((3, 1.5, 0.05))
+  part crown = hull([radial(5, 0.3) of { sphere(0.08) }, (0, 0, 0.5)]) |> move((-1.4, 1.5, 0))
+  joint swing = hinge arm to:axis(segment((3, 1.5, 0), (3, 1.5, 1))) -> turn: angle in 0..1
+  finish all with:grid uv:box
+  finish drum with:paint
+  finish shroud with:steel
+  finish faces(shroud, normal: (0, 0, 1)) with:paint
+  finish (planar(normal: (0, 0, -1)) on shroud) with:grid uv:box
+  finish arm with:steel
+  animate turn pingpong period:3
+}

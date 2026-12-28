@@ -1,14 +1,14 @@
 {
   "advisories": [
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "rotary_collar"
       ],
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "mast_column",
         "scanner_base"
@@ -16,7 +16,7 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "scanner_base",

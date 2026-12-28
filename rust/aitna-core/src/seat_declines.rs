@@ -1,8 +1,8 @@
-//! The seat-decline side channel — the evidence `B-SEAT-APPROX` reads.
+//! The seat-decline side channel — the evidence `I-SEAT-APPROX` reads.
 //!
 //! The depth law (opsem §5, seat inset) computes an inset for a seat whose `by:`
 //! port names a FLAT face on an analytic host. Where it cannot, the seat falls
-//! back to origin-at-frame (§E) and the build says so with a `B-SEAT-APPROX`
+//! back to origin-at-frame (§E) and the build says so with an `I-SEAT-APPROX`
 //! advisory naming the CAUSE (`DECISIONS.md`, "§F.1 closed"). The geometry is
 //! unchanged either way, so the decline is NOT on the IR wire: it is collected
 //! here, exactly as the reference collects it on `graph.seat_declines`

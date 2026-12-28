@@ -1482,7 +1482,7 @@ pub fn apply_finishes(
                     continue;
                 };
                 // The reference REFUSES a DISTRIBUTED decal on a cylinder wall
-                // (`B-DECAL-DIST-CYL`) and paints nothing, so the port must
+                // (`W-DECAL-DIST-CYL`) and paints nothing, so the port must
                 // paint nothing too. A single mark on a wall is supported; many
                 // marks need the per-pixel object-space union, which the flat
                 // host has and the wall does not.

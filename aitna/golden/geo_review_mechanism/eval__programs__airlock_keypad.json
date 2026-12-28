@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.018713763295960553,
       "parts": [
         "door_panel",
@@ -11,7 +11,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.008130618493910889,
       "parts": [
         "door_panel",
@@ -21,7 +21,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.00942752901673047,
       "parts": [
         "door_panel",
@@ -31,7 +31,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.01871376329590753,
       "parts": [
         "door_panel",
@@ -41,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.003105620509289018,
       "parts": [
         "door_panel",
@@ -51,7 +51,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.016261236987698883,
       "parts": [
         "door_panel",
@@ -61,7 +61,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.0162612369877471,
       "parts": [
         "door_panel",
@@ -71,7 +71,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.0031056207776822917,
       "parts": [
         "door_panel",

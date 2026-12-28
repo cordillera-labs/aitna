@@ -96,7 +96,7 @@ This plan is mostly greenfield; be precise about built vs. proposed.
   channel is **provisionally** accepted under `animate` and demoted to `cinematic` if the
   export check fails. The blanket "export-clean by construction" holds for
   transform/scale params, not morph.
-- **Validation reality.** B-CARRY / render-parity validate the Blender realizer — which
+- **Validation reality.** I-CARRY / render-parity validate the Blender realizer — which
   this plan deprecates as non-canonical. Nothing validates the EXPORT contract until the
   exporter exists; the only meaningful Pillar-1 test is an interpolate-BETWEEN-keyframes
   check (unbuilt). **Stable node ids are a prerequisite** (a node-TRS channel needs an
@@ -242,10 +242,10 @@ until a concrete CGI use case exists. Keep the rebuild path (don't delete it) �
    blocks any real export and is tracked in the backend IR/IDE work (private, not tracked in this repo).
 1. **Pillar 1 (affine seat nodes)** — joint-host case first (parity with today's
    parenting, proves the node path), then analytic seat keyframes for scale hosts. Lock
-   with Blender carry regressions (B-CARRY) + the travel/non-uniform-scale cases. Note
+   with Blender carry regressions (I-CARRY) + the travel/non-uniform-scale cases. Note
    the validation boundary: until the exporter exists, the only proxy is keyframed
-   Blender empties, and a B-CARRY test must interpolate *between* keyframes to be
-   meaningful (current B-CARRY exercises the rebuild path, which always re-seats). Morph
+   Blender empties, and an I-CARRY test must interpolate *between* keyframes to be
+   meaningful (current I-CARRY exercises the rebuild path, which always re-seats). Morph
    carry is NOT in this pillar — it's `cinematic`.
 2. **Pillar 3 scale channel + the `animate`-rejects-non-realtime classifier** + the
    separate export-time topology-stability check that gates morph-target channels.

@@ -1,14 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "base"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAT",
+      "code": "W-SEAT",
       "parts": [
         "arm"
       ],
