@@ -4985,6 +4985,8 @@ Nothing is built yet.
 - **`skin` retires.** No corpus file uses it, and glTF uses the word for bone
   deformation.
 - **The spacing is uniform**, as in `catmull`. Sections with equal piece counts pair
-  piece by piece, and other sections pair by arc length.
+  piece by piece. The compiler first splits other sections at the arc-length
+  fractions of each other's joints, so that every backend, a shader included,
+  evaluates a closed form and needs no arc-length table.
 - **A body panel is a region of one surface** (`S @ (a..b, c..d)`), so two panels
   agree along their shared line with no continuity constraint.

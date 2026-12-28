@@ -1,7 +1,7 @@
 # Smooth loft through N sections, and regions of a surface as parts
 
 **Status:** RATIFIED 2026-12-28 (Alex): the direction, the spelling
-`loft([a, b, c])`, and L1 to L7 as recommended in §9. L6 is a procedure (measure,
+`loft([a, b, c])`, L1 to L7 as recommended in §9, and P1 (§7.1). L6 is a procedure (measure,
 then choose), so its outcome is still open. Nothing is built.
 **Spawned by:** the NIGHT RUNNER showcase (PR #54). Its body panels are rows of
 flat strips, because no construct denotes a surface that curves in two
@@ -82,12 +82,13 @@ Properties that follow:
 
 1. **It passes through every section.** `S(i/(n−1), v) = C_i(v)`.
 2. **It is C¹ in `u`** for `n ≥ 3`. The sections decide the smoothness in `v`.
-3. **It is a finite closed form for matched sections** (§3.2; §7.1 gives the
-   unmatched case). If the sections are cubic, each span is a
+3. **It is a finite closed form,** after the split of §3.2. If the sections are cubic, each span is a
    bicubic patch. If a section holds an `Arc`, the span is still a finite sum of
    the exact piece formulas. No sample count enters.
-4. **It is affine-invariant,** because `Σ b_k = 1`. A transform of the surface
-   equals the loft of the transformed sections.
+4. **It is affine-invariant for matched sections,** because `Σ b_k = 1`. A transform
+   of the surface equals the loft of the transformed sections. For unmatched
+   sections this holds for rigid motions and uniform scale only, because a
+   non-uniform scale changes the arc-length fractions of the split.
 5. **The normal is exact:** the partial derivatives are closed forms.
 
 The case `n = 2` is separate on purpose. A Catmull-Rom curve through two points
@@ -112,7 +113,9 @@ The surface depends on how `v` on one section matches `v` on the next.
 - **Matched sections** have the same number of pieces. Piece `j` maps to piece
   `j`, each by its own parameter. This keeps corners on corners, and it keeps a
   cubic section a cubic.
-- **Unmatched sections** pair by fraction of arc length, as the chart does today.
+- **Unmatched sections** become matched ones (P1). The compiler splits each section
+  at the arc-length fractions of the other sections' joints. All sections then
+  have equal piece counts, and the rule above applies.
 
 The mesh, the chart and the normal must read ONE function for this. That closes
 D-d.
@@ -236,21 +239,19 @@ the check that the denotation does not block it.
 | Region | Direct: a smaller `(u, v)` window. |
 | `thicken` of a region | Direct for the two faces: `S + t·n̂`. The rim is a strip along the window edge. |
 | `ruled: true` | Direct: the linear blend of two sections. |
-| Unmatched sections | NOT direct. The inverse of arc length has no closed form for a cubic. |
+| Unmatched sections | Direct after the split of §3.2. The program never inverts an arc length. |
 | Boolean, `bevel` or `weld` on a loft solid | NOT direct. A bicubic patch has no simple exact distance function. These use a mesh, or an approximate field with a stated error. |
 
 The natural route is a vertex or compute shader that evaluates a `(u, v)` grid,
 with a density chosen for the view. WebGL 2 and WebGPU have no tessellation stage,
 so the program supplies the grid. A ray march is a poor fit for this surface.
 
-**Open point P1, before step 3: unmatched sections.** Pairing by arc length needs a
-numeric table in every backend. The alternative keeps L4 at the joints: the
-compiler splits each section at the arc-length fractions of the other sections'
-joints. All sections then have equal piece counts, and pieces pair by their own
-parameter. The result is a closed form everywhere. The split points are numbers
-that the evaluator computes once, so the two evaluators must share one
-algorithm. Points between joints move a little against pure arc-length pairing.
-This refines L4, so it needs Alex's ruling.
+**Ruling P1 (Alex, 2026-12-28): the compiler splits unmatched sections.** Pairing
+every point by arc length would need a numeric table in every backend, because the
+inverse of arc length has no closed form for a cubic. The split keeps L4 at the
+joints, and pieces then pair by their own parameter. Points between joints move a
+little against pure arc-length pairing. The split points are numbers that the
+evaluator computes once, so the two evaluators must share one algorithm.
 
 ## 8. Work breakdown
 
@@ -285,7 +286,7 @@ of circles converges to its exact surface as the mesh refines.
 | **L1** | Is `loft([a, b, c])` smooth by default, with `ruled: true` for straight joins? | YES to both (§3.4). It is the CAD convention, and `ruled` is the name that the CAD libraries use. |
 | **L2** | Retire `skin`? | YES, with an error that names `loft([…])`. No corpus file uses it, and glTF uses "skin" for bone deformation. |
 | **L3** | Spacing in `u`: uniform, or by the distance between the sections? | UNIFORM, as `catmull` does. Sections with very unequal spacing can overshoot. The docs say to space them evenly. |
-| **L4** | Correspondence: the rule of §3.2? | YES. Equal piece counts pair piece by piece, other sections pair by arc length. |
+| **L4** | Correspondence: the rule of §3.2? | YES. Equal piece counts pair piece by piece. Other sections are split first, at arc-length fractions (P1). |
 | **L5** | May the list be computed, not only literal? | YES. A procedural body needs `loft(map(…))`. The value-returning `map` plan (2026-08-16) owns the mechanism. Step 3 accepts a literal list and does not wait for it. |
 | **L6** | D-c: which side is the front of a loft? | Measure first which corpus files each choice moves. Then keep the spec if nothing visible moves, else amend the spec to the built side. |
 | **L7** | A surface that crosses itself? | Report it as a build advisory in step 3. `sweep` refuses the same case, so a refusal is the target once a reliable test exists. |
