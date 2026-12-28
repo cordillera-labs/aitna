@@ -118,9 +118,10 @@ def seat_expressions(sd: A.ShapeDef) -> Dict[str, object]:
         live.sort(key=lambda r: r.kind != "attach")
         if live:
             out[part] = live[0].node.to
+    lets = refgraph.letmap(sd)
     for st in sd.body:
         if isinstance(st, A.PartStmt) and st.name not in out:
-            evidence = _site_evidence(st)
+            evidence = _site_evidence(st, lets)
             if evidence is not None:
                 out[st.name] = evidence
     return out
@@ -211,12 +212,13 @@ def _attach_hidden_host_parts(sd: A.ShapeDef, node, dm=None, _seen=None):
 _STAMP_HOST_HEADS = ("grid", "linear", "ring", "radial", "scatter")
 
 
-def _unwrap_stamp_call(node):
-    """Peel `A.At` / `A.FieldAcc` / `A.Pipe` wrappers to the stamping `Call`
-    underneath, if the statement's value is (or is built from) one — e.g.
-    `part bank = (grid … on S of {…}) |> move(…)` still counts; the host is the
-    stamp's, not the pipe's."""
-    while True:
+def _unwrap_stamp_call(node, lets):
+    """Peel `A.At` / `A.FieldAcc` / `A.Pipe` wrappers and `let` names (`lets`, a
+    `refgraph.letmap`) to the stamping `Call` underneath, if the statement's value is
+    (or is built from) one — e.g. `part bank = (grid … on S of {…}) |> move(…)`
+    still counts; the host is the stamp's, not the pipe's."""
+    for _ in range(64):                 # a cyclic `let` must not hang the checker
+        node = refgraph.follow(node, lets)
         if isinstance(node, A.At):
             node = node.base
         elif isinstance(node, A.FieldAcc):
@@ -224,7 +226,8 @@ def _unwrap_stamp_call(node):
         elif isinstance(node, A.Pipe):
             node = node.left
         else:
-            return node
+            break
+    return node
 
 
 def stamped_host_parts(sd: A.ShapeDef, dm=None) -> Dict[str, set]:
@@ -238,11 +241,12 @@ def stamped_host_parts(sd: A.ShapeDef, dm=None) -> Dict[str, set]:
     attach already uses — on the `on` clause's target."""
     if dm is None:
         dm = refgraph.defmap(sd)
+    lets = refgraph.letmap(sd)
     out: Dict[str, set] = {}
     for st in sd.body:
         if not isinstance(st, A.PartStmt):
             continue
-        call = _unwrap_stamp_call(st.expr)
+        call = _unwrap_stamp_call(st.expr, lets)
         if not (isinstance(call, A.Call) and call.head in _STAMP_HOST_HEADS):
             continue
         host = call.clause_expr.get("on")
@@ -254,10 +258,10 @@ def stamped_host_parts(sd: A.ShapeDef, dm=None) -> Dict[str, set]:
     return out
 
 
-def _site_evidence(st: A.PartStmt):
+def _site_evidence(st: A.PartStmt, lets):
     """The expression a stamped part is laid out on, or None: the `on` clause of a
     stamping call, or the frames handed to `place`."""
-    call = _unwrap_stamp_call(st.expr)
+    call = _unwrap_stamp_call(st.expr, lets)
     if not isinstance(call, A.Call):
         return None
     if call.head in _STAMP_HOST_HEADS:
@@ -278,11 +282,12 @@ def distribution_site_hosts(sd: A.ShapeDef, dm=None) -> Dict[str, str]:
     site whose evidence names zero or several parts records nothing."""
     if dm is None:
         dm = refgraph.defmap(sd)
+    lets = refgraph.letmap(sd)
     out: Dict[str, str] = {}
     for st in sd.body:
         if not isinstance(st, A.PartStmt):
             continue
-        evidence = _site_evidence(st)
+        evidence = _site_evidence(st, lets)
         if evidence is None:
             continue
         hosts = _attach_hidden_host_parts(sd, evidence, dm)

@@ -486,15 +486,13 @@ class Checker:
         host = e.clause_expr.get("on")
         if host is None:
             return
-        # resolve the host's head (following one let/surface binding hop) and whether
+        # resolve the host's head (through its let/surface names) and whether
         # it is a `faces from X` PROVENANCE selector — that is a Group(Surface), but a
         # mount on it selects the single provenance face (a halfspace cut face charts
         # analytically; a general cutter E-CAPs at build with a steer), so it passes
         # the Surface gate (§10).
-        hcall = host if isinstance(host, A.Call) else None
-        if hcall is None and isinstance(host, A.Name) and self._sd is not None:
-            _rhs = refgraph.defmap(self._sd).get(host.id)
-            hcall = _rhs if isinstance(_rhs, A.Call) else None
+        rhs = refgraph.follow(host, refgraph.defmap(self._sd) if self._sd else {})
+        hcall = rhs if isinstance(rhs, A.Call) else None
         hd = hcall.head if hcall is not None else None
         is_faces_prov = (hcall is not None and hd == "faces"
                          and hcall.clause_expr.get("from") is not None)
@@ -508,14 +506,8 @@ class Checker:
             self.err("E-CAP", "a closed shell (`∂ solid`) has no single chart — select "
                      "one face to mount on (§3.8)", e)
         # (polar gap/spread rejection now lives in _inf_Call via COMBINATOR_PARAMS)
-        # statically-decidable charted/metric cases keyed off the host's head word —
-        # following one `let`/`surface` binding hop (`surface f = conical on …` then
-        # `grid … on f`) so the selector is seen even when it is named.
-        hd = host.head if isinstance(host, A.Call) else None
-        if hd is None and isinstance(host, A.Name) and self._sd is not None:
-            rhs = refgraph.defmap(self._sd).get(host.id)
-            if isinstance(rhs, A.Call):
-                hd = rhs.head
+        # statically-decidable charted/metric cases keyed off the host's head word
+        # (`hd`, so `surface f = conical on …` then `grid … on f` is seen too).
         _hk = vocab.prim_kind(hd) if hd else None
         if _hk is not None and vocab.is_flat_surface_kind(_hk) \
                 and not vocab.is_chartable_flat_kind(_hk):    # annulus (holed) / sector
@@ -4025,13 +4017,13 @@ class Checker:
                           "rect", "elbow", "path")
     _SURF_ANCHOR_HEADS = ("planar", "cylindrical", "spherical", "tubular")
 
-    def _anchor_decl_sort(self, expr):
+    def _anchor_decl_sort(self, expr, dm):
         """Best-effort syntactic SORT of an anchor declaration's expr — the
         port's kind as its interface. None = opaque (the checker stays silent,
-        eval is the truth)."""
-        e = expr
+        eval is the truth). `dm` holds the bindings of the shape that declares it."""
+        e = refgraph.follow(expr, dm)
         while isinstance(e, A.Pipe):     # ports ride pipes; transforms keep sort
-            e = e.left
+            e = refgraph.follow(e.left, dm)
         if isinstance(e, A.At):          # sampling a chart/path → a placement
             return FRAME
         if isinstance(e, A.Call):
@@ -4067,7 +4059,7 @@ class Checker:
                     a = next((s for s in sd2.body if isinstance(s, A.AnchorStmt)
                               and s.name == nm), None)
                     if a is not None:
-                        srt = self._anchor_decl_sort(a.expr)
+                        srt = self._anchor_decl_sort(a.expr, refgraph.defmap(sd2))
                         if srt in (AXIS, PATH):
                             return T(srt, FRAMED)
                         if srt is not None:
@@ -4513,10 +4505,11 @@ class Checker:
             return None
         a = next((s for s in sd.body if isinstance(s, A.AnchorStmt)
                   and s.name == port), None)
-        if a is None or not isinstance(a.expr, A.Call):
+        expr = refgraph.follow(a.expr, refgraph.defmap(sd)) if a is not None else None
+        if not isinstance(expr, A.Call):
             return None
         return {"frame": "frame", "pivot": "frame",
-                "axis": "axis", "point": "point"}.get(a.expr.head)
+                "axis": "axis", "point": "point"}.get(expr.head)
 
     def _module_shape_def(self, alias: str, member: str):
         """The ShapeDef an import alias exports under `member`, or None."""
@@ -6160,24 +6153,9 @@ class Checker:
         defmap so statement order doesn't matter."""
         if self._sd is None:
             return None
-        rhs = refgraph.defmap(self._sd).get(name)
-        node = rhs
-        if isinstance(node, A.At):
-            node = node.base
-        if isinstance(node, A.Call) and "on" in node.clause_expr:
-            if vocab.prim_kind(node.head) in ("disc", "quad"):
-                return rhs                       # single mark
-            if node.head in ("grid", "linear", "ring", "radial"):
-                blk = node.blocks.get("of")
-                if isinstance(blk, A.Closure) and isinstance(blk.body, A.Call) \
-                        and vocab.prim_kind(blk.body.head) in ("disc", "quad"):
-                    return rhs                   # distributed mark (`of { profile }`)
-                ofx = node.clause_expr.get("of")
-                if isinstance(ofx, A.ListLit) and ofx.items \
-                        and isinstance(ofx.items[0], A.Call) \
-                        and vocab.prim_kind(ofx.items[0].head) in ("disc", "quad"):
-                    return rhs                   # distributed mark cycle (`of [profiles]`)
-        return None
+        dm = refgraph.defmap(self._sd)
+        rhs = dm.get(name)
+        return rhs if refgraph.mark_call(rhs, dm) is not None else None
 
     def check_relief(self, st: A.ReliefStmt):
         """`emboss <mark> depth:<d> [with:<m>]` / `engrave …` raises/recesses a
