@@ -23,7 +23,7 @@ Aitna is a small algebra of shapes and transforms with first-class typed paramet
 
 ### 1. Boolean Provenance & an Animated Key Bank
 
-Cut a sloped body with a `halfspace`, select the cut face by provenance (`faces from`), and seat a 5×9 key bank flush on a centred patch of it (`@ (0.1..0.9, 0.14..0.86)`). One parameter, `wave`, cycles the colour of every key; a list of eight materials gives each key its phase. `--target godot` writes the cycle into the GLB; other targets keep the colours of the first frame:
+Cut a sloped body with a `halfspace`, select the cut face by provenance (`faces from`), and seat a 5×9 key bank flush on a centred patch of it (`@ (0.1..0.9, 0.14..0.86)`). One parameter, `wave`, cycles the colour of every key; a list of eight materials gives each key its phase. `aitna export glb` writes the cycle into the GLB for `--target babylon`, `unity` and `godot`; the default target keeps the first frame:
 
 <p align="center"><img src="docs/images/control-console.webp" width="560" alt="Animation: a dark console with a sloped top and 45 lit keys in five straight rows. Bands of colour move diagonally across the keys."></p>
 
