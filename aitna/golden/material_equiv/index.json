@@ -549,7 +549,7 @@
     "aitna/eval/programs/sensor_freckles.aitna": "f23c106eb98974daf6f92531411580a599d11955f4695c70c86dc950bf7124fc",
     "aitna/eval/programs/sensor_mast.aitna": "0baf7988932abf615f95ec6e3930fff90dddf4f638a45edd6d5d9117c5d69145",
     "aitna/eval/programs/sensor_mast_array.aitna": "c6ffacb3670c1b46b98490477319e802c2a7e7efb8d3fcd60c0c67516df647f8",
-    "aitna/eval/programs/sensor_tower.aitna": "e12a1e2fc788f97b4bc3d2e9bd8dc7e57f64e1777c56be398fbc8cb76fac1333",
+    "aitna/eval/programs/sensor_tower.aitna": "3b90ff36e042a7b3a2ce899e1284fdd3529909e26aeeb69835aa443660f8414a",
     "aitna/eval/programs/service_bot.aitna": "77c685a4143e7bcfc1f50c40807e579828e1e7bcc7cc03dd1ced76bcd1d9fcd4",
     "aitna/eval/programs/shattered_boulder.aitna": "b66cb978f9f7eef3082e9c1ff8d10eb2c54d311572bd7bb08ca2e4e93b7a1c1f",
     "aitna/eval/programs/sheared_monolith.aitna": "a11d70eba85e24cab2096d00313135c3f786f411e553b087c58897ba2372fb2b",
