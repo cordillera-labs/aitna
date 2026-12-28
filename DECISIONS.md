@@ -5268,6 +5268,28 @@ answer: `no-source`, `budget`, `no-domain` or `error`.
 The CLI prints each row on stderr and sends it in the JSON, and the IDE shows it.
 A rule with no subject gives no row, so an empty list means a complete review.
 
+## A pose of the clash sweep has its own meshes (2026-12-28)
+
+**Ruled:** a false collision warning is not acceptable. A fix must not hide a real one. So
+when a param feeds the geometry AND a joint, `B-CLASH` builds the parts again at each pose
+(AF-64). It does not leave the param out of the sweep.
+
+The sweep moved the joint to the new size and kept the meshes of the default size. A car
+that travels `turn * reach` then went through a wall that the program puts at `reach`.
+
+THE BASELINE IS IN THE SAME MODEL. A pose of the domain box is compared with the sizes held
+and the other drivers at rest. A seat that gets deeper with the size is therefore silent. A
+param that is a size and the only motion of a pair has no such rest, and a declared
+animation is motion. There the baseline has the new meshes at the DOFs of the review, so a
+stroke that stretches a hose still clashes. The contract is in `review/clash.rs`.
+
+THE COST is counted per shape of a part, not per pose. Over the 328 corpus and library files
+the mechanism review took the same time (260 s and 261 s of one core). The harbor crane is
+the one file that got slower, from 10.5 s to 17 s: with AF-36 its sizes are swept for the
+first time, and 2546 part shapes are built. No limit on the number of sizes is set. An asset
+with a slow part whose size also drives a joint would need one, and the review must then
+name what it left out in `not_run`.
+
 ## `B-DETACH`: shared VOLUME is the evidence of a joint, and exactly one part moves (2026-12-28)
 
 Alex asked for the rule in the Rust core. The Python rule asked `BVHTree.overlap`

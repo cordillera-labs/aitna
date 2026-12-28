@@ -2800,7 +2800,10 @@ mechanism library, and AF-33, tell the author to write the form that fails.
 
 **Kind:** false positive · found with AF-62 (2026-12-28) · BOTH kernels
 
-**STATUS — OPEN, untriaged.** The other side of AF-36.
+**STATUS — FIXED (2026-12-28), both kernels.** Each pose reads its own model: a param that
+feeds the geometry and a joint builds the meshes again (`DECISIONS`, "A pose of the clash
+sweep has its own meshes"). AF-36 is fixed with it, so a pose law can read a size in a `fn`
+or outside it. The comment "WHY THE POSES ARE `fn`s OF THE CYCLE" in the crane is history.
 
 ```
 d = shape {

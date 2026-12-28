@@ -1482,6 +1482,47 @@ t = shape {
 """
 
 
+# A param that is a size AND drives a joint (AF-64).
+CLASH_SIZE = """
+t = shape {
+  param reach: distance in 0.5..2 = 1
+  param turn: ratio in 0..1 = 0
+  part wall = box((reach + 0.1, -0.5, -0.5), (reach + 0.2, 0.5, 0.5))
+  part car = cube(0.1)
+  joint go = slide car to:(segment((0, 0, 0), (1, 0, 0))) -> s = turn * %s
+}
+"""
+CLASH_RAM = """
+t = shape {
+  param ext: ratio in 0..1 = 0
+  part wall = box((0.6, -0.5, -0.5), (0.7, 0.5, 0.5))
+  part hose = box((0, -0.02, 0.2), (0.1 + ext, 0.02, 0.24))
+  part ram = cube(0.1)
+  joint go = slide ram to:(segment((0, 0, 0), (1, 0, 0))) -> s = ext
+  animate ext pingpong
+}
+"""
+CLASH_SUNK = """
+t = shape {
+  param reach: distance in 0.5..2 = 1
+  param turn: ratio in 0..1 = 0
+  part rail = box((-1, -0.5, -1), (4, 0.5, 0))
+  part car = cube(0.4 * reach) |> move((0, 0, 0.1 * reach))
+  joint go = slide car to:(segment((0, 0, 0), (1, 0, 0))) -> s = turn * reach
+}
+"""
+CLASH_WAVE = """
+t = shape {
+  param size: angle in 0..tau = 0
+  param turn: ratio in 0..1 = 0
+  let reach: distance = 1.2 - 0.7 * cos(size)
+  part wall = box((reach + 0.1, -0.5, -0.5), (reach + 0.2, 0.5, 0.5))
+  part car = cube(0.1)
+  joint go = slide car to:(segment((0, 0, 0), (1, 0, 0))) -> s = (turn * 0.5 + 0.5) * reach
+}
+"""
+
+
 def test_clash_baseline():
     check("motion clash: a seated carriage that travels is silent",
           CLASH_SEATED.format(h=0.1, z=0.05), "mechanism", absent=("B-CLASH",))
@@ -1491,6 +1532,18 @@ def test_clash_baseline():
           CLASH_WHEEL, "mechanism", absent=("B-CLASH",))
     check("motion clash: a channel of 12 cycles is not held still",
           CLASH_FAST, "animation", present=("B-CLASH",))
+    check("motion clash: a size moves the meshes with the joint",
+          CLASH_SIZE % "reach", "mechanism", absent=("B-CLASH",))
+    for travel in ("(reach + 0.1)", "1.4"):
+        check(f"motion clash: a travel of {travel} reaches the wall",
+              CLASH_SIZE % travel, "mechanism", present=("B-CLASH",))
+    for tier in ("animation", "mechanism"):
+        check(f"motion clash: a stroke that rebuilds a part still clashes ({tier})",
+              CLASH_RAM, tier, present=("B-CLASH",))
+    check("motion clash: a seat that grows with the size is silent",
+          CLASH_SUNK, "mechanism", absent=("B-CLASH",))
+    check("motion clash: a periodic size is a size",
+          CLASH_WAVE, "mechanism", absent=("B-CLASH",))
 
 
 # --- B-DETACH: a GEOMETRY channel that drives a limb off its body.
