@@ -2870,7 +2870,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
        off       — skip.
        standard  — DEFAULT, "a plausible static model": B-EMPTY (a part built
                    nothing) + B-CARRY on animated joints + B-ZFIGHT (coincident
-                   coplanar faces — a visible defect, motion or not).
+                   coplanar faces — a visible defect, motion or not) +
+                   B-LOFT-CROSS (a loft that passes through itself).
        animation — "a plausible animated model" (legacy alias: intensive):
                    B-CARRY on EVERY joint + B-ZFIGHT + B-HIDDEN + B-OVERLAP
                    (volume interpenetration at rest, pairs named) + B-SEAM
@@ -2902,7 +2903,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     # assembly's `assembly_joints` is the list `aitna/ir.py` writes to
     # `AssetIR.joints`, so the review now reads exactly what the IR publishes
     # and what the Rust port reads.
-    all_joints = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR).assembly_joints
+    graph = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR)
+    all_joints = graph.assembly_joints
     joints = all_joints
     if tier < 2:                                      # standard: animated joints
         chan = {a["name"] for a in E.shape_animations(sd, PROGRAM, BASE_DIR)}
@@ -2917,6 +2919,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.seat_advisories(objs, joints))
     keep(R.zfight_advisories(objs))                   # all tiers
     keep(seat_approx_advisories())                     # all tiers — B-SEAT-APPROX
+    keep(R.loft_cross_advisories(graph.assembly_parts))  # all tiers — B-LOFT-CROSS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # B-FLOAT (+B-LOOSE)
                              analysis=analysis))
     if tier >= 2:

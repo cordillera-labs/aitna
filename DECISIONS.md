@@ -5027,7 +5027,7 @@ and `aitna/bpy/test_geo.py` read it.
 
 Ruled by Alex. The design, its evidence and its build order are in
 [agent-plans/2026-12-28-smooth-loft-and-surface-regions.md](agent-plans/2026-12-28-smooth-loft-and-surface-regions.md).
-Nothing is built yet.
+Step 3, `loft([…])`, is built (IR 7.0; op-sem §3.4).
 
 - **`loft([a, b, c])` denotes one smooth surface through its sections.** At each
   fixed section parameter, the points of the sections are the control points of a
@@ -5045,6 +5045,23 @@ Nothing is built yet.
   evaluates a closed form and needs no arc-length table.
 - **A body panel is a region of one surface** (`S @ (a..b, c..d)`), so two panels
   agree along their shared line with no continuity constraint.
+
+The paragraphs below record choices made while step 3 was built. Alex has not ruled
+on them.
+
+- **The wire carries the matched curves.** `LoftN.curves` holds the exact pieces after
+  the split, in the frame of the node. The evaluator is the compiler of ruling P1, so a
+  reader of the wire needs no arc length. `Path.pieces` is not on the wire, and only
+  points could not say that a section is a curve.
+- **A closed section that starts elsewhere is refused.** `loft(a, b)` lets the realizer
+  select the start and the direction of the second ring. The plan pairs piece `j` with
+  piece `j` and names no alignment. The two rules agree when the best alignment changes
+  nothing, so three or more sections build only then. A later rule can accept more
+  programs, and it cannot change one that builds today.
+- **The front of a closed tube is profile × ruling**, as for a sheet (plan §3.3). A
+  solid faces outward.
+- **`ruled:` takes the word `true` or `false`.** A computed value would let a parameter
+  change the topology of the edges.
 
 ## The shading normal is the normal of the denoted surface (2026-12-28)
 

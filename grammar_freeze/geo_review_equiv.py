@@ -176,7 +176,7 @@ TIERS = ("standard", "animation", "mechanism")
 
 # The codes the port implements at the standard rung. Grow it in the commit that
 # ports the code — never to make a red run green.
-STANDARD_CODES = ("B-EMPTY", "B-FLOAT", "B-ZFIGHT", "B-SEAT-APPROX", "B-SEAT",
+STANDARD_CODES = ("B-EMPTY", "B-FLOAT", "B-ZFIGHT", "B-SEAT-APPROX", "B-LOFT-CROSS", "B-SEAT",
                   "B-DROP", "B-FINISH-EMPTY", "B-FINISH-AMBIGUOUS", "B-CARRY",
                   "B-DECAL-DIST-CYL")
 

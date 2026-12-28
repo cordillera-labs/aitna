@@ -208,6 +208,70 @@ fn a_loft_of_two_discs_is_a_cone() {
     });
 }
 
+/// The uniform Catmull-Rom of `p` with doubled ends, and its derivative, at section
+/// parameter `x` in `0..=p.len() - 1`.
+fn catmull(p: &[f64], x: f64) -> (f64, f64) {
+    let i = (x as usize).min(p.len() - 2);
+    let t = x - i as f64;
+    let (a, b, c, d) = (p[i.saturating_sub(1)], p[i], p[i + 1], p[(i + 2).min(p.len() - 1)]);
+    let (c1, c2, c3) = (c - a, 2.0 * a - 5.0 * b + 4.0 * c - d, 3.0 * b - a - 3.0 * c + d);
+    (0.5 * (2.0 * b + t * (c1 + t * (c2 + t * c3))), 0.5 * (c1 + t * (2.0 * c2 + t * 3.0 * c3)))
+}
+
+#[test]
+fn a_loft_through_discs_has_the_normal_of_its_exact_surface() {
+    let (r, z) = ([0.4, 0.6, 0.3, 0.5], [0.0, 0.5, 1.0, 1.4]);
+    let list = |up: bool| {
+        let mut s: Vec<String> =
+            r.iter().zip(z).map(|(r, z)| format!("disc({r}) |> move((0, 0, {z}))")).collect();
+        if !up {
+            s.reverse();
+        }
+        format!("loft([{}])", s.join(", "))
+    };
+    // the wall at the height of `p` is a lathe of the scalar curves `r` and `z`
+    let normal = |p: V| {
+        let (mut lo, mut hi) = (0.0, 3.0);
+        for _ in 0..80 {
+            let mid = 0.5 * (lo + hi);
+            if catmull(&z, mid).0 < p[2] {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let ((_, dr), (_, dz)) = (catmull(&r, lo), catmull(&z, lo));
+        let h = p[0].hypot(p[1]);
+        [p[0] / h * dz, p[1] / h * dz, -dr]
+    };
+    for up in [true, false] {
+        check(&list(up), 1e-9, |p, f| Some(if f[2].abs() > 1.0 - 1e-9 { f } else { normal(p) }));
+    }
+    // straight joins: a cone on each side of the middle section, and an edge there
+    check(
+        "loft([disc(0.4), disc(0.6) |> move((0, 0, 1)), disc(0.4) |> move((0, 0, 2))], ruled: true)",
+        1e-9,
+        |p, f| {
+            let h = p[0].hypot(p[1]);
+            let cap = f[2].abs() > 1.0 - 1e-9;
+            Some(if cap { f } else { [p[0] / h, p[1] / h, 0.2 * f[2].signum()] })
+        },
+    );
+}
+
+#[test]
+fn a_loft_that_ends_in_a_point_is_smooth_up_to_the_point() {
+    // straight joins to an apex: one cone, whose normal at the apex is that of its facet
+    check(
+        "loft([circle(1), circle(0.5) |> move((0, 0, 1)), circle(0) |> move((0, 0, 2))], ruled: true)",
+        1e-3,
+        |p, _| {
+            let h = p[0].hypot(p[1]);
+            (h > 1e-9).then(|| [p[0] / h, p[1] / h, 0.5])
+        },
+    );
+}
+
 #[test]
 fn deliberate_facets_stay_flat() {
     for expr in [

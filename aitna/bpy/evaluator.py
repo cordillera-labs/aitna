@@ -29,6 +29,7 @@ from . import geo as G
 from . import curve as _curve
 from .. import units as _units
 from . import chart as _chart
+from . import loft as _loft
 from . import arrange as _arrange
 from .. import exactnum as XN
 
@@ -808,7 +809,8 @@ class Env:
             # a Surface's `center` is its chart (0.5,0.5) seat — the SAME Frame as
             # `surf @ (0.5,0.5)` (real face normal + in-plane tangents), not the
             # flattened centroid frame (which would force up = +Z and lose the seat).
-            if n.coord.id in ("center", "centre") and self._is_surface_value(base):
+            if (n.coord.id in ("center", "centre") and self._is_surface_value(base)
+                    and not _chart.is_solid_loft(base)):
                 ch = _chart.surface_chart(self, base)
                 if not ch.charted:
                     # `@ center` on an UN-chartable surface (a loft/bevel face with no
@@ -901,7 +903,7 @@ class Env:
 
     # --- surface placement domain (§3.8) -------------------------------------
     def _is_surface_value(self, v) -> bool:
-        if isinstance(v, (G.SurfaceSel, G.SubSurf, G.SideRef, G.Sweep, G.Loft)):
+        if isinstance(v, (G.SurfaceSel, G.SubSurf, G.SideRef, G.Sweep, G.Loft, G.LoftN)):
             return True
         # a `faces from <halfspace>` cut face is a chartable Surface (§10), so a
         # sub-patch `S @ (a..b,c..d)` / a seat `S @ (u,v)` composes on it too.
@@ -2101,6 +2103,9 @@ class Env:
             # (Without this the loft was unmeasurable → no chart, and `@ center`/
             # `at:(u,v)` on a loft face E-CAP'd; the centroid frame then origin'd.)
             return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
+        if isinstance(geo, G.LoftN):
+            # NOT the union of the sections: a smooth surface can bulge past them
+            return _loft.bounds(geo.curves, geo.ruled)
         if isinstance(geo, G.Extrude):
             pb = self._geo_aabb(geo.profile)
             if pb is None: return None
@@ -3155,6 +3160,8 @@ class Env:
             k = float(self.named(call, "k", 0.05) or 0.05)
             return G.Smin(subj, self.eval(call.pos[0]), k)
         if h == "loft":                       # subj is the first profile, arg the second
+            if not call.pos and isinstance(subj, list):     # `[a, b, c] |> loft()`
+                return self._loft_through(call, subj)
             self._check_loft_args(call, len(call.pos) + 1)
             return G.Loft(subj, self.eval(call.pos[0]))
         if h == "bridge":                     # subj is the first solid, arg the second
@@ -3300,12 +3307,51 @@ class Env:
             items = [v]
         return G.Hull(items)
 
-    def _check_loft_args(self, n: A.Call, npos: int):
+    def _check_loft_args(self, n: A.Call, npos: int, nlist=None):
         # the runtime twin of the checker's E-ARG: a third profile is never dropped
-        for msg in _vocab.loft_arg_errors(npos, n.named):
+        for msg in _vocab.loft_arg_errors(npos, nlist, n.named):
             raise EvalError(f"E-ARG: {msg}")
 
+    def _loft_section(self, geo):
+        """`(pieces, mat)`: the exact outline of one `loft` section under any transforms.
+        None for a value whose outline the language does not state exactly."""
+        mat = G.Mat4()
+        while isinstance(geo, G.Xf):
+            mat = mat @ geo.mat
+            geo = geo.child
+        if isinstance(geo, G.Fill):
+            got = self._loft_section(geo.child)
+            return got and (got[0], mat @ got[1])
+        if isinstance(geo, G.Path) and geo.pts:
+            pieces = geo.pieces or _line_pieces(geo.pts)
+        elif isinstance(geo, G.Prim) and geo.kind == "polygon":
+            pts = [tuple(p) for p in geo.params["pts"]]
+            pieces = _line_pieces(pts + [pts[0]] if pts[0] != pts[-1] else pts)
+        elif isinstance(geo, G.Prim):
+            pieces = self._prim_rim_pieces(geo)
+        else:
+            pieces = None
+        return (pieces, mat) if pieces else None
+
+    def _loft_through(self, n: A.Call, secs: list):
+        """`loft([a, b, c, …])`. A list of two IS `loft(a, b)`."""
+        self._check_loft_args(n, 1, len(secs))
+        if len(secs) == 2:
+            return G.Loft(secs[0], secs[1])
+        # a `segment` is a bare tuple; the wire carries every section as a geo node
+        secs = [G.Path([s[1], s[2]], pieces=[G.Line(s[1], s[2])])
+                if isinstance(s, tuple) and len(s) == 3 and s[0] == "segment" else s
+                for s in secs]
+        try:
+            curves = _loft.matched([self._loft_section(s) for s in secs])
+        except ValueError as exc:
+            raise EvalError(str(exc))
+        ruled = "ruled" in n.named and n.named["ruled"].id == "true"
+        return G.LoftN(secs, curves, ruled)
+
     def _call_loft(self, n: A.Call):
+        if len(n.pos) == 1 and isinstance(n.pos[0], A.ListLit):
+            return self._loft_through(n, self.eval(n.pos[0]))
         self._check_loft_args(n, len(n.pos))
         return G.Loft(self.eval(n.pos[0]), self.eval(n.pos[1]))
 

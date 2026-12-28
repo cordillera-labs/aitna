@@ -93,6 +93,11 @@ pub struct Mesh {
     /// The smooth surfaces this mesh samples ([`crate::shade`]). It moves with
     /// the mesh, and no geometry reads it.
     pub field: NormalField,
+    /// The first triangle of each quad of a curved wall ([`shade::smooth_face`]);
+    /// the other half is the next triangle. A non-planar quad has a normal and
+    /// corner angles of its own, and `crate::solidify` reads them. An op that
+    /// builds a new mesh or concatenates two keeps no entry of its operands.
+    pub quads: Vec<u32>,
 }
 
 /// The provenance id of a triangle no node has claimed — the reference's
@@ -1933,6 +1938,21 @@ fn bm_loft(a: Option<&Geo>, b: Option<&Geo>) -> Result<Mesh, String> {
     Ok(m)
 }
 
+/// `loft([a, b, c, …])`: the ONE mesh of [`loft::skin`]
+/// (`realize.py::_bm_loft_n`). Its faces carry their side.
+pub(crate) fn bm_loft_n(curves: &[Vec<crate::geo::Piece>], ruled: bool, capped: bool) -> Mesh {
+    let skin = loft::skin(curves, ruled, capped);
+    let mut m = Mesh::new();
+    m.pos = skin.verts;
+    for (f, n) in &skin.faces {
+        match n {
+            Some(n) => smooth_face(&mut m, f, n),
+            None => m.face(f),
+        }
+    }
+    m
+}
+
 // --------------------------------------------------------------------------- //
 //  fracture — dice a solid into fragments, then intersect each cell            //
 // --------------------------------------------------------------------------- //
@@ -2193,6 +2213,7 @@ pub(crate) fn geo_kind(g: &Geo) -> &'static str {
         Geo::Sweep { .. } => "Sweep",
         Geo::Revolve { .. } => "Revolve",
         Geo::Loft { .. } => "Loft",
+        Geo::LoftN { .. } => "LoftN",
         Geo::Bridge { .. } => "Bridge",
         Geo::Edges { .. } => "Edges",
         Geo::Fracture { .. } => "Fracture",
@@ -2959,6 +2980,12 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
 
         Geo::Loft { a, b } => {
             let mut m = bm_loft(a.as_deref(), b.as_deref())?;
+            m.transform(mat);
+            Ok(Some(m))
+        }
+
+        Geo::LoftN { sections, curves, ruled } => {
+            let mut m = bm_loft_n(curves, *ruled, loft::capped(sections));
             m.transform(mat);
             Ok(Some(m))
         }

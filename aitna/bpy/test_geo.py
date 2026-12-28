@@ -2066,6 +2066,39 @@ def test_loft_sheet_and_chart():
         got = facts(build(f"t = shape {{\n  part p = loft({a}, {b} |> move((0, 0, 1)))\n}}")["p"])
         (PASS if got == want else FAIL).append(f"loft of two {nm}: {got}, want {want}")
 
+    # three sections: ONE sheet, tube or solid, with no cap inside it; a list of two is
+    # the pair; `ruled: true` has one band for each pair of sections
+    d = lambda k: f"{k}(0.5), {k}(0.3) |> move((0, 0, 1)), {k}(0.4) |> move((0, 0, 2))"    # noqa: E731
+    for nm, e, want in (
+            ("three catmulls", "loft([%s, %s, %s])" % tuple(row.format(z=z) for z in (0, 1, 2)),
+             (21 * 21, 20 * 20, 80)),
+            ("three circles", f"loft([{d('circle')}])", (48 * 21, 48 * 20, 96)),
+            ("three discs", f"loft([{d('disc')}])", (48 * 21, 48 * 20 + 2, 0)),
+            ("three discs, ruled", f"loft([{d('disc')}], ruled: true)", (48 * 3, 48 * 2 + 2, 0)),
+            ("a list of two discs", "loft([disc(0.5), disc(0.3) |> move((0, 0, 1))])", (96, 50, 0)),
+            ("a tube that ends in a point",
+             "loft([circle(0.5), circle(0.3) |> move((0, 0, 1)), circle(0) |> move((0, 0, 2))])",
+             (48 * 20 + 1, 48 * 20, 48))):
+        o = build(f"t = shape {{\n  part p = {e}\n}}")["p"]
+        got = facts(o)
+        (PASS if got == want else FAIL).append(f"loft through {nm}: {got}, want {want}")
+        if "discs" in nm:
+            me = o.data
+            me.calc_loop_triangles()
+            vol = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+                me.vertices[t.vertices[2]].co)) for t in me.loop_triangles)
+            (PASS if vol > 0 else FAIL).append(f"loft through {nm}: faces outward")
+
+    # B-LOFT-CROSS: the wall of a list whose last section goes back through the others
+    for nm, r, z, want in (("crosses itself", 0.5, 0.5, True), ("is clean", 0.3, 2, False)):
+        src = ("t = shape {\n  part p = loft([disc(0.4), disc(0.4) |> move((0, 0, 1)), "
+               f"disc(0.2) |> move((0, 0, 1.02)), disc({r}) |> move((0, 0, {z}))])\n}}")
+        objs = build(src)
+        Rnd.PROGRAM = _parse(src)
+        got = "B-LOFT-CROSS" in {a["code"] for a in Rnd.geo_review(
+            Rnd.main_shape(Rnd.PROGRAM), src, list(objs.values()), "standard")}
+        (PASS if got == want else FAIL).append(f"loft: the review says that the wall {nm}")
+
     # a profile with nothing to loft: no part, and never a stand-in box
     from aitna.bpy import geo as G
     for nm, a, b, msg in (

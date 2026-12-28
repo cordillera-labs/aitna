@@ -6801,3 +6801,29 @@ point below.
   animated corpus assets, 33 share one compile and 31 are an argument of a `part`
   or an `attach` instance. `orbital_dock` still runs 23 compiles, 20 of them for
   `attach dock_clamp(grip: cycle)`.
+
+## A new IR major must not switch off the exact wire (2026-12-28)
+
+`AssetIR::try_to_wire` ran `wire6::emit` when `aitna_ir == 6`. The bump to 7 stopped it,
+and the Rust wire then held the in-memory `$x` side records and no matrix chain. The
+wire tests of Python were green, because the Python writer has no such test. The byte
+comparison of the two kernels showed it at once. The test is now `>= 6`. At the next
+major, search for a comparison with the present one before you change the constant.
+
+## `transform_pieces` refuses a `Cubic` under a non-uniform scale (2026-12-28)
+
+A polynomial piece is closed under every affine map, and the refusal is only for an
+`Arc`. But the function tests the whole list for a curved piece, so a `Cubic` or a
+`QuadBez` alone is refused too. Its callers want that: they measure arc length, and a
+non-uniform scale changes the fractions. `loft._baked` needs the map alone, so it has
+its own five lines. An `Arc` keeps its angles there, and `u` and `v` hold the ellipse.
+
+## A non-planar quad has its own normal, and `thicken` reads it (2026-12-28)
+
+The port solidifies a triangle mesh. For a planar face the corner-angle-weighted vertex
+normal is the same on the polygon and on its triangles. For a non-planar quad it is not:
+Blender takes ONE face normal, the cross product of the diagonals, and four corner
+angles of the quad. A `thicken(0.02)` of a sheet through four ribs stood 1.9e-4 off at a
+corner, which is ten times the tolerance of the mesh gate. `Mesh::quads` now records the
+quads that `smooth_face` makes, and `solidify::for_each_corner` reads them. It helps the
+warped quads of a `sweep` ribbon and of a two-section `loft` as well.

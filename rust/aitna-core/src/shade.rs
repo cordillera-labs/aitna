@@ -288,6 +288,9 @@ pub fn xform_sides(sides: &[(Vec3, Vec3)], m: &Mat4) -> Vec<(Vec3, Vec3)> {
 pub fn smooth_face(m: &mut Mesh, loop_: &[u32], n: &[Vec3]) {
     let before = m.tris.len();
     m.face(loop_);
+    if loop_.len() == 4 && m.tris.len() == before + 2 {
+        m.quads.push(before as u32);
+    }
     for i in before..m.tris.len() {
         let t = m.tris[i];
         let at = |v: u32| n[loop_.iter().position(|&x| x == v).expect("a corner of the loop")];
