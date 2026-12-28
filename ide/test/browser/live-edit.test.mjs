@@ -363,3 +363,21 @@ test("the motion goes on through an edit that keeps the rig", { timeout: 240_000
   assert.ok(r.pending > 0, "the edit makes a new table");
   assert.equal(r.still, 0, "the rig stood still during the edit");
 });
+
+// AF-160: the markers of the last build stay until the next one. A shorter source must
+// not make them throw, because the checker error of that source would then not show.
+test("a checker error shows when old build markers lie past the end of the source",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openDesign(page, "slow_motion.aitna", slowMotion());
+    // The core review marks the part that nothing holds.
+    await page.waitForFunction(() => document.querySelectorAll(".cm-lint-marker").length > 0,
+      null, { timeout: 60_000 });
+    await page.evaluate(() => window.__ideTest.setSource("rig = shape {"));
+    await page.waitForFunction(() => window.__ideTest.renderState().failed, null,
+      { timeout: 20_000 });
+    const r = await page.evaluate(() => ({ pill: window.__ideTest.getState().pillCheck,
+      markers: document.querySelectorAll(".cm-lint-marker-error").length }));
+    assert.match(r.pill, /1 error/);
+    assert.equal(r.markers, 1, "the error has its marker in the gutter");
+  });

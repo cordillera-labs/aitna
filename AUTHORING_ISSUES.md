@@ -3190,13 +3190,13 @@ means, then make the two kernels agree.
 
 **Kind:** IDE defect · found while a browser test typed a broken design during a build
 
-**STATUS — OPEN, untriaged.** `applyDiags` (`ide/src/main.js`) sends the checker markers
+**STATUS — FIXED (2026-12-28).** `applyDiags` leaves out each marker that lies past the
+end of the document, and `ide/test/browser/live-edit.test.mjs` holds the case. What was
+wrong: `applyDiags` (`ide/src/main.js`) sent the checker markers
 together with the drop markers and the build markers of the LAST build. When the new
-source is shorter, an old marker lies past its end. CodeMirror then throws
-(`RangeError: Invalid position 93 in document of length 13`), and `recompile` stops
-before it shows the error. The pill says nothing, and the model stays marked stale.
+source is shorter, an old marker lies past its end. CodeMirror then threw
+(`RangeError: Invalid position 93 in document of length 13`), and `recompile` stopped
+before it showed the error. The pill said nothing, and the model stayed marked stale.
 
 Repro: open a design that has a build advisory (`B-*`), then replace the whole source
 with `rig = shape {`.
-
-Proposal: leave out each old marker that lies past the end of the document.

@@ -1943,8 +1943,11 @@ let checkDiags = [];
 let dropDiags = [];
 let buildDiags = [];      // contiguity advisories (B-FLOAT) from the last GLB build
 function applyDiags() {
+  // The drop and build markers belong to the source of the LAST build. A shorter
+  // source leaves some of them past its end, and CodeMirror throws on those.
+  const end = editor.state.doc.length;
   editor.dispatch(setDiagnostics(editor.state,
-    [...checkDiags, ...dropDiags, ...buildDiags]));
+    [...checkDiags, ...dropDiags, ...buildDiags].filter((d) => d.to <= end)));
 }
 // a contiguity advisory {code, msg, parts:[name]} → a warning marker on the part's
 // declaration line (its source_ref), so a floating part is underlined where it's
