@@ -248,6 +248,13 @@ ASSETS = [
         "aitna/eval/programs/loft_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__loft_probe.aitna",
     ),
+    # The section correspondence of a loft of two OPEN paths (op-sem §3.4): equal
+    # piece counts, 3 pieces against 2, and an arc against a line. The `m_*` poses
+    # hold the split points and the chart walk to the bit.
+    (
+        "aitna/eval/programs/loft_sheet_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__loft_sheet_probe.aitna",
+    ),
     # P2S5c CAP + PLANAR-CUT(faces) charts + region-finish closure. `cap_probe`:
     # the END cap of each profile-along-an-axis solid (cyl/extrude/sweep/loft/
     # revolve-sector) via `_cap_on_solid`->`_cap_chart`->`_cap_chart_from`

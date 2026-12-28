@@ -4146,11 +4146,11 @@ impl<'a> Env<'a> {
             // Where it differs: `geo_to_json` writes the reference tuple as the BARE
             // ARRAY `["segment", [ax,ay,az], [bx,by,bz]]`, which serde's internally
             // tagged `Geo` cannot produce. That spelling can only reach the wire
-            // through `Sweep.profile` (a segment is never a part on its own), and no
-            // corpus asset does it — the reference wires of all three `segment` users
+            // through `Sweep.profile` or a section of a `Loft` (a segment is never a
+            // part on its own), and no corpus asset does it — the reference wires of all three `segment` users
             // contain zero `"segment"` literals. A future `part x = sweep (segment …)
             // along …` WOULD diverge here (`{"$":"Path",…}` for `["segment",…]`); that
-            // needs `Sweep.profile` widened to a raw `Value`, not another `Geo` variant.
+            // needs those fields widened to a raw `Value`, not another `Geo` variant.
             "segment" => {
                 let a = self.eval(&pos[0])?.v3()?;
                 let b = self.eval(&pos[1])?.v3()?;
