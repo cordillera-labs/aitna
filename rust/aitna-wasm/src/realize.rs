@@ -1511,9 +1511,10 @@ fn normal_from_height_image(img: &image::RgbImage, unit_m: f64) -> aitna_core::t
             // two texels apart: 2/w UV units across, 2/h down
             let dh_du = (r - l) * w as f64 / 2.0;
             let dh_dv = (t - b) * h as f64 / 2.0;
+            // glTF's green axis points UP the image, and `y` counts down
             rgb.extend_from_slice(&texbake::normal_rgb(
                 texbake::slope_of(dh_du, unit_m),
-                texbake::slope_of(dh_dv, unit_m),
+                texbake::slope_of(-dh_dv, unit_m),
             ));
         }
     }
@@ -4019,6 +4020,24 @@ mini = shape {{
         );
         let (_, bakes, _) = solid_cost(&src);
         assert_eq!(bakes, 2);
+    }
+
+    /// glTF's green axis points UP the image. A height that rises toward the top
+    /// leans the normal DOWN, so green is below its middle; one that rises to the
+    /// right leans it left, so red is.
+    #[test]
+    fn the_green_channel_points_up_the_image() {
+        let ramp = |up: bool| {
+            image::RgbImage::from_fn(64, 64, |x, y| {
+                let h = if up { 63 - y } else { x } as u8 * 4;
+                image::Rgb([h, h, h])
+            })
+        };
+        let mid = 3 * (32 * 64 + 32);
+        let px = |up| normal_from_height_image(&ramp(up), 0.01).rgb[mid..mid + 3].to_vec();
+        let (up, right) = (px(true), px(false));
+        assert!(up[0].abs_diff(128) <= 1 && up[1] < 120, "{up:?}");
+        assert!(right[1].abs_diff(128) <= 1 && right[0] < 120, "{right:?}");
     }
 
     #[test]

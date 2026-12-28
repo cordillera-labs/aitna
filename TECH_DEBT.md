@@ -1704,12 +1704,13 @@ exit:
     (16-bit PNG at least), and smooth the difference over more than two texels
     when the file is 8-bit. Grade the result with a ramp test that checks each
     texel.
-  - **Green-channel sign.** The writer encodes `(-dh/du, -dh/dv, 1)` with `v`
-    increasing down the image. Nobody has checked that against glTF's +Y-up
-    tangent convention in a viewer, so the relief may read inverted along `v`.
-    Exit: render a one-direction ramp in a glTF viewer (the iterate harness,
-    `tools/iterate/`, can do it) and fix the sign if the light falls the wrong
-    way.
+  - ~~**Green-channel sign.**~~ CLOSED 2026-12-28. The green axis of a glTF normal
+    map points UP the image. The atlas and the tile bakes followed that rule. The two
+    others took the slope DOWN the image, so their relief read inverted along `v`:
+    `normal_from_height_image` (every image height) and `texbake::bake_normal` (tests
+    only). Both now negate it. A render of a ridge image in three.js confirms the sign
+    on both axes, with and without `TANGENT`
+    (`the_green_channel_points_up_the_image` pins it).
 * **`pitch:` on a box projection — CLOSED 2026-10-19.** The bake used to write
   `1 / pitch` repeats into one cell over the part's normalized box (or chart)
   span, so the grain was right per bounding box and not per metre. Now a
