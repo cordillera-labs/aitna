@@ -60,6 +60,43 @@ geometry's arc-length U.
     settings (`rust/aitna-cli/tests/portal_harbor_crane.rs` holds the ends of the domains).
   - The IDE copy is one file: `ide/tools/sync-examples.mjs` folds the library units in.
 
+## Procedural vehicle generator
+
+- **night_runner** — a procedural cyberpunk hypercar. The body is a few curves
+  of the station `x` (waist, fender crown, valley, foot) and four surfaces that
+  read them. Each skin panel is ONE smooth `loft([…])` through five to seven
+  sections of a surface, so a highlight flows over it with no bands. The front
+  clip is one surface from door to door round the nose. The wheel arches, the
+  lamp pockets, the vents and the shut lines are cut through the skin. A lamp, a
+  chin or a rocker is a window of the same surface with a different lift, so
+  every part follows the body for every parameter value.
+  - Three bodies (coupe, longtail with spats and a fin, racer with a scoop and
+    dive planes), four wheels, four wings, three head-lamp and three tail-lamp
+    signatures, four neon layouts.
+  - Four liveries from ONE texture field: a weighted sum of `wave`, `dots`,
+    `noise` and `voronoi`, cut by `smoothstep` into the second colour and a
+    pinstripe.
+  - The wheels and the wing are separate shapes that mate port to port.
+  - 16 uniform random parameter vectors and 10 vectors with every number at an
+    end of its range were rendered and reviewed by eye.
+
+The IDE copy comes from `ide/tools/sync-examples.mjs`.
+
+Check or export with the actual native compiler:
+
+```bash
+cargo run --release --manifest-path rust/Cargo.toml -p aitna-cli -- check aitna/gallery/night_runner.aitna
+cargo run --release --manifest-path rust/Cargo.toml -p aitna-cli -- export glb aitna/gallery/night_runner.aitna -o /tmp/night-runner.glb
+# Choose a physically different variant without changing authored defaults:
+cargo run --release --manifest-path rust/Cargo.toml -p aitna-cli -- export glb aitna/gallery/night_runner.aitna \
+  --params '{"body_style":1,"paint_style":2,"paint_hue":0.6,"wing_style":0}' \
+  -o /tmp/night-runner-longtail.glb
+```
+
+The separate `night-runner-preview.yml` workflow builds the native exporter
+and captures four **real** VTK views; those outputs, not illustrative AI
+images, are the basis for silhouette and fit-and-finish review.
+
 ## Textured surfaces + data-vis (charted-elements steps 3–4a, 2026-07-10)
 
 Pieces for the chart-UV substrate (`uv:chart`) and channel-valued textures. These need an
