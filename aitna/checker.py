@@ -3957,6 +3957,10 @@ class Checker:
                 n = n.left
             else:
                 break
+        if isinstance(n, A.Call) and n.head == "hull":
+            self.err("E-CAP", "`round` of a `hull` has no exact outline. Round the shapes "
+                     "inside the hull (§3.4)", e)
+            return
         if isinstance(n, A.Bin) and n.op in ("∪", "∩") \
                 or isinstance(n, A.Call) and n.head == "weld":
             self.err("E-CAP", "`round` of a union or an intersection of regions has no exact "
@@ -3978,6 +3982,59 @@ class Checker:
             self.err("E-CAP", "`round` does not fit this region: two corners need more than "
                      "the whole length of the edge between them. Use a smaller radius "
                      "(§3.4)", e)
+
+    def _written(self, n, anchors: bool = False):
+        """The expression behind a chain of `let` names (and `anchor` names)."""
+        for _ in range(32):
+            if not isinstance(n, A.Name):
+                break
+            d = self._resolve_let_expr(n.id)
+            if d is None and anchors and self._sd is not None:
+                d = next((s.expr for s in self._sd.body
+                          if isinstance(s, A.AnchorStmt) and s.name == n.id), None)
+            if d is None:
+                break
+            n = d
+        return n
+
+    def _unbounded(self, n, depth: int = 0) -> bool:
+        """Does the text show a solid that a `halfspace` does not bound?"""
+        n = self._written(n)
+        if depth > 32:
+            return False
+        if isinstance(n, A.Pipe):
+            return self._unbounded(n.left, depth + 1)
+        if isinstance(n, A.Bin):
+            a = self._unbounded(n.left, depth + 1)
+            b = n.op != "∖" and self._unbounded(n.right, depth + 1)
+            return (a and b) if n.op == "∩" else (a or b)
+        if isinstance(n, A.ListLit):
+            return any(self._unbounded(x, depth + 1) for x in n.items)
+        return isinstance(n, A.Call) and (
+            n.head == "halfspace" or n.head in ("field", "mesh", "weld")
+            and any(self._unbounded(x, depth + 1) for x in n.pos))
+
+    def _check_hull_operand(self, n):
+        """Infer the operand of a `hull`, and refuse a value that has no points (§3.6)."""
+        if isinstance(n, A.ListLit):
+            for it in n.items:
+                self._check_hull_operand(it)
+            return
+        t = self.infer(n)
+        while t.sort == GROUP and t.elem is not None:
+            t = t.elem
+        if t.sort in (SOLID, SURFACE) and self._unbounded(n) \
+                or t.sort == SOLID and t.has(FIELD) and t.has(FACES) and not t.has(EDGES):
+            self.err("E-CAP", "`hull` needs a bounded solid, and a `halfspace` has no end. Cut a "
+                     "solid with it first: `hull(s ∩ halfspace(…))` (§3.6)", n)
+        elif t.sort == SURFACE and (t.has(INCIDENT) or t.has(CHARTED)):
+            self.err("E-CAP", "`hull` needs a shape with points of its own, and this is a place on "
+                     "a solid. Use the solid, or a flat shape at that place (§3.6)", n)
+        elif t.sort not in (SOLID, SURFACE, PATH, POINT, VEC, GROUP, "Any", EMPTY):
+            p = self._written(n, anchors=True)
+            if not (isinstance(p, A.Call) and p.head == "point"):
+                self.err("E-SORT", "`hull` takes solids, flat regions, paths and points, in one "
+                         f"list — got {t.sort} (§3.6)", n)
 
     def _const(self, n):
         """Best-effort constant fold of a literal numeric expr; None if not constant."""
@@ -7332,7 +7389,11 @@ class Checker:
             t = parg(0)
             return T(SOLID, FIELD)
         if h == "hull":
-            t = parg(0)
+            # the convex hull of a set of points (§3.6)
+            if e.pos:
+                self._check_hull_operand(e.pos[0])
+                if getattr(e.pos[0], "in_plane", False):      # the text decides (`level.py`)
+                    return T(SURFACE, PLANAR, ONESIDED, EDGES)
             return T(SOLID, FIELD, FACES, EDGES)
         if h == "weld":
             # ∪-FOLD into one shape — over a Group OR loose operands (`weld a b`,

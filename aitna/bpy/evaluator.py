@@ -29,6 +29,7 @@ from . import geo as G
 from . import curve as _curve
 from .. import units as _units
 from . import chart as _chart
+from . import hull as _hull
 from . import loft as _loft
 from . import arrange as _arrange
 from .. import exactnum as XN
@@ -797,7 +798,11 @@ class Env:
 
     def _ev_Pipe(self, n: A.Pipe):
         subj = self.eval(n.left)
-        return self.apply_transform(subj, n.right)
+        r = n.right
+        if (r.id if isinstance(r, A.Name) else getattr(r, "head", None)) == "hull" \
+                and not getattr(r, "pos", None):
+            return self._hull(subj, n.left)          # `[a, b] |> hull()` is `hull([a, b])`
+        return self.apply_transform(subj, r)
 
     def _ev_At(self, n: A.At):
         # derived anchors: `solid @ center`/`@ axis` measure the geometry → a Frame
@@ -2093,7 +2098,7 @@ class Env:
             return _loft.region_bounds(geo)
         if isinstance(geo, G.Bevel):
             return self._geo_aabb(geo.child)
-        if isinstance(geo, (G.Group, G.Weld)):
+        if isinstance(geo, (G.Group, G.Weld, G.Hull)):   # a hull has the bounds of its points
             bb = None
             for it in geo.items: bb = self._aabb_union(bb, self._geo_aabb(it))
             return bb
@@ -2212,7 +2217,7 @@ class Env:
                 if any(abs(p[k] - q[k]) > 1e-12 * size for p, q in zip(a, b) for k in range(3)):
                     return None
             return bb
-        if isinstance(geo, (G.Group, G.Weld)):
+        if isinstance(geo, (G.Group, G.Weld, G.Hull)):
             bbs = [self._geo_aabb_x(it) for it in geo.items]
             if not bbs or any(b is None for b in bbs):
                 return None
@@ -3316,14 +3321,27 @@ class Env:
         return G.Offset(self.eval(n.pos[0]), d)
 
     def _call_hull(self, n: A.Call):
-        v = self.eval(n.pos[0])
-        if isinstance(v, G.Group):
-            items = list(v.items)
-        elif isinstance(v, list):
-            items = v
-        else:
-            items = [v]
-        return G.Hull(items)
+        return self._hull(self.eval(n.pos[0]), n.pos[0])
+
+    def _hull(self, v, operand):
+        """`hull(x)`: the convex hull of a list, a group or one value (§3.6). `operand` is
+        the expression of `v`: the text decides the sort (`level.py`)."""
+        items, loose = [], []
+        try:
+            _hull.items(v, items, loose)
+        except ValueError as exc:
+            raise EvalError(str(exc))
+        if loose:
+            items.append(G.Path(loose))
+        geo = G.Hull(items)
+        pts = _hull.flat_points(geo)
+        if pts is not None:
+            dim = _hull.span(pts)[0]
+            if dim < 2:
+                raise EvalError(_hull.NO_AREA)
+            if dim == 2 and not getattr(operand, "in_plane", False):
+                raise EvalError(_hull.FLAT_SOLID)
+        return geo
 
     def _check_loft_args(self, n: A.Call, npos: int, nlist=None):
         # the runtime twin of the checker's E-ARG: a third profile is never dropped

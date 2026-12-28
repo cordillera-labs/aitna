@@ -68,7 +68,8 @@ pub mod geo;
 pub mod geom;
 /// SHA-256, for the IDE cache keys the Python service also computes.
 pub mod hash;
-/// The 3-D convex hull and its point-in-hull test — `B-CARRY`'s `_lies_inside`.
+/// The 3-D convex hull of a point cloud: the operator `hull`, and the point-in-hull
+/// test of `B-CARRY`.
 pub mod hull;
 /// The web IDE's server envelopes (`/api/ir`, the geometry rebuild key).
 pub mod ide;
@@ -78,6 +79,8 @@ pub mod instance_records;
 pub mod ir;
 /// The IR 6.0 wire of exact values: the `$x` side records and their rewrite.
 pub mod wire6;
+/// Which `hull(…)` gives a flat region: the level of an expression in the text.
+pub mod level;
 pub mod lexer;
 pub mod loft;
 pub mod mat4;

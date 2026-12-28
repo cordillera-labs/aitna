@@ -6,6 +6,7 @@
 //! can canonicalize both to the same S-expression.
 
 use crate::token::Span;
+use std::cell::Cell;
 
 /// An expression node: a `kind` plus its source `span`.
 ///
@@ -17,18 +18,22 @@ use crate::token::Span;
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
+    /// This expression is the operand of a `hull`, and the text shows that it lies
+    /// in one plane `z = c` ([`crate::level`]). It is no part of the AST JSON.
+    pub in_plane: Cell<bool>,
 }
 
 impl ExprKind {
     /// Wrap this kind with an explicit span.
     pub fn spanned(self, span: Span) -> Expr {
-        Expr { kind: self, span }
+        Expr { kind: self, span, in_plane: Cell::new(false) }
     }
     /// Wrap this kind with a dummy (default) span.
     pub fn bare(self) -> Expr {
         Expr {
             kind: self,
             span: Span::default(),
+            in_plane: Cell::new(false),
         }
     }
 }
