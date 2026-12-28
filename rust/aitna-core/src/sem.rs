@@ -130,7 +130,7 @@ use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
-use crate::signatures::{fn_args_error, operand_names, signature_error};
+use crate::signatures::{fn_args_error, operand_names, signature_error, two_sizes};
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
@@ -8373,15 +8373,14 @@ impl Sem {
             if form == "fn" {
                 return ty;
             }
-            // a non-callable binding (let / param) applied to POSITIONAL
+            // a non-callable binding (let / param) applied to
             // arguments: the evaluator has no head for it — a guaranteed silent
             // part drop, so it is E-CALL. The classic trigger is UNSPACED
             // subtraction: after an identifier `-x` reads as a juxtaposed
             // (negative) call argument, so `height-wall` parses as `height
-            // (-wall)`. (Named-only forms stay clean: a selector clause like
-            // `faces from notch axis:(0,0,1)` nests the filter arg under the
-            // name, so `pos` is empty.)
-            if !pos.is_empty() {
+            // (-wall)`. (`faces from notch axis:(0,0,1)` nests the filter arg under the
+            // name, and the `faces` arm reads that operand.)
+            if !(pos.is_empty() && named.is_empty() && clauses.is_empty()) {
                 let neg = pos.len() == 1
                     && matches!(&pos[0].kind, ExprKind::Unary(op, _) if op == "-" || op == "neg");
                 let hint = if neg {
@@ -8903,6 +8902,7 @@ impl Sem {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
+                self.check_one_size(h, sel.as_ref(), named);
                 let selective = sel.as_ref().is_some_and(|s| s.sort == PATH || s.sort == GROUP);
                 if let Some(sel) = &sel {
                     if !matches!(sel.sort.as_str(), s if s == PATH || s == GROUP || s == SCALAR || s == ANY || s == crate::types::EMPTY)
@@ -8978,6 +8978,7 @@ impl Sem {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
+                self.check_one_size(h, sel.as_ref(), named);
                 if let Some(sel) = &sel {
                     if !matches!(sel.sort.as_str(), s if s == PATH || s == GROUP || s == SCALAR || s == ANY || s == crate::types::EMPTY)
                         && !is_numeric(&sel.sort)
@@ -9725,6 +9726,14 @@ impl Sem {
             return vec![t0];
         }
         pos.iter().map(|p| self.infer(p)).collect()
+    }
+
+    /// The second operand of `bevel` and `round` is a size or an edge selector.
+    fn check_one_size(&mut self, h: &str, second: Option<&Type>, named: &[(String, Expr)]) {
+        let by_name = named.iter().any(|(k, _)| k == "radius" || k == "fillet");
+        if by_name && second.is_some_and(|t| is_numeric(&t.sort)) {
+            self.err("E-ARG", two_sizes(h));
+        }
     }
 
     /// `_suggest_fillet` (checker.py 5646) — **I-FILLET** (INFO). `k:` is a
@@ -14200,7 +14209,7 @@ mod tests {
         assert!(cs.contains(&"E-ARG"), "{cs:?}");
         // other named args on a rotation stay refused
         let cs = codes("t = shape { part p = cube(0.2) |> rotz(0.3, pivot: (1,0,0)) }");
-        assert!(cs.contains(&"E-SORT"), "{cs:?}");
+        assert!(cs.contains(&"E-ARG"), "{cs:?}");
     }
 
     #[test]
@@ -14652,7 +14661,7 @@ mod tests {
         .is_empty());
         // elsewhere a host-less `cap(…)` is the selector beside a `let cap`: refused
         assert!(codes("d = shape {\n  let cap = sphere(1)\n  part a = cap(normal: (0, 0, 1))\n}")
-            .contains(&"E-SORT"));
+            .contains(&"E-ARG"));
     }
 
     #[test]

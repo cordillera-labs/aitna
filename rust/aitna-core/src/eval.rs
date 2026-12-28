@@ -29,7 +29,7 @@ use crate::exactnum::{Exact, Num, NumVec};
 use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::mat4::Mat4;
 use crate::relief::{self, MarkGeom};
-use crate::signatures::{call_parts, fn_args_error, signature_error};
+use crate::signatures::{call_parts, fn_args_error, signature_error, two_sizes};
 use crate::vocab;
 
 /// One `emboss`/`engrave` graft: wrap the owner part's geo in `Op(op, host, mesh)`
@@ -1660,6 +1660,12 @@ impl<'a> Env<'a> {
                 Ok(Val::Vec(NumVec::from_nums(out)))
             }
             ExprKind::Unary(op, x) => {
+                if let ("∂", ExprKind::Vec(items)) = (op.as_str(), &x.kind) {
+                    // `boundary(a, b)`
+                    if let Some(msg) = signature_error("boundary", items.len(), &[], &[]) {
+                        return Err(format!("E-ARG: {msg}"));
+                    }
+                }
                 if let ExprKind::Num(s) = &x.kind {
                     match op.as_str() {
                         "°" => return Ok(Val::Num(self.literal(s, LitUnit::Degrees)?)),
@@ -2497,9 +2503,9 @@ impl<'a> Env<'a> {
         // `polyline`); a non-Path rail (a `circle`/`rect` filled prim) takes its
         // RIM as the loop (`_geo_path_pts`), matching the reference.
         if word == "along" {
-            if let ExprKind::Call { head: h, pos, .. } = &head.kind {
-                if head_name(h)? == "sweep" && !pos.is_empty() {
-                    let profile = self.eval(&pos[0])?.geo()?;
+            if let ExprKind::Call { head: h, pos, named } = &head.kind {
+                if head_name(h)? == "sweep" {
+                    let profile = self.parg(pos, named, 0, "profile")?.geo()?;
                     let rail_val = self.eval(arg)?.geo()?;
                     let rail = match rail_val {
                         Geo::Path { .. } => rail_val,
@@ -2623,7 +2629,7 @@ impl<'a> Env<'a> {
                 // `disc r on <face>` / `quad w h on <face>` (§3.9) → a charted MARK
                 // (`_charted_mark`): the profile embedded in the host chart, anchored
                 // at the chart centre (an outer `@ (u,v)` moves it — see `eval_at`).
-                Some(mk @ ("disc" | "quad")) => {
+                Some(mk @ ("disc" | "quad" | "square")) => {
                     let prim = self.eval(head)?.geo()?;
                     let (w, h, r) = match &prim {
                         Geo::Prim { params, .. } if mk == "disc" => {
@@ -2639,7 +2645,7 @@ impl<'a> Env<'a> {
                     };
                     let host = self.eval(arg)?.geo()?;
                     return Ok(Val::Mark(Box::new(Mark {
-                        kind: mk.to_string(),
+                        kind: if mk == "disc" { "disc" } else { "quad" }.to_string(),
                         w,
                         h,
                         r,
@@ -3410,7 +3416,11 @@ impl<'a> Env<'a> {
     pub(crate) fn mirror_mat(&mut self, head: &Expr) -> Result<Mat4, String> {
         let named = clause_head_named(head);
         let mut reflect: Option<Mat4> = None;
-        if let Some((_, e)) = named.iter().find(|(k, _)| k == "axis") {
+        let plane = match &head.kind {
+            ExprKind::Call { pos, .. } => pos.first(),
+            _ => None,
+        };
+        if let Some(e) = named.iter().find(|(k, _)| k == "axis").map(|(_, e)| e).or(plane) {
             if let ExprKind::Name(a) = &e.kind {
                 // the diagonal scale of integers: exact
                 let d = |x: i64, y: i64, z: i64| Mat4::scale_n(&[Num::int(x), Num::int(y), Num::int(z)]);
@@ -3797,6 +3807,32 @@ impl<'a> Env<'a> {
         }
     }
 
+    /// The gate for an expression that the build reads and does not evaluate (an `ease:` curve, a
+    /// `finish` target): E-ARG for a call in it that its signature does not allow.
+    pub(crate) fn check_calls(&self, e: &Expr) -> Result<(), String> {
+        self.check_piped(e, 0)
+    }
+
+    fn check_piped(&self, e: &Expr, piped: usize) -> Result<(), String> {
+        match &e.kind {
+            ExprKind::Pipe(l, r) => {
+                self.check_piped(l, 0)?;
+                return self.check_piped(r, 1);
+            }
+            ExprKind::At(l, _) | ExprKind::Field(l, _) => return self.check_piped(l, 0),
+            ExprKind::Clause { word, arg, .. } if word != "from" => self.check_piped(arg, 0)?,
+            _ => {}
+        }
+        let Some((head, pos, _, words)) = call_parts(e) else { return Ok(()) };
+        if matches!(&e.kind, ExprKind::Name(_)) && piped == 0 && words.is_empty() {
+            return Ok(()); // a value
+        }
+        if !matches!(&head.kind, ExprKind::Name(h) if self.maybe_fn(h).is_some()) {
+            check_signature(e, piped)?;
+        }
+        pos.iter().try_for_each(|p| self.check_piped(p, 0))
+    }
+
     pub(crate) fn apply_transform(&mut self, subj: Val, right: &Expr) -> Result<Val, String> {
         // A trailing clause on the pipe RHS (`x |> panel on <face> rows:…`) is ONE
         // `A.Call` in the reference, with the operand hung on `clause_expr[word]`;
@@ -3874,15 +3910,17 @@ impl<'a> Env<'a> {
                 // value → selective, width from `radius:` (alias `fillet:`); a scalar
                 // → the global width. With NO positional at all the width still comes
                 // from `radius:`, so `bevel radius:0.03` is not silently 0.02.
-                let (sel, w) = match pos.first() {
-                    None => (None, self.named_num(named, "radius", 0.02)?),
-                    Some(e) => match self.eval(e)? {
-                        Val::Geo(g) if matches!(*g, Geo::Edges { .. }) => {
-                            let fillet = self.named_num(named, "fillet", 0.02)?;
-                            (Some(g), self.named_num(named, "radius", fillet)?)
-                        }
-                        v => (None, v.as_f64()?),
-                    },
+                let size = named.iter().find(|(k, _)| k == "radius" || k == "fillet");
+                let size = size.map(|(_, e)| self.eval(e)?.as_f64()).transpose()?;
+                let (sel, w) = match pos.first().map(|e| self.eval(e)).transpose()? {
+                    None => (None, size.unwrap_or(0.02)),
+                    Some(Val::Geo(g)) if matches!(*g, Geo::Edges { .. }) => {
+                        (Some(g), size.unwrap_or(0.02))
+                    }
+                    Some(_) if size.is_some() => {
+                        return Err(format!("E-ARG: {}", two_sizes(head)));
+                    }
+                    Some(v) => (None, v.as_f64()?),
                 };
                 // Cut count: `bevel` is a chamfer (1 flat cut default); `round` a
                 // fillet (multi-segment). `segments:`/`cuts:` overrides either.
@@ -4568,11 +4606,13 @@ impl<'a> Env<'a> {
                     .ok_or("edges needs a solid: `edges x` or `edges from x`")?;
                 self.eval_edges(src, named)
             }
-            // `plane s` — a `s×s` filled quad (`_call_plane`).
-            "plane" => {
-                let s = match pos.first() {
-                    Some(e) => self.eval(e)?.as_num()?,
-                    None => Num::int(1),
+            // `square(s)` and `plane(s)`: a filled quad of one size (`_call_square`)
+            "square" | "plane" => {
+                let sized = head == "square" || !pos.is_empty() || !named.is_empty();
+                let s = if sized {
+                    self.parg(pos, named, 0, "size")?.as_num()?
+                } else {
+                    Num::int(1)
                 };
                 prim("quad", vec![("w", P::S(s.clone())), ("h", P::S(s))])
             }
@@ -5863,7 +5903,7 @@ const POSE_HEADS: &[&str] = &[
 ];
 
 /// `l |> f(a)` as the call `f(l, a)`, with the clauses of the right side.
-fn piped_call(l: &Expr, r: &Expr) -> Option<Expr> {
+pub(crate) fn piped_call(l: &Expr, r: &Expr) -> Option<Expr> {
     let kind = match &r.kind {
         ExprKind::Clause { word, head, arg } => {
             let head = Box::new(piped_call(l, head)?);

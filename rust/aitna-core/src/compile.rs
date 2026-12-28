@@ -1506,6 +1506,7 @@ fn compile_shape<'a>(
                     // i−1's measured extent), so its stamps can't be pre-computed
                     // like the parallel stampers — it owns a dedicated harvest.
                     if call_head_name(comb.head) == Some("chain") {
+                        crate::eval::check_signature(comb.head, 0)?;
                         Some(env.in_scope(comb.at, |env| {
                             harvest_chain(name, value, &comb, home, &imports, env, body, &cls)
                         })?)
@@ -1960,7 +1961,7 @@ fn compile_shape<'a>(
         }
     }
     // ---- animation channels (S8) ----
-    let channels = shape_channels(body, program, &imports, &rel);
+    let channels = shape_channels(body, program, &imports, &rel)?;
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
     // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
@@ -3629,6 +3630,7 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
         let (axis, at) = env.follow(expr);
         return env.in_scope(at, |env| eval_anchor_both(&axis, env));
     }
+    crate::eval::check_signature(expr, 0)?;
     match call_head_name(expr) {
         Some("point") => {
             let ExprKind::Call { pos, .. } = &expr.kind else {
@@ -4439,7 +4441,7 @@ fn shape_channels(
     program: &[Stmt],
     imports: &Imports,
     rel: &relations::RelationAnalysis,
-) -> Vec<ChannelRec> {
+) -> Result<Vec<ChannelRec>, String> {
     // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
     let mut env = imports.env(body, HashMap::new(), program);
     // joint DOF domains, keyed by BOTH joint name and its DOF name.
@@ -4491,6 +4493,9 @@ fn shape_channels(
         } else {
             None
         };
+        if let Some(e) = ease {
+            env.check_calls(e)?;
+        }
         // ease LABEL (`elabel.get(name) or None`): a falsy/empty label → None.
         let ease_v = ease
             .as_ref()
@@ -4504,7 +4509,7 @@ fn shape_channels(
             ease: ease_v,
         });
     }
-    out
+    Ok(out)
 }
 
 /// The `cyclic` predicate (`evaluator.py:4679–4684`).
@@ -5678,6 +5683,13 @@ fn finish_target(
         ExprKind::Clause { word, head, arg } if word == "from" && is_faces_head(head) => {
             faces_from_region(arg, env)
         }
+        // `s |> faces(…)`
+        ExprKind::Pipe(l, r) if matches!(r.kind, ExprKind::Call { .. } | ExprKind::Clause { .. }) => {
+            match crate::eval::piped_call(l, r) {
+                Some(call) => finish_target(&call, names, env, reliefs, src),
+                None => whole(subject),
+            }
+        }
         ExprKind::Call { .. } => match selector_region(subject, None, subject, names, env) {
             Some(t) => t,
             None => whole(subject),
@@ -5874,7 +5886,7 @@ fn selector_region(
     // that table — so without the branch the selector fell through to the whole-part
     // fallback and repainted the entire solid.
     if h == "faces" {
-        let normal_e = named_get("normal")?;
+        let normal_e = named_get("normal").or_else(|| named_get("axis"))?;
         let n = sel_vec(normal_e, env);
         let sel = json!({ "kind": "normal", "normal": [n[0], n[1], n[2]], "family": true });
         return Some((json!(["region", owner(), sel]), 3));
@@ -6192,6 +6204,7 @@ fn shape_finishes(
                 None => continue,
             },
         };
+        env.check_calls(subject)?;
         let (mut target, specificity) = crate::instance_records::suspended(|| {
             finish_target(subject, &names, env, &reliefs, src)
         });

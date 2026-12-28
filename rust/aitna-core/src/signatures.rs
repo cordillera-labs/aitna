@@ -19,6 +19,8 @@ pub(crate) struct Signature {
     pub blocks: &'static [&'static str],
     /// The legal form that a message shows.
     pub form: &'static str,
+    /// Sets of names that give ONE value: a call takes one name of a set.
+    pub either: &'static [&'static [&'static str]],
 }
 
 /// The row of `head`, or `None` for a head that is not built in.
@@ -129,6 +131,13 @@ pub(crate) fn signature_error(
     if let Some(o) = names.iter().take(npos).find(|o| !o.is_empty() && has(o)) {
         return Some(format!("`{head}` has `{o}` twice, by position and by name"));
     }
+    for group in sig.either {
+        let given = |k: &&&str| has(k) || names.iter().take(npos).any(|o| o == *k);
+        let both: Vec<&&str> = group.iter().filter(given).collect();
+        if let [a, b, ..] = both[..] {
+            return Some(format!("`{head}` takes `{a}:` or `{b}:`, not both"));
+        }
+    }
     let n = npos + named.iter().filter(|(k, _)| names.contains(&k.as_str())).count();
     let mut lo = sig.operands.iter().filter(|o| **o != "*" && !o.ends_with('?')).count();
     let mut hi = if sig.operands.contains(&"*") { usize::MAX } else { sig.operands.len() };
@@ -144,6 +153,11 @@ pub(crate) fn signature_error(
         format!("{n} operands")
     };
     Some(format!("`{head}` takes {} (got {got})", sig.form))
+}
+
+/// The E-ARG text for a `bevel` or `round` with a size by position and by name.
+pub(crate) fn two_sizes(head: &str) -> String {
+    format!("`{head}` has two sizes: give it by position or as `radius:`, not both")
 }
 
 /// The E-ARG text for a call of the user `fn` or `shape` `name` with an argument that has no
