@@ -1017,11 +1017,10 @@ fn domain_value(domain: &Option<Domain>, env: &mut Env) -> Result<Value, String>
 
 /// The declared param metas: `name → {kind, domain, default}`, mirroring
 /// `evaluator.py::shape_params` (a defaults-only env — the build-time binding
-/// does NOT shift a param's declared meta). `base_dir`/imports are out of the
-/// static subset, so a bound-range domain that references a top-level range name
-/// reads null here, exactly as the reference notes for the import-less case.
-fn shape_params(body: &[Stmt]) -> Result<Value, String> {
-    let mut env = Env::from_body(body);
+/// does NOT shift a param's declared meta). A default and a domain read the names
+/// of the file and of its imports.
+fn shape_params(body: &[Stmt], program: &[Stmt], imports: &Imports) -> Result<Value, String> {
+    let mut env = imports.env(body, HashMap::new(), program);
     let mut out = Map::new();
     for st in body {
         if let StmtKind::Param {
@@ -1134,7 +1133,7 @@ const SUBSHAPE_EVAL_PASSES: usize = 3;
 /// the evaluator agree on what an alias names. This port keeps the same one map
 /// and feeds both consumers from it: [`instance_of`] (an imported SHAPE is
 /// harvested against the MODULE's program, source text and path) and
-/// [`Env::set_module_scope`] (an imported `fn` runs in the MODULE's file scope,
+/// [`Env::in_module`] (an imported `fn` runs in the MODULE's file scope,
 /// never the importer's).
 ///
 /// Empty when the file has no `import`, when the caller gave no `base_dir`, or
@@ -1190,6 +1189,18 @@ impl<'a> Imports<'a> {
     /// `alias.shape` instancing reference into the module that declares it.
     pub(crate) fn module(&self, alias: &str) -> Option<&std::rc::Rc<crate::modules::Module>> {
         self.modules.get(alias)
+    }
+
+    /// The environment of a shape body: its file's bindings and `fn`s, and the file
+    /// scope of each import (`Env(sd, params, outer=_file_scope(program, base_dir))`),
+    /// so `alias.member` reads the module's own binding.
+    fn env<'e>(&'e self, body: &'e [Stmt], binding: HashMap<String, Num>, program: &'e [Stmt]) -> Env<'e> {
+        let mut env = Env::from_body_with_params(body, binding);
+        env.add_file_lets(program);
+        for (alias, m) in &self.modules {
+            env.add_import(alias, m);
+        }
+        env
     }
 
     fn get(&self, alias: &str) -> Option<&crate::modules::Module> {
@@ -1333,15 +1344,8 @@ pub fn compile_static_with_params<'a>(
     crate::eval::refuse_callable_decls(&decl_scopes)?;
     let home = ShapeHome { program, src, source, base_dir, resolver };
     let binding: HashMap<String, Num> = param_values.clone().into_iter().collect();
-    let mut env = Env::from_body_with_params(body, binding.clone());
-    env.add_file_lets(program);
-    // `alias.member` — the imported module's own file scope, so an imported `fn`
-    // runs against ITS siblings (`_lookup_import_fn`).
-    for (alias, m) in &imports.modules {
-        env.add_module(alias, &m.nodes);
-        env.set_module_file(alias, &m.src, m.path.to_str());
-    }
-    let params = shape_params(body)?;
+    let mut env = imports.env(body, binding.clone(), program);
+    let params = shape_params(body, program, &imports)?;
     let cls = Classifier::new(body, src, source);
     let mut parts = Vec::new();
     let mut anchors = Vec::new();
@@ -1803,8 +1807,7 @@ pub fn compile_static_with_params<'a>(
     // the reference's phase split does. (Same hazard the relief-pass CAVEAT above
     // names; no corpus shape mounts an `@`-sample on a SEATED part, so `ir_equiv`
     // measures neither choice — the phase split is the evidence.)
-    let mut cls_env = Env::from_body_with_params(body, binding.clone());
-    cls_env.add_file_lets(program);
+    let mut cls_env = imports.env(body, binding.clone(), program);
     let mut joints: Vec<JointNode> = rows
         .iter()
         .map(|j| emit_joint(&cls, j, &mut cls_env))
@@ -1853,7 +1856,7 @@ pub fn compile_static_with_params<'a>(
         }
     }
     // ---- animation channels (S8) ----
-    let channels = shape_channels(body, &rel);
+    let channels = shape_channels(body, program, &imports, &rel);
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
     // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
@@ -3156,6 +3159,7 @@ fn copy_ports(
     sub_body: &[Stmt],
     bind: &Params,
     program: &[Stmt],
+    imports: &Imports,
     mats: &[Mat4],
 ) -> Result<PortRec, String> {
     let mut ports: PortRec = BTreeMap::new();
@@ -3173,7 +3177,7 @@ fn copy_ports(
     }
     // A named `surface` is a mount handle too, and only this pass sees it — it
     // emits no anchor node.
-    for (name, g) in shape_region_ports(sub_body, bind, program)? {
+    for (name, g) in shape_region_ports(sub_body, bind, program, imports)? {
         let posed = mats.iter().fold(g, |acc, m| pose_anchor_geom(m, &acc));
         ports.insert(name, posed);
     }
@@ -3192,10 +3196,10 @@ fn shape_region_ports(
     body: &[Stmt],
     bind: &Params,
     program: &[Stmt],
+    imports: &Imports,
 ) -> Result<BTreeMap<String, AnchorGeom>, String> {
     let mut out: BTreeMap<String, AnchorGeom> = BTreeMap::new();
-    let mut env = Env::from_body_with_params(body, bind.clone().into_iter().collect());
-    env.add_file_lets(program);
+    let mut env = imports.env(body, bind.clone().into_iter().collect(), program);
     for st in body {
         let StmtKind::Named { tag, name, value } = &st.kind else {
             continue;
@@ -4291,9 +4295,14 @@ fn ease_label(node: &Expr) -> Option<String> {
 /// DOF domain keyed by joint name OR dof name — a bare param channel keeps its
 /// domain null (the param's declared domain merges in at a higher layer). `mode`
 /// defaults to `""`; `period` = the period (or `1/rate`); `ease` = the label.
-fn shape_channels(body: &[Stmt], rel: &relations::RelationAnalysis) -> Vec<ChannelRec> {
+fn shape_channels(
+    body: &[Stmt],
+    program: &[Stmt],
+    imports: &Imports,
+    rel: &relations::RelationAnalysis,
+) -> Vec<ChannelRec> {
     // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
-    let mut env = Env::from_body(body);
+    let mut env = imports.env(body, HashMap::new(), program);
     // joint DOF domains, keyed by BOTH joint name and its DOF name.
     let mut jdom: HashMap<String, (f64, f64)> = HashMap::new();
     for st in body {
@@ -6712,6 +6721,9 @@ fn harvest_copy(
         );
     }
 
+    // the imports of the SUB-SHAPE's own file, for its ports and its finishes
+    let imports = Imports::load(program, home.base_dir, home.resolver);
+
     // 2. the pose = the pipe transforms (with the index bound) then `extra_mats`.
     let mut mats = Vec::new();
     for t in transforms {
@@ -6735,7 +6747,7 @@ fn harvest_copy(
     // the seat replaces it with `layout · frame_inv(mate(port))`, pushed into the
     // host by the inset — one matrix, exactly as `_stamp_frames` composes it.
     if let Some(sp) = stamp_seat {
-        let local = copy_ports(&sub, sub_body, &bind, program, &body_mats)?;
+        let local = copy_ports(&sub, sub_body, &bind, program, &imports, &body_mats)?;
         let handle = match local.get(sp.port) {
             Some(g @ AnchorGeom::Region(_)) => region_source_handle(g)?,
             Some(g) => anchor_source_handle(g),
@@ -6934,8 +6946,7 @@ fn harvest_copy(
     // finishes: the sub-shape's OWN `finish` statements ride into the assembly as
     // BASE-priority (specificity − 100) entries, namespaced per copy
     // (`_eval_subshape_value:2582` + the harvest `_ns_finish`).
-    let mut sub_env = Env::from_body_with_params(sub_body, bind.clone().into_iter().collect());
-    sub_env.add_file_lets(program);
+    let mut sub_env = imports.env(sub_body, bind.clone().into_iter().collect(), program);
     // No seat map for a harvested sub-shape: seating an INSTANCE's own parts is
     // C4b, and `harvest_*` never runs the attach pass, so its finish planes are
     // un-seated here exactly as they are today.
@@ -6991,7 +7002,7 @@ fn harvest_copy(
     // anchors, keyed by their bare names and POSED by the pipe transforms — the
     // `_apply_mat` → `_pose_rig` → `_pose_anchor_value` chain. Distinct from the
     // `::`-namespaced anchor NODES above, which ride the wire un-posed.
-    let ports = copy_ports(&sub, sub_body, &bind, program, &mats)?;
+    let ports = copy_ports(&sub, sub_body, &bind, program, &imports, &mats)?;
 
     Ok(HarvestCopy {
         parts,

@@ -2480,7 +2480,11 @@ over the `let`s.
 
 **Kind:** Rust, loud, at compile · (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28).** `Env::in_module` evaluates the `let` in the
+scope of its module, with the module's own imports. The environments for the
+declared params, the channels, the ports and the finishes of a sub-shape had no
+imports at all, so a default `= h.r` or a `finish a with: h.steel` in an
+instanced shape failed too. All of them now come from `Imports::env`.
 
 ```
 # h.aitna
