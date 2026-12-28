@@ -78,6 +78,7 @@ jobs:
             --skip geo_review_differential_holds_its_baseline \
             --skip geo_review_animation_differential_holds_its_baseline \
             --skip geo_review_mechanism_differential_holds_its_baseline \
+            --skip geo_review_mechanism_differential_holds_its_baseline \
             --skip mesh_differential_holds_its_baseline
       - name: Compare strict IR reference parity against main on the same runner
         shell: bash
