@@ -1066,6 +1066,39 @@ def _mesh_plane(obj):
     return p0, n
 
 
+def _no_flat_triangles(pts, tris):
+    """`tris` with no triangle on three collinear points. Such a triangle has no normal, so
+    its vertices take a wrong side and `extrude` moves them the wrong way (AF-93). Each one
+    is `a b c` with `b` on the edge `a c`: it goes away when the triangle `a c d` on the other
+    side of that edge becomes `a b d` and `b c d`."""
+    def flat(t):
+        """The middle corner of `t` when its three points are collinear, else None."""
+        k = max(range(3), key=lambda i: (pts[t[i - 1]] - pts[t[(i + 1) % 3]]).length)
+        a, b, c = pts[t[k - 1]], pts[t[k]], pts[t[(k + 1) % 3]]
+        long = (c - a).length
+        return k if (b - a).cross(c - a).length <= 1e-6 * long * long else None
+
+    tris = [tuple(t) for t in tris]
+    todo = [t for t in tris if flat(t) is not None]
+    for _ in range(len(todo) ** 2):
+        if not todo:
+            break
+        t = todo.pop(0)
+        k = flat(t)
+        a, b, c = t[k - 1], t[k], t[(k + 1) % 3]
+        for i, s in enumerate(tris):
+            if s != t and a in s and c in s and flat(s) is None:
+                d = next(v for v in s if v not in (a, c))
+                j = s.index(d)
+                p, q = s[(j + 1) % 3], s[(j + 2) % 3]      # the shared edge, as `s` winds
+                tris[i] = (d, p, b)
+                tris[tris.index(t)] = (d, b, q)
+                break
+        else:
+            todo.append(t)                                 # its neighbour goes first
+    return tris
+
+
 def _planar_boolean(a, b, op):
     """2-D set operation for two COPLANAR flat surfaces — the robust route the type
     system steers us to (`disc ∖ disc : Surface{Planar}`): doing this as a 3-D solid
@@ -1102,8 +1135,8 @@ def _planar_boolean(a, b, op):
     if not contours:
         bm.free()
         return _obj_from_bm(bmesh.new(), "planar_csg")
-    tris = mathutils.geometry.tessellate_polygon(contours)
     flat = [p for c in contours for p in c]
+    tris = _no_flat_triangles(flat, mathutils.geometry.tessellate_polygon(contours))
     bm.free()
     nb = bmesh.new()
     verts = [nb.verts.new(p) for p in flat]

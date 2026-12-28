@@ -2802,12 +2802,12 @@ kernels agree.
 
 ---
 
-## AF-93 — Blender: `extrude` of a union of a curved region loses volume
+## AF-93 — Blender: `extrude` of a union of a curved region lost volume
 
 **Kind:** silent wrong output in the reference, kernel divergence · found while AF-90 was
-fixed (2026-12-28) · it does not need `round`
+fixed (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28).**
 
 ```
 x = shape {
@@ -2815,13 +2815,10 @@ x = shape {
 }
 ```
 
-The region has the area 0.87814 in both kernels. The solid must have the volume 0.08781. Rust
-gives that. Blender gives 0.08650, and its surface is 10 % too large, so some walls are not
-upright. The flat result of a 2-D boolean is a set of triangles in Blender
-(`realize._planar_boolean`), and `extrude` then moves a corner of that set.
-
-**Proposed fix.** Dissolve the triangles of the flat result into one face before `extrude`.
-Measure which goldens move.
+The volume is 0.08781. Rust gave that, and Blender gave 0.08650. The outline of the union has
+collinear points, and the tessellation of the flat result made a triangle on three of them.
+That triangle has no normal, so a corner of the sheet took a wrong side, and `extrude` moved it
+down. `realize._no_flat_triangles` now removes such triangles.
 
 ---
 

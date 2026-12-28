@@ -2122,6 +2122,21 @@ def test_loft_sheet_and_chart():
         want = 2 * (0.6 - cut(0.1)) if want is None else want
         (PASS if abs(vol - want) < 1e-5 and facts(o)[2] == 0 else FAIL).append(
             f"region round: {nm}" + f" — {vol}, want {want}")
+    # AF-93: collinear points in the outline of a 2-D boolean gave a triangle with no normal,
+    # and `extrude` then moved a corner the wrong way. The volume is the area times the depth.
+    for nm, e in (("a union", "disc(0.5) ∪ quad(1.3, 0.3)"),
+                  ("a turned union", "(disc(0.5) ∪ quad(1.3, 0.3)) |> rotx(1) |> rotz(0.7)"),
+                  ("a cross", "disc(0.5) ∪ quad(1.3, 0.3) ∪ quad(0.3, 1.3)"),
+                  ("a union less a hole", "(disc(0.5) ∪ quad(1.3, 0.3)) ∖ disc(0.1)")):
+        objs = build(f"t = shape {{\n  part f = {e}\n  part p = ({e}) |> extrude(0.1)\n}}")
+        area = sum(p.area for p in objs["f"].data.polygons)
+        me = objs["p"].data
+        me.calc_loop_triangles()
+        vol = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        (PASS if abs(vol - 0.1 * area) < 1e-6 else FAIL).append(
+            f"extrude of {nm} of regions: {vol}, want {0.1 * area}")
+
     # a face of a solid has no exact outline, so its `round` is no silent sharp face
     from aitna.bpy import geo as G
     try:
