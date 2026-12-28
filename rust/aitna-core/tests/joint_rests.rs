@@ -71,13 +71,13 @@ fn repo() -> PathBuf {
 #[test]
 fn the_corpus_has_the_same_rests_bit_for_bit() {
     let mut files = Vec::new();
-    for dir in ["aitna/eval/programs", "aitna/eval/programs/lib", "aitna/gallery", "aitna/assets/lib"] {
+    for dir in ["aitna/eval/programs", "aitna/eval/programs/lib", "aitna/gallery", "aitna/assets/lib", "ide/src/examples"] {
         let entries = std::fs::read_dir(repo().join(dir)).unwrap_or_else(|e| panic!("{dir}: {e}"));
         files.extend(entries.map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "aitna")));
     }
     files.sort();
     let values = probe_values();
-    let (mut animated, mut reused, mut full) = (0, 0, 0);
+    let (mut animated, mut reused, mut full, mut clocks_full) = (0, 0, 0, 0);
     let mut blockers: BTreeMap<String, u32> = BTreeMap::new();
     for path in &files {
         let src = std::fs::read_to_string(path).unwrap();
@@ -98,22 +98,32 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
             for param in ir.drivers.keys() {
                 let (got, compiles) = a.sampled(param, &values);
                 assert_eq!(got, a.full(param, &values), "{}::{name} at {param}", path.display());
-                match dof_only(body, &prog, param) {
-                    Ok(_) => {
-                        assert_eq!(compiles, 1, "{}::{name} at {param}", path.display());
-                        reused += 1;
+                let refused = dof_only(body, &prog, &[param.as_str()]).err();
+                if compiles == 1 {
+                    assert_eq!(refused, None, "{}::{name} at {param}", path.display());
+                    reused += 1;
+                } else {
+                    let failed = got.is_err();
+                    assert!(failed || compiles as usize == values.len(), "{}::{name} at {param}", path.display());
+                    // `None`: the refusal is in a shape that the param goes into
+                    let why = refused.map_or("InTheInstance".to_string(), |b| format!("{b:?}"));
+                    let clock = |s: &Stmt| matches!(&s.kind, StmtKind::Animate { name, .. } if name == param);
+                    if body.iter().any(clock) {
+                        eprintln!("{why}: {}::{name} at {param}", path.display());
+                        clocks_full += 1;
                     }
-                    Err(b) => {
-                        *blockers.entry(format!("{b:?}")).or_default() += 1;
-                        full += 1;
-                    }
+                    *blockers.entry(why).or_default() += 1;
+                    full += 1;
                 }
             }
         }
     }
     eprintln!("{animated} animated files: {reused} params by one compile, {full} by N: {blockers:?}");
     assert!(animated >= 90, "the corpus is there: {animated}");
-    assert!(reused >= 60, "the corpus uses the one compile: {reused}");
+    assert!(reused >= 150, "the corpus uses the one compile: {reused}");
+    // Each clock of the corpus needs one compile. A new asset can break this with a
+    // clock that moves geometry AND a joint; then say so here.
+    assert_eq!(clocks_full, 0, "the clocks that need a compile per key");
     assert!(full >= 10, "the corpus has params that need N compiles: {full}");
 }
 
@@ -151,6 +161,10 @@ fn program(file: &str, body: &str, dof: &str) -> String {
     )
 }
 
+fn prog_of(src: &str) -> Vec<Stmt> {
+    aitna_core::parse(src).unwrap_or_else(|e| panic!("{e:?}\n{src}"))
+}
+
 /// Check one program, and return the verdict and the compile count.
 fn verdict(src: &str, params: &Params) -> (Result<Vec<String>, Blocker>, u32) {
     let prog = aitna_core::parse(src).unwrap_or_else(|e| panic!("{e:?}\n{src}"));
@@ -159,8 +173,8 @@ fn verdict(src: &str, params: &Params) -> (Result<Vec<String>, Blocker>, u32) {
     let values = probe_values();
     let (got, compiles) = a.sampled("p", &values);
     assert_eq!(got, a.full("p", &values), "{src}");
-    let v = dof_only(body, &prog, "p").map(|s| {
-        let mut s: Vec<String> = s.into_iter().collect();
+    let v = dof_only(body, &prog, &["p"]).map(|r| {
+        let mut s: Vec<String> = r.lets.into_iter().collect();
         s.sort();
         s
     });
@@ -186,6 +200,9 @@ fn a_param_that_moves_dofs_alone_needs_one_compile() {
         // a second joint, and an `animate` that names the param
         ("part arm = cyl(0.1, 1)\n  joint j = hinge arm to:(segment((0, 0, 0), (0, 0, 1))) -> t = p * p", "p", &[]),
         ("animate p loop period: 2", "p", &[]),
+        // `fn`s: of the shape, with a block, with the name of the param as a parameter
+        ("fn f(x: Scalar): Scalar = x * q\n  fn g(p: Scalar): Scalar = { let m = f(p)  result m * m }", "g(p) + f(x: p)", &[]),
+        ("let k = { let m = p  result m * 2 }", "k", &["k"]),
         // a `fn`, a `where` and a `param` that read another param
         ("fn f(x: Scalar): Scalar = x * q\n  param r: distance = q\n  where q < 2\n  let g = f(q)", "p + r", &[]),
     ] {
@@ -232,12 +249,13 @@ fn each_other_read_of_the_param_needs_a_compile_per_value() {
         (Geometry, "", "anchor a = point(p, 0, 0)".into(), "p"),
         // the head of a call
         (Geometry, "", "anchor a = p.f(1)".into(), "p"),
-        // an argument of an instance: a nested joint moves
-        (Geometry, sub, "part g = sub(x: p)".into(), "p"),
-        (Geometry, sub, "part g = ring(count: 2, radius: 1) of { i -> sub(x: p * i) }".into(), "p"),
+        // beside the argument of an instance: its pose, the frames of its copies, a
+        // local that hides a name
+        (Geometry, sub, "part g = sub(x: p) |> move((p, 0, 0))".into(), "p"),
+        (Geometry, sub, "part g = ring(count: 2, radius: 1 + p) of { i -> sub(x: p * i) }".into(), "p"),
+        (Geometry, sub, "part g = ring(count: 2, radius: 1) of { i -> let q = p\n  let q = i\n  result sub(x: q) }".into(), "p"),
         (Relief, "", format!("surface m = disc(0.1) on {face}\n  emboss m depth:(0.01 + p * 0.001)"), "p"),
         (Attach, "", on(&format!("attach arm to:{face} at:(p, 0.5)")), "p"),
-        (Attach, sub, format!("attach sub(x: p) to:({face} @ center)"), "p"),
         // the length of the segment scales the rest of a fraction DOF
         (JointMount, "", on("joint j = slide arm to:(segment((0, 0, 0), (0, 0, p))) -> t = q"), "p"),
         (JointMount, sub, "joint j = hinge sub(x: p) to:(segment((0, 0, 0), (0, 0, 1))) -> t = q".into(), "p"),
@@ -249,16 +267,13 @@ fn each_other_read_of_the_param_needs_a_compile_per_value() {
         (Finish, "", "finish cart with:material(name: \"m\", base_colour: (p, 0, 0))".into(), "p"),
         (Fn, "", "fn f(x: Scalar): Scalar = x * p\n  let k = f(2)".into(), "p + k"),
         (Animate, "", "animate q loop period:(1 + p)".into(), "p"),
-        (Arithmetic, "", "fn f(x: Scalar): Scalar = x * 2".into(), "f(p)"),
-        (Arithmetic, "fn f(x: Scalar): Scalar = x * 2", String::new(), "f(p)"),
+        (Arithmetic, "", "fn f(x: Scalar): Scalar = (x < 0.5) * 2".into(), "f(p)"),
+        (Arithmetic, "fn f(x: Scalar): Scalar = clamp(x, 0, 1)", String::new(), "f(p)"),
         (Arithmetic, "", String::new(), "if(p < 0.5, 1, 2)"),
         (Arithmetic, "", String::new(), "(p < 0.5) * 2"),
         // a builtin outside the list, and one with a surplus argument
         (Arithmetic, "", String::new(), "clamp(p, 0, 0.5)"),
         (Arithmetic, "", String::new(), "sin(p, q)"),
-        (Arithmetic, "", "let k = { let m = p  result m * 2 }".into(), "k"),
-        // a `fn` with the name of a builtin
-        (Arithmetic, "", "fn sin(x: Scalar): Scalar = x * 2".into(), "sin(p)"),
         // a name of the file scope that the shape reads through its own `p`
         (FileScope, "let twice = p * 2", String::new(), "p + twice"),
         (FileScope, "let p = 3", String::new(), "p"),
@@ -270,12 +285,15 @@ fn each_other_read_of_the_param_needs_a_compile_per_value() {
         let src = program(file, body, dof);
         let (v, compiles) = verdict(&src, &Params::new());
         assert_eq!(v, Err(*want), "{src}");
+        let prog = prog_of(&src);
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        assert!(a.full("p", &probe_values()).is_ok(), "{:?}\n{src}", a.full("p", &probe_values()));
         assert_eq!(compiles as usize, probe_values().len(), "{src}");
     }
     // a name that the shape does not declare as a param
     let prog = aitna_core::parse(&program("", "let k = q", "k")).unwrap();
     for name in ["k", "nobody"] {
-        assert_eq!(dof_only(shape_of(&prog, "s"), &prog, name), Err(Declaration), "{name}");
+        assert_eq!(dof_only(shape_of(&prog, "s"), &prog, &[name]).unwrap_err(), Declaration, "{name}");
     }
 }
 
@@ -290,6 +308,8 @@ fn an_error_is_the_error_of_the_compile() {
         ("", "finish cart with:material(name: \"m\", base_colour: (nobody, 0, 0))", 1),
         // at the values that make `p` zero: the first value compiles
         ("sub = shape {\n  param x: distance in 0..1 = 0\n  part leaf = cyl(0.1, 1)\n}", "part g = sub(x: 1 / p)", 2),
+        ("sub = shape {\n  param x: distance in 0..1 = 0\n  part leaf = cyl(0.1, 1)\n}",
+         "part g = ring(count: 2, radius: 1) of { i -> let k = i / p  result sub(x: k) }", 2),
     ] {
         let src = program(file, body, "p");
         let prog = aitna_core::parse(&src).unwrap();
@@ -298,4 +318,111 @@ fn an_error_is_the_error_of_the_compile() {
         assert!(full.is_err(), "the program fails: {src}");
         assert_eq!(a.sampled("p", &probe_values()), (full, compiles), "{src}");
     }
+}
+
+/// A slide, a travel, a ratio hinge and an instance of a second shape. `x` and `y`
+/// reach DOFs alone.
+const ARM: &str = "tip = shape {
+  param y: ratio in 0..1 = 0
+  part pin = cyl(0.02, 0.1)
+  part cap = cyl(0.02, 0.1) |> move((0, 0, 0.2))
+  joint turn = hinge pin to:(segment((0, 0, 0), (0, 0, 1))) -> t = y
+  joint lift = slide cap on turn to:(segment((0, 0, 0), (0, 0, 0.3))) -> d = 1 / y
+}
+arm = shape {
+  param x: distance in 0..1 = 0
+  param size: distance = 0.1
+  let half = x / 2
+  fn wave(a: Scalar): Scalar = sin(a) * size
+  part leaf = cube((size, 0.1, 0.1))
+  part rider = cyl(0.02, 0.1)
+  part end = tip(y: half * half)
+  part ends = linear(count: 2, offset: (0, 0.3, 0)) of { i -> tip(y: x + i) }
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (1, 0, 0))
+  joint out = slide leaf to:(segment((0, 0, 0), (0.6, 0, 0))) -> d = wave(half)
+  joint run = travel rider to:(arc((0, 0, 0), 0.5, 0, 1)) -> s = x
+}
+";
+
+/// The joints of an instance, through each form that the harvest takes.
+#[test]
+fn a_param_that_moves_the_dofs_of_an_instance_needs_one_compile() {
+    let face = "(planar(normal: (0, 0, 1)) on host)";
+    for (body, joints) in [
+        ("part g = arm(x: p)".to_string(), 8),
+        ("part g = arm(p)".into(), 8),
+        ("let k = p * 2\n  part g = arm(x: k + q)".into(), 8),
+        // a pose, a mirror, and a scale that stretches each slide
+        ("part g = arm(x: p) |> rotz(0.3) |> move((1, q, 0))".into(), 8),
+        ("part g = arm(x: p) |> scale(2)".into(), 8),
+        ("part g = arm(x: p) |> scale((1, 2, 3)) |> rotx(1)".into(), 8),
+        ("part g = mirror(axis: x) of { arm(x: p) |> scale(3 / 7) }".into(), 16),
+        // the stamps, with the index in the argument
+        ("part g = ring(count: 3, radius: 1) of { i -> arm(x: p + i / 3) }".into(), 24),
+        ("part g = place(ring(count: 3, radius: 1)) of { i -> arm(x: p * i) |> rotz(i) }".into(), 24),
+        ("part g = linear(count: 2, offset: (1, 0, 0)) of { i -> arm(x: p + i) }".into(), 16),
+        ("part g = map(count: 2) of { i -> arm(x: p, size: 0.1 + i / 10) }".into(), 16),
+        ("part g = chain(count: 3, gap: 0.1) of { i -> arm(x: p * i) }".into(), 24),
+        ("part g = linear(count: 3, offset: (1, 0, 0)) of [arm(x: p), arm(x: q)]".into(), 24),
+        // a block, and a stamp in a stamp
+        ("part g = map(count: 2) of { i -> let a = p + i\n  let b = a * a\n  result arm(x: b) }".into(), 16),
+        ("part g = map(count: 2) of { i -> let a = p * i  result ring(count: 2, radius: 1) of { j -> \
+          let b = a + j  result arm(x: a + b) } }".into(), 32),
+        // a subject that an `attach` or a `by:` seats
+        (format!("attach arm(x: p) to:({face} @ center) by:foot"), 8),
+        (format!("joint j = spin arm(x: p) to:({face} @ center) by:foot -> t = p"), 9),
+    ] {
+        let src = program(ARM, &body, "p");
+        let prog = aitna_core::parse(&src).unwrap_or_else(|e| panic!("{e:?}\n{src}"));
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        let values = probe_values();
+        let full = a.full("p", &values);
+        let first = &full.as_ref().unwrap_or_else(|e| panic!("{e}\n{src}"))[0];
+        assert_eq!(first.len(), joints + 1, "{src}\n{:?}", first.keys());
+        assert_eq!(a.sampled("p", &values), (full, 1), "{src}");
+    }
+}
+
+/// The sub-shape decides about its own param. A refusal there, at any depth, gives
+/// one compile for each value.
+#[test]
+fn an_instance_whose_param_moves_more_than_dofs_needs_a_compile_per_value() {
+    let shell = "mid = shape {\n  param z: ratio in 0..1 = 0\n  part a = arm(x: 0.1, size: 0.2 + z)\n  \
+                 part b = arm(x: z)\n}\nlet file_scope = 2\n\
+                 loose = shape {\n  param p: ratio = 0.5\n  param x: ratio = p\n  part leaf = cyl(0.1, 1)\n  \
+                 joint j = hinge leaf to:(segment((0, 0, 0), (0, 0, 1))) -> t = x\n}\n";
+    for body in [
+        "part g = arm(x: 0, size: 0.1 + p * p)",
+        "part g = mid(z: p)",
+        "part g = ring(count: 2, radius: 1) of { i -> mid(z: p * i) }",
+        // the default of the sub-shape reads a name of THIS shape
+        "part g = loose(p: 0.5)",
+        // the harvest does not take the second of two equal subjects
+        "part g = arm(x: p)\n  joint j = hinge arm(x: p) to:(segment((0, 0, 0), (0, 0, 1))) -> t = q",
+    ] {
+        let src = program(&format!("{ARM}{shell}"), body, "p");
+        let prog = aitna_core::parse(&src).unwrap_or_else(|e| panic!("{e:?}\n{src}"));
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        let values = probe_values();
+        let full = a.full("p", &values);
+        assert!(full.is_ok(), "{full:?}\n{src}");
+        assert_eq!(a.sampled("p", &values), (full, values.len() as u32), "{src}");
+    }
+}
+
+/// The record counts the values that shared a compile and the ones that did not.
+#[test]
+fn the_record_counts_the_compiles() {
+    let count = |body: &str| {
+        let src = program(ARM, body, "p");
+        let prog = aitna_core::parse(&src).unwrap();
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        let r = Resolver::default();
+        let (_, t) = collect(native_clock, || {
+            joint_rests(a.shape, a.body, a.src, None, &a.params, a.prog, a.dir, &r, "p", &probe_values()).unwrap()
+        });
+        (t.joint_rests.shared, t.joint_rests.alone)
+    };
+    assert_eq!(count("part g = arm(x: p)"), (6, 1));
+    assert_eq!(count("part g = arm(size: 1 + p * p)"), (0, 7));
 }
