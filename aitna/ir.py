@@ -895,7 +895,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             val = env.eval(st.expr)
         except Exception:
             continue
-        vx = E.tup_x(val) if E.exact_anchor_expr(st.expr) else None
+        vx = E.tup_x(val) if E.exact_anchor_expr(env.follow(st.expr)[0]) else None
         fx = E.frame_x(val)
         if isinstance(val, tuple) and len(val) == 3 and val and val[0] == "axis":
             direct_anchors.append(AnchorNode(
@@ -1125,30 +1125,31 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
     part_stmt = {st.name: st for st in sd.body if isinstance(st, A.PartStmt)}
 
     def _resolved_instance_expr(expr):
-        cur = expr
+        """`(node, scope)`: the sub-shape call behind the pipes and the `let` names
+        of a part expression, and the scope that its arguments evaluate in."""
+        cur, scope = expr, E.Scope(env, 0)
         seen = set()
         while True:
             if isinstance(cur, A.Pipe):
                 cur = cur.left
                 continue
-            if isinstance(cur, A.Name):
-                if cur.id in seen:
-                    return cur
+            if isinstance(cur, A.Name) and cur.id not in seen:
                 seen.add(cur.id)
-                resolved, _ = _resolve_name_expr_ref(cur.id)
-                nxt = resolved or (let_stmt.get(cur.id).expr
-                                   if isinstance(let_stmt.get(cur.id), A.LetStmt) else None)
-                if nxt is None:
-                    return cur
-                cur = nxt
-                continue
-            return cur
+                nxt = _resolve_name_expr_ref(cur.id)[0] if scope.env is env else None
+                if nxt is None and env.outer is not None:       # a file-level `let`
+                    st = env.outer.defs.get(cur.id)
+                    if isinstance(st, A.LetStmt):
+                        nxt, scope = st.expr, E.Scope(env.outer, 0)
+                if nxt is not None:
+                    cur = nxt
+                    continue
+            return cur, scope
 
     def _instance_asset(root_name: str):
         st = part_stmt.get(root_name)
         if st is None:
             return None
-        expr = _resolved_instance_expr(st.expr)
+        expr, scope = _resolved_instance_expr(st.expr)
         resolved = env._resolved_subshape_call(expr) if expr is not None else None
         if resolved is None:
             return None
@@ -1167,7 +1168,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 ae = pos[i]
             if ae is None:
                 ae = pst.default
-            bind[pst.name] = env.eval(ae) if ae is not None else 0.0
+            bind[pst.name] = scope.eval(ae) if ae is not None else 0.0
         return compile_ir(sub, bind, program=prog, base_dir=bdir, source=src_path or source,
                           source_root=source_root)
 

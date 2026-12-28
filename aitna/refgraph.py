@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Optional
 from . import ast as A
+from . import vocab
 
 
 def child_nodes(n):
@@ -99,6 +100,71 @@ def defmap(sd: A.ShapeDef) -> dict:
                 s, (A.LetStmt, A.PartStmt, A.AnchorStmt, A.SurfaceStmt)):
             m[nm] = e
     return m
+
+
+def letmap(sd: A.ShapeDef) -> dict:
+    """name -> expression, for the `let`s alone. A walk that must stop at a part,
+    an anchor or a surface follows this map and not [`defmap`]."""
+    return {s.name: s.expr for s in sd.body if isinstance(s, A.LetStmt)}
+
+
+def last_name(name: str, dm: dict) -> str:
+    """The last name of the chain `let a = b`, `let b = …` from `name`: two names
+    of one value have the same last name. `dm` maps a name to its expression."""
+    seen = set()
+    while name not in seen and isinstance(dm.get(name), A.Name):
+        seen.add(name)
+        name = dm[name].id
+    return name
+
+
+def follow(e, dm: dict):
+    """The expression that `e` stands for, through each name that `dm` maps. The
+    static twin of `evaluator.Scope.follow`, for a pass that has no `Env`. Mirrors
+    `rust/aitna-core/src/sem.rs::follow`."""
+    if not isinstance(e, A.Name):
+        return e
+    last = last_name(e.id, dm)
+    if last in dm and not isinstance(dm[last], A.Name):
+        return dm[last]
+    return e if last == e.id else A.Name(e.line, e.col, id=last)
+
+
+def block_value(body, dm: dict):
+    """The expression that a closure body gives: the `result` of a block, through
+    the block's own `let`s first."""
+    if isinstance(body, A.Block):
+        dm = {**dm, **{s.name: s.expr for s in body.stmts if isinstance(s, A.LetStmt)}}
+        body = body.result
+    return follow(body, dm)
+
+
+def mark_call(node, dm: dict):
+    """The Call that makes a charted mark, if `node` stands for one, else None: a
+    single `disc r on <face> [@ …]`, or a distributed `<layout> on <face> of
+    { disc/quad }` or `of [profiles]` (§4). It looks through the anchor `@` and
+    through each name in `dm`. Both spellings hold the host face on
+    `clause_expr["on"]`. The checker and the evaluator share this test."""
+    node = follow(node, dm)
+    for _ in range(16):                 # a cyclic `let` must not hang the checker
+        if not isinstance(node, A.At):
+            break
+        node = follow(node.base, dm)
+    if not (isinstance(node, A.Call) and "on" in node.clause_expr):
+        return None
+
+    def is_profile(e):
+        return isinstance(e, A.Call) and vocab.prim_kind(e.head) in ("disc", "quad")
+    if is_profile(node):
+        return node
+    if node.head not in ("grid", "linear", "ring", "radial"):
+        return None
+    blk, items = node.blocks.get("of"), node.clause_expr.get("of")
+    if isinstance(blk, A.Closure):
+        return node if is_profile(block_value(blk.body, dm)) else None
+    if isinstance(items, A.ListLit) and items.items:
+        return node if is_profile(follow(items.items[0], dm)) else None
+    return None
 
 
 def ref_closure(sd: A.ShapeDef, expr, dm: Optional[dict] = None,

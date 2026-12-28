@@ -6722,6 +6722,35 @@ This is the cause of the standing mismatches in the native CLI job (issue #2): t
 ran the Python 3.10 of Ubuntu 22.04. The job now installs 3.12. A new corpus asset with
 a mark on a curve failed that job before, although both kernels agreed.
 
+## A site that reads syntax needs the SCOPE of the expression, not only the expression (2026-12-28)
+
+AF-40 to AF-55 were one defect: a kernel read the syntax of an argument and did not
+follow a name. To follow the name is half of the fix. The expression behind it was
+written in another scope, and its own names must resolve there:
+
+```
+param d: angle in 0..1 = 0.3
+let v = leg(t: d)
+part p = map(count: 2) of { d: index -> v |> move((d, 0, 0)) }
+```
+
+`v` reads the param `d`. Python evaluated the definition of `v` on the first read,
+with the locals of the reader still open, so `leg` got the copy index. Rust did the
+same for each lazy `let`. Neither checker refuses the shadow, and no corpus asset has
+one, so the two kernels agreed on a wrong result.
+
+So `Env::follow` (`eval.rs`) and `Scope.follow` (`evaluator.py`) return the expression
+AND its scope, and a site evaluates each piece in that scope (`eval_in`, `Scope.eval`).
+`resolve_def` / `_resolve_def` evaluate a definition with no local frame.
+
+A Rust block-local `let` keeps a clone of its expression for this walk
+(`fn_memo.rs::Locals::bind_let`). It keeps a call or a name alone, because a block
+runs for each copy. A parameter has a value and no expression, so a site that needs
+syntax refuses it.
+
+**The gate that covers it:** the `HOLDS` pairs of `aitna/test_naming_law.py`, in both
+kernels.
+
 ## One compile for all the keys of a coupled channel: where a param hides (2026-12-28)
 
 A bake reads the joint rests at each key of a coupled channel. When the param

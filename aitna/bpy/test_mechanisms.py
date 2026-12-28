@@ -78,11 +78,6 @@ DEFAULTS = {
 # its part, and here the far pivot is the design
 ABOUT_AN_ARC = ("unit__block", "__collar")
 
-# `u_joint.aitna` states this graze: at `fork_room` 1 the forks touch by 0.7 % of a
-# boss radius over the last 0.005 rad of `rock`. The review must see it there, and no
-# deeper than this share. At every other size it is a failure.
-GRAZE = (["unit__lower_fork", "unit__upper_fork"], 0.008)
-
 # (shape, text, replacement, sizes): a broken mechanism that the probe must catch
 # at those sizes. One row per kind of rule: a bore, a hold, a hold that couples
 # two motions, a part thrown clear of its rail, and a bore that allows for the
@@ -111,7 +106,7 @@ def build(src, base):
 
 def surface_points(obj, count):
     """Every vertex, plus about `count` area-weighted points on the REAL
-    triangulation."""
+    triangulation. A fan of a polygon puts points in the hole of a bored face."""
     mesh = obj.data
     mesh.calc_loop_triangles()
     co = [v.co.copy() for v in mesh.vertices]
@@ -243,18 +238,12 @@ def measure(obj):
             tuple(round(max(c[i] for c in co), 6) for i in range(3)))
 
 
-def problems(src, base=T.LIB, boss=None):
-    """Everything wrong with one assembly: the review, the pieces, the probe. `boss`
-    is the boss radius of a `cardan` that must show the `GRAZE`."""
+def problems(src, base=T.LIB):
+    """Everything wrong with one assembly: the review, the pieces, the probe."""
     sd, objs = build(src, base)
     found = [f"{s} {p}: {e}" for s, p, e in E.EVAL_SKIPS]
-    rows = Rnd.geo_review(sd, src, objs, "mechanism")
-    if boss:
-        graze = [a for a in rows if a["code"] == "B-CLASH" and a["parts"] == GRAZE[0]
-                 and a["depth"] <= GRAZE[1] * boss]
-        rows = [a for a in rows if a not in graze]
-        found += [] if graze else ["the stated graze of the forks is not there"]
-    found += [f"{a['code']} {a['parts']} {a.get('depth', '')}" for a in rows
+    found += [f"{a['code']} {a['parts']}"
+              for a in Rnd.geo_review(sd, src, objs, "mechanism")
               if not (a["code"] == "B-SEAT"
                       and a["parts"][0].endswith(ABOUT_AN_ARC))]
     for o in objs:
@@ -295,12 +284,8 @@ def test_sizes():
         for label, sizes in T.settings(file, shape, motion):
             if label.startswith("seed"):
                 continue    # the seeds run in the stdlib suite; a build costs 1 s
-            boss = None
-            if shape == "cardan" and sizes.get("fork_room", 1) == 1:
-                pin = sizes.get("pin_radius", 0.009)
-                boss = pin + sizes.get("clearance", 0.003) + pin * 8 / 9
             check(f"{shape} [{label}]",
-                  problems(T.fixture(file, shape, motion, sizes), boss=boss))
+                  problems(T.fixture(file, shape, motion, sizes)))
 
 
 def test_chain():

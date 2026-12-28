@@ -5048,7 +5048,7 @@ Nothing is built yet.
 
 ## The shading normal is the normal of the denoted surface (2026-12-28)
 
-**Status: not yet ratified by Alex.** Built on `feat/smooth-normals`. The table of the
+**Status: RATIFIED by Alex 2026-12-28.** The table of the
 constructors is in
 [agent-plans/2026-12-28-smooth-normals.md](agent-plans/2026-12-28-smooth-normals.md) §2.
 
@@ -5126,7 +5126,7 @@ it stands on. It does not count a payload on `pad`, which the shape cannot see.
 
 **A hold may shorten a declared domain.** The declared domains did not change, and
 two of them reach poses where the original parts collided. `double_clevis` now holds
-`lift` at -0.406 (declared -0.5, a 1.5 mm bind). `u_joint` holds `rock` at 0.4 and
+`lift` at -0.406 (declared -0.5, a 1.5 mm bind). `u_joint` holds `rock` at 0.395 and
 `sway` at 0.45, and gives less `rock` to a large `sway` (declared 0.5 for both, a
 2.1 mm clash). The demos stay inside the new ranges.
 
