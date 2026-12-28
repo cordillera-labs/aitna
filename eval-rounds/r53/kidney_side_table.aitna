@@ -1,0 +1,51 @@
+# A side table with a kidney-shaped top on three legs.
+# One closed curve gives both the solid top and the metal edge band.
+kidney_side_table = shape {
+  param table_height: distance in 0.45..0.7 = 0.55
+  param top_thickness: distance in 0.02..0.045 = 0.028
+
+  let underside_z = table_height - top_thickness
+  let band_thickness = 0.004
+  let band_lip = 0.0015                       # the band stands proud of both faces of the top
+
+  # The kidney outline, counter-clockwise seen from above. The notch faces -Y.
+  # The last point repeats the first point, so the curve is closed.
+  let outline: Path = catmull([
+    (0.36, 0.02, 0),
+    (0.29, 0.17, 0),
+    (0.12, 0.23, 0),
+    (-0.12, 0.23, 0),
+    (-0.29, 0.17, 0),
+    (-0.36, 0.02, 0),
+    (-0.31, -0.13, 0),
+    (-0.18, -0.18, 0),
+    (-0.07, -0.13, 0),
+    (0, -0.11, 0),
+    (0.07, -0.13, 0),
+    (0.18, -0.18, 0),
+    (0.31, -0.13, 0),
+    (0.36, 0.02, 0)
+  ])
+
+  part tabletop = fill(outline) |> extrude(top_thickness) |> move((0, 0, underside_z))
+
+  # A flat strip: the curve raised to a wall, then thickened outward.
+  part edge_band = (outline
+    |> extrude(top_thickness + 2 * band_lip)
+    |> thicken(band_thickness)
+    |> move((0, 0, underside_z - band_lip)))
+
+  # Each leg tapers to the floor and stops at the underside of the top.
+  let leg: Solid = cone(r_base: 0.013, height: underside_z, r_top: 0.024) |> move((0, 0, underside_z / 2))
+
+  part front_legs = mirror(axis:x) of { leg |> move((0.23, -0.07, 0)) }
+  part rear_leg = leg |> move((0, 0.15, 0))
+
+  let walnut: Material = material(base_colour:(0.16, 0.075, 0.032), roughness:0.42)
+  let brass: Material = material(base_colour:(0.78, 0.57, 0.22), metallic:1.0, roughness:0.28)
+
+  finish tabletop with:walnut
+  finish front_legs with:walnut
+  finish rear_leg with:walnut
+  finish edge_band with:brass
+}

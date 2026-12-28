@@ -3771,3 +3771,66 @@ row. The same occurs for `part q = p`, for a `let` of the part, and for `mirror`
 points need care. Python evaluates a part once, so `p::a` and `q::a` share one `mid`, and
 Rust mints a `mid` for each harvest. A part that has a seat can also move before `q` reads
 it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
+
+---
+
+## AF-171 — `.front` and `.back` swap when a `double_sided` sheet turns
+
+**Kind:** silent wrong output, both kernels · found in eval round r53, `festival_banner` (2026-12-28)
+
+**STATUS — OPEN, untriaged.** AF-81 is the same reader on a curved slab.
+
+```
+x = shape {
+  part p = quad(1, 1) |> double_sided(front: a, back: b) |> thicken(0.1) |> rotx(pi/2)
+  finish p.front with: material(base_colour: (1, 0, 0))
+  finish p.back with: material(base_colour: (0, 1, 0))
+}
+```
+
+`rotx(pi/2)` turns the front from `+Z` to `-Y`. The red paint is on the `+Y` side. `_polys_side` in
+`aitna/bpy/render.py` and `select::side` in Rust take the side whose WORLD normal is positive on the
+thin axis. `rotx(1)`, `rotx(1.7)` and `roty(-pi/2)` give the swap too. The banner has the wrong
+colour toward the street, and the check, the build and the review are silent.
+
+**Proposed fix.** The one of AF-81: `thicken` records the side of each face, and `.front` reads it.
+
+## AF-172 — `fill` refuses every closed curve that an author draws
+
+**Kind:** the checker refuses what the reference builds · found in r53 by two of two authors (2026-12-28)
+
+**STATUS — OPEN, untriaged.** The cheatsheet states the limit.
+
+`fill(catmull([a, …, a]))`, `fill(polyline([a, …, a]))` and `fill(∂ (disc(0.5)))` are `E-CAP` ("needs
+Closed+Planar"). `circle` and `rect` pass, and for those `disc` and `quad` are shorter. The Blender
+backend builds a good solid from the refused `catmull`. The third form was the example in the
+cheatsheet.
+
+**Proposed fix.** Give a path with equal first and last points, all in one plane, the marks `Closed`
+and `Planar`, as `extrude` and `sweep` treat it already.
+
+## AF-173 — a closed `catmull` has a corner at its first point
+
+**Kind:** wrong shape, silent · found in r53 on `pebble_tray` and `kidney_side_table` (2026-12-28)
+
+**STATUS — OPEN, untriaged.** `pathmath.catmull_rom` doubles the end points, also when the first and
+the last point are equal. So "one smooth closed curve" has a visible corner. **Proposed fix.** For a
+closed list, use the neighbours across the seam as the tangent points. This moves the goldens of
+closed `catmull` rails.
+
+## AF-174 — the GLB does not say that an `animate … once` plays one time
+
+**Kind:** lost statement in the export · found in r53 on `escape_pod_hatch` (2026-12-28)
+
+**STATUS — OPEN, untriaged.** All channels go into one clip with the name `loop`, and nothing in the
+file says that some are `once`. A player that repeats clips closes the hatch in one frame every 4 s.
+glTF has no such flag. **Proposed fix.** Put `once` channels in their own clip, and write the mode in
+the `extras` of the animation.
+
+## AF-175 — a tapered prism has no faces that an author can use
+
+**Kind:** missing construct · found in r53 on `clad_reactor_pod` (2026-12-28)
+
+**STATUS — OPEN, untriaged.** The brief asks for an armour plate on each side of a tapered seven-sided
+body. `prism` has no taper, and `faces(…)` of a `loft` is `E-CAP`. The author computed
+eight corners by hand and used `hull`: 60 lines for one idea.

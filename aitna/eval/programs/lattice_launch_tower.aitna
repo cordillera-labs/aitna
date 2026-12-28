@@ -1,0 +1,39 @@
+# Base of a launch tower: eight feet, eight inward-leaning square struts,
+# eight upper joints, and a round platform that lies on the upper joints.
+# The structure is static, so it has no rig joints.
+lattice_launch_tower = shape {
+  param foot_ring_radius: distance in 2.0..3.0 = 2.4
+  param joint_ring_radius: distance in 1.0..1.8 = 1.4
+  param joint_height: distance in 2.0..4.5 = 3.0
+  param strut_width: distance in 0.08..0.2 = 0.14
+
+  where joint_ring_radius < foot_ring_radius
+
+  let foot_side: Distance = 0.5
+  let foot_thickness: Distance = 0.2
+  let node_radius: Distance = 0.18
+  let node_thickness: Distance = 0.22
+  let platform_thickness: Distance = 0.16
+  let platform_radius: Distance = joint_ring_radius + 0.45
+
+  # The strut ends are at the middle of the foot and of the joint, so that
+  # each tilted end face stays inside the body that holds it.
+  let foot_frames: FrameSet = ring(count:8, radius:foot_ring_radius, at:(0, 0, foot_thickness / 2))
+  let joint_frames: FrameSet = ring(count:8, radius:joint_ring_radius, at:(0, 0, joint_height))
+
+  part feet = place(foot_frames) of { cube((foot_side, foot_side, foot_thickness)) |> bevel(0.03) }
+  part struts = connect(foot_frames, joint_frames) with strut(box, strut_width)
+  part upper_joints = place(joint_frames) of { cyl(node_radius, node_thickness) }
+
+  # The underside of the platform is at the top face of the upper joints.
+  part platform = disc(platform_radius) |> extrude(platform_thickness) |> move((0, 0, joint_height + node_thickness / 2))
+
+  let tower_steel: Material = material(base_colour:(0.45, 0.07, 0.04), metallic:0.6, roughness:0.45)
+  let dark_steel: Material = material(base_colour:(0.12, 0.13, 0.14), metallic:0.9, roughness:0.4)
+  let deck_grey: Material = material(base_colour:(0.3, 0.31, 0.32), metallic:0.5, roughness:0.6)
+
+  finish struts with:tower_steel
+  finish feet with:dark_steel
+  finish upper_joints with:dark_steel
+  finish platform with:deck_grey
+}

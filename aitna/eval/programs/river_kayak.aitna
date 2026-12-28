@@ -1,0 +1,74 @@
+# One-person river kayak. The bow points to +X. Z is up.
+
+river_kayak = shape {
+  param cockpit_half_length: distance in 0.36..0.46 = 0.42
+  param cockpit_half_width: distance in 0.18..0.22 = 0.21
+
+  let cockpit_x: distance = -0.15
+  let floor_z: distance = 0.07
+  let wall_thickness: distance = 0.025
+  let coaming_base_z: distance = 0.27
+  let coaming_top_z: distance = 0.375
+  let lip_radius: distance = 0.018
+
+  # One elliptical cross-section in a vertical plane at the given station.
+  fn rib(station: distance, half_beam: distance, half_depth: distance, mid_z: distance): Surface = disc(1) |> scale((half_depth, half_beam, 1)) |> roty(pi/2) |> move((station, 0, mid_z))
+
+  # Nine evenly spaced sections, from the stern to the bow. The ends rise (rocker).
+  let closed_body: Solid = loft([
+    rib(-1.35,   0.025, 0.025, 0.26),
+    rib(-1.0125, 0.17,  0.10,  0.215),
+    rib(-0.675,  0.28,  0.15,  0.185),
+    rib(-0.3375, 0.33,  0.17,  0.18),
+    rib(0,       0.34,  0.17,  0.18),
+    rib(0.3375,  0.32,  0.17,  0.18),
+    rib(0.675,   0.25,  0.14,  0.19),
+    rib(1.0125,  0.14,  0.09,  0.22),
+    rib(1.35,    0.02,  0.02,  0.28)
+  ])
+
+  # The oval well that opens the deck. Its bottom is the cockpit floor.
+  let well: Solid = (disc(1)
+    |> scale((cockpit_half_length, cockpit_half_width, 1))
+    |> extrude(0.5)
+    |> move((cockpit_x, 0, floor_z)))
+
+  part body_shell = closed_body ∖ well
+
+  # The rim: an oval wall that goes into the deck, with a round lip on top.
+  # The wall overlaps the hole edge by 4 mm, so that no two faces coincide.
+  let wall_outline: Surface = ((disc(1) |> scale((cockpit_half_length + wall_thickness, cockpit_half_width + wall_thickness, 1)))
+    ∖ (disc(1) |> scale((cockpit_half_length - 0.004, cockpit_half_width - 0.004, 1))))
+
+  part coaming_wall = wall_outline
+    |> extrude(coaming_top_z - coaming_base_z)
+    |> move((cockpit_x, 0, coaming_base_z))
+
+  let lip_rail: Path = (circle(1)
+    |> scale((cockpit_half_length + 0.011, cockpit_half_width + 0.011, 1))
+    |> move((cockpit_x, 0, coaming_top_z)))
+
+  part coaming_lip = sweep(disc(lip_radius)) along lip_rail
+
+  # The seat pan sits on the cockpit floor. The backrest leans to the stern.
+  part seat_pan = quad(0.28, 0.30)
+    |> round(0.07)
+    |> extrude(0.05)
+    |> move((cockpit_x - 0.08, 0, floor_z - 0.004))
+
+  part seat_back = quad(0.045, 0.28)
+    |> round(0.018)
+    |> extrude(0.20)
+    |> roty(-0.2)
+    |> move((cockpit_x - 0.22, 0, floor_z + 0.01))
+
+  let shell_red: Material = material(base_colour:(0.6, 0.05, 0.03), roughness:0.35)
+  let black_plastic: Material = material(base_colour:(0.02, 0.02, 0.022), roughness:0.5)
+  let seat_foam: Material = material(base_colour:(0.05, 0.06, 0.07), roughness:0.9)
+
+  finish body_shell with:shell_red
+  finish coaming_wall with:black_plastic
+  finish coaming_lip with:black_plastic
+  finish seat_pan with:seat_foam
+  finish seat_back with:seat_foam
+}

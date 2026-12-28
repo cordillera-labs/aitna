@@ -2673,3 +2673,51 @@ third.
 - **Pale colours.** The tank's `(0.50, 0.72, 0.52)` renders almost white.
   The scene-linear note is in the cheatsheet now; authors still write
   display-like values. Watch in the next round.
+
+## Round r53 — features that no committed model uses
+
+2026-12-28, on `main` at c622f106. The user asked: "refer to old evals to see if they were
+exercised properly and maybe build new models using those features for real". The earlier rounds
+marked `fill`, `faces` and `skin` "RESOLVED" after a Blender build. The Rust kernel, which makes
+every export, did not build them.
+
+Twelve blind Sonnet authors got briefs that name no feature. Four more got a brief that names it.
+Each asset was checked, built in both kernels part by part, exported, rendered in EEVEE and viewed.
+
+| asset | feature | found alone | valid | parts in Rust | look |
+|---|---|---|---|---|---|
+| cross_section_exhibit | `section` | yes | ✅ | 2 of 3: no steel plate | ✅ in Blender |
+| pebble_tray | `fill` | yes | ❌ E-CAP | — | a corner at the seam |
+| clad_reactor_pod | `faces` | no: `hull` of 8 computed corners | ✅ | all | ✅ |
+| channel_buoy | `conical` | yes | ✅ | all | ✅ |
+| deep_sea_observatory | `spherical` | yes | ✅ | all | ✅ |
+| ergonomic_saw_grip | `smoothmin` | yes | ✅ | all; volume 2.3 % off | ❌ lumps, not a handle |
+| offset_vent_joiner | `bridge` | yes | ✅ | all | ✅ plain |
+| escape_pod_hatch | `once` | yes | ✅ | all | ✅; the GLB loops (AF-174) |
+| lattice_launch_tower | `connect` | yes | ✅ | all | ✅ |
+| stepping_stone_path | `rand` | yes | ✅ | all | ✅ |
+| river_kayak | `loft([…])`, not `skin` | yes | ✅ | all | ✅ |
+| festival_banner | `double_sided` | yes | ✅ | all | ❌ the colours are on the wrong sides (AF-171) |
+| armoured_cargo_crate | `faces` | named | ✅ | 2 of 6: no armour | ✅ in Blender |
+| kidney_side_table | `fill` | named | ❌ E-CAP | — | a corner at the seam |
+| workshop_fuel_locker | `inset`, `caps` | named | ✅ | none: `inset` stops the export | ✅ in Blender |
+| asteroid_cluster | `hash` | named | ✅ | all | ✅ |
+
+**The headline: authors find these features, and the kernels lose them.** Eleven of twelve blind
+authors found the feature or its replacement. Three valid assets lose parts in Rust. Two of them
+export with exit code 0 and no word on stderr; only `aitna review` says `E-DROP`.
+
+### Defects filed
+
+AF-171 (`.front` and `.back` swap after a turn, both kernels), AF-172 (`fill` refuses every drawn
+curve), AF-173 (a corner in a closed `catmull`), AF-174 (`once` in the GLB), AF-175 (no faces on a
+tapered body).
+
+### Cheatsheet lines that were wrong (fixed)
+
+- `rotx(pi/2)` turns `+Z` to `-Y`, and the text said `+Y`.
+- `(faces(s))[k]` is refused by the checker. The text now shows the `map` form.
+- `fill(∂ shell)` is `E-CAP`.
+- The `rand` example passed a `hash` as the index. Two authors stopped at it.
+- Four authors put the front of the model on `-Y`. The text now says that previews show `+Y`.
+- `inset` gives raised bars, and its `size` is in metres.
