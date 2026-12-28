@@ -17,6 +17,7 @@ the pair `Evaluator._geo_path_pieces` returns.
 """
 import math
 
+from .. import fmath
 from . import geo as G
 from . import curve as _curve
 from . import shade as _shade
@@ -284,6 +285,135 @@ class Walk:
 
 
 # --------------------------------------------------------------------------- #
+#  The outline of one section                                                 #
+# --------------------------------------------------------------------------- #
+
+def rim_pieces(p):
+    """The EXACT rim of a planar Prim — the pieces
+    `Evaluator._prim_rim` samples, in the prim's LOCAL frame. `None` where `Evaluator._prim_rim` is `None`.
+
+    Same rim convention: a disc/ngon starts at angle 0, a sector at `a0` and
+    closes through the centre."""
+    k, q = p.kind, p.params
+    if k == "disc":
+        return [G.Arc((0.0, 0.0, 0.0), q["r"], 0.0, 2 * math.pi)]
+    if k == "quad":
+        w, h = q["w"] / 2.0, q["h"] / 2.0
+        return lines([(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0),
+                             (-w, h, 0.0), (-w, -h, 0.0)])
+    if k == "ngon":
+        # a regular polygon is EXACTLY its own edges — the vertices sit on the
+        # circumcircle, so the rim is a line piece per side, not an arc.
+        r, seg = q["r"], max(3, int(q["sides"]))
+        return lines([(r * fmath.cos(2 * math.pi * i / seg),
+                              r * fmath.sin(2 * math.pi * i / seg), 0.0)
+                             for i in range(seg + 1)])
+    if k == "sector":
+        r, a0, a1 = q["r"], q["a0"], q["a1"]
+        o = (0.0, 0.0, 0.0)
+        rim = lambda a: (r * fmath.cos(a), r * fmath.sin(a), 0.0)   # noqa: E731
+        return [G.Arc(o, r, a0, a1), G.Line(rim(a1), o), G.Line(o, rim(a0))]
+    return None
+
+
+HOLE = "is a region with a hole, so it has two outlines and not one"
+OVERLAP = ("has a `round` that does not fit: two corners need more than the "
+           "whole length of the edge between them. Use a smaller radius")
+MIXED = ("has a `round` at a corner where an arc meets another edge. Only a "
+         "corner between two straight edges has an exact fillet")
+NO_OUTLINE = ("has no exact outline — a loft through three or more sections takes a Path, "
+              "or a `disc`, `quad`, `ngon`, `polygon` or `sector`, moved, turned, scaled or "
+              "with rounded corners. A boolean of regions is not supported")
+
+
+def _corners(pieces, r):
+    """The closed outline `pieces` with an arc of radius `r` at every corner between two
+    lines, tangent to both. The outline starts at the middle of its first arc, where the
+    corner was. `r = 0` gives arcs of no length, so a sharp section can pair corner to
+    corner with a rounded one. Returns a sentence (`OVERLAP`, `MIXED`) when it cannot."""
+    pieces = [pc for pc in pieces if not (isinstance(pc, G.Line) and pc.a == pc.b)]
+    n = len(pieces)
+    cuts, back, ahead = [], [0.0] * n, [0.0] * n      # what each piece loses at its ends
+    for j, pc in enumerate(pieces):
+        prev = pieces[j - 1]
+        a = _shade.unit(_curve.piece_deriv(prev, 1.0))
+        b = _shade.unit(_curve.piece_deriv(pc, 0.0))
+        cos = _shade.dot(a, b)
+        sin = _shade.length(_shade.cross(a, b))
+        if sin <= 1e-9 and cos > 0.0:                  # no corner here
+            cuts.append(None)
+            continue
+        if not (isinstance(prev, G.Line) and isinstance(pc, G.Line)) or 1.0 + cos <= 1e-9:
+            return MIXED
+        t = r * (sin / (1.0 + cos))  # r · tan(turn / 2)
+        ahead[j - 1], back[j] = t, t
+        q = _shade.sub(pc.a, _shade.muls(a, t))
+        m = _shade.unit(_shade.sub(b, _shade.muls(a, cos)))
+        cuts.append(G.Arc(_shade.add(q, _shade.muls(m, r)), r, 0.0,
+                          fmath.atan2(sin, cos), _shade.muls(m, -1.0), a))
+    out = []
+    for j, pc in enumerate(pieces):
+        if cuts[j] is not None:
+            out.append(cuts[j])
+        if back[j] == 0.0 and ahead[j] == 0.0:
+            out.append(pc)
+            continue
+        size = math.dist(pc.a, pc.b)
+        if back[j] + ahead[j] > size * (1.0 + 1e-9):
+            return OVERLAP
+        e = _shade.unit(_shade.sub(pc.b, pc.a))
+        out.append(G.Line(_shade.add(pc.a, _shade.muls(e, back[j])),
+                          _shade.sub(pc.b, _shade.muls(e, ahead[j]))))
+    if cuts[0] is None:
+        return out
+    return [_sub_piece(out[0], 0.5, 1.0)] + out[1:] + [_sub_piece(out[0], 0.0, 0.5)]
+
+
+def section(geo):
+    """`(pieces, mat)`: the exact outline of one `loft` section under any transforms, or
+    a sentence that says why it has none."""
+    mat = G.Mat4()
+    while isinstance(geo, G.Xf):
+        mat = mat @ geo.mat
+        geo = geo.child
+    if isinstance(geo, G.Fill):
+        got = section(geo.child)
+        return got if isinstance(got, str) else (got[0], mat @ got[1])
+    if isinstance(geo, G.Bevel):
+        got = section(geo.child)
+        if isinstance(got, str):
+            return got
+        if geo.sel is not None or geo.segments <= 1 or geo.width < 0.0 or not capped([geo.child]):
+            return NO_OUTLINE
+        pieces = _corners(_baked(*got), geo.width)
+        return pieces if isinstance(pieces, str) else (pieces, mat)
+    pieces = None
+    if isinstance(geo, G.Path) and geo.pts:
+        pieces = geo.pieces or lines(geo.pts)
+    elif isinstance(geo, G.Prim) and geo.kind == "polygon":
+        pts = [tuple(p) for p in geo.params["pts"]]
+        pieces = lines(pts + [pts[0]] if pts[0] != pts[-1] else pts)
+    elif isinstance(geo, G.Prim) and geo.kind == "annulus":
+        return HOLE
+    elif isinstance(geo, G.Prim):
+        pieces = rim_pieces(geo)
+    return (pieces, mat) if pieces else NO_OUTLINE
+
+
+def rounded(geo):
+    """`section(geo)` for a region with rounded corners, without its pieces of no length,
+    else None. The mesh of such a region has its sharp corners, so `loft(a, b)` reads this
+    instead."""
+    base = geo
+    while isinstance(base, G.Xf):
+        base = base.child
+    got = section(geo) if isinstance(base, G.Bevel) else None
+    if not isinstance(got, tuple):
+        return None
+    return [pc for pc in got[0] if _curve.piece_length(pc) > JOINT_EPS], got[1]
+
+
+# --------------------------------------------------------------------------- #
 #  Three or more sections (op-sem §3.4, "A loft through three or more sections") #
 # --------------------------------------------------------------------------- #
 # `matched` runs ONCE, in the evaluator. It gives one list of exact pieces for each
@@ -299,21 +429,6 @@ _NUDGE = 1e-3             # how far, toward the middle of its cell, a normal the
 
 NO_SURFACE_MSG = ("E-CAP: every `loft` profile collapses to a point, so there is no "
                   "surface between them")
-
-
-def no_exact_outline_msg(i):
-    return (f"E-CAP: the {ordinal(i)} `loft` profile has no exact outline — a loft through "
-            "three or more sections takes a Path, a `disc`, `quad`, `ngon`, `polygon` or "
-            "`sector`, moved, turned or scaled. A region with a hole, a boolean of regions "
-            "and a region with rounded corners are not supported")
-
-
-def turned_msg(i):
-    return (f"E-CAP: the {ordinal(i)} and the {ordinal(i + 1)} `loft` profiles are closed "
-            "loops whose start points or directions do not agree, so the wall between "
-            "them would twist — a loft through three or more sections joins start to "
-            "start (`disc` and `circle` start at angle 0, `quad` and `rect` at the corner "
-            "(-w/2, -h/2)). Turn one profile with `rotz`, or draw both in one direction")
 
 
 def _sub_piece(pc, t0, t1):
@@ -413,13 +528,152 @@ def _turned(p, q, joints):
     return any(cost(o, rev) < lim for rev in (False, True) for o in offs)
 
 
+# --------------------------------------------------------------------------- #
+#  Where a closed section starts (op-sem §3.4, "Closed sections line up")      #
+# --------------------------------------------------------------------------- #
+
+_TIE = 1e-9               # two fits that differ by less than this, relatively, are equal
+_PANELS = 8               # Gauss-Legendre panels of `_phase` on one piece
+
+
+def _backward(pc):
+    """The same piece, drawn from its end to its start."""
+    if isinstance(pc, G.Line):
+        return G.Line(pc.b, pc.a)
+    if isinstance(pc, G.Arc):
+        return G.Arc(pc.center, pc.radius, pc.a1, pc.a0, pc.u, pc.v)
+    if isinstance(pc, G.QuadBez):
+        return G.QuadBez(pc.p2, pc.p1, pc.p0)
+    r3 = range(3)
+    return G.Cubic(pc.end, tuple(-(pc.c1[k] + 2.0 * pc.c2[k] + 3.0 * pc.c3[k]) for k in r3),
+                   tuple(pc.c2[k] + 3.0 * pc.c3[k] for k in r3),
+                   tuple(-pc.c3[k] for k in r3), pc.c0)
+
+
+def _is_circle(pieces):
+    """One whole turn of a circle or an ellipse: a section with no corner."""
+    return (len(pieces) == 1 and isinstance(pieces[0], G.Arc)
+            and abs(pieces[0].a1 - pieces[0].a0) == 2 * math.pi)
+
+
+def _starts(pieces):
+    """The outline from each place where it can start, the present one first: its joints,
+    or, when it starts at the middle of a rounded corner, the middle of each rounded corner. So
+    every start gives the same number of pieces."""
+    a, z = pieces[0], pieces[-1]
+    if len(pieces) > 1 and isinstance(a, G.Arc) and isinstance(z, G.Arc) and z.a1 == a.a0 \
+            and (a.center, a.radius, a.u, a.v) == (z.center, z.radius, z.u, z.v):
+        yield pieces
+        ring = [G.Arc(a.center, a.radius, z.a0, a.a1, a.u, a.v)] + pieces[1:-1]
+        for j in range(1, len(ring)):
+            if isinstance(ring[j], G.Arc):
+                yield ([_sub_piece(ring[j], 0.5, 1.0)] + ring[j + 1:] + ring[:j]
+                       + [_sub_piece(ring[j], 0.0, 0.5)])
+        return
+    for j in range(len(pieces)):
+        yield pieces[j:] + pieces[:j]
+
+
+def _misfit(p, q, limit):
+    """∫ |P − Q|² over the arc-length fraction of `p`: the mean squared length of the
+    straight lines that join two matched sections. Stops when it passes `limit`."""
+    a, b = (_baked(x, s[1]) for x, s in zip(_split([p, q]), (p, q)))
+    lens = [_curve.piece_length(x) for x in a]
+    total = sum(lens)
+    acc = 0.0
+    for x, y, d in zip(a, b, lens):
+        if d <= 0.0:
+            continue
+        w = 0.0
+        for xi, g in zip(_curve.GL5_NODES, _curve.GL5_WEIGHTS):
+            t = 0.5 + 0.5 * xi
+            e = _shade.sub(_curve.piece_point(x, t), _curve.piece_point(y, t))
+            w = w + g * _shade.dot(e, e)
+        acc = acc + 0.5 * w * (d / total)
+        if acc > limit:
+            break
+    return acc
+
+
+def _phase(p, q):
+    """The circle `q`, turned in its own outline to the start and the direction that fit
+    `p` best. For a circle `c + r(cos θ·u + sin θ·v)` the misfit is a constant less
+    `2r(A cos δ + B sin δ)`, where `A` and `B` are the first Fourier coefficients of `p`
+    along `u` and `v`. So the best start is `δ = atan2(B, A)`, with no search."""
+    pieces = _baked(*p)
+    lens = [_curve.piece_length(x) for x in pieces]
+    total = sum(lens)
+    arc = _baked(*q)[0]
+    cu = su = cv = sv = 0.0                          # ∫ P·u cos θ, P·u sin θ, …
+    size, at = 0.0, 0.0
+    for x, d in zip(pieces, lens):
+        for k in range(_PANELS):
+            for xi, g in zip(_curve.GL5_NODES, _curve.GL5_WEIGHTS):
+                t = (k + 0.5 + 0.5 * xi) / _PANELS
+                th = 2 * math.pi * ((at + d * t) / total)
+                w = g * d / total
+                e = _shade.sub(_curve.piece_point(x, t), arc.center)
+                a, b = _shade.dot(e, arc.u), _shade.dot(e, arc.v)
+                co, si = fmath.cos(th), fmath.sin(th)
+                cu, su = cu + w * a * co, su + w * a * si
+                cv, sv = cv + w * b * co, sv + w * b * si
+                size = size + w * (abs(a) + abs(b))
+        at = at + d
+    here = q[0][0]
+    sg = 1.0 if here.a1 > here.a0 else -1.0
+    # in the present direction, and in the other one
+    fits = [(cu + sg * sv, cv - sg * su), (cu - sg * sv, cv + sg * su)]
+    r = [math.sqrt(a * a + b * b) for a, b in fits]
+    turn = r[1] > r[0] * (1.0 + _TIE)
+    if r[turn] <= _TIE * size:
+        return q                                     # no start is better than another
+    a, b = fits[turn]
+    # the angle, from `u` toward `v`, where the outline starts
+    de = fmath.atan2(b, a)
+    if not turn and abs(de) <= _TIE:
+        return q                                     # the present start is the best one
+    co, si = fmath.cos(de), fmath.sin(de)
+    if turn:
+        sg = -sg
+    u = tuple(co * here.u[k] + si * here.v[k] for k in range(3))
+    v = tuple(-si * here.u[k] + co * here.v[k] for k in range(3))
+    return [G.Arc(here.center, here.radius, 0.0, sg * (2 * math.pi), u, v)], q[1]
+
+
+def _line_up(secs, kinds, corners):
+    """The closed sections with their starts and directions moved so that they fit. The
+    first section with a corner stays; each other one, outward from it, moves to fit its
+    neighbour. When all are circles the first one stays. Without `corners`, only the
+    circles move."""
+    out = list(secs)
+    solid = [i for i, k in enumerate(kinds) if k != "point"]
+    first = next((i for i in solid if not _is_circle(secs[i][0])), solid[0])
+    k = solid.index(first)
+    for run in (solid[k:], solid[k::-1]):
+        for i, j in zip(run, run[1:]):
+            p, q = out[i], out[j]
+            if _is_circle(q[0]):
+                out[j] = _phase(p, q)
+                continue
+            if not corners:
+                continue
+            best, cost = q, _misfit(p, q, math.inf)
+            for pieces in (q[0], [_backward(x) for x in q[0][::-1]]):
+                for start in _starts(pieces):
+                    lim = cost * (1.0 - _TIE)
+                    c = _misfit(p, (start, q[1]), lim)
+                    if c < lim:
+                        best, cost = (start, q[1]), c
+            out[j] = best
+    return out
+
+
 def matched(secs):
     """The matched pieces of three or more sections, in the frame of the loft. `secs`
-    holds one `(pieces, mat)` for each section, or None for a profile with no exact
-    outline. Raises ValueError when no surface joins them."""
+    holds one `section(…)` for each. Raises ValueError when no surface joins them."""
     for i, s in enumerate(secs):
-        if s is None:
-            raise ValueError(no_exact_outline_msg(i))
+        if isinstance(s, str):
+            raise ValueError(f"E-CAP: the {ordinal(i)} `loft` profile {s}")
     curves = [_baked(p, s[1]) for p, s in zip(_split(secs), secs)]
     rows = section_samples(curves)
     kinds = [kind(r) for r in rows]
@@ -431,13 +685,19 @@ def matched(secs):
         for i, r in enumerate(rows):
             if kinds[i] == "closed" and len(set(r[:-1])) < 3:
                 raise ValueError(short_ring_msg(ordinal(i)))
+        # a start on a whole circle is no intent of the author, so circles always line up
+        round_ = _line_up(secs, kinds, False)
+        if any(a is not b for a, b in zip(round_, secs)):
+            curves = [_baked(p, s[1]) for p, s in zip(_split(round_), round_)]
+            rows = section_samples(curves)
         joints, at = [], 0
         for m in _span_steps(curves, _curve.canonical_steps):
             joints.append(at)
             at += m
-        for i in range(len(rows) - 1):
-            if "point" not in kinds[i:i + 2] and _turned(rows[i], rows[i + 1], joints):
-                raise ValueError(turned_msg(i))
+        if any("point" not in kinds[i:i + 2] and _turned(rows[i], rows[i + 1], joints)
+               for i in range(len(rows) - 1)):
+            secs = _line_up(secs, kinds, True)
+            curves = [_baked(p, s[1]) for p, s in zip(_split(secs), secs)]
     return curves
 
 

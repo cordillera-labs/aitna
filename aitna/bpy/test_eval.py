@@ -5509,13 +5509,16 @@ def test_loft_through():
 
     # what no surface joins
     for nm, call, msg in (
-            ("a square and a circle that start apart",
-             "loft([quad(1), disc(1) |> move((0, 0, 1)), quad(1) |> move((0, 0, 2))])", "start"),
-            ("a disc that faces the other way",
-             "loft([disc(1), disc(1) |> rotx(pi) |> move((0, 0, 1)), disc(1) |> move((0, 0, 2))])",
-             "directions"),
             ("a region with a hole",
-             "loft([annulus(1, 2), annulus(1, 2) |> move((0, 0, 1)), disc(1)])", "no exact outline"),
+             "loft([annulus(1, 2), annulus(1, 2) |> move((0, 0, 1)), disc(1)])",
+             "the first `loft` profile is a region with a hole"),
+            ("a boolean of regions",
+             "loft([disc(1), quad(1) ∪ disc(0.6), disc(1)])",
+             "the second `loft` profile has no exact outline"),
+            ("a radius that is too large",
+             "loft([disc(1), quad(1, 0.3) |> round(0.2), disc(1)])", "does not fit"),
+            ("a rounded corner on an arc",
+             "loft([disc(1), sector(1, 0, 2) |> round(0.1), disc(1)])", "an arc meets another edge"),
             ("three points", "loft([circle(0), circle(0), circle(0)])", "collapses to a point"),
             ("an open and a closed section",
              "loft([circle(1), circle(1), segment((0, 0, 0), (1, 0, 0))])", "topologically")):
@@ -5524,12 +5527,157 @@ def test_loft_through():
             ok(f"loft through: {nm} is refused", False)
         except E.EvalError as exc:
             ok(f"loft through: {nm} is refused", msg in str(exc) and "E-CAP" in str(exc), str(exc))
-    ok("loft through: a deliberate small turn is no refusal",
-       _loft_value("loft([quad(1), quad(1) |> rotz(0.5) |> move((0, 0, 1)), "
-                   "quad(1) |> rotz(1) |> move((0, 0, 2))])") is not None)
+    tw = _loft_value("loft([quad(1), quad(1) |> rotz(0.5) |> move((0, 0, 1)), "
+                     "quad(1) |> rotz(1) |> move((0, 0, 2))])").curves
+    own = G.Mat4.translate((0, 0, 2)) @ G.Mat4.rot("z", 1.0)
+    ok("loft through: a deliberate small turn stays",
+       _close(tw[2][0].a, own.xform_point((-0.5, -0.5, 0)), 1e-15))
     # `@ center` of a solid is its centroid, and not a point of its wall
     fr = _loft_value("loft([disc(1), disc(1) |> move((0, 0, 1)), disc(1) |> move((0, 0, 2))]) @ center")
     ok("loft through: the center of a solid is its centroid", _close(fr[1], (0, 0, 1), 1e-12), repr(fr))
+
+
+def test_loft_sections():
+    """The sections of `loft([a, b, c, …])` and their alignment (op-sem §3.4, "A section"
+    and "Closed sections line up"), against closed forms."""
+    from . import loft as L
+    from . import geo as G
+    from . import curve as C
+    from .. import ir as IR
+
+    def sec(e):
+        return L.section(_loft_value(e))
+
+    def curves(*e):
+        return _loft_value("loft([" + ", ".join(
+            f"{x} |> move((0, 0, {i}))" for i, x in enumerate(e)) + "])").curves
+
+    def flat(cs):                                     # the start of each matched piece
+        return [[tuple(C.piece_point(pc, 0.0)[:2]) for pc in c] for c in cs]
+
+    # a rounded rectangle is four lines and four arcs; the first arc is cut in two at the
+    # start of the outline. Its length and its area have closed forms.
+    w, h, r = 1.0, 0.6, 0.15
+    pieces, _ = sec(f"quad({w}, {h}) |> round({r})")
+    ok("loft sections: a rounded rectangle is lines and arcs",
+       [type(p).__name__ for p in pieces] == ["Arc", "Line"] * 4 + ["Arc"])
+    ok("loft sections: the length of a rounded rectangle",
+       abs(sum(C.piece_length(p) for p in pieces) - (2 * (w + h) - 8 * r + 2 * math.pi * r)) < 1e-14)
+    ends = [(C.piece_point(a, 1.0), C.piece_point(b, 0.0), C.piece_deriv(a, 1.0), C.piece_deriv(b, 0.0))
+            for a, b in zip(pieces, pieces[1:] + pieces[:1])]
+    ok("loft sections: the outline is closed and has one tangent at each joint",
+       all(math.dist(p, q) < 1e-15 and
+           math.dist([x / math.hypot(*d) for x in d], [x / math.hypot(*e) for x in e]) < 1e-15
+           for p, q, d, e in ends))
+    ok("loft sections: the outline starts where the corner was",
+       _close(C.piece_point(pieces[0], 0.0),
+              (-w / 2 + r * (1 - math.sqrt(0.5)), -h / 2 + r * (1 - math.sqrt(0.5)), 0), 1e-15))
+    # a corner of 60 degrees starts its arc r·tan(60°) from the corner, and a reflex
+    # corner has its arc on the other side
+    tri, _ = sec("ngon(3, 1) |> round(0.1)")
+    ok("loft sections: the setback is r·tan(turn / 2)",
+       abs(math.dist(C.piece_point(tri[0], 1.0), (1, 0, 0)) - 0.1 * math.tan(math.pi / 3)) < 1e-14)
+    ell = "polygon([(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)])"
+    inner = [p for p in sec(ell + " |> round(0.2)")[0] if isinstance(p, G.Arc)
+             and math.dist(p.center, (1.2, 1.2, 0)) < 1e-15]
+    ok("loft sections: a reflex corner", len(inner) == 1 and inner[0].radius == 0.2)
+    ok("loft sections: a scale before `round` keeps the arc round",
+       all(p.radius == 0.1 and abs(math.hypot(*p.u) - 1) < 1e-15
+           for p in sec("quad(0.5) |> scale((2, 1, 1)) |> round(0.1)")[0] if isinstance(p, G.Arc)))
+    ok("loft sections: a joint with no turn, and an edge of no length, get no arc",
+       len(sec("polygon([(0, 0), (1, 0), (1, 0), (2, 0), (2, 1), (0, 1)]) |> round(0.1)")[0]) == 10)
+    ok("loft sections: arcs that take a whole edge fit",
+       len(sec("quad(1, 0.4) |> round(0.2)")[0]) == 9)
+    ok("loft sections: `round(0)` keeps the corners",
+       all(C.piece_length(p) == 0 for p in sec("quad(1) |> round(0)")[0][::2]))
+    ok("loft sections: a disc has no corner to round",
+       IR.geo_to_json(_loft_value("loft([disc(1) |> round(0.1), disc(1), disc(1)])"))["curves"]
+       == IR.geo_to_json(_loft_value("loft([disc(1), disc(1), disc(1)])"))["curves"])
+
+    # a square, a circle, a square: the circle starts at 225 degrees, by the closed form,
+    # and that is the duct with the circle turned by hand
+    duct = curves("quad(0.6)", "disc(0.3)", "quad(0.4)")
+    hand = curves("quad(0.6)", "disc(0.3) |> rotz(-3 * tau / 8)", "quad(0.4)")
+    ok("loft sections: a duct with no turn by hand is the duct with one",
+       all(_close(C.piece_point(p, t), C.piece_point(q, t), 1e-15)
+           for a, b in zip(duct, hand) for p, q in zip(a, b) for t in (0, 0.3, 1)))
+    s = 0.3 * math.sqrt(0.5)
+    ok("loft sections: each corner of the duct is a quarter of the circle",
+       all(math.dist(p, q) < 1e-15
+           for p, q in zip(flat(duct)[1], [(-s, -s), (s, -s), (s, s), (-s, s)])))
+    # the start of the circle is a closed form: turn the squares, and it turns with them
+    for a in (0.0, 0.1, 0.7, 1.2, -3.0):
+        c = curves(f"quad(0.6) |> rotz({a})", "disc(0.3)", f"quad(0.4) |> rotz({a})")
+        p, want = flat(c)[1][0], a - 3 * math.pi / 4
+        ok(f"loft sections: the circle follows a square turned by {a}",
+           _close(p, (0.3 * math.cos(want), 0.3 * math.sin(want)), 1e-14), repr(p))
+    # a turned circle is the same curve: one result for every turn, and no window
+    one = None
+    worst = 0.0
+    for k in range(73):
+        a = math.radians(-180 + 5 * k)
+        th = L.Through(curves("quad(0.6)", f"disc(0.3) |> rotz({a})", "quad(0.4)"), False)
+        now = [th.at(u, v)[0] for u in (0.0, 0.1, 0.45, 0.8) for v in (0.25, 0.5, 0.75)]
+        one = one or now
+        worst = max(worst, max(math.dist(p, q) for p, q in zip(now, one)))
+    ok("loft sections: a turn of the circle changes nothing", worst < 1e-14, repr(worst))
+    # sections with corners that agree start to start stay, and the circle fits them
+    c = curves("quad(0.6)", "disc(0.3)", "quad(0.4) |> rotz(0.5)")
+    ok("loft sections: a small turn of a square beside a circle stays",
+       _close(flat(c)[2][0], (0.2 * math.sqrt(2) * math.cos(0.5 - 3 * math.pi / 4),
+                              0.2 * math.sqrt(2) * math.sin(0.5 - 3 * math.pi / 4)), 1e-15))
+    # `_phase` is the least of `_misfit` over the start of the circle
+    p = L.section(_loft_value(ell))
+    q = L._phase(p, sec("disc(0.7)"))
+    cost = lambda d: L._misfit(p, (q[0], G.Mat4.rot("z", d)), math.inf)             # noqa: E731
+    ok("loft sections: the start of the circle is the best one",
+       all(cost(0.0) < cost(d) for d in (-0.05, 0.05, 1.0, 3.0)))
+
+    # a corner goes to a corner, and the direction turns when the author drew the other one
+    cw = "polygon([(0, 2), (1, 2), (1, 1), (2, 1), (2, 0), (0, 0)])"
+    want = flat(curves(ell, ell, ell))
+    ok("loft sections: a clockwise outline lines up", flat(curves(ell, cw, ell)) == want)
+    ok("loft sections: the first section with a corner stays",
+       flat(curves(cw, ell, ell))[0] == [(0, 2), (1, 2), (1, 1), (2, 1), (2, 0), (0, 0)])
+    ok("loft sections: another first vertex lines up", flat(curves(
+        ell, "polygon([(1, 1), (1, 2), (0, 2), (0, 0), (2, 0), (2, 1)])", ell)) == want)
+    soft = curves(f"{ell} |> round(0.1)", f"{cw} |> round(0.3)", f"{ell} |> round(0)")
+    ok("loft sections: a rounded corner goes to a rounded corner",
+       all(isinstance(c[i], G.Arc) == (i % 2 == 0) for c in soft for i in range(13))
+       and math.dist(C.piece_point(soft[2][0], 0.0)[:2], (0, 0)) < 1e-15)
+    # a tie: a square at exactly half a step from its neighbour. The present start wins,
+    # else the first start in the order of the author's points.
+    eighth = "quad(1) |> rotz(tau / 8)"
+    ok("loft sections: a tie keeps the present start",
+       _close(flat(curves("quad(1)", eighth, eighth))[1][0], (0, -math.sqrt(0.5)), 1e-15))
+    got = flat(curves("quad(1)", "quad(1) |> rotz(5 * tau / 8)", "quad(1) |> rotz(5 * tau / 8)"))
+    ok("loft sections: a tie takes the first start in the author's order",
+       _close(got[1][0], (-math.sqrt(0.5), 0), 1e-14), repr(got[1][0]))
+    # all circles: the first one stays, and one that faces down changes its direction
+    c = curves("disc(1)", "disc(1) |> rotx(pi)", "disc(1) |> rotz(2)")
+    ok("loft sections: circles follow the first one",
+       all(_close(C.piece_point(a[0], t)[:2], C.piece_point(c[0][0], t)[:2], 1e-15)
+           for a in c for t in (0, 0.2, 0.6)))
+    ok("loft sections: a point between two sections is passed over",
+       _close(flat(curves("quad(0.6)", "disc(0)", "disc(0.3)"))[0][0], (-0.3, -0.3), 1e-15))
+    # the rule does not read a sample count, and it moves with the parameters: no point of
+    # the wall jumps while the middle of a hexagon crosses the duct
+    worst, last = 0.0, None
+    for k in range(41):
+        th = L.Through(curves("quad(1, 0.7)", f"ngon(6, 0.4) |> move(({k / 40 - 0.5}, {k / 200}, 0))",
+                              "disc(0.3)"), False)
+        now = [th.at(u, v)[0] for u in (0.1, 0.45, 0.8) for v in (0.25, 0.5, 0.75, 1.0)]
+        worst = max([worst] + [math.dist(a, b) for a, b in zip(now, last or now)])
+        last = now
+    ok("loft sections: the wall does not jump with a parameter", worst < 0.06, repr(worst))
+
+    # `loft(a, b)` of rounded regions reads the same outline; its IR does not change
+    pair = "quad(1, 0.6) |> round(0.1), quad(0.5) |> round(0.2) |> move((0, 0, 1))"
+    ok("loft sections: a list of two IS the pair",
+       IR.geo_to_json(_loft_value(f"loft([{pair}])")) == IR.geo_to_json(_loft_value(f"loft({pair})")))
+    a = L.rounded(_loft_value("quad(1, 0.6) |> round(0.1)"))
+    ok("loft sections: the pair reads the exact outline", a is not None and len(a[0]) == 9
+       and L.rounded(_loft_value("quad(1)")) is None)
 
 
 # ---------------------------------------------------------------------------
@@ -7262,6 +7410,7 @@ CASES = (
     test_path_constructors,
     test_loft_correspondence,
     test_loft_through,
+    test_loft_sections,
     test_path_pieces,
     test_exact_curve,
     test_sector_rim,
