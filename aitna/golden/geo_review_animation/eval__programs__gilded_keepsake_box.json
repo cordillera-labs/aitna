@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body",
+        "feet"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "body",
+    "feet"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/gilded_keepsake_box.aitna",
+  "shape": "gilded_keepsake_box",
+  "tier": "animation"
+}

@@ -359,7 +359,10 @@ faces from notch                  a CURVED face a boolean made (provenance) → 
 faces(p, made: bevel)             only the faces that a `bevel` made (`made: round` for a `round`):
                                   `finish (faces(p, made: bevel)) with: steel` is a worn edge.
                                   `faces from raw(made: bevel)` keeps those of one operand, and
-                                  `normal:` combines with it. For a finish only, not for a mount.
+                                  `normal:` combines with it, and keeps the faces within 33° of
+                                  it: the chamfer on the +X side of a top is `normal: (1, 0, 1)`.
+                                  The corner patches are in the set. It still works after a `move`,
+                                  a `∪` or a `∖` of the beveled solid. For a finish, not for a mount.
 faces from <halfspace>            the PLANAR face a `halfspace` cut — one selector for BOTH
                                   `finish` AND mount: `surface slant = faces from cutter` then
                                   `finish slant …` OR `grid(…) on slant of {…}` (the slanted cut

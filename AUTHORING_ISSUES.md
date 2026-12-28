@@ -3415,3 +3415,20 @@ harvest now passes `base_dir`. No CI job runs this gate, so nobody saw it.
 
 **Proposed fix.** Run `grammar_freeze/texture_equiv.py --gate` in CI, with numpy installed: without it
 the gate takes more than 10 minutes.
+
+---
+
+## AF-211 — "the chamfers around this face" has no short spelling
+
+**Kind:** gap in the language · found by a cold author in eval round r51 (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+`faces(p, made: bevel)` selects every chamfer of a part, and `normal:` keeps those within 33° of a
+direction. A chamfer of the top face is at 45° from `(0, 0, 1)`, so no single `normal:` selects the
+chamfers of one face. `anodized_valve_block` uses 16 `finish` lines: one for each side, each corner and
+each 30° of the mouth of the bore.
+
+**Proposed fix.** Let `faces(p, made: bevel)` take the face or the edges that the op cut, for example
+`made: bevel` with `on: top` or `of: ∂ top`. A bevel strip already knows its two flanks. The spelling
+needs a ruling and an eval round. A smaller step is a `within:` angle on `normal:`.

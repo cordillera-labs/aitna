@@ -1,0 +1,857 @@
+{
+  "aitna_ir": 7,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [],
+  "drivers": {},
+  "edges": [],
+  "finishes": [
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.7,
+          0.1
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": null,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "block"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.8,
+          0.1,
+          0.1
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
+        "mid": "m1",
+        "name": null,
+        "normal": null,
+        "roughness": null,
+        "transmission": null
+      },
+      "specificity": 3,
+      "target": [
+        "region",
+        null,
+        {
+          "geo": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "1/2"
+                ],
+                [
+                  "rat",
+                  "2/5"
+                ],
+                [
+                  "rat",
+                  "1/5"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-1/2"
+                ],
+                [
+                  "rat",
+                  "-2/5"
+                ],
+                [
+                  "rat",
+                  "-1/5"
+                ]
+              ]
+            }
+          },
+          "kind": "provenance"
+        }
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.6,
+          0.62,
+          0.65
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 1.0,
+        "mid": "m2",
+        "name": null,
+        "normal": null,
+        "roughness": null,
+        "transmission": null
+      },
+      "specificity": 3,
+      "target": [
+        "region",
+        null,
+        {
+          "geo": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": [
+                  "rat",
+                  "1/2"
+                ],
+                "r": [
+                  "rat",
+                  "1/4"
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "3/10"
+                  ]
+                ]
+              ]
+            }
+          },
+          "kind": "provenance",
+          "made": "bevel"
+        }
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.7,
+          0.1
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": null,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "lens"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.6,
+          0.62,
+          0.65
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 1.0,
+        "mid": "m2",
+        "name": null,
+        "normal": null,
+        "roughness": null,
+        "transmission": null
+      },
+      "specificity": 3,
+      "target": [
+        "region",
+        "lens",
+        {
+          "geo": {
+            "$": "Xf",
+            "child": {
+              "$": "Bevel",
+              "child": {
+                "$": "Op",
+                "a": {
+                  "$": "Prim",
+                  "kind": "box",
+                  "params": {
+                    "max": [
+                      [
+                        "rat",
+                        "3/10"
+                      ],
+                      [
+                        "rat",
+                        "3/10"
+                      ],
+                      [
+                        "rat",
+                        "3/20"
+                      ]
+                    ],
+                    "min": [
+                      [
+                        "rat",
+                        "-3/10"
+                      ],
+                      [
+                        "rat",
+                        "-3/10"
+                      ],
+                      [
+                        "rat",
+                        "-3/20"
+                      ]
+                    ]
+                  }
+                },
+                "b": {
+                  "$": "Prim",
+                  "kind": "cyl",
+                  "params": {
+                    "h": [
+                      "rat",
+                      "3/5"
+                    ],
+                    "r": [
+                      "rat",
+                      "1/5"
+                    ]
+                  }
+                },
+                "op": "union"
+              },
+              "segments": 4,
+              "sel": null,
+              "width": 0.04
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "6/5"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ]
+                ]
+              ]
+            }
+          },
+          "kind": "provenance",
+          "made": "round"
+        }
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.1,
+          0.7,
+          0.1
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": null,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "tile"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.6,
+          0.62,
+          0.65
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "metallic": 1.0,
+        "mid": "m2",
+        "name": null,
+        "normal": null,
+        "roughness": null,
+        "transmission": null
+      },
+      "specificity": 3,
+      "target": [
+        "region",
+        "tile",
+        {
+          "geo": {
+            "$": "Xf",
+            "child": {
+              "$": "Bevel",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    [
+                      "rat",
+                      "3/10"
+                    ],
+                    [
+                      "rat",
+                      "3/10"
+                    ],
+                    [
+                      "rat",
+                      "1/10"
+                    ]
+                  ],
+                  "min": [
+                    [
+                      "rat",
+                      "-3/10"
+                    ],
+                    [
+                      "rat",
+                      "-3/10"
+                    ],
+                    [
+                      "rat",
+                      "-1/10"
+                    ]
+                  ]
+                }
+              },
+              "segments": 1,
+              "sel": null,
+              "width": 0.05
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "11/5"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ]
+                ]
+              ]
+            }
+          },
+          "kind": "provenance",
+          "made": "bevel",
+          "normal": [
+            0.0,
+            -1.0,
+            1.0
+          ]
+        }
+      ],
+      "uv": ""
+    }
+  ],
+  "instances": [],
+  "joints": [],
+  "param_values": {},
+  "params": {},
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Bevel",
+        "child": {
+          "$": "Op",
+          "a": {
+            "$": "Op",
+            "a": {
+              "$": "Prim",
+              "kind": "box",
+              "params": {
+                "max": [
+                  [
+                    "rat",
+                    "1/2"
+                  ],
+                  [
+                    "rat",
+                    "2/5"
+                  ],
+                  [
+                    "rat",
+                    "1/5"
+                  ]
+                ],
+                "min": [
+                  [
+                    "rat",
+                    "-1/2"
+                  ],
+                  [
+                    "rat",
+                    "-2/5"
+                  ],
+                  [
+                    "rat",
+                    "-1/5"
+                  ]
+                ]
+              }
+            },
+            "b": {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "cyl",
+                "params": {
+                  "h": [
+                    "rat",
+                    "1/2"
+                  ],
+                  "r": [
+                    "rat",
+                    "1/4"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "3/10"
+                    ]
+                  ]
+                ]
+              }
+            },
+            "op": "union"
+          },
+          "b": {
+            "$": "Prim",
+            "kind": "cyl",
+            "params": {
+              "h": [
+                "rat",
+                "3"
+              ],
+              "r": [
+                "rat",
+                "3/25"
+              ]
+            }
+          },
+          "op": "diff"
+        },
+        "segments": 1,
+        "sel": null,
+        "width": 0.03
+      },
+      "id": "block",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 53,
+        "end_line": 15,
+        "kind": "part",
+        "line": 15,
+        "name": "block",
+        "path": "aitna/eval/programs/made_faces_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Bevel",
+          "child": {
+            "$": "Op",
+            "a": {
+              "$": "Prim",
+              "kind": "box",
+              "params": {
+                "max": [
+                  [
+                    "rat",
+                    "3/10"
+                  ],
+                  [
+                    "rat",
+                    "3/10"
+                  ],
+                  [
+                    "rat",
+                    "3/20"
+                  ]
+                ],
+                "min": [
+                  [
+                    "rat",
+                    "-3/10"
+                  ],
+                  [
+                    "rat",
+                    "-3/10"
+                  ],
+                  [
+                    "rat",
+                    "-3/20"
+                  ]
+                ]
+              }
+            },
+            "b": {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": [
+                  "rat",
+                  "3/5"
+                ],
+                "r": [
+                  "rat",
+                  "1/5"
+                ]
+              }
+            },
+            "op": "union"
+          },
+          "segments": 4,
+          "sel": null,
+          "width": 0.04
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "6/5"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "lens",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 92,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "lens",
+        "path": "aitna/eval/programs/made_faces_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        1.2,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 92,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "lens",
+        "path": "aitna/eval/programs/made_faces_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Bevel",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "3/10"
+                ],
+                [
+                  "rat",
+                  "3/10"
+                ],
+                [
+                  "rat",
+                  "1/10"
+                ]
+              ],
+              "min": [
+                [
+                  "rat",
+                  "-3/10"
+                ],
+                [
+                  "rat",
+                  "-3/10"
+                ],
+                [
+                  "rat",
+                  "-1/10"
+                ]
+              ]
+            }
+          },
+          "segments": 1,
+          "sel": null,
+          "width": 0.05
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "11/5"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "tile",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 72,
+        "end_line": 17,
+        "kind": "part",
+        "line": 17,
+        "name": "tile",
+        "path": "aitna/eval/programs/made_faces_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        2.2,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 72,
+        "end_line": 17,
+        "kind": "part",
+        "line": 17,
+        "name": "tile",
+        "path": "aitna/eval/programs/made_faces_probe.aitna"
+      }
+    }
+  ],
+  "shape": "made_faces_probe",
+  "skips": [],
+  "source": "aitna/eval/programs/made_faces_probe.aitna"
+}

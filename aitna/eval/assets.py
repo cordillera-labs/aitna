@@ -1252,4 +1252,24 @@ ASSETS = [
      "shelf. The top is darkened by grime in soft, uneven areas: where it is "
      "grimy the wood is darker and rougher, but its grain colour still shows "
      "through rather than being painted over."),
+    # ---- r51: the faces that a bevel or a round makes (AF-136): their
+    # default owner, and a finish on them alone ----
+    ("worn_ammo_box", "static",
+     "A steel ammunition box with a lid and a carry handle, painted olive drab. "
+     "The box and the lid have softly rounded edges. The paint is worn off along "
+     "every rounded edge, so bare bright steel shows there and nowhere else."),
+    ("gilded_keepsake_box", "static",
+     "A small black lacquered keepsake box on four short feet. Every edge of the "
+     "box body is cut at 45 degrees, and only those narrow cut strips are gilded; "
+     "the flat faces stay black."),
+    ("granite_brass_pedestal", "static",
+     "A display pedestal that is one solid piece: a square granite base with a "
+     "round brass column that grows out of its top. All the edges of the piece "
+     "are chamfered. The chamfers of the granite are polished to a pale grey, and "
+     "the column is brass all over, its own chamfered rim included."),
+    ("anodized_valve_block", "static",
+     "A black anodized aluminium valve block, a rectangular block with one large "
+     "bore straight through it from top to bottom. After the anodizing, a "
+     "machinist chamfered every edge, but only the chamfers around the top face "
+     "were left as bare bright metal; the wall of the bore is bare metal too."),
 ]

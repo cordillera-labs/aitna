@@ -57,6 +57,16 @@ const TABLE: [(&str, &str, f64); 14] = [
     ("raw |> bevel(0.1)", "faces from bore", 0.0),
 ];
 
+/// A reader that dropped the word of `made` would paint the whole operand.
+#[test]
+fn a_reader_refuses_an_unknown_word() {
+    let path = "../../aitna/golden/ir_wire_postfreeze/made_faces_probe.ir.json";
+    let wire = std::fs::read_to_string(path).expect("the wire golden");
+    assert!(aitna_core::ir::AssetIR::from_wire(&wire).is_ok());
+    let odd = wire.replace("\"made\": \"bevel\"", "\"made\": \"weld\"");
+    assert!(odd != wire && aitna_core::ir::AssetIR::from_wire(&odd).unwrap_err().contains("`made: "));
+}
+
 #[test]
 fn each_selector_has_its_area() {
     let bad: Vec<String> = TABLE

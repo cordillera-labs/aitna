@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import ast as A
 from . import exactnum as _XN
+from . import vocab
 from .bpy import geo as G
 
 # The frame-basis selectors (`_ev_FieldAcc`, evaluator.py): each names ONE axis of
@@ -1896,6 +1897,12 @@ def asset_from_json(data: dict) -> AssetIR:
     # MINOR is forward-compatible: a higher wire minor just carries additive
     # optional fields this reader may not use — accepted, unknown keys ignored by
     # the decoders below. (No check needed; documented for the contract.)
+    for f in data.get("finishes", []):
+        # a reader that dropped the word would paint the whole operand
+        sel = f["target"][2] if len(f.get("target", ())) > 2 else None
+        made = sel.get("made") if isinstance(sel, dict) else None
+        if made is not None and made not in vocab.MADE_BY:
+            raise ValueError(f"asset_from_json: this reader does not know `made: {made}`")
 
     def fix_joint(j: JointNode) -> JointNode:
         if isinstance(j.drivers, list):

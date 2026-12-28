@@ -45,6 +45,7 @@ eval__programs__alternating_cog_ring.aitna ACCEPT
 eval__programs__anchor_center_probe.aitna ACCEPT
 eval__programs__anchor_kind_probe.aitna ACCEPT
 eval__programs__anchor_probe.aitna ACCEPT
+eval__programs__anodized_valve_block.aitna ACCEPT
 eval__programs__archive_drawers.aitna ACCEPT
 eval__programs__attach_chain_probe.aitna ACCEPT
 eval__programs__attach_probe.aitna ACCEPT
@@ -143,9 +144,11 @@ eval__programs__gauges.aitna ACCEPT
 eval__programs__gear_spinner_beacon.aitna ACCEPT
 eval__programs__geo_ops_probe.aitna ACCEPT
 eval__programs__geo_prim2d_probe.aitna ACCEPT
+eval__programs__gilded_keepsake_box.aitna ACCEPT
 eval__programs__gimbal_lamp.aitna ACCEPT
 eval__programs__glowing_bore_bushing.aitna ACCEPT
 eval__programs__gondola_line.aitna ACCEPT
+eval__programs__granite_brass_pedestal.aitna ACCEPT
 eval__programs__grid_bare_probe.aitna ACCEPT
 eval__programs__grimy_workbench.aitna ACCEPT
 eval__programs__gripper.aitna ACCEPT
@@ -194,6 +197,7 @@ eval__programs__loft_probe.aitna ACCEPT
 eval__programs__loft_sections_probe.aitna ACCEPT
 eval__programs__loft_sheet_probe.aitna ACCEPT
 eval__programs__loft_through_probe.aitna ACCEPT
+eval__programs__made_faces_probe.aitna ACCEPT
 eval__programs__maintenance_gantry.aitna ACCEPT
 eval__programs__map_probe.aitna ACCEPT
 eval__programs__marker_bollard.aitna ACCEPT
@@ -341,6 +345,7 @@ eval__programs__welder_arm.aitna ACCEPT
 eval__programs__where_probe.aitna ACCEPT
 eval__programs__woodland_camo_jerrycan.aitna ACCEPT
 eval__programs__work_lamp.aitna ACCEPT
+eval__programs__worn_ammo_box.aitna ACCEPT
 eval__programs__worn_tool_chest.aitna ACCEPT
 eval__showcase__banked_chicane.aitna ACCEPT
 eval__showcase__corkscrew.aitna ACCEPT

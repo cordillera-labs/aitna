@@ -1,5 +1,14 @@
 # Aitna subagent-authoring eval log
 
+## Round `r51` — 4/4 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| anodized_valve_block | static | ✅ | — |
+| gilded_keepsake_box | static | ✅ | — |
+| granite_brass_pedestal | static | ✅ | — |
+| worn_ammo_box | static | ✅ | — |
+
 ## Round `r50` — 1/1 valid (100%)
 
 | asset | category | valid | errors |

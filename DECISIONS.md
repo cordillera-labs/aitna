@@ -5418,6 +5418,11 @@ changed with the pose of the part and with the order of the operands (AF-136).
 - **How it is stored.** A new face has the id `made_id(owner, op)`, one number that names both. The
   provenance layer keeps one number per face through a boolean, so no second layer is necessary.
   `faces from X` matches the ids of X and the ids made on them.
+- **The wire.** A provenance target gets the optional key `made`, in IR 7.0 and not in a new major. A
+  reader that ignores it paints the whole operand, which is a wrong render, so the rule asks for a
+  major. But no release holds 7.0: the last one, `cli-v0.1.0` of 2026-10-18, is older than IR 4.0.
+  Incompatible changes gather in one major before it ships, as for 4.0. The major closes with the CLI
+  release 0.2.0, so a later key of this kind needs 8.0. A reader refuses an unknown word.
 - **Not covered.** The seam of `weld(fillet:)` and the blend of `smoothmin` come from a remesh, which
   drops the operands. `made:` has no word for them.
 
