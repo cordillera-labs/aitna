@@ -165,7 +165,7 @@ pub(crate) fn signature_error(
     if matches!(head, "faces" | "edges") && words.contains(&"from") {
         (lo, hi) = (0, 0); // `faces from s`: the clause holds the solid
     }
-    if n >= lo && n <= hi {
+    if n >= lo && n <= hi && !(head == "point" && n == 2) {
         return None;
     }
     let got = if sig.form.contains("|>") {

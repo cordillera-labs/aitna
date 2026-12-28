@@ -157,7 +157,7 @@ SIGNATURES = {
     "cone": _sig("radius_base height radius_top?", form="`cone(0.5, 1)`"),
     "prism": _sig("sides radius height", form="`prism(6, 0.5, 1)`"),
     "sphere": _sig("radius", form="`sphere(0.5)`"),
-    "superfrustum": _sig("*", form="`superfrustum(…)`"),
+    "superfrustum": _sig("_ *", form="`superfrustum(…)`"),
     "halfspace": _sig("_?", "normal at", form="`halfspace(normal: (0, 0, 1), at: (0, 0, 0))`"),
     # flat regions
     "disc": _sig("radius", clauses="on", form="one radius: `disc(0.5)`"),
@@ -181,7 +181,7 @@ SIGNATURES = {
                   form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`", either="fillet|k"),
     "polyline": _sig("_", form="ONE list of points: `polyline([a, b])`"),
     "catmull": _sig("_", form="ONE list of points: `catmull([a, b])`"),
-    "point": _sig("*", form="`point(0, 0, 0)`"),
+    "point": _sig("_ _? _?", form="three numbers or ONE vector: `point(0, 0, 0)`"),
     "frame": _sig("origin?", "normal up", form="`frame(origin: p, normal: n)`"),
     "pivot": _sig("origin?", "about normal", form="`pivot(p, about: v)`", either="about|normal"),
     "axis": _sig("_", form="ONE line or direction: `axis(segment(a, b))`"),
@@ -201,13 +201,13 @@ SIGNATURES = {
     # one shape from others
     "group": _sig("_", form="ONE list: `group([a, b])`"),
     "hull": _sig("_", form="ONE group: `hull([a, b])`"),
-    "weld": _sig("*", "fillet k", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`", either="fillet|k"),
-    "fuse": _sig("*", "fillet k", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`", either="fillet|k"),
+    "weld": _sig("_ *", "fillet k", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`", either="fillet|k"),
+    "fuse": _sig("_ *", "fillet k", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`", either="fillet|k"),
     "bridge": _sig("_ _", form="two solids: `bridge(a, b)`"),
     "smoothmin": _sig("_ _", "k",
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
     "loft": _sig("_ _?", "ruled", form="`loft(a, b)` or `loft([a, b, c])`"),
-    "skin": _sig("*", form="`skin(a, b)`"),
+    "skin": _sig("_ *", form="`skin(a, b)`"),
     "sweep": _sig("profile", clauses="along", form="ONE profile: `sweep(p) along r`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
@@ -270,7 +270,7 @@ SIGNATURES = {
     # easing
     "bezier": _sig("_ _ _ _", form="4 numbers: `bezier(0.4, 0, 0.2, 1)`"),
     "steps": _sig("_", form="one count: `steps(4)`"),
-    "stops": _sig("*", form="`stops([0, 0.5, 1])`"),
+    "stops": _sig("_ *", form="`stops([0, 0.5, 1])`"),
     "reverse": _sig("_", form="ONE curve: `reverse(e)`"),
     "then": _sig("_ _", form="two curves: `then(a, b)`"),
     # numbers
@@ -360,7 +360,7 @@ def signature_error(head, npos, named=(), clauses=(), blocks=()):
     hi = None if "*" in sig.operands else len(sig.operands)
     if head in ("faces", "edges") and "from" in clauses:
         lo = hi = 0                        # `faces from s`: the clause holds the solid
-    if n < lo or hi is not None and n > hi:
+    if n < lo or hi is not None and n > hi or head == "point" and n == 2:
         got = f"{n - 1} after the subject" if "|>" in sig.form else f"{n} operands"
         return f"`{head}` takes {sig.form} (got {got})"
     return None
