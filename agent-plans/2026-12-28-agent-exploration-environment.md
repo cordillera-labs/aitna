@@ -116,11 +116,23 @@ The Node figure for evaluation includes the parse and the IR serialization.
 - **Nine untextured cells of the car take about 48 s in one worker.** Three or four
   workers bring that to about 15 s. The median design of the corpus builds in
   0.2 s, so its sheet takes about 2 s. These three are estimates.
-- **The GPU does not help the evaluation.** The likely cost is the many points that
-  the program computes one by one for its strips. This is not profiled. If it is
-  correct, `loft([a, b, c])` (PR #58) removes much of it.
-- **The first task of step 1 is that profile.** It decides whether step 4 moves
-  earlier.
+- **The GPU does not help the evaluation.** A debugger took 32 stack samples of the
+  native compile. 31 were inside the `fn`s of the program, usually several calls
+  deep. 19 were inside exact rational arithmetic (`gcd`, big-integer division).
+  This is a small sample: read it as "most" and "about half".
+- **So three different fixes apply,** in this order:
+  1. *Make a call cheaper.* Reuse the result of a `fn` call with the same arguments,
+     and reduce the cost of the exact numbers without a change to any value. This
+     helps every edit, and the first build also.
+  2. *Compute less.* `loft([a, b, c])` (PR #58) replaces most strip points with a few
+     sections.
+  3. *Do not repeat unchanged work.* This is incremental compilation, step 6 of the
+     live-edit plan. It needs the link from a `param` to the values that read it.
+- **Incremental compilation alone does not make every control fast.** A colour
+  control changes little. `wheelbase` or `body_style` changes most of the car, so
+  almost nothing can be reused.
+- **The first task of step 1 is to measure fix 1:** how many `fn` calls repeat, and
+  what the exact numbers cost.
 
 Sheet cells use the untextured mesh first and add small textures when they are ready.
 
