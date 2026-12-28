@@ -6857,9 +6857,11 @@ on its volume, compare the vertex counts before you look for a defect in `hull.r
 
 ## A full bake moves goldens that a bake of one asset reproduces (2026-12-28)
 
-`mesh_equiv.py --bake-goldens` over the corpus changed 17 goldens, and `material_equiv.py`
-changed 26. None of these assets uses the changed code. Most moves were below 1e-5, and one
-part of `fuel_depot` got another Euler number. `--bake-check --only <asset>` reproduced each
-of the 43 committed files exactly, on the same branch. The cause is not known: other jobs used
-all the cores during the full bake. So read `git diff` after a full bake, and check each moved
-file with `--only` before you commit it or blame the change.
+Two full bakes on one branch each changed about 45 mesh, material and animation goldens, and
+nearly the same files both times. None of these assets uses the changed code. Most moves were
+below 1e-5, but some were large: another Euler number in `fuel_depot`, other slot areas in
+`tower_crane`, another sampled pose in `maintenance_gantry`. `--bake-check --only <asset>`
+gave the committed file for each one that was tested alone. So the result of an asset depends
+on the assets before it in the batch, and the cause in the bake worker is not known. Read
+`git diff` after a full bake, and check each moved file with `--only` before you commit it or
+blame the change.
