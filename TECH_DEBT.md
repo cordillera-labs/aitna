@@ -1494,6 +1494,11 @@ matches with the same function, so it is self-consistent. The divergence is
 visible in one place: two structurally IDENTICAL subtrees at two source
 positions carry two ids in the reference and ONE id here.
 
+**Narrowed 2026-12-28.** A shape-wide region finish asks each part, so an equal
+primitive in ANOTHER part took the paint: a lens finish of `lib/sensor` painted
+the anemometer of `sensor_tower`. `finish.rs` now asks first that the part holds
+the operand. Two equal operands in ONE part are still one id here.
+
 One consumer needs more than the port can give today. A `finish` on a MARK
 reaches the IR as a `region` target whose payload is an EMPTY `MeshData` stub
 (`compile.rs`, `{"kind": "provenance", "geo": {"$": "MeshData", "verts": [],
@@ -2901,6 +2906,28 @@ instance does not share its memory with the build worker. A design whose realize
 or `B-ZFIGHT` takes longer than 30 s (`coral_heatsink`, `scatter_dist_probe`) gets
 "review not run", and the pill says so. **Exit:** the stage caches of the live-edit
 plan, step 3.
+
+## The strict operand gate refuses one weld chain in four (2026-12-28) — WAITS ON A RULING
+
+`csg::check_operand` refuses an operand that crosses itself by any amount. The
+output of the kernel can cross itself by about 1e-9 where a tilted solid meets a
+flat face, so a long `∪` chain on a tilted wall can fail at its next step.
+DECISIONS, "A same-slab extrusion group composes in 2-D", keeps the gate strict,
+because the kernel returned a non-manifold result for such an operand.
+
+MEASURED on 120 random chains of seven tilted rods and slabs on an octagonal shaft:
+
+| Kernel 0.10.0 | Result |
+|---|---|
+| with the gate | 31 chains refused |
+| without the crossing test | 0 failures; each result closed; the volume agrees to 1e-5 for two orders of the union |
+
+The evidence behind the ruling came from 0.9.2, which also folded each face with
+two holes. That defect can explain the non-manifold result, but nobody measured
+that. **Exit, for a ruling:** let an operand that is the kernel's own output pass
+without the crossing test, keep the test for each other operand, and check that
+the result is closed. Until then `sensor_tower` keeps its cable run out of the
+weld of the mast.
 
 ## `@ center` of a TWO-section solid loft is a point of its wall (2026-12-28)
 

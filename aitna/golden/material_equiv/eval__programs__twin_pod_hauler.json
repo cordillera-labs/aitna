@@ -8,20 +8,20 @@
         {
           "area": 1.80732195,
           "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.75,
+              0.449999988,
+              0.119999997,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
+            "ior": 1.45000005,
+            "metallic": 0.200000003,
+            "roughness": 0.550000012,
             "transmission": 0.0
           }
         }
@@ -58,20 +58,20 @@
         {
           "area": 0.242984461,
           "area_fraction": 1.0,
-          "name": "aitna_clay",
+          "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
+              0.75,
+              0.449999988,
+              0.119999997,
               1.0
             ],
             "emission_color": null,
             "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
+            "ior": 1.45000005,
+            "metallic": 0.200000003,
+            "roughness": 0.550000012,
             "transmission": 0.0
           }
         }

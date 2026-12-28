@@ -2770,7 +2770,8 @@ do the tilt: the realizer applies a joint after the boolean.
 **Kind:** a documented override that is silent and has no effect · found with AF-62
 (2026-12-28) · BOTH kernels
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** The match read array copies only
+(`u__0__body`), and a plain instance has no copy index.
 
 ```
 let brass: Material = material(name: "BR", base_colour: (0.9, 0.6, 0.1), metallic: 1)
@@ -2832,7 +2833,8 @@ again for a param that does.
 **Kind:** false positive on thin tubes · found with AF-62 (2026-12-28) · measured in
 the Rust review; the reference has the same parity walk, not measured
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), both kernels.** `B-OVERLAP` confirms its witness by winding
+number. `B-HIDDEN` had the same defect.
 
 `portal_harbor_crane` at commit `1392871`, with `boom_length: 1.8188,
 tower_height: 0.727, portal_height: 0.45, rail_gauge: 0.6868, boom_bays: 10,
@@ -2860,7 +2862,9 @@ moves, so `B-CLASH` grades it.
 **Kind:** silent loss of a channel · found with AF-62 (2026-12-28) · measured in Rust;
 the Python checker is silent too
 
-**STATUS — OPEN, untriaged.**
+**STATUS — PARTIAL (2026-12-28), both kernels.** A coupled channel that feeds a material is
+now in both lists. **OPEN:** `aitna export glb` writes no material clip. It warns with
+`W-ANIM-MATERIAL`.
 
 ```
 d = shape {
@@ -2910,7 +2914,8 @@ in the IDE still cannot use the mechanism library, except by a copy of the file.
 
 **Kind:** misleading message · found with AF-62 (2026-12-28) · BOTH checkers
 
-**STATUS — OPEN, untriaged.**
+**STATUS — PARTIAL (2026-12-28), both checkers.** The message now names the point and tells
+the author to annotate `Vec`. **OPEN:** whether `Point + Vec` is legal needs a ruling.
 
 ```
 fn raised(a: Point): Solid = cube(0.1) |> move(a + (0, 0, 1))
@@ -2928,7 +2933,8 @@ with a literal.
 **Kind:** wrong geometry, silent · found by `mesh_equiv` on `portal_harbor_crane`
 (2026-12-28) · Rust realizer (native and browser)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), Rust.** `manifold-rust` 0.10.0 repairs the ear clipper.
+With 0.9.2, 33 of 150 random plates with 1 to 7 holes were wrong.
 
 ```
 d = shape {
@@ -2950,7 +2956,8 @@ spokes.
 **Kind:** a small error in the reference mesh · found with AF-70 (2026-12-28) · Blender
 backend
 
-**STATUS — OPEN, untriaged.**
+**STATUS — OPEN, needs a ruling.** The trigger is a float32 normal at z ≠ 0, and `SOLIDIFY`
+extrudes along it. A solidify in the frame of the profile fixes it and can move goldens.
 
 ```
 t = shape {
@@ -2971,7 +2978,7 @@ is right in both kernels, and the crane uses it for its ropes.
 **Kind:** checker divergence · found by `diag_surface` on `portal_harbor_crane`
 (2026-12-28) · Rust only
 
-**STATUS — OPEN, untriaged.** `part a = lib.unit(x: 1, y: 2)` and
+**STATUS — FIXED (2026-12-28), Rust.** `part a = lib.unit(x: 1, y: 2)` and
 `part b = lib.unit(x: 1, y: 2)`: the Python checker suggests a `let`, and `aitna check`
 does not. The crane writes one size of its second clevis as `ram_arm * soft`, so the two
 calls are not one expression.
@@ -2983,7 +2990,7 @@ calls are not one expression.
 **Kind:** IR divergence · found by `ir_equiv` on `portal_harbor_crane` (2026-12-28) ·
 Rust only
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), Rust.**
 
 ```
 unit = shape {
@@ -3010,7 +3017,7 @@ crane gives each turning part of its tool a hinge of its own on one driver.
 **Kind:** IR divergence · found by `ir_equiv` on `portal_harbor_crane` (2026-12-28) ·
 Rust only
 
-**STATUS — OPEN, untriaged.** With
+**STATUS — FIXED (2026-12-28), Rust.** The value of a segment keeps its exact ends. With
 `fn line(x: Scalar): Path = segment((x, -0.02, 0), (x, 0.02, 0))` and
 `joint j = hinge wheel to:(axis(line(0.1))) -> a = turn`, the reference writes the exact
 `x.pivot` and `x.axis` of the joint, and the Rust compiler writes neither. With the
@@ -3018,12 +3025,34 @@ Rust only
 
 ---
 
-## AF-76 — five things found while two corpus models got a new design
+## AF-75 — four things that cost time on the new `sensor_tower` (2026-12-28)
+
+Each one is legal, and each one gives a wrong or a surprising result.
+
+1. **`anchor top = unit.port` reads the port before the seat.** `radar` is attached
+   7.5 m up, and `anchor top_point = radar.tip` gave z = 1.096. `attach … to:unit.port`
+   reads the seated port. Proposal: read the seated frame in both places, or refuse
+   the first. The asset writes the number.
+2. **A material param does not animate through a sub-shape argument.**
+   `top_section(glow: beacon)` with `glow` in a `finish` makes `beacon` a channel that
+   rebuilds the geometry (`W-ANIM-GEOM`). The route that works is a `finish` at the
+   composition site: `finish top.lamps with:pulse`. The cheatsheet now says so.
+   Proposal: follow the param through the call.
+3. **A seat on a `let` operand binds no part.** `attach bolts to:(planar(…) on plate)`
+   with `let plate` inside `part body = plate ∪ …` seats the bolts, but `B-LOOSE` still
+   calls `body` and `bolts` unrelated. A unit that is itself attached to a port binds all
+   its parts, so the asset is a kit of units on one plain part.
+4. **`B-SEAM` does not see a third part in the gap.** Two flanges with a deck plate
+   between them read as a seat that missed by the thickness of the plate.
+
+---
+
+## AF-76 — four things found while two corpus models got a new design
 
 **Kind:** mixed, one repro each · found with `work_lamp` and `maintenance_gantry`
 (2026-12-28)
 
-**STATUS — OPEN, untriaged, except point 5.**
+**STATUS — OPEN, untriaged.**
 
 **1. `fill` does not realize.** Both checkers accept `part a = fill(∂ cube(1))`, the
 example of the cheatsheet. Rust drops the part (`EvalError: unsupported head 'fill'`), and
@@ -3046,6 +3075,78 @@ that an `attach` or a joint of the sub-shape relates. The id of an anchor two in
 down also differs: `upper::arm::service::pin_ax` in Python, and
 `upper::arm__service__pin_ax` in Rust. `ir_equiv` fails on it.
 
-**5. `finish (faces from X)` recorded each copy twice — FIXED.** With `X` a distribution,
-the reference evaluated `X` outside every part and wrote a second record with a path such
-as `0`. A record now needs a part at the root of its path.
+---
+
+## AF-90 — `round(r)` on a flat region gives sharp corners
+
+**Kind:** silent wrong output, both kernels · found while `loft` learned to read rounded
+sections (2026-12-28)
+
+**STATUS — OPEN, untriaged.** `loft` is correct since 2026-12-28. Every other reader is not.
+
+```
+x = shape {
+  part plate = quad(1, 0.6) |> round(0.1) |> extrude(0.05)
+}
+```
+
+The plate has four sharp corners. Op-sem §3.3 gives `round` on a `Surface{Planar}` the
+meaning of a 2-D contour, and the checker accepts it. The realizer sends the flat mesh to
+the edge bevel of a solid, which finds no edge between two faces and changes nothing. No
+diagnostic tells the author.
+
+A scan of 450 corpus shapes found no use of it.
+
+**Proposed fix.** Let the realizer of a flat region read `loft.section`, which has the exact
+outline: lines and arcs. `round` of a region without such an outline must then be `E-CAP`.
+
+---
+
+## AF-91 — Rust: `loft(disc, quad)` had faces that point inward
+
+**Kind:** kernel divergence, silent · found while the two forms of `loft` were compared
+(2026-12-28)
+
+**STATUS — FIXED (2026-12-28).**
+
+```
+x = shape {
+  part a = loft(quad(1), disc(0.5) |> move((0, 0, 1)))
+  part b = loft(disc(0.5) |> move((0, 0, 1)), quad(1))
+}
+```
+
+The two parts are one solid. Blender gave the signed volume 0.928 for both. Rust gave 0.912
+for `a` and 0.697 for `b`, with the same area. `realize::bridge_rings` had two defects.
+
+1. Where a ring rests on one point, it wrote a quad with a repeated corner. Half of that quad
+   is a triangle with no area. It agrees with every neighbour, so `recalc_normals` turned
+   some faces of the wall inward. The bridge now writes a triangle there.
+2. It moved the start of the SECOND ring only. A coarse second ring has too few starts to fit
+   a fine first ring. The ring with more samples now moves.
+
+Rust now gives 0.925 for both. The rest of the difference is the choice of the triangles
+between two rings with different counts, which stays best-effort.
+
+---
+
+## AF-92 — Rust: a two-profile tube that goes down faces inward
+
+**Kind:** kernel divergence, silent · found while AF-91 was fixed (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part a = loft(circle(0.5), circle(0.3) |> move((0, 0, 1)))
+  part b = loft(circle(0.5) |> move((0, 0, 1)), circle(0.3))
+}
+```
+
+`b` has the signed volume 0.251 in Blender and −0.251 in Rust. The realizer in Blender turns
+the faces of the open tube outward. `realize::bm_loft` calls `recalc_normals` for a capped
+loft only, so the wall of a tube keeps the side that `bridge_rings` gives it.
+
+**Proposed fix.** Decide the front first. The list form has the front profile × ruling for a
+tube (op-sem §3.4), and Blender's result for two profiles is the outside. Then make both
+kernels agree.

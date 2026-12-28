@@ -1055,7 +1055,7 @@ fn unwrap_xf(g: &Geo) -> (Option<&Geo>, Mat4) {
 /// `curve::sample_pieces`, the one canonical recipe.
 fn path_points(g: &Geo) -> Option<Vec<Vec3>> {
     match g {
-        Geo::Path { pts, pieces } => {
+        Geo::Path { pts, pieces, .. } => {
             if pieces.is_empty() {
                 Some(points(pts))
             } else {
@@ -1747,7 +1747,8 @@ fn is_fill(g: Option<&Geo>) -> bool {
 ///
 /// Blender's operator aligns the two loops before it walks them. This port
 /// makes that alignment explicit: it tries both traversal DIRECTIONS of `rb`
-/// and every rotational OFFSET, and keeps the pairing with the smallest total
+/// and every rotational OFFSET of the ring with more samples (`rb` when they have
+/// the same count), and keeps the pairing with the smallest total
 /// squared distance — the pairing a reader would call "the obvious one". Rings
 /// of different lengths pair by PROPORTIONAL index, which is the reference's
 /// documented "best-effort" for a mismatched count.
@@ -1779,14 +1780,18 @@ fn bridge_rings(
     let map_b = |k: usize, off: usize, rev: bool| -> usize {
         let j = (k * nb) / steps;
         let j = if rev { (nb - j) % nb } else { j };
-        (j + off) % nb
+        if na > nb { j } else { (j + off) % nb }
+    };
+    // a coarse ring has too few starts to fit a fine one, so the fine one moves
+    let map_a = |k: usize, off: usize| -> usize {
+        if na > nb { (k + off) % na } else { (k * na) / steps }
     };
     let mut best = (f64::INFINITY, 0usize, false);
     for rev in [false, true] {
-        for off in 0..nb {
+        for off in 0..steps {
             let mut cost = 0.0;
             for k in 0..steps {
-                let d = sub(pa[(k * na) / steps], pb[map_b(k, off, rev)]);
+                let d = sub(pa[map_a(k, off)], pb[map_b(k, off, rev)]);
                 cost += dot(d, d);
             }
             if cost < best.0 {
@@ -1807,8 +1812,8 @@ fn bridge_rings(
     };
     for k in 0..steps {
         let k1 = (k + 1) % steps;
-        let a0 = ra[(k * na) / steps];
-        let a1 = ra[(k1 * na) / steps];
+        let a0 = ra[map_a(k, off)];
+        let a1 = ra[map_a(k1, off)];
         let b0 = rb[map_b(k, off, rev)];
         let b1 = rb[map_b(k1, off, rev)];
         // the tangents at the two ends of the step `i` to `j` of a ring, in the
@@ -1821,7 +1826,7 @@ fn bridge_rings(
                 (muls(s[j].1, -1.0), muls(s[j].0, -1.0))
             }
         };
-        let (ia, ja) = ((k * na) / steps, (k1 * na) / steps);
+        let (ia, ja) = (map_a(k, off), map_a(k1, off));
         let (ta0, ta1) = step(sa, na, ia, ja);
         let (tb0, tb1) = step(sb, nb, map_b(k, off, rev), map_b(k1, off, rev));
         let at = |v: u32| m.pos[v as usize];
@@ -1831,11 +1836,18 @@ fn bridge_rings(
         let (qa, qb) = (pair(a0 == a1), pair(b0 == b1));
         let (na0, na1) = (cross(ta0, qa[0]), cross(ta1, qa[1]));
         let (nb0, nb1) = (cross(tb0, qb[0]), cross(tb1, qb[1]));
-        if along {
-            smooth_face(m, &[b0, a0, a1, b1], &[nb0, na0, na1, nb1]);
+        let (mut face, mut normals) = if along {
+            (vec![b0, a0, a1, b1], vec![nb0, na0, na1, nb1])
         } else {
-            smooth_face(m, &[a0, a1, b1, b0], &[na0, na1, nb1, nb0]);
+            (vec![a0, a1, b1, b0], vec![na0, na1, nb1, nb0])
+        };
+        // a ring that rests gives a triangle. A face with a repeated corner agrees with
+        // each neighbour, whatever its side, and `recalc_normals` then turns wrong faces.
+        if let Some(i) = (0..4).find(|&i| face[i] == face[(i + 1) % 4]) {
+            face.remove(i);
+            normals.remove(i);
         }
+        smooth_face(m, &face, &normals);
     }
 }
 
@@ -1896,6 +1908,16 @@ fn sheet_normals(m: &Mesh, f: &[u32], p0: loft::Pair, p1: loft::Pair, side: &lof
         .collect()
 }
 
+/// [`profile_loops_3d`], and the exact outline for a region with rounded corners
+/// ([`loft::rounded`]): its mesh keeps the sharp corners (AF-90).
+fn loft_loops(g: Option<&Geo>) -> Result<Vec<(Vec<Vec3>, Sides)>, String> {
+    let Some((pieces, mat)) = g.and_then(loft::rounded) else { return profile_loops_3d(g) };
+    let mut pts = crate::curve::sample_pieces(&pieces);
+    let sides = shade::xform_sides(&shade::path_sides(&pieces, &pts), &mat);
+    pts.pop();
+    Ok(vec![(pts.into_iter().map(|p| mat.xform_point(p)).collect(), sides)])
+}
+
 /// Skin between two profiles (`realize.py::_bm_loft`). Two FILLED regions cap
 /// to a Solid; two CLOSED loops with a `Path` outline give an uncapped tube; two
 /// OPEN Paths give a sheet. A profile that has nothing to loft is refused.
@@ -1911,7 +1933,7 @@ fn bm_loft(a: Option<&Geo>, b: Option<&Geo>) -> Result<Mesh, String> {
             return Ok(bm_loft_sheet(&loft::sheet_pairs(ca, cb), &loft::sheet_sides(ca, cb)));
         }
     }
-    let (la, lb) = (profile_loops_3d(a)?, profile_loops_3d(b)?);
+    let (la, lb) = (loft_loops(a)?, loft_loops(b)?);
     let (pa, sides_a) = la.first().ok_or_else(|| loft::no_outline_msg("first"))?;
     let (pb, sides_b) = lb.first().ok_or_else(|| loft::no_outline_msg("second"))?;
     // an open Path beside a region
@@ -3244,7 +3266,7 @@ fn edge_sides(pts: &[Vec3]) -> Sides {
 /// The wire carries `Path.pts` alone (`Geo::Path`), and the points do not say
 /// whether they sample a curve or are the corners of a polyline.
 fn attach_curves(g: &mut Geo, curves: &[Curve]) {
-    if let Geo::Path { pts, pieces } = g {
+    if let Geo::Path { pts, pieces, .. } = g {
         if pieces.is_empty() {
             let p = points(pts);
             if let Some(c) = curves.iter().find(|c| c.pts == p) {
@@ -3402,6 +3424,7 @@ mod tests {
                 [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]
             ]),
             pieces: Vec::new(),
+            seg: None,
         };
         let m = bm_revolve(Some(&prof), 2.0 * core::f64::consts::PI, 4).expect("revolve");
         assert_eq!(m.pos.len(), 10, "vertices");
@@ -3415,6 +3438,7 @@ mod tests {
         let near = |r: f64| Geo::Path {
             pts: serde_json::json!([[r, 0.0, 0.0], [1.0, 0.0, 0.0]]),
             pieces: Vec::new(),
+            seg: None,
         };
         let m = bm_revolve(Some(&near(0.0099)), 2.0 * core::f64::consts::PI, 48).expect("revolve");
         assert_eq!(m.pos.len(), 49);
@@ -3427,7 +3451,7 @@ mod tests {
     /// sense. An open lathe faces the spec front `θ̂ × ∂meridian`.
     #[test]
     fn a_lathe_winds_by_the_spec_front_in_every_direction_and_sense() {
-        let loop_pts = |pts: serde_json::Value| Geo::Path { pts, pieces: Vec::new() };
+        let loop_pts = |pts: serde_json::Value| Geo::Path { pts, pieces: Vec::new(), seg: None };
         let up = serde_json::json!([
             [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]
         ]);
@@ -3636,6 +3660,7 @@ mod tests {
         let prof = Geo::Path {
             pts: serde_json::json!([[-0.007, 0.0, 0.0], [0.007, 0.0, 0.0]]),
             pieces: Vec::new(),
+            seg: None,
         };
         let rail = arc_rail(0.002, 16);
         let m = swept(Some(&prof), &rail, true).unwrap();
@@ -3683,12 +3708,39 @@ mod tests {
         assert!((got - want).abs() < 1e-9, "loft volume {got}, want {want}");
     }
 
+    /// AF-91: a square and a disc make one solid in either order. `rotz` of the disc by a
+    /// part of a step also needs the finer ring to move.
+    #[test]
+    fn a_loft_of_unequal_rings_faces_outward_in_either_order() {
+        let quad = || Geo::Prim {
+            kind: "quad".into(),
+            params: serde_json::json!({ "w": 1.0, "h": 1.0 }), x: None,
+        };
+        let disc = || disc_at(0.5, 1.0);
+        let vol = |a: Geo, b: Geo| {
+            let m = realize(&loft_of(a, b)).unwrap().unwrap();
+            assert!(m.tris.iter().all(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0]));
+            // closed and consistent: each directed edge has its opposite, once
+            let mut edges = std::collections::HashSet::new();
+            for t in &m.tris {
+                for e in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                    assert!(edges.insert(e), "edge {e:?} twice");
+                }
+            }
+            assert!(edges.iter().all(|&(a, b)| edges.contains(&(b, a))));
+            m.signed_volume()
+        };
+        let (one, two) = (vol(quad(), disc()), vol(disc(), quad()));
+        assert!((one - two).abs() < 1e-12, "{one} {two}");
+        assert!((one - 0.9277).abs() < 0.005, "{one}");
+    }
+
     fn loft_of(a: Geo, b: Geo) -> Geo {
         Geo::Loft { a: Some(Box::new(a)), b: Some(Box::new(b)) }
     }
 
     fn poly(pts: &[Vec3]) -> Geo {
-        Geo::Path { pts: serde_json::json!(pts), pieces: Vec::new() }
+        Geo::Path { pts: serde_json::json!(pts), pieces: Vec::new(), seg: None }
     }
 
     #[test]
@@ -3784,6 +3836,88 @@ mod tests {
             v1: 1.0,
         };
         assert_eq!(realize(&g).unwrap_err(), "unsupported: Geo::SubSurf");
+    }
+
+    /// `Xf` of a rotation by `a` radians about X.
+    fn turned_about_x(a: f64, child: Geo) -> Geo {
+        let (c, s) = (libm::cos(a), libm::sin(a));
+        let mat = format!(
+            r#"{{"$":"Mat4","m":[1,0,0,0,0,{c},{ms},0,0,{s},{c},0,0,0,0,1]}}"#,
+            ms = -s
+        );
+        Geo::Xf {
+            mat: Box::new(serde_json::from_str(&mat).expect("matrix fixture")),
+            child: Some(Box::new(child)),
+            place: false,
+        }
+    }
+
+    /// A round boss that stands on a round cap: `cyl(1, 2)` unioned with
+    /// `cyl(0.8, 0.2)` at the centre of its top.
+    fn boss_on_a_cap() -> Geo {
+        serde_json::from_str(
+            r#"{"$":"Op","op":"union",
+                "a":{"$":"Prim","kind":"cyl","params":{"r":1.0,"h":2.0}},
+                "b":{"$":"Xf","mat":{"$":"Mat4","m":[1,0,0,0,0,1,0,0,0,0,1,1,0,0,0,1]},
+                     "child":{"$":"Prim","kind":"cyl","params":{"r":0.8,"h":0.2}}}}"#,
+        )
+        .expect("boss fixture")
+    }
+
+    /// REGRESSION (2026-12-28). A union that a rotation turns and a second
+    /// boolean then reads as its operand: the head of the former
+    /// `sensor_tower`, whose pan and tilt made 6 of the 8 `B-DETACH` builds
+    /// fail with "boolean operand b self-intersects". The rotation must not
+    /// decide whether the asset builds, so every angle must build, and every
+    /// angle must give the volume of the unturned solid.
+    #[test]
+    fn a_turned_union_is_a_clean_operand_of_the_next_boolean() {
+        // a tool wholly inside the turned solid at every angle about X
+        let build = |a: f64| {
+            realize(&Geo::Op {
+                op: "diff".into(),
+                a: Some(Box::new(turned_about_x(a, boss_on_a_cap()))),
+                b: Some(Box::new(box_geo([-0.1; 3], [0.1; 3]))),
+            })
+        };
+        let want = build(0.0).unwrap().unwrap().signed_volume();
+        for k in 1..=40 {
+            let a = 0.05 * k as f64;
+            let m = build(a)
+                .unwrap_or_else(|e| panic!("turned by {a}: {e}"))
+                .unwrap();
+            let got = m.signed_volume();
+            assert!((got - want).abs() < 1e-5, "turned by {a}: {got}, want {want}");
+        }
+    }
+
+    /// The same defect through the fold of a weld.
+    #[test]
+    fn a_turned_union_is_a_clean_item_of_a_welded_operand() {
+        let build = |a: f64| {
+            let weld = Geo::Weld {
+                items: vec![
+                    turned_about_x(a, boss_on_a_cap()),
+                    turned_about_x(a, box_geo([-0.2, -0.2, -3.0], [0.2, 0.2, 0.0])),
+                ],
+                fillet: 0.0,
+            };
+            realize(&Geo::Op {
+                op: "diff".into(),
+                a: Some(Box::new(weld)),
+                b: Some(Box::new(box_geo([-0.1; 3], [0.1; 3]))),
+            })
+        };
+        // the tool turns relative to the weld but stays inside it
+        let want = build(0.0).unwrap().unwrap().signed_volume();
+        for k in 1..=40 {
+            let a = 0.05 * k as f64;
+            let got = build(a)
+                .unwrap_or_else(|e| panic!("turned by {a}: {e}"))
+                .unwrap()
+                .signed_volume();
+            assert!((got - want).abs() < 1e-5, "turned by {a}: {got}, want {want}");
+        }
     }
 
     // ----------------------------------------------------------------- //

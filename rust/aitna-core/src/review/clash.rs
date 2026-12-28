@@ -368,7 +368,7 @@ fn moved(s: &Island, m: &Mat4) -> Island {
 /// surface around `p`, over `4π`? It reads every triangle, so it confirms a
 /// witness and searches for none. The absolute value accepts a surface that
 /// winds inward.
-fn winds(s: &Island, p: Vec3) -> bool {
+pub(super) fn winds(s: &Island, p: Vec3) -> bool {
     let mut angle = 0.0;
     for t in 0..s.tris.len() {
         let [a, b, c] = tri_of(s, t).map(|v| sub(v, p));

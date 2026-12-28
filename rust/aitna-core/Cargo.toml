@@ -35,7 +35,7 @@ libm = { version = "0.2.16", default-features = false }
 # Apache-2.0 — compatible with this workspace's `MIT OR Apache-2.0`.
 # The `parallel` feature (rayon) stays OFF: single-threaded is the ratified
 # build shape, because a shared-memory wasm bundle needs COOP+COEP hosting.
-manifold-rust = { version = "0.9.2", default-features = false }
+manifold-rust = { version = "0.10.0", default-features = false }
 # num-bigint / num-rational / num-integer / num-traits are the exact integers
 # and rationals of the exact value layer (`src/exact_field.rs`, the number
 # field; `src/exact_real.rs`, the constructive reals). `exact2d::Int` covers

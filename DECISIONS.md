@@ -2405,7 +2405,11 @@ miters and termination fall out of the exact boolean. The SDF route is
 rejected FOR BEVEL specifically (voxel count at corpus radii; destroys the
 flat faces `faces normal:` selection needs).
 
-**Residual risk, carried knowingly:** one-author crate (0.9.2), 340
+**Upgraded to 0.10.0 on 2026-12-28.** 0.9.2 folded each face that had two or more
+holes (RESEARCH, "`manifold-rust` before 0.10.0 folds a face that has two or more
+holes"). 0.10.0 is the first release with the fix, so it is the smallest step.
+
+**Residual risk, carried knowingly:** one-author crate (adopted at 0.9.2), 340
 downloads; upstream `test_cpp_perturb3` is a known open divergence. The
 bit-parity claim is now verified by our own measurement rather than the
 crate's README, which is the risk posture the plan required.
@@ -4085,7 +4089,8 @@ verdict CONTINUOUS in the geometry, and continuity is what makes it portable.
 interior of `Y` sits inside `Y`'s own box, so a candidate outside that box is
 outside `Y` whatever a parity walk says. A walk cast from a point that lies on a
 degenerate incidence answers arbitrarily, and both kernels were bitten by it.
-Measured on `sensor_tower`: `mid_ring` is `annulus(0.28, 0.55)` and `shaft` is
+Measured on the former `sensor_tower` (replaced 2026-12-28): `mid_ring` is
+`annulus(0.28, 0.55)` and `shaft` is
 `prism(8, 0.28, 4.2)`, so the shaft's vertical edges run EXACTLY along the
 annulus's inner wall. The `+Z` ray grazes that wall, Blender's `ray_cast` walk
 called a point 1.62 BELOW the ring inside it, and the reference reported a depth
@@ -5053,15 +5058,46 @@ on them.
   the split, in the frame of the node. The evaluator is the compiler of ruling P1, so a
   reader of the wire needs no arc length. `Path.pieces` is not on the wire, and only
   points could not say that a section is a curve.
-- **A closed section that starts elsewhere is refused.** `loft(a, b)` lets the realizer
-  select the start and the direction of the second ring. The plan pairs piece `j` with
-  piece `j` and names no alignment. The two rules agree when the best alignment changes
-  nothing, so three or more sections build only then. A later rule can accept more
-  programs, and it cannot change one that builds today.
 - **The front of a closed tube is profile × ruling**, as for a sheet (plan §3.3). A
   solid faces outward.
 - **`ruled:` takes the word `true` or `false`.** A computed value would let a parameter
   change the topology of the edges.
+
+## The sections of a loft: rounded regions, any polygon, and an automatic start (2026-12-28)
+
+Ruled by Alex: a loft supports rounded rectangles and arbitrary polygons as sections, and
+sections with different starts line up automatically, if that does not change the model too
+much. The rule is op-sem §3.4, "Closed sections line up". The wire does not change:
+`LoftN.curves` carries the selected start and direction.
+
+The choices below fulfil the ruling. Alex has not ruled on them one by one.
+
+- **A whole circle always lines up.** A turned circle is the same curve, so its start is no
+  intent of the author. `disc |> rotz(a)` beside a square gives one result for all `a`. An
+  earlier form kept a circle that started up to 45° away, with a twist, and the wall jumped
+  at 45°. No corpus asset and no golden depended on that window (measured 2026-12-28).
+- **A section with corners keeps a small turn.** It moves only when the earlier test refused
+  the list, so a deliberate twist stays. A section that turns through the limit of that test
+  changes its corner there.
+- **The misfit is an integral over exact curves**, so no sample count can change the
+  start. For a whole circle the best start has a closed form. The other option was the
+  quarters of the circle, and a square then keeps up to 45° of twist.
+- **A section with corners starts at a corner.** Two outlines with the same number of
+  corners then join corner to corner. The start is one of a finite set, so it changes at a
+  tie. A rectangle that turns through half a corner step has two best starts, and no rule
+  without memory avoids that.
+- **The first section with a corner is the anchor**, and not the first section. A circle
+  has no start of its own, so it adapts to its neighbours. The anchor keeps `u = 0` where
+  the author put it.
+- **`round(r)` of a region is an arc of radius `r`.** The `round` of a SOLID starts `r`
+  from the edge (the setback) at every angle. The two agree at 90° and differ at other angles.
+  A radius is what a 2-D fillet means in a CAD program.
+- **`bevel` of a region is not a section.** `bevel` has the type Solid → Solid, so the
+  checker refuses it. A `polygon` states the same outline.
+- **A boolean of regions stays `E-CAP`.** An exact outline needs the exact intersection of
+  lines, arcs and cubics, and a rule for a result of two pieces.
+- **`loft(a, b)` reads the rounded outline too**, so that the two forms agree. Its other
+  results stay. The realizer still aligns its two rings on their samples.
 
 ## The shading normal is the normal of the denoted surface (2026-12-28)
 

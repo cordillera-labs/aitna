@@ -1739,25 +1739,6 @@ def test_instance_records_solar_field():
            _ref_dict(sel.call_source_ref) if sel and sel.call_source_ref else None)
 
 
-_FINISH_FROM_DISTRIBUTION = '''
-plate = shape {
-  let studs: Solid = weld(ring(count: 3, radius: 0.1) of { cube(0.02) })
-  part body = cube(0.3) ∪ studs
-  finish (faces from studs) with:material(base_colour: (1, 0, 0))
-}
-'''
-
-
-def test_instance_records_finish_selector():
-    # `finish (faces from X)` evaluates X outside every part: no second record.
-    nodes = parse(_FINISH_FROM_DISTRIBUTION)
-    a = ir.compile_ir(nodes[0], {}, program=nodes, source="inline.aitna",
-                      instance_records=True)
-    got = [r.path for r in a.instance_records]
-    _check("a finish selector adds no instance record",
-           got == [f"body::{i}" for i in range(3)], got)
-
-
 def test_instance_records_nested_distribution():
     # Nesting composes: a distribution INSIDE an instanced sub-shape extends the
     # enclosing copy's path, so one stamp inside a nested distribution is
@@ -1791,6 +1772,68 @@ def test_instance_records_nested_distribution():
     _check("nested: an owning copy's path prefixes its parts",
            {p.id for p in a.parts} >= {"tiles::1__base", "tiles::1__studs"},
            sorted(p.id for p in a.parts))
+
+
+def test_instance_records_ignore_a_finish_selector():
+    # `finish (faces from w)` evaluates `w` a second time, to name its faces. The
+    # distribution in `w` must file its copies once, under the part that owns
+    # them, and never as a rootless `0`, `1` (found on `sensor_tower`).
+    nodes = parse("""
+p = shape {
+  let studs: Solid = weld(linear(count: 2, offset: (1, 0, 0)) of { cube(0.5) })
+  part body = cube(3) ∪ studs
+  finish (faces from studs) with:material(base_colour: (1, 0, 0))
+}
+""")
+    a = ir.compile_ir(nodes[0], {}, program=nodes, source="inline.aitna",
+                      instance_records=True)
+    got = [r.path for r in a.instance_records]
+    _check("finish selector: each copy has one record, under its part",
+           got == ["body::0", "body::1"], got)
+    # and the same inside an instanced unit: no copy under the name of the unit
+    nodes = parse("""
+unit = shape {
+  let studs: Solid = weld(linear(count: 2, offset: (1, 0, 0)) of { cube(0.5) })
+  part body = cube(3) ∪ studs
+  finish (faces from studs) with:material(base_colour: (1, 0, 0))
+}
+kit = shape {
+  part top = unit()
+}
+""")
+    a = ir.compile_ir(nodes[1], {}, program=nodes, source="inline.aitna",
+                      instance_records=True)
+    got = [r.path for r in a.instance_records]
+    _check("finish selector in a unit: no record under the unit's own name",
+           got == ["body::0", "body::1"], got)
+
+
+def test_provenance_tells_two_calls_of_one_fn_apart():
+    # `faces from a` selects by the identity of the node that made a face. Two
+    # calls of one `fn` made nodes with ONE identity, the span inside the body, so
+    # `finish (faces from band)` painted the shaft too (found on `sensor_tower`).
+    from aitna.bpy import evaluator as E, geo as G
+    nodes = parse("""
+p = shape {
+  let wide: distance = 3
+  let plate: Solid = cube(wide)
+  fn rod(r: distance): Solid = cyl(r, 1) ∪ plate
+  fn pair(r: distance): Solid = rod(r) ∪ rod(2 * r)
+  part a = rod(0.1)
+  part b = rod(0.2)
+  part c = pair(0.1)
+  part d = plate
+}
+""")
+    parts = dict(E.eval_shape(nodes[0], {}, program=nodes, strict=True))
+    ids = {k: G.prov_ids(g) for k, g in parts.items()}
+    shared = ids["d"]
+    _check("provenance: two calls of one fn share only the operand they name",
+           ids["a"] & ids["b"] == shared, (ids, shared))
+    _check("provenance: a nested call has its own identity",
+           ids["c"] & ids["a"] == shared, ids)
+    _check("provenance: a let has one identity, whoever reads it first",
+           len(shared) == 1, shared)
 
 
 def test_instance_records_are_opt_in():
@@ -1967,7 +2010,8 @@ def main():
               test_material_identity_tokens,
               test_instance_records_solar_field,
               test_instance_records_nested_distribution,
-              test_instance_records_finish_selector,
+              test_instance_records_ignore_a_finish_selector,
+              test_provenance_tells_two_calls_of_one_fn_apart,
               test_instance_records_are_opt_in,
               test_service_tracks_bind_params,
               test_axis_of_a_named_line,
