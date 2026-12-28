@@ -29,24 +29,40 @@ outline of the cut depth along the edge. Queued by Alex: `bevel(edge @ a..b, rad
 stop: S)`, where `S` is such an outline. Plain is the default, and the library holds the
 others. It needs a partial edge that builds, and an eval round for the spelling.
 
-## 2026-12-28 — QUEUED: a generative test of `@`
+## 2026-12-28 — QUEUED: bring the generative tester up to date, and build in Rust
 
-`edge @ 0.3..0.7` is in the cheatsheet and passes the checker, and the Rust export then
-stops ("outside the flat-chart slice"). `grammar_freeze/fuzz_sem.py` could not find it: it
-compares the answers of the two CHECKERS, and both accept the program.
+`aitna/fuzz.py` generates random programs that the checker accepts, and
+`aitna/bpy/fuzz_build.py` builds them in Blender. Three gaps, measured 2026-12-28:
 
-Extend the generative suite. Generate each value that has a chart or a length (each prim
-face, a sweep, a loft, a revolve, a path of each kind, an edge, a port), and apply `@` with
-a point and with a range. Then use the result in each consumer that its sort permits: mount,
-layout, `finish`, `bevel`, `sweep`, joint. Four laws:
+- **No Rust build.** A throwaway script exported 2,000 generated programs with the CLI
+  (37 s). Rust did not build 580 of the 1,782 programs that its checker accepts. About 65 of the 580
+  are refusals of the geometry, with a reason: a sweep that folds, an open operand. The
+  rest are constructs that the export does not have. The largest groups are `chain(…) of` (290),
+  `f.origin` of a lambda frame (104), a layout or a seat on `surface.back` (54), `inset`
+  (20) and `map` of a collection (17). `hull` (3) lands with #87.
+- **The generator is old.** `--coverage` reports 76 of 76, but that list is written by
+  hand. In 3,000 programs there is no `edge @ a..b`, `loft([…])`, `hull([…])`,
+  `pattern`, `mix`, `if`, `fillet:`, `faces from`, selective `bevel`, `count` choice, `°`,
+  port or import, and no mathematical function except those of the rigs.
+- **It runs nowhere by itself.** No workflow and no gate calls it.
 
-1. **Accepted means built.** A program that the checker accepts gives a mesh in each kernel.
-   If a kernel cannot build it, the CHECKER refuses it, with a reason.
+The work, in this order:
+
+1. A Rust build lane, in CI with fixed seeds, and a longer run with new seeds each night.
+2. Close the groups above, or make the CHECKER refuse them with a reason.
+3. Derive the coverage list from `vocab.py`, so a new word that no program uses is red.
+4. Generate the newer constructs, and `@` with a point and with a range on every value that
+   has a chart or a length, in every consumer that its sort permits.
+
+The laws that each program must hold:
+
+1. **Accepted means built**, in each kernel. A refusal of the geometry states its reason.
 2. **A piece is the same kind of thing.** `S @ (a..b, c..d)` keeps the sort of `S`.
 3. **The full range changes nothing.** `x @ 0..1` gives the result of `x`.
 4. **Pieces compose.** `(p @ a..b) @ t` is the frame of `p @ (a + (b − a)·t)`.
 
-Law 1 applies to each construct, so the generator should then grow past `@`.
+`edge @ 0.3..0.7` is the case that started this: it is in the cheatsheet, both checkers
+accept it, and the Rust export stops.
 
 ## 2026-12-28 — the naming law (branch `fix/naming-law`)
 
