@@ -25,9 +25,10 @@ moved FrameSet) came from the fix, and it needs a ruling.
 ## 2026-12-28 — `loft([a, b, c])` (`feat/smooth-loft`, on top of the shading normals)
 
 Step 3 of the smooth-loft plan: one smooth surface through N sections, `ruled: true`,
-IR 7.0. Two questions wait for a ruling (plan §11): closed sections that start at
-different angles, and rounded or holed regions as sections. Next: regions as geometry
-(step 2), the end of `skin` (step 4), an eval round (step 6), the car (step 7).
+IR 7.0 (#74). On `feat/loft-sections`: rounded regions and any polygon are sections, and
+closed sections line up automatically (both ruled 2026-12-28; plan §11). AF-90 (`round` of
+a flat region is sharp outside `loft`) waits for triage. Next: regions as geometry (step 2), the end of `skin` (step 4), an eval round
+(step 6), the car (step 7).
 
 ## 2026-12-28 — shading normals from the denoted surface (`feat/smooth-normals`)
 
@@ -400,6 +401,9 @@ all until `B-OVERSEAT` is built.
    CHANGED 2026-12-28 (Alex):** the clash rule was ported first, under the name
    `B-CLASH`. This rename is the next step and takes `B-CLASH` with the rest. It
    also takes `grammar_freeze/clash_divergences.json` and the `not_run` rows.
+   The severity table is proposed in
+   [agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md)
+   and RATIFIED 2026-12-28 (`B-FLOAT` becomes `W-FLOAT`). Next: the sweep.
 1. ~~**`B-CLASH`**~~ **BUILT 2026-12-28** (`review/clash.rs`; DECISIONS,
    "`B-CLASH` in the Rust core"). The CLI, the wasm
    module and the IDE run it at both motion tiers, and `Review::not_run` announces

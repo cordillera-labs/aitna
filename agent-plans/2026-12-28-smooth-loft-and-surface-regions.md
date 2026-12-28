@@ -4,7 +4,7 @@
 `loft([a, b, c])`, L1 to L7 as recommended in §9, and P1 (§7.1). L6 is a procedure (measure,
 then choose), so its outcome was open; it is now ruled (DECISIONS, "The front of a
 `loft` sheet is profile × ruling"). Step 1 is built (#66). Step 3, `loft([…])`, is BUILT
-on `feat/smooth-loft`; §11 records what it found. Steps 2, 4, 6 and 7 are open.
+(#74), and its sections and alignment on `feat/loft-sections`; §11 records what they found. Steps 2, 4, 6 and 7 are open.
 **Spawned by:** the NIGHT RUNNER showcase (PR #54). Its body panels are rows of
 flat strips, because no construct denotes a surface that curves in two
 directions.
@@ -302,13 +302,21 @@ their trigger. The file moves to `completed/` when step 7 ships.
 
 ## 11. What step 3 found
 
-- **Open question: closed sections with different starts.** §3.2 pairs piece `j` with
+- **Closed sections with different starts. RULED 2026-12-28 (Alex):** they line up
+  automatically, if that does not change the model too much. BUILT: a whole circle always
+  takes the closed form `atan2(B, A)` of its first Fourier coefficients. Sections with
+  corners that already agree stay. Otherwise they take the joint and the direction of least
+  misfit `∫|P − Q|²` (op-sem §3.4, "Closed sections line
+  up"; DECISIONS). The question was: §3.2 pairs piece `j` with
   piece `j`, and the two-section rule of op-sem §3.4 lets the realizer turn the second
   ring. They disagree for `loft([quad(…), disc(…), quad(…)])`: the start points are 135°
   apart. Step 3 refuses such a pair (`E-CAP`), and the message tells the author to turn
   one profile. Options: keep the refusal; or let the evaluator turn a section, by a rule
   that does not depend on a sample count and does not jump when a parameter moves.
-- **Open question: more regions as sections.** An `annulus`, a boolean of regions and a
+- **More regions as sections. RULED 2026-12-28 (Alex):** rounded rectangles and arbitrary
+  polygons are sections. BUILT: `round(r)` of a region has an exact outline of lines and
+  arcs, and a `polygon` can be concave and go in either direction. A region with a hole
+  and a boolean of regions stay `E-CAP`. The question was: an `annulus`, a boolean of regions and a
   `quad(…) |> round(r)` have no exact outline in the evaluator. A rounded rectangle is a
   likely section of a body. It needs a 2-D fillet of an outline as exact pieces.
 - **No grammar change.** A list and a named argument parse today.

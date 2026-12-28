@@ -12,6 +12,8 @@
  * Copies, like `grammar_freeze/gen_conformance.py` copies the Rust corpus — not
  * symlinks and not an import across the repo root, because the IDE build must
  * stay self-contained. A re-run is a no-op when nothing changed.
+ * An example that imports library files is copied with those files folded in
+ * (`inline-imports.mjs`), because the browser workspace cannot hold a path.
  *
  * The set is PROVISIONAL: plan Q4 (`agent-plans/2026-08-08-static-serverless-ide.md`)
  * is unruled.
@@ -19,6 +21,7 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inlineImports } from "./inline-imports.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
@@ -46,6 +49,10 @@ const EXAMPLES = [
     "A closed XZ polyline revolved into a thin-walled bowl."],
   ["aitna/eval/programs/iris_hatch.aitna", "iris_hatch.aitna",
     "One aperture param opens six blades; animate … pingpong loops it."],
+  ["aitna/gallery/portal_harbor_crane.aitna", "portal_harbor_crane.aitna",
+    "A dockside crane at work: one clock drives travel, slew, level luffing, hoist and grab, on rams from the mechanism library."],
+  ["aitna/eval/programs/sensor_tower.aitna", "sensor_tower.aitna",
+    "A coastal watchtower: a turning radar, and two pan/tilt heads that wake on one alert param."],
 ];
 
 const check = process.argv.includes("--check");
@@ -53,7 +60,7 @@ mkdirSync(OUT, { recursive: true });
 
 const want = new Map();
 for (const [src, name, caption] of EXAMPLES) {
-  want.set(name, { text: readFileSync(join(ROOT, src), "utf8"), caption, src });
+  want.set(name, { text: inlineImports(join(ROOT, src)), caption, src });
 }
 
 let drift = 0;

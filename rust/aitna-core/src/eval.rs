@@ -1786,7 +1786,7 @@ impl<'a> Env<'a> {
                             | crate::compile::AnchorGeom::Rail(g),
                         ) => return Ok(Val::Geo(g.clone())),
                         Some(&crate::compile::AnchorGeom::Segment { a, b }) => {
-                            return Ok(segment_val(a, b))
+                            return Ok(segment_val(a, b, None))
                         }
                         _ => {}
                     }
@@ -2499,6 +2499,7 @@ impl<'a> Env<'a> {
                             Geo::Path {
                                 pts: json!(arr),
                                 pieces: Vec::new(),
+                                seg: None,
                             }
                         }
                     };
@@ -4300,6 +4301,7 @@ impl<'a> Env<'a> {
                         u: [1.0, 0.0, 0.0],
                         v: [0.0, 1.0, 0.0],
                     }],
+                    seg: None,
                 })))
             }
             // `arc((cx,cy,cz), r, a0, a1)` — an open circular arc in a Z-plane,
@@ -4328,6 +4330,7 @@ impl<'a> Env<'a> {
                         u: [1.0, 0.0, 0.0],
                         v: [0.0, 1.0, 0.0],
                     }],
+                    seg: None,
                 })))
             }
             // `polyline([p0, p1, …])` — an open sampled polyline (`_call_polyline`).
@@ -4347,6 +4350,7 @@ impl<'a> Env<'a> {
                 Ok(Val::Geo(Box::new(Geo::Path {
                     pts: json!(pts),
                     pieces: line_pieces(&v3s),
+                    seg: None,
                 })))
             }
             // `catmull [p0, p1, …]` — the SMOOTH sibling of `polyline`: a uniform
@@ -4376,6 +4380,7 @@ impl<'a> Env<'a> {
                 Ok(Val::Geo(Box::new(Geo::Path {
                     pts: json!(pts),
                     pieces,
+                    seg: None,
                 })))
             }
             // `elbow from:a via:c to:b [fillet:r]` — a corner path (`_call_elbow`,
@@ -4412,6 +4417,7 @@ impl<'a> Env<'a> {
                     return Ok(Val::Geo(Box::new(Geo::Path {
                         pts,
                         pieces: vec![Piece::Line { a, b }, Piece::Line { a: b, b: c }],
+                        seg: None,
                     })));
                 }
                 let trim = |p: [f64; 3]| -> [f64; 3] {
@@ -4446,6 +4452,7 @@ impl<'a> Env<'a> {
                         Piece::QuadBez { p0: p1, p1: b, p2 },
                         Piece::Line { a: p2, b: c },
                     ],
+                    seg: None,
                 })))
             }
             // `quad w h?` — a filled planar rectangle (`_call_quad`); `h` defaults
@@ -4486,6 +4493,7 @@ impl<'a> Env<'a> {
                         [-w, h, 0.0],
                         [-w, -h, 0.0],
                     ]),
+                    seg: None,
                 })))
             }
             // `revolve(profile, angle?)` — an open meridian lathed about Z into a
@@ -4669,9 +4677,11 @@ impl<'a> Env<'a> {
             // along …` WOULD diverge here (`{"$":"Path",…}` for `["segment",…]`); that
             // needs those fields widened to a raw `Value`, not another `Geo` variant.
             "segment" => {
-                let a = self.eval(arg(pos, 0, "segment")?)?.v3()?;
-                let b = self.eval(arg(pos, 1, "segment")?)?.v3()?;
-                Ok(segment_val(a, b))
+                let a = self.eval(arg(pos, 0, "segment")?)?.v3x()?;
+                let b = self.eval(arg(pos, 1, "segment")?)?.v3x()?;
+                let ends = crate::compile::ex3n(&a).zip(crate::compile::ex3n(&b));
+                let f3 = |p: &[Num; 3]| [p[0].f(), p[1].f(), p[2].f()];
+                Ok(segment_val(f3(&a), f3(&b), ends.map(|(a, b)| [a, b])))
             }
             // `axis(<segment>|<vec>)` (`_call_axis`, evaluator.py:1129) — a rotation
             // line. A `segment` argument gives the CHORD's midpoint and direction;
@@ -5141,7 +5151,7 @@ impl<'a> Env<'a> {
             let a = sections.pop().map(Box::new);
             return Ok(Val::Geo(Box::new(Geo::Loft { a, b })));
         }
-        let secs: Vec<_> = sections.iter().map(chart::loft_section).collect();
+        let secs: Vec<_> = sections.iter().map(crate::loft::section).collect();
         let curves = crate::loft::matched(secs)?;
         let ruled = named.iter().any(|(k, v)| {
             k == "ruled" && matches!(&v.kind, ExprKind::Name(id) if id == "true")
@@ -5903,11 +5913,12 @@ fn check_loft_args(npos: usize, nlist: Option<usize>, named: &[(String, Expr)]) 
     }
 }
 
-/// The value of `segment(a, b)`: a path of one line.
-fn segment_val(a: [f64; 3], b: [f64; 3]) -> Val {
+/// The value of `segment(a, b)`: a path of one line, with its exact ends.
+fn segment_val(a: [f64; 3], b: [f64; 3], x: Option<[[Exact; 3]; 2]>) -> Val {
     Val::Geo(Box::new(Geo::Path {
         pts: json!([vec_json(a), vec_json(b)]),
         pieces: vec![Piece::Line { a, b }],
+        seg: Some(std::rc::Rc::new(crate::geo::SegEnds(x))),
     }))
 }
 
@@ -6503,6 +6514,7 @@ mod fold_tests {
         let path = Geo::Path {
             pts: json!([[0.5, 0.0, -0.5], [0.5, 0.0, 0.5]]),
             pieces: Vec::new(),
+            seg: None,
         };
         assert!(matches!(revolve_or_fold(path, &TAU.into()), Geo::Revolve { .. }));
     }

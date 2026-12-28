@@ -12,6 +12,7 @@
 //! | code | tier | reference |
 //! |---|---|---|
 //! | `B-EMPTY` | all | `realize.py::empty_advisories` |
+//! | `W-SELF-CROSS`, `I-SELF-CROSS` | all | none: a fact of the Rust kernel |
 //! | `B-FLOAT` | all | `render.py::relation_advisories` |
 //! | `B-ZFIGHT` | all | `realize.py::zfight_advisories` + `_doubled_face_advisories` |
 //! | `B-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
@@ -180,6 +181,8 @@ pub struct Review {
     /// differential must EXCUSE such a part rather than read its silence as a
     /// clean bill.
     pub part_errors: BTreeMap<String, String>,
+    /// The parts whose surface crosses itself after a boolean, with the size.
+    pub self_crossings: Vec<SelfCrossing>,
     /// `part -> the finish resolver's refusal`, for a finish construct this
     /// port declines to resolve. It excuses the `B-FINISH-*` codes on that
     /// asset and nothing else — the geometry codes read no finish.
@@ -232,6 +235,10 @@ impl Review {
             "tier": format!("{tier:?}").to_lowercase(),
             "parts": self.parts,
             "part_errors": self.part_errors,
+            "self_crossings": self.self_crossings.iter().map(|c| serde_json::json!({
+                "part": c.part, "pairs": c.pairs, "depth": c.depth,
+                "volume_bound": c.volume_bound, "noise": c.noise,
+            })).collect::<Vec<_>>(),
             "finish_errors": self.finish_errors,
             "finish_components": self.finish_components,
             "islands": self.islands,
@@ -289,6 +296,7 @@ fn realize_parts(
     Vec<(usize, Mesh)>,
     Vec<f64>,
     HashMap<String, Mesh>,
+    Vec<SelfCrossing>,
 ) {
     use crate::rigmath::{Joint, JointKind};
 
@@ -318,12 +326,29 @@ fn realize_parts(
     let mut locals = Vec::new();
     let mut rotors: HashMap<String, Mesh> = HashMap::new();
     let mut errs = BTreeMap::new();
+    let mut crossings = Vec::new();
     for (pi, p) in ir.parts.iter().enumerate() {
         let name = obj_name(&p.id);
         let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || p.id.clone());
+            crate::csg::take_admitted_crossing();
             realize_value(&p.geo)
         }));
+        if let Ok(Ok(Some(m))) = &realized {
+            let left = m.is_kernel_output().then(|| crate::csg::crossing(m)).flatten();
+            let admitted = crate::csg::take_admitted_crossing();
+            if let Some(c) = [left, admitted].into_iter().flatten().max_by(|a, b| a.depth.total_cmp(&b.depth)) {
+                let (lo, hi) = aabb(&m.pos);
+                let noise = CROSS_NOISE * dist(lo, hi);
+                crossings.push(SelfCrossing {
+                    part: name.clone(),
+                    pairs: c.pairs,
+                    depth: c.depth,
+                    volume_bound: c.volume_bound,
+                    noise: c.depth <= noise,
+                });
+            }
+        }
         let mut mesh = match realized {
             Ok(Ok(Some(m))) => m,
             // No mesh of its own (a bare Path/Edges value) — the reference emits
@@ -369,7 +394,7 @@ fn realize_parts(
         boxes.push(aabb(&corners));
         out.push((name, mesh));
     }
-    (out, errs, boxes, locals, diags, rotors)
+    (out, errs, boxes, locals, diags, rotors, crossings)
 }
 
 /// For a part that realized to NO mesh: does the reference emit no object for it?
@@ -396,6 +421,61 @@ fn vec3_or_zero(v: &[f64]) -> Vec3 {
         v.get(1).copied().unwrap_or(0.0),
         v.get(2).copied().unwrap_or(0.0),
     ]
+}
+
+// ------------------------------------------------------------- SELF-CROSS --
+
+/// One part whose mesh crosses itself after a boolean, as the kernel built it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SelfCrossing {
+    pub part: String,
+    /// The number of triangle pairs that cross.
+    pub pairs: usize,
+    /// The least move that undoes the deepest crossing, in model units.
+    pub depth: f64,
+    /// An upper bound on the volume that the surface encloses twice.
+    pub volume_bound: f64,
+    /// Is the depth inside the rounding of the kernel's f32 input?
+    pub noise: bool,
+}
+
+/// A depth up to this fraction of the part's box diagonal is ROUNDING. The kernel
+/// reads f32 positions, so a coordinate carries up to 2⁻²⁴ ≈ 6e-8 of its own size,
+/// and a chain of booleans adds a few of them. MEASURED: the deepest of the six
+/// corpus parts that cross is 7.3e-8 of its diagonal (`crane_trolley`).
+const CROSS_NOISE: f64 = 1e-6;
+
+/// `W-SELF-CROSS` / `I-SELF-CROSS`: the gate of the CSG kernel accepts a crossing
+/// that the kernel itself made (DECISIONS, "The kernel's own output skips the
+/// crossing test"), and this rule says so. Rounding is not a defect of the model,
+/// so it takes the `I-` prefix. The rule reads a fact of the Rust kernel, so the
+/// Blender reference has no twin.
+fn self_cross_advisories(crossings: &[SelfCrossing]) -> Vec<Advisory> {
+    crossings
+        .iter()
+        .map(|c| {
+            let size = format!(
+                "depth {:.2e}, volume at most {:.2e}, {} triangle pair(s)",
+                c.depth, c.volume_bound, c.pairs
+            );
+            let (code, msg) = if c.noise {
+                ("I-SELF-CROSS", format!(
+                    "the surface of part '{}' crosses itself by a rounding error of the \
+                     boolean kernel ({size}). It is too small to see, and the part builds.",
+                    c.part
+                ))
+            } else {
+                ("W-SELF-CROSS", format!(
+                    "the surface of part '{}' crosses itself after a boolean ({size}). The \
+                     part builds, but its volume is not exact and a 3-D printer can refuse \
+                     it. Move the operands so that no face or edge almost coincides with \
+                     another.",
+                    c.part
+                ))
+            };
+            Advisory { code: code.into(), parts: vec![c.part.clone()], msg }
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------- B-EMPTY --
@@ -1851,6 +1931,8 @@ fn hidden_advisories(parts: &[(String, Mesh)], boxes: &[(Vec3, Vec3)]) -> Vec<Ad
                 .pos
                 .iter()
                 .all(|&v| classify(sy, v) == Side::In)
+                // a ray that clips a thin wall reads a part in the air as inside
+                && parts[x].1.pos.first().is_none_or(|&v| clash::winds(sy, v))
             {
                 let (xn, yn) = (&parts[x].0, &parts[y].0);
                 out.push(Advisory {
@@ -2043,7 +2125,7 @@ fn overlap_depth(
     // THE BOX TEST IS PART OF THE PREDICATE, not an optimization. The interior
     // of `y` sits inside `y`'s own box, so a candidate outside that box is
     // outside `y` whatever a parity walk says — and a walk cast from a point on
-    // a degenerate incidence answers arbitrarily. Measured on `sensor_tower`,
+    // a degenerate incidence answers arbitrarily. Measured on the former `sensor_tower`,
     // whose `prism(8, 0.28, …)` shaft runs its vertical edges exactly along the
     // inner wall of its `annulus(0.28, 0.55)` ring: the reference called a
     // point 1.62 BELOW the ring inside it and reported a depth larger than the
@@ -2262,9 +2344,18 @@ fn overlap_pairs(
                 solids[i].as_ref().expect("just built"),
                 solids[k].as_ref().expect("just built"),
             );
-            let depth =
-                overlap_depth(si, sk, &band_i, 0.0, &|_| false)
-                    .max(overlap_depth(sk, si, &band_k, 0.0, &|_| false));
+            // A ray of the parity walk that clips a thin wall counts one of its two
+            // hits, and a point in the air then reads as inside. So a pair that fires
+            // is measured again, and each witness needs the winding number too, as in
+            // `B-CLASH` (`review/clash.rs`, "Each witness is confirmed").
+            let measure = |confirm: bool| {
+                overlap_depth(si, sk, &band_i, 0.0, &|c| confirm && !clash::winds(sk, c))
+                    .max(overlap_depth(sk, si, &band_k, 0.0, &|c| confirm && !clash::winds(si, c)))
+            };
+            let mut depth = measure(false);
+            if depth > eps {
+                depth = measure(true);
+            }
             if depth > eps {
                 out.push((parts[i].0.clone(), parts[k].0.clone(), depth));
             }
@@ -2660,13 +2751,15 @@ pub fn review(
         .iter()
         .filter_map(|j| j.part.as_deref().map(obj_name))
         .collect();
-    let (parts, part_errors, boxes, locals, diags, rotor_locals) =
+    let (parts, part_errors, boxes, locals, diags, rotor_locals, self_crossings) =
         realize_parts(ir, want_local, &rotor_names);
     out.parts = parts.iter().map(|(n, _)| n.clone()).collect();
     out.part_errors = part_errors;
 
     let mut advisories = empty_advisories(&parts);
     advisories.extend(drop_advisories(&ir.skips));
+    advisories.extend(self_cross_advisories(&self_crossings));
+    out.self_crossings = self_crossings;
     let fin = finish_advisories(ir, &parts, &locals);
     advisories.extend(fin.advisories);
     out.finish_errors = fin.errors;
@@ -4893,6 +4986,60 @@ mod tests {
         let fin = finish_advisories(&ir, &parts, &locals);
         assert_eq!(fin.components, vec![("plate".to_string(), 1)]);
         assert!(fin.advisories.is_empty());
+    }
+
+    /// A crossing that the gate accepts is reported, with its depth and volume.
+    #[test]
+    fn an_accepted_crossing_states_its_size() {
+        let row = |depth: f64, noise: bool| SelfCrossing {
+            part: "hull".into(), pairs: 2, depth, volume_bound: 3.5e-7, noise,
+        };
+        let a = self_cross_advisories(&[row(2.5e-3, false), row(4e-9, true)]);
+        assert_eq!(a[0].code, "W-SELF-CROSS");
+        assert_eq!(a[1].code, "I-SELF-CROSS");
+        assert!(a[0].msg.contains("depth 2.50e-3, volume at most 3.50e-7, 2 triangle"), "{}", a[0].msg);
+        assert!(a[1].msg.contains("depth 4.00e-9"), "{}", a[1].msg);
+    }
+
+    /// The whole path: one rounding-level crossing of the corpus reaches the
+    /// review and its JSON as a suggestion, and a plain union gives no row.
+    #[test]
+    fn a_rounding_crossing_of_the_corpus_is_a_suggestion() {
+        let src = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/corpus/eval__programs__crane_trolley.aitna"
+        ))
+        .unwrap();
+        let r = coverage::tests::run(&src, Tier::Standard, false);
+        let row = r.self_crossings.iter().find(|c| c.part == "hoist_unit").expect("the row");
+        assert!(row.noise && row.depth > 0.0 && row.depth < 1e-6, "{row:?}");
+        assert!(r.advisories.iter().any(|a| a.code == "I-SELF-CROSS"));
+        assert!(!r.advisories.iter().any(|a| a.code == "W-SELF-CROSS"));
+        let plain = coverage::tests::run(
+            "p = shape {\n  part a = cube(1) ∪ (cube(1) |> move((0.5, 0.5, 0.5)))\n}\n",
+            Tier::Standard,
+            false,
+        );
+        assert!(plain.self_crossings.is_empty());
+    }
+
+    /// A crossing above the rounding limit, from a real program: the two cones share
+    /// a base plane, each operand carries the turn, and the kernel cuts that plane
+    /// into slivers (AUTHORING_ISSUES, AF-57). The part builds and the review warns.
+    #[test]
+    fn a_sliver_crossing_of_a_real_part_is_a_warning() {
+        let r = coverage::tests::run(
+            "x = shape {\n  \
+             let a = (cone(0.075, 0.1, 0.02) |> move((0, 0, -0.05))) |> roty(-0.9)\n  \
+             let b = (cone(0.07, 0.094, 0.0144) |> move((0, 0, -0.053))) |> roty(-0.9)\n  \
+             part shade = a ∖ b\n}\n",
+            Tier::Standard,
+            false,
+        );
+        let row = r.self_crossings.iter().find(|c| c.part == "shade").expect("the row");
+        assert!(!row.noise && row.depth < 1e-5 && row.volume_bound > 0.0, "{row:?}");
+        let w = r.advisories.iter().find(|a| a.code == "W-SELF-CROSS").expect("the warning");
+        assert!(w.msg.contains("depth ") && w.msg.contains("volume at most "), "{}", w.msg);
     }
 
     #[test]

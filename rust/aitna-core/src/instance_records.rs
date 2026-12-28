@@ -115,6 +115,17 @@ pub(crate) fn active() -> bool {
     ACTIVE.with(|a| !a.borrow().is_empty())
 }
 
+/// Run `f`, and discard each record it makes: the twin of the reference's
+/// `instance_records.suspended`. A `finish (faces from w)` evaluates `w` to name
+/// its faces and builds no part, so the copies in `w` are not copies of the model.
+pub(crate) fn suspended<T>(f: impl FnOnce() -> T) -> T {
+    if active() {
+        collect(f).0
+    } else {
+        f()
+    }
+}
+
 /// Run `f` with a collector open, and return its result with the records the
 /// build collected, in first-sighting order. Mirrors the reference's
 /// `instance_records.collect()` context manager.

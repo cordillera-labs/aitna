@@ -63,7 +63,7 @@
     "body_sides": {
       "slots": [
         {
-          "area": 12.9677822,
+          "area": 12.9684851,
           "area_fraction": 1.0,
           "name": "aitna_finish.027",
           "pbr": {
@@ -86,7 +86,7 @@
           }
         }
       ],
-      "total_area": 12.9677822
+      "total_area": 12.9684851
     },
     "canopy_shell": {
       "slots": [

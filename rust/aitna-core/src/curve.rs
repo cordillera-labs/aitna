@@ -62,7 +62,7 @@ pub const CLOSED_EPS: f64 = 1e-9;
 /// Derived, not transcribed. Every value is a closed form over integer
 /// literals and `sqrt`, and IEEE-754 `sqrt` is correctly rounded, so Python
 /// and Rust compute bit-identical constants from the same expressions.
-fn gl5() -> ([f64; 5], [f64; 5]) {
+pub(crate) fn gl5() -> ([f64; 5], [f64; 5]) {
     let inner = (5.0_f64 - 2.0 * (10.0_f64 / 7.0).sqrt()).sqrt() / 3.0;
     let outer = (5.0_f64 + 2.0 * (10.0_f64 / 7.0).sqrt()).sqrt() / 3.0;
     let w_inner = (322.0_f64 + 13.0 * 70.0_f64.sqrt()) / 900.0;

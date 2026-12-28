@@ -197,6 +197,10 @@ _UNGRADED_AT = {
                      "question at both rungs"
                   for c in STANDARD_CODES + ANIMATION_CODES if c != "B-CLASH"},
 }
+for _tier in _UNGRADED_AT.values():
+    for _code in ("W-SELF-CROSS", "I-SELF-CROSS"):
+        _tier[_code] = ("a fact of the Rust kernel: its own boolean output crosses "
+                        "itself; the reference has no twin of the rule")
 
 # Set by `configure_tier` — the module default is the standard rung.
 TIER = "standard"

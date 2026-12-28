@@ -1887,6 +1887,12 @@ fn compile_shape<'a>(
         // is seated onto a host, each copy's ROOT sub-part (one with no INTERNAL
         // seat to a sibling) rides that host directly — record it so the flat IR
         // shows each sub-part parented to the host part, not just the instance edge.
+        // A sub-part that the sub-shape itself seats keeps THAT host.
+        for (child, host) in &block.seats {
+            if let Some(p) = parts.iter_mut().find(|p| &p.id == child) {
+                p.attach_parent = Some(host.clone());
+            }
+        }
         if let Some(hp) = &host_part {
             for (pid, _) in &block.parts {
                 if let Some(p) = parts.iter_mut().find(|p| &p.id == pid) {
@@ -3292,44 +3298,6 @@ fn copy_ports(
     Ok(ports)
 }
 
-/// Does this anchor expression give a `segment` — through a name, a block or a
-/// user `fn`? The reference tags the VALUE; `Env::eval` gives the same `Path` for a
-/// segment and for a two-point `polyline`, so this reads the syntax.
-fn segment_valued(e: &Expr, body: &[Stmt], program: &[Stmt], depth: usize) -> bool {
-    if depth > 32 {
-        return false;
-    }
-    let decl = |name: &str| {
-        body.iter().chain(program).find_map(|s| match &s.kind {
-            StmtKind::Let { name: n, value, .. }
-            | StmtKind::Def { name: n, value }
-            | StmtKind::Named { name: n, value, .. }
-            | StmtKind::Fn { name: n, body: value, .. }
-                if n == name =>
-            {
-                Some(value)
-            }
-            _ => None,
-        })
-    };
-    let follow = |name: &str| {
-        decl(name).is_some_and(|v| segment_valued(v, body, program, depth + 1))
-    };
-    match &e.kind {
-        ExprKind::Name(id) => follow(id),
-        ExprKind::Closure { params, body: b } if params.is_empty() => {
-            segment_valued(&b.result, &b.locals, program, depth + 1)
-                || segment_valued(&b.result, body, program, depth + 1)
-        }
-        ExprKind::Call { .. } => match call_head_name(e) {
-            Some("segment") => true,
-            Some(h) => follow(h),
-            None => false,
-        },
-        _ => false,
-    }
-}
-
 /// The shape's geometry ports, as LIVE values keyed by the declared name — the
 /// reference's `eval_anchors` (`evaluator.py:5675`) restricted to the entries whose
 /// value is a geometry. A `Surface` is a REGION port.
@@ -3360,7 +3328,7 @@ fn shape_geo_ports(
         if let Ok(Val::Geo(g)) = env.eval(value) {
             let port = match &*g {
                 _ if crate::eval::is_surface_value(&g) => AnchorGeom::Region(g),
-                Geo::Path { pieces, .. } if segment_valued(value, body, program, 0) => {
+                Geo::Path { pieces, seg: Some(_), .. } => {
                     match pieces.as_slice() {
                         [Piece::Line { a, b }] => AnchorGeom::Segment { a: *a, b: *b },
                         _ => AnchorGeom::Rail(g),
@@ -3718,6 +3686,15 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                     Val::Vec(t) if t.len() == 3 => {
                         ex3n(&[t.num(0), t.num(1), t.num(2)]).map(|d| XAnchor::Axis { o: zero3x(), d })
                     }
+                    // a segment that a `fn` or a parameter gives
+                    Val::Geo(g) => match &**g {
+                        Geo::Path { seg: Some(s), .. } => s
+                            .0
+                            .as_ref()
+                            .and_then(|[a, b]| xmid_chord(a, b))
+                            .map(|(o, d)| XAnchor::Axis { o, d }),
+                        _ => None,
+                    },
                     _ => None,
                 };
                 let dir = match v {
@@ -3728,7 +3705,7 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                         let Val::Axis { origin, dir } = env.eval(expr)? else {
                             unreachable!()
                         };
-                        return Ok((AnchorGeom::Axis { origin, dir }, None));
+                        return Ok((AnchorGeom::Axis { origin, dir }, x));
                     }
                 };
                 Ok((
@@ -3897,7 +3874,7 @@ fn zero3x() -> X3 {
     [Exact::zero(), Exact::zero(), Exact::zero()]
 }
 
-fn ex3n(v: &[Num; 3]) -> Option<X3> {
+pub(crate) fn ex3n(v: &[Num; 3]) -> Option<X3> {
     Some([v[0].ex()?.clone(), v[1].ex()?.clone(), v[2].ex()?.clone()])
 }
 
@@ -4293,7 +4270,7 @@ fn eval_joint_target_both(
                 Some(pts) if !pts.is_empty() => {
                     Ok((JointTarget::Path { pts, exact: chart::geo_path_pieces(&g) }, None))
                 }
-                _ => Err("the port has no path".into()),
+                _ => Err(JOINT_TARGET_MSG.into()),
             },
             g => Ok((JointTarget::Anchor(g), None)),
         };
@@ -6215,8 +6192,9 @@ fn shape_finishes(
                 None => continue,
             },
         };
-        let (mut target, specificity) =
-            finish_target(subject, &names, env, &reliefs, src);
+        let (mut target, specificity) = crate::instance_records::suspended(|| {
+            finish_target(subject, &names, env, &reliefs, src)
+        });
         // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
         // attach seat into a charted plane. Gated on the shape carrying an
         // `attach` at all — `seat_mats` is empty otherwise, exactly like the
@@ -6729,6 +6707,9 @@ struct HarvestCopy {
     /// declaration order, and whose keys are not all parts (a nested instance's
     /// BOUNDARY node owns a joint too).
     owners: Vec<(String, String)>,
+    /// `(sub-part, its host)` for each seat the sub-shape itself makes
+    /// (`Rig.attach_parent`), both namespaced per copy.
+    seats: Vec<(String, String)>,
     /// The sub-shape's own `skips`, repeated [`SUBSHAPE_EVAL_PASSES`]× (the
     /// reference evaluates the instanced body three times and each pass appends
     /// to the same sink).
@@ -6771,6 +6752,8 @@ struct InstanceBlock {
     joints: Vec<(String, Option<String>, Option<String>)>,
     /// The sub-rig's `part_owner` rows in DICT order — see [`HarvestCopy::owners`].
     owners: Vec<(String, String)>,
+    /// The sub-shape's own seats — see [`HarvestCopy::seats`].
+    seats: Vec<(String, String)>,
 }
 
 /// Snapshot a harvested copy's parts + joints into an `InstanceBlock`.
@@ -6779,6 +6762,7 @@ fn make_block(
     parts: &[PartNode],
     joints: &[JointNode],
     owners: Vec<(String, String)>,
+    seats: Vec<(String, String)>,
 ) -> InstanceBlock {
     InstanceBlock {
         st_name: instance_id.to_string(),
@@ -6788,6 +6772,7 @@ fn make_block(
             .map(|j| (j.id.clone(), j.parent.clone(), j.part.clone()))
             .collect(),
         owners,
+        seats,
     }
 }
 
@@ -6896,6 +6881,16 @@ fn instance_block_edges(
                 propagated.push((pid.clone(), own.clone()));
             }
         }
+    }
+    // the sub-shape's own seats (`val.rig.attach_parent`)
+    for (child, parent) in &block.seats {
+        edges.push(EdgeRec {
+            kind: "attach".into(),
+            child: child.clone(),
+            parent: Some(parent.clone()),
+            part: Some(child.clone()),
+            host_part: host(),
+        });
     }
     (edges, propagated)
 }
@@ -7307,6 +7302,15 @@ fn harvest_copy(
     // its keys include the sub's own nested-instance BOUNDARY nodes — neither of
     // which can be recovered from `sub.parts`. The sub's `part-owner` EDGES are that
     // dict, emitted in order, so read them back.
+    // The sub-shape's OWN seats (`analyze_shape_relations(sub).attach_parent`). The
+    // sub's `attach` EDGES hold more: a seat that a joint makes, which the reference
+    // does not carry up.
+    let rel = relations::analyze_shape_relations(sub_body);
+    let seats: Vec<(String, String)> = rel
+        .attach_parent_order
+        .iter()
+        .filter_map(|c| rel.attach_parent.get(c)?.as_ref().map(|h| (ns(c), ns(h))))
+        .collect();
     let owners: Vec<(String, String)> = sub
         .edges
         .iter()
@@ -7326,6 +7330,7 @@ fn harvest_copy(
         anchors,
         finishes,
         owners,
+        seats,
         skips: sub
             .skips
             .iter()
@@ -7398,7 +7403,7 @@ fn harvest_instance(
             j.extra = combinator_joint_extra(Value::Null);
         }
     }
-    let block = make_block(st_name, &c.parts, &c.joints, c.owners.clone());
+    let block = make_block(st_name, &c.parts, &c.joints, c.owners.clone(), c.seats.clone());
     Ok(Harvest {
         parts: c.parts,
         joints: c.joints,
@@ -8779,6 +8784,7 @@ fn harvest_combinator(
     let mut joints = Vec::new();
     let mut finishes = Vec::new();
     let mut owners: Vec<(String, String)> = Vec::new();
+    let mut seats: Vec<(String, String)> = Vec::new();
     // `_distribute_attach`'s per-copy inputs (`group.stamps` + the copy-namespaced
     // port records). Published only when EVERY copy came from this one level — a
     // nested combinator leaves a copy without its own stamp, and its ports sit one
@@ -8789,6 +8795,7 @@ fn harvest_combinator(
         joints.extend(c.joints);
         finishes.extend(c.finishes);
         owners.extend(c.owners);
+        seats.extend(c.seats);
         skips.extend(c.skips);
         match (&mut dist, c.stamp) {
             (Some(d), Some(m)) => {
@@ -8809,7 +8816,7 @@ fn harvest_combinator(
         j.extra = jextra.clone();
         j.mount = None;
     }
-    let block = make_block(st_name, &parts, &joints, owners);
+    let block = make_block(st_name, &parts, &joints, owners, seats);
     Ok(Harvest {
         parts,
         joints,
@@ -8948,6 +8955,7 @@ fn harvest_chain(
     let mut joints = Vec::new();
     let mut finishes = Vec::new();
     let mut owners: Vec<(String, String)> = Vec::new();
+    let mut seats: Vec<(String, String)> = Vec::new();
     let mut skips: Vec<String> = Vec::new();
     let mut acc_z = 0.0f64; // the running top of the laid-down chain (segment bases)
     let mut prev_leaf: Option<String> = None; // previous copy's leaf joint (namespaced)
@@ -9005,6 +9013,7 @@ fn harvest_chain(
         joints.extend(c.joints);
         finishes.extend(c.finishes);
         owners.extend(c.owners);
+        seats.extend(c.seats);
         skips.extend(c.skips);
         // anchors are DROPPED for a combinator (not a resolvable sub-shape call).
         acc_z += (zmax - zmin) + gap;
@@ -9019,7 +9028,7 @@ fn harvest_chain(
         j.extra = jextra.clone();
         j.mount = None;
     }
-    let block = make_block(st_name, &parts, &joints, owners);
+    let block = make_block(st_name, &parts, &joints, owners, seats);
     Ok(Harvest {
         parts,
         joints,

@@ -1494,6 +1494,11 @@ matches with the same function, so it is self-consistent. The divergence is
 visible in one place: two structurally IDENTICAL subtrees at two source
 positions carry two ids in the reference and ONE id here.
 
+**Narrowed 2026-12-28.** A shape-wide region finish asks each part, so an equal
+primitive in ANOTHER part took the paint: a lens finish of `lib/sensor` painted
+the anemometer of `sensor_tower`. `finish.rs` now asks first that the part holds
+the operand. Two equal operands in ONE part are still one id here.
+
 One consumer needs more than the port can give today. A `finish` on a MARK
 reaches the IR as a `region` target whose payload is an EMPTY `MeshData` stub
 (`compile.rs`, `{"kind": "provenance", "geo": {"$": "MeshData", "verts": [],
@@ -2228,7 +2233,8 @@ upstream bug, not a gate tolerance. **The exit: compose a weld/union whose
 leaves are SAME-AXIS, SAME-SPAN extrusions as an exact 2D polygon union
 (`CrossSection`, already in the crate and in `csg.rs`'s use) extruded once
 — the degenerate coplanar seam then never reaches the 3D kernel.** The
-`check_operand` gate stays exactly as it is, on every operand.
+`check_operand` gate stayed as it was, on every operand, until 2026-12-28
+(DECISIONS, "The kernel's own output skips the crossing test").
 
 ## The bevel kept no flat interior, so a beveled flush interface lost its advisory — CLOSED for `bench_grinder`, and the DIAGNOSIS was wrong (2026-08-13, corrected 2026-08-14)
 

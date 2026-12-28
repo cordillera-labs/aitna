@@ -1128,6 +1128,21 @@ fn loft_through_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// The sections of a loft (op-sem §3.4): rounded and concave outlines, other vertex
+/// counts, other starts and directions, byte-exact.
+#[test]
+fn loft_sections_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__loft_sections_probe.aitna", "loft_sections_probe");
+}
+#[test]
+fn loft_sections_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__loft_sections_probe.aitna",
+        "loft_sections_probe",
+        "aitna/eval/programs/loft_sections_probe.aitna",
+    );
+}
+
 /// P2S5c CAP charts: `cap_probe` — the END cap of each profile-along-an-axis solid
 /// (cyl/extrude/sweep/loft/revolve-sector) via `_cap_on_solid`->`_cap_chart`
 /// dispatch->`_cap_chart_from`, `_profile_extent` (recursive flat chart / `_geo_aabb`

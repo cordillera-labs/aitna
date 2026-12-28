@@ -443,7 +443,8 @@ night_runner = shape {
         arch_cut(front_x, front_arch, front_r),
         # a little longer than the lens, so that its mesh lines miss those of the skin
         lens_band(-lens_a - 0.0073, lens_a + 0.0073, 0, 1, 0.0063, 0.03) |> thicken(-0.07),
-        mirror(axis: y) of { curtain(0, 0.03) |> thicken(-0.07) },
+        # shallow, so that it stays clear of the lamp pocket under the skin
+        mirror(axis: y) of { curtain(0, 0.010) |> thicken(-0.030) },
         mouth_shape() |> extrude(0.6) |> roty(pi / 2) |> move((nose_x - 0.1, 0, 0)),
         below(nose_x - 0.1, door_end + 0.1),
         side_cut(door_line()), side_cut(clip_end()), side_cut(bumper_line())])),
