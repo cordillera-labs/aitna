@@ -5007,7 +5007,9 @@ its loop:
   A prim walks its vertex indexes down for `disc`, `ngon` and the inner rim of an
   `annulus`, and up for the rest. Any other region follows its face winding.
 - `loft`: the band quad is the one of `bmesh.ops.bridge_loops`, `[b, b_next,
-  a_next, a]`. `realize.rs::bridge_rings` states the direction of the walk.
+  a_next, a]`. `realize.rs::bridge_rings` states the direction of the walk. The
+  sheet between two OPEN paths does not use that operator. Its quad is
+  `[a, a_next, b_next, b]` in both realizers, whatever the direction of the loft.
 
 **A boolean must keep the diagonal.** The EXACT solver removes the diagonal of a
 quad that it cuts. `realize.py::_split_twisted` makes that diagonal an edge of the

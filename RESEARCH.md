@@ -2830,6 +2830,14 @@ So the closed case keeps that alignment, and the chart refuses a `(u, v)` when t
 alignment is not the identity. A chart for the other cases needs a rule for the seam and
 the direction of closed sections first.
 
+**The two realizers wind a closed tube by different rules.** Blender recalculates the
+normals, so a tube faces outward. Rust keeps profile × ruling, which is the side of the
+chart. The two agree for a counter-clockwise profile that is lofted along its normal.
+`loft(circle(0.5), circle(0.4) |> move((0, 0, -1)))` faces outward in Blender and inward
+in Rust. No gate reads the winding of an open mesh (`quad_split.rs` takes the absolute
+volume), and no corpus asset has such a tube. The front side of a loft is an open ruling,
+so this difference stays. An open sheet and a capped solid have no such difference.
+
 **A chart point on a twisted quad does not lie on the triangles.** The chart is the
 bilinear patch, and the realizer splits the quad on one diagonal. The gap is at most
 `|a₀ − a₁ + b₁ − b₀| / 4`. It is a sampling error: more samples make it smaller. Do not
