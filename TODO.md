@@ -10,6 +10,12 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-28 — shading normals from the denoted surface (`feat/smooth-normals`)
+
+The GLB carries `NORMAL` (and `TANGENT` for a normal map), and Blender shows the same
+normals. The rule waits for a ruling (DECISIONS, "The shading normal is the normal of
+the denoted surface"). Next: the tolerance-based resolution settings, a separate PR.
+
 ## 2026-10-24 — the animation keys bind the sliders (MERGED as #42)
 
 PR #41 found that each animation key compiled with every slider at its default.
@@ -156,8 +162,8 @@ table.
   added before merge: normal slopes no longer depend on the bake resolution
   (`texbake::BUMP_GAIN`, `normal_rgb`), every Rust scalar read uses
   `texbake::luminance` (R3), and the generic-GLB byte pins moved for the new
-  trilinear samplers. TECH_DEBT holds its two open gaps (the per-UV-unit bump
-  amplitude, the unchecked green-channel sign).
+  trilinear samplers. Its two gaps (the per-UV-unit bump amplitude, the
+  green-channel sign) are CLOSED.
 - Ratified: R1–R3, R5, R6, R8, R10, R11, R13–R16, R18. Open, and none of
   them blocks step 1: R4 (image alpha), R7 (full material `mix`), R17 (a
   must-understand header).

@@ -2830,3 +2830,31 @@ differ between the two realizers:
 
 **The exit:** align the first corner of the bevel corner fill with Blender's, and
 carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases.
+
+## Shading normals: what the first version does not cover (2026-12-28)
+
+- **The curves are not on the wire.** `Path.pts` alone cannot say "this is a curve", so
+  the realizer reads the exact pieces from memory (`PartNode::curves`). A consumer that
+  starts from the IR JSON (`realize_value`) shades a `sweep` along a `catmull` as a
+  polyline. Exit: put the pieces on the wire in the next major IR release.
+- **The remeshing ops use an angle.** `weld fillet:`, `smoothmin` and a solid `offset`
+  blend by `shade::CREASE_DEG`. Exit: read the gradient of the distance field at each
+  vertex, which is the exact normal there.
+- **A round corner that is not a ball.** A `round` corner of equal radii and square
+  edges is part of a ball, and `shade::corner_ball` finds it from the rim of the patch.
+  Another corner has no closed form here, so its inner normals are the mean of its
+  facets. We measured an error of up to 0.12 on a unit vector for that mean. The strips
+  and the rim of the patch do not use it.
+- **Vertices are not shared across a texture corner.** A textured part writes one vertex
+  per triangle corner, so `NORMAL` costs 36 bytes per triangle there. Exit: index the
+  textured layout.
+- **Blender and Rust differ where their MESHES differ.** The two boolean and bevel
+  kernels cut some corners into other triangles, so a corner of one has no twin in the
+  other, or lies in another facet. Measured: a chamfer over a dome-and-cheek seam
+  (`lib__turret`, 8 corners), slivers of a boolean, and the voxel remeshes. Blender's
+  bevel also makes crossed quads on two parts of `iris_hatch`, whose normal then has
+  no correct side. They were there before the normals, and the GLB does not have them.
+  Exit: none planned. The GLB is the reference picture.
+- **`tangents` does not split a vertex whose triangles share no edge.** The MikkTSpace
+  reference code does. It needs a mesh that touches itself at one point, with the same
+  normal and the same UV there.

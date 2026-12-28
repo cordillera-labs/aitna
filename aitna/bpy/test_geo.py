@@ -21,6 +21,7 @@ if SKILL not in sys.path:
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna.bpy import render as Rnd                  # noqa: E402
 from aitna.bpy import realize as Rz                   # noqa: E402
+from mathutils import Vector                          # noqa: E402
 
 PASS, FAIL = [], []
 
@@ -837,6 +838,171 @@ def test_non_planar_quad_split():
             FAIL.append(f"quad split: parts not realized: {set(g['parts']) - seen}")
     except Exception as exc:
         FAIL.append(f"quad split: raised {type(exc).__name__}: {exc}")
+
+
+def _tri_corners(o):
+    """`(position, triangle normal, shading normal)` of each triangle corner of `o`, in
+    the world frame, by the split that both realizers share, and Blender's own split of
+    a polygon with more corners, which can be concave. It skips a triangle with no width: the rounding of a float32 coordinate decides which side that one shows."""
+    from aitna.bpy import shade as SH
+    import numpy as np
+    me = o.data
+    cn = np.empty(3 * len(me.loops), "f4")
+    me.corner_normals.foreach_get("vector", cn)
+    cn = cn.reshape(-1, 3)
+    mw = o.matrix_world
+    rot = mw.to_3x3().inverted().transposed()
+    out, thin = [], 1e-6 * SH.scale_of(v.co for v in me.vertices)
+    me.calc_loop_triangles()
+    many = {}
+    for t in me.loop_triangles:
+        p = me.polygons[t.polygon_index]
+        if len(p.vertices) > 4:
+            many.setdefault(p.index, []).append([i - p.loop_start for i in t.loops])
+    for p in me.polygons:
+        q = [tuple(mw @ me.vertices[i].co) for i in p.vertices]
+        ns = [tuple((rot @ Vector(cn[i])).normalized()) for i in p.loop_indices]
+        for t in many.get(p.index) or SH.split(q):
+            f = SH.face_normal([q[i] for i in t])
+            if f != (0.0, 0.0, 0.0) and not SH._no_width([q[i] for i in t], thin):
+                out.extend((q[i], f, ns[i]) for i in t)
+    return out
+
+
+def test_shading_normals():
+    """The shading normal is the normal of the denoted surface (DECISIONS): the corners
+    of `aitna/golden/shading_normals.json`, which the Rust realizer wrote, and the closed
+    forms that need no golden."""
+    import json
+    import math
+    from aitna.bpy import shade as SH
+    dist = lambda a, b: math.dist(a, b)
+
+    def build(src):
+        Rnd.clear_scene()
+        nodes = parse(src)
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        return Rnd.build(nodes, {})[0]
+
+    with open(os.path.join(SKILL, "aitna", "golden", "shading_normals.json")) as fh:
+        g = json.load(fh)
+    try:
+        got = {o.name: _tri_corners(o) for o in build("\n".join(g["source"]) + "\n")}
+        for name, want in g["corners"].items():
+            cell = {}
+            for r in got.get(name, ()):
+                cell.setdefault(tuple(round(c * 1e3) for c in r[0]), []).append(r)
+            worst, lost = 0.0, 0
+            for p, f, n in want:
+                k = [round(c * 1e3) for c in p]
+                near = [r for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)
+                        for r in cell.get((k[0] + dx, k[1] + dy, k[2] + dz), ())
+                        if dist(r[0], p) < 3e-5 and dist(r[1], f) < 1e-2]
+                if near:
+                    worst = max(worst, min(dist(r[2], n) for r in near))
+                else:
+                    lost += 1
+            (PASS if want and not lost and worst < 1e-3 else FAIL).append(
+                f"shading normals: {name} agrees with Rust "
+                f"({len(want)} corners, worst {worst:.1e}, {lost} not found)")
+        if set(got) != set(g["corners"]):
+            FAIL.append(f"shading normals: parts {sorted(got)} != golden")
+    except Exception as exc:
+        FAIL.append(f"shading normals: raised {type(exc).__name__}: {exc}")
+
+    unit = lambda a: SH.unit(a)
+    clamp = lambda p: tuple(min(0.4, max(-0.4, c)) for c in p)
+    for name, expr, tol, want in (
+            ("sphere", "sphere(0.7)", 1e-5, lambda p, f: p),
+            ("scaled sphere", "sphere(1) |> scale((1, 2, 0.5))", 1e-5,
+             lambda p, f: (p[0], p[1] / 4, p[2] * 4)),
+            ("cylinder", "cyl(0.3, 1)", 1e-5,
+             lambda p, f: (p[0], p[1], 0) if abs(f[2]) < 0.9 else f),
+            ("box", "box((0, 0, 0), (1, 2, 3))", 1e-6, lambda p, f: f),
+            ("prism", "prism(32, 0.3, 1)", 1e-5, lambda p, f: f),
+            ("chamfered box", "cube(1) |> bevel(0.1)", 1e-5, lambda p, f: f),
+            ("pill", "box((0, 0, 0), (1, 1, 0.2)) |> round(0.1)", 2e-3, lambda p, f:
+             SH.sub(p, (min(0.9, max(0.1, p[0])), min(0.9, max(0.1, p[1])), 0.1))),
+            ("inward shell", "polyline([(0.3, 0, 0), (0.3, 0, 1)]) |> revolve(tau) |> thicken(-0.02)",
+             1e-5, lambda p, f: f if abs(f[2]) > 0.9 else
+             SH.muls((p[0], p[1], 0), 1 if p[0] * f[0] + p[1] * f[1] > 0 else -1)),
+            ("rounded box", "cube(1) |> round(0.1)", 1e-4,
+             lambda p, f: SH.sub(p, clamp(p)))):
+        try:
+            rows = _tri_corners(build(f"t = shape {{\n  part a = {expr}\n}}\n")[0])
+            worst = max(dist(n, unit(want(p, f))) for p, f, n in rows)
+            away = sum(SH.dot(n, f) <= 0.0 for _, f, n in rows)
+            (PASS if worst < tol and not away else FAIL).append(
+                f"shading normals: {name} (worst {worst:.1e}, {away} point away)")
+        except Exception as exc:
+            FAIL.append(f"shading normals: {name}: raised {type(exc).__name__}: {exc}")
+
+
+def test_smooth_normals_do_not_move_a_box_texture():
+    """`_project_by_face` renders a smooth-shaded part with the picture that the flat-shaded
+    part has. The material is an emission, so no shading reaches the pixels. The third
+    render omits the repair and must differ, or the test proves nothing."""
+    import bpy
+    import numpy as np
+    from aitna.bpy import shade as SH
+    try:
+        Rnd.clear_scene()
+        src = "t = shape {\n  part a = sphere(0.5) |> rotate(0.4, (1, 0.3, 0.2))\n}\n"
+        nodes = parse(src)
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        o = Rnd.build(nodes, {})[0][0]
+        img = bpy.data.images.new("grid", 64, 64)
+        yy, xx = np.mgrid[0:64, 0:64] / 63.0
+        img.pixels[:] = np.dstack([xx, yy, (xx * 8 % 1 > 0.5) * 1.0, np.ones_like(xx)]).ravel()
+        mat = bpy.data.materials.new("m")
+        mat.use_nodes = True
+        nt = mat.node_tree
+        nt.nodes.clear()
+        tc, tex = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeTexImage")
+        em, out = nt.nodes.new("ShaderNodeEmission"), nt.nodes.new("ShaderNodeOutputMaterial")
+        tex.image, tex.projection, tex.interpolation = img, "BOX", "Closest"
+        nt.links.new(tc.outputs["Object"], tex.inputs["Vector"])
+        nt.links.new(tex.outputs["Color"], em.inputs["Color"])
+        nt.links.new(em.outputs[0], out.inputs["Surface"])
+        o.data.materials.clear()
+        o.data.materials.append(mat)
+        sc = bpy.context.scene
+        cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+        cam.data.type, cam.data.ortho_scale = "ORTHO", 1.1
+        cam.location, cam.rotation_euler = (2, -2, 2), (0.9553, 0, 0.7854)
+        sc.collection.objects.link(cam)
+        sc.camera = cam
+        sc.render.engine, sc.cycles.samples = "CYCLES", 1
+        sc.cycles.use_denoising = False
+        sc.render.resolution_x = sc.render.resolution_y = 200
+        sc.render.resolution_percentage = 100
+        sc.view_settings.view_transform = "Standard"
+        import tempfile
+
+        def shot():
+            path = os.path.join(tempfile.mkdtemp(), "s.png")
+            sc.render.filepath, sc.render.image_settings.file_format = path, "PNG"
+            bpy.ops.render.render(write_still=True)
+            im = bpy.data.images.load(path)
+            return np.array(im.pixels[:]).reshape(-1, 4)[:, :3]
+
+        smooth = shot()                                  # BOX by the smooth normal
+        twin, sm = o.data.copy(), o.data
+        twin.attributes.remove(twin.attributes[SH.NORMAL_ATTR])
+        twin.polygons.foreach_set("use_smooth", [False] * len(twin.polygons))
+        o.data = twin
+        flat = shot()                                    # BOX by the flat normal
+        o.data = sm
+        Rnd._project_by_face([o])
+        fixed = shot()
+        moved = lambda a: int((np.abs(a - flat).max(axis=1) > 0.02).sum())
+        ok = SH.NORMAL_ATTR in o.data.attributes and moved(fixed) == 0 and moved(smooth) > 20
+        (PASS if ok else FAIL).append(
+            f"box texture under smooth normals: {moved(fixed)} pixels moved "
+            f"({moved(smooth)} without the repair)")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        FAIL.append(f"box texture under smooth normals: raised {type(exc).__name__}: {exc}")
 
 
 def _neck(o):
@@ -5872,6 +6038,8 @@ def main():
     test_instanced_idle_channel()
     test_polygon_realizes()
     test_non_planar_quad_split()
+    test_shading_normals()
+    test_smooth_normals_do_not_move_a_box_texture()
     test_smoothmin_bulges()
     test_weld_coplanarity()
     test_weld_operand_unions()

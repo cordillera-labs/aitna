@@ -73,7 +73,10 @@ pub fn bridge(a: &Mesh, b: &Mesh) -> Mesh {
     let rb = region::merge(b);
     let (ua, ub) = (usable(&ra), usable(&rb));
     let mut out = Mesh::new();
+    out.field.extend(&a.field);
+    out.field.extend(&b.field);
     if ua.is_empty() || ub.is_empty() {
+        out.field = Default::default();
         out.extend(a);
         out.extend(b);
         out.recalc_normals();
@@ -94,8 +97,11 @@ pub fn bridge(a: &Mesh, b: &Mesh) -> Mesh {
     }
     let la = copy_without(&mut out, &ra, a, best.1);
     let lb = copy_without(&mut out, &rb, b, best.2);
+    let first = out.tris.len();
     stitch(&mut out, &la, &lb);
     out.recalc_normals();
+    // the band joins two loops of mesh vertices, and their curves are not known
+    crate::shade::crease(&mut out, first);
     out
 }
 

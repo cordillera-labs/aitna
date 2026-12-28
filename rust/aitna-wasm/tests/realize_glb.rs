@@ -76,13 +76,57 @@ fn glb_parts(g: &Glb) -> Vec<(String, usize, usize)> {
         }
         let idx_count = idx["count"].as_u64().unwrap() as usize;
         assert!(idx_count.is_multiple_of(3), "triangle indices come in triples");
+        // A vertex is written once for each different NORMAL at it, so the file
+        // holds more vertices than the mesh. The mesh vertices are the distinct
+        // positions: the split may repeat a position and never move one.
+        let view = &doc["bufferViews"][pos["bufferView"].as_u64().unwrap() as usize];
+        let off = view["byteOffset"].as_u64().unwrap() as usize;
+        let count = pos["count"].as_u64().unwrap() as usize;
+        let nrm = &doc["accessors"][prim["attributes"]["NORMAL"].as_u64().unwrap() as usize];
+        assert_eq!(nrm["count"], pos["count"], "one normal per vertex");
+        let distinct: std::collections::HashSet<&[u8]> =
+            g.bin[off..off + 12 * count].chunks_exact(12).collect();
         out.push((
             n["name"].as_str().unwrap().to_string(),
-            pos["count"].as_u64().unwrap() as usize,
+            distinct.len(),
             idx_count / 3,
         ));
     }
     out
+}
+
+/// `(name, vertices, distinct f32 positions, triangles)` of each part that the core
+/// realizes for the last shape of `src`.
+fn core_parts(src: &str) -> Vec<(String, usize, usize, usize)> {
+    use aitna_core::ast::StmtKind;
+    let prog = aitna_core::parse(src).expect("parse");
+    let (name, body) = prog
+        .iter()
+        .rev()
+        .find_map(|st| match &st.kind {
+            StmtKind::Shape { name, body, .. } => Some((name.clone(), body.clone())),
+            _ => None,
+        })
+        .unwrap();
+    let ir = aitna_core::compile::compile_static_in(
+        &name,
+        &body,
+        src,
+        None,
+        &Default::default(),
+        &prog,
+        None,
+    )
+    .expect("compile");
+    ir.parts
+        .iter()
+        .filter_map(|p| {
+            let m = aitna_core::realize::realize_part(&p.geo, &p.curves).expect("realize")?;
+            let distinct: std::collections::HashSet<[u32; 3]> =
+                m.pos.iter().map(|p| p.map(|c| (c as f32 + 0.0).to_bits())).collect();
+            Some((p.id.clone(), m.pos.len(), distinct.len(), m.tris.len()))
+        })
+        .collect()
 }
 
 /// The first MESH's POSITION accessor's raw f32 triples, back in Z-up
@@ -128,10 +172,17 @@ fn weld_probe_parts_match_cli() {
         ("mixed", 682, 1348),
         ("cut", 200, 396),
     ];
-    let got = glb_parts(&glb);
+    // The pins count MESH vertices. `mixed` holds two parts that touch, so 96 of its
+    // vertices have the position of another one, and the file alone cannot tell such a
+    // pair from one vertex with two normals. So the pins check the mesh of the core,
+    // and the file must hold the same positions and triangles.
+    let mesh = core_parts(&corpus("eval__programs__weld_probe.aitna"));
     let got_ref: Vec<(&str, usize, usize)> =
-        got.iter().map(|(n, v, t)| (n.as_str(), *v, *t)).collect();
+        mesh.iter().map(|(n, v, _, t)| (n.as_str(), *v, *t)).collect();
     assert_eq!(got_ref, want);
+    let of_mesh: Vec<(String, usize, usize)> =
+        mesh.into_iter().map(|(n, _, d, t)| (n, d, t)).collect();
+    assert_eq!(glb_parts(&glb), of_mesh);
     // every review row realized: `tris` present, no `error`.
     for p in review["parts"].as_array().unwrap() {
         assert!(p.get("error").is_none(), "unexpected error: {p}");
@@ -154,6 +205,105 @@ fn smoothmin_probe_parts_match_cli() {
     let got_ref: Vec<(&str, usize, usize)> =
         got.iter().map(|(n, v, t)| (n.as_str(), *v, *t)).collect();
     assert_eq!(got_ref, want);
+}
+
+/// A vertex is written once for each normal at it: a ball does not split, a
+/// cylinder splits at its two rims, and a box splits at every edge. The mesh that
+/// the review measures does not split at all.
+#[test]
+fn a_vertex_splits_only_at_a_sharp_edge() {
+    let src = "s = shape {\n  part ball = sphere(0.2)\n  part can = cyl(0.1, 0.3) |> move((1, 0, 0))\n  part crate_ = cube(0.2) |> move((2, 0, 0))\n}\n";
+    let out = aitna_wasm::realize_glb(src, "s.aitna", "", None, None);
+    let glb = parse_glb(&out.glb());
+    let written: Vec<u64> = glb.doc["meshes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            let at = &m["primitives"][0]["attributes"];
+            assert!(at["TANGENT"].is_null(), "no normal map, no tangent");
+            glb.doc["accessors"][at["POSITION"].as_u64().unwrap() as usize]["count"]
+                .as_u64()
+                .unwrap()
+        })
+        .collect();
+    let mesh: Vec<(String, usize, usize)> = glb_parts(&glb);
+    let mesh: Vec<usize> = mesh.iter().map(|m| m.1).collect();
+    assert_eq!(mesh, [482, 96, 8]);
+    assert_eq!(written, [482, 192, 24]);
+}
+
+/// `NORMAL` lies in the frame of the mesh and the node carries the pose. So on a
+/// posed joint the node's rotation takes it to the world normal of the ball. A
+/// `scale` is in the mesh, and there the normal is the one of the ellipsoid.
+#[test]
+fn a_posed_and_a_scaled_part_have_the_right_world_normals() {
+    let src = "s = shape {\n  param r: angle in 0..2 = 0.8\n  part ball = sphere(0.2) |> move((0.5, 0, 0))\n  part egg = sphere(0.2) |> scale((1, 2, 0.5)) |> move((2, 0, 0))\n  joint turn = hinge ball to:axis(segment((0, 0, 0), (0, 1, 0))) -> yaw = r\n}\n";
+    let out = aitna_wasm::realize_glb(src, "s.aitna", "", None, None);
+    let g = parse_glb(&out.glb());
+    let nodes = g.doc["nodes"].as_array().unwrap();
+    let arr = |v: &Value, d: &[f32]| -> Vec<f32> {
+        v.as_array().map_or(d.to_vec(), |a| a.iter().map(|x| x.as_f64().unwrap() as f32).collect())
+    };
+    let turn = |q: &[f32], p: [f32; 3]| -> [f32; 3] {
+        let c = |a: [f32; 3], b: [f32; 3]| {
+            [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+        };
+        let u = [q[0], q[1], q[2]];
+        let t = c(u, p).map(|x| 2.0 * x);
+        let s = c(u, t);
+        [0, 1, 2].map(|k| p[k] + q[3] * t[k] + s[k])
+    };
+    // node -> the chain of its parents, the root last
+    let chain = |mut i: usize| {
+        let mut out = vec![i];
+        while let Some(p) = nodes.iter().position(|n| {
+            n["children"].as_array().is_some_and(|c| c.iter().any(|x| x == i as u64))
+        }) {
+            out.push(p);
+            i = p;
+        }
+        out
+    };
+    let mut turned = 0;
+    for (i, n) in nodes.iter().enumerate() {
+        let Some(mi) = n["mesh"].as_u64() else { continue };
+        let at = &g.doc["meshes"][mi as usize]["primitives"][0]["attributes"];
+        let (mut p, mut nn): (Vec<[f32; 3]>, Vec<[f32; 3]>) = {
+            let v = |k: &str| {
+                let a = read_f32(&g, at[k].as_u64().unwrap() as usize);
+                a.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()
+            };
+            (v("POSITION"), v("NORMAL"))
+        };
+        for j in chain(i) {
+            let t = arr(&nodes[j]["translation"], &[0.0; 3]);
+            let q = arr(&nodes[j]["rotation"], &[0.0, 0.0, 0.0, 1.0]);
+            assert!(nodes[j]["scale"].is_null() && nodes[j]["matrix"].is_null());
+            turned += usize::from(q[3].abs() < 0.99);
+            p.iter_mut().for_each(|x| {
+                let y = turn(&q, *x);
+                *x = [0, 1, 2].map(|k| y[k] + t[k]);
+            });
+            nn.iter_mut().for_each(|x| *x = turn(&q, *x));
+        }
+        // Y-up: Aitna (x, y, z) is (x, z, -y)
+        let egg = n["name"] == "egg";
+        let c = if egg { [2.0, 0.0, 0.0] } else { [0.5 * 0.8f32.cos(), -0.5 * 0.8f32.sin(), 0.0] };
+        let w = if egg { [1.0, 4.0, 0.25] } else { [1.0; 3] }; // 1 / axis² of (1, 0.5, 2)
+        let (mut most, mut other) = (0.0f32, 0.0f32);
+        for (p, n) in p.iter().zip(&nn) {
+            let err = |c: [f32; 3]| {
+                let d = [0, 1, 2].map(|k| (p[k] - c[k]) * w[k]);
+                let l = d.iter().map(|x| x * x).sum::<f32>().sqrt();
+                (0..3).map(|k| (d[k] / l - n[k]).abs()).fold(0.0, f32::max)
+            };
+            most = most.max(err(c));
+            other = other.max(err([c[0], -c[1], c[2]]));
+        }
+        assert!(most.min(other) < 1e-4, "{}: {most} {other}", n["name"]);
+    }
+    assert!(turned > 0, "no node carries the pose");
 }
 
 /// cap_probe, a plain prim/cap asset: 10 parts of 8 verts / 12 tris each, and
