@@ -6654,3 +6654,22 @@ limit (`Bvh::depth_beyond`) took the `mechanism` sweep of the corpus from 18.8 s
 10.3 s.
 `f64::mul_add` is a software routine in wasm and on baseline x86-64, so
 `two_product` uses Dekker's splitting inside the safe exponent range.
+
+## Byte-exact IR parity needs Python 3.12 or later (2026-12-28)
+
+`math.hypot` and `math.dist` of CPython 3.10 and 3.11 differ from 3.12 in the last bit
+for some inputs. The Rust twin `vecnorm` ports the later algorithm. A chart position, a
+polyline length and each frame that reads one carry the difference. The effect is not
+always small: issue #2 reports a large one in `orbital_ring`, which is exact on 3.12.
+
+Measured on one Rust binary, over the whole corpus with `grammar_freeze.ir_equiv`:
+
+| Python | exact | mismatched |
+|---|---|---|
+| 3.10 | 415 | 18 |
+| 3.11 | 415 | 18 |
+| 3.12, 3.13 | 433 | 0 |
+
+This is the cause of the standing mismatches in the native CLI job (issue #2): the job
+ran the Python 3.10 of Ubuntu 22.04. The job now installs 3.12. A new corpus asset with
+a mark on a curve failed that job before, although both kernels agreed.
