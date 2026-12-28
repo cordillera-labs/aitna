@@ -2045,7 +2045,7 @@ fn overlap_depth(
     // THE BOX TEST IS PART OF THE PREDICATE, not an optimization. The interior
     // of `y` sits inside `y`'s own box, so a candidate outside that box is
     // outside `y` whatever a parity walk says — and a walk cast from a point on
-    // a degenerate incidence answers arbitrarily. Measured on `sensor_tower`,
+    // a degenerate incidence answers arbitrarily. Measured on the former `sensor_tower`,
     // whose `prism(8, 0.28, …)` shaft runs its vertical edges exactly along the
     // inner wall of its `annulus(0.28, 0.55)` ring: the reference called a
     // point 1.62 BELOW the ring inside it and reported a depth larger than the

@@ -533,6 +533,16 @@ fn as_vec3(v: Option<&Value>) -> [f64; 3] {
     v.and_then(vec3).unwrap_or([0.0, 0.0, 0.0])
 }
 
+/// Does the geo `tree` hold a node that is structurally equal to `x`?
+fn holds_subtree(tree: &Value, x: &Value) -> bool {
+    tree == x
+        || match tree {
+            Value::Array(a) => a.iter().any(|v| holds_subtree(v, x)),
+            Value::Object(o) => o.values().any(|v| holds_subtree(v, x)),
+            _ => false,
+        }
+}
+
 /// Is this value an EMPTY `MeshData` — a relief-sugar finish target?
 fn is_relief_stub(v: &Value) -> bool {
     v.get("$").and_then(Value::as_str) == Some("MeshData")
@@ -947,6 +957,14 @@ pub(crate) fn resolve(
                         .into());
                 }
                 return Ok(narrow(hit));
+            }
+            // The operand must be IN the part. The id of a face is structural here
+            // (`select`, module docs), so an equal primitive of another unit has the
+            // same id: `disc(0.02)` in a lens bore and `disc(0.02)` in an antenna.
+            // A shape-wide region target asks each part, and without this test it
+            // painted the antenna with the finish of the lens.
+            if !holds_subtree(part_geo, &g) {
+                return Ok(Vec::new());
             }
             let geo: Geo = serde_json::from_value(g)
                 .map_err(|e| format!("a provenance target this port cannot read: {e}"))?;
@@ -1570,6 +1588,28 @@ mod tests {
     }
 
     use super::*;
+
+    /// REGRESSION (2026-12-28). `faces from X` must not reach a part that does not
+    /// hold X. The face id is structural, so the `disc(0.02)` of the pin and the
+    /// `disc(0.02)` of the rod have one id, and the finish of the pin painted the
+    /// ends of the rod. On `sensor_tower` a lens finish painted an anemometer.
+    #[test]
+    fn a_provenance_finish_stays_on_the_part_that_holds_the_operand() {
+        let got = resolve_source(
+            "p = shape {\n\
+             \x20 let pin: Solid = disc(0.02) |> extrude(0.5)\n\
+             \x20 part block = cube(0.3) ∪ pin\n\
+             \x20 part rod = disc(0.02) |> extrude(2) |> move((3, 0, 0))\n\
+             \x20 finish all with:material(base_colour: (0, 0, 1))\n\
+             \x20 finish (faces from pin) with:material(base_colour: (1, 0, 0))\n\
+             }\n",
+            "p",
+        );
+        let slots = |id: &str| got.iter().find(|g| g.0 == id).map(|g| g.1.len());
+        // slot 0 is the clay default
+        assert_eq!(slots("block"), Some(3), "the pin keeps its own finish: {got:?}");
+        assert_eq!(slots("rod"), Some(2), "the rod has the base coat alone: {got:?}");
+    }
 
     /// Source → compile → realize → resolve, so the test grades the whole path
     /// the `aitna materials` contract runs, not just one helper.

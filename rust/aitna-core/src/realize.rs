@@ -3789,6 +3789,88 @@ mod tests {
         assert_eq!(realize(&g).unwrap_err(), "unsupported: Geo::SubSurf");
     }
 
+    /// `Xf` of a rotation by `a` radians about X.
+    fn turned_about_x(a: f64, child: Geo) -> Geo {
+        let (c, s) = (libm::cos(a), libm::sin(a));
+        let mat = format!(
+            r#"{{"$":"Mat4","m":[1,0,0,0,0,{c},{ms},0,0,{s},{c},0,0,0,0,1]}}"#,
+            ms = -s
+        );
+        Geo::Xf {
+            mat: Box::new(serde_json::from_str(&mat).expect("matrix fixture")),
+            child: Some(Box::new(child)),
+            place: false,
+        }
+    }
+
+    /// A round boss that stands on a round cap: `cyl(1, 2)` unioned with
+    /// `cyl(0.8, 0.2)` at the centre of its top.
+    fn boss_on_a_cap() -> Geo {
+        serde_json::from_str(
+            r#"{"$":"Op","op":"union",
+                "a":{"$":"Prim","kind":"cyl","params":{"r":1.0,"h":2.0}},
+                "b":{"$":"Xf","mat":{"$":"Mat4","m":[1,0,0,0,0,1,0,0,0,0,1,1,0,0,0,1]},
+                     "child":{"$":"Prim","kind":"cyl","params":{"r":0.8,"h":0.2}}}}"#,
+        )
+        .expect("boss fixture")
+    }
+
+    /// REGRESSION (2026-12-28). A union that a rotation turns and a second
+    /// boolean then reads as its operand: the head of the former
+    /// `sensor_tower`, whose pan and tilt made 6 of the 8 `B-DETACH` builds
+    /// fail with "boolean operand b self-intersects". The rotation must not
+    /// decide whether the asset builds, so every angle must build, and every
+    /// angle must give the volume of the unturned solid.
+    #[test]
+    fn a_turned_union_is_a_clean_operand_of_the_next_boolean() {
+        // a tool wholly inside the turned solid at every angle about X
+        let build = |a: f64| {
+            realize(&Geo::Op {
+                op: "diff".into(),
+                a: Some(Box::new(turned_about_x(a, boss_on_a_cap()))),
+                b: Some(Box::new(box_geo([-0.1; 3], [0.1; 3]))),
+            })
+        };
+        let want = build(0.0).unwrap().unwrap().signed_volume();
+        for k in 1..=40 {
+            let a = 0.05 * k as f64;
+            let m = build(a)
+                .unwrap_or_else(|e| panic!("turned by {a}: {e}"))
+                .unwrap();
+            let got = m.signed_volume();
+            assert!((got - want).abs() < 1e-5, "turned by {a}: {got}, want {want}");
+        }
+    }
+
+    /// The same defect through the fold of a weld.
+    #[test]
+    fn a_turned_union_is_a_clean_item_of_a_welded_operand() {
+        let build = |a: f64| {
+            let weld = Geo::Weld {
+                items: vec![
+                    turned_about_x(a, boss_on_a_cap()),
+                    turned_about_x(a, box_geo([-0.2, -0.2, -3.0], [0.2, 0.2, 0.0])),
+                ],
+                fillet: 0.0,
+            };
+            realize(&Geo::Op {
+                op: "diff".into(),
+                a: Some(Box::new(weld)),
+                b: Some(Box::new(box_geo([-0.1; 3], [0.1; 3]))),
+            })
+        };
+        // the tool turns relative to the weld but stays inside it
+        let want = build(0.0).unwrap().unwrap().signed_volume();
+        for k in 1..=40 {
+            let a = 0.05 * k as f64;
+            let got = build(a)
+                .unwrap_or_else(|e| panic!("turned by {a}: {e}"))
+                .unwrap()
+                .signed_volume();
+            assert!((got - want).abs() < 1e-5, "turned by {a}: {got}, want {want}");
+        }
+    }
+
     // ----------------------------------------------------------------- //
     //  the same-slab extrusion route                                     //
     // ----------------------------------------------------------------- //
