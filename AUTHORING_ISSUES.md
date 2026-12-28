@@ -3180,9 +3180,10 @@ the same. The difference is the number of GLB material slots.
 random sample picks that site, so the Python gate fails on some runs. Replay:
 `python3 -m aitna.test_naming_law --seed=3430152730`.
 
-**Probable cause, not proved.** Python evaluates the `let` once and reuses the value,
-materials included. **Proposed fix.** Decide which grouping `spec/aitna_asset_ir.md`
-means, then make the two kernels agree.
+**STATUS — FIXED (2026-12-28).** Python evaluated the `let` once and reused the value, the
+`mid` of each material included. Each read of the name now gives the unit's own materials a
+new `mid` (`evaluator.py::Env._unit_mids`). A material that the unit receives from the scope
+around it stays shared. Three pairs hold it (`HOLDS`, "AF-150").
 
 ---
 
@@ -3567,6 +3568,7 @@ report the turn.
    assembly also paints the parts of each `planet`, so the unit cannot keep its bronze.
 5. **Edge wear has no field and no selector** (0 lines, but a limit on the look): AF-136,
    and the geometry fields of the composed-appearance plan, step 6.
+
 ---
 
 ## AF-160 — an edit that shortens the source can hide its own checker error (2026-12-28)
