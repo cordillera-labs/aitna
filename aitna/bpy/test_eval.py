@@ -7235,6 +7235,56 @@ def test_ring_ops():
     ok("ring ops: the size bound names the operator", raised.startswith("*:"), raised)
 
 
+def test_copy_limit():
+    # A computed count over the limit drops the part with the count in the message, and
+    # no frame exists before the refusal (AF-145). `tests/copy_limit.rs` holds the same
+    # table for the Rust kernel.
+    def result(layout):
+        src = f"""unit = shape {{ part u = cube(0.1)
+  part w = cube(0.1) |> move((1, 0, 0)) }}
+t = shape {{
+  let n = 100000
+  part base = cube(1)
+  part a = {layout}
+}}"""
+        prog = parse(src)
+        sd = next(x for x in prog if getattr(x, "name", "") == "t")
+        before = len(E.EVAL_SKIPS)
+        parts = dict(E.eval_shape(sd, {}, program=prog))
+        skips = [m for _, name, m in E.EVAL_SKIPS[before:] if name == "a"]
+        del E.EVAL_SKIPS[before:]
+        return ("a" in parts), skips
+
+    over = "`{}` makes {} copies, and the limit is 10000 for one array"
+    nested = ("`{}` makes more than 10000 copies with the arrays inside it, and the limit "
+              "is 10000 for one array")
+    for layout, msg in [
+        ("grid(rows: n, cols: n, gap: 1) of { cube(0.1) }", over.format("grid", 10 ** 10)),
+        ("grid(rows: n * n, cols: n * n) of { cube(0.1) }",
+         over.format("grid", "more than 10^15")),
+        ("linear(count: n, offset: (1, 0, 0)) of { unit() }", over.format("linear", n := 100000)),
+        ("ring(count: n, radius: 1) of { cube(0.1) }", over.format("ring", n)),
+        ("map(count: n) of { cube(0.1) }", over.format("map", n)),
+        ("chain(count: n) of { unit() }", over.format("chain", n)),
+        ("grid(rows: n, cols: 1) on (planar(normal: (0, 0, 1)) on base) of { cube(0.1) }",
+         over.format("grid", n)),
+        ("linear(count: n) on (planar(normal: (0, 0, 1)) on base) of { cube(0.1) }",
+         over.format("linear", n)),
+        ("cube(1) |> panel(rows: n, cols: 1, gap: 0.000001)", over.format("panel", n)),
+        ("cube(1) |> fracture(nx: n)", over.format("fracture", n)),
+        ("linear(count: 101, offset: (0, 1, 0)) of { "
+         "(linear(count: 100, offset: (1, 0, 0)) of { cube(0.1) }) |> move((0, 0, 1)) }",
+         nested.format("linear")),
+        ("linear(count: 5001, offset: (1, 0, 0)) of { unit() }", nested.format("linear")),
+    ]:
+        made, skips = result(layout)
+        ok(f"copy limit: {layout[:40]}", not made and skips == [f"EvalError: E-ARG: {msg}"],
+           f"{made} {skips}")
+    made, skips = result("linear(count: 100, offset: (0, 1, 0)) of { "
+                         "linear(count: 100, offset: (1, 0, 0)) of { cube(0.1) } }")
+    ok("copy limit: 10000 nested copies are legal", made and not skips, f"{skips}")
+
+
 def test_rotation_pivot_about():
     # `about: p` desugars to EXACTLY the pre-centering idiom — T(p)·R·T(−p),
     # the same three `_apply_mat` steps `move((-p)) |> rot |> move(p)` takes
@@ -7415,6 +7465,7 @@ CASES = (
     test_mirror_at,
     test_mirror_oblique_rig,
     test_chart_coord_nonfinite,
+    test_copy_limit,
     test_rotation_pivot_about,
     test_pattern_head,
     test_texture_decode,

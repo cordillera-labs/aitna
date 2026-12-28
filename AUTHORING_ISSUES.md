@@ -3219,3 +3219,22 @@ changed: a file that is not an image shows the marker (it was a flat colour), an
 a WebP or another format that glTF cannot carry. In Python, Blender opened a file that is
 not an image without an error, so `_load_image` now reads the size. An image inside a
 composed texture had its message already (`W-TEX-TREE`).
+
+---
+
+## AF-145 — an array with a large count ends the process
+
+**Kind:** abort · both kernels · (2026-12-28)
+
+**STATUS — DONE (2026-12-28).** `grid(rows: 100000, cols: 100000, gap: 1) of { cube(.1) }`
+ended with "memory allocation of 1360000000000 bytes failed" and an abort. In the browser
+an abort ends the wasm instance.
+
+One array now makes at most 10000 copies (`vocab.MAX_COPIES`, both kernels), the arrays
+inside it included. The largest corpus array has 210. The checker refuses a constant count
+with `E-ARG` and the count. The evaluator refuses a computed count with the same text
+before a frame exists: the Rust compile stops, and Python drops the part with a skip row.
+
+Why 10000: 10000 cubes export in 0.8 s and 160 MB, 40000 in 6 s and 620 MB, and 100000 in
+31 s and 1.5 GB. A limit on copies is not a limit on memory: 10000 spheres take 22 s and
+3.3 GB.

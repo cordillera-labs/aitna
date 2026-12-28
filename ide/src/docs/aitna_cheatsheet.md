@@ -450,6 +450,8 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 
 ### Combinators
 
+One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`.
+
 ```
 radial    radial(count:6, radius:2) of { bolt }   (WORLD XY only — no axis param; for a ring in
             any other plane use `place(ring(count:6, radius:2, at:(0,0,1)))`, whose `at:` IS the axis)

@@ -6388,6 +6388,14 @@ class Checker:
                 self.err("E-ARG", f"`{h}` takes its body under `of`, never `with` — "
                          f"`with` names an APPLIED RESOURCE (a material, a "
                          f"connector). Write `{h}(…) of {{ … }}`", _wb)
+        # A constant count over the limit. The evaluator refuses a computed one.
+        _counts = [self._const(e.pos[slot] if slot is not None and slot < len(e.pos)
+                               else e.named[k] if k in e.named else A.Num(0, 0, val=dflt))
+                   for k, slot, dflt in vocab.COPY_COUNTS.get(h, ())]
+        if _counts and None not in _counts:
+            _over = vocab.copies_over(h, _counts)
+            if _over:
+                self.err("E-ARG", _over, e)
         # A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
         # third axis for gap's z component to price, so a literal 3+-tuple
         # `gap:` is refused loudly rather than silently truncated (`_frames_grid`

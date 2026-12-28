@@ -390,6 +390,38 @@ def shadow_head_msg(kind, name):
             f"Rename it to what it is (e.g. `body`, `chassis`).")
 
 
+# The most copies that one array makes, the arrays inside it included. `vocab.rs`
+# (`MAX_COPIES`) holds the same value. The largest corpus array has 210. Without a limit
+# `grid(rows: 100000, cols: 100000)` asked for 1.4 TB and the process ended.
+MAX_COPIES = 10000
+# The count arguments of each head that makes copies: (name, positional slot, default).
+COPY_COUNTS = {
+    "grid": (("rows", 0, 1), ("cols", 1, 1)),
+    "linear": (("count", 0, 0),), "ring": (("count", 0, 0),),
+    "radial": (("count", 0, 0),), "map": (("count", 0, 0),),
+    "chain": (("count", 0, 0),), "scatter": (("count", None, 12),),
+}
+
+
+def copies_over(head, counts):
+    """The E-ARG message for a `head` that makes the product of `counts` copies, or None
+    when that is within `MAX_COPIES` (`vocab.rs::copies_over` is the Rust twin)."""
+    n, cap = 1, 10 ** 15
+    for c in counts:
+        c = cap + 1 if c != c or c > cap else max(round(c), 0)
+        n = min(n * c, cap + 1)
+    if n <= MAX_COPIES:
+        return None
+    shown = "more than 10^15" if n > cap else str(n)
+    return f"`{head}` makes {shown} copies, and the limit is {MAX_COPIES} for one array"
+
+
+def nested_copies_over(head):
+    """The message for an array that is over `MAX_COPIES` through the arrays inside it."""
+    return (f"`{head}` makes more than {MAX_COPIES} copies with the arrays inside it, and "
+            f"the limit is {MAX_COPIES} for one array")
+
+
 _ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh",
              "eighth", "ninth", "tenth")
 
