@@ -39,8 +39,11 @@ fn ease(x: Scalar, lo: Scalar, hi: Scalar): Scalar = {
 fn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))
 
 # ---- steelwork vocabulary ---------------------------------------------------
-fn bar(a: Vec, b: Vec, r: Scalar): Solid = sweep(ngon(6, r)) along (segment(a, b))
-fn slab(centre: Vec, extent: Vec): Solid = cube(extent) |> move(centre)
+# `soft` is 1 as a float. Steelwork does not need the exact tier, and the float tier
+# evaluates in a fraction of the time.
+let soft: Scalar = varpi / varpi
+fn bar(a: Vec, b: Vec, r: Scalar): Solid = sweep(ngon(6, r * soft)) along (segment(a * soft, b * soft))
+fn slab(centre: Vec, extent: Vec): Solid = cube(extent * soft) |> move(centre * soft)
 # a post, tapered from a lower section to an upper section
 fn taper(foot: Vec, foot_w: Scalar, foot_d: Scalar, head: Vec, head_w: Scalar, head_d: Scalar): Solid = loft(
   quad(foot_w, foot_d) |> move(foot), quad(head_w, head_d) |> move(head))
@@ -55,8 +58,8 @@ fn ladder(a: Vec, b: Vec, across: Vec, rungs: Scalar): Group = group([
   bar(a - across, b - across, 0.0022), bar(a + across, b + across, 0.0022),
   map(count: rungs) of { k: index -> bar(a + (b - a) * ((k + 0.5) / rungs) - across, a + (b - a) * ((k + 0.5) / rungs) + across, 0.0014) }])
 # a wheel or a drum on an axis along X or Y
-fn drum_x(r: Scalar, l: Scalar): Solid = cyl(r, l) |> roty(pi / 2)
-fn drum_y(r: Scalar, l: Scalar): Solid = cyl(r, l) |> rotx(pi / 2)
+fn drum_x(r: Scalar, l: Scalar): Solid = cyl(r * soft, l * soft) |> roty(pi / 2)
+fn drum_y(r: Scalar, l: Scalar): Solid = cyl(r * soft, l * soft) |> rotx(pi / 2)
 
 # ---- colour and materials ---------------------------------------------------
 fn hue_chan(h: Scalar, s: Scalar): Scalar = 1 - s * (0.5 - 0.5 * cos(tau * h))
@@ -154,7 +157,7 @@ crane_tool = shape {
     map(count: when_is(tool, 0)) of { k: index -> group([
       slab((0, 0, -0.045), (0.12, 0.05, 0.03)),
       slab((-0.096, 0, -0.082), (0.01, 0.026, 0.09)), slab((0.096, 0, -0.082), (0.01, 0.026, 0.09)),
-      slab((0, 0, -0.043), (0.2, 0.026, 0.018)),
+      slab((0, 0, -0.043), (0.198, 0.022, 0.018)),
       drum_x(0.008, 0.2) |> move((0, 0, jaw_z))]) },
     map(count: when_is(tool, 1)) of { k: index -> group([
       slab((0, 0, -0.045), (0.09, 0.07, 0.03)), slab((0, 0, -0.072), (0.36, 0.05, 0.026)),
@@ -164,7 +167,7 @@ crane_tool = shape {
         slab((0.297, 0.054, -0.088), (0.012, 0.010, 0.010)), slab((0.297, -0.054, -0.088), (0.012, 0.010, 0.010))]) }]) },
     map(count: when_is(tool, 2)) of { k: index -> group([
       slab((-0.017, 0, -0.065), (0.006, 0.06, 0.075)), slab((0.017, 0, -0.065), (0.006, 0.06, 0.075)),
-      slab((0, 0, -0.034), (0.04, 0.03, 0.012)), drum_x(0.026, 0.02) |> move((0, 0, -0.068)),
+      slab((0, 0, -0.034), (0.038, 0.03, 0.012)), drum_x(0.026, 0.02) |> move((0, 0, -0.068)),
       cyl(0.008, 0.03) |> move((0, 0, -0.112)),
       sweep(disc(0.007)) along (arc((0, 0, 0), 0.022, -pi * 0.9, pi / 2)) |> rotx(pi / 2) |> move((0, 0, -0.148))]) }]) |> move(hang)
   part jaw_front = group([
@@ -182,7 +185,7 @@ crane_tool = shape {
   part cargo_frame = group([
     map(count: when_is(tool, 1) * loaded) of { k: index -> group([
       mirror(axis: x) of { mirror(axis: y) of { slab((0.3, 0.056, -0.1585), (0.012, 0.012, 0.132)) } },
-      mirror(axis: y) of { group([slab((0, 0.0565, -0.0985), (0.6, 0.009, 0.010)), slab((0, 0.0565, -0.2185), (0.6, 0.009, 0.012))]) }]) },
+      mirror(axis: y) of { group([slab((0, 0.0565, -0.0985), (0.6, 0.009, 0.010)), slab((0, 0.0565, -0.2180), (0.6, 0.009, 0.012))]) }]) },
     map(count: when_is(tool, 2) * loaded) of { k: index -> group([
       slab((0, 0, -0.30), (0.17, 0.016, 0.016)),
       bar((-0.080, 0, -0.30), (-0.004, 0, -0.166), 0.003), bar((0.080, 0, -0.30), (0.004, 0, -0.166), 0.003)]) }]) |> move(hang)
@@ -213,7 +216,7 @@ crane_tool = shape {
 crane_cab = shape {
   part shell = group([
     slab((0, 0, -0.008), (0.122, 0.18, 0.016)),
-    slab((0, -0.055, 0.065), (0.12, 0.066, 0.13)),
+    slab((0, -0.055, 0.0655), (0.12, 0.066, 0.129)),
     slab((0, 0.01, 0.012), (0.116, 0.15, 0.024)),
     slab((0, 0.004, 0.137), (0.132, 0.20, 0.014))])
   part trim = group([
@@ -232,7 +235,6 @@ crane_cab = shape {
 
 # The machinery house on the rear of the platform. The origin is the centre of its floor.
 machine_house = shape {
-  param wear: ratio in 0..1 = 0.4
   param paint_hue: ratio in 0..1 = 0.1
   param paint_value: ratio in 0..1 = 0.8
   let house_w: Scalar = 0.34
@@ -260,7 +262,7 @@ machine_house = shape {
   part stacks = group([
     cyl(0.0085, 0.10) |> move((0.085, -0.095, house_h + 0.06)), cyl(0.0085, 0.10) |> move((0.115, -0.095, house_h + 0.06)),
     cyl(0.013, 0.05) |> move((0.085, -0.095, house_h + 0.045)), cyl(0.013, 0.05) |> move((0.115, -0.095, house_h + 0.045))])
-  finish walls with: paint(house_white, wear)
+  finish walls with: flat_paint(house_white)
   finish roof with: flat_paint(hue_rgb(paint_hue, 0.95, paint_value))
   finish louvers with: graphite
   finish roof_kit with: safety_yellow
@@ -300,8 +302,8 @@ harbor_scene = shape {
   let rail_half: Scalar = 0.52 + run_half
   let to_ground: Vec = (0, -(edge + back) / 2, 0)
   part crane_rails = mirror(axis: y) of { group([
-    slab((0, half_gauge, 0.0025), (2 * rail_half, 0.03, 0.005)), slab((0, half_gauge, 0.008), (2 * rail_half, 0.006, 0.010)),
-    slab((0, half_gauge, 0.0135), (2 * rail_half, 0.014, 0.005))]) } |> move(to_ground)
+    slab((0, half_gauge, 0.0025), (2 * rail_half, 0.03, 0.005)), slab((0, half_gauge, 0.008), (2 * rail_half - 0.004, 0.006, 0.010)),
+    slab((0, half_gauge, 0.0135), (2 * rail_half - 0.002, 0.014, 0.005))]) } |> move(to_ground)
   part rail_stops = mirror(axis: x) of { mirror(axis: y) of { group([
     slab((rail_half + 0.02, half_gauge, 0.025), (0.03, 0.05, 0.05)), slab((rail_half + 0.006, half_gauge, 0.036), (0.012, 0.03, 0.02))]) } } |> move(to_ground)
   part markings = group([
@@ -350,9 +352,9 @@ harbor_scene = shape {
     slab(at_drop + (0, 0, 0.165), (0.11, 0.11, 0.05))]) }]) |> move(to_ground)
   part hopper_frame = group([map(count: full * when_is(tool, 0)) of { k: index -> group([
     mirror(axis: x, at: at_drop) of { mirror(axis: y, at: at_drop) of { group([
-      slab(at_drop + (0.18, 0.18, 0.17), (0.018, 0.018, 0.34)), slab(at_drop + (0.18, 0.18, 0.004), (0.036, 0.036, 0.008)),
+      slab(at_drop + (0.18, 0.18, 0.171), (0.018, 0.018, 0.338)), slab(at_drop + (0.18, 0.18, 0.004), (0.036, 0.036, 0.008)),
       bar(at_drop + (0.18, 0.18, 0.03), at_drop + (0.18, 0, 0.19), 0.004), bar(at_drop + (0.18, 0.18, 0.03), at_drop + (0, 0.18, 0.19), 0.004)]) } },
-    mirror(axis: x, at: at_drop) of { slab(at_drop + (0.182, 0, 0.345), (0.014, 0.378, 0.02)) },
+    mirror(axis: x, at: at_drop) of { slab(at_drop + (0.182, 0, 0.345), (0.014, 0.374, 0.02)) },
     mirror(axis: y, at: at_drop) of { slab(at_drop + (0, 0.182, 0.345), (0.35, 0.014, 0.02)) }]) }]) |> move(to_ground)
   part trailer = group([map(count: full * min(1, tool)) of { k: index -> group([
     slab(at_drop + (0, 0, 0.069), (0.64, 0.05, 0.014)), slab(at_drop + (0, 0, 0.0785), (0.64, 0.116, 0.005)),
@@ -364,7 +366,7 @@ harbor_scene = shape {
     slab((x, back + y, 0.0665 + 0.1325 * tier), (0.60, 0.112, 0.124)),
     map(count: 22) of { i: index -> slab((x - 0.273 + 0.026 * i, back + y, 0.0665 + 0.1325 * tier), (0.013, 0.118, 0.104)) },
     slab((x, back + y, 0.0065 + 0.1325 * tier), (0.606, 0.120, 0.011)), slab((x, back + y, 0.1265 + 0.1325 * tier), (0.606, 0.120, 0.011)),
-    mirror(axis: x, at: (x, 0, 0)) of { mirror(axis: y, at: (0, back + y, 0)) of { slab((x + 0.297, back + y + 0.054, 0.0665 + 0.1325 * tier), (0.012, 0.012, 0.130)) } }])
+    mirror(axis: x, at: (x, 0, 0)) of { mirror(axis: y, at: (0, back + y, 0)) of { slab((x + 0.2977, back + y + 0.0547, 0.0665 + 0.1325 * tier), (0.012, 0.012, 0.1318)) } }])
   part boxes_a = group([map(count: full) of { k: index -> group([box_at(0.70, 0.07, 0), box_at(0.70, 0.20, 1)]) }]) |> move(to_ground)
   part boxes_b = group([map(count: full) of { k: index -> box_at(0.70, 0.07, 1) }]) |> move(to_ground)
   part boxes_c = group([map(count: full) of { k: index -> box_at(0.70, 0.20, 0) }]) |> move(to_ground)
@@ -409,9 +411,9 @@ portal_harbor_crane = shape {
   param harbor: index in <0, 1> = 1
   param loaded: index in <0, 1> = 1
   param cycle: angle in 0..tau = 0
+  param blink: ratio in 0..1 = 0.25
 
   # ---- levels ----
-  let soft: Scalar = varpi / varpi  # 1 as a float: the float tier is faster
   let rail_top: Scalar = 0.016 * soft
   let wheel_r: Scalar = 0.024 * soft
   let sill_z: Scalar = rail_top + wheel_r + 0.0754  # underside of the sill beams
@@ -436,15 +438,17 @@ portal_harbor_crane = shape {
   let pick_z: Scalar = 0.13 * when_is(tool, 0) + 0.064 * when_is(tool, 1) + 0.106 * when_is(tool, 2) + tool_drop * soft
   let drop_z: Scalar = 0.375 * when_is(tool, 0) + 0.085 * (when_is(tool, 1) + when_is(tool, 2)) + tool_drop * soft
   let carry_z: Scalar = carry_height + tool_drop * soft
-  # each law reads the clock t = cycle / tau, 0 .. 1
-  fn turn_part(c: angle): Scalar = ease(c / tau, 0.27, 0.48) - ease(c / tau, 0.66, 0.90)
-  fn luff_part(c: angle): Scalar = ease(c / tau, 0.30, 0.47) - ease(c / tau, 0.68, 0.88)
+  # Each law reads the clock in 24ths of the cycle. An exported clip holds 24 keys,
+  # so a phase that starts and ends on a key keeps its shape.
+  fn step(c: angle, start: Scalar, stop: Scalar): Scalar = ease(c * 24 / tau, start, stop)
+  fn turn_part(c: angle): Scalar = step(c, 6, 12) - step(c, 16, 22)
+  fn luff_part(c: angle): Scalar = step(c, 7, 12) - step(c, 16, 21)
   fn slew_at(c: angle): angle = drop_angle * turn_part(c)
-  fn travel_at(c: angle): distance = travel_run * (ease(c / tau, 0.25, 0.46) - ease(c / tau, 0.70, 0.93) - 0.5)
+  fn travel_at(c: angle): distance = travel_run * (step(c, 6, 11) - step(c, 17, 22) - 0.5)
   let travel_shift: distance = travel_at(cycle) - travel_at(0)
   fn reach_at(c: angle): distance = mixn(reach_pick, reach_drop, luff_part(c))
-  fn load_z(c: angle): distance = carry_z - (carry_z - pick_z) * (ease(c / tau, 0.01, 0.12) - ease(c / tau, 0.18, 0.29)) - (carry_z - drop_z) * (ease(c / tau, 0.47, 0.54) - ease(c / tau, 0.60, 0.67))
-  fn jaw_at(c: angle): ratio = 1 - ease(c / tau, 0.12, 0.17) + ease(c / tau, 0.54, 0.59)
+  fn load_z(c: angle): distance = carry_z - (carry_z - pick_z) * (step(c, 0, 3) - step(c, 4, 7)) - (carry_z - drop_z) * (step(c, 12, 14) - step(c, 15, 17))
+  fn jaw_at(c: angle): ratio = 1 - step(c, 3, 4) + step(c, 14, 15)
   fn luff_at(c: angle): angle = acos((reach_at(c) - heel_y - sheave_r) / boom_length)
   fn tip_z(c: angle): distance = heel_z + boom_length * sin(luff_at(c))
   fn rope_at(c: angle): distance = tip_z(c) - load_z(c)
@@ -525,13 +529,17 @@ portal_harbor_crane = shape {
   fn zig(k: Scalar): Scalar = 1 - 2 * mod(k, 2)
   # The lattice is the part that luffs. All else on the boom is authored in boom
   # axes (the heel pin is the origin, +Y runs to the tip) and sits on `on_boom`, the
-  # middle of the upper side. The heel blocks and the neck frame are its outer limits.
-  let boom_seat: Vec = (0, (0.017 + neck + 0.008) / 2, 0.0665)
+  # middle of the upper side. The heel knuckles and the neck frame are its outer limits.
+  let boom_seat: Vec = (0, (neck + 0.008 - 0.031) / 2, 0.0665)
   part lattice = group([
     chord(1, 1), chord(1, -1), chord(-1, 1), chord(-1, -1),
-    slab((0.1, 0.023, 0), (0.018, 0.012, 0.022)), slab((-0.1, 0.023, 0), (0.018, 0.012, 0.022)), slab((0, 0.056, 0), (0.18, 0.016, 0.016)),
+    slab((0, 0.056, 0), (0.18, 0.016, 0.016)),
     slab((0, neck, 0.0605), (0.139, 0.016, 0.012)), slab((0, neck, -0.0605), (0.139, 0.016, 0.012)),
     slab((0.0635, neck, 0), (0.012, 0.016, 0.110)), slab((-0.0635, neck, 0), (0.012, 0.016, 0.110)),
+    # the knuckles, bored for the heel pin
+    mirror(axis: x) of { group([
+      annulus(0.0165, 0.031) |> extrude(0.028) |> move((0, 0, -0.014)) |> roty(pi / 2, about: origin) |> move((0.1, 0, 0)),
+      slab((0.1, 0.045, 0), (0.024, 0.04, 0.030))]) },
     map(count: boom_bays) of { k: index -> group([
       bar(node(1, zig(k), station(k)), node(1, -zig(k), station(k + 1)), 0.0038),
       bar(node(-1, zig(k), station(k)), node(-1, -zig(k), station(k + 1)), 0.0038),
@@ -568,12 +576,7 @@ portal_harbor_crane = shape {
   finish ram_saddle with: graphite
 
   # ======================= the boom head ==========================
-  # knuckles at the heel, and a red and white nose for the airspace
-  part heel_knuckles = mirror(axis: x) of { group([
-    annulus(0.0165, 0.031) |> extrude(0.028) |> move((0, 0, -0.014)) |> roty(pi / 2) |> move((0.1, 0, 0)),
-    slab((0.1, 0.045, 0), (0.024, 0.04, 0.030))]) } |> move(-1 * boom_seat)
-  attach heel_knuckles to:on_boom
-  finish heel_knuckles with: graphite
+  # a red and white nose for the airspace
   fn band(k: Scalar): Scalar = mixn(neck, nose, k / 6)
   fn nose_band(k: Scalar): Group = group([
     bar(node(1, 1, band(k)), node(1, 1, band(k + 1)), 0.0072), bar(node(1, -1, band(k)), node(1, -1, band(k + 1)), 0.0072),
@@ -591,15 +594,16 @@ portal_harbor_crane = shape {
   part boom_head = group([
     mirror(axis: x) of { group([
       slab((0.051, boom_length - 0.022, 0), (0.007, 0.095, 0.054)), slab((0.036, guide_y, 0.045), (0.006, 0.04, 0.05)),
-      slab((0.044, guide_y, 0.0245), (0.020, 0.04, 0.007))]) },
+      slab((0.044, guide_y, 0.0245), (0.020, 0.036, 0.007))]) },
     drum_x(0.008, 0.112) |> move((0, boom_length, 0)), drum_x(0.005, 0.08) |> move((0, guide_y, guide_z)),
     drum_x(0.0185, 0.05) |> move((0, guide_y, guide_z)), bar((0, guide_y + 0.03, 0.02), (0, guide_y + 0.03, 0.12), 0.0018),
     slab((0, guide_y + 0.03, 0.021), (0.1, 0.008, 0.012))]) |> move(-1 * boom_seat)
   attach boom_head to:on_boom
   finish boom_head with: graphite
   let lit: Material = material(base_colour: (0.9, 0.9, 0.85), emission: (1, 0.92, 0.75), emission_strength: 12 * lamp_power, roughness: 0.25)
-  part flood_cases = map(count: 3) of { k: index -> slab((0, station(3 + 3 * k), -half_d(station(3 + 3 * k)) - 0.014), (0.07, 0.022, 0.012)) } |> move(-1 * boom_seat)
-  part flood_lamps = map(count: 3) of { k: index -> slab((0, station(3 + 3 * k), -half_d(station(3 + 3 * k)) - 0.0205), (0.06, 0.016, 0.002)) } |> move(-1 * boom_seat)
+  fn lamp_y(k: Scalar): Scalar = mixn(knee, neck, 0.2 + 0.32 * k)
+  part flood_cases = map(count: 3) of { k: index -> slab((0, lamp_y(k), -half_d(lamp_y(k)) - 0.014), (0.07, 0.022, 0.012)) } |> move(-1 * boom_seat)
+  part flood_lamps = map(count: 3) of { k: index -> slab((0, lamp_y(k), -half_d(lamp_y(k)) - 0.0205), (0.06, 0.016, 0.002)) } |> move(-1 * boom_seat)
   attach flood_cases to:on_boom
   attach flood_lamps to:on_boom
   finish flood_cases with: graphite
@@ -677,7 +681,7 @@ portal_harbor_crane = shape {
   part tower_kit = group([
     ladder((-cab_sign * 0.099, mast_y, 0), (-cab_sign * 0.075, mast_y, tower_height + 0.03), (0, 0.016, 0), 34),
     # the landing at the cab
-    slab((cab_sign * 0.1475, -0.045, 0.398), (0.13, 0.10, 0.006)),
+    slab((cab_sign * 0.1475, -0.047, 0.398), (0.13, 0.10, 0.006)),
     railing((cab_sign * 0.21, -0.093, 0.40), (cab_sign * 0.085, -0.093, 0.40), 4),
     railing((-0.202, 0.10, 0), (-0.202, -0.71, 0), 13), railing((-0.202, -0.71, 0), (0.202, -0.71, 0), 7), railing((0.202, -0.71, 0), (0.202, 0.10, 0), 13),
     ladder((cab_sign * 0.15, -0.0965, 0), (cab_sign * 0.15, -0.0965, 0.44), (0.015, 0, 0), 17)]) |> move(on_plat)
@@ -694,7 +698,7 @@ portal_harbor_crane = shape {
   # the winch: a grooved drum between two holed flanges
   let winch: Vec = (travel_at(0), -0.18, plat_z + 0.24)
   part winch_drum = group([
-    drum_x(0.026, 0.176) |> move(winch),
+    drum_x(0.026, 0.172) |> move(winch),
     map(count: 22) of { k: index -> annulus(0.02, 0.0285) |> extrude(0.0045) |> roty(pi / 2) |> move(winch + (-0.0800 + 0.0073 * k, 0, 0)) },
     map(count: 3) of { k: index -> sheave(0.038) |> extrude(0.004) |> roty(pi / 2) |> move(winch + (-0.088 + 0.086 * k, 0, 0)) }])
   joint winch_turn = hinge winch_drum on slew_drive to:(axis(segment(winch + (-0.1, 0, 0), winch + (0.1, 0, 0)))) -> a = (rope_at(0) - rope_at(cycle)) / 0.028
@@ -706,7 +710,14 @@ portal_harbor_crane = shape {
   attach ballast_way to:(plat_top @ (0.5, 0.5 - 0.33 / 1.04)) by:ballast_way.foot roll:(-pi / 2)
   part ballast = group([map(count: 4) of { k: index -> slab((0, 0, 0.0205 + 0.0415 * k), (0.135, 0.30, 0.040)) }])
   attach ballast to:ballast_way.pad
-  finish ballast with: material(base_colour: mix((0.85, 0.50, 0.01), (0.02, 0.02, 0.022), mask: smoothstep(pattern(wave, pitch: 0.06), 0.45, 0.55)), roughness: 0.5)
+  # hazard chevrons on the outboard face of the ballast, on its first and third block
+  fn chevron(left: Scalar): Solid = polygon([(left, 0.004), (left + 0.021, 0.004), (left + 0.041, 0.0375), (left + 0.020, 0.0375)]) |> extrude(0.0012)
+  part ballast_marks = group([
+    map(count: 6) of { k: index -> chevron(-0.143 + 0.0445 * k) |> rotx(pi / 2) |> rotz(pi / 2) |> move((0.0671, 0, 0)) },
+    map(count: 6) of { k: index -> chevron(-0.143 + 0.0445 * k) |> rotx(pi / 2) |> rotz(pi / 2) |> move((0.0671, 0, 0.083)) }])
+  attach ballast_marks to:ballast_way.pad
+  finish ballast with: safety_yellow
+  finish ballast_marks with: graphite
 
   # the searchlight follows the load
   fn aim_at(c: angle): angle = atan2(load_z(c) - tool_drop / 2 - plat_z - 0.62, reach_at(c) - 0.24) + 0.45
@@ -729,7 +740,7 @@ portal_harbor_crane = shape {
   attach bogie_d to:((planar(normal: (0, 0, -1)) on sill_back) @ (1 - sill_uv, 0.5)) by:bogie_d.foot
   part ring_gear = group([
     cyl(0.150, 0.026) |> move((0, 0, 0.0475)),
-    place(ring(count: 48, radius: 0.150, at: (0, 0, 0.0475))) of { cube((0.012, 0.010, 0.016)) }])
+    place(ring(count: 30, radius: 0.150, at: (0, 0, 0.0475))) of { cube((0.012, 0.014, 0.016)) }])
   attach ring_gear to:(portal_top @ center)
   finish ring_gear with: bright_steel
   # the cable reel, beside the landward sill
@@ -760,7 +771,7 @@ portal_harbor_crane = shape {
   finish portal_kit with: safety_yellow
 
   # ======================= lights ==========================
-  let beacon: Material = material(base_colour: (0.6, 0.02, 0.01), emission: (1, 0.05, 0.02), emission_strength: 1 + 16 * lamp_power * max(0, sin(12 * cycle)))
+  let beacon: Material = material(base_colour: (0.6, 0.02, 0.01), emission: (1, 0.05, 0.02), emission_strength: 1 + 16 * lamp_power * max(0, sin(tau * blink)))
   part red_lamps = group([
     sphere(0.008) |> move((0.035, mast_y, tower_height + 0.165)),
     sphere(0.010) |> move((-0.13, -0.10, 0.216)), sphere(0.010) |> move((0.13, -0.10, 0.216))]) |> move(on_plat)
@@ -778,4 +789,5 @@ portal_harbor_crane = shape {
   attach dock to:((planar(normal: (0, 0, 1)) on apron) @ center)
 
   animate cycle loop period: 24
+  animate blink loop period: 2
 }
