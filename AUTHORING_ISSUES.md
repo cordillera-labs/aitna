@@ -3255,6 +3255,20 @@ The deepest corpus program has 12 and 24. A program at both limits must pass eve
 stage too. In the wasm module it did not, because the stack was 1 MB, so the module now
 links with 8 MB (RESEARCH, "A wasm instance has a 1 MB stack").
 
-**Not fixed.** A chain of nested `linear(count: 1, …) of { … }` bodies takes a time that
-grows fast with the depth in the Python checker or compiler: 25 levels took under a minute
-and 28 levels did not end in 100 s. Rust is fast on both.
+**Not fixed.** The Rust checker takes too long on deeply nested `of { … }` bodies (AF-144).
+
+---
+
+## AF-144 — the Rust checker doubles its time with each nested `of { … }` body
+
+**Kind:** slow · RUST · found with AF-146 (2026-12-28)
+
+**STATUS — OPEN, untriaged.** Not new: main at `6ccf1786` gives the same times.
+`linear(count: 1, offset: (1, 0, 0)) of { … }` in itself, checked with `aitna check`:
+18 levels take 0.6 s, 20 levels 2.5 s, 22 levels 9.4 s. Python takes 0.1 s for 28 levels.
+The corpus nests two or three levels.
+
+**Cause.** `Sem::infer_named_and_clauses` infers the body, and then `Sem::block_elem`
+infers it again for the element sort, so each level doubles the work.
+**Proposed fix.** Infer the body once and keep its type. The order of the diagnostics and
+the `Index` sort of the binder (`closure_ordinal`) must not change.
