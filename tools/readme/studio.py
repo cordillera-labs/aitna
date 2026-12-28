@@ -1,0 +1,140 @@
+"""Render GLBs in one studio: `blender -b -P tools/readme/studio.py -- JOBS.json`.
+
+JOBS.json is a list of jobs. A job is one GLB in one theme:
+  {"glb": path, "out": path.png, "theme": "light" | "dark", "size": [w, h],
+   "samples": n, "camera": {"at": [x, y, z], "look": [x, y, z], "lens": mm},
+   "scale": s, "exposure": stops, "frames": n, "from": i, "step": k}
+`scale` multiplies the model, so that a small model fits the studio of a car.
+With `frames`, the job plays the first animation of the GLB as n pictures, and
+`out` holds a `{}` for the number. `from` and `step` select a part of the n.
+"""
+import json
+import math
+import sys
+
+import bpy
+from mathutils import Vector
+
+THEMES = {
+    # backdrop colour, floor roughness, world light, the power of the softboxes, the watts on the wall
+    "light": {"floor": (0.86, 0.87, 0.89), "rough": 0.35, "world": 0.62, "power": 0.9, "wall": 1300},
+    "dark": {"floor": (0.014, 0.016, 0.022), "rough": 0.20, "world": 0.05, "power": 1.1, "wall": 9000},
+}
+
+
+def plain(name, colour, rough):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    node = mat.node_tree.nodes["Principled BSDF"]
+    node.inputs["Base Color"].default_value = (*colour, 1)
+    node.inputs["Roughness"].default_value = rough
+    return mat
+
+
+def softbox(name, at, look, size, watts, skip=None, only=None):
+    light = bpy.data.lights.new(name, "AREA")
+    light.shape = "RECTANGLE"
+    light.size, light.size_y = size
+    light.energy = watts
+    ob = bpy.data.objects.new(name, light)
+    ob.location = at
+    ob.rotation_euler = (Vector(look) - Vector(at)).to_track_quat("-Z", "Y").to_euler()
+    ob.visible_camera = False
+    ob.visible_glossy = only is None  # the wall light has no mirror image in the floor
+    bpy.context.collection.objects.link(ob)
+    if skip or only:  # `skip` gets no light: this prevents a white patch on a dark floor
+        lit = bpy.data.collections.new(name + " links")
+        lit.objects.link(skip or only)
+        lit.collection_objects[0].light_linking.link_state = "EXCLUDE" if skip else "INCLUDE"
+        ob.light_linking.receiver_collection = lit
+
+
+def studio(theme):
+    look = THEMES[theme]
+    # a floor that curves up into a wall behind the car (+Y is away from the camera)
+    rows = [(-30, 0)] + [(9 + 5 * math.sin(a), 5 - 5 * math.cos(a))
+                         for a in (i * math.pi / 32 for i in range(17))] + [(14, 30)]
+    verts = [(x, y, z) for y, z in rows for x in (-60, 60)]
+    faces = [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(rows) - 1)]
+    mesh = bpy.data.meshes.new("backdrop")
+    mesh.from_pydata(verts, [], faces)
+    mesh.polygons.foreach_set("use_smooth", [True] * len(faces))
+    ob = bpy.data.objects.new("backdrop", mesh)
+    ob.data.materials.append(plain("backdrop", look["floor"], look["rough"]))
+    bpy.context.collection.objects.link(ob)
+    world = bpy.context.scene.world or bpy.data.worlds.new("world")
+    bpy.context.scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs[0].default_value = (1, 1, 1, 1)
+    world.node_tree.nodes["Background"].inputs[1].default_value = look["world"]
+    k = look["power"]
+    skip = ob if theme == "dark" else None
+    softbox("top", (0.3, 0.6, 4.2), (0, 0, 0), (5.5, 1.5), 420 * k, skip)
+    softbox("side", (1.0, -6.5, 2.6), (0.4, 0, 0.5), (7, 0.9), 260 * k, skip)
+    softbox("nose", (-7.0, -1.5, 2.4), (-1, 0, 0.5), (4, 1.2), 240 * k, skip)
+    softbox("rim", (3.0, 5.0, 2.6), (0, 0, 0.7), (6, 0.8), 420 * k, skip)
+    softbox("wall", (10, 5, 9), (10, 14, 1.5), (44, 3), look["wall"], only=ob)
+
+
+def settings(job):
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    c = scene.cycles
+    c.samples = job["samples"]
+    c.use_adaptive_sampling = True
+    c.adaptive_threshold = 0.015
+    c.use_denoising = True
+    c.denoiser = "OPENIMAGEDENOISE"
+    c.max_bounces = 6
+    c.sample_clamp_indirect = 4
+    scene.render.resolution_x, scene.render.resolution_y = job["size"]
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.view_settings.view_transform = "Khronos PBR Neutral"
+    scene.view_settings.exposure = job.get("exposure", 0)
+    scene.render.use_persistent_data = True
+
+
+def camera(spec):
+    cam = bpy.data.cameras.new("cam")
+    cam.lens = spec["lens"]
+    ob = bpy.data.objects.new("cam", cam)
+    ob.location = spec["at"]
+    ob.rotation_euler = (Vector(spec["look"]) - Vector(spec["at"])).to_track_quat("-Z", "Y").to_euler()
+    bpy.context.collection.objects.link(ob)
+    bpy.context.scene.camera = ob
+
+
+def render(job):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=job["glb"])
+    if job.get("scale", 1) != 1:
+        root = bpy.data.objects.new("root", None)
+        bpy.context.collection.objects.link(root)
+        for ob in list(bpy.context.scene.objects):
+            if ob.parent is None and ob is not root:
+                ob.parent = root
+        root.scale = [job["scale"]] * 3
+        bpy.context.view_layer.update()  # then stand the model on the floor
+        root.location.z = -min((ob.matrix_world @ Vector(c)).z for ob in bpy.context.scene.objects
+                               if ob.type == "MESH" for c in ob.bound_box)
+    studio(job["theme"])
+    camera(job["camera"])
+    settings(job)
+    scene = bpy.context.scene
+    n = job.get("frames")
+    if not n:
+        scene.render.filepath = job["out"]
+        bpy.ops.render.render(write_still=True)
+        return
+    # the frames are the loop: the last one is the step before the first
+    first, last = (f(a.frame_range[i] for a in bpy.data.actions) for i, f in ((0, min), (1, max)))
+    for i in range(job["from"], n, job["step"]):
+        at = first + (last - first) * i / n
+        scene.frame_set(int(at), subframe=at % 1)
+        scene.render.filepath = job["out"].format(f"{i:03d}")
+        bpy.ops.render.render(write_still=True)
+
+
+for one in json.load(open(sys.argv[sys.argv.index("--") + 1])):
+    render(one)
