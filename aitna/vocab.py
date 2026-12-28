@@ -164,20 +164,48 @@ def transform_arities(head):
     return None if sig is None else {len(sig)}
 
 
-def hull_arity_error(n):
-    """The E-ARG text for a `hull` with `n` positional args, or None. The checker and the
-    evaluator both raise it (Rust twin: `sem.rs`, the `hull` arm)."""
-    if n <= 1:
+# (fewest, most) operands of a geometry head and its legal form. The subject of a pipe is an
+# operand. A surplus operand was dropped in silence (AF-94, AF-96).
+OPERANDS = {
+    "group": (1, 1, "ONE list: `group([a, b])`"),
+    "hull": (1, 1, "ONE group: `hull([a, b])`"),
+    "bridge": (2, 2, "two solids: `bridge(a, b)`"),
+    "smoothmin": (2, 2, "two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
+    "section": (1, 2, "a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
+    "faces": (1, 1, "ONE solid: `faces(s)` or `faces from s`"),
+    "edges": (1, 1, "ONE solid: `edges(s)` or `edges from s`"),
+    "boundary": (1, 1, "ONE shape: `boundary(s)`"),
+    "fill": (1, 1, "ONE closed shape: `fill(p)`"),
+    "mesh": (1, 1, "ONE solid: `mesh(s)`"),
+    "field": (1, 1, "ONE solid: `field(s)`"),
+    "sweep": (1, 1, "ONE profile: `sweep(p) along r`"),
+    "double_sided": (1, 1, "ONE surface: `s |> double_sided`"),
+    "extrude": (1, 2, "a profile and one height: `p |> extrude(0.2)`"),
+    "thicken": (1, 2, "a surface and one thickness: `s |> thicken(0.04)`"),
+    "shell": (1, 2, "a solid and one thickness: `s |> shell(0.04)`"),
+    "offset": (1, 2, "a shape and one distance: `s |> offset(0.02)`"),
+    "revolve": (1, 2, "a profile and one angle: `p |> revolve(tau)`"),
+    "round": (1, 2, "a shape and one radius: `s |> round(0.02)`"),
+    "bevel": (1, 2, "a shape and one width: `s |> bevel(0.02)`"),
+}
+
+
+def operand_error(head, n, clauses=()):
+    """The E-ARG text for a geometry head with `n` operands, or None when the count is
+    right. The checker and the evaluator both raise it (Rust twin: `sem.rs::operand_error`)."""
+    if head not in OPERANDS:
         return None
-    return (f"`hull` takes ONE group (got {n} args): write the shapes as a list, "
-            "`hull([a, b])`")
+    lo, hi, form = OPERANDS[head]
+    if head in ("faces", "edges") and "from" in clauses:
+        lo = hi = 0                        # `faces from s`: the clause holds the solid
+    return None if lo <= n <= hi else f"`{head}` takes {form} (got {n} operands)"
 
 
 def transform_arity_error(head, n):
     """The E-ARG text for a transform that gets `n` positional args beside its
     subject, or None when the count is right. The checker and the evaluator both
     raise this text (Rust twin: `sem.rs::transform_arity_error`)."""
-    if head == "extrude":       # a build op: a surplus arg is not read
+    if head == "extrude":       # `operand_error` refuses a surplus arg
         return None if n >= 1 else "`extrude` takes a height: `extrude(0.2)` (got 0)"
     arities = transform_arities(head)
     if arities is None or n in arities:

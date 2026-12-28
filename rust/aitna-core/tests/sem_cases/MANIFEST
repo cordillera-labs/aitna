@@ -29,6 +29,8 @@ bezier_arity.aitna E-ARG
 block_let_named_head_captures_nothing.aitna CLEAN
 body_let_holding_a_fn_named_after_head.aitna E-SHADOW-HEAD
 boolean_surface_solid.aitna E-SORT
+boundary_two_args.aitna E-ARG
+bridge_one_arg.aitna E-ARG
 cap_at_enum.aitna E-ARG
 cap_binding_without_host.aitna CLEAN
 cap_call_without_host_beside_let_cap.aitna E-SORT
@@ -61,6 +63,7 @@ extrude_call_missing_height.aitna E-ARG
 extrude_missing_height.aitna E-ARG
 extrude_nonplanar_surface.aitna E-CAP
 extrude_solid.aitna E-SORT
+extrude_two_heights.aitna E-ARG
 faces_from_inline_operand.aitna E-BIND
 faces_from_let_named_cube.aitna CLEAN
 faces_from_part_named_scale.aitna CLEAN
@@ -73,6 +76,7 @@ fn_named_after_transform_head.aitna E-SHADOW-HEAD
 fn_value_ret_sort_inshape.aitna E-SORT
 fn_value_ret_sort_toplevel.aitna E-SORT
 frameset_part_ring.aitna W-FRAMESET-PART
+group_two_args.aitna E-ARG
 hinge_distance_dof.aitna E-DOF
 hull_two_args.aitna E-ARG
 inset_size_3tuple.aitna E-ARG

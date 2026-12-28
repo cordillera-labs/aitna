@@ -2216,6 +2216,16 @@ g = shape {
   emboss m depth: 0.02
 }
 """)
+POS["the fewest and the most operands"] = """
+g = shape {
+  let s: Solid = cube(1)
+  part a = s |> shell |> round |> bevel(0.01)
+  part b = thicken(quad(1)) |> offset(0.01)
+  part c = group([s, s |> move((2, 0, 0))])
+  part d = sweep(disc(0.02)) along (edges from s)
+  part e = grid(rows: 1, cols: 2, gap: 2) of { quad(1) } |> extrude(0.1)
+}
+"""
 POS["round of a flat region"] = """
 g = shape {
   part a = quad(1, 0.3) |> round(0.15) |> extrude(0.1)
@@ -2893,6 +2903,28 @@ hoop = shape {
   part r = annulus(0.07, 0.32) |> revolve(3.43)
 }
 """)
+for _nm, _call in (
+        ("group", "group(cube(1), cube(2))"),
+        ("bridge", "bridge(cube(1), cube(1) |> move((3, 0, 0)), cube(1))"),
+        ("smoothmin", "smoothmin(cube(1), sphere(1), sphere(2), k: 0.1)"),
+        ("smoothmin without operands", "smoothmin()"),
+        ("bridge with one operand", "bridge(cube(1))"),
+        ("thicken without operands", "thicken()"),
+        ("section", "section(cube(1), plane(normal: (0, 0, 1)), cube(1))"),
+        ("faces", "faces(cube(1), cube(1))[0]"),
+        ("fill", "fill(circle(1), circle(2))"),
+        ("sweep", "sweep(disc(0.1), disc(1)) along segment((0, 0, 0), (0, 0, 1))"),
+        ("double_sided", "quad(1) |> double_sided(quad(1))"),
+        ("extrude", "quad(1) |> extrude(1, 2)"),
+        ("thicken", "quad(1) |> thicken(0.1, 0.2)"),
+        ("shell", "cube(1) |> shell(0.1, 0.2)"),
+        ("offset", "cube(1) |> offset(0.1, 0.2)"),
+        ("revolve", "revolve(polyline([(1, 0, 0), (1, 0, 1)]), pi, 2)"),
+        ("round", "cube(1) |> round(0.1, 0.2)"),
+        ("bevel", "cube(1) |> bevel(0.1, 0.2)"),
+        ("boundary", "sweep(disc(0.1)) along boundary(quad(1), quad(2))")):
+    NEG[f"a wrong number of operands is E-ARG: {_nm}"] = (
+        "E-ARG", "asset = shape {\n  part a = " + _call + "\n}\n")
 NEG["hull of two loose shapes is E-ARG"] = ("E-ARG", """
 asset = shape {
   part a = hull(cube(1), sphere(0.4) |> move((2, 0, 0)))

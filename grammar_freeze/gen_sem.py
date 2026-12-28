@@ -834,6 +834,11 @@ BOUNDARY = [
     ("bevel_flat_region", "d = quad(1) |> bevel(0.1) |> extrude(0.1)\n", "W-BEVEL-FLAT"),
     # `hull` takes one group; a second operand was dropped in silence (AF-94)
     ("hull_two_args", "d = hull(cube(1), sphere(1))\n", "E-ARG"),
+    # a surplus or a missing operand (AF-96)
+    ("group_two_args", "d = group(cube(1), cube(2))\n", "E-ARG"),
+    ("extrude_two_heights", "d = quad(1) |> extrude(1, 2)\n", "E-ARG"),
+    ("bridge_one_arg", "d = bridge(cube(1))\n", "E-ARG"),
+    ("boundary_two_args", "d = boundary(quad(1), quad(2))\n", "E-ARG"),
     # W-CONST (a param pinned to a single value isn't a search variable — steer
     # to `let`). Both domain shapes: a one-element choice set, and a continuous
     # range whose bounds resolve equal. Param-statement only (a joint DOF domain

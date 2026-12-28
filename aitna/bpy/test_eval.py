@@ -5723,6 +5723,15 @@ def test_region_round():
                        ("rotz(cube(1), 1, about: center)", "cube(1) |> rotz(1, about: center)")):
         ok(f"the call form {call}",
            IR.geo_to_json(_loft_value(call)) == IR.geo_to_json(_loft_value(pipe)))
+    for e, form in (("group(cube(1), cube(2))", "group([a, b])"),
+                    ("bridge(cube(1))", "bridge(a, b)"), ("smoothmin()", "smoothmin(a, b, k: 0.1)"),
+                    ("cube(1) |> round(0.1, 0.2)", "round(0.02)"),
+                    ("sweep(disc(1), disc(1)) along segment((0, 0, 0), (0, 0, 1))", "along r")):
+        try:
+            _loft_value(e)
+            ok(f"operands: {e} is refused", False)
+        except E.EvalError as exc:
+            ok(f"operands: {e} is refused", "E-ARG" in str(exc) and form in str(exc), str(exc))
     try:
         _loft_value("hull(cube(1), sphere(0.4))")
         ok("hull: a second operand is refused", False)

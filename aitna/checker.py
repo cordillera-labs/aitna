@@ -5143,6 +5143,8 @@ class Checker:
             appearance = self._appearance_arith("-", t, ANY, e, unary=True)
             return t if appearance is None else appearance
         if e.op == "∂":
+            if isinstance(e.operand, A.VecLit):       # `boundary(a, b)`
+                self.err("E-ARG", vocab.operand_error("boundary", len(e.operand.items)), e)
             t = self.infer(e.operand)
             if t.sort == SOLID:
                 # the solid's own boundary surface — incident by definition
@@ -6646,6 +6648,14 @@ class Checker:
                      f"— the positional value after the subject is dropped silently. "
                      f"Name it: `{h} depth:…` (takes: {allowed})", e)
 
+        # a wrong number of operands. A group is mapped by a second call on the same node.
+        if not (e.pos and id(e.pos[0]) in self._elem_override):
+            # `sweep(profile: p)` names its operand
+            msg = vocab.operand_error(h, len(e.pos) + (h == "sweep" and "profile" in e.named),
+                                      e.clause_expr)
+            if msg is not None:
+                self.err("E-ARG", msg, e)
+
         # evaluate named args / clauses for name resolution
         def parg(i):
             return self.infer(e.pos[i]) if i < len(e.pos) else ANY
@@ -7324,10 +7334,6 @@ class Checker:
             return T(SOLID, FIELD)
         if h == "hull":
             t = parg(0)
-            for p in e.pos[1:]: self.infer(p)
-            arity_msg = vocab.hull_arity_error(len(e.pos))
-            if arity_msg is not None:
-                self.err("E-ARG", arity_msg, e)
             return T(SOLID, FIELD, FACES, EDGES)
         if h == "weld":
             # ∪-FOLD into one shape — over a Group OR loose operands (`weld a b`,

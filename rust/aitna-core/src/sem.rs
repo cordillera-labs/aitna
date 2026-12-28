@@ -7198,6 +7198,10 @@ impl Sem {
     /// Surface, a surface's rim a Path, a path's ends a Point. `√`/other → coarse.
     fn infer_unary(&mut self, op: &str, x: &Expr) -> Type {
         let t = self.infer(x);
+        if let (true, ExprKind::Vec(items)) = (matches!(op, "∂" | "boundary"), &x.kind) {
+            // `boundary(a, b)`
+            self.err("E-ARG", operand_error("boundary", items.len(), false).unwrap_or_default());
+        }
         match op {
             "neg" | "-" => self.appearance_arith("-", &t, &Type::new(ANY), true).unwrap_or(t),
             "∂" | "boundary" => match t.sort.as_str() {
@@ -8445,6 +8449,16 @@ impl Sem {
     ) -> Option<Type> {
         let skip_named: &[&str] = if h == "double_sided" { &["front", "back"] } else { &[] };
 
+        // a wrong number of operands. A group is mapped by a second call on the same node.
+        if !pos.first().is_some_and(|p| self.elem_override.contains_key(&expr_id(p))) {
+            // `sweep(profile: p)` names its operand
+            let named_one = h == "sweep" && named.iter().any(|(k, _)| k == "profile");
+            let from = Self::clause(clauses, "from").is_some();
+            if let Some(msg) = operand_error(h, pos.len() + usize::from(named_one), from) {
+                self.err("E-ARG", msg);
+            }
+        }
+
         // group functor-map (§3.5): a per-element unary op over a Group{Uniform}
         // re-types on the element and re-wraps; a heterogeneous group is E-SORT.
         if DISTRIBUTIVE_UNARY.contains(&h)
@@ -9274,13 +9288,6 @@ impl Sem {
             }
             "hull" => {
                 self.parg(pos, 0);
-                for p in pos.iter().skip(1) {
-                    self.infer(p);
-                }
-                if pos.len() > 1 {
-                    self.err("E-ARG", format!("`hull` takes ONE group (got {} args): write the \
-                        shapes as a list, `hull([a, b])`", pos.len()));
-                }
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "weld" => {
@@ -13241,12 +13248,44 @@ fn transform_arity(h: &str) -> Option<usize> {
     }
 }
 
+/// The E-ARG text for a geometry head with `n` operands, or `None` when the count is right
+/// (`vocab.operand_error`). The subject of a pipe is an operand. `from`: the call has a
+/// `from` clause. The checker and the evaluator both raise this text.
+pub(crate) fn operand_error(h: &str, n: usize, from: bool) -> Option<String> {
+    let (lo, hi, form) = match h {
+        "group" => (1, 1, "ONE list: `group([a, b])`"),
+        "hull" => (1, 1, "ONE group: `hull([a, b])`"),
+        "bridge" => (2, 2, "two solids: `bridge(a, b)`"),
+        "smoothmin" => (2, 2, "two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
+        "section" => (1, 2, "a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
+        "faces" => (1, 1, "ONE solid: `faces(s)` or `faces from s`"),
+        "edges" => (1, 1, "ONE solid: `edges(s)` or `edges from s`"),
+        "boundary" => (1, 1, "ONE shape: `boundary(s)`"),
+        "fill" => (1, 1, "ONE closed shape: `fill(p)`"),
+        "mesh" => (1, 1, "ONE solid: `mesh(s)`"),
+        "field" => (1, 1, "ONE solid: `field(s)`"),
+        "sweep" => (1, 1, "ONE profile: `sweep(p) along r`"),
+        "double_sided" => (1, 1, "ONE surface: `s |> double_sided`"),
+        "extrude" => (1, 2, "a profile and one height: `p |> extrude(0.2)`"),
+        "thicken" => (1, 2, "a surface and one thickness: `s |> thicken(0.04)`"),
+        "shell" => (1, 2, "a solid and one thickness: `s |> shell(0.04)`"),
+        "offset" => (1, 2, "a shape and one distance: `s |> offset(0.02)`"),
+        "revolve" => (1, 2, "a profile and one angle: `p |> revolve(tau)`"),
+        "round" => (1, 2, "a shape and one radius: `s |> round(0.02)`"),
+        "bevel" => (1, 2, "a shape and one width: `s |> bevel(0.02)`"),
+        _ => return None,
+    };
+    // `faces from s`: the clause holds the solid
+    let (lo, hi) = if from && matches!(h, "faces" | "edges") { (0, 0) } else { (lo, hi) };
+    (n < lo || n > hi).then(|| format!("`{h}` takes {form} (got {n} operands)"))
+}
+
 /// The E-ARG text for a transform that gets `n` positional args beside its
 /// subject, or `None` when the count is right (`vocab.transform_arity_error`). The
 /// checker and the evaluator both raise this text.
 pub(crate) fn transform_arity_error(h: &str, n: isize) -> Option<String> {
     if h == "extrude" {
-        // a build op: a surplus arg is not read
+        // `operand_error` refuses a surplus arg
         return (n < 1).then(|| "`extrude` takes a height: `extrude(0.2)` (got 0)".to_string());
     }
     if transform_arity(h)? as isize == n {

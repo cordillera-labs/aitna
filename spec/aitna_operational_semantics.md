@@ -2634,6 +2634,7 @@ E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
              receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)
 E-ARG        wrong/unknown keyword for the op (e.g. `gap`/`spread` on a polar combinator);
+             a wrong number of operands of a geometry head (`group(a, b)`, `bridge(a)`);
              a `loft` with neither two profiles nor one written list of two or more
 E-CAP        capability missing (surface on a smoothed solid; loft on open profile;
              metric `gap` on a cone/revolved-shell/sphere; `on` an unCharted surface —

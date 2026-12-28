@@ -2844,24 +2844,33 @@ build in both kernels as the pipe form does.
 
 ---
 
-## AF-96 — other heads drop a surplus argument in silence
+## AF-96 — other heads dropped a surplus argument in silence
 
-**Kind:** silent wrong output, both checkers accept it · found by a probe of each geometry head
+**Kind:** silent wrong output, both checkers accepted it · found by a probe of each geometry head
 with one argument too many (2026-12-28)
 
-**STATUS — OPEN, untriaged.** `hull` is fixed (AF-94).
+**STATUS — FIXED (2026-12-28).** `vocab.OPERANDS` and its twin `sem.rs::operand_error` hold the fewest
+and the most operands of each head, and its legal form. Both checkers and both builds give `E-ARG`
+with the same text, for a surplus operand and for a missing one. The heads: `group`, `hull`,
+`bridge`, `smoothmin`, `section`, `faces`, `edges`, `boundary`, `fill`, `mesh`, `field`, `sweep`,
+`double_sided`, `extrude`, `thicken`, `shell`, `offset`, `revolve`, `round`, `bevel`.
 
-| Form | What it does |
-|---|---|
-| `group(a, b)`, `group([a], b)` | drops `b` |
-| `bridge(a, b, c)`, `smoothmin(a, b, c, k: …)` | drops `c` |
-| `section(s, plane(…), x)`, `faces(s, x)`, `edges(s, x)`, `boundary(s, x)` | drops `x` |
-| `fill(p, x)`, `mesh(s, x)`, `field(s, x)`, `sweep(p, x) along r`, `double_sided(s, x)` | drops `x` |
-| `extrude`, `thicken`, `shell`, `offset`, `revolve`, `round`, `bevel` with one more number | drops it |
+No program in the corpus, the library, the IDE examples, the README or the cheatsheet used a dropped
+argument. AF-97 is the same defect in the flat primitives.
 
-These refuse it already: `move`, `scale`, `rotx`/`roty`/`rotz`, `loft`, `fracture`, `cube`, `panel`,
-`inset`. `weld` and `skin` read all their operands. For `extrude`, a comment in
-`vocab.transform_arity_error` states the choice ("a surplus arg is not read").
+---
 
-**Proposed fix.** One table of the largest count per head in `vocab`, read by both checkers and by
-the evaluator, with `E-ARG`. Measure the corpus first.
+## AF-97 — the flat primitives and some paths drop a surplus argument
+
+**Kind:** silent wrong output, both checkers accept it · found by the probe of AF-96 (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+`disc(1, 2)`, `quad(1, 2, 3)`, `square(1, 2)`, `ngon(5, 1, 2)`, `polygon([…], 2)`,
+`annulus(1, 2, 3)`, `sector(1, 0, 1, 2)`, `circle(1, 2)`, `rect(1, 2, 3)`, `segment(a, b, c)` and
+`arc(c, r, a0, a1, x)` give no diagnostic. The solid primitives (`cube`, `cyl`, `sphere`, …),
+`polyline` and `catmull` give `E-ARG`. `disc()` and `quad()` also pass the checker, and the build
+then fails.
+
+**Proposed fix.** `vocab.PRIM_PARAMS` has the counts. Use the check of the solid primitives for the
+flat ones too.

@@ -667,6 +667,8 @@ class Env:
             # Paths). `∂ (planar on s normal:n)` / `∂ (faces s)[k]` → the face's edge
             # loop. Anything else (a closed solid, already-edge value) passes through —
             # the checker forbids `∂` of a closed shell (no single boundary).
+            if isinstance(n.operand, A.VecLit):
+                self._check_operands("boundary", len(n.operand.items))
             v = self.eval(n.operand)
             if isinstance(v, (G.SurfaceSel, G.Faces)):
                 return G.Edges(child=v, by="boundary")
@@ -1033,6 +1035,7 @@ class Env:
         if h == "then":
             return _easing.then(self.eval(n.pos[0]), self.eval(n.pos[1]))
         # primitive / combinator / build op
+        self._check_operands(h, len(n.pos), n.clause_expr)
         meth = getattr(self, "_call_" + h, None)
         if meth is not None:
             return meth(n)
@@ -2588,6 +2591,7 @@ class Env:
             # built-in and hide it. A `fn` or `shape` of that name never got this
             # far: `Env.__init__` refused it.
             self._maybe_fn(h)
+        self._check_operands(h, len(call.pos) + 1, call.clause_expr)
         meth = getattr(self, "_xf_" + h, None)
         if meth is not None:
             # arity from the SAME single source the checker uses (vocab.TRANSFORM_SIG),
@@ -2612,6 +2616,11 @@ class Env:
                                      "sweep", "loft", "fill", "weld", "smoothmin"):
             return self._build_piped(subj, call)
         raise EvalError(f"unsupported transform '{h}'")
+
+    def _check_operands(self, h: str, n: int, clauses=()):
+        msg = _vocab.operand_error(h, n, clauses)
+        if msg is not None:
+            raise EvalError(f"E-ARG: {msg}")
 
     def _check_transform_arity(self, h: str, n: int):
         msg = _vocab.transform_arity_error(h, n)
@@ -3306,9 +3315,6 @@ class Env:
         return G.Offset(self.eval(n.pos[0]), d)
 
     def _call_hull(self, n: A.Call):
-        msg = _vocab.hull_arity_error(len(n.pos))
-        if msg is not None:
-            raise EvalError(f"E-ARG: {msg}")
         v = self.eval(n.pos[0])
         if isinstance(v, G.Group):
             items = list(v.items)

@@ -2478,6 +2478,7 @@ impl<'a> Env<'a> {
         if word == "along" {
             if let ExprKind::Call { head: h, pos, .. } = &head.kind {
                 if head_name(h)? == "sweep" && !pos.is_empty() {
+                    check_operands("sweep", pos.len())?;
                     let profile = self.eval(&pos[0])?.geo()?;
                     let rail_val = self.eval(arg)?.geo()?;
                     let rail = match rail_val {
@@ -3795,6 +3796,7 @@ impl<'a> Env<'a> {
         // before the transform arms below run the builtin and hide a callable
         // binding of the same name (E-SHADOW-HEAD)
         self.refuse_callable_shadow(head)?;
+        check_operands(head, pos.len() + 1)?;
         check_transform_arity(head, pos.len())?;
         match head {
             // `move`/`rot*`/`rotate`/`scale` keep exact parameters exact (the IR
@@ -4168,6 +4170,7 @@ impl<'a> Env<'a> {
         // A prim's params hold the lowering of each value; with the IR 6.0
         // switch ON, each exact param also rides in `$x` (`Env._prim`).
         let prim = |kind: &str, ps: Vec<(&str, P)>| Ok(Val::Geo(Box::new(prim_geo(kind, ps))));
+        check_operands(head, pos.len())?;
         match head {
             "cube" => {
                 let a = self.parg(pos, named, 0, "size")?;
@@ -5935,6 +5938,15 @@ fn segment_val(a: [f64; 3], b: [f64; 3]) -> Val {
         pts: json!([vec_json(a), vec_json(b)]),
         pieces: vec![Piece::Line { a, b }],
     }))
+}
+
+/// The runtime twin of the checker's E-ARG for a wrong number of operands
+/// (`evaluator.py::_check_operands`).
+fn check_operands(head: &str, n: usize) -> Result<(), String> {
+    match crate::sem::operand_error(head, n, false) {
+        Some(msg) => Err(format!("E-ARG: {msg}")),
+        None => Ok(()),
+    }
 }
 
 /// The runtime twin of the checker's E-ARG for a transform
