@@ -506,7 +506,7 @@
     "aitna/eval/programs/nested_finish_probe.aitna": "58eb502a6eb32c553712855f119783ca26aa2b9336afbac0f865b887640afaf3",
     "aitna/eval/programs/nested_mirror_probe.aitna": "54b2d13df23bb46628200d9593ddf122a6cc95a474ff81cd722dba7c6f3bdc50",
     "aitna/eval/programs/oblique_mirror_probe.aitna": "54bd031e053e9a0443b4c6552364c2cdea10294d80d792b19117cc86936b1661",
-    "aitna/eval/programs/octopod_strider.aitna": "3d82ec67b0c1351db72820804a94527920069640615cf20a243547ca7e535ccb",
+    "aitna/eval/programs/octopod_strider.aitna": "affb8c8d0512b72b27c5d59542df539190d458315de5cd35e04ca820fdf57f6e",
     "aitna/eval/programs/offset_probe.aitna": "2c2f3bfbd4259393b8a5f01a33b1f72f44ca8ae95de0c004b4bbb30ccd44b690",
     "aitna/eval/programs/orbital_dock.aitna": "0d22dc246dd35294c3475c1a9c05738f11ebbecbf5594bb112c0c02772cb65ef",
     "aitna/eval/programs/orbital_ring.aitna": "a1d09eb087c382eb705214cebad1d99f60c7b421d2f0e811821f022258cb310d",
