@@ -305,7 +305,7 @@
     "tower_a__walkway_high": {
       "slots": [
         {
-          "area": 7.7207727,
+          "area": 7.72077269,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -325,12 +325,12 @@
           }
         }
       ],
-      "total_area": 7.7207727
+      "total_area": 7.72077269
     },
     "tower_a__walkway_low": {
       "slots": [
         {
-          "area": 7.84356661,
+          "area": 7.84356659,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -350,12 +350,12 @@
           }
         }
       ],
-      "total_area": 7.84356661
+      "total_area": 7.84356659
     },
     "tower_a__walkway_mid": {
       "slots": [
         {
-          "area": 6.99360566,
+          "area": 6.99360568,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -375,7 +375,7 @@
           }
         }
       ],
-      "total_area": 6.99360566
+      "total_area": 6.99360568
     },
     "tower_b__base_ring": {
       "slots": [
@@ -654,7 +654,7 @@
     "tower_b__walkway_high": {
       "slots": [
         {
-          "area": 6.83653303,
+          "area": 6.83653304,
           "area_fraction": 1.0,
           "name": "aitna_finish.012",
           "pbr": {
@@ -674,12 +674,12 @@
           }
         }
       ],
-      "total_area": 6.83653303
+      "total_area": 6.83653304
     },
     "tower_b__walkway_low": {
       "slots": [
         {
-          "area": 6.93967994,
+          "area": 6.93967996,
           "area_fraction": 1.0,
           "name": "aitna_finish.012",
           "pbr": {
@@ -699,12 +699,12 @@
           }
         }
       ],
-      "total_area": 6.93967994
+      "total_area": 6.93967996
     },
     "tower_b__walkway_mid": {
       "slots": [
         {
-          "area": 6.22571344,
+          "area": 6.22571346,
           "area_fraction": 1.0,
           "name": "aitna_finish.012",
           "pbr": {
@@ -724,7 +724,7 @@
           }
         }
       ],
-      "total_area": 6.22571344
+      "total_area": 6.22571346
     }
   },
   "shape": "cooling_towers"

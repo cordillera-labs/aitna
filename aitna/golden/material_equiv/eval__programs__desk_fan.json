@@ -131,7 +131,7 @@
     "head__rotor": {
       "slots": [
         {
-          "area": 0.0279103692,
+          "area": 0.0279103691,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.0279103692
+      "total_area": 0.0279103691
     }
   },
   "shape": "desk_fan"
