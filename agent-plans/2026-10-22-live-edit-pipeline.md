@@ -537,7 +537,8 @@ Each step is measured against §1 before the next one starts.
    is a function of its input, and its output can be cached by a content hash
    of that input:
    - a part's mesh, keyed by the hash of its IR subtree and the realize
-     settings;
+     settings (BUILT 2026-12-28 for the build session, with the whole input as the
+     key; DECISIONS, "The mesh cache keys a part by its whole payload");
    - a material's bake, keyed by its texture tree, its charts and the bake
      size;
    - a review pair's verdict, keyed by the two parts' hashes.

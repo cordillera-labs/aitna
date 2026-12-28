@@ -5351,6 +5351,26 @@ This amends "A same-slab extrusion group composes in 2-D", which kept
   from finished parts, so a unit test holds the case of a crossing that only an operand
   has.
 
+## The mesh cache keys a part by its whole payload (2026-12-28)
+
+The build session of the IDE keeps the realized mesh of a part from one edit to the
+next (`rust/aitna-wasm/src/realize/mesh_cache.rs`, live-edit plan step 3).
+
+- **The key is the input, not a hash of it.** `realize_part` reads the part's `geo` and
+  its exact `curves`. The key holds the text of both, and a hit compares all of it. So
+  the cache needs no invalidation, and a hit is the mesh that a new realize gives.
+- **The key holds the outer placement.** The realizer moves the operands of a boolean
+  before it cuts them, and the kernel reads f32 positions. The same shape at another
+  placement can get other low bits and other triangles. So two equal parts of one asset
+  are two entries, and the cache speeds up an edit and not a first build. To share them,
+  the realizer must cut in the frame of the part, which changes the output bytes of
+  every build. That is a separate decision.
+- **Two limits.** An entry leaves when the last 2 builds did not use it, which serves an
+  edit and its undo. The store holds at most 128 MB, and an entry larger than that is not
+  stored. The memory of a wasm instance never shrinks.
+- **Only the session reads it.** The one-call entries, the CLI and the review realize each
+  part. The review measures each boolean as it runs, so a hit would hide a crossing.
+
 ## The severity of each `B-` code (RATIFIED by Alex 2026-12-28)
 
 The table is in

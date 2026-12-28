@@ -63,7 +63,7 @@ use aitna_core::profile::Profile;
 use wasm_bindgen::prelude::*;
 
 use super::{
-    assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clip,
+    assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clip, mesh_cache,
     parse_profile, realize_parts, shape_at, timed, Animation, BakeWarm, PartOut, RealizeOut,
     Realized, NO_ENTRY,
 };
@@ -311,7 +311,14 @@ impl BuildSession {
                 &self.path,
             )
             .expect("checked above");
-            self.realized = Some(realize_parts(ir, a.body, a.src, a.base_dir));
+            mesh_cache::begin_build();
+            self.realized = Some(realize_parts(
+                ir,
+                a.body,
+                a.src,
+                a.base_dir,
+                mesh_cache::realize_part_cached,
+            ));
         }
         Ok(prof)
     }

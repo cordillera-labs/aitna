@@ -460,3 +460,102 @@ fn every_corpus_program_matches_the_one_call_path() {
         eprintln!("same  {:>8.3} s  {name}", t.elapsed().as_secs_f64());
     }
 }
+
+/// The GLB, the review and the cache counters `(hits, misses)` of a first frame.
+fn first_frame(src: &str, name: &str, params: &str) -> (Vec<u8>, String, (u64, u64)) {
+    let out = aitna_wasm::BuildSession::new(src, name, params, "{}").realize_rest(None);
+    let t: Value = serde_json::from_str(&out.timings()).unwrap_or_default();
+    let n = |k: &str| t["mesh_cache"][k].as_u64().unwrap_or(0);
+    (out.glb().to_vec(), out.review(), (n("hits"), n("misses")))
+}
+
+/// [`first_frame`] with an empty mesh cache: the cache is one for each thread.
+fn clean_frame(src: &str, name: &str, params: &str) -> (Vec<u8>, String, (u64, u64)) {
+    let (src, name, params) = (src.to_string(), name.to_string(), params.to_string());
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || first_frame(&src, &name, &params))
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// Drive a slider there and back. Each build equals a clean build, and the build
+/// that comes back realizes nothing: a key that misses an input fails here.
+fn there_and_back(name: &str, src: &str, series: &[String; 2]) {
+    let mut n = 0;
+    for (i, params) in [&series[0], &series[1], &series[0], &series[1]].into_iter().enumerate() {
+        let (glb, review, (hits, misses)) = first_frame(src, name, params);
+        let clean = clean_frame(src, name, params);
+        assert!(glb == clean.0, "{name} {params}, build {i}: the GLB differs");
+        assert_eq!(review, clean.1, "{name} {params}, build {i}: the review");
+        assert_eq!(hits + misses, clean.2 .0 + clean.2 .1, "{name}: each part counts once");
+        if i > 1 {
+            assert_eq!(misses, 0, "{name} {params}, build {i}: a value of before is a hit");
+        }
+        n += hits;
+    }
+    assert!(n > 0 || clean_frame(src, name, "").2 == (0, 0), "{name}: no hit at all");
+}
+
+/// The two ends of the domain of each numeric param, from the IR envelope.
+fn slider_values(src: &str, name: &str) -> Vec<[String; 2]> {
+    let ir = aitna_wasm::ir_wire(src, name, "", "{}").unwrap_or_default();
+    let v: Value = serde_json::from_str(&ir).unwrap_or_default();
+    let mut out = Vec::new();
+    for (id, p) in v["asset"]["params"].as_object().into_iter().flatten() {
+        let ends = p["domain"].as_array().and_then(|d| Some((d.first()?, d.last()?)));
+        if let Some((lo, hi)) = ends.filter(|(lo, hi)| lo.is_number() && hi.is_number()) {
+            out.push([lo, hi].map(|x| serde_json::json!({ id: x }).to_string()));
+        }
+    }
+    out
+}
+
+/// One param that reaches one of two parts, a comment that moves each line, and a
+/// curve whose exact pieces the wire does not hold.
+#[test]
+fn the_mesh_cache_changes_no_byte() {
+    let src = "x = shape {\n  param w: distance in 0.05..1 = 0.2\n  \
+               part post = cyl(0.05, 1) ∖ cube(0.06)\n  part body = cube((w, 0.1, 0.1))\n}\n";
+    there_and_back("x.aitna", src, &["{\"w\": 0.3}".into(), "{\"w\": 0.7}".into()]);
+    let a = first_frame(src, "x.aitna", "{\"w\": 0.3}");
+    assert_eq!(a.2, (2, 0));
+    assert_eq!(first_frame(src, "x.aitna", "{\"w\": 0.4}").2, (1, 1), "the post is a hit");
+    let moved = format!("# a comment\n\n{src}");
+    assert_eq!(first_frame(&moved, "x.aitna", "{\"w\": 0.3}").2, (2, 0), "no line in the key");
+
+    for name in ["eval__programs__harbor_crane.aitna", "eval__programs__orbital_dock.aitna"] {
+        let src = corpus(name);
+        let sliders = slider_values(&src, name);
+        assert!(!sliders.is_empty(), "{name}: the fixture has a slider");
+        for series in sliders.iter().take(3) {
+            there_and_back(name, &src, series);
+        }
+    }
+}
+
+#[test]
+#[ignore = "each slider of the whole corpus takes minutes; run it in release with --ignored"]
+fn every_slider_there_and_back_changes_no_byte() {
+    let mut names: Vec<String> = std::fs::read_dir(corpus_dir())
+        .unwrap()
+        .filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().to_string()))
+        .filter(|n| n.ends_with(".aitna"))
+        .collect();
+    names.sort();
+    let mut n = 0;
+    for name in &names {
+        let src = corpus(name);
+        let mut all = slider_values(&src, name);
+        if all.is_empty() {
+            // no slider: the same source again and again
+            all.push(["".into(), "".into()]);
+        }
+        for series in &all {
+            there_and_back(name, &src, series);
+            n += 1;
+        }
+    }
+    eprintln!("{n} series over {} programs", names.len());
+}
