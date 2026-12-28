@@ -142,6 +142,14 @@ def copy_scope(ordinal: int, provider: dict):
         yield None
         return
     c.segments.append(("ordinal", int(ordinal)))
+    if c.segments[0][0] != "part":
+        # A selector (`finish (faces from X)`) evaluates `X` outside every part, so no
+        # part carries this path. The copies of `X` already have their records.
+        try:
+            yield None
+        finally:
+            c.segments.pop()
+        return
     path = join_path(c.segments)
     rec = c.records.get(path)
     if rec is None:

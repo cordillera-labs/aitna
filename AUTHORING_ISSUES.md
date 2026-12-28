@@ -1939,8 +1939,8 @@ One `mesh_equiv` golden moved as well, with Alex's approval: `maintenance_gantry
 `upper__arm__service__inspection_flap`. The old golden held the flap 1.2 above its
 bracket, where the defect left it. Both kernels now put it on the bracket.
 
-**OPEN: the head of `work_lamp` is 0.37 from its hinge.** `B-SEAT` now reports it. The
-asset is not repaired.
+The head of `work_lamp` was 0.37 from its hinge, and the flap of `maintenance_gantry` cut
+into its bracket. Both assets have a new design (2026-12-28), and neither fault is left.
 
 **OPEN, and silent:** a port that is hand-built from literals names no part, so
 its payload stays with the instance as a whole. No diagnostic says so.
@@ -2721,3 +2721,37 @@ does not measure it.
 **Proposed fix.** Drop the translation of `mat @ rot` in both kernels. `place` of
 a moved FrameSet then lands where the author put it, which changes the result of a
 program that compiles today: it needs a ruling.
+
+---
+
+## AF-62 — five things found while two corpus models got a new design
+
+**Kind:** mixed, one repro each · found with `work_lamp` and `maintenance_gantry`
+(2026-12-28)
+
+**STATUS — OPEN, untriaged, except point 5.**
+
+**1. `fill` does not realize.** Both checkers accept `part a = fill(∂ cube(1))`, the
+example of the cheatsheet. Rust drops the part (`EvalError: unsupported head 'fill'`), and
+the Python build gives 0 parts. There is also no way to turn a `polyline` meridian into a `Solid`: a
+closed `revolve` is a `Surface`, so no boolean accepts it.
+
+**2. A mount on `@ center` moves when the host grows.** A ring mounted on the underside of a
+lamp base was concentric. A cord joined to the base on one side then moved the ring by
+0.05, because `planar(…) on base @ center` is the centre of the bounding box. No
+diagnostic said so. Only a render showed it.
+
+**3. A lens through a tilted face is refused in Rust.** A cone and a coaxial cylinder that
+passes through its end face, both turned by `roty(pi / 2 + 0.45)`: the union of two such
+pairs with other solids gives `boolean operand a self-intersects` at 7 of 11 positions
+along Z. The kernel stores float32, so the tilted end face is not flat. The same pair on a
+cardinal axis passes at all 11.
+
+**4. Two rules do not see a relation inside a nested instance.** `B-LOOSE` reports two parts
+that an `attach` or a joint of the sub-shape relates. The id of an anchor two instances
+down also differs: `upper::arm::service::pin_ax` in Python, and
+`upper::arm__service__pin_ax` in Rust. `ir_equiv` fails on it.
+
+**5. `finish (faces from X)` recorded each copy twice — FIXED.** With `X` a distribution,
+the reference evaluated `X` outside every part and wrote a second record with a path such
+as `0`. A record now needs a part at the root of its path.

@@ -1739,6 +1739,25 @@ def test_instance_records_solar_field():
            _ref_dict(sel.call_source_ref) if sel and sel.call_source_ref else None)
 
 
+_FINISH_FROM_DISTRIBUTION = '''
+plate = shape {
+  let studs: Solid = weld(ring(count: 3, radius: 0.1) of { cube(0.02) })
+  part body = cube(0.3) ∪ studs
+  finish (faces from studs) with:material(base_colour: (1, 0, 0))
+}
+'''
+
+
+def test_instance_records_finish_selector():
+    # `finish (faces from X)` evaluates X outside every part: no second record.
+    nodes = parse(_FINISH_FROM_DISTRIBUTION)
+    a = ir.compile_ir(nodes[0], {}, program=nodes, source="inline.aitna",
+                      instance_records=True)
+    got = [r.path for r in a.instance_records]
+    _check("a finish selector adds no instance record",
+           got == [f"body::{i}" for i in range(3)], got)
+
+
 def test_instance_records_nested_distribution():
     # Nesting composes: a distribution INSIDE an instanced sub-shape extends the
     # enclosing copy's path, so one stamp inside a nested distribution is
@@ -1948,6 +1967,7 @@ def main():
               test_material_identity_tokens,
               test_instance_records_solar_field,
               test_instance_records_nested_distribution,
+              test_instance_records_finish_selector,
               test_instance_records_are_opt_in,
               test_service_tracks_bind_params,
               test_axis_of_a_named_line,
