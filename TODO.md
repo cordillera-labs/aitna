@@ -37,7 +37,7 @@ others. It needs a partial edge that builds, and an eval round for the spelling.
 - **No Rust build.** A throwaway script exported 2,000 generated programs with the CLI
   (37 s). Rust did not build 580 of the 1,782 programs that its checker accepts. About 65 of the 580
   are refusals of the geometry, with a reason: a sweep that folds, an open operand. The
-  rest are constructs that the export does not have. The largest groups are `chain(…) of` (290),
+  rest are constructs that the export does not have. The largest groups are two forms of `chain` (290: a chain of a plain solid, and a pipe after a chain; a chain of jointed links builds),
   `f.origin` of a lambda frame (104), a layout or a seat on `surface.back` (54), `inset`
   (20) and `map` of a collection (17). `hull` (3) lands with #87.
 - **The generator is old.** `--coverage` reports 76 of 76, but that list is written by
