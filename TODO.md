@@ -45,10 +45,16 @@ others. It needs a partial edge that builds, and an eval round for the spelling.
   `pattern`, `mix`, `if`, `fillet:`, `faces from`, selective `bevel`, `count` choice, `°`,
   port or import, and no mathematical function except those of the rigs.
 - **It runs nowhere by itself.** No workflow and no gate calls it.
+- **The two kernels are compared on hand-written files only.** `ir_equiv` compares the
+  IR of Python and Rust and needs no Blender for most programs, but it reads the corpus. A
+  throwaway run on the same 2,000 seeds gave 1,228 equal shapes, 497 that Rust does not
+  compile, and 279 different ones. The two large groups, one program of each opened:
+  a part that Rust drops (123; `skin`, and `aitna export glb` prints no warning and
+  returns 0), and a `connect` over a moved ring (112; AF-61, which needs a ruling).
 
 The work, in this order:
 
-1. A Rust build lane, in CI with fixed seeds, and a longer run with new seeds each night.
+1. A Rust build lane and an IR comparison of the two kernels, in CI with fixed seeds, and a longer run with new seeds each night.
 2. Close the groups above, or make the CHECKER refuse them with a reason.
 3. Derive the coverage list from `vocab.py`, so a new word that no program uses is red.
 4. Generate the newer constructs, and `@` with a point and with a range on every value that
