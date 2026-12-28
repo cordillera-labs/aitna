@@ -6,8 +6,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  parseSeed, planSheet, unitValue, valueText, variantAccepts,
+  parseSeed, planSheet, refuseValues, unitValue, valueText, variantAccepts,
 } from "../../src/sheet/sampler.js";
+import { sheetRequest, sheetRow } from "../../src/sheet/agent.js";
 import { describeVariant } from "../../src/variants.js";
 
 const PARAMS = {
@@ -175,4 +176,33 @@ test("seeds are whole 32-bit numbers, and captions use the authored choice names
   const size = describeVariant("size", PARAMS.size);
   assert.equal(valueText(size, 3), "large one");
   assert.equal(valueText(describeVariant("height", PARAMS.height), 1.23456789), "1.2346");
+});
+
+test("values from a caller stay in the domain, and never move a lock", () => {
+  const refuse = (values) => refuseValues(PARAMS, new Set(["height"]), { height: 1.1 }, values);
+  assert.equal(refuse({ ribs: 5, teeth: 20, height: 1.1 }), "");
+  assert.match(refuse({ height: 1.2 }), /height is locked at 1\.1/);
+  assert.match(refuse({ ribs: 25 }), /outside its domain: 2\.\.24/);
+  assert.match(refuse({ ribs: 5.5 }), /outside its domain/);
+  assert.match(refuse({ teeth: 13 }), /12, 16, 20/);
+  assert.match(refuse({ ribs: "5" }), /outside its domain/);
+  assert.match(refuse({ girth: 1 }), /no parameter named girth.*height, ribs/);
+  assert.match(refuse(null), /object/);
+});
+
+test("a sheet request fills its defaults and refuses what a sheet cannot do", () => {
+  const model = { params: PARAMS, locked: new Set(["height"]), overrides: {} };
+  assert.deepEqual(sheetRequest({}, model), { count: 9, seed: 1, mode: "random", pins: {} });
+  assert.match(sheetRequest({ count: 17 }, model).error, /1 to 16/);
+  assert.match(sheetRequest({ seed: -1 }, model).error, /seed/);
+  assert.match(sheetRequest({ mode: "all" }, model).error, /random, extremes, near/);
+  assert.match(sheetRequest({ pin: { height: 1 } }, model).error, /locked/);
+});
+
+test("a sheet row states the number, the result, the values and the reason", () => {
+  assert.equal(sheetRow({ index: 0, state: "built", overrides: {}, reason: "", warning: "" }),
+    "1 built | all defaults");
+  assert.equal(sheetRow({ index: 4, state: "refused", overrides: { ribs: 5, height: 1.2 },
+    reason: "where a > b\nwhere c > d", warning: "" }),
+  "5 refused | ribs=5 height=1.2 | where a > b; where c > d");
 });

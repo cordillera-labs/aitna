@@ -88,6 +88,28 @@ export function variantAccepts(variant, value) {
     && (variant.max == null || value <= variant.max);
 }
 
+/**
+ * Check values that a caller wants to set. Answers "" or the reason for a refusal.
+ * A caller never moves a locked parameter and never leaves a declared domain.
+ */
+export function refuseValues(params, locked, overrides, values) {
+  if (!values || typeof values !== "object" || Array.isArray(values))
+    return "give an object of parameter names and numbers";
+  for (const [name, value] of Object.entries(values)) {
+    if (!owns(params, name))
+      return `no parameter named ${name}; the parameters are ${Object.keys(params).join(", ") || "none"}`;
+    const variant = describeVariant(name, params[name], overrides);
+    if (locked.has(name) && value !== variant.value)
+      return `${name} is locked at ${variant.value} by the user`;
+    if (!variantAccepts(variant, value)) {
+      return `${name} = ${value} is outside its domain: ${variant.type === "choice"
+        ? variant.options.map((option) => option.value).join(", ")
+        : variant.min == null ? variant.type : `${variant.min}..${variant.max}`}`;
+    }
+  }
+  return "";
+}
+
 /** One value as a caption shows it: an authored choice name, or a short number. */
 export function valueText(variant, value) {
   const named = variant?.options?.find((option) => option.value === value);

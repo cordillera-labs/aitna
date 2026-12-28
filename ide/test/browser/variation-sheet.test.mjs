@@ -166,3 +166,31 @@ test("a sheet can be cancelled, and the ready cells stay", TIMEOUT, async (t) =>
   assert.equal(await page.locator(".sheet-go").isVisible(), true);
   assert.deepEqual(await live(page), before);
 });
+
+test("the agent's sheet and preview values respect the locks and never edit the source",
+  TIMEOUT, async (t) => {
+    const page = await harness.newPage(t);
+    await openSource(page, "ruled_box", RULED);
+    const host = (name, input) => page.evaluate(([tool, args]) =>
+      window.__ideTest.agentHost[tool](args), [name, input]);
+    const { source } = await live(page);
+
+    const answer = await host("sampleSheet", { count: 5, seed: 1, pin: { lid: 0.45 } });
+    assert.equal(answer.ok, true, answer.error);
+    assert.equal(answer.rows.length, 5);
+    for (const row of answer.rows) assert.match(row, /^\d (built|refused) \| .*lid=0\.45/);
+    assert.ok(answer.rows.some((row) => /refused .* where lid > body/.test(row)));
+    assert.match(answer.image.base64, /^iVBOR/, "the contact sheet is not a PNG");
+    assert.equal((await sheet(page)).cells.length, 5, "the user sees the agent's sheet");
+
+    const set = await host("setParams", { body: 0.6 });
+    assert.equal(set.ok, true, set.error);
+    assert.equal(set.params.find((param) => param.name === "body").value, 0.6);
+    await page.click('#variants-view .variant-item[data-param="body"] .variant-lock');
+    assert.match((await host("setParams", { body: 0.7, lid: 0.9 })).error, /body is locked/);
+    assert.match((await host("sampleSheet", { pin: { body: 0.7 } })).error, /body is locked/);
+    assert.match((await host("setParams", { lid: 3 })).error, /outside its domain/);
+    const after = await live(page);
+    assert.deepEqual(after.params, { body: 0.6 }, "a refused call changed a value");
+    assert.equal(after.source, source);
+  });

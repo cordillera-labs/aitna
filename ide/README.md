@@ -273,6 +273,10 @@ browser's limit. It keeps the models until the sheet is complete, because a late
 variant can change the shared framing, and then releases them all. A cell has four
 times the time limit of a live build, because the cells share the machine.
 
+The agent has the same sheet: `sample_sheet` builds it in the tab and answers one
+image and one text row for each cell. `set_params` sets preview values. Neither
+tool edits the source or moves a parameter that the user locked.
+
 ## Export
 
 `export glb` builds the current design through the SAME browser realizer the
@@ -374,8 +378,8 @@ would stall diagnostics for its whole run.
 - `src/core-worker.js` — the wasm boundary, in a Web Worker. Two instances: the
   compile worker and the build worker. A variation sheet starts more, for itself.
 - `src/sheet/` — the variation sheet: `sampler.js` (pure: a seed to values),
-  `engine.js` (the workers), `render-worker.js` (the images) and `panel.js` (the
-  view).
+  `engine.js` (the workers), `render-worker.js` (the images), `panel.js` (the view)
+  and `agent.js` (the agent's tools).
 - `src/workspace.js` — the browser-storage seam for designs.
 - `src/share.js` — share-by-URL encode/decode (deflate-raw + base64url); plain
   JS over Web Streams, so it runs unchanged under node

@@ -43,7 +43,8 @@ import {
   describeVariant, pendingVariantValues, renderVariants, sampleVariant,
 } from "./variants.js";
 import { createSheetPanel } from "./sheet/panel.js";
-import { variantAccepts } from "./sheet/sampler.js";
+import { sampleSheet } from "./sheet/agent.js";
+import { refuseValues, variantAccepts } from "./sheet/sampler.js";
 import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
@@ -5885,6 +5886,27 @@ const agentHost = {
     }
     return { ok: false, error: "give either a channel with a phase, or a joint with a value" };
   },
+
+  // The preview values, on the sliders' own path: no source edit, and a lock of
+  // the user holds. All the values apply, or none.
+  async setParams(values) {
+    const model = sheetHost.model();
+    if (!model.ok) return { ok: false, error: model.reason };
+    const refusal = refuseValues(model.params, model.locked, paramVals, values);
+    if (refusal) return { ok: false, error: refusal };
+    if (applyVariantOverrides({ ...paramVals, ...values }) === null)
+      return { ok: false, error: "the model cannot change now" };
+    clearTimeout(variantCompileTimer);
+    variantCompileTimer = null;
+    await recompile();
+    if (renderState.failed) return { ok: false, error: `the values are set, but the model did not build: ${$("pill-build").textContent}` };
+    return { ok: true, params: Object.entries(variantParams()).map(([name, meta]) => {
+      const { value, defaultValue } = describeVariant(name, meta, paramVals);
+      return { name, value, default: defaultValue, locked: variantLockSet().has(name) };
+    }) };
+  },
+
+  sampleSheet: (input) => sampleSheet(sheetPanel, sheetHost.model(), input),
 
   // The parity screenshot path (Part A gap 3), returned as a base64 image block
   // rather than a download.
