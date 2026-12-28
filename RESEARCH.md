@@ -6854,3 +6854,12 @@ random hulls of 2 to 4 curved shapes, 46 volumes agreed with the Rust kernel to 
 were too small by 1.1e-5 and 5.6e-5. The Rust hull holds every point of its operands
 (`tests/hull_op.rs`). The mesh gate allows 1e-4, so both pass. If a hull part fails the gate
 on its volume, compare the vertex counts before you look for a defect in `hull.rs`.
+
+## A full bake moves goldens that a bake of one asset reproduces (2026-12-28)
+
+`mesh_equiv.py --bake-goldens` over the corpus changed 17 goldens, and `material_equiv.py`
+changed 26. None of these assets uses the changed code. Most moves were below 1e-5, and one
+part of `fuel_depot` got another Euler number. `--bake-check --only <asset>` reproduced each
+of the 43 committed files exactly, on the same branch. The cause is not known: other jobs used
+all the cores during the full bake. So read `git diff` after a full bake, and check each moved
+file with `--only` before you commit it or blame the change.
