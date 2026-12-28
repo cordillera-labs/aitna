@@ -658,6 +658,24 @@ pub struct Env<'a> {
     /// not 0, an inner call can reach another declaration than the one the memo
     /// read, so [`Env::call_user_fn`] does not use the memo.
     local_fns: usize,
+    /// The further values of the shape's params that the harvest evaluates the
+    /// arguments of an instance at.
+    pub(crate) lanes: Option<Rc<Lanes>>,
+}
+
+/// More values of some params of a shape, one LANE for each. A compile gives the
+/// rest of each joint at each lane beside the compile itself
+/// ([`crate::compile::joint_rests`]).
+pub(crate) struct Lanes {
+    pub(crate) params: Vec<String>,
+    /// The values that the compile itself binds.
+    pub(crate) first: Vec<Num>,
+    /// Per lane, the value of each of `params`.
+    pub(crate) more: Vec<Vec<Num>>,
+    /// The `let`s of the shape that read one of `params`.
+    pub(crate) lets: HashSet<String>,
+    /// `params` and `lets`.
+    pub(crate) names: HashSet<String>,
 }
 
 /// The angle unit a literal carries: the slot of its value in [`Env::lits`].
@@ -758,6 +776,7 @@ impl<'a> Env<'a> {
             memo: FnMemo::default(),
             fn_ids,
             local_fns: 0,
+            lanes: None,
         }
     }
 
@@ -1124,16 +1143,27 @@ impl<'a> Env<'a> {
         (self.cache.clone(), self.cache_file.clone())
     }
 
-    /// Give the `param` `name` another value. `readers` are the names whose value
-    /// reads it ([`crate::dof_reach::dof_only`]); their memo entries go. The rest
-    /// of the environment stays, so the caller must know that nothing else read
-    /// the old value.
-    pub(crate) fn rebind(&mut self, name: &str, v: Num, readers: &HashSet<String>) {
-        self.binding.insert(name.to_string(), v);
+    /// Give the params of `l` the values of one lane. The memo entries of
+    /// [`Lanes::lets`] go. The rest of the environment stays, so the caller must know
+    /// that nothing else read the old values ([`crate::dof_reach::dof_only`]).
+    pub(crate) fn rebind(&mut self, l: &Lanes, values: &[Num]) {
+        for (n, v) in l.params.iter().zip(values) {
+            self.binding.insert(n.clone(), v.clone());
+        }
         self.memo.forget_scoped();
-        for n in readers {
+        for n in &l.lets {
             self.cache.remove(n);
         }
+    }
+
+    /// How many memo entries stay valid when the params of `l` change.
+    pub(crate) fn kept_entries(&self, l: &Lanes) -> usize {
+        self.cache.keys().filter(|n| !l.lets.contains(*n)).count() + self.cache_file.len()
+    }
+
+    /// Bind `name` again in the local frame `at`, and return the old value.
+    pub(crate) fn rebind_local(&mut self, at: usize, name: &str, v: Val) -> Option<Val> {
+        self.locals.rebind(at, name, v)
     }
 
     /// Restore a [`Env::memo_snapshot`].

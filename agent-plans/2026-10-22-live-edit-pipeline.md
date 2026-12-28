@@ -19,6 +19,8 @@ stale mark, and the progressive render. On `kalliope` the P1 p95 fell from
 message, so a new edit cancels a full bake between two materials. For
 `solar_concentrator`, an edit during the full bake now draws its first frame
 5.0 to 5.5 s later (before: 19.6 to 25.4 s); the measurement is §2.3.
+**The first frame before the motion (goal of 2026-12-28) is BUILT** on
+`perf/first-frame-before-tracks`: the measurement is §2.3.1.
 
 ---
 
@@ -271,6 +273,49 @@ The browser test `an edit cancels a full bake between two materials`
 (`ide/test/browser/live-edit.test.mjs`) grades the cancel: on
 `tex_patterns_probe` the full bake takes 8.0 s, and the new first frame comes
 7.0 s before the old full bake would have ended.
+
+### 2.3.1 The first frame before the motion (2026-12-28, a 4-core container, evidence only)
+
+**The change.** The IDE draws the first frame from the meshes at the rest pose
+(`BuildSession::realize_rest`), and it asks for the motion after that. The motion is
+the table that poses the coupled joints and the clip of the GLB. Both read one set of
+joint rests (`anim::Motion`), which one compile makes for all keys where the clock
+moves joints alone, also inside an instance (`compile::joint_rests`). Where that does
+not hold, `motion_step` runs one compile for each worker message, and a newer edit
+stops the rest. No clock of the corpus needs it.
+
+**Measurement.** Headless Chromium with SwiftShader, each program in a fresh page. A
+cell holds the range of two or three runs, or one run. "Motion" is the first frame that
+the table poses; before the change, it was the first frame. The param change is one
+slider to another value of its domain. Seconds. An example with no coupled joint has no
+motion of its own.
+
+| Example | First frame before | First frame | Motion | Param change: first frame before | First frame | Motion |
+|---|---|---|---|---|---|---|
+| `portal_harbor_crane` | 6.98-8.80 | 1.14-1.35 | 1.44-1.64 | 7.87-8.09 | 0.57-0.66 | 0.91-0.98 |
+| `sensor_tower` | 8.83 | 2.39-2.99 | 2.61-3.27 | no param | | |
+| `solar_concentrator` | 2.72-2.77 | 0.55-0.64 | 0.83-0.89 | 2.23 | 0.25-0.34 | 0.42-0.54 |
+| `hexapod` | 0.39-0.44 | 0.16-0.18 | 0.18-0.31 | no param | | |
+| `gear_spinner_beacon` | 0.31 | 0.35-0.37 | | 0.20 | 0.17-0.28 | |
+| `gyro_gimbal` | 0.19 | 0.21-0.22 | | no param | | |
+| `spectrum_ring` | 0.17 | 0.15-0.22 | | no param | | |
+| `iris_hatch` | 0.14-0.16 | 0.17-0.22 | | 0.13 | 0.09-0.19 | |
+| `chalice` | 0.14 | 0.12-0.15 | | no param | | |
+| `hazard_bollard` | 0.07 | 0.07-0.13 | | 0.06 | 0.05-0.08 | |
+| `faceted_gem` | 0.05 | 0.04-0.07 | | no param | | |
+
+The light examples take the same time as before, inside the noise of this machine.
+
+**`sensor_tower` is over 2 s, and its meshes take the time:** in the run of 2.99 s, 2.5 s
+is the realize of 35 parts. `mast::mast` takes a third of it, and two equal cameras cost the
+same boolean twice. Step 3 (a mesh cache by the hash of the part) removes the second
+camera and most of a param change. A cold first mesh needs a faster boolean or
+step 4 (workers).
+
+**One compile is cheaper too.** The instructions of a parse and a compile (callgrind):
+`portal_harbor_crane` 1297 M before and 601 M now, `solar_concentrator` 329 M and 215 M.
+About a third of the rest is the round trip of a part through JSON (`serde`): the IR
+holds each part as a JSON value, and the seat pass reads it back.
 
 ### 2.4 Bundle size and the wasm profile (2026-10-24, `kalliope`, evidence only)
 
