@@ -316,9 +316,17 @@ loft a b : dimension by SORT: both Surface regions → Solid{Field} (capped); bo
            Surface (closed loops → a seamless tube{Edges}, open chains → a sheet{OneSided,Edges});
            topology must agree (both closed or both open)
            (ruled, uncapped); one of each → E-CAP (a loop can't rule onto an arc)
-           exactly TWO profiles, by position: another count, a list of profiles, or any
-           named argument → E-ARG; a profile that is no Path and no Surface → E-SORT
+           TWO profiles by position, or ONE list; the one named argument is `ruled:`
+           (`true` | `false`), and it changes nothing for two profiles. Another count,
+           a computed list, another named argument → E-ARG; a profile that is no Path
+           and no Surface → E-SORT
            which point of `b` goes with which point of `a`: the section rule below
+loft [a, b] = loft a b
+loft [a, b, c, …] : the same rule over ALL sections: only Surface regions → Solid{Field,Edges};
+           at least one Path and all closed → a tube; all open Paths → a sheet; an open one
+           and a closed one → E-CAP
+           ONE surface, smooth through the sections, or straight between them with
+           `ruled: true` ("A loft through three or more sections" below)
 sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
                   p Surface | Path{Closed} → Solid{Field}        (tube)
                   p Path (open)            → Surface{OneSided,Edges}  (ruled ribbon)
@@ -420,6 +428,7 @@ backend discretion:
 
     sweep   : p₁ = rail travel (Framed rail's direction) ; p₂ = profile param (open Path)
     loft a b: p₁ = shared profile param                  ; p₂ = ruling a→b (argument order)
+    loft [a, b, c, …] : p₁ = shared profile param        ; p₂ = across the sections, in list order
     revolve : p₁ = sweep angle (right-hand about oriented axis, +Z default) ; p₂ = generatrix param
 
 This is the same right-hand rule as the planar/winding case (one principle).
@@ -461,6 +470,60 @@ measured on its samples. The matching point of the second section is the point w
 same own parameter in the same matched pieces. A quad whose corners `a₀ a₁ b₁ b₀` are
 not coplanar is realized as two triangles, so there a chart point can stand off the mesh
 by at most `|a₀ − a₁ + b₁ − b₀| / 4`.
+
+**A loft through three or more sections.** Let `C_0 … C_{n−1}` be the sections of
+`loft([…])`, `n ≥ 3`, and `t` the own parameter of one matched piece. Put
+`x = v·(n − 1)`, `i = min(⌊x⌋, n − 2)` and `s = x − i`. Then
+
+    S(t, v) = Σ_{k = −1..2} b_k(s) · C_{i+k}(t)        C_{−1} = C_0,  C_n = C_{n−1}
+
+    b_{−1} = (−s + 2s² − s³)/2    b_0 = (2 − 5s² + 3s³)/2
+    b_1    = (s + 4s² − 3s³)/2    b_2 = (−s² + s³)/2
+
+These are the weights of `catmull`: at each fixed `t`, the points of the sections are
+the control points of a `catmull`. The surface passes through each section, and it is
+C¹ across it. With `ruled: true` it is `(1 − s)·C_i + s·C_{i+1}`: ONE surface or ONE
+solid, with an edge at each section and no cap inside. The spacing in `v` is uniform,
+so sections with very unequal distances can overshoot.
+
+*Which points correspond.* Rules 1 to 3 above apply to all sections together. When all
+sections have the same number of pieces, piece `j` goes with piece `j`. Otherwise the
+evaluator splits every section at the arc-length fractions of the joints of all the
+others. It does this ONCE, and it bakes the transform of each section into its pieces.
+An `Arc` under a non-uniform scale stays exact here: its `u` and `v` are then neither
+unit nor perpendicular. The IR node `LoftN` carries the matched pieces, and the
+realizer, the chart and the shading normal read only them. `loft.matched` and
+`loft::matched` are the one function.
+
+*A section* is a `Path`, or a filled region with an exact outline: `disc`, `quad`,
+`ngon`, `polygon`, `sector` or `fill` of a closed Path, under any transforms. The
+outline starts at angle 0 for a `disc` and an `ngon`,
+at the corner `(−w/2, −h/2)` for a `quad`, at the first point of a `polygon`. A region
+with a hole, a boolean of regions and a region with rounded corners are `E-CAP`.
+
+*Closed sections* join start to start, in their own direction. No realizer moves the
+start. The evaluator refuses two neighbours (`E-CAP`) when another start or the other
+direction gives a smaller sum of squared distances between the paired canonical
+samples. The other starts that it tries are the joints of the matched sections and the
+quarters of the loop. So a small deliberate turn is legal, and a square against a circle
+that starts 135° away is not. The author turns one profile with `rotz`.
+
+*A section that is one point* fits an open and a closed list, and gives a fan. When all
+sections are points, the loft is `E-CAP`.
+
+*The front* is `∂S/∂p₁ × ∂S/∂p₂` for a sheet and for a tube. The front of a solid is its
+outside, whatever the order of the list.
+
+*The chart.* `u` is the arc-length fraction of the first section that is not a point, on
+its canonical samples. `v` is the `v` above, so section `i` is at `i / (n − 1)`. The point
+and the normal are those of `S`, not of its mesh. The chart is non-metric. `@ center` of a
+SOLID loft of three or more sections is its centroid.
+
+*The canonical mesh* takes, on each matched piece, the largest canonical count of the
+sections (§3.7.1), and 10 steps between two sections (1 when `ruled`). A quad starts at
+the lower section and the lower sample, `[S(k, r), S(k+1, r), S(k+1, r+1), S(k, r+1)]`.
+Its bounds are the bounds of the loft. A wall that passes through itself is the build
+advisory `B-LOFT-CROSS`.
 
 **A sheet op grows along the front.** `thicken(t)`, `extrude(t)` on a sheet, `offset(d)` of
 a curved sheet and `shell(t)` of a sheet move the surface along its front normal `∂p₁ × ∂p₂`
@@ -823,7 +886,7 @@ surface's own construction, so two backends agree. There are **two chart sources
 | profile end-cap | `cap on <profile-along-axis solid> at:start\|end` (loft / open-rail sweep / sector `revolve` / `extrude` / cyl·cone·prism) | the profile posed at that END — centre, plane & extent from CONSTRUCTION order (not a user normal), so mount+finish hit the identical face on a rotated / rail-posed / tapered host; a full revolution / closed rail is end-less, a pointed cone has only `at:start`, a cube/sphere/boolean has no construction cap → `E-CAP` | **metric `gap`** |
 | planar cut face | `faces from <halfspace>` (§10) — the single flat face `A ∩\|∖ halfspace` produced | plane clipped to the host AABB's 12 edges: crossing-polygon centroid + extent in the `axis_basis` tangent frame; outward `n̂` sign-corrected for `∩` (−N) vs `∖` (+N) | **metric `gap`** |
 | cylinder wall | `cylindrical on solid` | angle × axis; `E_u=2πr` const | **metric `gap`** |
-| ribbon (generalized cyl.) | `sweep (open profile) along rail`, `loft (open)(open)` | rail arc-len × profile param; `n̂=∂p₁×∂p₂` | **metric `gap`** if rail arc-len + rigid profile (else `spread`; `gap`⇒`E-CAP` at realize) |
+| ribbon (generalized cyl.) | `sweep (open profile) along rail`, `loft (open)(open)`, `loft [open, …]` | rail arc-len × profile param; `n̂=∂p₁×∂p₂` | **metric `gap`** if rail arc-len + rigid profile (else `spread`; `gap`⇒`E-CAP` at realize) |
 | swept tube / torus wall | `sweep (closed section) along rail` (mount directly), `tubular on <sweep>` | rail arc-len (`u`) × section-loop perimeter (`v`, **periodic**); radial-outward `n̂`; `v`-seam at 0 = the INNER equator (toward the rail's centre of curvature), `v=0.5` = OUTER | **`spread` only** (doubly-curved); `gap`⇒`E-CAP`. `facing:inward` picks a HOLLOW (`annulus`) section's inner wall |
 | non-convex flat | non-convex `polygon`, `fill` of a wavy loop | bbox chart, bbox-center anchor | metric `gap` + region-aware `W-LAYOUT` |
 | cone wall | `conical on solid` | angle × slant; `E_u=2πr(v)` varies | **`spread` only** (static); `gap`⇒`E-CAP` |
@@ -2407,7 +2470,7 @@ exactly:
 - `solid @ center` and `about: center`, from the exact bounds of a box, a
   quad, a cylinder, a prism, a cone, a sphere, a disc, an n-gon, an annulus, a
   sector, and of an exact transform, a group, a weld, a bevel, a boolean, a
-  smooth union, a loft or an extrude of them.
+  smooth union, a two-section loft or an extrude of them.
 
 The consumers that read the exact frame are `move(f.origin)`, a frame's
 `.origin`, a vector position and `rotate(a, F)`; every other consumer reads
@@ -2437,7 +2500,7 @@ folds a `where` predicate at the rest values with the exact literals,
 constants, arithmetic, comparisons and math functions above, so the lint
 decides a tie as the evaluator does: `where 0.1 + 0.2 == 0.3` holds at rest.
 
-**The wire (IR 6.0).** An exact value is a tagged expression over the closed
+**The wire (since IR 6.0).** An exact value is a tagged expression over the closed
 node set `rat`, `turns`, `pi`, `sqrt`, `cospi`, `sinpi`, `add`, `mul`, `neg`,
 `inv`. A `rat` is `["rat", "n/d"]`: two decimal integer strings, reduced, with
 a positive denominator (`"n"` when the denominator is 1). A producer writes ONE
@@ -2475,8 +2538,8 @@ positions are:
   consumer that computes in f64 (the rig math, the JavaScript pose port) reads
   the lowering.
 
-Every other number on the wire is the lowering of its value. A 6.0 reader
-accepts only 6.x. A 5.x wire is valid 6.0 content (every number is an INEXACT
+Every other number on the wire is the lowering of its value. A reader
+accepts only its own major. A 5.x wire is valid 6.0 content (every number is an INEXACT
 f64, and a `Mat4` keeps `m`), so `migrate_wire` / `AssetIR::migrate` change
 only its header. The parity fixture
 `grammar_freeze/exact_lowering_cases.json` pins the canonical forms, the
@@ -2499,7 +2562,7 @@ E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
              receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)
 E-ARG        wrong/unknown keyword for the op (e.g. `gap`/`spread` on a polar combinator);
-             a `loft` with other than two profiles
+             a `loft` with neither two profiles nor one written list of two or more
 E-CAP        capability missing (surface on a smoothed solid; loft on open profile;
              metric `gap` on a cone/revolved-shell/sphere; `on` an unCharted surface —
              a closed shell, a holed/annular face, a field face — §3.8)

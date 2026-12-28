@@ -1706,6 +1706,12 @@ impl<'a> Env<'a> {
                 Ok(Val::Vec(NumVec::from_nums(vec![self.eval(lo)?.as_num()?, self.eval(hi)?.as_num()?])))
             }
             ExprKind::Pipe(l, r) => {
+                // `[a, b, c] |> loft()`: a list is no value, so it is read here
+                if let (ExprKind::List(items), ExprKind::Call { head, pos, named }) = (&l.kind, &r.kind) {
+                    if pos.is_empty() && matches!(&head.kind, ExprKind::Name(h) if h == "loft") {
+                        return self.loft_through(items, named);
+                    }
+                }
                 let subj = self.eval(l)?;
                 self.apply_transform(subj, r)
             }
@@ -1839,7 +1845,7 @@ impl<'a> Env<'a> {
                 // falls through to the un-ported centroid frame (→ Err).
                 if matches!(id.as_str(), "center" | "centre") {
                     if let Val::Geo(g) = &baseval {
-                        if is_surface_value(g) {
+                        if is_surface_value(g) && !chart::is_solid_loft(g) {
                             let ch = chart::surface_chart(g);
                             if !ch.charted {
                                 return Err(format!(
@@ -3997,7 +4003,7 @@ impl<'a> Env<'a> {
             }
             // `a |> loft(b)` (`_build_piped` loft): the piped subject is profile a.
             "loft" => {
-                check_loft_args(pos.len() + 1, named)?;
+                check_loft_args(pos.len() + 1, None, named)?;
                 let b = self.eval(&pos[0])?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Loft {
                     a: Some(Box::new(subj.geo()?)),
@@ -4498,7 +4504,10 @@ impl<'a> Env<'a> {
             // `loft(a, b)` — a skinned band/solid between two profiles
             // (`_call_loft`). Two OPEN profiles chart to a ruled ribbon Surface.
             "loft" => {
-                check_loft_args(pos.len(), named)?;
+                if let [Expr { kind: ExprKind::List(items), .. }] = pos {
+                    return self.loft_through(items, named);
+                }
+                check_loft_args(pos.len(), None, named)?;
                 let a = self.eval(&pos[0])?.geo()?;
                 let b = self.eval(&pos[1])?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Loft {
@@ -5119,6 +5128,26 @@ impl<'a> Env<'a> {
             Some(e) => Ok(json!(self.eval(e)?.as_f64()?)),
         }
     }
+    /// `loft([a, b, c, …])` (`evaluator.py::_loft_through`). A list of two IS
+    /// `loft(a, b)`.
+    fn loft_through(&mut self, items: &[Expr], named: &[(String, Expr)]) -> Result<Val, String> {
+        check_loft_args(1, Some(items.len()), named)?;
+        let mut sections = Vec::with_capacity(items.len());
+        for e in items {
+            sections.push(self.eval(e)?.geo()?);
+        }
+        if sections.len() == 2 {
+            let b = sections.pop().map(Box::new);
+            let a = sections.pop().map(Box::new);
+            return Ok(Val::Geo(Box::new(Geo::Loft { a, b })));
+        }
+        let secs: Vec<_> = sections.iter().map(chart::loft_section).collect();
+        let curves = crate::loft::matched(secs)?;
+        let ruled = named.iter().any(|(k, v)| {
+            k == "ruled" && matches!(&v.kind, ExprKind::Name(id) if id == "true")
+        });
+        Ok(Val::Geo(Box::new(Geo::LoftN { sections, curves, ruled })))
+    }
     /// A material TEXTURE channel (`::tex`): a `Texture` geo Value, else null.
     fn mat_tex(&mut self, e: Option<&Expr>) -> Result<Value, String> {
         match e {
@@ -5142,6 +5171,7 @@ pub(crate) fn is_surface_value(g: &Geo) -> bool {
         | Geo::Sweep { .. }
         | Geo::Revolve { .. }
         | Geo::Loft { .. }
+        | Geo::LoftN { .. }
         | Geo::Faces { .. } => true,
         Geo::Prim { kind, .. } => vocab::is_flat_surface_kind(kind),
         Geo::Xf { child: Some(c), .. } => is_surface_value(c),
@@ -5866,8 +5896,8 @@ pub(crate) fn refuse_callable_head<T>(kind: &str, name: &str) -> Result<T, Strin
 
 /// The runtime twin of the checker's E-ARG for `loft`
 /// (`evaluator.py::_check_loft_args`): a third profile is never dropped.
-fn check_loft_args(npos: usize, named: &[(String, Expr)]) -> Result<(), String> {
-    match crate::sem::loft_arg_errors(npos, named).first() {
+fn check_loft_args(npos: usize, nlist: Option<usize>, named: &[(String, Expr)]) -> Result<(), String> {
+    match crate::sem::loft_arg_errors(npos, nlist, named).first() {
         Some(msg) => Err(format!("E-ARG: {msg}")),
         None => Ok(()),
     }

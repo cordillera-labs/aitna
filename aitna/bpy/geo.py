@@ -567,6 +567,17 @@ class Loft:                          # bridge two profiles into a skinned solid/
 
 
 @dataclass
+class LoftN:                         # `loft([a, b, c, …])`: ONE surface through three or
+    # more sections (IR 7.0). `curves` holds the exact pieces of each section in the
+    # frame of this node, matched: every list has the same length, and piece `j` of one
+    # section goes with piece `j` of the next one, each by its own parameter. An `Arc`
+    # here can have a `u` and a `v` that are neither unit nor perpendicular (an ellipse).
+    sections: list = field(default_factory=list)
+    curves: list = field(default_factory=list)
+    ruled: bool = False              # straight between two sections, else `catmull`
+
+
+@dataclass
 class Bridge:                        # zero-DOF auto-face loft between two built SOLIDS
     a: "GeoNode" = None             # (ROADMAP E2): picks each solid's nearest usable
     b: "GeoNode" = None             # flat face and skins a wall between them — no args

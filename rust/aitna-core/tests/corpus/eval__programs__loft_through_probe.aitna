@@ -1,0 +1,46 @@
+# `loft([a, b, c, …])`: ONE surface through three or more sections (op-sem §3.4,
+# "A loft through three or more sections"). The IR carries the matched exact curves,
+# and the mesh, the chart and the shading normal all read them.
+#
+#   hood     four open `catmull` ribs with equal piece counts: a smooth sheet.
+#   panel    the same sheet with a thickness.
+#   vase     four discs: a capped solid whose wall is a `catmull` between them.
+#   stepped  the same discs with `ruled: true`: one solid, an edge at each section.
+#   duct     a square, a circle and a square: the four corners split the circle.
+#   drop     turned squares from top to bottom: the front of the wall is its inside, so
+#            the solid turns every face over and keeps each diagonal.
+#   canopy   an arc, a polyline and a line: unmatched open sections.
+#   squashed an arc under a non-uniform scale: an exact ellipse on the wire.
+#   bent     a scaled `catmull` and an `elbow`: every other piece kind under a scale.
+#   nose     a tube that ends in a point.
+#   m_*      a mark on each wall, `core` at the centroid of the vase, `cap_pin` on its cap.
+loft_through_probe = shape {
+  fn rib(x: Scalar, w: Scalar, h: Scalar): Path =
+    catmull([(x, -w, 0), (x, -w * 0.5, h * 0.8), (x, 0, h), (x, w * 0.5, h * 0.8), (x, w, 0)])
+  fn level(z: Scalar, r: Scalar): Surface = disc(r) |> move((0, 0, z))
+  let sheet: Surface = loft([rib(0, 0.5, 0.2), rib(0.4, 0.6, 0.35), rib(0.8, 0.55, 0.3), rib(1.2, 0.4, 0.1)])
+  let pot: Solid = loft([level(0, 0.4), level(0.5, 0.6), level(1, 0.3), level(1.4, 0.5)])
+  let shade: Surface = loft([
+    arc((0, 0, 0), 0.5, 0, pi),
+    polyline([(0.5, 0, 0.5), (0, 0.6, 0.5), (-0.5, 0, 0.5)]),
+    segment((0.5, 0.1, 1), (-0.5, 0.1, 1))])
+  let stud: Solid = cube((0.04, 0.04, 0.04))
+  part hood = sheet
+  part panel = sheet |> thicken(0.02) |> move((0, 2, 0))
+  part vase = pot |> move((3, 0, 0))
+  part stepped = loft([level(0, 0.4), level(0.5, 0.6), level(1, 0.3), level(1.4, 0.5)], ruled: true) |> move((5, 0, 0))
+  part duct = loft([quad(0.6), disc(0.3) |> rotz(-3 * tau / 8) |> move((0, 0, 0.5)), quad(0.4) |> move((0, 0, 1))]) |> move((7, 0, 0))
+  part drop = loft([quad(0.4), quad(0.5) |> rotz(0.4) |> move((0, 0, -0.5)), quad(0.3) |> rotz(0.7) |> move((0, 0, -1))]) |> move((7, 2, 1))
+  part canopy = shade |> move((9, 0, 0))
+  part squashed = loft([arc((0, 0, 0), 0.4, 0, pi) |> scale((1.5, 1, 1)), arc((0, 0, 0.5), 0.4, 0, pi), arc((0, 0, 1), 0.2, 0, pi)]) |> move((11, 0, 0))
+  part bent = loft([
+    catmull([(0, 0, 0), (0.2, 0.3, 0), (0.5, 0.1, 0), (0.8, 0.2, 0)]) |> scale((1.2, 0.8, 1)),
+    elbow(from: (0, 0, 0.5), via: (0.5, 0.4, 0.5), to: (1, 0, 0.5), fillet: 0.2) |> scale((1, 0.7, 1)),
+    segment((0, 0.1, 1), (1, 0.1, 1))]) |> move((9, 2, 0))
+  part nose = loft([circle(0.4), circle(0.3) |> move((0, 0, 0.5)), circle(0) |> move((0, 0, 1))]) |> move((13, 0, 0))
+  part m_hood = stud |> move(sheet @ (0.3, 0.45))
+  part m_vase = stud |> move(pot @ (0.2, 0.4)) |> move((3, 0, 0))
+  part m_canopy = stud |> move(shade @ (0.7, 0.8)) |> move((9, 0, 0))
+  part core = stud |> move(pot @ center)
+  part cap_pin = stud |> move((cap(at: end) on pot) @ center) |> move((3, 0, 0))
+}

@@ -171,6 +171,7 @@ impl Geo {
             | Geo::Shell { child, .. }
             | Geo::Faces { child, .. } => child.as_deref_mut().into_iter().collect(),
             Geo::Group { items, .. } | Geo::Weld { items, .. } => items.iter_mut().collect(),
+            Geo::LoftN { sections, .. } => sections.iter_mut().collect(),
             Geo::Smin { a, b, .. }
             | Geo::Op { a, b, .. }
             | Geo::Loft { a, b }
@@ -388,6 +389,18 @@ pub enum Geo {
         a: Option<Box<Geo>>,
         #[serde(default)]
         b: Option<Box<Geo>>,
+    },
+
+    /// `loft([a, b, c, …])` (`geo.py::LoftN`, IR 7.0): ONE surface through three
+    /// or more sections. `curves` holds the exact pieces of each section in the
+    /// frame of this node, matched: every list has the same length, and piece `j`
+    /// of one section goes with piece `j` of the next one, each by its own
+    /// parameter. An `Arc` here can have a `u` and a `v` that are neither unit nor
+    /// perpendicular (an ellipse).
+    LoftN {
+        sections: Vec<Geo>,
+        curves: Vec<Vec<Piece>>,
+        ruled: bool,
     },
 
     /// A zero-DOF auto-face loft between two built SOLIDS (`geo.py:339` — `a`/`b`):

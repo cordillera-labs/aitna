@@ -22,6 +22,13 @@ AF-56 to AF-60 came from the same session. AF-56 to AF-59 are fixed, with AF-38 
 `fix/rust-kernel-defects`); AF-60, `at:center`, is open. AF-61 (`connect` of a
 moved FrameSet) came from the fix, and it needs a ruling.
 
+## 2026-12-28 — `loft([a, b, c])` (`feat/smooth-loft`, on top of the shading normals)
+
+Step 3 of the smooth-loft plan: one smooth surface through N sections, `ruled: true`,
+IR 7.0. Two questions wait for a ruling (plan §11): closed sections that start at
+different angles, and rounded or holed regions as sections. Next: regions as geometry
+(step 2), the end of `skin` (step 4), an eval round (step 6), the car (step 7).
+
 ## 2026-12-28 — shading normals from the denoted surface (`feat/smooth-normals`)
 
 The GLB carries `NORMAL` (and `TANGENT` for a normal map), and Blender shows the same

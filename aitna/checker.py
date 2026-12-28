@@ -7071,41 +7071,44 @@ class Checker:
             # is a separate chart concern; keeping it off avoids a check-pass/build gap.)
             return T(SOLID, FIELD, EDGES)
         if h == "loft":
-            for msg in vocab.loft_arg_errors(len(e.pos), e.named):
+            secs = (e.pos[0].items if len(e.pos) == 1 and isinstance(e.pos[0], A.ListLit)
+                    else None)
+            for msg in vocab.loft_arg_errors(
+                    len(e.pos), None if secs is None else len(secs), e.named):
                 self.err("E-ARG", msg, e)
-            a, b = parg(0), parg(1)
-            for p in e.pos[2:]: self.infer(p)
+            secs = e.pos if secs is None else secs
+            ts = [self.infer(p) for p in secs]
             self._infer_named(e)
             ok = (PATH, SURFACE, GROUP, "Any", EMPTY)
-            bad = False
-            if len(e.pos) == 2:
-                for x, nm, p in ((a, "first", e.pos[0]), (b, "second", e.pos[1])):
+            bad = len(secs) < 2 or (secs is e.pos and len(secs) != 2)
+            if not bad:
+                for i, (x, p) in enumerate(zip(ts, secs)):
                     # a list types as a Group, but a list is no profile
                     if x.sort not in ok or isinstance(p, A.ListLit):
                         bad = True
+                        nm = vocab.ordinal(i)
                         self.err("E-SORT",
-                                 f"loft needs two profiles, each a Path or a flat "
+                                 f"loft needs profiles that are each a Path or a flat "
                                  f"Surface (got {'a list' if x.sort == GROUP else x.sort} "
-                                 f"as the {nm} arg); to join two "
+                                 f"as the {nm} profile); to join two "
                                  f"built solids use bridge", e)
             # TOPOLOGY must agree (you bridge like loops): both open chains or both
             # closed loops. A closed loop is a Surface region OR a closed Path; an open
             # chain is an open Path. Mixing them is ill-posed → E-CAP.
             def is_open(x):
                 return x.sort == PATH and not x.has(CLOSED)
-            a_open, b_open = is_open(a), is_open(b)
-            unknown = bad or a.sort in ("Any", EMPTY) or b.sort in ("Any", EMPTY)
-            if not unknown and a_open != b_open:
+            known = [x for x in ts if x.sort not in ("Any", EMPTY)]
+            if not bad and len({is_open(x) for x in known}) > 1:
                 self.err("E-CAP",
-                         "loft profiles must agree topologically: both open Paths or "
-                         "both closed loops (a Surface or a closed Path) — can't loft a "
+                         "loft profiles must agree topologically: all open Paths or "
+                         "all closed loops (a Surface or a closed Path) — can't loft a "
                          "closed loop to an open curve (§9.4)", e)
                 return T(SURFACE, ONESIDED, EDGES)
-            # RESULT sort by SORT, not closedness: two filled Surface regions → a capped
+            # RESULT sort by SORT, not closedness: filled Surface regions only → a capped
             # Solid; any Path outline (open or closed) → a Surface (ruled band / tube
             # shell — no caps). Want a solid loft? loft filled `disc`s, not `circle`s.
-            if a.sort == SURFACE and b.sort == SURFACE:
-                # two filled profiles → a capped solid with bevel-able/selectable EDGES
+            if len(ts) >= 2 and all(x.sort == SURFACE for x in ts):
+                # filled profiles only → a capped solid with bevel-able/selectable EDGES
                 # (the realizer bevels/rounds a loft and sweeps its `edges`). FACES
                 # withheld (loft's face-mount chart isn't implemented → would check-pass
                 # then build-E-CAP); bevel/round/edges need only EDGES.

@@ -86,8 +86,13 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # lowering (ruling Q16). MAJOR because `Xf` changes meaning: a 5.x reader would
 # read no matrix. A 5.x wire IS valid 6.0 content (every number is an INEXACT
 # f64 and a `Mat4` keeps `m`), so `migrate_wire` changes only its header.
-IR_MAJOR = 6
-IR_MINOR = 0   # 6.0: BREAKING — the exact value layer above.
+# v7 (`loft([a, b, c])`; DECISIONS "A loft through three or more sections is
+# smooth"): a new geo node `LoftN` holds the sections of such a loft, their matched
+# exact curves and `ruled`. MAJOR because a 6.x reader cannot draw the node. No other
+# field changes, so a 6.0 wire IS a 7.0 wire under a new header.
+IR_MAJOR = 7
+IR_MINOR = 0   # 7.0: BREAKING — the node `LoftN` above.
+#              6.0: BREAKING — the exact value layer above.
 #              5.0: BREAKING — the six `TexOp` operations above.
 #              4.0: BREAKING — the five texture-sort changes above (R16).
 #              3.2: additive — a SOLITARY relief's `MeshData` carries per-face
@@ -1650,11 +1655,11 @@ _SLOT_DECODE = {"base_colour": "srgb", "emission": "srgb",
 
 
 def migrate_wire(data: dict) -> dict:
-    """A 3.x, 4.x or 5.x wire `data`, upgraded to the current wire (6.0). A new
-    dict; `data` is not changed. A 4.x or 5.x wire gets the new header and
-    nothing else: 5.0 only added `TexOp` operations, and a 5.x wire is valid
-    6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`). A 3.x wire
-    takes the 4.0 changes first:
+    """A 3.x to 6.x wire `data`, upgraded to the current wire (7.0). A new
+    dict; `data` is not changed. A 4.x, 5.x or 6.x wire gets the new header and
+    nothing else: 5.0 only added `TexOp` operations, a 5.x wire is valid
+    6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`), and 7.0 only
+    added the node `LoftN`. A 3.x wire takes the 4.0 changes first:
 
     - The header becomes the current one.
     - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
@@ -1671,14 +1676,14 @@ def migrate_wire(data: dict) -> dict:
       the 3.x reader did (the grain of a placed copy follows the world, not the
       copy; R13).
 
-    A 3.x wire holds no `TexOp`. Readers still REFUSE a 3.x, 4.x or 5.x wire at
-    the header (R16); migration is an explicit call. A wire that is not 3.x, 4.x
-    or 5.x raises."""
+    A 3.x wire holds no `TexOp`. Readers still REFUSE a 3.x to 6.x wire at
+    the header (R16); migration is an explicit call. A wire that is not 3.x to 6.x
+    raises."""
     major = data.get("aitna_ir")
-    if major not in (3, 4, 5) or isinstance(major, bool):
+    if major not in (3, 4, 5, 6) or isinstance(major, bool):
         raise ValueError(f"migrate_wire: wire major {major!r}; "
-                         f"this migration reads 3.x, 4.x and 5.x only")
-    if major in (4, 5):
+                         f"this migration reads 3.x to 6.x only")
+    if major in (4, 5, 6):
         out = copy.deepcopy(data)
         out["aitna_ir"], out["aitna_ir_minor"] = IR_MAJOR, IR_MINOR
         return out
@@ -1884,7 +1889,7 @@ def asset_from_json(data: dict) -> AssetIR:
     speaks = IR_MAJOR
     if major != speaks or isinstance(major, bool):
         hint = (f" — `migrate_wire` upgrades a {major}.x wire"
-                if major in (3, 4, 5) else "")
+                if major in (3, 4, 5, 6) else "")
         raise ValueError(
             f"asset_from_json: wire major {major!r}, this reader speaks aitna_ir "
             f"{speaks}.x (a different major is a breaking change){hint}")

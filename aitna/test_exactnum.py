@@ -137,8 +137,8 @@ def _switch():
         fails += 0 if ok else 1
 
     on_vals, on_asset, on_wire = _compile()
-    check(IR.IR_MAJOR == 6 and on_wire["aitna_ir"] == 6 and on_wire["aitna_ir_minor"] == 0,
-          "the producers emit 6.0")
+    check(IR.IR_MAJOR == 7 and on_wire["aitna_ir"] == 7 and on_wire["aitna_ir_minor"] == 0,
+          "the producers emit 7.0")
     check(type(on_vals["n"]) is N.Exact and on_vals["n"] == 3,
           "floor(0.3 / 0.1) is 3, the exact design value (the f64 quotient is 2.9999999999999996)")
     check(on_vals["same"] == 1,
@@ -163,14 +163,14 @@ def _switch():
     bparts = {p.id: p for p in back.parts}
     check(bparts["a"].geo.child.mat.m == rot.m,
           "a 6.0 reader lowers a chain to the same f64 as the producer")
-    # the 6.0 reader refuses a 5.x header; `migrate_wire` upgrades it
+    # the 7.0 reader refuses a 5.x header; `migrate_wire` upgrades it
     old = dict(on_wire, aitna_ir=5)
     try:
         IR.asset_from_json(old)
-        check(False, "the 6.0 reader refuses a 5.x wire")
+        check(False, "the 7.0 reader refuses a 5.x wire")
     except ValueError:
-        check(True, "the 6.0 reader refuses a 5.x wire")
-    check(IR.migrate_wire(old)["aitna_ir"] == 6, "migrate_wire upgrades a 5.x wire to 6.0")
+        check(True, "the 7.0 reader refuses a 5.x wire")
+    check(IR.migrate_wire(old)["aitna_ir"] == 7, "migrate_wire upgrades a 5.x wire to 7.0")
     # a parameter value crosses the API as a rational string (ruling Q9)
     s_vals, _s, s_wire = _compile({"w": "1/2"})
     check(s_vals["n"] == 5 and s_wire["param_values"] == {"w": "1/2"},

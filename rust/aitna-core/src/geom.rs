@@ -244,6 +244,8 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
             let bb = b.as_ref().and_then(|g| geo_aabb(g));
             aabb_union(ba, bb)
         }
+        // NOT the union of the sections: a smooth surface can bulge past them.
+        Geo::LoftN { curves, ruled, .. } => Some(crate::loft::bounds(curves, *ruled)),
         // A solid of revolution about Z (the SCREW axis, `evaluator.py:1688`): the
         // radial extent `r` is the largest |x| or |y| of the profile box, and the Z
         // range is the profile's Z range. The reference reads neither `angle` nor

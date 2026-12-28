@@ -1,4 +1,7 @@
-"""The section correspondence of `loft(a, b)` — pure Python, no Blender import.
+"""The section correspondence of `loft` — pure Python, no Blender import.
+
+The first part is `loft(a, b)`. The last part, "Three or more sections", is
+`loft([a, b, c, …])`: the matched exact curves, the surface and its mesh.
 
 A loft is the ruled surface S(u, v) = (1 − v)·C_a(u) + v·C_b(u). It depends on
 which point of section `b` goes with which point of section `a`. This module is
@@ -17,14 +20,15 @@ import math
 from . import geo as G
 from . import curve as _curve
 from . import shade as _shade
+from ..vocab import ordinal
 
 # Two joints whose arc-length fractions differ by less than this are ONE joint.
 # A classification of rounded fractions, so it cannot be tolerance-free.
 JOINT_EPS = 1e-9
 CLOSED_EPS = 1e-6         # `chart._closed_loop`'s own threshold
 
-TOPOLOGY_MSG = ("E-CAP: loft profiles must agree topologically: both open Paths or "
-                "both closed loops — can't loft a closed loop to an open curve (§9.4)")
+TOPOLOGY_MSG = ("E-CAP: loft profiles must agree topologically: all open Paths or "
+                "all closed loops — can't loft a closed loop to an open curve (§9.4)")
 POINTS_MSG = ("E-CAP: both `loft` profiles collapse to a point, so there is no "
               "surface between them")
 
@@ -277,3 +281,353 @@ class Walk:
             acc += d
         a, b = self.pairs[-1]
         return tuple(a), tuple(b)
+
+
+# --------------------------------------------------------------------------- #
+#  Three or more sections (op-sem §3.4, "A loft through three or more sections") #
+# --------------------------------------------------------------------------- #
+# `matched` runs ONCE, in the evaluator. It gives one list of exact pieces for each
+# section, in the frame of the loft, and every list has the same length: piece `j` of
+# one section goes with piece `j` of the next one, each by its own parameter. The IR
+# node `LoftN` carries these lists, so the realizer, the chart, the shading normal and
+# a reader of the wire need no arc length.
+
+STEPS = 10                # mesh steps between two sections: `catmull`'s own count
+_SINGULAR = 1e-18         # sin² of the angle below which two tangents give no normal
+_NUDGE = 1e-3             # how far, toward the middle of its cell, a normal then reads
+
+
+NO_SURFACE_MSG = ("E-CAP: every `loft` profile collapses to a point, so there is no "
+                  "surface between them")
+
+
+def no_exact_outline_msg(i):
+    return (f"E-CAP: the {ordinal(i)} `loft` profile has no exact outline — a loft through "
+            "three or more sections takes a Path, a `disc`, `quad`, `ngon`, `polygon` or "
+            "`sector`, moved, turned or scaled. A region with a hole, a boolean of regions "
+            "and a region with rounded corners are not supported")
+
+
+def turned_msg(i):
+    return (f"E-CAP: the {ordinal(i)} and the {ordinal(i + 1)} `loft` profiles are closed "
+            "loops whose start points or directions do not agree, so the wall between "
+            "them would twist — a loft through three or more sections joins start to "
+            "start (`disc` and `circle` start at angle 0, `quad` and `rect` at the corner "
+            "(-w/2, -h/2)). Turn one profile with `rotz`, or draw both in one direction")
+
+
+def _sub_piece(pc, t0, t1):
+    """The part of one piece from `t0` to `t1`, as a piece with its own [0, 1]."""
+    if t0 == 0.0 and t1 == 1.0:
+        return pc
+    p, q = _curve.piece_point(pc, t0), _curve.piece_point(pc, t1)
+    if isinstance(pc, G.Line):
+        return G.Line(p, q)
+    if isinstance(pc, G.Arc):
+        d = pc.a1 - pc.a0
+        return G.Arc(pc.center, pc.radius, pc.a0 + d * t0,
+                     pc.a1 if t1 == 1.0 else pc.a0 + d * t1, pc.u, pc.v)
+    if isinstance(pc, G.QuadBez):
+        w0, w1, w2 = (1.0 - t0) * (1.0 - t1), (1.0 - t0) * t1 + t0 * (1.0 - t1), t0 * t1
+        return G.QuadBez(p, tuple(w0 * pc.p0[k] + w1 * pc.p1[k] + w2 * pc.p2[k]
+                                  for k in range(3)), q)
+    h = t1 - t0
+    d = _curve.piece_deriv(pc, t0)
+    return G.Cubic(p, tuple(h * d[k] for k in range(3)),
+                   tuple(h * h * (pc.c2[k] + 3.0 * pc.c3[k] * t0) for k in range(3)),
+                   tuple(h * h * h * pc.c3[k] for k in range(3)), q)
+
+
+def _baked(pieces, mat):
+    """The pieces in the frame of the loft. Every kind is closed under an affine map
+    here: an `Arc` that becomes an ellipse keeps its angles, and its `u` and `v` are
+    then neither unit nor perpendicular."""
+    out = _curve.transform_pieces(pieces, mat)
+    if out is not None:
+        return out
+    o, point = mat.xform_point((0.0, 0.0, 0.0)), mat.xform_point
+
+    def dir_(v):
+        return _shade.sub(point(v), o)
+    out = []
+    for pc in pieces:
+        if isinstance(pc, G.Line):
+            out.append(G.Line(point(pc.a), point(pc.b)))
+        elif isinstance(pc, G.Arc):
+            out.append(G.Arc(point(pc.center), pc.radius, pc.a0, pc.a1,
+                             dir_(pc.u), dir_(pc.v)))
+        elif isinstance(pc, G.QuadBez):
+            out.append(G.QuadBez(point(pc.p0), point(pc.p1), point(pc.p2)))
+        else:
+            out.append(G.Cubic(point(pc.c0), dir_(pc.c1), dir_(pc.c2), dir_(pc.c3),
+                               point(pc.end)))
+    return out
+
+
+def _split(secs):
+    """The pieces of each section after each one is split at the arc-length fractions
+    of the joints of all the others. Equal piece counts are not split."""
+    n = [len(s[0]) for s in secs]
+    if all(k == n[0] for k in n):
+        return [list(s[0]) for s in secs]
+    ms = [_Measure(s) for s in secs]
+    at = [(0, 0.0)] * len(secs)                    # (piece, own parameter) of each walk
+    out = [[] for _ in secs]
+    while all(j < k for (j, _), k in zip(at, n)):
+        e = min(m.end[j] for m, (j, _) in zip(ms, at))
+        for i, (m, (j, t)) in enumerate(zip(ms, at)):
+            if m.end[j] - e <= JOINT_EPS:
+                out[i].append(_sub_piece(m.pieces[j], t, 1.0))
+                at[i] = (j + 1, 0.0)
+            else:
+                t1 = max(t, m.param(j, e))
+                out[i].append(_sub_piece(m.pieces[j], t, t1))
+                at[i] = (j, t1)
+    return out
+
+
+def _span_steps(curves, steps):
+    return [max(steps(c[j]) for c in curves) for j in range(len(curves[0]))]
+
+
+def section_samples(curves, steps=_curve.canonical_steps):
+    """The samples of every section, with ONE count for each matched span: sample `k`
+    of one section goes with sample `k` of the next one."""
+    return [_curve.sample_pieces(c, _span_steps(curves, steps)) for c in curves]
+
+
+def _turned(p, q, joints):
+    """Do two closed rings of samples fit better from another start point, or in the
+    other direction? A start is a joint of the sections or a quarter of the ring."""
+    n = len(p) - 1                                 # drop the repeated closing point
+
+    def cost(off, rev):
+        acc = 0.0
+        for k in range(n):
+            a, b = p[k], q[((n - k if rev else k) + off) % n]
+            acc += ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])
+                    + (a[2] - b[2]) * (a[2] - b[2]))
+        return acc
+    lim = cost(0, False) * (1.0 - 1e-9)
+    offs = joints + [n * i // 4 for i in range(4)]
+    return any(cost(o, rev) < lim for rev in (False, True) for o in offs)
+
+
+def matched(secs):
+    """The matched pieces of three or more sections, in the frame of the loft. `secs`
+    holds one `(pieces, mat)` for each section, or None for a profile with no exact
+    outline. Raises ValueError when no surface joins them."""
+    for i, s in enumerate(secs):
+        if s is None:
+            raise ValueError(no_exact_outline_msg(i))
+    curves = [_baked(p, s[1]) for p, s in zip(_split(secs), secs)]
+    rows = section_samples(curves)
+    kinds = [kind(r) for r in rows]
+    if all(k == "point" for k in kinds):
+        raise ValueError(NO_SURFACE_MSG)
+    if "open" in kinds and "closed" in kinds:
+        raise ValueError(TOPOLOGY_MSG)
+    if "closed" in kinds:
+        for i, r in enumerate(rows):
+            if kinds[i] == "closed" and len(set(r[:-1])) < 3:
+                raise ValueError(short_ring_msg(ordinal(i)))
+        joints, at = [], 0
+        for m in _span_steps(curves, _curve.canonical_steps):
+            joints.append(at)
+            at += m
+        for i in range(len(rows) - 1):
+            if "point" not in kinds[i:i + 2] and _turned(rows[i], rows[i + 1], joints):
+                raise ValueError(turned_msg(i))
+    return curves
+
+
+def _mix(a, terms):
+    return tuple(a[k] + sum3([w * (p[k] - a[k]) for w, p in terms]) for k in range(3))
+
+
+def sum3(v):
+    """Left to right, with no compensation, so that both kernels round alike."""
+    acc = v[0]
+    for x in v[1:]:
+        acc = acc + x
+    return acc
+
+
+def blend(ps, i, s, ruled):
+    """The point at parameter `s` between sections `i` and `i + 1`. `ps` holds the
+    points of all sections at one section parameter. They are the control points of a
+    `catmull` with doubled ends, or of a polyline when `ruled`."""
+    a, b = ps[i], ps[i + 1]
+    if s == 0.0:
+        return tuple(a)
+    if s == 1.0:
+        return tuple(b)
+    if ruled:
+        return _mix(a, [(s, b)])
+    s2, s3 = s * s, s * s * s
+    return _mix(a, [(0.5 * (-s + 2.0 * s2 - s3), ps[max(i - 1, 0)]),
+                    (0.5 * (s + 4.0 * s2 - 3.0 * s3), b),
+                    (0.5 * (-s2 + s3), ps[min(i + 2, len(ps) - 1)])])
+
+
+def blend_deriv(ps, i, s, ruled):
+    """The derivative of `blend` by `s`."""
+    a, b = ps[i], ps[i + 1]
+    if ruled:
+        return _shade.sub(b, a)
+    s2 = s * s
+    ws = ((0.5 * (-1.0 + 4.0 * s - 3.0 * s2), ps[max(i - 1, 0)]),
+          (0.5 * (1.0 + 8.0 * s - 9.0 * s2), b),
+          (0.5 * (-2.0 * s + 3.0 * s2), ps[min(i + 2, len(ps) - 1)]))
+    return tuple(sum3([w * (p[k] - a[k]) for w, p in ws]) for k in range(3))
+
+
+def _node(curves, j, t):
+    """The point and the derivative of every section at own parameter `t` of span `j`."""
+    return ([_curve.piece_point(c[j], t) for c in curves],
+            [_curve.piece_deriv(c[j], t) for c in curves])
+
+
+def surface_tangents(curves, ruled, j, t, i, s, node=None):
+    """`(∂S/∂section, ∂S/∂ruling)` at own parameter `t` of span `j`, between sections
+    `i` and `i + 1`. Where they give no normal (a section that is one point, two
+    sections that meet), they are read a little toward the middle of the cell. `node`
+    is `_node(curves, j, t)`, when the caller has it."""
+    def read(node, s):
+        return blend(node[1], i, s, ruled), blend_deriv(node[0], i, s, ruled)
+    a, b = read(node or _node(curves, j, t), s)
+    n = _shade.cross(a, b)
+    if _shade.dot(n, n) > _SINGULAR * (_shade.dot(a, a) * _shade.dot(b, b)):
+        return a, b
+    return read(_node(curves, j, t + (0.5 - t) * _NUDGE), s + (0.5 - s) * _NUDGE)
+
+
+def _cells(curves, steps):
+    """The steps along a section: `(span, its parameter at each end)`."""
+    return [(j, k / m, (k + 1) / m) for j, m in enumerate(_span_steps(curves, steps))
+            for k in range(m)]
+
+
+def _grid(curves, ruled, steps, na):
+    """`(verts, ids)`: the points of the surface, `na` steps between two sections, and
+    the vertex of each one by row and column. Two neighbours at one place share one
+    vertex, and a closed section shares its first and last."""
+    rows = section_samples(curves, steps)
+    shut = all(math.dist(r[0], r[-1]) < CLOSED_EPS for r in rows)
+    verts, ids = [], []
+    for r in range((len(curves) - 1) * na + 1):
+        i, q = divmod(r, na)
+        row = []
+        for k in range(len(rows[0])):
+            if shut and k == len(rows[0]) - 1:
+                row.append(row[0])
+                continue
+            ps = [x[k] for x in rows]
+            p = tuple(ps[i]) if q == 0 else blend(ps, i, q / na, ruled)
+            if row and verts[row[-1]] == p:                       # a point section
+                row.append(row[-1])
+            elif ids and verts[ids[-1][k]] == p:                  # sections that meet
+                row.append(ids[-1][k])
+            else:
+                row.append(len(verts))
+                verts.append(p)
+        ids.append(row)
+    return verts, ids
+
+
+def skin(curves, ruled, capped, steps=_curve.canonical_steps, across=STEPS):
+    """The mesh of a loft: `(verts, faces, normals, flipped)`. `normals` holds the
+    surface normal at each corner of a wall face, and None for a cap. A wall face is
+    wound to the front, profile × ruling. A capped loft is a solid, and its faces are
+    turned outward: `flipped` says that this moved the front to the back."""
+    na = 1 if ruled else across
+    verts, ids = _grid(curves, ruled, steps, na)
+    cells = _cells(curves, steps)
+    nodes = [(_node(curves, j, t0), _node(curves, j, t1)) for j, t0, t1 in cells]
+    faces, normals = [], []
+    for r in range(len(ids) - 1):
+        i, q = divmod(r, na)
+        s0, s1 = q / na, (q + 1) / na
+        for k, (j, t0, t1) in enumerate(cells):
+            loop, ns = [], []
+            for v, e, s in ((ids[r][k], 0, s0), (ids[r][k + 1], 1, s0),
+                            (ids[r + 1][k + 1], 1, s1), (ids[r + 1][k], 0, s1)):
+                n = _shade.unit(_shade.cross(*surface_tangents(
+                    curves, ruled, j, t1 if e else t0, i, s, nodes[k][e])))
+                if v in loop:                      # a corner that rests takes the mean
+                    x = loop.index(v)
+                    ns[x] = _shade.add(ns[x], n)
+                else:
+                    loop.append(v)
+                    ns.append(n)
+            if len(loop) >= 3:
+                faces.append(loop)
+                normals.append(ns)
+    if not capped:
+        return verts, faces, normals, False
+    for ring in (ids[0][::-1], ids[-1]):
+        ring = list(dict.fromkeys(ring))
+        if len(ring) >= 3:
+            faces.append(ring)
+            normals.append(None)
+    vol = 0.0
+    for f in faces:
+        a = verts[f[0]]
+        for x, y in zip(f[1:], f[2:]):
+            vol += _shade.dot(a, _shade.cross(verts[x], verts[y]))
+    if vol >= 0.0:
+        return verts, faces, normals, False
+    # keep the first corner, so that a quad keeps its diagonal
+    return (verts, [f[:1] + f[:0:-1] for f in faces],
+            [n and n[:1] + n[:0:-1] for n in normals], True)
+
+
+def capped(sections):
+    """A loft is a solid when EVERY section is a filled region, not an outline."""
+    def base(g):
+        while isinstance(g, G.Xf):
+            g = g.child
+        return g
+    return not any(isinstance(base(g), G.Path) for g in sections)
+
+
+def bounds(curves, ruled):
+    """The box of the canonical mesh, as a `Path` is measured by its samples."""
+    verts, _ = _grid(curves, ruled, _curve.canonical_steps, 1 if ruled else STEPS)
+    return (tuple(min(p[k] for p in verts) for k in range(3)),
+            tuple(max(p[k] for p in verts) for k in range(3)))
+
+
+class Through:
+    """The chart's read of `loft([a, b, c, …])`. `u` is the arc-length fraction of the
+    first section that is not a point, on its canonical samples; `v` runs over the
+    sections, with section `i` of `n` at `i / (n - 1)`. The point and the tangents are
+    those of the exact surface."""
+
+    def __init__(self, curves, ruled):
+        self.curves, self.ruled = curves, ruled
+        rows = section_samples(curves)
+        pts = next(r for r in rows if kind(r) != "point")
+        self.cells = _cells(curves, _curve.canonical_steps)
+        self.lens = [math.dist(p, q) for p, q in zip(pts, pts[1:])]
+        self.total = sum(self.lens)
+        self.closed = math.dist(pts[0], pts[-1]) < CLOSED_EPS
+
+    def _span(self, u):
+        u = (u % 1.0) if self.closed else max(0.0, min(1.0, u))
+        target, acc = u * self.total, 0.0
+        for (j, t0, t1), d in zip(self.cells, self.lens):
+            if acc + d >= target:
+                return j, t0 + (t1 - t0) * ((target - acc) / d if d > 1e-12 else 0.0)
+            acc += d
+        return self.cells[-1][0], 1.0
+
+    def at(self, u, v):
+        """`(point, ∂S/∂section, ∂S/∂ruling)`, with tangents of any length."""
+        j, t = self._span(u)
+        n = len(self.curves)
+        x = max(0.0, min(1.0, v)) * (n - 1)
+        i = min(int(x), n - 2)
+        node = _node(self.curves, j, t)
+        return (blend(node[0], i, x - i, self.ruled),
+                *surface_tangents(self.curves, self.ruled, j, t, i, x - i, node))

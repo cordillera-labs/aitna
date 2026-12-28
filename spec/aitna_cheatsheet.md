@@ -77,7 +77,7 @@ Path(1)       circle(radius) · rect(w, h) · polyline([(x,y,z),…]) · catmull
               `(sweep(disc(0.017)) along (arc((0,0,0), 0.09, 0, tau*0.65))) |> rotx(pi/2)`
               polyline = FACETED (straight segments between points); catmull = SMOOTH spline THROUGH them.
               The render follows: cyl/sphere/catmull/revolve/round SHADE smooth, prism/ngon/polygon/polyline/bevel
-              keep their facets. A row of separate `loft`s keeps an edge at each section.
+              keep their facets. A row of separate `loft`s keeps an edge at each section; `loft([a, b, c])` has none.
               Path prims lie in the local XY plane (like the Surface prims) — `circle`/`rect`/`arc`
               are flat in XY, so `sweep(disc(r)) along (circle(R))` gives a torus already lying flat.
               A Path is an OUTLINE, not a renderable surface — a `part` that is a bare Path
@@ -248,19 +248,29 @@ revolve   prof |> revolve(tau)                 lathes the profile about world +Z
             CLOSED loop of points (trace outer wall up, across the rim, inner wall down, floor) lathes a SOLID
             thin wall + floor; an OPEN silhouette lathes a bare shell (add `|> thicken(t)` for a wall). E.g. a cup:
             `polyline([(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)]) |> revolve(tau)`.
-loft      loft(profA, profB)                   EXACTLY two profiles (positional), joined by a STRAIGHT wall. BOTH filled
+loft      loft(profA, profB)                   two profiles, joined by a STRAIGHT wall. BOTH filled
             Surfaces → capped Solid; two closed loops with at least one Path outline → uncapped tube; two OPEN Paths → an open SHEET
             (`thicken` for a panel). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
             `loft(disc(0.4), disc(0.2) |> move((0,0,1)))` = solid frustum; `loft(circle(…), circle(…))` = a shell band;
             `loft(railA, railB) |> thicken(0.02)` = a panel between two curves.
-            A third profile, a list, or a named argument is E-ARG. For more sections, loft each neighbouring pair.
+          loft([a, b, c, …])                   ONE SMOOTH surface THROUGH all sections, in list order (a `catmull` across them):
+            a hood, a hull, a vase. Same sorts: all filled → capped Solid; all closed with a Path → tube; all open Paths → sheet.
+            `loft([rib(0), rib(0.4), rib(0.9)]) |> thicken(0.012)` = a panel that curves both ways.
+            `loft([disc(0.4), disc(0.6) |> move((0,0,0.5)), disc(0.3) |> move((0,0,1))])` = a vase body.
+            `loft([a, b, c], ruled: true)` = STRAIGHT walls with an edge at each section, still ONE body.
+            Do NOT chain `loft(a, b)`, `loft(b, c)` for a curved body: that is a row of flat bands, with caps inside a solid.
+            Space the sections EVENLY: very unequal distances overshoot. Write the list out — a computed list (`map(…)`), a third
+            profile by position, and `smooth:` are E-ARG.
+            CLOSED sections join start to start: `disc`/`circle`/`ngon` start at +X, `quad`/`rect` at the corner (-w/2, -h/2).
+            So a square-to-round duct needs `disc(r) |> rotz(-3*tau/8)`; a start that is far off is E-CAP. A section is a Path,
+            `disc`, `quad`, `ngon`, `polygon` or `sector` (no hole, no boolean, no `|> round`).
             WHICH POINTS JOIN (open Paths): give both the same number of pieces and corner k joins corner k. With unequal
             counts, the corners of each path land on the other one at the same fraction of the length.
 bridge    bridge(solidA, solidB)               ZERO-DOF connector: seals a wall between two BUILT SOLIDS' nearest usable
             flat faces → ONE WATERTIGHT solid spanning both. NO profile/face args (that's the point — the link derives from the two
             solids' poses, adds no tunable DOF). Pipe elbows / linking subassemblies:
             `bridge(cyl(radius:0.1, height:0.5), cyl(radius:0.1, height:0.5) |> move((1,0,0)))`. Args must be SOLIDS
-            (E-SORT on a Path/profile — use `loft` to skin between two PROFILES). A curved-only solid (a bare sphere,
+            (E-SORT on a Path/profile — use `loft` to skin between PROFILES). A curved-only solid (a bare sphere,
             no flat face) can't be a bridge endpoint. (loft joins two PROFILES you supply; bridge auto-picks faces on two SOLIDS.)
 sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tube (annulus → HOLLOW pipe); circle(Path)→tube
             SHELL; open Path profile (segment/polyline)→ruled ribbon. Rail is always a Path. An OPEN profile
