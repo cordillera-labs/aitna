@@ -621,7 +621,7 @@ pub(crate) fn section(geo: &Geo) -> Result<Section, &'static str> {
         Geo::Bevel { width, child: Some(c), .. } if is_rounded(cur) => {
             corners(&sharp(c).map_err(|_| NO_OUTLINE)?, *width, false).map_err(|_| NO_OUTLINE)?
         }
-        Geo::Path { pts, pieces } if pieces.is_empty() => lines(&path_pts_to_v3(pts)),
+        Geo::Path { pts, pieces, .. } if pieces.is_empty() => lines(&path_pts_to_v3(pts)),
         Geo::Path { pieces, .. } => pieces.clone(),
         Geo::Prim { kind, params, .. } if kind == "polygon" => {
             let mut pts = params.get("pts").map(path_pts_to_v3).unwrap_or_default();

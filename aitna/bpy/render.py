@@ -1654,8 +1654,10 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
                              ((_copy_idx(n, array), ob) for n, ob in by_name.items()
                               if n.startswith(array + "__") and n.endswith("__" + sub))
                              if ci is not None)
+            if not matches:                # a plain instance has no copy index
+                matches = [(0, ob) for ob in owned(f"{array}__{sub}")]
             if not matches:
-                print(f"  ! finish: no sub-part '{sub}' under array '{array}' — a "
+                print(f"  ! finish: no sub-part '{sub}' under '{array}' — a "
                       f"single-part instance flattens to one solid, so finish "
                       f"'{array}' itself (skipped)")
             for ci, ob in matches:
@@ -2281,7 +2283,8 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
         each joint's DOF magnitude (E.dof_values), so a sub-shape's `gait(phase)`
         resolves in its own scope.
       * material    — (name, meta): a param that feeds a `finish` MATERIAL (an
-        emission/colour/alpha channel). Keyframed by re-evaluating the material
+        emission/colour/alpha channel). A `coupled` channel that also feeds one is
+        in both lists. Keyframed by re-evaluating the material
         manifest per frame and writing the Principled inputs — no mesh rebuild, so
         it composes natively with the rig (a pulsing light on a spinning part).
       * geom        — (name, meta): a param that feeds geometry (a rigid transform
@@ -2366,6 +2369,8 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
             targets = [jn for jn in drivers[name] if jn in rig]
             (coupled if targets else geom).append(
                 (name, meta, targets) if targets else (name, meta))
+            if targets and name in mat_drivers:   # one clock can turn an arm AND
+                material.append((name, meta))     # blink a lamp
         elif name in mat_drivers:       # feeds a finish material → keyframe appearance
             material.append((name, meta))
         else:
@@ -3093,19 +3098,6 @@ def _plane_param(p, q, t):
     return u if 0.0 <= u <= 1.0 else None
 
 
-def _winds(soup, p):
-    """Is `p` inside the solid by its WINDING NUMBER: the solid angle of the whole
-    surface around `p`, over `4*pi`? The Rust port is `review/clash.rs::winds`."""
-    verts, tris, _bvh = soup
-    angle = 0.0
-    for t in tris:
-        a, b, c = (Vector(verts[i]) - p for i in t)
-        la, lb, lc = a.length, b.length, c.length
-        den = la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb
-        angle += 2.0 * math.atan2(a.dot(b.cross(c)), den)
-    return abs(angle) > 2.0 * math.pi
-
-
 def _overlap_depth(xsoup, ybvh, ysoup, ybox, band, floor=0.0, confirm=False):
     """`pen(X, Y)` — how deep the part `X` reaches into the part `Y`.
 
@@ -3135,7 +3127,7 @@ def _overlap_depth(xsoup, ybvh, ysoup, ybox, band, floor=0.0, confirm=False):
 
     `floor` is a depth the caller already has: the answer is `max(floor, pen)`,
     and a candidate at or under it is never measured to the end. `confirm`
-    accepts a candidate only when the winding number agrees (`_winds`):
+    accepts a candidate only when the winding number agrees (`realize.winds`):
     `B-CLASH` asks thousands of points, and the parity walk is wrong where its
     ray clips a corner."""
     xv, xt, _xbvh = xsoup
@@ -3161,7 +3153,7 @@ def _overlap_depth(xsoup, ybvh, ysoup, ybox, band, floor=0.0, confirm=False):
             return False
         return (R.bvh_parity_inside(ybvh, c)
                 and not R.on_surface(ysoup, tuple(c), rad)
-                and (not confirm or _winds(ysoup, c)))
+                and (not confirm or R.winds(ysoup, c)))
 
     # BEST-FIRST, and it does not move the number. Both terms take a MAXIMUM
     # over candidates whose distance to `Y` is cheap and whose interior test is
@@ -3390,9 +3382,18 @@ def overlap_pairs(objs, artic=(), comp=None):
                 if not (islands_inside(a, b) or islands_inside(b, a)):
                     continue
             eps = max(1e-6, 5e-4 * min(_local_diag(a), _local_diag(b)))
-            depth = max(
-                _overlap_depth(soup(a), world[b.name], soup(b), box(b), band_a),
-                _overlap_depth(soup(b), world[a.name], soup(a), box(a), band_b))
+            # A ray of the parity walk that clips a thin wall counts one of its two
+            # hits, and a point in the air then reads as inside. So a pair that fires
+            # is measured again, and each witness needs the winding number too, as in
+            # `B-CLASH` (`_overlap_depth`, `confirm`).
+            for confirm in (False, True):
+                depth = max(
+                    _overlap_depth(soup(a), world[b.name], soup(b), box(b), band_a,
+                                   confirm=confirm),
+                    _overlap_depth(soup(b), world[a.name], soup(a), box(a), band_b,
+                                   confirm=confirm))
+                if depth <= eps:
+                    break
             if depth > eps:
                 out.append((a.name, b.name, depth))
     return out
@@ -3472,7 +3473,7 @@ def _rest_depth(a, b, floor, enough, slack, cells=16384):
                 step *= 0.5
             else:
                 v, p = top
-        if v > best and _winds(a, p) and _winds(b, p):
+        if v > best and R.winds(a, p) and R.winds(b, p):
             best = v
 
     heap, serial = [(-math.inf, 0, lo, hi)], 0

@@ -2298,7 +2298,7 @@ mod piece_coherence {
 
     fn parts(g: &Geo) -> (Vec<V3>, Vec<Piece>) {
         match g {
-            Geo::Path { pts, pieces } => (super::path_pts_to_v3(pts), pieces.clone()),
+            Geo::Path { pts, pieces, .. } => (super::path_pts_to_v3(pts), pieces.clone()),
             other => panic!("not a Path: {other:?}"),
         }
     }
@@ -2464,7 +2464,7 @@ mod planar_on_lathe_and_loft_tests {
     use serde_json::json;
 
     fn polyline(pts: serde_json::Value) -> Geo {
-        Geo::Path { pts, pieces: Vec::new() }
+        Geo::Path { pts, pieces: Vec::new(), seg: None }
     }
 
     fn disc(r: f64) -> Geo {

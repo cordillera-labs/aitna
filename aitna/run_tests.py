@@ -6746,6 +6746,8 @@ h = shape {
         ("old key base_color names base_colour",
          "h = shape {\n  part p = cube(1)\n  finish p with: material(base_color: (1, 0, 0))\n}\n",
          "`base_color` is spelled `base_colour`"),
+        ("Point + Vec names the Point",
+         "fn up(a: Point): Solid = cube(0.1) |> move(a + (0, 0, 1))\n", "no Point + Vec form"),
         ("old key colors names colours",
          "h = shape {\n  part p = cube(1)\n  finish p with: texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)])\n}\n",
          "`colors` is spelled `colours`"),

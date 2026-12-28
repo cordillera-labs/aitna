@@ -466,8 +466,8 @@ grid      grid(rows:4, cols:3, gap:(2,2), at:(0,0,1)) of { tile }   (2-D pitch o
             normalize against; use `gap:`/`offset:` or mount `on <surface>` for the charted ratio-fill).
             `gap:` is a METRIC pitch (bare or charted) — a Ratio-sorted value there is E-SORT too,
             belongs in `spread:` instead
-linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (bare `at:` recentres the row, same
-            3-axis-point rule as grid/ring/radial; bare `spread:` refused — same reason as grid)
+linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (bare `at:` is the place of COPY 0, a
+            3-axis point; the row is not centred on it; bare `spread:` refused — same reason as grid)
 ring      ring(count:6, radius:2, at:(0,0,1), start:(pi/4)) → FrameSet  (or positional: ring(6, 2); start:θ rotates the ring)
 place     place(fs) of { pod }  ·  place(fs) of { f: Frame -> stud(f) }  ·  fs = ANY bare combinator (place(linear(…)/grid(…)/radial(…)))
             `place` poses `fs`'s own frames — it takes no `on S` clause (the chart that made those
@@ -836,9 +836,9 @@ Placement semantics (so positions are predictable):
   ring's axis — unrotated, since spinning about `+Z` never moves `+Z`).
 - `connect(ringA, ringB) with strut …` joins them **index-matched** (frame `i` of A
   to frame `i` of B) — give both rings the same `count` and `start`.
-- `linear`/`grid`/`radial` start at the closure origin and extend by
-  `offset`/`step` (they are **not** auto-centred) — pre-offset the body, or centre
-  with a final `|> move`.
+- A bare `linear` puts copy 0 AT `at:` (default the origin) and extends by `offset`. It is
+  **not** centred: for a centred row of `n`, write `at:(-(n-1)*pitch/2, 0, 0)`. A bare
+  `grid` IS centred on its `at:`, and so is a `ring`/`radial`.
 
 ### Flat rings, holed plates, gears — planar surface CSG
 
@@ -1105,7 +1105,9 @@ A port is any Frame: an inline selector (shown), a hand-built `anchor foot =
 frame(origin:…, normal:…, up:…)`, or a named instance's anchor read off THAT instance
 (`part b = beacon(stalk:0.9)` … `by:b.foot` — the port is positioned by b's args and
 rides b's pipeline transforms). `up`/`right` set the rest roll; `roll:θ`/`flip` twist
-about the target normal after the seat. Without `by:` the part's own +Z simply orients
+about the target normal after the seat. ⚠ A mate turns a hand-built foot over: a foot with
+`normal:(0,0,-1), up:(0,1,0)` on a seat with `normal:(0,0,1), up:(0,1,0)` turns the part by
+half a turn. Write `up:(0,-1,0)` on the FOOT to keep the part as it was built. Without `by:` the part's own +Z simply orients
 out of the target face (a knob pointing out of a panel). An `axis`/point `by:` is a
 plain mount handle (pivot alignment), not a mate.
 
@@ -1699,8 +1701,9 @@ asset = shape {
   target a copy's named sub-part to override: **`finish bank.cap with:[red, lit, amber]`**
   (per-copy CYCLE over the caps) or `finish bank.base with:brass` (uniform). Composition
   always wins over the inherited default (it's strictly more specific). `finish bank
-  with:[…]` (no sub-part) cycles whole buttons. Materials ride the objects, so animation
-  (a slide-depress on the cap) composes for free.
+  with:[…]` (no sub-part) cycles whole buttons. A single instance takes the same
+  target: `part knob = button(…)`, then `finish knob.cap with:red`. Materials ride the
+  objects, so animation (a slide-depress on the cap) composes for free.
   - **Scope:** the materials a sub-shape's `finish` names must be in ITS scope — define
     them **inside the sub-shape**, or as **file-level `let`s** (top-level, outside any
     `shape {}` — those are visible to every shape). A *composing* shape's internal `let`s
@@ -1849,6 +1852,10 @@ beacon = shape {
   animate blink loop period:1.2                    # the emission pulses 0.5→8.5
 }
 ```
+
+⚠ The `finish` must read the animated param ITSELF. A param that you pass to a sub-shape
+(`top(glow: beacon)`) is a geometry channel there (`W-ANIM-GEOM`). Paint the part of the
+unit where you compose it: `finish top.lamps with:pulse`, with `beacon` in `pulse`.
 
 Animatable channels: base_colour / emission / emission_strength / alpha / metallic /
 roughness. Emission needs an EEVEE/shaded preview to glow; base_colour/alpha also

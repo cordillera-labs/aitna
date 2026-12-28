@@ -199,6 +199,20 @@ def face_plane(verts):
     if nrm is None:
         return None
     (A, B, C), base = nrm
+    # THE WITNESS GIVES THE LINE OF THE NORMAL, THE WHOLE LOOP GIVES ITS SENSE.
+    # The first triple of a non-convex face can stand at a reflex corner, and its
+    # cross product then points INTO the solid. The area vector of the loop
+    # (Newell) follows the winding of the face for each shape.
+    if n > 3:
+        area = [0, 0, 0]
+        for i in range(n):
+            p = [vs[i][k] - base[k] for k in range(3)]
+            q = [vs[(i + 1) % n][k] - base[k] for k in range(3)]
+            area[0] += p[1] * q[2] - p[2] * q[1]
+            area[1] += p[2] * q[0] - p[0] * q[2]
+            area[2] += p[0] * q[1] - p[1] * q[0]
+        if A * area[0] + B * area[1] + C * area[2] < 0:
+            A, B, C = -A, -B, -C
     D = A * base[0] + B * base[1] + C * base[2]
     planar = all(A * w[0] + B * w[1] + C * w[2] == D for w in vs)
     # UNDO THE SCALE. The coordinates were multiplied by `K`, so the plane
