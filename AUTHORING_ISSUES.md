@@ -2749,12 +2749,12 @@ outline: lines and arcs. `round` of a region without such an outline must then b
 
 ---
 
-## AF-91 — Rust: `loft(disc, quad)` has a twist that `loft(quad, disc)` does not have
+## AF-91 — Rust: `loft(disc, quad)` had faces that point inward
 
 **Kind:** kernel divergence, silent · found while the two forms of `loft` were compared
 (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28).**
 
 ```
 x = shape {
@@ -2763,10 +2763,37 @@ x = shape {
 }
 ```
 
-The two parts are one solid. Blender gives the volume 0.928 for both. Rust gives 0.912 for
-`a` and 0.697 for `b`. `realize::bridge_rings` moves the start of the SECOND ring only. A
-circle has 48 starts, and a square has 4, all of them 45° away from a sample that fits.
+The two parts are one solid. Blender gave the signed volume 0.928 for both. Rust gave 0.912
+for `a` and 0.697 for `b`, with the same area. `realize::bridge_rings` had two defects.
 
-**Proposed fix.** Move the start of the ring with more samples. That changes the mesh of a
-program that builds today, so it needs a ruling. The list form with three or more sections
-does not have the defect.
+1. Where a ring rests on one point, it wrote a quad with a repeated corner. Half of that quad
+   is a triangle with no area. It agrees with every neighbour, so `recalc_normals` turned
+   some faces of the wall inward. The bridge now writes a triangle there.
+2. It moved the start of the SECOND ring only. A coarse second ring has too few starts to fit
+   a fine first ring. The ring with more samples now moves.
+
+Rust now gives 0.925 for both. The rest of the difference is the choice of the triangles
+between two rings with different counts, which stays best-effort.
+
+---
+
+## AF-92 — Rust: a two-profile tube that goes down faces inward
+
+**Kind:** kernel divergence, silent · found while AF-91 was fixed (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part a = loft(circle(0.5), circle(0.3) |> move((0, 0, 1)))
+  part b = loft(circle(0.5) |> move((0, 0, 1)), circle(0.3))
+}
+```
+
+`b` has the signed volume 0.251 in Blender and −0.251 in Rust. The realizer in Blender turns
+the faces of the open tube outward. `realize::bm_loft` calls `recalc_normals` for a capped
+loft only, so the wall of a tube keeps the side that `bridge_rings` gives it.
+
+**Proposed fix.** Decide the front first. The list form has the front profile × ruling for a
+tube (op-sem §3.4), and Blender's result for two profiles is the outside. Then make both
+kernels agree.

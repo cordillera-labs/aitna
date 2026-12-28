@@ -27,8 +27,7 @@ moved FrameSet) came from the fix, and it needs a ruling.
 Step 3 of the smooth-loft plan: one smooth surface through N sections, `ruled: true`,
 IR 7.0 (#74). On `feat/loft-sections`: rounded regions and any polygon are sections, and
 closed sections line up automatically (both ruled 2026-12-28; plan §11). AF-90 (`round` of
-a flat region is sharp outside `loft`) and AF-91 (Rust twists `loft(disc, quad)`) wait for
-triage. Next: regions as geometry (step 2), the end of `skin` (step 4), an eval round
+a flat region is sharp outside `loft`) waits for triage. Next: regions as geometry (step 2), the end of `skin` (step 4), an eval round
 (step 6), the car (step 7).
 
 ## 2026-12-28 — shading normals from the denoted surface (`feat/smooth-normals`)
