@@ -1,27 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "bolt_ring"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "collar_band"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "fin_ring"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 37,
   "ok": true,

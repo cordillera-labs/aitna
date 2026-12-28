@@ -369,8 +369,9 @@ test("the motion goes on through an edit that keeps the rig", { timeout: 240_000
 test("a checker error shows when old build markers lie past the end of the source",
   { timeout: 240_000 }, async (t) => {
     const page = await harness.newPage(t);
-    await openDesign(page, "slow_motion.aitna", slowMotion());
-    // The core review marks the part that nothing holds.
+    // The core review marks a part that hangs in the air.
+    await openDesign(page, "slow_motion.aitna", slowMotion().replace("  animate ",
+      "  part loose = cube(0.1) |> move((0, 0, 3))\n  animate "));
     await page.waitForFunction(() => document.querySelectorAll(".cm-lint-marker").length > 0,
       null, { timeout: 60_000 });
     await page.evaluate(() => window.__ideTest.setSource("rig = shape {"));

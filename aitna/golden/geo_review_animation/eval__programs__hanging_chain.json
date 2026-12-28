@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CARRY",
+      "code": "I-CARRY",
       "joint": "chain_sway",
       "parts": [
         "hanger_eye"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "beam_stub",
         "hanger_eye"

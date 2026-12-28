@@ -133,7 +133,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   `smoothstep`, `clamp`, `remap`). MAJOR because a 4.0 reader refuses a `TexOp`
   whose `op` it does not know, so it cannot accept any minor that holds one (the
   rule in item 2 below). No field changes: a 4.0 wire is a 5.0 wire under a new
-  header. **6.0** the exact value layer (`B-ZFIGHT` Part 2; normative text in
+  header. **6.0** the exact value layer (`W-ZFIGHT` Part 2; normative text in
   `aitna_operational_semantics.md` §7.1): an exact value is a tagged
   expression over a closed node set (`rat`, `turns`, `pi`, `sqrt`, `cospi`,
   `sinpi`, `add`, `mul`, `neg`, `inv`). A `Mat4` writes its CHAIN of factors

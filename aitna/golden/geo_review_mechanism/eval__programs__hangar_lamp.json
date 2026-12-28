@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.025302344212975465,
       "parts": [
         "arms__0__arm_assembly",

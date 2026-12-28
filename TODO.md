@@ -60,7 +60,7 @@ it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruli
   instance, in both kernels.
 - **AF-31 / AF-32**, nothing holds a caller to a domain or to a `where`.
 - **AF-34**, the mechanism tier misses a jointed pair that overlaps at rest. Read it
-  before you trust `B-CLASH` (Rust has it since #61).
+  before you trust `W-CLASH` (Rust has it since #61).
 
 ## 2026-10-24 — the animation keys bind the sliders (MERGED as #42)
 
@@ -77,7 +77,7 @@ This section updates the two thread sections below. It does not re-survey the
 older work: the 2026-08-18 state of play is not re-verified.
 
 **Merged into `main`:**
-- **#19, `B-ZFIGHT` Part 1, the exact number type.** The algebraic tier, the
+- **#19, `W-ZFIGHT` Part 1, the exact number type.** The algebraic tier, the
   constructive engine (iterative, with no recursion), and EQUAL / APART /
   UNDECIDED / INEXACT in both kernels. `NODE_CAP` is 256 (ruled by Alex).
   Part 2 (#36) builds the value layer on its number field.
@@ -102,18 +102,18 @@ older work: the 2026-08-18 state of play is not re-verified.
   `revolve_seat_probe`, `facing_probe` and `dish_sensor_bowl_v2` pass a
   negative `thicken`/`offset` value.
 - **#31:** the live-edit pipeline plan (RATIFIED 2026-10-22).
-- **#36, IR 6.0** (the `B-ZFIGHT` Part 2 exact value layer, on top of #28
+- **#36, IR 6.0** (the `W-ZFIGHT` Part 2 exact value layer, on top of #28
   and #32). The wire goldens are IR 6.0.
 - **#27, #29 and #30, composed surface appearance, steps 1–5** and their
   follow-ups (plan §14.1, §14.2).
-- **#33:** the survey and the design of `B-ZFIGHT` Part 3.
+- **#33:** the survey and the design of `W-ZFIGHT` Part 3.
 - **#38, plan §J.7.1 rows 16 and 24.** The
   Rust 2-D boolean drops noise edges, so `iris_hatch` no longer clamps the
   bevel of one leaf (`csg::drop_noise_vertices`; its relative ε is TECH_DEBT).
   A `weld` that is a boolean operand reaches the EXACT solver with `use_self`,
   so `tower_crane` and `conveyor_curved` build their full solids. The
-  `iris_hatch` and `tower_crane` `B-ZFIGHT` pins, the `conveyor_curved` cleat
-  pins and the `tower_crane` `B-FLOAT` and `B-HIDDEN` pins are gone.
+  `iris_hatch` and `tower_crane` `W-ZFIGHT` pins, the `conveyor_curved` cleat
+  pins and the `tower_crane` `W-FLOAT` and `I-HIDDEN` pins are gone.
   `bevel_leaf_ring` and `welded_slab_stack` pass in `zfight_probes`.
 
 **Next work (Alex picks the order):**
@@ -132,7 +132,7 @@ older work: the 2026-08-18 state of play is not re-verified.
    built default). Step 6 (frames, `uv:` on a leaf) is
    next. IR 6.0 is released without the composed-appearance wire
    constructs, so those take a later release.
-1. ~~**`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).**~~ SHIPPED
+1. ~~**`W-ZFIGHT` Part 2, the exact value layer (IR 6.0).**~~ SHIPPED
    2026-10-22 (#36). Its open defects are Part 3's (plan §J.7, the probes hold them).
 2. **Texture-sort step 3, the `Colour` sort.** An r50 author wanted a sort
    name for an `(r, g, b)` tuple. Needs its spelling ratified first.
@@ -141,7 +141,7 @@ older work: the 2026-08-18 state of play is not re-verified.
    skips; the colour cycle in `hazard_bollard`, which `aitna export glb`
    also drops without a message (TECH_DEBT); the GLB ships an inward
    `revolve` single-sided, so viewers cull it (TECH_DEBT); Q11 / Part 0.2
-   and the Part 3 redesign of `B-ZFIGHT`.
+   and the Part 3 redesign of `W-ZFIGHT`.
 
 **The live-edit pipeline (2026-10-24):** step 0, "Instrument", is MERGED
 (#40; plan `agent-plans/2026-10-22-live-edit-pipeline.md`,
@@ -261,7 +261,7 @@ table.
    **Still open on this thread:**
    - ~~**Blender (needs a machine with Blender 5.x)**~~ DONE 2026-10-20 on the
      merge with `main` (`166f072`): `test_geo.py` 190 passed, 1 failed (the
-     degenerate-instancing fixture, red on `main` too: the `B-ZFIGHT` plan's
+     degenerate-instancing fixture, red on `main` too: the `W-ZFIGHT` plan's
      Part 0.2 is BLOCKED); the four new tests pass; `test_rig_parity` passes.
      The re-bake found one defect, fixed in `fa218db` (`finish.rs::tex_info`
      did not follow R14; RESEARCH). The regold is `16f2101`.
@@ -298,7 +298,7 @@ table.
 `DEFERRED.md`); solid textures (roadmap; declare a block of wood once, carve
 it, and every face shows consistent grain).
 
-## 2026-10-19 — the `B-ZFIGHT` thread (a partial update; read for this thread)
+## 2026-10-19 — the `W-ZFIGHT` thread (a partial update; read for this thread)
 
 This section covers ONE thread, like the texture-sort section above. It does
 not re-survey the rest of the work.
@@ -307,11 +307,11 @@ not re-survey the rest of the work.
 (PR #11, merged; direction agreed, not filed; revised after review round 1).
 
 - **One red `test_geo.py` fixture, the radial seeds; two before #13. Both are
-  bisected to `ef12bf4`.** Cause of the decal: the reference's float32 transform ARITHMETIC (RESEARCH, "`B-ZFIGHT`
+  bisected to `ef12bf4`.** Cause of the decal: the reference's float32 transform ARITHMETIC (RESEARCH, "`W-ZFIGHT`
   reads a MESH…", item 5). Cause of the radial seeds: the exact doubled-face
   identity test.
 - **SHIPPED 2026-10-19:** Part 0.1, one float32 rounding per vertex (#13), and
-  the `B-OVERLAP` contact-band fix it exposed (#14). `test_geo.py` is at 185
+  the `W-OVERLAP` contact-band fix it exposed (#14). `test_geo.py` is at 185
   passed, 1 failed: the radial seeds 11, 23, 35 and 39.
 - **Done the same day:** review round 2 (PR #15); the direction is RATIFIED
   in DECISIONS; the three measurements are in the plan's §J.
@@ -336,7 +336,7 @@ not re-survey the rest of the work.
   rationals cost about 9.4× in Python, almost all in the relief arrangement;
   number-field arithmetic at degree 320 is the real cost risk.
 - **RULED 2026-10-20** (DECISIONS, "Rulings on the exact value layer and the
-  `B-ZFIGHT` inputs"): Q7, Q12, Q2, Q4, and parts of Q3 and Q9. An export now
+  `W-ZFIGHT` inputs"): Q7, Q12, Q2, Q4, and parts of Q3 and Q9. An export now
   records its settings as metadata: the export writers must implement it.
 - **Second round, RULED the same day:** the rest of Q3 (named built-in
   targets: Unreal, Unity, Blender, Maya, the web), Q8, the rest of Q9, Q6
@@ -380,54 +380,43 @@ Three changes got it there, each graded on its own re-bake.
 
 | step | rung |
 |---|---|
-| the exact order-free `B-OVERLAP` DEPTH measure (verdict stays `depth > eps`) | 18 FAIL → 12 FAIL |
-| the relation exemption — `B-OVERLAP` asks UNRELATED pairs only | 12 FAIL → 7 FAIL |
+| the exact order-free `W-OVERLAP` DEPTH measure (verdict stays `depth > eps`) | 18 FAIL → 12 FAIL |
+| the relation exemption — `W-OVERLAP` asks UNRELATED pairs only | 12 FAIL → 7 FAIL |
 | the interior test's BOX guard (a theorem both kernels' rays needed) | 7 FAIL → 5 FAIL |
 | the five named class joins pinned | 5 FAIL → **0 FAIL** |
 
-**The probe-resolution class is retired: not one `B-OVERLAP` row diverges.** The
+**The probe-resolution class is retired: not one `W-OVERLAP` row diverges.** The
 depth is now an exact function of the two welded meshes — the vertices of one
 strictly inside the other, plus the midpoint of each edge's interior
-sub-segments, measured to the other's surface. DECISIONS, "The `B-OVERLAP` depth
-is an EXACT, ORDER-FREE measure" and "`B-OVERLAP` asks UNRELATED pairs only",
+sub-segments, measured to the other's surface. DECISIONS, "The `W-OVERLAP` depth
+is an EXACT, ORDER-FREE measure" and "`W-OVERLAP` asks UNRELATED pairs only",
 carry the definition, the four properties with their witnesses, and the isolated
 row movement. RESEARCH's two refusal entries are closed with pointers.
 
 **The ten pinned rows are the named joins**, each on a measurement already in
-RESEARCH: `realizer` (`conveyor_curved`'s three `B-HIDDEN`, `tower_crane`'s
-`beacon_housing`), `near-tie` (`carousel_lamp`'s four `B-HIDDEN` at 8.33e-09,
-`cargo_crane`'s `B-LOOSE`) and `f64-exactness` (`spaceship_patrol`'s `B-CARRY`).
+RESEARCH: `realizer` (`conveyor_curved`'s three `I-HIDDEN`, `tower_crane`'s
+`beacon_housing`), `near-tie` (`carousel_lamp`'s four `I-HIDDEN` at 8.33e-09,
+`cargo_crane`'s `I-LOOSE`) and `f64-exactness` (`spaceship_patrol`'s `I-CARRY`).
 `near-tie` is a NEW class in `geo_review_equiv.py`; `tangency` keeps its own
 meaning (two candidate filters disagreeing), which these rows are not.
 
-**`B-OVERSEAT` stays in DEFERRED, and its trigger has now fired**: the exemption
+**`I-OVERSEAT` stays in DEFERRED, and its trigger has now fired**: the exemption
 it waited on has landed, so a related pair's contact discipline has no rule at
-all until `B-OVERSEAT` is built.
+all until `I-OVERSEAT` is built.
 
 ### Next work
 
-0. **The code rename** — `B-` is deleted; every geometry-review code takes its
-   severity prefix (`W-CLASH`, `W-OVERLAP`, `I-SEAT-APPROX`, …) and the stage
-   becomes metadata. `W-DETACH` + `B-DETACH` merge into one code with a stage
-   field. The per-code severity assignment is the zero-errors audit, proposed
-   by the implementer and ratified before the sweep. One mechanical sweep
-   across both kernels, the differential, the goldens (a deliberate re-bake)
-   and the IDE review surface. DECISIONS, "A diagnostic code names a DEFECT
-   CLASS". ~~Lands BEFORE the clash rule so it is born `W-CLASH`.~~ **ORDER
-   CHANGED 2026-12-28 (Alex):** the clash rule was ported first, under the name
-   `B-CLASH`. This rename is the next step and takes `B-CLASH` with the rest. It
-   also takes `grammar_freeze/clash_divergences.json` and the `not_run` rows.
-   The severity table is proposed in
-   [agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md)
-   and RATIFIED 2026-12-28 (`B-FLOAT` becomes `W-FLOAT`). Next: the sweep.
-1. ~~**`B-CLASH`**~~ **BUILT 2026-12-28** (`review/clash.rs`; DECISIONS,
-   "`B-CLASH` in the Rust core"). The CLI, the wasm
+0. ~~**The code rename**~~ **BUILT 2026-12-28.** `B-` is deleted. Each geometry-review
+   code has its severity prefix, and the `stage` is metadata (DECISIONS, "The severity
+   of each `B-` code"). Older entries of this file show the new names.
+1. ~~**`W-CLASH`**~~ **BUILT 2026-12-28** (`review/clash.rs`; DECISIONS,
+   "`W-CLASH` in the Rust core"). The CLI, the wasm
    module and the IDE run it at both motion tiers, and `Review::not_run` announces
    what a review did not measure. The Python rule follows the same contract.
    The design notes and the rulings, for the record: it inherits the measure per swept sample. The measure is
    best-first and band-scoped, so a pair costs about what its contact region
    costs; a sweep multiplies that by the sample count. Read `review.rs`'s
-   `B-OVERLAP` section note before designing it. Alex ruled on the three open
+   `W-OVERLAP` section note before designing it. Alex ruled on the three open
    items (2026-08-19):
    - **The sample count is a PARAMETER of the contract, not a constant.** The
      reference's 12 has no principled basis. The two kernels must agree at ANY
@@ -438,16 +427,16 @@ all until `B-OVERSEAT` is built.
      forces a skip, the skip is ANNOUNCED twice: a human-facing line on the
      command line, and a structured field in the JSON return, so an automation
      never mistakes "not measured" for "clean".
-   - **A correct model reaches zero errors and warnings.** `B-CLASH` must not
+   - **A correct model reaches zero errors and warnings.** `W-CLASH` must not
      fire on a correctly seated travelling carriage. The delta-over-rest
      baseline serves this: only motion that CREATES penetration fires; the
-     constant seat-inset depth belongs to `B-OVERSEAT`. The governing
+     constant seat-inset depth belongs to `I-OVERSEAT`. The governing
      principle is now a DECISIONS entry ("Zero errors and warnings is an
      achievable state").
-2. ~~**`B-DETACH`.**~~ **BUILT 2026-12-28** in both kernels (`review/detach.rs`), with
-   `B-DECAL-DIST-CYL`. Every code of the reference is now in the Rust core.
-3. The B-code ports' round-5 note below is now stale in one respect: `B-CLASH`
-   no longer reuses "`B-OVERLAP`'s probe depth" — there is no probe depth. It
+2. ~~**`W-DETACH`.**~~ **BUILT 2026-12-28** in both kernels (`review/detach.rs`), with
+   `W-DECAL-DIST-CYL`. Every code of the reference is now in the Rust core.
+3. The B-code ports' round-5 note below is now stale in one respect: `W-CLASH`
+   no longer reuses "`W-OVERLAP`'s probe depth" — there is no probe depth. It
    reuses `overlap_depth`.
 
 ---
@@ -461,9 +450,9 @@ got its own measurement.**
 
 | piece | outcome |
 |---|---|
-| `B-HIDDEN` reads the OPEN interior — every vertex STRICTLY in | **LANDED**, both kernels, animation goldens re-baked |
-| `B-OVERLAP`'s verdict is the exact interior predicate, depth demoted to evidence | **REFUSED by the corpus** — 19 FAIL to 34 FAIL |
-| the relation exemption (`B-OVERLAP` asks UNRELATED pairs only) | rode with the predicate, never graded alone |
+| `I-HIDDEN` reads the OPEN interior — every vertex STRICTLY in | **LANDED**, both kernels, animation goldens re-baked |
+| `W-OVERLAP`'s verdict is the exact interior predicate, depth demoted to evidence | **REFUSED by the corpus** — 19 FAIL to 34 FAIL |
+| the relation exemption (`W-OVERLAP` asks UNRELATED pairs only) | rode with the predicate, never graded alone |
 
 **Why the interior predicate fails, and it is a PORTER-LEVEL law.** A verdict
 that turns on a knife-edge geometric predicate cannot be reproduced by a second
@@ -490,45 +479,45 @@ makes a verdict portable. RESEARCH, "An EXACT interior predicate cannot converge
 across two kernels", carries the full measurement. The patch is saved and NOT
 committed.
 
-**What `B-OVERLAP` needs next (a ruling, not an implementation).** An exact and
+**What `W-OVERLAP` needs next (a ruling, not an implementation).** An exact and
 order-free MEASURE with a scale — a penetration number that is a function of the
 two surfaces alone rather than of a sampled probe set — compared against `eps`
 as today. Two candidates are written up in that RESEARCH entry: the vertex-set
 depth (cheap, blind to a bar through a plate with no vertex inside) and the
-intersection polyhedron's deepest vertex (right, and `B-CLASH` inherits its
+intersection polyhedron's deepest vertex (right, and `W-CLASH` inherits its
 cost). Until such a ruling lands, `overlap_pairs` keeps its ruling-A behavior on
 both kernels and the probe-resolution rows stay open.
 
-**`B-OVERSEAT` is filed in DEFERRED** with its trigger restated: it waits on a
-ruling that makes `B-OVERLAP` ignore related pairs, which has not happened.
+**`I-OVERSEAT` is filed in DEFERRED** with its trigger restated: it waits on a
+ruling that makes `W-OVERLAP` ignore related pairs, which has not happened.
 
-### The `B-HIDDEN` piece LANDED, and it closed one asset
+### The `I-HIDDEN` piece LANDED, and it closed one asset
 
-`B-HIDDEN` now means every vertex STRICTLY in, on both kernels, through the
+`I-HIDDEN` now means every vertex STRICTLY in, on both kernels, through the
 exact three-valued `IN`/`ON`/`OUT` classification (`review.rs::classify`,
-`realize.py::tri_carries`). DECISIONS, "`B-HIDDEN` reads the OPEN interior".
+`realize.py::tri_carries`). DECISIONS, "`I-HIDDEN` reads the OPEN interior".
 
 The animation re-bake moved `new 0, changed 2`: `boom_crane` lost its two
-`B-HIDDEN` rows, and `raw_stamp_probe` moved only in `B-OVERLAP`'s UNGRADED
+`I-HIDDEN` rows, and `raw_stamp_probe` moved only in `W-OVERLAP`'s UNGRADED
 depth evidence, by one part in 1e9, with its row set and pair set identical.
-`B-ZFIGHT` still names all three `boom_crane` pairs. **Animation: 19 FAIL to 18
+`W-ZFIGHT` still names all three `boom_crane` pairs. **Animation: 19 FAIL to 18
 FAIL.** The `standard` tree is BYTE-IDENTICAL — `bake-check` reports
 `new 0, changed 0`, and the gate reads 281 pass, 0 fail, `GATE: on baseline`.
 
 ### Still no animation baseline
 
 The rung is at 18 FAIL. A baseline needs `fail 0`, and the 57 surviving unpinned
-rows are the probe-resolution `B-OVERLAP` class the ruling above owns, plus the
+rows are the probe-resolution `W-OVERLAP` class the ruling above owns, plus the
 named joins: realizer (`conveyor_curved`, `tower_crane`), near-tie
-(`carousel_lamp`'s 4 `B-HIDDEN` at 8.33e-09, `cargo_crane`'s `B-LOOSE`) and
-f64-exactness (`spaceship_patrol`'s `B-CARRY`). No pin was added and no baseline
+(`carousel_lamp`'s 4 `I-HIDDEN` at 8.33e-09, `cargo_crane`'s `I-LOOSE`) and
+f64-exactness (`spaceship_patrol`'s `I-CARRY`). No pin was added and no baseline
 was written.
 
 ### Next work
 
-1. The `B-OVERLAP` measure ruling above — it gates the animation baseline, and
-   `B-CLASH` inherits whatever it decides (cost is `B-CLASH`'s open item).
-2. `B-DETACH`.
+1. The `W-OVERLAP` measure ruling above — it gates the animation baseline, and
+   `W-CLASH` inherits whatever it decides (cost is `W-CLASH`'s open item).
+2. `W-DETACH`.
 
 ---
 
@@ -536,8 +525,8 @@ was written.
 
 ### Ruling C did NOT land — the corpus refused it, and the tree is at baseline
 
-Ruling C ("a point exactly on a solid's surface reads as inside, and `B-HIDDEN`
-counts it hidden") was approved to close `boom_crane`'s two `B-HIDDEN` rows. It
+Ruling C ("a point exactly on a solid's surface reads as inside, and `I-HIDDEN`
+counts it hidden") was approved to close `boom_crane`'s two `I-HIDDEN` rows. It
 was built and graded on 2026-08-18. **It closes those two rows and opens 28 new
 ones across 14 assets: the animation rung goes 19 FAIL to 31 FAIL.** Nothing is
 committed — `rust/aitna-core/src/review.rs` is untouched, both rungs are back on
@@ -551,14 +540,14 @@ findings:
 1. **No per-vertex rule can reproduce the reference.** `boom_crane`'s
    `boom_section_b` (4 vertices IN, 4 ON) and `tilted_mount`'s `face` (4 IN,
    4 ON) are the same shape — a box sunk flush into a bigger box. The reference
-   fires `B-HIDDEN` on the first and not on the second. What separates them is
+   fires `I-HIDDEN` on the first and not on the second. What separates them is
    the SHARED FACE'S ORIENTATION against the local `+Z` parity ray, which is not
    a contract.
-2. **The reference contradicts itself on `boom_crane`.** It emits `B-HIDDEN` on
-   `boom_section_b` AND `B-ZFIGHT` on `[boom_section_a, boom_section_b]`, and
-   `B-ZFIGHT` fires only when the shared region's outward side is AIR. The part
+2. **The reference contradicts itself on `boom_crane`.** It emits `I-HIDDEN` on
+   `boom_section_b` AND `W-ZFIGHT` on `[boom_section_a, boom_section_b]`, and
+   `W-ZFIGHT` fires only when the shared region's outward side is AIR. The part
    cannot be both invisible and shimmering. `tilted_mount` and `map_probe` show
-   the consistent answer for this shape: `B-ZFIGHT` alone.
+   the consistent answer for this shape: `W-ZFIGHT` alone.
 
 `carousel_lamp` was re-measured at the same time and is NOT a boundary case: all
 482 vertices of each of the four bulbs are STRICTLY inside the housing
@@ -569,7 +558,7 @@ reference on every asset of this shape except `boom_crane`, so `boom_crane`'s
 two rows read as a REFERENCE defect rather than a port gap. The choice is which
 of its two answers the reference gives up. The recommendation is to KEEP the
 open reading, fix the reference's `_all_inside` so a vertex on the host's
-surface is not counted inside, and let `B-ZFIGHT` describe the pair — it already
+surface is not counted inside, and let `W-ZFIGHT` describe the pair — it already
 does, on all three assets. That is a reference change, so it needs a re-bake of
 the animation goldens and it must be measured before it is believed.
 
@@ -599,20 +588,20 @@ eps` was the rule's only interior term.
 
 **Two additions queued WITH the revised ruling B (coordinator + Alex,
 2026-08-18, direction discussed, not yet ruled):**
-1. **The relation exemption**: B-OVERLAP asks UNRELATED pairs only (the
-   attach/joint map B-SEAM and B-LOOSE already read). The seat-inset law
+1. **The relation exemption**: W-OVERLAP asks UNRELATED pairs only (the
+   attach/joint map I-SEAM and I-LOOSE already read). The seat-inset law
    (opsem §5) PRESCRIBES cross-part penetration — a flat bottom on a
    cylinder wall sinks by the sagitta, ~0.0101 on seat_inset_probe's own
    numbers, 20× eps — so an interior predicate with no relation filter
    fires on lawful seating. A related pair's contact discipline belongs to
-   the seating law (a future B-OVERSEAT can compare measured penetration to
+   the seating law (a future I-OVERSEAT can compare measured penetration to
    the PRESCRIBED inset, which the IR knows exactly). Consequence: ruling
    A's related-pair containment rows (a dial seated in its panel) move out
-   of B-OVERLAP; the unrelated-embedding rows stay.
-2. **B-HIDDEN's law inverts from ruling C** (see the refusal above): every
+   of W-OVERLAP; the unrelated-embedding rows stay.
+2. **I-HIDDEN's law inverts from ruling C** (see the refusal above): every
    vertex strictly IN; fix the reference's `_all_inside` so an on-surface
    vertex does not count; boom_crane's two golden rows were reference
-   defects (its own B-ZFIGHT on the same pair is the witness) and leave at
+   defects (its own W-ZFIGHT on the same pair is the witness) and leave at
    the re-bake.
 
 Until the ruling lands, `islands_inside` keeps the parity-only behavior its
@@ -777,20 +766,20 @@ Landed this run, newest first (each with its gates):
    the per-code table + recommended order), and the serverless build
    now disables the two ungradable tiers.
 7. **B-code port round 1 SHIPPED (2026-08-15)**: the five S-size codes
-   — `B-DROP`, `B-SEAT`, `B-LOOSE`, `B-SEAM`, `B-HIDDEN` — are in
+   — `E-DROP`, `W-SEAT`, `I-LOOSE`, `I-SEAM`, `I-HIDDEN` — are in
    `rust/aitna-core/src/review.rs` at the reference's own tiers.
-   `geo_review_equiv` grades `B-SEAT` and `B-DROP` corpus-wide (281
+   `geo_review_equiv` grades `W-SEAT` and `E-DROP` corpus-wide (281
    pass, 0 fail, no new pins); the other three run at the `animation`
    rung, which the committed goldens (baked at `standard`) hold no row
    for — the harness now names them in `UNGRADED_CODES` with what a
    bake would need.
-   **Round 2 (2026-08-15)**: `B-FINISH-EMPTY` and `B-FINISH-AMBIGUOUS`
+   **Round 2 (2026-08-15)**: `W-FINISH-EMPTY` and `W-FINISH-AMBIGUOUS`
    are in as well, at the reference's own rung (every tier, from
    `render.py::apply_finishes`'s miss list). The harness now carries a
    per-region COMPONENT-COUNT column, and the reference records the
    count on the advisory as evidence. That column found ONE divergence
    and **Alex ruled: fix the reference, no pin.** The reference's
-   `B-FINISH-AMBIGUOUS` on `solar_concentrator` (all 36 reflector
+   `W-FINISH-AMBIGUOUS` on `solar_concentrator` (all 36 reflector
    copies, the whole of that code's corpus evidence) rested on 8
    ZERO-AREA bevel quads to which Blender gives a unit `(0, 0, 1)`
    normal. `render.py::_polys_on_plane` now guards on `_has_normal` —
@@ -798,51 +787,51 @@ Landed this run, newest first (each with its gates):
    "A zero-area polygon is invisible to plane selection"; RESEARCH
    carries the measurement). The geo_review goldens were re-baked and
    the baseline re-pinned in the same change.
-   **Round 3 (2026-08-15)**: `B-OVERLAP` is in, at the reference's own
+   **Round 3 (2026-08-15)**: `W-OVERLAP` is in, at the reference's own
    rung, with its message bytes and its `eps`. It mints `Bvh::nearest`
    (the nearest surface point plus the winding normal of its triangle),
-   which `B-CLASH` reuses. The differential grew a SECOND golden tree,
+   which `W-CLASH` reuses. The differential grew a SECOND golden tree,
    `aitna/golden/geo_review_animation/` (298 assets, `--tier animation`,
    its own index and baseline path), so the ANIMATION RUNG IS NOW BAKED
    and all four of its codes are graded for the first time.
    **That first grading is 257 pass / 31 FAIL, and NOTHING IS PINNED** —
    five divergence classes, each with its measurement (the plan's
    "ROUND 3 SHIPPED" note holds the evidence; RESEARCH carries three new
-   entries): `B-OVERLAP`'s pair set rides a 220-point vertex-order
+   entries): `W-OVERLAP`'s pair set rides a 220-point vertex-order
    SUBSAMPLE in the reference (proven by re-running it at `sub=20000`);
    the tangency candidate filter; a phantom depth at a rim, where the
    reference calls flush contact an overlap; `geo_review` reading DIRECT
-   joints only, which moves `B-SEAT` and `B-SEAM` in opposite
+   joints only, which moves `W-SEAT` and `I-SEAM` in opposite
    directions; and ONE port defect, **FIXED in the same change** — an
    attach on a GROUP leaves only per-part rows in the IR, so
    `logical_relations` lost the group node the reference's assembly graph
-   keeps, and `B-LOOSE` split what the reference joined
+   keeps, and `I-LOOSE` split what the reference joined
    (`review.rs::group_attaches`; 4 of its 5 rows closed, the fifth is a
    contact-graph tangency). The animation tree carries NO baseline and is
    NOT in the Rust gate: classes 1 to 4 need rulings first. The `standard`
    tree stays green on its own baseline.
-   **Round 4 (2026-08-15)**: `B-CARRY` is in — the triage's heaviest code
+   **Round 4 (2026-08-15)**: `I-CARRY` is in — the triage's heaviest code
    and the last geometry hole in the DEFAULT rung. The port is the
    reference's whole predicate chain, exemption for exemption, on
    `hull.rs::contained_fraction` for `_lies_inside` and the existing
    `Bvh::near` for `_axisymmetric`. The standard tree grades it green:
-   281 pass / 0 fail, the four `B-CARRY` goldens (`hanging_chain`,
+   281 pass / 0 fail, the four `I-CARRY` goldens (`hanging_chain`,
    `gondola_line`, `radar_sentry`, `stamp_press`) agree row for row, and
    no asset gains a spurious row. The BASELINE was re-pinned for the one
-   reason `--gate` demands it: the graded code set grew by `B-CARRY`.
+   reason `--gate` demands it: the graded code set grew by `I-CARRY`.
    Every count is unchanged. On the ungated `animation` rung the port
-   reproduces every `B-CARRY` row except `spaceship_patrol`
+   reproduces every `I-CARRY` row except `spaceship_patrol`
    `gun::traverse`, which turns on an f32 TIE the two realizers do not
-   share (RESEARCH, "`B-CARRY`'s host exemption turns on an f32 TIE") —
+   share (RESEARCH, "`I-CARRY`'s host exemption turns on an f32 TIE") —
    a precision class, not a rule class. Remaining unported:
-   `B-DECAL-DIST-CYL` (waits on the Rust decal bake), `B-CLASH`,
-   `B-DETACH`.
+   `W-DECAL-DIST-CYL` (waits on the Rust decal bake), `W-CLASH`,
+   `W-DETACH`.
 
 8. **The four ruled reference fixes LANDED 2026-08-15** (Alex ruled the
    REFERENCE moves on all four; the port is the measured-correct side in
    each). DECISIONS carries one entry per fix, RESEARCH marks each
    measurement FIXED:
-   (1) the B-OVERLAP probe set is a function of the SURFACE — neither
+   (1) the W-OVERLAP probe set is a function of the SURFACE — neither
    kernel decimates the vertex list; (2) a probe measures penetration
    only from INSIDE the other solid, and both kernels measure in WORLD
    space so the parity ray is the same ray (`hazard_pad_tile`'s four
@@ -853,13 +842,13 @@ Landed this run, newest first (each with its gates):
    **Both golden trees re-baked whole-corpus.** The `standard` tree did
    not move at all (`new 0 changed 0`, `GATE: on baseline`, 281 pass /
    0 fail) — the standard rung filters the joint list to the ANIMATED
-   channels, `B-OVERLAP` does not run there, and no corpus part is thin
+   channels, `W-OVERLAP` does not run there, and no corpus part is thin
    enough to reach the hull defect. The `animation` tree moved 116
    assets and EVERY moved row traces to one of the four fixes (the
    plan's round-3 table lists them).
-   **The animation grading went 31 FAIL to 20 FAIL** — `B-SEAT` (9 rows)
-   and `B-SEAM` (8 rows) are CLOSED corpus-wide, `B-OVERLAP` fell from 74
-   divergent rows to 54, `B-HIDDEN` (8) and `B-LOOSE` (1) did not move.
+   **The animation grading went 31 FAIL to 20 FAIL** — `W-SEAT` (9 rows)
+   and `I-SEAM` (8 rows) are CLOSED corpus-wide, `W-OVERLAP` fell from 74
+   divergent rows to 54, `I-HIDDEN` (8) and `I-LOOSE` (1) did not move.
    **NO ANIMATION BASELINE IS WRITTEN, and the reason changed**: the
    survivors are THREE classes, and only one is `tangency`. See
    RESEARCH, "What SURVIVES on the animation rung after the four fixes".
@@ -878,10 +867,10 @@ Landed this run, newest first (each with its gates):
      0.005 to 0.053). A RESOLUTION limit of the probe measure; the probe
      sets cannot be made identical across kernels.
 
-9. **Ruling A LANDED 2026-08-15 — the `B-OVERLAP` candidate filter has
+9. **Ruling A LANDED 2026-08-15 — the `W-OVERLAP` candidate filter has
    TWO clauses.** A pair is a candidate when the surfaces cross OR when an
    island of one part lies inside the other's solid, on BOTH kernels, with
-   the depth measure and `eps` unchanged (DECISIONS, "The `B-OVERLAP`
+   the depth measure and `eps` unchanged (DECISIONS, "The `W-OVERLAP`
    candidate filter has two clauses"). The reference gained **46 pair rows
    across 19 assets** and lost none; `softened_console` (0.027836) and
    `nested_finish_probe` `arm__rib`+`wings__1__rib` (0.019737) now fire on
@@ -898,14 +887,14 @@ Landed this run, newest first (each with its gates):
    into `tangency` plus a narrow "shallow corner" class. With BOTH kernels
    instrumented (the port's own filter and depth traced per pair, which no
    earlier round did) the split is not that:
-   * `tangency` covers **ZERO** `B-OVERLAP` rows. Both candidate filters
+   * `tangency` covers **ZERO** `W-OVERLAP` rows. Both candidate filters
      agree on all 43 — `orbital_dock`'s boom-and-collar and
      `carousel_lamp`'s bulb-in-housing included, which ruling B assigned to
      `tangency`.
    * the probe-resolution class covers **all 43**, in BOTH directions and
      at depths to 0.0867 (`orbital_dock` 0.086693 against 0.000000,
      `gondola_line` 0.077725 against 0.000000). It is not a corner effect.
-   * `cooling_towers`'s two `B-HIDDEN` rows were a **FOURTH mechanism** no
+   * `cooling_towers`'s two `I-HIDDEN` rows were a **FOURTH mechanism** no
      named class described. **CLOSED 2026-08-16** — `review.rs::inside` now
      decides a crossing under an exact symbolic perturbation of the `+Z`
      ray (a half-open top-left tie-break on a Shewchuk `orient2d`), so a
@@ -923,7 +912,7 @@ Landed this run, newest first (each with its gates):
      `orient3d`. `carousel_lamp` also moved, in the port's favour (all
      four rotated copies of one solid now answer alike).
    The rung stays out of the gate. See RESEARCH, "Every surviving
-   `B-OVERLAP` row is ONE class". The `geo_review_equiv_gate.rs` animation
+   `W-OVERLAP` row is ONE class". The `geo_review_equiv_gate.rs` animation
    test IS wired (`gate_at("animation")`) and SKIPS on the missing
    baseline, so the day a revised ruling lands the rung is gated by writing
    one file.
@@ -935,22 +924,22 @@ a name: it is fixed. What it needs instead is the ORIGIN-ON-SURFACE ruling
 above — does a point exactly on a solid's surface read inside? **That ruling
 was made, built and REFUSED by the corpus on 2026-08-18 — read the state of
 play at the top of this file before you re-open it.**
-`tangency` still covers `carousel_lamp`'s four `B-HIDDEN` rows (a vertex
-8.33e-09 from the host's surface) and `cargo_crane`'s `B-LOOSE` row; the
+`tangency` still covers `carousel_lamp`'s four `I-HIDDEN` rows (a vertex
+8.33e-09 from the host's surface) and `cargo_crane`'s `I-LOOSE` row; the
 `realizer` class already covers `conveyor_curved` (6 rows) and
 `tower_crane` (3 rows, on a mesh divergence `mesh_equiv` pins); and
-`spaceship_patrol`'s `B-CARRY` row is the `f64-exactness` class.
+`spaceship_patrol`'s `I-CARRY` row is the `f64-exactness` class.
 Also queued: uniform f32
-quantization (re-measure first: the 2026-10-19 `B-ZFIGHT` section at the top); the
-B-ZFIGHT mesh-hygiene tier split; AF-22 triage; the joint-spelling
+quantization (re-measure first: the 2026-10-19 `W-ZFIGHT` section at the top); the
+W-ZFIGHT mesh-hygiene tier split; AF-22 triage; the joint-spelling
 decision now has its A/B evidence (seat-position control is the gap
 both candidates share).
 
-**Next work:** the B-code ports, round 5 — `B-CLASH`, which reuses
-`B-OVERLAP`'s depth over posed transforms (as of 2026-08-18 that is
+**Next work:** the B-code ports, round 5 — `W-CLASH`, which reuses
+`W-OVERLAP`'s depth over posed transforms (as of 2026-08-18 that is
 `overlap_depth`, the exact order-free measure, NOT a probe depth — the state of
-play at the top of this file has the ruling), then `B-DETACH`;
-`B-DECAL-DIST-CYL` waits on the Rust
+play at the top of this file has the ruling), then `W-DETACH`;
+`W-DECAL-DIST-CYL` waits on the Rust
 decal bake; the REVISED ruling B that gates
 the animation baseline (the evidence is measured and filed);
 the joint-seat spelling design revision against the r48 datum;
@@ -969,7 +958,7 @@ header prints its seed, `--order=shuffle:SEED` /
 periodic check, run it after changes to imports/globals/cwd and per
 release. Gate-time note: `test_arrange` is 35 s of the 58 s gate on 10
 cases — the place any gate-speed work goes;
-housekeeping: two `test_geo.py` B-ZFIGHT fixtures fail
+housekeeping: two `test_geo.py` W-ZFIGHT fixtures fail
 (`degenerate instancing … no-zfight`, `zfight fires on flush
 exposed coincidence [standard]`). **DIAGNOSED 2026-10-19:** the failures are
 deterministic on a GPU host too; the GPU-less-sandbox and nondeterminism
@@ -996,7 +985,7 @@ Landed today, newest first:
    was port-side and is fixed, four need a wire ruling).
 2. **The r47 corpus keepers + stamp_press re-fix** (`5b3be10`): the ram
    is built at its s=0 pose per the MEASURED slide law; buoy_cleats'
-   B-FLOAT advisories retired by the seat-edge host recording.
+   W-FLOAT advisories retired by the seat-edge host recording.
 3. **The IDE parity SHIP items** (`5e303f9`): style-lint toggle,
    screenshot + GIF capture, five-doc bundle. The launch plan's "full
    parity" rows 1/3/4 are met; row 2's tier-selector disable remains.
@@ -1018,7 +1007,7 @@ tolerance fix (mast_platform's `platform` — below); the relief span-target
 WIRE ruling (four material fails, below); the joint-spelling eval round (blocks the
 AF-20 successor); Part B of the launch plan (the agent loop); the
 B-code portability triage. **Rulings queued for Alex:** uniform f32
-quantization (re-measure first: the 2026-10-19 `B-ZFIGHT` section at the top); the B-ZFIGHT mesh-hygiene tier split; AF-22 triage.
+quantization (re-measure first: the 2026-10-19 `W-ZFIGHT` section at the top); the W-ZFIGHT mesh-hygiene tier split; AF-22 triage.
 **Ratified 2026-08-15:** the rotation-pivot package (see DECISIONS:
 origin default kept; `about:` point opt-in; `rotate(a, F)` frame form;
 `I-PIVOT` lint) — IMPLEMENTED in both kernels 2026-08-15, in tree for
@@ -1178,7 +1167,7 @@ close held exactly. The three slices landed in order:
    `probe_dist` pin stays — the release mesh gate holds its baseline with
    it in place). Baselines recorded by the battery.
 
-**Rulings queued for Alex:** uniform f32 quantization (re-measure first: the 2026-10-19 `B-ZFIGHT` section at the top) (mixed-precision
+**Rulings queued for Alex:** uniform f32 quantization (re-measure first: the 2026-10-19 `W-ZFIGHT` section at the top) (mixed-precision
 exit); rotation-pivot package (r46 FINDINGS); AF-20 resolver narrowing;
 mesh-hygiene tier split; AF-22 triage. **Rider 7 (symbolic planes) now has
 THREE named consumers** — evaluated plane keys, constructed strut caps,
@@ -1207,9 +1196,9 @@ as an exact 2-D union and extrudes once, upstream of the 3-D kernel
 (DECISIONS, "A same-slab extrusion group composes in 2-D"). **Waiting on
 Alex:** rotation-pivot
 ratification; AF-20 resolver narrowing; mesh-hygiene tier split for
-B-ZFIGHT; push. **Next implementation:** the IR seat-edge slice
+W-ZFIGHT; push. **Next implementation:** the IR seat-edge slice
 (distribution-site hosts → `attach_parent` + `InstanceRecord.host`, both
-kernels, wire regold), then the B-ZFIGHT wave (exact coplanarity + exact
+kernels, wire regold), then the W-ZFIGHT wave (exact coplanarity + exact
 region + the two confirmed render.py fixes) ending in the ONE Blender bake
 that refreshes crane goldens, conveyor_segment's stale roller pins, and the
 review-rule goldens. Small queued: strip the dead `union` word arms in Rust
@@ -1222,7 +1211,7 @@ eval/sem/checker; a corpus fix for `stamp_press`'s misplaced flywheel
 
 Nine commits, `eec2041..82d1949`, coordinator-plus-subagents. Four threads.
 
-1. **B-CARRY.** The measurement instrument gained solid columns (`5d34b58`),
+1. **I-CARRY.** The measurement instrument gained solid columns (`5d34b58`),
    and the measured winner shipped (`d2fb1fe`): the rotor's solid against the
    candidate's convex hull, threshold read off a 10.2× population window.
    Five of seven false positives are silent; two residuals stay in
@@ -1233,21 +1222,21 @@ Nine commits, `eec2041..82d1949`, coordinator-plus-subagents. Four threads.
    AF-14 narrows to derived-DOF provenance, AF-15/AF-17's thread. The port
    caught an infix SPAN-LAW divergence in the Rust parser, fixed and graded.
 3. **The review-tier port opened.** The Blender-free differential harness plus
-   `B-EMPTY`/`B-FLOAT` (`8b58436`), then `B-ZFIGHT`/`B-SEAT-APPROX`
-   (`82d1949`). The standard tier is complete EXCEPT `B-CARRY`. The
+   `W-EMPTY`/`W-FLOAT` (`8b58436`), then `W-ZFIGHT`/`I-SEAT-APPROX`
+   (`82d1949`). The standard tier is complete EXCEPT `I-CARRY`. The
    differential found reference-rule defects — `artic`-blind `eval_joints`
-   (42 false `B-FLOAT`s), a fan-triangulation phantom, f32/f64 tangency and
+   (42 false `W-FLOAT`s), a fan-triangulation phantom, f32/f64 tangency and
    plane-key ties. NOT fixed on purpose: each changes reference advisory
    semantics and waits on review. `RESEARCH.md` has the measurements,
    `TECH_DEBT.md` the exits.
 4. **`rail_carrier`** (`eec2041`): an instanced sub-rig's root joint rides the
    host owner; `ir_equiv` holds 408/408.
 
-**Waiting on Alex:** review of `d2fb1fe` (then `B-CARRY`'s port unblocks); the
-travel-clause ruling; the `B-ZFIGHT` mesh-vs-solid ruling; the three
+**Waiting on Alex:** review of `d2fb1fe` (then `I-CARRY`'s port unblocks); the
+travel-clause ruling; the `W-ZFIGHT` mesh-vs-solid ruling; the three
 reference-rule defect fixes. **Next implementation work:** the `animation`
-tier ladder row (`B-HIDDEN`, `B-OVERLAP`, `B-SEAM`, `B-LOOSE`, swept
-`B-CLASH`) — the harness, BVH and goldens it needs all exist now.
+tier ladder row (`I-HIDDEN`, `W-OVERLAP`, `I-SEAM`, `I-LOOSE`, swept
+`W-CLASH`) — the harness, BVH and goldens it needs all exist now.
 
 ## STATE OF PLAY — 2026-08-09 (superseded detail below)
 
@@ -1270,7 +1259,7 @@ Thirteen commits, `20bcdf2..2f37961`. Three threads.
 2. **The gates.** `fb40589` per-asset timing, a shared realize dump, opt-in
    incremental gating, a gate lock (all opt-in — a plain `--gate` run is still a
    full sweep); `a9c241c` a skip is reported explicitly on nine surfaces that
-   used to read as a pass; `e2502c3` + `779ffe2` `B-CARRY` stops reading a
+   used to read as a pass; `e2502c3` + `779ffe2` `I-CARRY` stops reading a
    bearing as an unbound seat, reads contact exactly at zero DOF, and knows a
    host from a rider (5 true positives against 23 false ones, now 5 against 7).
 3. **The static IDE**, `agent-plans/2026-08-08-static-serverless-ide.md`, Parts 1
@@ -1332,8 +1321,8 @@ binder still SELECTS the placement frame.
 defect in `agent-plans/2026-08-01-resolution-invariant-denotation.md` §A.1 —
 radius-blind, and it rides the wire.
 
-1. **`B-CARRY` — DONE 2026-08-13.** The solid host test shipped: `DECISIONS.md`
-   "B-CARRY reads the rotor's solid, not its box". Five of the seven false
+1. **`I-CARRY` — DONE 2026-08-13.** The solid host test shipped: `DECISIONS.md`
+   "I-CARRY reads the rotor's solid, not its box". Five of the seven false
    positives are silent; `TECH_DEBT.md` carries the two residuals (one waits on
    a ruling for the exact travel clause, one has no separating measure).
 2. **`ir_equiv`'s `rail_carrier` failures — DONE 2026-08-13.** The port now
@@ -1352,9 +1341,9 @@ radius-blind, and it rides the wire.
 
    | tier | adds | needs |
    |---|---|---|
-   | standard | `B-EMPTY`, `B-CARRY` on animated joints, `B-ZFIGHT`, `B-SEAT-APPROX`, `B-FLOAT` | world triangles; coplanar-coincidence; the relation graph (already Rust) |
-   | animation | `B-CARRY` on every joint, `B-HIDDEN`, `B-OVERLAP` (named depths), `B-SEAM`, `B-LOOSE`, `B-CLASH` swept along the DECLARED path | point-in-solid, pair volume interpenetration WITH depth, pose sampling (`anim.rs` has the sampler) |
-   | mechanism | `B-CLASH` over the whole reachable DOF box at surface tolerance | the above, plus low-discrepancy DOF-box sampling |
+   | standard | `W-EMPTY`, `I-CARRY` on animated joints, `W-ZFIGHT`, `I-SEAT-APPROX`, `W-FLOAT` | world triangles; coplanar-coincidence; the relation graph (already Rust) |
+   | animation | `I-CARRY` on every joint, `I-HIDDEN`, `W-OVERLAP` (named depths), `I-SEAM`, `I-LOOSE`, `W-CLASH` swept along the DECLARED path | point-in-solid, pair volume interpenetration WITH depth, pose sampling (`anim.rs` has the sampler) |
+   | mechanism | `W-CLASH` over the whole reachable DOF box at surface tolerance | the above, plus low-discrepancy DOF-box sampling |
 
    What Rust already has: a realizer that emits world triangles with per-triangle
    provenance (`realize::Mesh`), CSG (`csg.rs`), the animation sampler (`anim.rs`),
@@ -1365,7 +1354,7 @@ radius-blind, and it rides the wire.
    interpenetration depth. `synthesize.rs::nearest` is a linear scan, fine for one
    click and not for pairwise sweeps.
 
-   Sequencing note: `B-CARRY` is item 1 above, and its seven false positives should
+   Sequencing note: `I-CARRY` is item 1 above, and its seven false positives should
    settle BEFORE it is ported, or the port reproduces a rule we are about to change.
 
    The differential is the same rule as every other port: grade the Rust advisories
@@ -1376,7 +1365,7 @@ radius-blind, and it rides the wire.
 
    **PROGRESS 2026-08-13 — the harness plus the two cheapest codes.**
 
-   SHIPPED: the differential, and `B-EMPTY` + `B-FLOAT` in `aitna-core::review`.
+   SHIPPED: the differential, and `W-EMPTY` + `W-FLOAT` in `aitna-core::review`.
    `aitna review --json [--tier=T]` is the port's endpoint;
    `tools/dump_review.py` is the Blender side, calling the SHIPPED
    `render.geo_review` so a rule cannot drift into a second copy;
@@ -1412,21 +1401,21 @@ radius-blind, and it rides the wire.
      differently, or the reference dropped parts at eval. Not this
      instrument's question.
 
-   **PROGRESS 2026-08-13 (second slice) — `B-ZFIGHT` + `B-SEAT-APPROX`.** The
-   standard tier is now complete in Rust except `B-CARRY`. The grade over 291
+   **PROGRESS 2026-08-13 (second slice) — `W-ZFIGHT` + `I-SEAT-APPROX`.** The
+   standard tier is now complete in Rust except `I-CARRY`. The grade over 291
    assets: 268 PASS, 0 FAIL, 19 assets carrying 72 pinned divergences, 0 stale
-   pins. `B-ZFIGHT` reproduces 211 of 220 corpus advisories across two kernels;
+   pins. `W-ZFIGHT` reproduces 211 of 220 corpus advisories across two kernels;
    the nine that differ are three NEW divergence classes, and all three say the
    rule reads a MESH where it claims to read a solid (`mesh-not-solid` 4,
    `plane-key-tie` 4, `probe-per-face` 1 — `RESEARCH.md`, `TECH_DEBT.md`). The
    differential also caught one port defect: the reference's `1e-4` centroid
    grid for "the same spot" is safe on a polygon and not on a triangle, so the
    port tests exact coincidence instead and dropped 10 false advisories.
-   `B-SEAT-APPROX` is not a geometry rule at all — it rides a compile-time side
+   `I-SEAT-APPROX` is not a geometry rule at all — it rides a compile-time side
    channel (`aitna-core::seat_declines`), which the CLI opens around the compile.
 
    NEXT: fix the three reference defects (`TECH_DEBT.md` owns them) and re-bake.
-   `B-CARRY` waits on the two residuals in `TECH_DEBT.md`. The animation tier
+   `I-CARRY` waits on the two residuals in `TECH_DEBT.md`. The animation tier
    needs point-in-solid and pair interpenetration DEPTH, which the port does not
    have yet.
 
@@ -1437,7 +1426,7 @@ radius-blind, and it rides the wire.
    at sampled DOF values across the declared range. If the region's area
    DECREASES from its rest value — a corner swings out of the host — the
    authoring is suspect: fire an advisory naming the joint, the parent, and
-   the DOF value where contact is smallest. The B-ZFIGHT exact coincident
+   the DOF value where contact is smallest. The W-ZFIGHT exact coincident
    region machinery already computes the per-pose region; the lint adds the
    sweep over the DOF domain. REQUIRED OUTPUT once the code ships: an
    interactive explainer page in the mold of `spec/seating_depth_law.html`,
@@ -1744,7 +1733,7 @@ Python test fixtures DID, and both were silently wrong the same way: the checker
 suite's `POS["uniform_group_distributes"]` used `grid rows:3 cols:3 gap:(1,1,0)`
 (fixed to the 2-tuple `(1,1)` — the test is about Uniform-group distribution, not
 gap shape, so the 3-tuple was incidental) and `fuzz.py`'s
-`gen_degenerate_instancing` emitted `grid … gap:(0,0,0)` for its B-ZFIGHT
+`gen_degenerate_instancing` emitted `grid … gap:(0,0,0)` for its W-ZFIGHT
 adversarial case (fixed to `(0,0)` — z was never meaningful there either). Neither
 is a corpus asset (so the original "not one corpus asset" claim still holds
 narrowly), but both are further evidence for decision 2: the arg-shape hole was
@@ -2445,7 +2434,7 @@ Four separate gaps hide behind those columns:
    Expect this to FIND port gaps; each one is the point of the exercise, not a
    setback. Port what it finds to `sem.rs` as it comes up.
 4. **Complete the inline suite.** Add the three codes with no fixture anywhere
-   (`B-DECAL-DIST-CYL`, `B-DETACH`, `B-SEAT` — Blender suites, not `run_tests`), then
+   (`W-DECAL-DIST-CYL`, `W-DETACH`, `W-SEAT` — Blender suites, not `run_tests`), then
    pair every code with a must-not-fire case, closing the 59 fires-only gap.
 5. **Make it a gate, or it decays.** A small script that enumerates emitted codes and
    fails when one lacks an inline case, or lacks a `regressions/` fixture and is not
@@ -2596,10 +2585,10 @@ target such as `bank.cap` is therefore invisible to the IDE, which reads
 
 Route all three through the miss channel. The mechanism already exists.
 
-Do this as part of the `B-SELECT-EMPTY` work (ratified 2026-07-31, see
+Do this as part of the `W-SELECT-EMPTY` work (ratified 2026-07-31, see
 `DECISIONS.md`), not before it. All three sites are selector misses, so they emit
-the general code rather than a renamed `B-FINISH-EMPTY`. The channel itself wants a
-new name at the same time: `FINISH_MISS` already carries `B-DECAL-DIST-CYL`, which
+the general code rather than a renamed `W-FINISH-EMPTY`. The channel itself wants a
+new name at the same time: `FINISH_MISS` already carries `W-DECAL-DIST-CYL`, which
 is not a selector miss.
 
 From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
@@ -2662,7 +2651,7 @@ feature therefore has no end-to-end coverage through the path an author uses.
 
 From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
 
-## render: distributed image decals stay blocked on a cylinder (`B-DECAL-DIST-CYL`)
+## render: distributed image decals stay blocked on a cylinder (`W-DECAL-DIST-CYL`)
 
 The restriction is still gated at `aitna/bpy/render.py:1281-1287`. It blocks the
 sponsor-ring-on-a-barrier case from shipping as an image decal, which was the
@@ -2721,9 +2710,9 @@ This is load-bearing beyond the immediate refusal: W1 in
 whether a seating face's boundary is empty, so it inherits this false refusal
 until the propagation is fixed.
 
-## lint: shrink `B-SEAT-APPROX`'s fire set with new analytic inset branches
+## lint: shrink `I-SEAT-APPROX`'s fire set with new analytic inset branches
 
-`B-SEAT-APPROX` fires exactly where the depth law declines (DECISIONS, "§F.1
+`I-SEAT-APPROX` fires exactly where the depth law declines (DECISIONS, "§F.1
 closed", 2026-08-02). Every new analytic inset branch converts a fire into a
 computed depth, so the lint's scope reduces branch by branch. Known candidates,
 in rough order of value:

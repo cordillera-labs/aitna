@@ -3,7 +3,7 @@ suppression. Covers the tricky parse/eval edge cases:
 
     python -m aitna.bpy.test_eval
 
-Geometry/realize rules (B-CARRY/B-ZFIGHT/B-HIDDEN) need Blender — see test_geo.py.
+Geometry/realize rules (I-CARRY/W-ZFIGHT/I-HIDDEN) need Blender — see test_geo.py.
 """
 import glob
 import math
@@ -231,12 +231,12 @@ def test_suppressions():
     ok("sup: ignore-next hits next line", sup.covers("I-MOUNT", 4))
     ok("sup: ignore-next not on its own line", not sup.covers("I-MOUNT", 3))
 
-    f = scan_suppressions("-- aitna-ignore-file: B-ZFIGHT\npart a = cube 1\n")
-    ok("sup: file scope any line", f.covers("B-ZFIGHT", 99))
+    f = scan_suppressions("-- aitna-ignore-file: W-ZFIGHT\npart a = cube 1\n")
+    ok("sup: file scope any line", f.covers("W-ZFIGHT", 99))
     ok("sup: file scope only its code", not f.covers("I-CARRY", 99))
 
     allc = scan_suppressions("part a = cube 1  -- aitna-ignore\n")
-    ok("sup: no codes ⇒ all", allc.covers("I-CARRY", 1) and allc.covers("B-ZFIGHT", 1))
+    ok("sup: no codes ⇒ all", allc.covers("I-CARRY", 1) and allc.covers("W-ZFIGHT", 1))
 
 
 def test_rig_tree():
@@ -6704,7 +6704,7 @@ plate = shape {
   part pad = plate()
   attach pad to:(cylindrical(facing:inward) on tube) at:(0.5, 0.5) by:sole
 """)[0]
-    ok("flat on a CONCAVE bore insets 0 — the rim buries (B-OVERLAP reports it)",
+    ok("flat on a CONCAVE bore insets 0 — the rim buries (W-OVERLAP reports it)",
        x == 0.38, f"x={x!r}")
 
     p = seat("""
@@ -6936,7 +6936,7 @@ def test_seat_inset_tier2():
        mint([G.Line((-0.1, 0.0, 0.0), (0.4, 0.0, 0.9))])[0] is None)
     ok("tier 2 gate: the test is EXACT — a coefficient y of -0.0 still passes",
        mint([G.Line((0.5, -0.0, 0.0), (0.34, -0.0, 0.9))])[0] is not None)
-    ok("tier 2 gate: a declined mint names the B-SEAT-APPROX reason",
+    ok("tier 2 gate: a declined mint names the I-SEAT-APPROX reason",
        mint([G.Line((0.5, 0.001, 0.0), (0.34, 0.001, 0.9))])[1] == _C._REVOLVE_SEAT_DECLINE)
 
     # ---- end to end: the corpus fixture -----------------------------------
@@ -6973,7 +6973,7 @@ def test_seat_inset_tier2():
 
 
 def test_seat_approx_lint():
-    """B-SEAT-APPROX (DECISIONS.md "§F.1 closed"): the depth law still falls
+    """I-SEAT-APPROX (DECISIONS.md "§F.1 closed"): the depth law still falls
     back to origin-at-frame (§E) on a decline, but now NAMES why — a
     `{"part", "reason"}` row on `graph.seat_declines` (evaluator.py), the SAME
     graph object that carries `assembly_finishes` (RESEARCH.md, the
@@ -6993,7 +6993,7 @@ def test_seat_approx_lint():
         "along (arc((0,0,0), radius:0.6, a0:0, a1:3.0))\n"
         "  attach pad to:ribbon at:(0.3, 0.5) by:(planar(normal:(0,0,-1)) on pad)\n"
         "}")
-    ok("B-SEAT-APPROX: an untiered host names the generic decline",
+    ok("I-SEAT-APPROX: an untiered host names the generic decline",
        len(got) == 1 and got[0]["part"] == "pad"
        and got[0]["reason"] == "the host kind has no analytic inset yet", repr(got))
 
@@ -7009,7 +7009,7 @@ def test_seat_approx_lint():
         "  part pad = box((-0.4,-0.6,-0.005),(0.4,0.6,0.005))\n"
         "  attach pad to:vase at:(0.0, 0.5) by:(planar(normal:(0,0,-1)) on pad)\n"
         "}")
-    ok("B-SEAT-APPROX: a gate-failing revolve window names the gate reason",
+    ok("I-SEAT-APPROX: a gate-failing revolve window names the gate reason",
        len(got) == 1 and got[0]["part"] == "pad"
        and "convex-monotone gate" in got[0]["reason"], repr(got))
 
@@ -7022,7 +7022,7 @@ def test_seat_approx_lint():
         "  part pad = box((-0.02,-0.02,-0.005),(0.02,0.02,0.005))\n"
         "  attach pad to:wall at:(0.3,0.5)\n"
         "}")
-    ok("B-SEAT-APPROX: a bare frame attach (no seating face) records nothing",
+    ok("I-SEAT-APPROX: a bare frame attach (no seating face) records nothing",
        got == [], repr(got))
 
     # (d) a cylinder-host seat that computes a REAL inset records NOTHING — a
@@ -7034,7 +7034,7 @@ def test_seat_approx_lint():
         "  part pad = box((-0.02,-0.02,-0.005),(0.02,0.02,0.005))\n"
         "  attach pad to:wall at:(0.25,0.5) by:(planar(normal:(0,0,-1)) on pad)\n"
         "}")
-    ok("B-SEAT-APPROX: a cylinder-host computed inset records nothing",
+    ok("I-SEAT-APPROX: a cylinder-host computed inset records nothing",
        got == [], repr(got))
 
 
