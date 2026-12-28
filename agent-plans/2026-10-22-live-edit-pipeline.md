@@ -284,31 +284,30 @@ moves joints alone, also inside an instance (`compile::joint_rests`). Where that
 not hold, `motion_step` runs one compile for each worker message, and a newer edit
 stops the rest. No clock of the corpus needs it.
 
-**Measurement.** Headless Chromium with SwiftShader, each program in a fresh page, one
-run. "Motion" is the first frame that the table poses; before the change, it was the
-first frame. The param change is one slider to another value of its domain. Seconds.
-A program with no coupled joint has no "motion" of its own.
+**Measurement.** Headless Chromium with SwiftShader, each program in a fresh page. A
+cell holds the range of two or three runs, or one run. "Motion" is the first frame that
+the table poses; before the change, it was the first frame. The param change is one
+slider to another value of its domain. Seconds. An example with no coupled joint has no
+motion of its own.
 
 | Example | First frame before | First frame | Motion | Param change: first frame before | First frame | Motion |
 |---|---|---|---|---|---|---|
-| `portal_harbor_crane` | 8.80 | 1.27 | 1.62 | 7.87 | 0.65 | 0.98 |
-| `sensor_tower` | 8.83 | 2.99 | 3.27 | no param | | |
-| `solar_concentrator` | 2.77 | 0.58 | 0.83 | 2.23 | 0.34 | 0.54 |
-| `hexapod` | 0.44 | 0.18 | 0.18 | no param | | |
-| `gear_spinner_beacon` | 0.31 | 0.35 | | 0.20 | 0.17 | |
-| `gyro_gimbal` | 0.19 | 0.22 | | no param | | |
-| `spectrum_ring` | 0.17 | 0.22 | | no param | | |
-| `iris_hatch` | 0.16 | 0.22 | | 0.13 | 0.09 | |
-| `chalice` | 0.14 | 0.13 | | no param | | |
-| `hazard_bollard` | 0.07 | 0.10 | | 0.06 | 0.07 | |
-| `faceted_gem` | 0.05 | 0.06 | | no param | | |
+| `portal_harbor_crane` | 6.98-8.80 | 1.14-1.35 | 1.44-1.64 | 7.87-8.09 | 0.57-0.66 | 0.91-0.98 |
+| `sensor_tower` | 8.83 | 2.39-2.99 | 2.61-3.27 | no param | | |
+| `solar_concentrator` | 2.72-2.77 | 0.55-0.64 | 0.83-0.89 | 2.23 | 0.25-0.34 | 0.42-0.54 |
+| `hexapod` | 0.39-0.44 | 0.16-0.18 | 0.18-0.31 | no param | | |
+| `gear_spinner_beacon` | 0.31 | 0.35-0.37 | | 0.20 | 0.17-0.28 | |
+| `gyro_gimbal` | 0.19 | 0.21-0.22 | | no param | | |
+| `spectrum_ring` | 0.17 | 0.15-0.22 | | no param | | |
+| `iris_hatch` | 0.14-0.16 | 0.17-0.22 | | 0.13 | 0.09-0.19 | |
+| `chalice` | 0.14 | 0.12-0.15 | | no param | | |
+| `hazard_bollard` | 0.07 | 0.07-0.13 | | 0.06 | 0.05-0.08 | |
+| `faceted_gem` | 0.05 | 0.04-0.07 | | no param | | |
 
-The param change of the crane was `boom_length` before and `boom_bays` after. The
-differences below 0.1 s are inside the noise of this machine: two runs of this change
-gave 0.17 and 0.22 s for `iris_hatch`.
+The light examples take the same time as before, inside the noise of this machine.
 
-**`sensor_tower` is over 2 s, and its meshes take the time:** 2.5 s of 3.0 s is the
-realize of 35 parts. `mast::mast` takes a third of it, and two equal cameras cost the
+**`sensor_tower` is over 2 s, and its meshes take the time:** in the run of 2.99 s, 2.5 s
+is the realize of 35 parts. `mast::mast` takes a third of it, and two equal cameras cost the
 same boolean twice. Step 3 (a mesh cache by the hash of the part) removes the second
 camera and most of a param change. A cold first mesh needs a faster boolean or
 step 4 (workers).
