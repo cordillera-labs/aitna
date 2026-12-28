@@ -6933,3 +6933,16 @@ pass, run that test on a module you just built.
 
 Python needs about 6 frames per level, so `parser_postfreeze.parse` raises the recursion
 limit of the process to 10000 for the passes that follow it.
+
+## A cutter whose mesh lines run along those of the skin leaves an open edge in Blender (2026-12-28)
+
+The lamp pocket of `night_runner` cuts a thick smooth loft with another thick loft that
+samples the SAME surface function. Both meshes stepped in multiples of 0.01 of one
+station, so the edges of the cutter ran on the edges of the skin, or crossed them at a
+very small angle. Rust gave a closed solid. The EXACT boolean of Blender gave vertices so
+close together that the weld of `mesh_metrics` merged them, and `mesh_equiv` reported
+`closed ref=False cand=True`. Volume, box and probes agreed.
+
+The cure is in the asset: move the cutter off the lattice. The pocket is 0.0073 of a
+station longer than the lens at each end, and its long edges lie between two mesh lines
+of the skin. Do not read such a report as a defect of the Rust kernel.
