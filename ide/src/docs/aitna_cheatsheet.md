@@ -1093,6 +1093,14 @@ mating onto ITS port (`part mid = drum(…)` … `attach mid to:base.top by:bott
 `attach roof to:mid.top by:underside` — a bound instance is a legal attach subject,
 and the chain rides the parenting graph tier by tier).
 
+**What you attach to a port rides it.** `attach tool to:arm.pad` fixes `tool` to the
+part of `arm` that the port sits on. If a joint of `arm` moves that part, the tool
+moves with it, and so does everything mounted on the tool. Write no joint and no
+`on` for this. Measure the port off the part that moves (`anchor pad =
+(planar(normal:(0,1,0)) on tongue) @ center`): a port hand-built from literals
+(`frame(origin:(0,0,1), …)`) names no part, so its payload stays with the instance
+as a whole. Worked example: `assets/lib/mechanism_chain.aitna`.
+
 **The kit pattern (compose self-contained units) — measurement lives INSIDE the unit
 that owns the geometry, composition outside.** Each unit declares its mount as an
 `anchor` MEASURED off its own built solid (a `cap`/`planar` selector on its raw part);
