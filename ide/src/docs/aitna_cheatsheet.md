@@ -261,9 +261,13 @@ loft      loft(profA, profB)                   two profiles, joined by a STRAIGH
             Do NOT chain `loft(a, b)`, `loft(b, c)` for a curved body: that is a row of flat bands, with caps inside a solid.
             Space the sections EVENLY: very unequal distances overshoot. Write the list out IN the call — a name for a list, `map(…)`, a third
             profile by position, and `smooth:` are E-ARG.
-            CLOSED sections join start to start: `disc`/`circle`/`ngon` start at +X, `quad`/`rect` at the corner (-w/2, -h/2).
-            So a square-to-round duct needs `disc(r) |> rotz(-3*tau/8)`; a start that is far off is E-CAP. A section is a Path,
-            `disc`, `quad`, `ngon`, `polygon` or `sector` (no hole, no boolean, no `|> round`).
+            A section is a Path, `disc`, `quad`, `ngon`, `polygon` (concave too) or `sector`, with or without `|> round(r)`.
+            No hole and no boolean of regions (E-CAP). Mix them freely; CLOSED sections LINE UP by themselves:
+            `loft([quad(0.6), disc(0.3) |> move((0,0,0.5)), quad(0.4) |> move((0,0,1))])` = a square-round-square duct, no `rotz`.
+            `loft([quad(1, 0.6) |> round(0.1), quad(1.2, 0.7) |> round(0.25) |> move((0,0,0.5)), …])` = a body with rounded corners.
+            Corner joins corner when all sections have the SAME corners. For a sharp section between rounded ones, write `quad(…) |> round(0)`.
+            A small `rotz` of a section with corners (less than half a corner step) stays a twist; a larger one lines up again.
+            A `rotz` of a `disc`/`circle` changes nothing.
             WHICH POINTS JOIN (open Paths): give both the same number of pieces and corner k joins corner k. With unequal
             counts, the corners of each path land on the other one at the same fraction of the length.
 bridge    bridge(solidA, solidB)               ZERO-DOF connector: seals a wall between two BUILT SOLIDS' nearest usable
@@ -1691,8 +1695,9 @@ asset = shape {
   target a copy's named sub-part to override: **`finish bank.cap with:[red, lit, amber]`**
   (per-copy CYCLE over the caps) or `finish bank.base with:brass` (uniform). Composition
   always wins over the inherited default (it's strictly more specific). `finish bank
-  with:[…]` (no sub-part) cycles whole buttons. Materials ride the objects, so animation
-  (a slide-depress on the cap) composes for free.
+  with:[…]` (no sub-part) cycles whole buttons. A single instance takes the same
+  target: `part knob = button(…)`, then `finish knob.cap with:red`. Materials ride the
+  objects, so animation (a slide-depress on the cap) composes for free.
   - **Scope:** the materials a sub-shape's `finish` names must be in ITS scope — define
     them **inside the sub-shape**, or as **file-level `let`s** (top-level, outside any
     `shape {}` — those are visible to every shape). A *composing* shape's internal `let`s
