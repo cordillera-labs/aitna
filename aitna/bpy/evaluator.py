@@ -3301,6 +3301,9 @@ class Env:
         return G.Offset(self.eval(n.pos[0]), d)
 
     def _call_hull(self, n: A.Call):
+        msg = _vocab.hull_arity_error(len(n.pos))
+        if msg is not None:
+            raise EvalError(f"E-ARG: {msg}")
         v = self.eval(n.pos[0])
         if isinstance(v, G.Group):
             items = list(v.items)

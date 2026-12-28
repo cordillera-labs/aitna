@@ -7317,6 +7317,10 @@ class Checker:
             return T(SOLID, FIELD)
         if h == "hull":
             t = parg(0)
+            for p in e.pos[1:]: self.infer(p)
+            arity_msg = vocab.hull_arity_error(len(e.pos))
+            if arity_msg is not None:
+                self.err("E-ARG", arity_msg, e)
             return T(SOLID, FIELD, FACES, EDGES)
         if h == "weld":
             # ∪-FOLD into one shape — over a Group OR loose operands (`weld a b`,

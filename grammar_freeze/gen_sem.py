@@ -830,6 +830,8 @@ BOUNDARY = [
     # unit tests instead).
     ("revolve_flat_disc", "d = disc(1) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
     ("revolve_flat_sector", "d = sector(1, 0, pi / 2) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
+    # `hull` takes one group; a second operand was dropped in silence (AF-94)
+    ("hull_two_args", "d = hull(cube(1), sphere(1))\n", "E-ARG"),
     # W-CONST (a param pinned to a single value isn't a search variable — steer
     # to `let`). Both domain shapes: a one-element choice set, and a continuous
     # range whose bounds resolve equal. Param-statement only (a joint DOF domain

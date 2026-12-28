@@ -303,7 +303,7 @@ section   section(solid, plane(normal:(0,0,1), at:(px,py,pz)))   the flat cross-
             solid → a planar Surface (then extrude/thicken it). `at:` is OPTIONAL — omit it and the cut goes through
             the solid's CENTRE; `plane` carries the cut normal (and optional point).
 hull      hull(group([a, b, c]))                the tightest CONVEX wrapper around a bundle of solids (cf. weld, which
-            keeps concavities). Takes a `group([...])`.
+            keeps concavities). Takes ONE group or list: `hull([a, b])`; `hull(a, b)` is E-ARG.
 ```
 
 `offset`/`round` are **sort-polymorphic, not field-gated** — offsetting one shape

@@ -160,6 +160,15 @@ def transform_arities(head):
     return None if sig is None else {len(sig)}
 
 
+def hull_arity_error(n):
+    """The E-ARG text for a `hull` with `n` positional args, or None. The checker and the
+    evaluator both raise it (Rust twin: `sem.rs`, the `hull` arm)."""
+    if n <= 1:
+        return None
+    return (f"`hull` takes ONE group (got {n} args): write the shapes as a list, "
+            "`hull([a, b])`")
+
+
 def transform_arity_error(head, n):
     """The E-ARG text for a transform that gets `n` positional args beside its
     subject, or None when the count is right. The checker and the evaluator both

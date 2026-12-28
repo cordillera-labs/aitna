@@ -9266,6 +9266,13 @@ impl Sem {
             }
             "hull" => {
                 self.parg(pos, 0);
+                for p in pos.iter().skip(1) {
+                    self.infer(p);
+                }
+                if pos.len() > 1 {
+                    self.err("E-ARG", format!("`hull` takes ONE group (got {} args): write the \
+                        shapes as a list, `hull([a, b])`", pos.len()));
+                }
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "weld" => {

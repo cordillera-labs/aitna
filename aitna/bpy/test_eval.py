@@ -5711,6 +5711,12 @@ def test_region_round():
     ok("region round: the rim has its exact length",
        abs(env._path_length(q, env._geo_path_pts(q)) - (3.2 - 0.8 + 0.2 * math.pi)) < 1e-14)
 
+    try:
+        _loft_value("hull(cube(1), sphere(0.4))")
+        ok("hull: a second operand is refused", False)
+    except E.EvalError as exc:
+        ok("hull: a second operand is refused", "E-ARG" in str(exc) and "hull([a, b])" in str(exc))
+
     # a region less holes: each contour is rounded, after the transforms above it
     for nm, src, want in (
             ("a hole", "(quad(1) ∖ quad(0.4)) |> round(0.1)",

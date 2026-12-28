@@ -2822,17 +2822,14 @@ down. `realize._no_flat_triangles` now removes such triangles.
 
 ---
 
-## AF-94 — `hull(a, b)` uses `a` only
+## AF-94 — `hull(a, b)` used `a` only
 
-**Kind:** silent wrong output, both checkers accept it · found while AF-90 was fixed
+**Kind:** silent wrong output, both checkers accepted it · found while AF-90 was fixed
 (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
-
-`hull(quad(1), quad(1) |> move((0, 0, 1)))` gives the flat `quad(1)`. `hull([a, b])` gives the
-box. `hull` takes one group, and nothing reports the second argument.
-
-**Proposed fix.** `E-ARG` for a second positional argument, or read all of them.
+**STATUS — FIXED (2026-12-28).** `hull(a, b)` is `E-ARG` in both checkers and at build, and the
+message shows `hull([a, b])`. Op-sem §3.5 gives `hull` one operand, a `Group`, so a form with
+two operands is not in the language. AF-96 lists the other heads with this defect.
 
 ---
 
@@ -2849,3 +2846,27 @@ was fixed (2026-12-28)
    fails with `unsupported head 'round'`. The pipe form is right.
 
 **Proposed fix.** Refuse (1) in both checkers. Build (2) as the pipe form.
+
+---
+
+## AF-96 — other heads drop a surplus argument in silence
+
+**Kind:** silent wrong output, both checkers accept it · found by a probe of each geometry head
+with one argument too many (2026-12-28)
+
+**STATUS — OPEN, untriaged.** `hull` is fixed (AF-94).
+
+| Form | What it does |
+|---|---|
+| `group(a, b)`, `group([a], b)` | drops `b` |
+| `bridge(a, b, c)`, `smoothmin(a, b, c, k: …)` | drops `c` |
+| `section(s, plane(…), x)`, `faces(s, x)`, `edges(s, x)`, `boundary(s, x)` | drops `x` |
+| `fill(p, x)`, `mesh(s, x)`, `field(s, x)`, `sweep(p, x) along r`, `double_sided(s, x)` | drops `x` |
+| `extrude`, `thicken`, `shell`, `offset`, `revolve`, `round`, `bevel` with one more number | drops it |
+
+These refuse it already: `move`, `scale`, `rotx`/`roty`/`rotz`, `loft`, `fracture`, `cube`, `panel`,
+`inset`. `weld` and `skin` read all their operands. For `extrude`, a comment in
+`vocab.transform_arity_error` states the choice ("a surplus arg is not read").
+
+**Proposed fix.** One table of the largest count per head in `vocab`, read by both checkers and by
+the evaluator, with `E-ARG`. Measure the corpus first.

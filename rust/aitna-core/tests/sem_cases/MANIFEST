@@ -73,6 +73,7 @@ fn_value_ret_sort_inshape.aitna E-SORT
 fn_value_ret_sort_toplevel.aitna E-SORT
 frameset_part_ring.aitna W-FRAMESET-PART
 hinge_distance_dof.aitna E-DOF
+hull_two_args.aitna E-ARG
 inset_size_3tuple.aitna E-ARG
 joint_to_region_port.aitna E-SORT
 let_ann_material_texture.aitna E-SORT

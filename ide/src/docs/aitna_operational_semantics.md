@@ -649,7 +649,7 @@ it explicitly or apply `f` before grouping.
 ```
 mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)
 field : Solid          → Solid{Field}           (DROP Faces,Edges)
-hull  : Group          → Solid{Field,Faces,Edges}
+hull  : Group          → Solid{Field,Faces,Edges}   (ONE operand; a second one is E-ARG)
 ```
 
 Group aggregators (reduce a Group to one value — the fold side of §3.5):

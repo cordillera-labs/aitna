@@ -2882,6 +2882,11 @@ hoop = shape {
   part r = annulus(0.07, 0.32) |> revolve(3.43)
 }
 """)
+NEG["hull of two loose shapes is E-ARG"] = ("E-ARG", """
+asset = shape {
+  part a = hull(cube(1), sphere(0.4) |> move((2, 0, 0)))
+}
+""")
 NEG["a shape named after a head is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
 hull = shape {
   part s = sphere(0.2)
