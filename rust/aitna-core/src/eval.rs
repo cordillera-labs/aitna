@@ -4608,11 +4608,9 @@ impl<'a> Env<'a> {
             }
             // `square(s)` and `plane(s)`: a filled quad of one size (`_call_square`)
             "square" | "plane" => {
-                let sized = head == "square" || !pos.is_empty() || !named.is_empty();
-                let s = if sized {
-                    self.parg(pos, named, 0, "size")?.as_num()?
-                } else {
-                    Num::int(1)
+                let s = match self.opt_arg(pos, named, 0, "size")? {
+                    Some(v) => v.as_num()?,
+                    None => Num::int(1),
                 };
                 prim("quad", vec![("w", P::S(s.clone())), ("h", P::S(s))])
             }
