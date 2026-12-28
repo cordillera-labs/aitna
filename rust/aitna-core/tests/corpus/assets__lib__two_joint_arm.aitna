@@ -1,0 +1,88 @@
+# two_joint_arm — a reusable two-joint arm: base fork, upper link, fore link.
+# Extracted from the arm unit of `rail_carrier`, with real pins: each pin is
+# fixed in its fork, and each link turns on a bored knuckle. Both links stand
+# straight up at 0. Mount by `foot`, put a tool on `pad` (the end of the fore
+# link), drive `shoulder` and `elbow`:
+#
+#     import "two_joint_arm" as tja
+#     attach tja.arm(shoulder: 0.4, elbow: -1.1, upper_length: 0.5)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one.
+# MOTION. The shape holds both joints inside their clear range. The shoulder
+# stops at horizontal. The elbow stops where the fore link meets the crotch of
+# its fork, or where its tip comes down to the level of the base plate, so its
+# range follows the shoulder. A tool on `pad` is not in that range.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
+# MATERIALS. Finish the parts of an instance: `finish my_arm.upper with:brass`;
+# the others are `base` and `fore`.
+let steel: Material = material(name: "ArmSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+let amber: Material = material(name: "ArmAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
+
+arm = shape {
+  param shoulder: angle in -1.2..1.2 = 0
+  param elbow: angle in -1.9..1.9 = 0
+  param upper_length: distance in 0.15..0.8 = 0.4  # shoulder axis to elbow axis
+  param fore_length: distance in 0.1..0.8 = 0.32  # elbow axis to `pad`
+  param link_width: distance in 0.02..0.1 = 0.05  # along the pins
+  param pin_radius: distance in 0.008..0.025 = 0.012
+  param stock: distance in 0.008..0.03 = 0.014  # plate and ear thickness
+  param clearance: distance in 0.0015..0.004 = 0.003  # radial, bore over pin
+  # derived sizes, the same at both joints
+  let bore_radius: distance = pin_radius + clearance
+  let knuckle_radius: distance = pin_radius * 1.6 + clearance
+  let link_half: distance = link_width / 2
+  let link_depth: distance = knuckle_radius * 0.8  # half depth of a link's bar
+  let ear_inner: distance = link_half + clearance * 5 / 3
+  let ear_outer: distance = ear_inner + stock
+  let pin_length: distance = ear_outer * 2 + stock
+  let crotch: distance = knuckle_radius * 10 / 7  # a pin axis above its fork's floor
+  let shoulder_z: distance = stock + crotch
+  let elbow_z: distance = shoulder_z + upper_length
+  # the clear motion. `held_shoulder` keeps the upper link above the plate.
+  let held_shoulder: angle = min(max(shoulder, -pi / 2), pi / 2)
+  let crotch_reach: distance = sqrt(crotch * crotch + knuckle_radius * knuckle_radius)
+  let fold_limit: angle = pi / 2 + atan2(crotch, knuckle_radius) - asin((link_depth + clearance) / crotch_reach)
+  let elbow_height: distance = shoulder_z + upper_length * cos(held_shoulder)
+  let drop: distance = elbow_height - stock - clearance - link_depth  # the tip may fall this far
+  let tip_limit: angle = acos(max(-1, -drop / fore_length))  # of the fore link, from vertical
+  let elbow_low: angle = max(-fold_limit, -tip_limit - held_shoulder)
+  let elbow_high: angle = min(fold_limit, tip_limit - held_shoulder)
+  let held_elbow: angle = min(max(elbow, elbow_low), elbow_high)
+  # a round piece on a pin axis at height z, and the two ears of a fork
+  fn on_pin(r: distance, l: distance, z: distance): Solid = cyl(r, l) |> roty(pi / 2) |> move((0, 0, z))
+  fn ears(z: distance): Solid = {
+    let cheeks: Solid = box((-ear_outer, -knuckle_radius, z - crotch), (ear_outer, knuckle_radius, z)) ∪ on_pin(knuckle_radius, ear_outer * 2, z)
+    let slot: Solid = box((-ear_inner, -knuckle_radius * 2, z - crotch), (ear_inner, knuckle_radius * 2, z + knuckle_radius * 2))
+    result cheeks ∖ slot
+  }
+  let plate: Solid = box((-ear_outer - stock, -knuckle_radius * 2.5, 0), (ear_outer + stock, knuckle_radius * 2.5, stock))
+  part base = plate ∪ ears(shoulder_z) ∪ on_pin(pin_radius, pin_length, shoulder_z)
+  # upper link: knuckle, bar, and a yoke that carries the elbow's fork and pin
+  let yoke_top: distance = elbow_z - crotch
+  let yoke: Solid = box((-ear_outer, -knuckle_radius, yoke_top - stock), (ear_outer, knuckle_radius, yoke_top))
+  let upper_bar: Solid = box((-link_half, -link_depth, shoulder_z), (link_half, link_depth, yoke_top - stock / 2))
+  let upper_link: Solid = on_pin(knuckle_radius, link_width, shoulder_z) ∪ upper_bar ∖ on_pin(bore_radius, link_width * 1.25, shoulder_z)
+  part upper = upper_link ∪ yoke ∪ ears(elbow_z) ∪ on_pin(pin_radius, pin_length, elbow_z)
+  let fore_bar: Solid = box((-link_half, -link_depth, elbow_z), (link_half, link_depth, elbow_z + fore_length))
+  part fore = on_pin(knuckle_radius, link_width, elbow_z) ∪ fore_bar ∖ on_pin(bore_radius, link_width * 1.25, elbow_z)
+  anchor shoulder_ax = axis(segment((-ear_outer, 0, shoulder_z), (ear_outer, 0, shoulder_z)))
+  anchor elbow_ax = axis(segment((-ear_outer, 0, elbow_z), (ear_outer, 0, elbow_z)))
+  anchor foot = (planar(normal: (0, 0, -1)) on base) @ center
+  anchor pad = (planar(normal: (0, 0, 1)) on fore) @ center
+  joint raise = hinge upper to:shoulder_ax -> a = held_shoulder
+  joint fold = hinge fore on raise to:elbow_ax -> b = held_elbow
+  finish base with:steel
+  finish upper with:amber
+  finish fore with:amber
+}
+
+# showcase demo: the arm on a bench, reaching out and back
+two_joint_arm = shape {
+  param reach: angle in 0..tau = 0
+  part bench = box((-0.2, -0.75, -0.02), (0.2, 0.75, 0))
+  attach arm(shoulder: sin(reach) * 0.8, elbow: 0.9 * cos(reach) - 0.9) to:((planar(normal: (0, 0, 1)) on bench) @ center) by:foot
+  finish bench with:steel
+  animate reach loop period: 4
+}

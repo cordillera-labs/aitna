@@ -1714,11 +1714,14 @@ pub fn compile_static_with_params<'a>(
         shape, body, &mut env, &rel, &mut skips, &seat_mats, &inst_ports,
     );
 
+    let site_hosts = relations::distribution_site_hosts(body);
+    let carriers = port_carriers(body, home, &imports, &blocks, &rows, &rel, &site_hosts);
     let (part_owner, mut edges) = resolve_joint_membership(
         body,
         &mut rows,
         &rel.attach_parent,
         &rel.attach_parent_order,
+        &carriers,
     );
     // DIRECT parts carry their deepest owning joint (harvested parts already
     // carry their namespaced owner — don't clobber it).
@@ -1739,7 +1742,6 @@ pub fn compile_static_with_params<'a>(
     // `parent_part` / the `instance-parent` edge / per-copy root
     // `attach_parent`. A RECORD only — `host_owner` stays seat-derived, so a
     // site host changes no joint parentage and no ownership.
-    let site_hosts = relations::distribution_site_hosts(body);
     for block in &blocks {
         // `_AssemblyInstance` parentage: the host part this instance is seated on
         // and that host's owning joint (`evaluator.py:4365–4372`). The seat host
@@ -1749,7 +1751,13 @@ pub fn compile_static_with_params<'a>(
         let host_part = seat_host
             .clone()
             .or_else(|| site_hosts.get(&block.st_name).cloned());
-        let host_owner = seat_host.as_ref().and_then(|h| part_owner.get(h).cloned());
+        // An instance mounted on a port that moves rides the joint `part_owner` names:
+        // the joint on the instance itself, or the joint inside its host.
+        let host_owner = if carriers.contains_key(&block.st_name) {
+            part_owner.get(&block.st_name).cloned()
+        } else {
+            seat_host.as_ref().and_then(|h| part_owner.get(h).cloned())
+        };
         if let Some(inst) = instances.iter_mut().find(|i| i.id == block.st_name) {
             inst.parent_part = host_part.clone();
             inst.parent_joint = host_owner.clone();
@@ -4734,6 +4742,114 @@ fn membership_closure(
     base
 }
 
+/// `_port_part` (`evaluator.py`): the id, inside the instance, of the part that carries
+/// its anchor `port`. The anchor's own expression names the part. An anchor that
+/// forwards a port of a NESTED instance is followed into that instance. `None` when the
+/// anchor names no single part: such a port belongs to the instance as a whole.
+fn port_part<'a>(
+    value: &'a Expr,
+    port: &str,
+    home: ShapeHome<'a>,
+    imports: &'a Imports<'a>,
+) -> Option<String> {
+    let inst = instance_of(value, home, imports)?;
+    let named = |want: NamedTag, id: &str| {
+        inst.sub_body.iter().find_map(|s| match &s.kind {
+            StmtKind::Named { tag, name, value } if *tag == want && name == id => Some(value),
+            _ => None,
+        })
+    };
+    let anchor = named(NamedTag::Anchor, port)?;
+    let mut seats = relations::host_ports(inst.sub_body, Some(anchor)).into_iter();
+    let (part, inner_port) = match (seats.next(), seats.next()) {
+        (Some(seat), None) => seat,
+        _ => return None,
+    };
+    let inner = inner_port.and_then(|p| {
+        let nested = Imports::load(inst.home.program, inst.home.base_dir, inst.home.resolver);
+        port_part(named(NamedTag::Part, &part)?, &p, inst.home, &nested)
+    });
+    Some(match inner {
+        Some(inner) => format!("{part}__{inner}"),
+        None => part,
+    })
+}
+
+/// `_port_carriers` (`evaluator.py`): member → the joint INSIDE an instance that carries
+/// the place the member is mounted on, for each member that has one (opsem section 5,
+/// "A port carries"). The walk goes from host to host and stops at the nearest joint. A
+/// chain whose nearest joint is one of this shape's OWN joints is left out, because
+/// [`resolve_joint_membership`] already resolves those.
+fn port_carriers<'a>(
+    body: &'a [Stmt],
+    home: ShapeHome<'a>,
+    imports: &'a Imports<'a>,
+    blocks: &[InstanceBlock],
+    joints: &[JointRow],
+    rel: &relations::RelationAnalysis,
+    site_hosts: &HashMap<String, String>,
+) -> BTreeMap<String, String> {
+    let owners: HashMap<&str, &InstanceBlock> = blocks
+        .iter()
+        .filter(|b| !b.owners.is_empty())
+        .map(|b| (b.st_name.as_str(), b))
+        .collect();
+    if owners.is_empty() {
+        return BTreeMap::new();
+    }
+    let exprs = relations::seat_expressions(body);
+    let direct: HashSet<&str> = joints.iter().filter_map(|j| j.part.as_deref()).collect();
+    let values: HashMap<&str, &'a Expr> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, value } => Some((name.as_str(), value)),
+            _ => None,
+        })
+        .collect();
+    let mut members: BTreeSet<String> = values.keys().map(|n| n.to_string()).collect();
+    members.extend(blocks.iter().map(|b| b.st_name.clone()));
+
+    let mut out = BTreeMap::new();
+    for member in members {
+        let mut walked: HashSet<String> = HashSet::new();
+        let mut at = member.clone();
+        while walked.insert(at.clone()) {
+            let Some(host) = rel
+                .attach_parent
+                .get(&at)
+                .and_then(Clone::clone)
+                .or_else(|| site_hosts.get(&at).cloned())
+            else {
+                break;
+            };
+            if let Some(block) = owners.get(host.as_str()) {
+                let ports: HashSet<Option<String>> =
+                    relations::host_ports(body, exprs.get(&at).copied())
+                        .into_iter()
+                        .filter(|(h, _)| *h == host)
+                        .map(|(_, port)| port)
+                        .collect();
+                let port = if ports.len() == 1 { ports.into_iter().next().flatten() } else { None };
+                let joint = port
+                    .and_then(|p| port_part(values.get(host.as_str())?, &p, home, imports))
+                    .and_then(|part| {
+                        let id = format!("{host}::{part}");
+                        block.owners.iter().find(|(p, _)| *p == id).map(|(_, o)| o.clone())
+                    });
+                if let Some(joint) = joint {
+                    out.insert(member.clone(), joint);
+                    break;
+                }
+            }
+            if direct.contains(host.as_str()) {
+                break;
+            }
+            at = host;
+        }
+    }
+    out
+}
+
 /// `_resolve_joint_membership` (`evaluator.py:4268–4336`): articulated parentage
 /// (`on:` / deepest-owning-joint) + part ownership, and the `joint-parent` /
 /// `part-owner` assembly edges. Returns `(part_owner, edges)`.
@@ -4742,6 +4858,7 @@ fn resolve_joint_membership(
     joints: &mut [JointRow],
     attach_parent: &HashMap<String, Option<String>>,
     attach_parent_order: &[String],
+    carriers: &BTreeMap<String, String>,
 ) -> (HashMap<String, String>, Vec<EdgeRec>) {
     let dm = sem::defmap(body);
     let closures: HashMap<String, HashSet<String>> = joints
@@ -4883,6 +5000,25 @@ fn resolve_joint_membership(
         }
     }
 
+    // A member mounted on a port that a joint INSIDE an instance moves rides that
+    // joint. The member's own joints keep it, and the root of them rides instead.
+    for (member, inner) in carriers {
+        let own: HashSet<String> = joints
+            .iter()
+            .filter(|j| j.part.as_ref() == Some(member))
+            .map(|j| j.name.clone())
+            .collect();
+        if own.is_empty() {
+            part_owner.insert(member.clone(), inner.clone());
+        }
+        for j in joints.iter_mut().filter(|j| own.contains(&j.name)) {
+            let stacked = j.parent.as_ref().is_some_and(|p| own.contains(p));
+            if !onp.contains_key(&j.name) && !stacked {
+                j.parent = Some(inner.clone());
+            }
+        }
+    }
+
     // edges — the reference order (`_finalize_assembly_graph` seeds `edges` with
     // `graph.assembly_edges` = the top-level `attach` seats, then the direct
     // `joint-parent`s, then the top-level `part-owner`s):
@@ -4946,6 +5082,16 @@ fn resolve_joint_membership(
                 });
             }
         }
+    }
+    // the anonymous ATTACH subjects a port carries, by name (a `BTreeMap`)
+    for (member, _) in carriers.iter().filter(|(m, _)| !emitted.contains(*m)) {
+        edges.push(EdgeRec {
+            kind: "part-owner".into(),
+            child: member.clone(),
+            parent: part_owner.get(member).cloned(),
+            part: Some(member.clone()),
+            host_part: None,
+        });
     }
     (part_owner, edges)
 }

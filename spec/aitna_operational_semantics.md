@@ -1815,9 +1815,24 @@ derived from, not the sampled coordinate/frame value in isolation. So:
 
 The rule is "follow the target back to its host part through one or more
 surface/let/derived-frame/builtin-frame-rebuild hops." Membership is still
-defined in the CALLER's assembly graph; imported/helper internals do not become
-the direct parent of the attached part unless the language one day exposes such
-anchors explicitly.
+defined in the CALLER's assembly graph: for `attach tool to:arm.pad` the recorded
+parent of `tool` is the instance `arm`, and no internal part of `arm` replaces it.
+
+**A port carries.** An `anchor` read off an instance (`arm.pad`) is a place on ONE
+part of that instance, and a member mounted there moves with that part:
+
+- The anchor's own expression names the part, by the same walk as above
+  (`anchor pad = planar(…) on tongue` names `tongue`). An anchor that forwards a
+  port of a nested instance (`anchor pad = tip.pad`) is followed into that instance.
+- When a joint inside the instance moves that part, the member rides that joint.
+  The member may be a plain part, a rigged instance (its root joints nest under that
+  joint), a bank that a distribution site lays on the port, or the subject of a
+  joint of its own (that joint nests under it).
+- When no joint inside the instance moves that part, or the anchor names no single
+  part (a hand-built `frame(…)` of literals), the member moves with the instance as a
+  whole.
+- The walk goes from host to host and stops at the nearest joint, so a chain of
+  mounts accumulates.
 
 If a rebuilt target frame mixes evidence from MULTIPLE host parts, the attach is
 malformed (`E-REL-AMBIG`): static membership needs one clear parent part.
@@ -1831,7 +1846,8 @@ This carry rule composes with articulated membership:
 
 - a jointed host carries its attached static descendants,
 - an attached host carries its own jointed descendants,
-- an attached rigged subassembly rides the owning joint of its attached host,
+- an attached rigged subassembly rides the owning joint of its attached host (for a
+  port of an instance: the joint that moves the part the port sits on),
   with the subassembly's own root joints nested under that host joint.
 
 The carry model is therefore one unified assembly graph with two edge kinds:

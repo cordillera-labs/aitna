@@ -10,6 +10,19 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-28 — the mechanism library (branch `feat/mechanism-library`)
+
+`aitna/assets/lib` holds eleven parameterized mechanisms with the ports `foot` and
+`pad`, and a chain of three. DECISIONS, "The mechanism library". Two suites guard
+it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruling:
+- **AF-35, the open half**: a joint on a whole assembly leaves the assembly's own
+  joints behind (`maintenance_gantry`'s boom does not slew). The fix moves two goldens.
+- **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
+- **AF-38**, the Rust kernel misreads a path port, and a port of an aligned instance.
+- **AF-31 / AF-32**, nothing holds a caller to a domain or to a `where`.
+- **AF-34**, the mechanism tier misses a jointed pair that overlaps at rest. Read it
+  before you trust `B-CLASH` (Rust has it since #61).
+
 ## 2026-10-24 — the animation keys bind the sliders (MERGED as #42)
 
 PR #41 found that each animation key compiled with every slider at its default.

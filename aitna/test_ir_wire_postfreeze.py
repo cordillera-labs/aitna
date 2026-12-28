@@ -777,6 +777,13 @@ ASSETS = [
         "aitna/eval/programs/seat_joint_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__seat_joint_probe.aitna",
     ),
+    # `port_carry_probe`: A PORT CARRIES (opsem section 5) — each member mounted on a
+    # port of an instance takes, as its owner or its joint parent, the joint inside
+    # that instance that moves the port. One member per case.
+    (
+        "aitna/assets/lib/port_carry_probe.aitna",
+        "rust/aitna-core/tests/corpus/assets__lib__port_carry_probe.aitna",
+    ),
     # `bare_seat_probe`: THE ONE SEATING LAW (DECISIONS.md, 2026-08-01) — a BARE
     # `joint … to:<Frame>` seats its subject exactly as `attach … to:<Frame>`
     # does, and the four carve-outs that do not. Pins, in one wire:
