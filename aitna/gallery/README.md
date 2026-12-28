@@ -30,7 +30,7 @@ geometry's arc-length U.
 
 - **portal_harbor_crane** — a level-luffing dockside crane at 1:20 (one unit is 20 m) that
   unloads a barge into a hopper, or sets a container or a coil on a trailer.
-  - **One clock, `cycle`, drives 38 joints.** The author states the radius and the
+  - **One clock, `cycle`, drives 40 joints.** The author states the radius and the
     height of the load; the luffing angle, the rope length, the stroke of the rams, and the turn of
     the winch, the sheaves, the wheels and the cable reel follow from them.
   - **Mechanisms from `assets/lib`:** two `clevis` feet carry two `strut` rams, a
