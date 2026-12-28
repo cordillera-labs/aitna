@@ -1309,6 +1309,73 @@ t = shape {
 """
 
 
+# --- the parity walk restarts its ray 1e-4 after a hit, so a ray through a roof
+# thinner than that counts one hit of two, and the crate in the AIR reads as inside
+THIN_ROOF = """
+t = shape {
+  part canopy = weld(box((0, 0, 0), (0.1, 1, 1)), box((0, 0, 1), (1, 1, 1.00005)))
+  part crate = cube(0.3) |> move((%s, 0.5, 0.4))
+}
+"""
+
+# --- `finish instance.part` on a plain instance, not an array
+FINISH_SUBPART = """
+let brass: Material = material(name: "BR", base_colour: (0.9, 0.6, 0.1), metallic: 1)
+unit = shape {
+  part body = cube(0.1)
+  part cap = cube(0.05) |> move((0, 0, 0.2))
+  finish body with: material(name: "INNER", base_colour: (0, 0, 1))
+}
+top = shape {
+  part u = unit()
+  part rams = linear(count: 2, gap: 0.5) of { unit() |> move((0, 3, 0)) }
+  finish u.body with: brass
+  finish rams.body with: brass
+}
+"""
+
+
+def test_finish_subpart():
+    """`finish u.body` paints that part of a PLAIN instance, as `finish rams.body`
+    paints it in each copy of an array (AF-63)."""
+    from aitna.parser_postfreeze import parse as _parse
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "top"
+        objs, _rig = Rnd.build(_parse(FINISH_SUBPART), {})
+        got = {o.name: o.data.materials[0].name.split(".")[0] for o in objs}
+        want = {n: "BR" if n.endswith("body") else "aitna_clay" for n in got}
+        (PASS if got == want and len(got) == 6 else FAIL).append(
+            f"finish instance.part paints a plain instance {'' if got == want else got}")
+    except Exception as exc:
+        FAIL.append(f"finish instance.part: raised {type(exc).__name__}: {exc}")
+
+
+def test_coupled_material_channel():
+    """One clock turns an arm AND blinks a lamp: the channel is `coupled` and
+    `material` (AF-66)."""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+d = shape {
+  param cycle: angle in 0..tau = 0
+  part lamp = cube(0.1)
+  part arm = cube(0.1) |> move((1, 0, 0))
+  joint turn_arm = hinge arm to:(axis(segment((1, 0, 0), (1, 0, 1)))) -> a = cycle
+  finish lamp with: material(emission: (1, 0, 0), emission_strength: 1 + sin(cycle))
+  animate cycle loop period: 4
+}
+"""
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "d"
+        nodes = _parse(src)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
+        _objs, rig = Rnd.build(nodes, {})
+        got = [[c[0] for c in b] for b in Rnd.resolve_channels(sd, rig, None, nodes, None)]
+        (PASS if got == [[], ["cycle"], ["cycle"], []] else FAIL).append(
+            f"a coupled channel also animates a material {got}")
+    except Exception as exc:
+        FAIL.append(f"coupled material channel: raised {type(exc).__name__}: {exc}")
+
+
 # --- B-OVERLAP means PENETRATION, never contact: a flush stack (the attach-seat
 # geometry) must stay silent; a block half-buried in the floor must be named.
 OV_FLUSH = """
@@ -1363,6 +1430,10 @@ def test_overlap_semantics():
           OV_FLUSH, "intensive", absent=("B-OVERLAP",))
     check("overlap: a half-buried block is penetration",
           OV_BURIED, "intensive", present=("B-OVERLAP",))
+    check("overlap and hidden silent for a part in the air under a thin roof",
+          THIN_ROOF % "0.6", "intensive", absent=("B-OVERLAP", "B-HIDDEN"))
+    check("overlap fires for a part that cuts the wall under the thin roof",
+          THIN_ROOF % "0.2", "intensive", present=("B-OVERLAP",))
     check_coaxial_depth("overlap: coaxial studs with coincident walls overlap")
 
 
@@ -6303,6 +6374,8 @@ def main():
     test_material_cycle()
     test_subshape_finish_inherit_override()
     test_subshape_finish_names_and_seat()
+    test_finish_subpart()
+    test_coupled_material_channel()
     test_material_channel_anim()
     test_material_cycle_anim()
     test_cycle_survives_transform()

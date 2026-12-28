@@ -1,94 +1,46 @@
 {
-  "advisories": [
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "sensor_low"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "top_ring"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-HIDDEN",
-      "parts": [
-        "sensor_low"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "antenna",
-        "sensor_high"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "foundation",
-        "shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "mid_ring",
-        "shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
-      "parts": [
-        "mid_ring",
-        "struts"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "foundation",
-          "shaft",
-          0.25868627198238764
-        ],
-        [
-          "shaft",
-          "sensor_low",
-          0.23716567524288967
-        ]
-      ],
-      "parts": [
-        "foundation",
-        "sensor_low",
-        "shaft"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
-  "islands": 12,
+  "islands": 100,
   "ok": true,
   "parts": [
-    "antenna",
-    "foundation",
-    "mid_ring",
-    "sensor_high",
-    "sensor_low",
-    "shaft",
-    "struts",
-    "top_ring"
+    "apron",
+    "cabinet__cabinet",
+    "cabinet__conduits",
+    "cabinet__link_light",
+    "cabinet__power_light",
+    "deck__deck",
+    "deck__railing",
+    "deck__weather_mast",
+    "deck__whip",
+    "deck__wind_cups",
+    "footing",
+    "mast__anchor_bolts",
+    "mast__cable_run",
+    "mast__cage",
+    "mast__flood_lenses",
+    "mast__floodlights",
+    "mast__ladder",
+    "mast__mast",
+    "mast__splice_bolts",
+    "radar__pylon",
+    "radar__rotor",
+    "sensor_high__base",
+    "sensor_high__base_bolts",
+    "sensor_high__camera",
+    "sensor_high__yoke",
+    "sensor_low__base",
+    "sensor_low__base_bolts",
+    "sensor_low__camera",
+    "sensor_low__yoke",
+    "top__drums",
+    "top__lamp_stands",
+    "top__sector_antennas",
+    "top__tower_tube",
+    "top__tube_bolts",
+    "top__warning_lamps"
   ],
-  "pieces": 5,
+  "pieces": 1,
   "rel": "aitna/eval/programs/sensor_tower.aitna",
   "shape": "sensor_tower",
   "tier": "animation"

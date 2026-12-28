@@ -2405,7 +2405,11 @@ miters and termination fall out of the exact boolean. The SDF route is
 rejected FOR BEVEL specifically (voxel count at corpus radii; destroys the
 flat faces `faces normal:` selection needs).
 
-**Residual risk, carried knowingly:** one-author crate (0.9.2), 340
+**Upgraded to 0.10.0 on 2026-12-28.** 0.9.2 folded each face that had two or more
+holes (RESEARCH, "`manifold-rust` before 0.10.0 folds a face that has two or more
+holes"). 0.10.0 is the first release with the fix, so it is the smallest step.
+
+**Residual risk, carried knowingly:** one-author crate (adopted at 0.9.2), 340
 downloads; upstream `test_cpp_perturb3` is a known open divergence. The
 bit-parity claim is now verified by our own measurement rather than the
 crate's README, which is the risk posture the plan required.
@@ -4085,7 +4089,8 @@ verdict CONTINUOUS in the geometry, and continuity is what makes it portable.
 interior of `Y` sits inside `Y`'s own box, so a candidate outside that box is
 outside `Y` whatever a parity walk says. A walk cast from a point that lies on a
 degenerate incidence answers arbitrarily, and both kernels were bitten by it.
-Measured on `sensor_tower`: `mid_ring` is `annulus(0.28, 0.55)` and `shaft` is
+Measured on the former `sensor_tower` (replaced 2026-12-28): `mid_ring` is
+`annulus(0.28, 0.55)` and `shaft` is
 `prism(8, 0.28, 4.2)`, so the shaft's vertical edges run EXACTLY along the
 annulus's inner wall. The `+Z` ray grazes that wall, Blender's `ray_cast` walk
 called a point 1.62 BELOW the ring inside it, and the reference reported a depth

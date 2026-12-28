@@ -141,3 +141,28 @@ fn a_fully_subtracted_part_is_b_empty() {
     assert_eq!(empty, ["flat", "p", "posed"]);
     assert_eq!(env["part_errors"], serde_json::json!({}));
 }
+
+/// AF-65: the parity walk restarts its ray after each hit, so a ray through a roof
+/// thinner than that step counts one hit of two. The crate stands in the air.
+#[test]
+fn a_part_under_a_thin_roof_is_not_inside_it() {
+    let src = |x: &str| {
+        format!(
+            "t = shape {{
+  part canopy = weld(box((0, 0, 0), (0.1, 1, 1)), box((0, 0, 1), (1, 1, 1.00005)))
+  part crate = cube(0.3) |> move(({x}, 0.5, 0.4))
+}}
+"
+        )
+    };
+    let codes = |env: &serde_json::Value| -> Vec<String> {
+        let rows = env["advisories"].as_array().unwrap();
+        rows.iter().map(|a| a["code"].as_str().unwrap().to_string()).collect()
+    };
+    let (env, _) = review("roof", &src("0.6"), "animation");
+    assert_eq!(codes(&env), ["B-FLOAT", "B-FLOAT"], "in the air");
+    let (env, _) = review("roof", &src("0.2"), "animation");
+    assert!(codes(&env).contains(&"B-OVERLAP".to_string()), "through the wall");
+    let depth = env["overlap_pairs"][0][2].as_f64().unwrap();
+    assert!((depth - 0.05).abs() < 1e-9, "{depth}");
+}
