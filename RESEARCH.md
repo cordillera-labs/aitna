@@ -4092,7 +4092,7 @@ z-fight, and two that point opposite ways are a stacked interface.
 **1. A doubled coincident face is a fact about the MESH, not the solid.** The
 within-part half asks whether one face lies exactly on another. A boolean leaves
 such a pair in one kernel and not in another, on identical solids. Measured on
-`sensor_tower`: Blender builds `sensor_low` as 124 polygons carrying ONE doubled
+the former `sensor_tower` (replaced 2026-12-28): Blender builds `sensor_low` as 124 polygons carrying ONE doubled
 `+Z` face at `z = 1.95`, centroid `(0, 0, 1.95)` — the union of the base plate
 and the yoke left it — and the port builds the same solid as 780 triangles with
 no coincident pair at all. Measured on `tower_crane`: the reference's
@@ -4245,6 +4245,34 @@ this, only after the gate refused the operand, so no mesh that built before
 changes. All 240 build now. The tests are
 `realize::tests::a_turned_union_is_a_clean_operand_of_the_next_boolean` and its
 weld twin. One case stays open: an operand that is degenerate in its own frame.
+
+## `manifold-rust` before 0.10.0 folds a face that has two or more holes
+
+Found 2026-12-28, on the perforated deck of the new `sensor_tower`. A face with
+holes is filled in two steps: a bridge joins each hole to the outline, and an ear
+clipper fills the result. The C++ kernel joins the holes in order of their
+rightmost point, from right to left, so no bridge crosses an earlier one.
+Version 0.9.2 of the port joined them in contour order. A bridge then crossed
+another hole, and the fill folded over itself and covered holes.
+
+**No volume gate can see it.** The signed areas of a folded pair cancel, so the
+volume of the solid is correct. This is the identity of "A bevel's face
+substitution breaks over a HOLE" again. The test that works compares the sum of
+the ABSOLUTE areas of a face with its signed area.
+
+MEASURED with 0.9.2: a plate cut by a 6 by 6 grid of drills had one face with 3.03
+times its own area. A flat disc with a ring of holes was wrong for 115 of 120
+random rings, and its extrusion could have twice its volume, because a folded
+triangle also turns a vertex normal over. With 0.10.0 all 120 are correct, and
+the ε mesh gate moved no other part of the corpus. The 2-D route now refuses a
+folded fill by name (`csg::fill_contours`). The tests are
+`a_drilled_plate_has_no_folded_face` and `a_perforated_region_has_no_folded_fill`.
+
+**A second trap of the same import.** The kernel drops degenerate slivers when it
+imports an operand. `csg::per_face_ids` paired the triangles of the two sides and
+gave up when the counts differed, so ONE dropped sliver discarded the provenance
+of the whole operand. Each `finish (faces from …)` on it then painted nothing,
+with a `B-FINISH-EMPTY`. Now only a triangle without a partner falls back.
 
 ## A strut cap's exact plane key is WITNESS-SENSITIVE, not shape-dependent
 
