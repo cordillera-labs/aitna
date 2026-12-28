@@ -971,6 +971,10 @@ impl Motion {
         let t = clip_loop(&channels, None);
         let mut todo = Vec::new();
         for c in &channels {
+            // A coupled channel that feeds a material stands in the list twice.
+            if c.bucket == Bucket::Material {
+                continue;
+            }
             let mut values = Vec::new();
             if ir.drivers.contains_key(&c.name) {
                 values.extend(track_values(c, samples).1);

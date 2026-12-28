@@ -214,6 +214,20 @@ fn a_clock_that_moves_a_mesh_takes_one_step_per_value() {
     assert!(s.motion_step().is_empty());
 }
 
+/// A clock that turns a joint and lights a lamp is two channels, and one step makes
+/// the rests of both.
+#[test]
+fn a_clock_that_also_feeds_a_material_takes_one_step() {
+    let src = "x = shape {\n  param p: ratio in 0..1 = 0\n  part arm = cyl(0.1, 1)\n  \
+               let glow = material(emission: (1, 0.5, 0), emission_strength: 1 + 2 * p)\n  finish arm with:glow\n  \
+               joint j = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> t = p\n  \
+               animate p pingpong period: 1\n}\n";
+    same_after_steps("joint and lamp", src, "x.aitna", "{}");
+    let mut s = aitna_wasm::BuildSession::new(src, "x.aitna", "", "{}");
+    assert!(!s.motion_step().is_empty());
+    assert!(s.motion_step().is_empty());
+}
+
 fn same_corpus(name: &str, profile: &str) {
     same(name, &corpus(name), name, "", "{}", profile);
 }
