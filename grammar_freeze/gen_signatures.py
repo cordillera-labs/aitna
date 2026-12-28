@@ -22,7 +22,7 @@ CASES = os.path.join(REPO, "rust", "aitna-core", "tests", "signature_cases.json"
 
 # the statements around one call `{e}`
 _PART = "part body = {e}"
-_NUM = "part body = cube(10 + {e})"
+_NUM = "part body = cube(10 + ({e}))"
 _TEX = "part body = cube(1)\n  finish body with: material(roughness: {e})"
 _MAT = "part body = cube(1)\n  finish body with: {e}"
 _AT = "part body = cube(0.1) |> align({e})"

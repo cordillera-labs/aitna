@@ -115,3 +115,29 @@ fn no_argument_is_silent() {
         fails.join("\n")
     );
 }
+
+/// The geometry, the finishes and the channels of an IR. The other fields hold source positions
+/// and hints of the written form for the IDE.
+fn shape_of(ir: &str) -> Value {
+    let ir: Value = serde_json::from_str(ir).unwrap_or(Value::Null);
+    let parts = ir["parts"].as_array().cloned().unwrap_or_default();
+    let geo: Vec<Value> = parts.iter().map(|p| p["geo"].clone()).collect();
+    serde_json::json!([geo, ir["finishes"], ir["channels"]])
+}
+
+#[test]
+fn a_pipe_builds_what_the_call_builds() {
+    let cases: Vec<Value> = serde_json::from_str(include_str!("signature_cases.json")).unwrap();
+    let mut calls: BTreeMap<String, Value> = BTreeMap::new();
+    for case in cases.iter().filter(|c| c["kind"] == "legal") {
+        let built = shape_of(&build(case["src"].as_str().unwrap()).0);
+        let call = calls
+            .entry(case["head"].to_string())
+            .or_insert_with(|| built.clone());
+        assert_eq!(
+            *call, built,
+            "`x |> f(a)` is not `f(x, a)`: {}",
+            case["src"]
+        );
+    }
+}

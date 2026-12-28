@@ -42,6 +42,13 @@ def build(src):
     return json.dumps(asset), said.getvalue() + "".join(f"skipped {s}" for s in asset["skips"])
 
 
+def shape_of(asset):
+    """The geometry, the finishes and the channels of an IR. The other fields hold source
+    positions and hints of the written form for the IDE."""
+    ir_ = json.loads(asset)
+    return [p["geo"] for p in ir_["parts"]], ir_["finishes"], ir_["channels"]
+
+
 def problem(case):
     """What is wrong with one case, or None."""
     src, kind = case["src"], case["kind"]
@@ -69,9 +76,13 @@ def problem(case):
 def main():
     fails = [f"stale file {p}: run python3 grammar_freeze/gen_signatures.py"
              for p in gen_signatures.stale()]
-    cases = gen_signatures.cases()
+    cases, calls = gen_signatures.cases(), {}
     for case in cases:
         why = problem(case)
+        if case["kind"] == "legal" and case["head"] not in UNBUILT:
+            built = shape_of(build(case["src"])[0])
+            if built != calls.setdefault(case["head"], built):
+                why = "`x |> f(a)` is not `f(x, a)`"
         if why:
             fails.append(f"{case['head']} {case['kind']} {case.get('form') or case['name']}: {why}"
                          f"\n    {case['src'].strip()}")

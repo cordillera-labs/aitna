@@ -189,8 +189,7 @@ pub(crate) fn strut_error(word: &str) -> Option<String> {
 }
 
 /// The operand of `connect(…) with` that is no `strut(…)` (`vocab.WITH_STRUT`).
-pub(crate) const WITH_STRUT: &str =
-    "`connect(a, b) with` takes `strut(box, t)` or `strut(cyl, t)`";
+pub(crate) const WITH_STRUT: &str = "`connect(a, b) with` takes `strut(box, t)` or `strut(cyl, t)`";
 
 /// A call of a user `fn` or `shape` (`vocab.fn_args_error`).
 #[derive(Default)]

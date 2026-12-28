@@ -4607,6 +4607,7 @@ fn ease_label(node: &Expr) -> Option<String> {
             Some(b) => format!("{b}.{name}"),
             None => name.clone(),
         }),
+        ExprKind::Pipe(_, r) => ease_label(r),
         _ => call_head_name(node).map(str::to_string),
     }
 }

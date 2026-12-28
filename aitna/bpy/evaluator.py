@@ -7893,6 +7893,8 @@ def _ease_label(node) -> Optional[str]:
         return f"{base}.{node.name}" if base else node.name
     if isinstance(node, A.Call):
         return node.head
+    if isinstance(node, A.Pipe):
+        return _ease_label(node.right)
     return None
 
 
