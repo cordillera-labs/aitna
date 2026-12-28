@@ -17,7 +17,7 @@
 //! |---|---|---|
 //! | `joint_keyed` | the name IS a joint | keyframe that joint's node directly |
 //! | `coupled` | the name is a DRIVER of >= 1 joint | re-assemble per phase, read each target joint's DOF |
-//! | `material` | the name reaches a `finish … with:` material | an appearance channel — glTF core has no material animation, so it never reaches a node |
+//! | `material` | the name reaches a `finish … with:` material | an appearance channel — glTF core has no material animation, so it never reaches a node. A `coupled` name that also reaches one is in both |
 //! | `geom` | none of the above | a transform-only param with no joint behind it — it would need the mesh rebuilt per frame |
 //!
 //! # Two contracts that look like bugs and are not
@@ -70,6 +70,7 @@ pub enum Bucket {
 
 /// One resolved `animate` channel: everything the sweep needs, plus where it
 /// routes.
+#[derive(Clone)]
 pub struct Channel {
     pub name: String,
     pub bucket: Bucket,
@@ -467,7 +468,9 @@ pub fn dead_channels(channels: &[&Channel]) -> Vec<Advisory> {
     for c in channels {
         let vs = sample_channel(c, 1, DEAD_PROBE);
         let Some(&first) = vs.first() else { continue };
-        if vs.iter().all(|v| (v - first).abs() <= 1e-12) {
+        // a coupled channel that also feeds a material is in the list twice
+        let told = out.iter().any(|a: &Advisory| a.channel == c.name);
+        if !told && vs.iter().all(|v| (v - first).abs() <= 1e-12) {
             out.push(Advisory {
                 code: "W-ANIM-DEAD".into(),
                 channel: c.name.clone(),
@@ -845,14 +848,20 @@ fn resolve_channels(
         } else {
             (Bucket::Geom, Vec::new())
         };
-        out.push(Channel {
+        let c = Channel {
             name: a.name,
             bucket,
             targets,
             meta,
             period: a.period,
             ease: a.ease,
-        });
+        };
+        // One clock can turn an arm AND blink a lamp: a coupled channel that feeds
+        // a material is a material channel too.
+        let blink = (bucket == Bucket::Coupled && mats.contains(&c.name))
+            .then(|| Channel { bucket: Bucket::Material, targets: Vec::new(), ..c.clone() });
+        out.push(c);
+        out.extend(blink);
     }
     out
 }

@@ -6907,3 +6907,11 @@ angles of the quad. A `thicken(0.02)` of a sheet through four ribs stood 1.9e-4 
 corner, which is ten times the tolerance of the mesh gate. `Mesh::quads` now records the
 quads that `smooth_face` makes, and `solidify::for_each_corner` reads them. It helps the
 warped quads of a `sweep` ribbon and of a two-section `loft` as well.
+
+## A ray that restarts after each hit misses the second face of a thin wall (2026-12-28)
+
+`inside` casts a ray and restarts it `1e-4` after each hit, in both kernels. A ray through
+a wall thinner than that counts one hit of two, so a point in the AIR behind the wall reads
+as inside. A ray that clips the corner of a thin tube does the same at any wall thickness.
+`B-CLASH`, `B-OVERLAP` and `B-HIDDEN` therefore confirm a witness with the winding number
+before they report. A new rule that asks "is this point inside" must do so too.

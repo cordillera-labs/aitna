@@ -1407,6 +1407,10 @@ pub fn apply_finishes(
                 .filter_map(|(i, p)| copy_idx(p.name, array).map(|c| (c, i)))
                 .collect();
             matches.sort_unstable();
+            if matches.is_empty() {
+                // a plain instance has no copy index
+                matches = owned(Some(&format!("{array}__{sub}"))).into_iter().map(|i| (0, i)).collect();
+            }
             for (ci, i) in matches {
                 let m = if cyc.is_empty() {
                     mat
