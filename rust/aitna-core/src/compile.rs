@@ -1887,6 +1887,12 @@ fn compile_shape<'a>(
         // is seated onto a host, each copy's ROOT sub-part (one with no INTERNAL
         // seat to a sibling) rides that host directly — record it so the flat IR
         // shows each sub-part parented to the host part, not just the instance edge.
+        // A sub-part that the sub-shape itself seats keeps THAT host.
+        for (child, host) in &block.seats {
+            if let Some(p) = parts.iter_mut().find(|p| &p.id == child) {
+                p.attach_parent = Some(host.clone());
+            }
+        }
         if let Some(hp) = &host_part {
             for (pid, _) in &block.parts {
                 if let Some(p) = parts.iter_mut().find(|p| &p.id == pid) {
@@ -6729,6 +6735,9 @@ struct HarvestCopy {
     /// declaration order, and whose keys are not all parts (a nested instance's
     /// BOUNDARY node owns a joint too).
     owners: Vec<(String, String)>,
+    /// `(sub-part, its host)` for each seat the sub-shape itself makes
+    /// (`Rig.attach_parent`), both namespaced per copy.
+    seats: Vec<(String, String)>,
     /// The sub-shape's own `skips`, repeated [`SUBSHAPE_EVAL_PASSES`]× (the
     /// reference evaluates the instanced body three times and each pass appends
     /// to the same sink).
@@ -6771,6 +6780,8 @@ struct InstanceBlock {
     joints: Vec<(String, Option<String>, Option<String>)>,
     /// The sub-rig's `part_owner` rows in DICT order — see [`HarvestCopy::owners`].
     owners: Vec<(String, String)>,
+    /// The sub-shape's own seats — see [`HarvestCopy::seats`].
+    seats: Vec<(String, String)>,
 }
 
 /// Snapshot a harvested copy's parts + joints into an `InstanceBlock`.
@@ -6779,6 +6790,7 @@ fn make_block(
     parts: &[PartNode],
     joints: &[JointNode],
     owners: Vec<(String, String)>,
+    seats: Vec<(String, String)>,
 ) -> InstanceBlock {
     InstanceBlock {
         st_name: instance_id.to_string(),
@@ -6788,6 +6800,7 @@ fn make_block(
             .map(|j| (j.id.clone(), j.parent.clone(), j.part.clone()))
             .collect(),
         owners,
+        seats,
     }
 }
 
@@ -6896,6 +6909,16 @@ fn instance_block_edges(
                 propagated.push((pid.clone(), own.clone()));
             }
         }
+    }
+    // the sub-shape's own seats (`val.rig.attach_parent`)
+    for (child, parent) in &block.seats {
+        edges.push(EdgeRec {
+            kind: "attach".into(),
+            child: child.clone(),
+            parent: Some(parent.clone()),
+            part: Some(child.clone()),
+            host_part: host(),
+        });
     }
     (edges, propagated)
 }
@@ -7307,6 +7330,15 @@ fn harvest_copy(
     // its keys include the sub's own nested-instance BOUNDARY nodes — neither of
     // which can be recovered from `sub.parts`. The sub's `part-owner` EDGES are that
     // dict, emitted in order, so read them back.
+    // The sub-shape's OWN seats (`analyze_shape_relations(sub).attach_parent`). The
+    // sub's `attach` EDGES hold more: a seat that a joint makes, which the reference
+    // does not carry up.
+    let rel = relations::analyze_shape_relations(sub_body);
+    let seats: Vec<(String, String)> = rel
+        .attach_parent_order
+        .iter()
+        .filter_map(|c| rel.attach_parent.get(c)?.as_ref().map(|h| (ns(c), ns(h))))
+        .collect();
     let owners: Vec<(String, String)> = sub
         .edges
         .iter()
@@ -7326,6 +7358,7 @@ fn harvest_copy(
         anchors,
         finishes,
         owners,
+        seats,
         skips: sub
             .skips
             .iter()
@@ -7398,7 +7431,7 @@ fn harvest_instance(
             j.extra = combinator_joint_extra(Value::Null);
         }
     }
-    let block = make_block(st_name, &c.parts, &c.joints, c.owners.clone());
+    let block = make_block(st_name, &c.parts, &c.joints, c.owners.clone(), c.seats.clone());
     Ok(Harvest {
         parts: c.parts,
         joints: c.joints,
@@ -8779,6 +8812,7 @@ fn harvest_combinator(
     let mut joints = Vec::new();
     let mut finishes = Vec::new();
     let mut owners: Vec<(String, String)> = Vec::new();
+    let mut seats: Vec<(String, String)> = Vec::new();
     // `_distribute_attach`'s per-copy inputs (`group.stamps` + the copy-namespaced
     // port records). Published only when EVERY copy came from this one level — a
     // nested combinator leaves a copy without its own stamp, and its ports sit one
@@ -8789,6 +8823,7 @@ fn harvest_combinator(
         joints.extend(c.joints);
         finishes.extend(c.finishes);
         owners.extend(c.owners);
+        seats.extend(c.seats);
         skips.extend(c.skips);
         match (&mut dist, c.stamp) {
             (Some(d), Some(m)) => {
@@ -8809,7 +8844,7 @@ fn harvest_combinator(
         j.extra = jextra.clone();
         j.mount = None;
     }
-    let block = make_block(st_name, &parts, &joints, owners);
+    let block = make_block(st_name, &parts, &joints, owners, seats);
     Ok(Harvest {
         parts,
         joints,
@@ -8948,6 +8983,7 @@ fn harvest_chain(
     let mut joints = Vec::new();
     let mut finishes = Vec::new();
     let mut owners: Vec<(String, String)> = Vec::new();
+    let mut seats: Vec<(String, String)> = Vec::new();
     let mut skips: Vec<String> = Vec::new();
     let mut acc_z = 0.0f64; // the running top of the laid-down chain (segment bases)
     let mut prev_leaf: Option<String> = None; // previous copy's leaf joint (namespaced)
@@ -9005,6 +9041,7 @@ fn harvest_chain(
         joints.extend(c.joints);
         finishes.extend(c.finishes);
         owners.extend(c.owners);
+        seats.extend(c.seats);
         skips.extend(c.skips);
         // anchors are DROPPED for a combinator (not a resolvable sub-shape call).
         acc_z += (zmax - zmin) + gap;
@@ -9019,7 +9056,7 @@ fn harvest_chain(
         j.extra = jextra.clone();
         j.mount = None;
     }
-    let block = make_block(st_name, &parts, &joints, owners);
+    let block = make_block(st_name, &parts, &joints, owners, seats);
     Ok(Harvest {
         parts,
         joints,

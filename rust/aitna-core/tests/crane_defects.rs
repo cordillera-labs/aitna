@@ -47,3 +47,45 @@ fn a_flat_region_with_holes_extrudes_one_way() {
         assert!((got - want).abs() < 1e-6, "{} holes: {got} for {want}", holes.len());
     }
 }
+
+const UNIT: &str = "\
+unit = shape {
+  param t: ratio in 0..1 = 0
+  part turn_table = cube(0.1)
+  part lid = cube(0.05)
+  part arm = cube(0.03)
+  attach lid to:((planar(normal: (0, 0, 1)) on turn_table) @ center)
+  joint j = hinge arm to:((planar(normal: (0, 1, 0)) on turn_table) @ center) -> a = t
+  anchor foot = (planar(normal: (0, 0, -1)) on turn_table) @ center
+}
+";
+
+/// AF-73: a part that the sub-shape seats keeps that host in the assembly. A seat
+/// that a joint makes is not in the record, as in the reference.
+#[test]
+fn a_seat_inside_an_instance_keeps_its_host() {
+    let seated = "top = shape {
+  part base = cube(1)
+  part u = unit()
+  attach u to:((planar(normal: (0, 0, 1)) on base) @ center) by:u.foot
+}
+";
+    let plain = "top = shape {\n  part u = unit() |> move((1, 0, 0))\n}\n";
+    let row = "top = shape {\n  part r = linear(count: 2, gap: 1) of { unit() }\n}\n";
+    for (src, root, pre) in [(seated, Some("base"), "u::"), (plain, None, "u::"), (row, None, "r::1__")] {
+        let ir = compile(&format!("{UNIT}{src}"));
+        let host = |p: &str| {
+            let id = format!("{pre}{p}");
+            ir.parts.iter().find(|n| n.id == id).expect("the part").attach_parent.clone()
+        };
+        let table = format!("{pre}turn_table");
+        assert_eq!(host("lid").as_deref(), Some(table.as_str()), "{src}");
+        assert_eq!(host("turn_table").as_deref(), root, "{src}");
+        assert_eq!(host("arm").as_deref(), root, "{src}");
+        let lid = format!("{pre}lid");
+        assert!(
+            ir.edges.iter().any(|e| e.kind == "attach" && e.child == lid && e.parent.as_ref() == Some(&table)),
+            "{src}"
+        );
+    }
+}
