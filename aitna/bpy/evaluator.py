@@ -4880,7 +4880,7 @@ class Env:
             items += self._flatten(self.eval(p))
         fillet = float(self.named(n, "fillet", 0.0) or 0.0)
         return G.Weld(items, fillet)
-
+    _call_fuse = _call_weld   # `union` is NOT a weld alias — it's the infix ∪
 
     def _call_smoothmin(self, n: A.Call):
         # binary smooth-minimum (organic field blend); `k:` = smoothness amount.

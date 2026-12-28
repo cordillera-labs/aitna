@@ -201,6 +201,7 @@ SIGNATURES = {
     "group": _sig("_", form="ONE list: `group([a, b])`"),
     "hull": _sig("_", form="ONE group: `hull([a, b])`"),
     "weld": _sig("*", "fillet k", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`"),
+    "fuse": _sig("*", "fillet k", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`"),
     "bridge": _sig("_ _", form="two solids: `bridge(a, b)`"),
     "smoothmin": _sig("_ _", "k",
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
