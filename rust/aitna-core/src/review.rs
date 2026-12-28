@@ -1851,6 +1851,8 @@ fn hidden_advisories(parts: &[(String, Mesh)], boxes: &[(Vec3, Vec3)]) -> Vec<Ad
                 .pos
                 .iter()
                 .all(|&v| classify(sy, v) == Side::In)
+                // a ray that clips a thin wall reads a part in the air as inside
+                && parts[x].1.pos.first().is_none_or(|&v| clash::winds(sy, v))
             {
                 let (xn, yn) = (&parts[x].0, &parts[y].0);
                 out.push(Advisory {
@@ -2043,7 +2045,7 @@ fn overlap_depth(
     // THE BOX TEST IS PART OF THE PREDICATE, not an optimization. The interior
     // of `y` sits inside `y`'s own box, so a candidate outside that box is
     // outside `y` whatever a parity walk says — and a walk cast from a point on
-    // a degenerate incidence answers arbitrarily. Measured on `sensor_tower`,
+    // a degenerate incidence answers arbitrarily. Measured on the former `sensor_tower`,
     // whose `prism(8, 0.28, …)` shaft runs its vertical edges exactly along the
     // inner wall of its `annulus(0.28, 0.55)` ring: the reference called a
     // point 1.62 BELOW the ring inside it and reported a depth larger than the
@@ -2262,9 +2264,18 @@ fn overlap_pairs(
                 solids[i].as_ref().expect("just built"),
                 solids[k].as_ref().expect("just built"),
             );
-            let depth =
-                overlap_depth(si, sk, &band_i, 0.0, &|_| false)
-                    .max(overlap_depth(sk, si, &band_k, 0.0, &|_| false));
+            // A ray of the parity walk that clips a thin wall counts one of its two
+            // hits, and a point in the air then reads as inside. So a pair that fires
+            // is measured again, and each witness needs the winding number too, as in
+            // `B-CLASH` (`review/clash.rs`, "Each witness is confirmed").
+            let measure = |confirm: bool| {
+                overlap_depth(si, sk, &band_i, 0.0, &|c| confirm && !clash::winds(sk, c))
+                    .max(overlap_depth(sk, si, &band_k, 0.0, &|c| confirm && !clash::winds(si, c)))
+            };
+            let mut depth = measure(false);
+            if depth > eps {
+                depth = measure(true);
+            }
             if depth > eps {
                 out.push((parts[i].0.clone(), parts[k].0.clone(), depth));
             }
