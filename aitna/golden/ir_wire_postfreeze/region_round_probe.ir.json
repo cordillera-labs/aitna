@@ -89,9 +89,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 40,
-        "end_line": 22,
+        "end_line": 21,
         "kind": "part",
-        "line": 22,
+        "line": 21,
         "name": "sheet",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
@@ -158,9 +158,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 20,
-        "end_line": 23,
+        "end_line": 22,
         "kind": "part",
-        "line": 23,
+        "line": 22,
         "name": "plate",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
@@ -311,9 +311,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 145,
-        "end_line": 24,
+        "end_line": 23,
         "kind": "part",
-        "line": 24,
+        "line": 23,
         "name": "bracket",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -340,9 +340,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 145,
-        "end_line": 24,
+        "end_line": 23,
         "kind": "part",
-        "line": 24,
+        "line": 23,
         "name": "bracket",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
@@ -438,9 +438,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 96,
-        "end_line": 25,
+        "end_line": 24,
         "kind": "part",
-        "line": 25,
+        "line": 24,
         "name": "stretch",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -463,9 +463,9 @@
       "scale_source_ref": {
         "col": 3,
         "end_col": 96,
-        "end_line": 25,
+        "end_line": 24,
         "kind": "part",
-        "line": 25,
+        "line": 24,
         "name": "stretch",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -475,9 +475,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 96,
-        "end_line": 25,
+        "end_line": 24,
         "kind": "part",
-        "line": 25,
+        "line": 24,
         "name": "stretch",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
@@ -597,9 +597,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 110,
-        "end_line": 26,
+        "end_line": 25,
         "kind": "part",
-        "line": 26,
+        "line": 25,
         "name": "turned",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -620,9 +620,9 @@
       "rotate_z_source_ref": {
         "col": 3,
         "end_col": 110,
-        "end_line": 26,
+        "end_line": 25,
         "kind": "part",
-        "line": 26,
+        "line": 25,
         "name": "turned",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -630,9 +630,9 @@
       "scale_source_ref": {
         "col": 3,
         "end_col": 110,
-        "end_line": 26,
+        "end_line": 25,
         "kind": "part",
-        "line": 26,
+        "line": 25,
         "name": "turned",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -642,9 +642,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 110,
-        "end_line": 26,
+        "end_line": 25,
         "kind": "part",
-        "line": 26,
+        "line": 25,
         "name": "turned",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
@@ -738,9 +738,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 86,
-        "end_line": 27,
+        "end_line": 26,
         "kind": "part",
-        "line": 27,
+        "line": 26,
         "name": "washer",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -767,9 +767,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 86,
-        "end_line": 27,
+        "end_line": 26,
         "kind": "part",
-        "line": 27,
+        "line": 26,
         "name": "washer",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
@@ -968,9 +968,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 103,
-        "end_line": 28,
+        "end_line": 27,
         "kind": "part",
-        "line": 28,
+        "line": 27,
         "name": "rail",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -997,9 +997,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 103,
-        "end_line": 28,
+        "end_line": 27,
         "kind": "part",
-        "line": 28,
+        "line": 27,
         "name": "rail",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
@@ -1118,9 +1118,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 116,
-        "end_line": 29,
+        "end_line": 28,
         "kind": "part",
-        "line": 29,
+        "line": 28,
         "name": "tyre",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -1147,118 +1147,10 @@
       "source_ref": {
         "col": 3,
         "end_col": 116,
-        "end_line": 29,
+        "end_line": 28,
         "kind": "part",
-        "line": 29,
+        "line": 28,
         "name": "tyre",
-        "path": "aitna/eval/programs/region_round_probe.aitna"
-      }
-    },
-    {
-      "attach_parent": null,
-      "geo": {
-        "$": "Xf",
-        "child": {
-          "$": "Shell",
-          "child": {
-            "$": "Extrude",
-            "height": [
-              "rat",
-              "1/10"
-            ],
-            "profile": {
-              "$": "Bevel",
-              "child": {
-                "$": "Prim",
-                "kind": "quad",
-                "params": {
-                  "h": [
-                    "rat",
-                    "3/5"
-                  ],
-                  "w": [
-                    "rat",
-                    "1"
-                  ]
-                }
-              },
-              "segments": 4,
-              "sel": null,
-              "width": 0.1
-            }
-          },
-          "thickness": 0.02
-        },
-        "mat": {
-          "$": "Mat4",
-          "x": [
-            [
-              "translate",
-              [
-                "rat",
-                "4"
-              ],
-              [
-                "rat",
-                "2"
-              ],
-              [
-                "rat",
-                "0"
-              ]
-            ]
-          ]
-        }
-      },
-      "id": "tray",
-      "instance": null,
-      "owner": null,
-      "placement_anchor_kind": null,
-      "placement_basis_u": null,
-      "placement_basis_v": null,
-      "placement_kind": "vec",
-      "placement_normal_x_source_ref": null,
-      "placement_normal_y_source_ref": null,
-      "placement_normal_z_source_ref": null,
-      "placement_origin_x_source_ref": null,
-      "placement_origin_y_source_ref": null,
-      "placement_origin_z_source_ref": null,
-      "placement_source_ref": {
-        "col": 3,
-        "end_col": 53,
-        "end_line": 30,
-        "kind": "part",
-        "line": 30,
-        "name": "tray",
-        "path": "aitna/eval/programs/region_round_probe.aitna"
-      },
-      "placement_target": null,
-      "placement_up_x_source_ref": null,
-      "placement_up_y_source_ref": null,
-      "placement_up_z_source_ref": null,
-      "placement_value": [
-        4.0,
-        2.0,
-        0.0
-      ],
-      "placement_x_source_ref": null,
-      "placement_y_source_ref": null,
-      "placement_z_source_ref": null,
-      "rotate_x_source_ref": null,
-      "rotate_y_source_ref": null,
-      "rotate_z_source_ref": null,
-      "scale_kind": null,
-      "scale_source_ref": null,
-      "scale_x_source_ref": null,
-      "scale_y_source_ref": null,
-      "scale_z_source_ref": null,
-      "source_ref": {
-        "col": 3,
-        "end_col": 53,
-        "end_line": 30,
-        "kind": "part",
-        "line": 30,
-        "name": "tray",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
     },
@@ -1334,9 +1226,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 69,
-        "end_line": 31,
+        "end_line": 29,
         "kind": "part",
-        "line": 31,
+        "line": 29,
         "name": "lid",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -1363,9 +1255,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 69,
-        "end_line": 31,
+        "end_line": 29,
         "kind": "part",
-        "line": 31,
+        "line": 29,
         "name": "lid",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
@@ -1477,9 +1369,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 90,
-        "end_line": 32,
+        "end_line": 30,
         "kind": "part",
-        "line": 32,
+        "line": 30,
         "name": "link",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -1506,9 +1398,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 90,
-        "end_line": 32,
+        "end_line": 30,
         "kind": "part",
-        "line": 32,
+        "line": 30,
         "name": "link",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
@@ -1656,9 +1548,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 120,
-        "end_line": 33,
+        "end_line": 31,
         "kind": "part",
-        "line": 33,
+        "line": 31,
         "name": "grown",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -1685,9 +1577,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 120,
-        "end_line": 33,
+        "end_line": 31,
         "kind": "part",
-        "line": 33,
+        "line": 31,
         "name": "grown",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
@@ -1799,9 +1691,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 66,
-        "end_line": 34,
+        "end_line": 32,
         "kind": "part",
-        "line": 34,
+        "line": 32,
         "name": "m_edge",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -1827,9 +1719,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 66,
-        "end_line": 34,
+        "end_line": 32,
         "kind": "part",
-        "line": 34,
+        "line": 32,
         "name": "m_edge",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
@@ -1918,9 +1810,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 65,
-        "end_line": 35,
+        "end_line": 33,
         "kind": "part",
-        "line": 35,
+        "line": 33,
         "name": "m_cap",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       },
@@ -1946,9 +1838,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 65,
-        "end_line": 35,
+        "end_line": 33,
         "kind": "part",
-        "line": 35,
+        "line": 33,
         "name": "m_cap",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
@@ -2030,7 +1922,7 @@
               ],
               [
                 "rat",
-                "0"
+                "1/50"
               ]
             ]
           ]
@@ -2068,10 +1960,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 66,
-        "end_line": 36,
+        "end_col": 69,
+        "end_line": 34,
         "kind": "part",
-        "line": 36,
+        "line": 34,
         "name": "m_center",
         "path": "aitna/eval/programs/region_round_probe.aitna"
       }
