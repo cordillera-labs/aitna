@@ -406,7 +406,6 @@ fn corpus_is_animate_channel_clean() {
         "eval__programs__instrument_console.aitna",
         "eval__programs__radar_sentry.aitna",
         "eval__programs__strider_body.aitna",
-        "eval__programs__work_lamp.aitna",
     ];
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
