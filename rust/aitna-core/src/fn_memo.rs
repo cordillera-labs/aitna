@@ -934,7 +934,7 @@ mod tests {
         for _ in 0..2 {
             assert!(eval(&mut e, "f(0)").contains("ZeroDivisionError"));
             assert!(eval(&mut e, "f(-1)").contains("math domain error"));
-            assert!(eval(&mut e, "f()").contains("missing arg 'x'"));
+            assert!(eval(&mut e, "f()").contains("needs `x`"));
         }
         assert_eq!(e.memo_hits(), 0);
     }

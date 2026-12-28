@@ -5306,7 +5306,7 @@ impl Sem {
     /// `_check_region_round`: E-CAP for a `round(r)` of a flat region that has no exact
     /// outline, where the source shows it. `loft::round_region` decides every other case
     /// at build time.
-    fn check_region_round(&mut self, pos: &[Expr]) {
+    fn check_region_round(&mut self, pos: &[Expr], round: &[(String, Expr)]) {
         let Some(mut n) = pos.first().cloned() else { return };
         let mut scaled = false;
         for _ in 0..32 {
@@ -5343,11 +5343,15 @@ impl Sem {
             Some("sector") => self.err("E-CAP", "`round` of a `sector` has no exact outline: \
                 an arc meets another edge at a corner. Only a corner between two straight \
                 edges has an exact fillet (§3.4)".into()),
-            Some("quad" | "square" | "plane")
-                if !scaled && named.is_empty() && !args.is_empty() && pos.len() == 2 =>
-            {
-                let size: Option<Vec<f64>> = args.iter().map(|p| self.const_fold(p)).collect();
-                let (Some(size), Some(r)) = (size, self.const_fold(&pos[1])) else { return };
+            Some(h @ ("quad" | "square" | "plane")) if !scaled => {
+                if h == "plane" && named.iter().any(|(k, _)| k != "size") {
+                    return;
+                }
+                let radius = round.iter().find(|(k, _)| k == "radius" || k == "fillet");
+                let Some(radius) = pos.get(1).or(radius.map(|(_, e)| e)) else { return };
+                let args = args.iter().chain(named.iter().map(|(_, e)| e));
+                let size: Option<Vec<f64>> = args.map(|p| self.const_fold(p)).collect();
+                let (Some(size), Some(r)) = (size, self.const_fold(radius)) else { return };
                 let least = size.iter().copied().fold(f64::INFINITY, f64::min);
                 if 2.0 * r > least * (1.0 + 1e-9) {
                     self.err("E-CAP", "`round` does not fit this region: two corners need more \
@@ -5778,7 +5782,7 @@ impl Sem {
     ///   `annulus`/`disc`). Advisory rows are allowed by the isolation filter and
     ///   keep `W-REVOLVE-FLAT` from over-firing on the off-axis case.
     /// - else (centred, or unknown offset) → `W-REVOLVE-FLAT`.
-    fn lint_revolve_flat(&mut self, pos: &[Expr]) {
+    fn lint_revolve_flat(&mut self, pos: &[Expr], angle: Option<&Expr>) {
         let profile = &pos[0];
         let Some((head, prim_pos, off, certain)) =
             self.revolve_flat_base(profile, 0, (0.0, 0.0), true)
@@ -5791,7 +5795,7 @@ impl Sem {
         let d = hypot2(off.0, off.1);
         if certain && d > 1e-9 {
             // full turn? (no explicit angle, a literal `tau`, or ~6.28).
-            let full = match pos.get(1) {
+            let full = match pos.get(1).or(angle) {
                 None => true,
                 Some(Expr { kind: ExprKind::Name(n), .. }) if n == "tau" => true,
                 Some(Expr { kind: ExprKind::Num(s), .. }) => {
@@ -8942,6 +8946,7 @@ impl Sem {
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
+                self.infer_named_and_clauses(named, clauses, &[]);
                 if subj.has(crate::types::CHARTED) {
                     self.err("E-CAP", "a charted mark raises into relief with `emboss <mark> depth:…` (or `engrave`), not `extrude`".into());
                     t(SOLID, &[FIELD, FACES, EDGES])
@@ -8962,6 +8967,7 @@ impl Sem {
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
+                self.infer_named_and_clauses(named, clauses, &[]);
                 if !matches!(subj.sort.as_str(), s if s == SURFACE || s == ANY || s == crate::types::EMPTY)
                 {
                     self.err("E-SORT", format!("thicken needs a Surface, got {}", subj.sort));
@@ -8973,6 +8979,7 @@ impl Sem {
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
+                self.infer_named_and_clauses(named, clauses, &[]);
                 if subj.sort == SURFACE {
                     self.err("E-SORT", "shell hollows a Solid; a Surface has no interior — use `thicken` or `offset`".into());
                 } else if !matches!(subj.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY)
@@ -9004,18 +9011,19 @@ impl Sem {
                 {
                     self.err("E-SORT", format!("{h} needs a Solid or Surface, got {}", subj.sort));
                 } else if h == "round" && subj.sort == SURFACE {
-                    self.check_region_round(pos);
+                    self.check_region_round(pos, named);
                 }
                 subj
             }
             "revolve" => {
                 let subj = self.parg(pos, 0);
                 if !pos.is_empty() {
-                    self.lint_revolve_flat(pos);
+                    self.lint_revolve_flat(pos, named_get(named, "angle"));
                 }
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
+                self.infer_named_and_clauses(named, clauses, &[]);
                 if subj.sort == PATH {
                     if subj.has(CLOSED) {
                         t(SURFACE, &[EDGES])
@@ -10634,7 +10642,7 @@ const BOOLS: &[&str] = &["true", "false"];
 /// (`cyl radius:…`) — so `I-LABEL-NAME` nudges a rename.
 const ARG_LABELS: &[&str] = &[
     "radius", "height", "width", "depth", "size", "count", "sides", "rows", "cols", "gap",
-    "offset", "step", "seed", "start", "r_base", "r_top", "inner", "outer", "min", "max", "at",
+    "offset", "step", "seed", "start", "radius_base", "radius_top", "inner", "outer", "min", "max", "at",
     "normal", "up", "origin", "fillet", "axis", "roll", "face_out", "segments", "cuts",
 ];
 /// Easing family names — a bare use is an `Ease` value (`easing.FAMILIES`).
@@ -12918,7 +12926,7 @@ fn prim_arg_spec(h: &str) -> Option<&'static [(&'static str, &'static str)]> {
         "cube" => Some(&[("size", "num|vec")]),
         "box" => Some(&[("min", "vec"), ("max", "vec")]),
         "cyl" => Some(&[("radius", "num"), ("height", "num")]),
-        "cone" => Some(&[("r_base", "num"), ("height", "num"), ("r_top", "num")]),
+        "cone" => Some(&[("radius_base", "num"), ("height", "num"), ("radius_top", "num")]),
         "prism" => Some(&[("sides", "num"), ("radius", "num"), ("height", "num")]),
         _ => None,
     }
@@ -13573,9 +13581,9 @@ fn static_aabb(
                     Some(([-r, -r, -ht / 2.0], [r, r, ht / 2.0]))
                 }
                 "cone" => {
-                    let r0 = parg(0, "r_base")?;
+                    let r0 = parg(0, "radius_base")?;
                     let ht = parg(1, "height")?;
-                    let r1 = parg(2, "r_top");
+                    let r1 = parg(2, "radius_top");
                     let r = r0.max(r1.unwrap_or(0.0));
                     Some(([-r, -r, -ht / 2.0], [r, r, ht / 2.0]))
                 }
@@ -13592,8 +13600,8 @@ fn static_aabb(
                     Some(([-r, -r, 0.0], [r, r, 0.0]))
                 }
                 "quad" | "rect" => {
-                    let w = parg(0, "w")?;
-                    let ht = parg(1, "h").unwrap_or(w);
+                    let w = parg(0, "width")?;
+                    let ht = parg(1, "height").unwrap_or(w);
                     Some(([-w / 2.0, -ht / 2.0, 0.0], [w / 2.0, ht / 2.0, 0.0]))
                 }
                 _ => None,
@@ -14522,10 +14530,9 @@ mod tests {
     }
 
     #[test]
-    fn noncallable_named_only_is_not_ecall() {
-        // named-only application has no positional head to drop — the reference
-        // leaves it clean (a selector-clause shape), so we do too.
-        assert!(!codes("a = cube(1)\nd = a(k: 1)").contains(&"E-CALL"));
+    fn a_noncallable_value_takes_no_argument_at_all() {
+        // by name as by position: a dropped `k: 1` was silent until 2026-12-28 (AF-98)
+        assert!(codes("a = cube(1)\nd = a(k: 1)").contains(&"E-CALL"));
     }
 
     #[test]

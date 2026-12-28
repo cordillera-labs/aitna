@@ -155,7 +155,7 @@ def test_eval():
     c3 = E.eval_shape(_shape('t = shape {\n  part p = cone(0.3, 0.5, 0.1)\n}'), {})[0][1]
     ok("eval: cone 3-arg trailing r_top",
        c3.params["r0"] == 0.3 and c3.params["h"] == 0.5 and c3.params["r1"] == 0.1)
-    cn = E.eval_shape(_shape('t = shape {\n  part p = cone(r_top: 0.1, height: 0.5, r_base: 0.3)\n}'), {})[0][1]
+    cn = E.eval_shape(_shape('t = shape {\n  part p = cone(radius_top: 0.1, height: 0.5, radius_base: 0.3)\n}'), {})[0][1]
     ok("eval: cone named any order", cn.params == c3.params)
 
     # polygon = explicit point list (its own prim, NOT aliased to ngon); points
@@ -6284,7 +6284,7 @@ def test_signature_single_source():
     for k, call in {
         "cube": "cube(size:1)", "box": "box(min:(0,0,0), max:(1,1,1))",
         "cyl": "cyl(radius:0.3, height:1)",
-        "cone": "cone(r_base:0.5, height:1, r_top:0.2)",
+        "cone": "cone(radius_base:0.5, height:1, radius_top:0.2)",
         "prism": "prism(sides:6, radius:0.5, height:1)", "sphere": "sphere(radius:0.5)",
     }.items():
         valid_and_builds(f"prim {k}", f"t = shape {{ part p = {call} }}")

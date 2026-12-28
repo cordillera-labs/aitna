@@ -9655,7 +9655,7 @@ mod tests {
              part bolt = disc(0.03) |> extrude(0.06)\n  \
              part platter = disc(0.28) |> extrude(0.04)\n  \
              attach bolt to:(planar(normal: (0,0,1)) on base) at:(0.5, 0.5)\n  \
-             anchor spindle = axis((0,0,0.05), (0,0,0.09))\n  \
+             anchor spindle = axis(segment((0,0,0.05), (0,0,0.09)))\n  \
              joint turn = hinge platter to:spindle -> angle = drive\n}\n";
         let prog = crate::parse(src).unwrap();
         let body = prog

@@ -112,7 +112,7 @@ _PRIM_ARG_SORT = {
     "cube":   {"size": "num|vec"},
     "box":    {"min": "vec", "max": "vec"},
     "cyl":    {"radius": "num", "height": "num"},
-    "cone":   {"r_base": "num", "height": "num", "r_top": "num"},
+    "cone":   {"radius_base": "num", "height": "num", "radius_top": "num"},
     "prism":  {"sides": "num", "radius": "num", "height": "num"},
 }
 
@@ -121,7 +121,7 @@ _PRIM_ARG_SORT = {
 # next to colon-named calls (`cyl radius:…`), so I-LABEL-NAME nudges a rename.
 _ARG_LABELS = {"radius", "height", "width", "depth", "size", "count", "sides",
                "rows", "cols", "gap", "offset", "step", "seed", "start",
-               "r_base", "r_top", "inner", "outer", "min", "max",
+               "radius_base", "radius_top", "inner", "outer", "min", "max",
                "at", "normal", "up", "origin", "fillet", "axis", "roll", "face_out",
                "segments", "cuts"}
 
@@ -2504,7 +2504,7 @@ class Checker:
         d = _math.hypot(off[0], off[1])
         if certain and d > 1e-9:
             # full turn? (no explicit angle, or a literal `tau` / 6.28…)
-            ang = e.pos[1] if len(e.pos) > 1 else None
+            ang = e.pos[1] if len(e.pos) > 1 else e.named.get("angle")
             full = (ang is None
                     or (isinstance(ang, A.Name) and ang.id == "tau")
                     or (isinstance(ang, A.Num) and abs(ang.val - 2 * _math.pi) < 1e-2))
@@ -3106,8 +3106,8 @@ class Checker:
                     return None
                 return ((-r, -r, -ht / 2), (r, r, ht / 2))
             if h == "cone":
-                r0, ht = parg(0, "r_base"), parg(1, "height")
-                r1 = parg(2, "r_top")
+                r0, ht = parg(0, "radius_base"), parg(1, "height")
+                r1 = parg(2, "radius_top")
                 if r0 is None or ht is None:
                     return None
                 r = max(r0, r1 or 0.0)
@@ -3128,8 +3128,8 @@ class Checker:
                     return None
                 return ((-r, -r, 0.0), (r, r, 0.0))
             if h in ("quad", "rect"):
-                w = parg(0, "w")
-                ht = parg(1, "h")
+                w = parg(0, "width")
+                ht = parg(1, "height")
                 if w is None:
                     return None
                 ht = w if ht is None else ht
@@ -3956,10 +3956,12 @@ class Checker:
                      "another edge at a corner. Only a corner between two straight edges "
                      "has an exact fillet (§3.4)", e)
             return
-        if n.head not in ("quad", "square", "plane") or scaled or n.named or len(e.pos) != 2:
+        radius = [*e.pos[1:], *(e.named[k] for k in ("radius", "fillet") if k in e.named)]
+        size = [self._const(p) for p in (*n.pos, *n.named.values())]
+        if n.head not in ("quad", "square", "plane") or scaled or not radius \
+                or n.head == "plane" and set(n.named) - {"size"}:
             return
-        size = [self._const(p) for p in n.pos]
-        r = self._const(e.pos[1])
+        r = self._const(radius[0])
         if r is not None and size and None not in size \
                 and 2.0 * r > min(size) * (1.0 + 1e-9):
             self.err("E-CAP", "`round` does not fit this region: two corners need more than "
@@ -6911,6 +6913,7 @@ class Checker:
         if h == "extrude":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
+            self._infer_named(e)
             if t.has(CHARTED):
                 self.err("E-CAP", "a charted mark raises into relief with "
                          "`emboss <mark> depth:…` (or `engrave`), not `extrude` "
@@ -6931,6 +6934,7 @@ class Checker:
         if h == "thicken":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
+            self._infer_named(e)
             if t.sort not in (SURFACE, "Any", EMPTY):
                 self.err("E-SORT", f"thicken needs a Surface, got {t.sort} (§9.5)"
                          f"{self._sibling_hint(e.pos[0] if e.pos else None, 'Surface')}", e)
@@ -6941,6 +6945,7 @@ class Checker:
             # sheet solid thickness, `offset` makes a parallel second wall.
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
+            self._infer_named(e)
             if t.sort == SURFACE:
                 self.err("E-SORT",
                          f"shell hollows a Solid into an even-thickness wall; a Surface "
@@ -6991,6 +6996,7 @@ class Checker:
             if e.pos:
                 self._lint_revolve_flat(e)
             for p in e.pos[1:]: self.infer(p)
+            self._infer_named(e)
             # dimension-raising by SORT, not closedness (the r14 law: Path outline →
             # Surface shell, Surface fill → Solid; want a solid of revolution →
             # revolve the filled region). Closedness only decides SIDEDNESS: an open

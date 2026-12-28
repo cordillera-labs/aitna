@@ -5107,6 +5107,8 @@ applies the same rule to the geometry heads of `vocab.OPERANDS` (AF-96) and to t
 paths (AF-97). Alex has not ruled on those one
 by one.
 
+The table `vocab.SIGNATURES` replaces `OPERANDS` ("Nothing is ignored", below).
+
 - **One table** gives the fewest operands, the most, and the legal form that the message shows. The
   checker and the build raise one text, in both kernels.
 - **The subject of a pipe is an operand**, because `x |> f(a)` is `f(x, a)`.
@@ -5399,3 +5401,38 @@ The table is in
 [agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md).
 `B-FLOAT` becomes `W-FLOAT`, with an exemption for a part that stands on the ground
 plane of the scene. The sweep is not built.
+
+## Nothing is ignored: one table of arguments, and full words for sizes (RATIFIED by Alex 2026-12-28)
+
+Alex: "Silent ignore is awful [...] should be rejecting bad unknown keywords." This replaces the
+table of AF-96, which counted operands only.
+
+- **One table, `vocab.SIGNATURES`.** A row gives the operands, the options, the clauses and the legal
+  form of one built-in head. `gen_signatures.py` writes the Rust twin. A head with no row is an error
+  in a test, so a new head cannot start as silent.
+- **One gate, before the branch of the head**, in both checkers and both builds. An unknown name, a
+  surplus operand, an unknown clause, or one value given twice is `E-ARG`. The message gives the
+  legal names and the nearest one.
+- **The same rule for a user `fn` and a `shape`**, by name and by position (AF-114). A `let` or a
+  `part` that gets arguments is `E-CALL`, also when all of them have names.
+- **The rule has a test.** For each row, a generated test makes the wrong calls, as a call and
+  through a pipe. For each listed name it makes two calls that differ in that name alone, and the
+  results must differ. So the table cannot list a name that no kernel reads.
+- **`x |> f(a)` IS `f(x, a)`, for every head.** The builds had a second list of heads for the pipe. In
+  it `a |> weld(b)` lost `b`, and `p |> sweep() along r` lost the sweep.
+- **`corner:` and `taper:` of `bevel` and `round` are gone.** The spec listed them since the first
+  version, and no kernel ever read them. A bevel has one corner form, the one that the realizers
+  build. To accept a word and build the same shape is the defect that this ruling forbids. If a
+  second corner form comes, the name comes back with it.
+- **One value has one name in a call.** `edges(direction:, normal:)`, `mirror(axis:, normal:)` and
+  `pivot(about:, normal:)` used one of the two and dropped the other. `planar` takes `normal:` only.
+
+**The names of sizes are full words.** Alex: "The size name changes are approved. And both forms of
+hull syntax should work."
+
+- `quad` and `rect` take `width:` and `height:`, not `w:` and `h:`. `cone` takes `radius_base:` and
+  `radius_top:`, not `r_base:` and `r_top:`. An old name is `E-ARG`, and the message gives the new one.
+- New names: `extrude(height:)`, `thicken(thickness:)`, `shell(thickness:)`, `offset(distance:)`,
+  `revolve(angle:)`. The position stays legal. Both at once is `E-ARG`.
+- The wire keeps its own parameter names (`w`, `r0`), so the IR does not change.
+- `size_rename.py` renames a source file and keeps its lines.

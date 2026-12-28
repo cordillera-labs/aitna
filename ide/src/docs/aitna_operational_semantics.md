@@ -412,13 +412,17 @@ src @ t        : Path{Framed} | Solid{Spine} → Frame   (arc-length fraction t�
   (the honest centre of a bent tube; its bbox centre can fall off the geometry). A sweep
   Solid is sampled via its intrinsic rail; `@center` stays the bbox centroid for ALL sorts.
 
-bevel sel? r [corner:e taper:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
+bevel sel? r : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
 f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/z, rotate, align,
-                      bevel, round, offset, shell, extrude, thicken, revolve
-round/offset sel? r [corner: …] : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
+                      bevel, round, offset, shell, extrude, thicken, revolve,
+                      weld, hull, loft, sweep (with its `along`), fill, bridge, section and every other head
+                      with a subject. The operands of `f` stay: x |> weld(b) = weld(x, b)
+an argument that the signature of f does not list ⇒ E-ARG, in the checker and in the build:
+                      an unknown name, a surplus operand, an unknown clause, one value given twice.
+                      `vocab.SIGNATURES` is the table; the same rule holds for a user `fn` and `shape`
+round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
                       sel ∈ Path | Group(Path) | radius-number; other sort ⇒ E-SORT
                       a Path|Group selector must carry Incident (a solid edge) ⇒ else E-CAP
-                      corner:/cap:/ends: take enum literals (mitre/round/sphere/flat)
 
 Incident propagation (a face/edge ON a solid; the bevel/round selector requirement):
   planar/cylindrical/conical/spherical on s · faces s · faces from X  →  +Incident

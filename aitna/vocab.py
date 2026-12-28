@@ -154,14 +154,14 @@ SIGNATURES = {
     "cube": _sig("size", form="`cube(1)`"),
     "box": _sig("min max", form="`box((0, 0, 0), (1, 1, 1))`"),
     "cyl": _sig("radius height", form="`cyl(0.5, 1)`"),
-    "cone": _sig("r_base height r_top?", form="`cone(0.5, 1)`"),
+    "cone": _sig("radius_base height radius_top?", form="`cone(0.5, 1)`"),
     "prism": _sig("sides radius height", form="`prism(6, 0.5, 1)`"),
     "sphere": _sig("radius", form="`sphere(0.5)`"),
     "superfrustum": _sig("*", form="`superfrustum(…)`"),
     "halfspace": _sig("_?", "normal at", form="`halfspace(normal: (0, 0, 1), at: (0, 0, 0))`"),
     # flat regions
     "disc": _sig("radius", clauses="on", form="one radius: `disc(0.5)`"),
-    "quad": _sig("w h?", clauses="on", form="a width and a height: `quad(1, 0.6)`"),
+    "quad": _sig("width height?", clauses="on", form="a width and a height: `quad(1, 0.6)`"),
     "square": _sig("size", clauses="on", form="one side: `square(1)`"),
     "plane": _sig("size?", "normal at", form="`plane(1)` or `plane(normal: (0, 0, 1))`"),
     "ngon": _sig("sides radius", clauses="on", form="a side count and a radius: `ngon(6, 0.5)`"),
@@ -173,7 +173,7 @@ SIGNATURES = {
                    form="a radius and two angles: `sector(0.5, 0, pi)`"),
     # paths and anchors
     "circle": _sig("radius", form="one radius: `circle(0.5)`"),
-    "rect": _sig("w h?", form="a width and a height: `rect(1, 0.6)`"),
+    "rect": _sig("width height?", form="a width and a height: `rect(1, 0.6)`"),
     "segment": _sig("_ _", form="two points: `segment((0, 0, 0), (0, 0, 1))`"),
     "arc": _sig("center radius a0 a1",
                 form="a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
@@ -215,11 +215,11 @@ SIGNATURES = {
     "field": _sig("_", form="ONE solid: `field(s)`"),
     "bounds": _sig("_", form="ONE shape: `bounds(s)`"),
     "double_sided": _sig("_", "front back", form="ONE surface: `s |> double_sided`"),
-    "extrude": _sig("_ _", form="a profile and one height: `p |> extrude(0.2)`"),
-    "thicken": _sig("_ _?", form="a surface and one thickness: `s |> thicken(0.04)`"),
-    "shell": _sig("_ _?", form="a solid and one thickness: `s |> shell(0.04)`"),
-    "offset": _sig("_ _?", form="a shape and one distance: `s |> offset(0.02)`"),
-    "revolve": _sig("_ _?", form="a profile and one angle: `p |> revolve(tau)`"),
+    "extrude": _sig("_ height", form="a profile and one height: `p |> extrude(0.2)`"),
+    "thicken": _sig("_ thickness?", form="a surface and one thickness: `s |> thicken(0.04)`"),
+    "shell": _sig("_ thickness?", form="a solid and one thickness: `s |> shell(0.04)`"),
+    "offset": _sig("_ distance?", form="a shape and one distance: `s |> offset(0.02)`"),
+    "revolve": _sig("_ angle?", form="a profile and one angle: `p |> revolve(tau)`"),
     "round": _sig("_ _?", "radius fillet segments cuts",
                   form="a shape and one radius: `s |> round(0.02)`", either="radius|fillet segments|cuts"),
     "bevel": _sig("_ _?", "radius fillet segments cuts",
@@ -284,7 +284,11 @@ SIGNATURES = {
 }
 
 # a name that the language had, and its present spelling
-RENAMED_ARGS = {("material", "base_color"): "base_colour", ("texture", "colors"): "colours"}
+RENAMED_ARGS = {
+    ("material", "base_color"): "base_colour", ("texture", "colors"): "colours",
+    ("cone", "r_base"): "radius_base", ("cone", "r_top"): "radius_top",
+    **{(h, k): v for h in ("quad", "rect") for k, v in (("w", "width"), ("h", "height"))},
+}
 
 # (head, word) of a wrong argument or clause -> what to write
 _SPACING = "it spaces the copies by `radius:` and `count:`"

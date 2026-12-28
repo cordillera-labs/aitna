@@ -1277,11 +1277,11 @@ class Env:
         return self._prim("cyl", {"r": self._sx(a["radius"]), "h": self._sx(a["height"])})
 
     def _call_cone(self, n: A.Call):
-        # `cone r_base height [r_top]` — r_top is optional & TRAILING (default 0 =
+        # `cone(radius_base, height, radius_top?)`: the last one is optional & TRAILING (default 0 =
         # pointed), so adding a tip radius just appends an arg, never shifts height.
         a = self._pargs(n, "cone")
-        r1 = self._sx(a["r_top"]) if a["r_top"] is not None else self._sx(0)
-        return self._prim("cone", {"r0": self._sx(a["r_base"]), "r1": r1,
+        r1 = self._sx(a["radius_top"]) if a["radius_top"] is not None else self._sx(0)
+        return self._prim("cone", {"r0": self._sx(a["radius_base"]), "r1": r1,
                                    "h": self._sx(a["height"])})
 
     def _call_double_sided(self, n: A.Call):
@@ -1404,8 +1404,8 @@ class Env:
 
     def _call_quad(self, n: A.Call):
         a = self._pargs(n, "quad")
-        w = self._sx(a["w"])
-        h = self._sx(a["h"]) if a["h"] is not None else w
+        w = self._sx(a["width"])
+        h = self._sx(a["height"]) if a["height"] is not None else w
         if "on" in n.clause_expr:
             return self._charted_mark(n, "quad", {"w": float(w), "h": float(h)})
         return self._prim("quad", {"w": w, "h": h})
@@ -1494,8 +1494,8 @@ class Env:
     def _call_rect(self, n: A.Call):
         # `rect w h` — a closed rectangular OUTLINE (a Path); `quad` is the filled sibling.
         a = self._pargs(n, "rect")
-        w = float(a["w"]) / 2.0
-        h = (float(a["h"]) if a["h"] is not None else float(a["w"])) / 2.0
+        w = float(a["width"]) / 2.0
+        h = (float(a["height"]) if a["height"] is not None else float(a["width"])) / 2.0
         ring = [(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0), (-w, h, 0.0), (-w, -h, 0.0)]
         return G.Path(ring, pieces=_line_pieces(ring))
 
@@ -3140,12 +3140,12 @@ class Env:
     # =================== build ops (call form) ===================
     def _call_extrude(self, n: A.Call):
         prof = self.eval(n.pos[0])
-        h = self._sx(self.eval(n.pos[1]))
+        h = self._sx(self._parg(n, 1, "height"))
         return self._extrude(prof, h)
 
     def _call_revolve(self, n: A.Call):
         prof = self.eval(n.pos[0])
-        angle = self._sx(self.eval(n.pos[1])) if len(n.pos) > 1 else self._tau()
+        angle = self._sx(self._parg(n, 1, "angle", self._tau()))
         return self._revolve_or_fold(prof, angle)
 
     @staticmethod
@@ -3252,15 +3252,15 @@ class Env:
 
     def _call_thicken(self, n: A.Call):
         prof = self.eval(n.pos[0])
-        t = self._sx(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.04
+        t = self._sx(self._parg(n, 1, "thickness", 0.04))
         return self._extrude(prof, t)
 
     def _call_shell(self, n: A.Call):
-        t = float(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.04
+        t = float(self._parg(n, 1, "thickness", 0.04))
         return G.Shell(self.eval(n.pos[0]), t)
 
     def _call_offset(self, n: A.Call):
-        d = float(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.0
+        d = float(self._parg(n, 1, "distance", 0.0))
         return G.Offset(self.eval(n.pos[0]), d)
 
     def _call_hull(self, n: A.Call):

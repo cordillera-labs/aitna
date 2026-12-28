@@ -548,7 +548,7 @@ _PRIM_SLOTS = {
     "cube":   [("size", "num|vec")],
     "box":    [("min", "vec"), ("max", "vec")],
     "cyl":    [("radius", "num"), ("height", "num")],
-    "cone":   [("r_base", "num"), ("height", "num"), ("r_top", "num")],
+    "cone":   [("radius_base", "num"), ("height", "num"), ("radius_top", "num")],
     "prism":  [("sides", "num"), ("radius", "num"), ("height", "num")],
 }
 # a VALID literal for each slot category (fills the untouched slots).

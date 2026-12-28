@@ -3234,19 +3234,15 @@ No program in the corpus, the library or the IDE examples changed its verdict. F
 
 ---
 
-## AF-98 — an unknown named argument of a geometry head is dropped in silence
+## AF-98 — an unknown named argument of a geometry head was dropped in silence
 
-**Kind:** silent wrong output, both checkers accept it · found while AF-97 was fixed (2026-12-28)
+**Kind:** silent wrong output, both checkers accepted it · found while AF-97 was fixed (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
-
-`disc(1, foo: 2)`, `quad(1, height: 2)`, `cube(1) |> round(0.1, foo: 2)`, `quad(1) |> extrude(1, foo: 2)`,
-`smoothmin(a, b, foo: 2)` and `segment(a, b, foo: 2)` give no diagnostic. So `quad(1, height: 2)` is a
-square of side 1: the parameter is `h`. The solid primitives, `elbow`, `loft` and the frame
-combinators give `E-ARG`.
-
-**Proposed fix.** Add the legal names to the table of AF-96, and refuse every other name. Measure the
-corpus first.
+**STATUS — FIXED (2026-12-28).** `vocab.SIGNATURES` lists the arguments of every built-in head, and both
+checkers and both builds refuse the rest (DECISIONS, "Nothing is ignored"). `quad(1, zzz: 2)` was a
+square of side 1. The same change covers a user `fn` and a `shape` (AF-114), a piped `weld`, `min` and
+`max` of three numbers, and a wrong name in a `finish … with:` or an `ease:`, which dropped the whole
+finish or curve in the Python build.
 
 ---
 
@@ -3399,3 +3395,19 @@ right one, and `geo_review_equiv` failed.
 
 **Proposed fix.** Confirm the witness of `B-OVERLAP` with the winding number, as
 `B-CLASH` does (`review/clash.rs::winds`).
+
+---
+
+## AF-153 — `strut(box, 0.1)` ignores the thickness
+
+**Kind:** silent wrong output, both kernels · found by the generated test of AF-98 (2026-12-28)
+
+**STATUS — OPEN. The fix changes a tracked asset, so it waits for a ruling.**
+
+`connect(a, b) with strut(box, 0.16)` is the form of the cheatsheet. Both builds read a member only from
+a call, `strut(box(0.16))`. So the word form builds a box of the default thickness 0.08. Also
+`strut(sphere(0.05))` builds a box, and a third argument is dropped. `eval/programs/cargo_crane` writes
+`strut(box, 0.1)` and gets 0.08. `truss_probe` pins the present behavior.
+
+**Proposed fix.** The row of `strut` becomes a profile word, `box` or `cyl`, and a thickness. Read both,
+and refuse every other word and every other argument.

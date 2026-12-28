@@ -4093,6 +4093,12 @@ impl<'a> Env<'a> {
         Err(format!("missing argument '{name}'"))
     }
 
+    /// [`Env::parg`] of an operand that the call can leave out.
+    fn opt_arg(&mut self, pos: &[Expr], named: &[(String, Expr)], i: usize, name: &str) -> Result<Option<Val>, String> {
+        let given = i < pos.len() || named.iter().any(|(k, _)| k == name);
+        given.then(|| self.parg(pos, named, i, name)).transpose()
+    }
+
     fn eval_call(
         &mut self,
         head: &str,
@@ -4150,11 +4156,11 @@ impl<'a> Env<'a> {
                 prim("cyl", vec![("r", P::S(r)), ("h", P::S(h))])
             }
             "cone" => {
-                let r0 = self.parg(pos, named, 0, "r_base")?.as_num()?;
+                let r0 = self.parg(pos, named, 0, "radius_base")?.as_num()?;
                 let h = self.parg(pos, named, 1, "height")?.as_num()?;
-                let r1 = match self.parg(pos, named, 2, "r_top") {
-                    Ok(v) => v.as_num()?,
-                    Err(_) => Num::int(0),
+                let r1 = match self.opt_arg(pos, named, 2, "radius_top")? {
+                    Some(v) => v.as_num()?,
+                    None => Num::int(0),
                 };
                 prim("cone", vec![("r0", P::S(r0)), ("r1", P::S(r1)), ("h", P::S(h))])
             }
@@ -4181,13 +4187,13 @@ impl<'a> Env<'a> {
             // to 0 / τ (`std::f64::consts::TAU` is bit-identical to `2*math.pi`).
             "sector" => {
                 let r = self.parg(pos, named, 0, "radius")?.as_num()?;
-                let a0 = match self.parg(pos, named, 1, "a0") {
-                    Ok(v) => v.as_num()?,
-                    Err(_) => Num::int(0),
+                let a0 = match self.opt_arg(pos, named, 1, "a0")? {
+                    Some(v) => v.as_num()?,
+                    None => Num::int(0),
                 };
-                let a1 = match self.parg(pos, named, 2, "a1") {
-                    Ok(v) => v.as_num()?,
-                    Err(_) => full_turn(),
+                let a1 = match self.opt_arg(pos, named, 2, "a1")? {
+                    Some(v) => v.as_num()?,
+                    None => full_turn(),
                 };
                 prim("sector", vec![("r", P::S(r)), ("a0", P::A(a0)), ("a1", P::A(a1))])
             }
@@ -4421,23 +4427,23 @@ impl<'a> Env<'a> {
             // `quad w h?` — a filled planar rectangle (`_call_quad`); `h` defaults
             // to `w`. A mountable flat Surface prim.
             "quad" => {
-                let w = self.parg(pos, named, 0, "w")?.as_num()?;
-                let h = match self.parg(pos, named, 1, "h") {
-                    Ok(v) => v.as_num()?,
-                    Err(_) => w.clone(),
+                let w = self.parg(pos, named, 0, "width")?.as_num()?;
+                let h = match self.opt_arg(pos, named, 1, "height")? {
+                    Some(v) => v.as_num()?,
+                    None => w.clone(),
                 };
                 prim("quad", vec![("w", P::S(w)), ("h", P::S(h))])
             }
             // `rect w h?` — a closed rectangular OUTLINE (a Path); `quad` is the
             // filled sibling (`_call_rect`, `evaluator.py:882`). `h` is the
-            // `?`-optional second param (`vocab.PRIM_PARAMS["rect"] = ["w", "h?"]`)
+            // `?`-optional second param (`vocab.SIGNATURES`)
             // and defaults to `w` (a square). Five literal corners, the last
             // repeating the first — no trig, no summation, so no float risk.
             "rect" => {
-                let w = self.parg(pos, named, 0, "w")?.as_f64()?;
-                let h = match self.parg(pos, named, 1, "h") {
-                    Ok(v) => v.as_f64()?,
-                    Err(_) => w,
+                let w = self.parg(pos, named, 0, "width")?.as_f64()?;
+                let h = match self.opt_arg(pos, named, 1, "height")? {
+                    Some(v) => v.as_f64()?,
+                    None => w,
                 };
                 let (w, h) = (w / 2.0, h / 2.0);
                 let pts = json!([
@@ -4464,11 +4470,10 @@ impl<'a> Env<'a> {
             // Routes through `_revolve_or_fold` (a centered axis-symmetric flat
             // disc/annulus/sector folds to its swept flat region).
             "revolve" => {
-                let prof = self.parg(pos, named, 0, "profile")?.geo()?;
-                let angle = if pos.len() > 1 {
-                    self.eval(&pos[1])?.as_num()?
-                } else {
-                    full_turn()
+                let prof = self.eval(arg(pos, 0, "revolve")?)?.geo()?;
+                let angle = match self.opt_arg(pos, named, 1, "angle")? {
+                    Some(v) => v.as_num()?,
+                    None => full_turn(),
                 };
                 Ok(Val::Geo(Box::new(revolve_or_fold(prof, &angle))))
             }
@@ -4486,26 +4491,20 @@ impl<'a> Env<'a> {
                     b: Some(Box::new(b)),
                 })))
             }
-            // The CALL forms of the build ops. Every one of these reads `n.pos[i]`
-            // POSITIONALLY in the reference — no `_parg`, so no named fallback:
-            // routing them through `parg` would silently accept `extrude(height:…)`
-            // that the reference rejects.
-            //
             // `extrude(profile, height)` (`_call_extrude`, evaluator.py:2091) — the
             // pipe form `|> extrude h` is the same node.
             "extrude" => {
                 let profile = self.eval(arg(pos, 0, "extrude")?)?.geo()?;
-                let h = self.eval(arg(pos, 1, "extrude")?)?.as_num()?;
+                let h = self.parg(pos, named, 1, "height")?.as_num()?;
                 Ok(Val::Geo(Box::new(extrude_geo(profile, &h))))
             }
             // `thicken(profile, t?)` (`_call_thicken`, evaluator.py:2180) — an
             // Extrude with the sheet-metal default thickness 0.04.
             "thicken" => {
                 let profile = self.eval(arg(pos, 0, "thicken")?)?.geo()?;
-                let t = if pos.len() > 1 {
-                    self.eval(&pos[1])?.as_num()?
-                } else {
-                    Num::from(0.04)
+                let t = match self.opt_arg(pos, named, 1, "thickness")? {
+                    Some(v) => v.as_num()?,
+                    None => Num::from(0.04),
                 };
                 Ok(Val::Geo(Box::new(extrude_geo(profile, &t))))
             }
@@ -4513,10 +4512,9 @@ impl<'a> Env<'a> {
             // wall; `t` defaults to 0.04.
             "shell" => {
                 let child = self.eval(arg(pos, 0, "shell")?)?.geo()?;
-                let t = if pos.len() > 1 {
-                    self.eval(&pos[1])?.as_f64()?
-                } else {
-                    0.04
+                let t = match self.opt_arg(pos, named, 1, "thickness")? {
+                    Some(v) => v.as_f64()?,
+                    None => 0.04,
                 };
                 Ok(Val::Geo(Box::new(Geo::Shell {
                     child: Some(Box::new(child)),
@@ -4564,10 +4562,9 @@ impl<'a> Env<'a> {
             // `offset(x, d?)` (`_call_offset`, evaluator.py:2189) — POSITIONAL, and
             // `d` is evaluated BEFORE the child (the reference's argument order).
             "offset" => {
-                let d = if pos.len() > 1 {
-                    self.eval(&pos[1])?.as_f64()?
-                } else {
-                    0.0
+                let d = match self.opt_arg(pos, named, 1, "distance")? {
+                    Some(v) => v.as_f64()?,
+                    None => 0.0,
                 };
                 let child = self.eval(arg(pos, 0, "offset")?)?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Offset {
