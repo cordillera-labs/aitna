@@ -2564,7 +2564,11 @@ mesh gate.
 
 **Kind:** Rust review, silent · (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28).** `review.rs::has_no_object` names the values for
+which the Blender realizer returns no object: a Path, an Edges value, a `section`
+that misses, a `fracture` of nothing, and an operation on such values alone. Every
+other empty part stays in the review and gives `B-EMPTY`. `aitna export glb` still
+writes no node for it and returns 0.
 
 ```
 gone = shape {
