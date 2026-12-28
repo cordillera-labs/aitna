@@ -7273,6 +7273,14 @@ impl Sem {
                     if permissive(other) {
                         return Type::new(VEC);
                     }
+                    if other.sort == POINT {
+                        let msg = format!(
+                            "'{op}' has no {} {op} {} form — a point is the same tuple as a vector, so annotate the value `Vec` to compute with it (§3.3)",
+                            lt.sort, rt.sort
+                        );
+                        self.err("E-SORT", msg);
+                        return Type::new(VEC);
+                    }
                     self.err(
                         "E-SORT",
                         format!(
@@ -14216,6 +14224,19 @@ mod tests {
                           `v + (d, d, d)` if a uniform shift is meant (§3.3)"),
             "expected the Vec + Scalar E-SORT, got {ds:?}"
         );
+    }
+
+    /// AF-69: a `Point` operand is not a scalar, and the message says so.
+    #[test]
+    fn point_plus_vec_names_the_point() {
+        for (e, form) in [("a + (0, 0, 1)", "Point + Vec"), ("(0, 0, 1) - a", "Vec - Point")] {
+            let ds = diags(&format!("fn up(a: Point): Solid = cube(0.1) |> move({e})\n"));
+            assert!(
+                ds.iter().any(|(c, m)| *c == "E-SORT"
+                    && m.contains(&format!("has no {form} form — a point is the same tuple"))),
+                "{e}: {ds:?}"
+            );
+        }
     }
 
     #[test]
