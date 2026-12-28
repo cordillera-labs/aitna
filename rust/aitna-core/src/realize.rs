@@ -11,16 +11,33 @@
 //!
 //! The reference is `aitna/bpy/realize.py`, which builds `bmesh` faces of any
 //! arity and lets Blender triangulate. This module emits TRIANGLES ONLY,
-//! because the `aitna realize --json` contract fixes that. The metrics the ε
-//! differential gates (volume, AABB, component/genus counts, sampled surface
-//! distances) are triangulation-invariant, so the triangulation rule is free —
-//! but it must be DETERMINISTIC, so it is stated here once:
+//! because the `aitna realize --json` contract fixes that.
+//!
+//! THE TRIANGULATION RULE. A PLANAR polygon denotes one surface, and each valid
+//! triangulation covers it. A NON-PLANAR quad has no such surface: each of its
+//! two diagonals gives a different one, with a different volume and different
+//! surface distances. The diagonal is therefore part of the contract between
+//! the two realizers (`DECISIONS.md`, "A non-planar quad splits at the first
+//! corner of its loop"). [`Mesh::face`] applies the rule:
 //!
 //! * a triangle passes through unchanged;
-//! * any other polygon is triangulated by [`Mesh::face`], which fans from the
-//!   polygon's LOWEST mesh vertex index for a convex loop and ear-clips a
-//!   non-convex one (a `polygon` prim may be non-convex, and a fan of a
-//!   non-convex loop is a DIFFERENT SURFACE, not a different triangulation).
+//! * a QUAD `[p0, p1, p2, p3]` splits on the diagonal `p0–p2`. If the triangles
+//!   `(p0, p1, p2)` and `(p0, p2, p3)` fold back on each other (the dot product
+//!   of their normals is negative), it splits on `p1–p3`. This is the rule of
+//!   Blender's own tessellator and of its EXACT boolean. A concave planar quad
+//!   always folds on its outside diagonal, so the rule keeps it correct;
+//! * a polygon of five or more corners is planar at each site that builds one.
+//!   It fans from the first corner for a convex loop and ear-clips a non-convex
+//!   one (a fan of a non-convex loop is a DIFFERENT SURFACE).
+//!
+//! The rule reads the loop, not the coordinates, so f32 and f64 noise cannot
+//! change the diagonal of a quad that does not fold. Its cost is that each site
+//! that builds a non-planar quad must start the loop at the corner where the
+//! reference starts it, up to a half turn: a reversal that keeps the first
+//! corner keeps the diagonal, and a rotation by ONE corner changes it. The sites
+//! are [`bm_sweep`] (the direction comes from [`profile_loops`]) and
+//! [`bridge_rings`]. The corner fill of a `bevel` is not aligned
+//! (`TECH_DEBT.md`, "Non-planar faces that the split rule does not cover").
 //!
 //! Winding is outward — counter-clockwise seen from outside the solid — so the
 //! divergence-theorem volume is positive. A negative-determinant transform
@@ -534,20 +551,10 @@ impl Mesh {
     }
 }
 
-/// Triangulate one planar polygon, returning index triples INTO `pts`.
-///
-/// Convex loops fan from index 0 (which is the polygon's lowest mesh vertex
-/// index by construction at every call site that builds its own loop). A
-/// non-convex loop is ear-clipped in the plane of its Newell normal: a fan of a
-/// non-convex loop covers area outside the polygon and misses area inside it,
-/// so it is a different SURFACE — the `polygon` prim reaches this path.
-fn triangulate(pts: &[Vec3]) -> Vec<[usize; 3]> {
+/// Newell's normal of a closed loop, not normalized — robust for a
+/// near-degenerate loop where a single cross product is not.
+fn newell(pts: &[Vec3]) -> Vec3 {
     let n = pts.len();
-    if n < 3 {
-        return Vec::new();
-    }
-    // Newell's normal — robust for a near-degenerate loop where a single
-    // cross product is not.
     let mut nrm = [0.0f64; 3];
     for i in 0..n {
         let a = pts[i];
@@ -556,7 +563,44 @@ fn triangulate(pts: &[Vec3]) -> Vec<[usize; 3]> {
         nrm[1] += (a[2] - b[2]) * (a[0] + b[0]);
         nrm[2] += (a[0] - b[0]) * (a[1] + b[1]);
     }
-    let nrm = unit(nrm);
+    nrm
+}
+
+/// The mean of a non-empty point list.
+fn mean(pts: &[Vec3]) -> Vec3 {
+    let s = pts.iter().fold([0.0; 3], |s, &p| add(s, p));
+    muls(s, 1.0 / pts.len() as f64)
+}
+
+/// Does the diagonal `p0–p2` fold the quad back on itself? The port of
+/// Blender's `is_quad_flip_v3_first_third_fast`: the two triangles of that
+/// diagonal have normals that point away from each other.
+fn quad_folds(q: &[Vec3]) -> bool {
+    let d = sub(q[2], q[0]);
+    dot(cross(sub(q[1], q[0]), d), cross(sub(q[3], q[0]), d)) > 0.0
+}
+
+/// Triangulate one polygon, returning index triples INTO `pts`. The module
+/// docstring states the rule.
+///
+/// A quad splits at its first corner, or at its second when the first folds it.
+/// A larger convex loop fans from index 0. A larger non-convex loop is
+/// ear-clipped in the plane of its Newell normal: a fan of a non-convex loop
+/// covers area outside the polygon and misses area inside it, so it is a
+/// different SURFACE — the `polygon` prim reaches this path.
+fn triangulate(pts: &[Vec3]) -> Vec<[usize; 3]> {
+    let n = pts.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    if n == 4 {
+        return if quad_folds(pts) {
+            vec![[0, 1, 3], [1, 2, 3]]
+        } else {
+            vec![[0, 1, 2], [0, 2, 3]]
+        };
+    }
+    let nrm = unit(newell(pts));
     let convex = (0..n).all(|i| {
         let a = pts[i];
         let b = pts[(i + 1) % n];
@@ -1108,7 +1152,7 @@ fn profile_section(prof: Option<&Geo>) -> Result<Section, String> {
                 .map(|t| vec![t[0] as usize, t[1] as usize, t[2] as usize])
                 .collect();
             let loops: Vec<(Vec<usize>, bool)> =
-                boundary_loops(&m).into_iter().map(|l| (l, true)).collect();
+                profile_loops(&m, base).into_iter().map(|l| (l, true)).collect();
             Ok((verts2d, loops, caps))
         }
         // neither a face nor a path — the reference falls back to a small square
@@ -1130,6 +1174,35 @@ fn profile_section(prof: Option<&Geo>) -> Result<Section, String> {
 /// one triangle (`realize.py::_boundary_loops`).
 pub(crate) fn boundary_loops_of(m: &Mesh) -> Vec<Vec<usize>> {
     boundary_loops(m)
+}
+
+/// The boundary loops of a realized PROFILE region, in the shared direction
+/// (`realize.py::_profile_loops`).
+///
+/// The direction of a profile loop selects the diagonal of each wall quad of a
+/// `sweep` and of each cap-voted band quad of a `loft`, so it is part of the
+/// triangulation rule. Each loop of a PRIM walks its vertex indexes in one
+/// fixed sense: DOWN for `disc`, `ngon` and the inner rim of an `annulus`
+/// (which holds vertex 0), UP for the rest. The sense is stated on the indexes
+/// and not on the winding, so a mirrored profile sweeps the mirror image of the
+/// original walls. A region that is not a prim has no such numbering; its loop
+/// follows the winding of its faces.
+fn profile_loops(m: &Mesh, base: Option<&Geo>) -> Vec<Vec<usize>> {
+    let mut loops = boundary_loops(m);
+    if let Some(Geo::Prim { kind, .. }) = base {
+        for l in loops.iter_mut() {
+            let down = match kind.as_str() {
+                "disc" | "ngon" => true,
+                "annulus" => l.contains(&0),
+                _ => false,
+            };
+            let ups = (0..l.len()).filter(|&i| l[(i + 1) % l.len()] > l[i]).count();
+            if (2 * ups < l.len()) != down {
+                l[1..].reverse();
+            }
+        }
+    }
+    loops
 }
 
 fn boundary_loops(m: &Mesh) -> Vec<Vec<usize>> {
@@ -1475,7 +1548,7 @@ fn profile_loops_3d(g: Option<&Geo>) -> Result<Vec<Vec<Vec3>>, String> {
     let Some(g) = g else { return Ok(Vec::new()) };
     if let Ok(Some(m)) = realize_in(g, &Mat4::IDENT) {
         if !m.tris.is_empty() {
-            return Ok(boundary_loops(&m)
+            return Ok(profile_loops(&m, unwrap_xf(g).0)
                 .into_iter()
                 .map(|l| l.iter().map(|&i| m.pos[i]).collect())
                 .collect());
@@ -1509,7 +1582,15 @@ fn is_fill(g: Option<&Geo>) -> bool {
 /// squared distance — the pairing a reader would call "the obvious one". Rings
 /// of different lengths pair by PROPORTIONAL index, which is the reference's
 /// documented "best-effort" for a mismatched count.
-fn bridge_rings(m: &mut Mesh, ra: &[u32], rb: &[u32]) {
+///
+/// THE DIAGONAL. The operator walks both loops in one common direction and makes
+/// each quad `[b, b_next, a_next, a]`, so the diagonal runs from `b` to the NEXT
+/// corner of `a`. It takes the direction whose loop normals point from `rb` to
+/// `ra`. Two caps outvote that choice when they agree with each other: the walk
+/// then follows the cap faces, which `capped` says are `ra` and the reverse of
+/// `rb`. The code below computes the same direction, and starts each quad at the
+/// corner that gives the same diagonal. It keeps the winding of the band.
+fn bridge_rings(m: &mut Mesh, ra: &[u32], rb: &[u32], capped: bool) {
     let (na, nb) = (ra.len(), rb.len());
     if na < 3 || nb < 3 {
         return;
@@ -1536,13 +1617,27 @@ fn bridge_rings(m: &mut Mesh, ra: &[u32], rb: &[u32]) {
         }
     }
     let (_, off, rev) = best;
+    // `along`: the operator's walk follows the order of `ra`.
+    let along = if capped && !rev {
+        true
+    } else {
+        let (na, mut nb_) = (unit(newell(&pa)), unit(newell(&pb)));
+        if rev {
+            nb_ = muls(nb_, -1.0);
+        }
+        dot(add(na, nb_), sub(mean(&pa), mean(&pb))) >= 0.0
+    };
     for k in 0..steps {
         let k1 = (k + 1) % steps;
         let a0 = ra[(k * na) / steps];
         let a1 = ra[(k1 * na) / steps];
         let b0 = rb[map_b(k, off, rev)];
         let b1 = rb[map_b(k1, off, rev)];
-        m.face(&[a0, a1, b1, b0]);
+        if along {
+            m.face(&[b0, a0, a1, b1]);
+        } else {
+            m.face(&[a0, a1, b1, b0]);
+        }
     }
 }
 
@@ -1565,8 +1660,9 @@ fn bm_loft(a: Option<&Geo>, b: Option<&Geo>) -> Result<Mesh, String> {
     let mut m = Mesh::new();
     let ra: Vec<u32> = pa.iter().map(|&p| m.vert(p)).collect();
     let rb: Vec<u32> = pb.iter().map(|&p| m.vert(p)).collect();
-    bridge_rings(&mut m, &ra, &rb);
-    if is_fill(a) && is_fill(b) {
+    let capped = is_fill(a) && is_fill(b);
+    bridge_rings(&mut m, &ra, &rb, capped);
+    if capped {
         m.face(&ra);
         let mut back: Vec<u32> = rb.clone();
         back.reverse();

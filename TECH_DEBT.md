@@ -2809,3 +2809,23 @@ the CLI and false for the IDE.
 texture at the param values of the build, and update the conformance cases that
 quote it. Do it as its own small change, because the text is a diagnostic
 contract.
+
+## Non-planar faces that the split rule does not cover (2026-12-28)
+
+The shared rule (DECISIONS, "A non-planar quad splits at the first corner of its
+loop") holds for the quads that `sweep` and `loft` make. These cases can still
+differ between the two realizers:
+
+- **The corner fill of a `bevel`.** The port builds its own corner patch, with
+  other vertices than Blender's grid fill. A single-segment corner of four faces is
+  one quad, and the two sides start its loop at different corners
+  (`lib/turret::body`, one quad, 0.43 mm between the diagonals).
+- **A polygon of five or more corners that is not planar.** No constructor makes
+  one on purpose. `_clean_coincident` can make one when it fuses faces that meet at
+  less than 0.001 rad.
+- **A non-uniform scale after the construction.** Rust splits the quad when it
+  builds it, and Blender splits it at the end. The fold test can change its answer
+  under such a scale. We saw no corpus part that does this.
+
+**The exit:** align the first corner of the bevel corner fill with Blender's, and
+carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases.
