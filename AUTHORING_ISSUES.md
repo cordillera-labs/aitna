@@ -3877,7 +3877,8 @@ the gate takes more than 10 minutes.
 
 **Kind:** Rust compiler, silent · (2026-12-28)
 
-**STATUS — OPEN.**
+**STATUS — FIXED (2026-12-28).** `StampScope::follow_parts` follows the name of a part. The
+members of `q` take the `mid` scope of `p`, so they share its materials.
 
 ```
 m = shape {
@@ -3891,13 +3892,41 @@ x = shape {
 }
 ```
 
-Python gives `q::a` and `q::b`, and `q::a` has the finish of `p::a`. Rust gives one plain
-part `q` with no finish. The checker accepts the program, and neither kernel writes a skip
-row. The same occurs for `part q = p`, for a `let` of the part, and for `mirror` and
-`linear` over `p`. With `let v = m()` in place of `part p`, both kernels agree.
+Python gives `q::a` and `q::b`, and `q::a` has the finish of `p::a`. Rust gave one part `q`
+with NO geometry, so the copy was not in the model. The checker accepts the program, and
+neither kernel wrote a skip row. The same occurred for `part q = p`, for a `let` of the part,
+and for `mirror` and `linear` over `p`. `weld(p)` and `group([p, …])` lost the geometry of
+`p` too.
 
-**Cause.** `compile.rs::instance_of` finds the call to the shape through
-`StampScope::follow`, which follows the name of a `let` and not the name of a `part`.
+**Cause.** `compile.rs::instance_of` followed the name of a `let` and not the name of a
+`part`. The environment then held an empty `Group` for `p`; it now holds the geometry when a
+value reads the name.
+
+---
+
+## AF-201 — Python: a part that is read above its statement is evaluated twice
+
+**Kind:** Python evaluator, material slots only · (2026-12-28)
+
+**STATUS — OPEN.** Found with AF-200. Write `part q = p` ABOVE `part p = m()`. Python evaluates
+`p` for `q`, and `_eval_assembly_graph` evaluates it again for its own statement. So `p::a`
+and `q::a` get two `mid`s, and one when `p` is above. Rust shares in both orders. The colours
+are the same.
+
+**Proposed fix.** `_eval_assembly_graph` uses the cached value of a part. It changes
+`evaluator.py`, so each golden index needs `--seed-cache`.
+
+---
+
+## AF-202 — a port two instances deep has two names on the wire
+
+**Kind:** kernel divergence · (2026-12-28)
+
+**STATUS — OPEN.** Found with AF-200. `m` has `anchor foot`, `n` has `part inner = m()`, and `x`
+has `part p = n()`. Python writes the anchor node `p::inner::foot`, and Rust writes
+`p::inner__foot`. No corpus asset has the form.
+
+---
 
 **Proposed fix.** Follow the name of a part in `instance_of` and in `combinator_of`. Two
 points need care. Python evaluates a part once, so `p::a` and `q::a` share one `mid`, and
