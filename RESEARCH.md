@@ -6917,3 +6917,19 @@ a wall thinner than that counts one hit of two, so a point in the AIR behind the
 as inside. A ray that clips the corner of a thin tube does the same at any wall thickness.
 `B-CLASH`, `B-OVERLAP` and `B-HIDDEN` therefore confirm a witness with the winding number
 before they report. A new rule that asks "is this point inside" must do so too.
+
+## A wasm instance has a 1 MB stack, and a deep walk that passes natively ends it (2026-12-28)
+
+`wasm-ld` gives a module 1 MB of stack. A native main thread has 8 MB. A program at the
+depth limits of GRAMMAR_SPEC §1.7 passed each pass in the native CLI, and in the wasm
+module `ir_wire` failed with "memory access out of bounds". After that trap every later
+call on the instance failed too, so the IDE lost its kernel. The limits alone do not
+protect the IDE: they are safe only for a known stack.
+
+`rust/.cargo/config.toml` now links the wasm module with an 8 MB stack, and
+`ide/test/browser/limits.test.mjs` runs a program at the limits through each endpoint. The
+engine has a stack of its own as well: only V8 was measured. After a change to a recursive
+pass, run that test on a module you just built.
+
+Python needs about 6 frames per level, so `parser_postfreeze.parse` raises the recursion
+limit of the process to 10000 for the passes that follow it.

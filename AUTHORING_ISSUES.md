@@ -3238,3 +3238,23 @@ before a frame exists: the Rust compile stops, and Python drops the part with a 
 Why 10000: 10000 cubes export in 0.8 s and 160 MB, 40000 in 6 s and 620 MB, and 100000 in
 31 s and 1.5 GB. A limit on copies is not a limit on memory: 10000 spheres take 22 s and
 3.3 GB.
+
+---
+
+## AF-146 — a deep expression ends the parser with a stack overflow
+
+**Kind:** abort · both kernels · (2026-12-28)
+
+**STATUS — DONE (2026-12-28).** 50000 nested parentheses ended the Rust CLI with a stack
+overflow, and Python with a `RecursionError`. The two kernels also failed at different
+depths: parentheses at 64 in Python and at 1000 in Rust.
+
+Both parsers now refuse a program with more than 64 open brackets, or with an expression
+more than 500 operators deep, with `E-PARSE`, the depth and the limit (GRAMMAR_SPEC §1.7).
+The deepest corpus program has 12 and 24. A program at both limits must pass every later
+stage too. In the wasm module it did not, because the stack was 1 MB, so the module now
+links with 8 MB (RESEARCH, "A wasm instance has a 1 MB stack").
+
+**Not fixed.** A chain of nested `linear(count: 1, …) of { … }` bodies takes a time that
+grows fast with the depth in the Python checker or compiler: 25 levels took under a minute
+and 28 levels did not end in 100 s. Rust is fast on both.

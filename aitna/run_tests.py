@@ -1859,6 +1859,30 @@ thing = shape {
 }
 """
 
+# The depth limits of the parser (AF-146) and the count limit of an array (AF-145).
+# The `parser.rs` test holds the exact depths. A `POS` case at the limits proves that
+# every checker pass takes such a tree.
+_DEEP = "thing = shape {{\n  part slab = cube({})\n}}\n"
+NEG["E-PARSE more than 64 open brackets"] = (
+    "E-PARSE", _DEEP.format("abs(" * 63 + "1" + ")" * 63))
+NEG["E-PARSE more than 500 operators"] = ("E-PARSE", _DEEP.format("1" + " + 0" * 499))
+POS["an expression at both depth limits"] = _DEEP.format(
+    "abs(" * 62 + "1" + ")" * 62 + " + 0" * 436)
+for _why, _layout in [("grid", "grid(rows: 101, cols: 100, gap: 1)"),
+                      ("positional grid", "grid(100000, 100000)"),
+                      ("ring", "ring(count: 10001, radius: 1)"),
+                      ("folded linear", "linear(count: 10 * 1001, offset: (1, 0, 0))")]:
+    NEG[f"E-ARG more than 10000 copies: {_why}"] = ("E-ARG", f"""
+thing = shape {{
+  part a = {_layout} of {{ cube(0.1) }}
+}}
+""")
+POS["an array at the copy limit"] = """
+thing = shape {
+  part a = grid(rows: 100, cols: 100, gap: 1) of { cube(0.1) }
+}
+"""
+
 # F17: a cond-3 continuation word (clause word / word-operator alias) bound as a
 # name is reserved → E-BIND. Fires at any binding site, top-level or nested.
 NEG["E-BIND clause word as binding name"] = ("E-BIND", """
