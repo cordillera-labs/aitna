@@ -28,7 +28,7 @@ Step 3 of the smooth-loft plan: one smooth surface through N sections, `ruled: t
 IR 7.0 (#74). On `feat/loft-sections`: rounded regions and any polygon are sections, and
 closed sections line up automatically (both ruled 2026-12-28; plan §11). `round(r)`
 of a flat region is one exact outline for every reader (`feat/region-round`, AF-90). AF-92,
-AF-99 and AF-151 wait for triage, and AF-153 (`strut`) waits for a ruling. Next: regions as geometry (step 2), the end of `skin` (step 4), an eval round
+AF-99, AF-151 and AF-152 wait for triage, and AF-153 (`strut`) waits for a ruling. Next: regions as geometry (step 2), the end of `skin` (step 4), an eval round
 (step 6), the car (step 7).
 
 ## 2026-12-28 — shading normals from the denoted surface (`feat/smooth-normals`)
