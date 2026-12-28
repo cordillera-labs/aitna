@@ -2950,6 +2950,7 @@ _HULL = "asset = shape {{\n  param w: distance in 0..2 = 1\n" \
 for _nm, _call in (
         ("moved in the plane", "[disc(1), disc(1) |> move((w, 0, 0))]"),
         ("one level above zero", "[disc(1) |> move((0, 0, 0.5)), disc(1) |> move((w, 0, 1 - 0.5))]"),
+        ("a level below zero", "[disc(1) |> move((0, 0, -0.5)), (1, w, -0.5)]"),
         ("turned and scaled", "[disc(w), quad(1) |> rotz(0.3) |> scale(w)]"),
         ("2-D points", "[(0, 0), (1, 0), (0, w)]"),
         ("a closed path", "circle(1)"),

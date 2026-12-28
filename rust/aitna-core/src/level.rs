@@ -131,7 +131,9 @@ impl Reader {
         let (e, env) = self.follow(e, env);
         match &e.kind {
             ExprKind::Num(s) => s.parse().ok(),
-            ExprKind::Unary(op, x) if op == "-" => self.number(x, &env, depth + 1).map(|x| -x),
+            ExprKind::Unary(op, x) if op == "neg" || op == "-" => {
+                self.number(x, &env, depth + 1).map(|x| -x)
+            }
             ExprKind::Bin(op, a, b) if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
                 let a = self.number(a, &env, depth + 1);
                 let b = self.number(b, &env, depth + 1);

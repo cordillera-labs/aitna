@@ -154,6 +154,7 @@ fn the_text_decides_the_sort() {
         "[disc(1), disc(1) |> move((h, 0, 0))]",
         "[disc(h), quad(1) |> rotz(0.3) |> scale(h)]",
         "[disc(1) |> move((0, 0, 0.5)), disc(1) |> move((h, 0, 1 - 0.5))]",
+        "[disc(1) |> move((0, 0, -0.5)), (1, h, -0.5), disc(1) |> move((h, 0, 0.5 - 1))]",
         "[(0, 0), (1, 0), (0, h)]",
         "circle(1)",
         "weld([disc(1), disc(1) |> move((1, 0, 0))])",

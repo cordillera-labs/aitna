@@ -6846,3 +6846,11 @@ face. `hull::facets` joins the triangles that lie within 2e-7 of the size from o
 starts each facet at its largest triangle, and drops a vertex on a straight edge. The first
 face has the best plane: a sliver as the start gives a plane that is wrong by far more than
 its points are.
+
+## Blender's convex hull drops a corner that hardly stands out (2026-12-28)
+
+`bmesh.ops.convex_hull` leaves out a point that is only a little outside a face. In 48
+random hulls of 2 to 4 curved shapes, 46 volumes agreed with the Rust kernel to 1e-5, and two
+were too small by 1.1e-5 and 5.6e-5. The Rust hull holds every point of its operands
+(`tests/hull_op.rs`). The mesh gate allows 1e-4, so both pass. If a hull part fails the gate
+on its volume, compare the vertex counts before you look for a defect in `hull.rs`.

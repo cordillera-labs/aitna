@@ -842,6 +842,9 @@ BOUNDARY = [
     ("hull_flat_one_level_above_zero",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull([disc(1) |> move((0, 0, 0.5)), disc(1) |> move((w, 0, 1 - 0.5))]) |> extrude(0.1)\n}\n", "CLEAN"),
+    ("hull_flat_a_level_below_zero",
+     "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
+     "  part a = hull([disc(1) |> move((0, 0, -0.5)), (1, w, -0.5)]) |> extrude(0.1)\n}\n", "CLEAN"),
     ("hull_flat_turned_and_scaled",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull([disc(w), quad(1) |> rotz(0.3) |> scale(w)]) |> extrude(0.1)\n}\n", "CLEAN"),

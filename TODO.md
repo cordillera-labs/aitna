@@ -10,6 +10,13 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-28 — `hull` over any set of points (`feat/hull`, on top of `fix/region-defects`)
+
+`hull` is in the Rust kernel, and it takes solids, flat regions, paths and points (AF-170,
+op-sem §3.6). The rule that decides between a flat region and a solid waits for a ruling
+(DECISIONS, "`hull` takes any set of points"), with the question of an explicit word for a
+flat hull. `hull(a, b)` stays `E-ARG` until its own ruling.
+
 ## 2026-12-28 — the naming law (branch `fix/naming-law`)
 
 `aitna.test_naming_law` rewrites the corpus: `f(e)` and `let v = e` with `f(v)` must
