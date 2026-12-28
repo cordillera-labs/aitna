@@ -14,7 +14,7 @@ backlog, oldest entries last.
 
 `aitna/eval/programs/hexapod.aitna` is rebuilt: solved leg kinematics, two library rams per
 leg, a moving track. `rust/aitna-cli/tests/hexapod.rs` measures the gait on the meshes. It
-exposed AF-110 to AF-116, all open. Two of them limit the asset:
+exposed AF-110 to AF-118, all open. Two of them limit the asset:
 - **AF-111**, the IDE needs about 20 s for the first frame, because it compiles the asset
   once per animation key. The asset cannot fix this.
 - **AF-112**, an exported clip runs the track backwards in the last 1/24 of the loop.
