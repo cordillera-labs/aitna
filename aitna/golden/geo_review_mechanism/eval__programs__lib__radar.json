@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.027733300484251582,
       "parts": [
         "dish",
@@ -11,7 +11,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.04632867538272387,
       "parts": [
         "dish",

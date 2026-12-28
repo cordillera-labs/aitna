@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "blade_ring",
         "housing"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "blade_ring",
         "hub"
@@ -17,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "blade_ring",
         "rim"
@@ -25,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "housing",
         "rim"
@@ -33,7 +33,7 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "housing",
@@ -59,7 +59,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "housing",
         "rim"

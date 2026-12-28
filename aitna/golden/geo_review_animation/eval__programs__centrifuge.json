@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.13156057493427886,
       "parts": [
         "drum",
@@ -11,7 +11,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.04999999711290438,
       "parts": [
         "lid",

@@ -192,7 +192,7 @@ function normAxis(axis) {
  *  the canonical law first.
  *
  *  An IR 6.0 joint can also carry `x`, the EXACT pivot / axis / rest (ruling
- *  Q16, `B-ZFIGHT` Part 2). Its `pivot` / `axis` / `rest` are then the
+ *  Q16, `W-ZFIGHT` Part 2). Its `pivot` / `axis` / `rest` are then the
  *  correctly rounded LOWERING of `x`, the one f64 that the Python and Rust rig
  *  math read, so this port reads those fields and ignores `x`: the poses stay
  *  equal to rigmath's by construction. */

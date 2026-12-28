@@ -1,4 +1,4 @@
-"""Geometry-review (B-*) dump. Runs under Blender:
+"""Geometry-review dump. Runs under Blender:
 
     blender -b --factory-startup -P tools/dump_review.py -- \\
         . OUT.jsonl standard aitna/eval/programs/*.aitna aitna/gallery/*.aitna
@@ -9,7 +9,7 @@ no shipped code: the advisories come from `render.geo_review` itself, so a rule
 that moves in `render.py` moves here in the same commit.
 
 WHY THIS IS COMMITTED. The geometry review is the last capability the static IDE
-cannot reach without Blender (`TODO.md` item 3). Porting a `B-*` code to Rust is
+cannot reach without Blender (`TODO.md` item 3). Porting a review code to Rust is
 a claim that two different kernels read the same solid the same way, and that
 claim needs a differential. `grammar_freeze/geo_review_equiv.py` drives this
 tool to bake the Blender side into `aitna/golden/geo_review/`, then grades the
@@ -30,12 +30,12 @@ flag means the day the scanner lands, the golden already holds the answer.
 COLUMNS, per asset:
   parts        — the built MESH objects, by name. The unit every advisory names.
   advisories   — {code, parts, joint, components, suppressed} per advisory,
-                 sorted. `components` rides `B-FINISH-AMBIGUOUS` alone: the
+                 sorted. `components` rides `W-FINISH-AMBIGUOUS` alone: the
                  count of disjoint faces the `planar` selector matched.
   islands      — `_contact_analysis`'s raw loose-part count, and `pieces` its
                  contact-merged chunk count. Both are recorded because the island
                  CAP (600) empties the contact graph on its own, which turns
-                 every unrelated part into a `B-FLOAT`. A port that splits
+                 every unrelated part into a `W-FLOAT`. A port that splits
                  islands differently must show it here rather than in a verdict.
   eval_skips   — parts the evaluator dropped. The model is then incomplete, so
                  its advisories describe less than the program denotes.
@@ -106,14 +106,14 @@ def review(path):
         if a.get("joint"):
             rec["joint"] = a["joint"]
         if a.get("pairs") is not None:
-            # `B-OVERLAP`'s pair set with each pair's depth. The advisory names
+            # `W-OVERLAP`'s pair set with each pair's depth. The advisory names
             # the UNION of the parts, and the claim is about the PAIRS, so the
             # differential grades this column rather than the union.
             rec["pairs"] = [[a1, b1, d] for a1, b1, d in a["pairs"]]
-        if a["code"] == "B-CLASH":
+        if a["code"] == "W-CLASH":
             rec["depth"], rec["rest"] = a["depth"], a["rest"]
         if a.get("components") is not None:
-            # `B-FINISH-AMBIGUOUS`'s disjoint-face count — the number the port
+            # `W-FINISH-AMBIGUOUS`'s disjoint-face count — the number the port
             # is graded on, beside the advisory itself.
             rec["components"] = a["components"]
         out.append(rec)
@@ -125,7 +125,7 @@ def review(path):
         "pieces": analysis["pieces"],
         "eval_skips": sorted({f"{s}.{p}: {e}" for s, p, e in E.EVAL_SKIPS}),
     }
-    # `B-DETACH` builds the model once for each sample and clears the scene, so it
+    # `W-DETACH` builds the model once for each sample and clears the scene, so it
     # comes after every read of this build.
     if RN.GEO_TIERS[TIER] >= 2:
         out += [{"code": a["code"], "parts": sorted(a["parts"]),

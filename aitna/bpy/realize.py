@@ -186,8 +186,8 @@ def _bake(bm, mat: G.Mat4, local=None):
         for v, q in zip(bm.verts, local):
             v.co = xp(q)
     # a REFLECTING transform (det < 0) turns every face inside-out — flip the
-    # winding back so normals stay outward (shading, booleans, and the B-*
-    # geometry review all assume outward faces). The re-derive half of the
+    # winding back so normals stay outward (shading, booleans, and the geometry
+    # review all assume outward faces). The re-derive half of the
     # transform-law rule (opsem §3.2.1) applied to meshes.
     if mat.linear_det() < 0:
         bmesh.ops.reverse_faces(bm, faces=bm.faces)
@@ -3118,7 +3118,7 @@ def _world_bbox(o):
 
 
 def seat_advisories(objs, joints, part_owner=None):
-    """B-SEAT — a hinge/spin subject that was never SEATED (no attach, no `by:`
+    """W-SEAT — a hinge/spin subject that was never SEATED (no attach, no `by:`
     mount) pivoting about an anchor far outside its own bounds: the classic
     "I expected the joint to place it" trap (r38: a valve wheel authored at
     the origin, `spin wheel to:<stem-top frame>` — the wheel stayed buried in
@@ -3150,7 +3150,7 @@ def seat_advisories(objs, joints, part_owner=None):
         d = Vector((dx, dy, dz)).length
         if d > diag * 0.5:
             out.append({
-                "code": "B-SEAT",
+                "code": "W-SEAT",
                 "parts": [j["part"]],
                 "msg": (f"joint '{j['name']}' pivots '{j['part']}' about an anchor "
                         f"{d:.2f} away from the part (outside its bounds) and the "
@@ -3187,7 +3187,7 @@ def _line_hits_box(p0, d, mn, mx):
 # so the threshold names the facet count at which a mesh reads as round:
 # 0.03 ⇔ n ≥ 13. Measured margins (realize's own tessellation): a cylinder is
 # 0.21% at the standard profile (48 facets) and 0.86% at `preview` (24); a square
-# post is 29%, a hexagon 13%. See DECISIONS.md "B-CARRY and the bearing".
+# post is 29%, a hexagon 13%. See DECISIONS.md "I-CARRY and the bearing".
 AXISYM_TOL_FRAC = 0.03
 _AXISYM_ANGLES = (0.7, 1.9)          # radians; generic — not a facet multiple
 _AXISYM_SAMPLES = 600
@@ -3244,7 +3244,7 @@ def _carries_a_chain(o, j, all_joints):
     A part with a second joint further along the axis is a LINK instead: it holds
     that joint's whole sub-chain clear of the rotor, and the sub-chain turns about
     its own axis, which the rotor's motion does move. So the bearing exemption
-    does not apply and B-CARRY still fires.
+    does not apply and I-CARRY still fires.
 
     The test is in the rotor's axis frame: â is the joint axis, h is the distance
     along it from the pivot, and r is the distance from the axis line. Another
@@ -3327,7 +3327,7 @@ def _carry_contact(cand, rotor):
     tolerance by the ROTOR's height — 7.3 m on `tower_crane`'s 14.65 m
     superstructure, which is half of it — and 0.02
     names a length in a unitless language. See RESEARCH.md and DECISIONS.md
-    "B-CARRY reads contact exactly, at zero DOF"."""
+    "I-CARRY reads contact exactly, at zero DOF"."""
     (cmn, _cmx), (_tmn, tmx) = cand, rotor
     return cmn.z <= tmx.z
 
@@ -3347,13 +3347,13 @@ def _wraps_footprint(cand, rotor):
       * the candidate's underside lies STRICTLY BELOW the rotor's top, so the
         rotor is nested inside the candidate rather than under it. A wide part
         that rests ON the rotor's top face — a table top on a small turntable —
-        is the pair B-CARRY exists for, whatever its overhang. At exact
+        is the pair I-CARRY exists for, whatever its overhang. At exact
         flushness (`cmn.z == tmx.z`) the advisory fires, which is the safe side
         and the pose `attach` produces.
 
     `drawer_cabinet`'s carcass around its drawer, `block_and_tackle`'s shell
     around its sheave and `bare_seat_probe`'s cabinet around its vane are all
-    this shape. The remedy B-CARRY prints for them (`attach <candidate> to:(…
+    this shape. The remedy I-CARRY prints for them (`attach <candidate> to:(…
     on <rotor> …)`) would invert the assembly."""
     (cmn, cmx), (tmn, tmx) = cand, rotor
     return (all(cmn[i] <= tmn[i] and cmx[i] >= tmx[i] for i in (0, 1))
@@ -3530,7 +3530,7 @@ def _lies_inside(rotor_solid, cand_hull, frac=CARRY_INSIDE_FRAC):
     positive sits at 0.0260 or below and every false positive this silences at
     0.2647 or above, a 10.2× window, and θ = 0.1 stands 3.85× above the highest
     true positive and 2.65× below the lowest false one. The gap survives grid
-    refinement at n = 9/14/22. See `DECISIONS.md` "B-CARRY reads the rotor's
+    refinement at n = 9/14/22. See `DECISIONS.md` "I-CARRY reads the rotor's
     solid, not its box"."""
     if cand_hull is None or not rotor_solid:
         return False
@@ -3539,7 +3539,7 @@ def _lies_inside(rotor_solid, cand_hull, frac=CARRY_INSIDE_FRAC):
 
 
 def carry_advisories(objs, joints, mounted=None, all_joints=None):
-    """B-CARRY — geometric 'seated but not carried' check (needs real meshes, so
+    """I-CARRY — geometric 'seated but not carried' check (needs real meshes, so
     it lives here, NOT in the symbolic type checker).  Flags a part whose
     footprint sits on a moving target's TOP face yet isn't carried by the joint.
     Tight predicate (centroid inside footprint AND the candidate's underside no
@@ -3552,8 +3552,8 @@ def carry_advisories(objs, joints, mounted=None, all_joints=None):
     advisory measures and hide a broken chain.
 
     Four arrangements answer the question the advisory asks, so it stays silent
-    on all four (AUTHORING_ISSUES AF-12, DECISIONS.md "B-CARRY and the bearing",
-    "B-CARRY reads contact exactly, at zero DOF" and "B-CARRY reads the rotor's
+    on all four (AUTHORING_ISSUES AF-12, DECISIONS.md "I-CARRY and the bearing",
+    "I-CARRY reads contact exactly, at zero DOF" and "I-CARRY reads the rotor's
     solid, not its box"):
 
       * the candidate SURROUNDS the rotor (`_wraps_footprint`): it contains the
@@ -3634,7 +3634,7 @@ def carry_advisories(objs, joints, mounted=None, all_joints=None):
                     and _axisymmetric(o, j["pivot"], j["axis"])):
                 continue                          # a bearing — see the docstring
             out.append({
-                "code": "B-CARRY", "parts": [o.name], "joint": j["name"],
+                "code": "I-CARRY", "parts": [o.name], "joint": j["name"],
                 "target": j["part"],
                 "msg": (f"part '{o.name}' is seated on '{j['part']}' (moves "
                         f"under joint '{j['name']}') but isn't carried by it "
@@ -3661,7 +3661,7 @@ def _world_faces(o):
     `key` is the CANONICAL EXACT plane of the polygon — `aitna.coplanar`'s
     `(A, B, C, D)` integer tuple, whose `(A, B, C)` is a POSITIVE multiple of the
     winding normal. Equal keys mean the two faces are coplanar AND co-facing,
-    decided exactly (DECISIONS, "B-ZFIGHT coplanarity is an exact predicate").
+    decided exactly (DECISIONS, "W-ZFIGHT coplanarity is an exact predicate").
     The signed rule is unchanged: two coincident OPPOSITE-facing faces (part A's
     underside on part B's top — a hidden stacked interface) key to negated
     tuples and must NOT match; only co-facing coincidence (a stripe flush on a
@@ -3757,8 +3757,8 @@ def bvh_parity_inside(bvh, p):
 #  `bvh_parity_inside` answers a PARITY question, and a parity is          #
 #  two-valued. A point that lies exactly ON the surface has no honest      #
 #  parity: the ray starts on the sheet it is meant to count, and the       #
-#  answer then depends on which way that sheet faces. `B-HIDDEN` and       #
-#  `B-OVERLAP` both mean the STRICT interior, so both ask these            #
+#  answer then depends on which way that sheet faces. `I-HIDDEN` and       #
+#  `W-OVERLAP` both mean the STRICT interior, so both ask these            #
 #  predicates instead.                                                     #
 #                                                                          #
 #      p is ON the solid  ⟺  some triangle CARRIES p,                      #
@@ -3923,7 +3923,7 @@ def tris_meet(a, b):
     angle between the planes at most 1e-12) answer False; a coplanar contact is
     the job of the surface-distance tests, not of this one.
 
-    THIS IS THE `B-OVERLAP` CONTACT BAND'S PREDICATE, and it replaces
+    THIS IS THE `W-OVERLAP` CONTACT BAND'S PREDICATE, and it replaces
     `BVHTree.overlap` there. Blender's own triangle test runs on f32 and drops
     a touching contact arbitrarily, so a cap whose rim lies on the other part's
     wall left the band and the depth's midpoint term never read the cap's deep
@@ -3995,7 +3995,7 @@ def _inside(o, wpt, cache):
 
 
 def _doubled_face_advisories(objs, faces=None):
-    """B-ZFIGHT WITHIN one part: co-facing faces stacked EXACTLY on each other —
+    """W-ZFIGHT WITHIN one part: co-facing faces stacked EXACTLY on each other —
     doubled, coincident geometry a degenerate instancing combinator leaves behind:
     a `mirror` across a plane through the body (a symmetric body reflected onto
     itself), or a `linear`/`grid`/`radial`/`ring` whose spacing is zero or whose
@@ -4024,14 +4024,14 @@ def _doubled_face_advisories(objs, faces=None):
                 first[ck] = (c, n)
                 continue
             # a doubled co-facing face — count it only if EXPOSED (its outward side
-            # is air), matching cross-part B-ZFIGHT: a buried coincident pair a
+            # is air), matching cross-part W-ZFIGHT: a buried coincident pair a
             # boolean leaves interior is invisible, not a z-fight.
             c0, n0 = first[ck]
             if not _inside(o, c0 + n0 * 1e-3, cache):
                 dup += 1
         if dup:
             out.append({
-                "code": "B-ZFIGHT", "parts": [o.name],
+                "code": "W-ZFIGHT", "parts": [o.name],
                 "msg": (f"part '{o.name}' has {dup} doubled coincident face(s) — "
                         f"geometry stacked exactly on itself. A `mirror` across a "
                         f"plane through the body, or a `linear`/`grid`/`radial`/"
@@ -4044,7 +4044,7 @@ def _doubled_face_advisories(objs, faces=None):
 
 
 def zfight_advisories(objs):
-    """B-ZFIGHT — coincident COPLANAR faces from two parts that BOTH look into
+    """W-ZFIGHT — coincident COPLANAR faces from two parts that BOTH look into
     empty space: a visible render defect (the flicker EDGE_EPS exists to avoid).
     Groups faces by the EXACT signed plane (co-facing only — a stacked
     back-to-back interface has opposite normals and won't match), intersects the
@@ -4087,7 +4087,7 @@ def zfight_advisories(objs):
                 pair = (names[i], names[k])
                 if pair in seen:
                     continue
-                # THE EXACT COINCIDENT REGION (DECISIONS, "B-ZFIGHT exposure
+                # THE EXACT COINCIDENT REGION (DECISIONS, "W-ZFIGHT exposure
                 # reads the exact coincident region"). Per part, the union of
                 # its faces in this plane is the solid's boundary restricted to
                 # the plane; the two regions intersect exactly, in rational
@@ -4115,7 +4115,7 @@ def zfight_advisories(objs):
                 # two touch" sends an author face-hunting, while "the +Y faces at
                 # y=0.089" points straight at the pair of radii that collided.
                 out.append({
-                    "code": "B-ZFIGHT", "parts": list(pair),
+                    "code": "W-ZFIGHT", "parts": list(pair),
                     "msg": (f"parts '{pair[0]}' and '{pair[1]}' have coincident "
                             f"coplanar faces exposed to view — they will z-fight. "
                             f"The shared plane faces ({n.x:.3f}, {n.y:.3f}, "
@@ -4140,7 +4140,7 @@ def winds(soup, p):
 
 
 def hidden_advisories(objs):
-    """B-HIDDEN — an emitted part whose every vertex lies inside another solid:
+    """I-HIDDEN — an emitted part whose every vertex lies inside another solid:
     invisible, wasted geometry (should be a boolean operand, or removed).
     Bbox containment pre-filter, then a STRICT vertex-inside test."""
     out = []
@@ -4157,7 +4157,7 @@ def hidden_advisories(objs):
                 continue                               # x bbox not inside y bbox
             if _all_inside(x, y, cache):
                 out.append({
-                    "code": "B-HIDDEN", "parts": [x.name],
+                    "code": "I-HIDDEN", "parts": [x.name],
                     "msg": (f"part '{x.name}' is fully enclosed inside "
                             f"'{y.name}' — invisible, wasted geometry. Remove it "
                             f"or fold it in with a boolean.")})
@@ -4166,15 +4166,15 @@ def hidden_advisories(objs):
 
 
 def _all_inside(x, y, cache=None):
-    """B-HIDDEN's law: is EVERY vertex of `x` STRICTLY inside `y`?
+    """I-HIDDEN's law: is EVERY vertex of `x` STRICTLY inside `y`?
 
     STRICTLY. A vertex exactly ON `y`'s surface is a shared face, not a burial,
     so it does NOT count as inside. The parity walk alone answers such a vertex
     by which way the shared sheet faces, which is not a contract: measured on
     `boom_crane`, whose telescoping sections all start at `x = 0.0`, this rule
-    called a section hidden AND `B-ZFIGHT` called the same pair's shared face
+    called a section hidden AND `W-ZFIGHT` called the same pair's shared face
     exposed. A part cannot be both invisible and shimmering. See DECISIONS.md,
-    "`B-HIDDEN` reads the OPEN interior"; the Rust port is
+    "`I-HIDDEN` reads the OPEN interior"; the Rust port is
     `review.rs::hidden_advisories`.
 
     THE TWO TESTS RUN IN THE CHEAP ORDER. A strictly interior point always has
@@ -4219,7 +4219,7 @@ def _local_bbox_span(o):
 
 
 def empty_advisories(objs):
-    """B-EMPTY — an emitted part that realized to NO geometry (zero vertices). A boolean
+    """W-EMPTY — an emitted part that realized to NO geometry (zero vertices). A boolean
     that removed everything (`A ∖ B` with B ⊇ A, or `A ∩ B` on disjoint solids), a
     `section` whose plane misses the solid, or a collapsed op. The part silently vanishes
     from the build — almost always an authoring mistake (a part was declared, nothing came
@@ -4229,7 +4229,7 @@ def empty_advisories(objs):
         data = getattr(o, "data", None)
         if data is not None and hasattr(data, "vertices") and len(data.vertices) == 0:
             out.append({
-                "code": "B-EMPTY", "parts": [o.name],
+                "code": "W-EMPTY", "parts": [o.name],
                 "msg": (f"part '{o.name}' realized to empty geometry (no vertices) — a "
                         f"boolean that removed everything (subtracting a superset, or "
                         f"intersecting disjoint solids), a section that misses, or a "
@@ -4251,7 +4251,7 @@ def _loft_nodes(g):
 
 
 def loft_cross_advisories(parts):
-    """B-LOFT-CROSS — a loft through three or more sections whose wall passes through
+    """W-LOFT-CROSS — a loft through three or more sections whose wall passes through
     itself. `parts` is the assembly's `(name, geo)` list. The test is the one that
     refuses a self-crossing `sweep` (`_walls_self_cross`), on the canonical mesh of the
     wall. It is an advisory and not a refusal (smooth-loft plan, L7)."""
@@ -4263,7 +4263,7 @@ def loft_cross_advisories(parts):
             bm.free()
             if hit:
                 out.append({
-                    "code": "B-LOFT-CROSS", "parts": [name],
+                    "code": "W-LOFT-CROSS", "parts": [name],
                     "msg": (f"part '{name}' has a `loft` through {len(g.sections)} sections "
                             f"whose wall passes through itself, so it bounds no "
                             f"well-defined solid and has no clean front. Sections with very "
@@ -4292,7 +4292,7 @@ def _axis_overlap(a, b, k):
 
 def seam_advisories(objs, related, band_frac=0.065, min_overlap_frac=0.35,
                     min_gap_frac=0.005, asym_frac=0.7):
-    """B-SEAM (intensive, heuristic improve-lint) — a STATIC part hovering a tiny
+    """I-SEAM (intensive, heuristic improve-lint) — a STATIC part hovering a tiny
     gap above another's face, aligned like a seat but with NO attach/joint between
     them: the signature of a hand-typed `move` that didn't quite land flush. The
     author almost certainly meant a relation — `attach` would seat it exactly onto
@@ -4305,7 +4305,7 @@ def seam_advisories(objs, related, band_frac=0.065, min_overlap_frac=0.35,
       of the face dimension) — so the lint is scale-invariant: it reads a fractional
       0..1 model and a large unitless-grid model the same way. Below the band the
       parts are effectively touching (not the "left a gap" footgun; true coincidence
-      is B-ZFIGHT's job); above it the spacing is intentional. A tiny absolute floor
+      is W-ZFIGHT's job); above it the spacing is intentional. A tiny absolute floor
       backstops pure float-roundoff on degenerate faces;
     - the other two axes OVERLAP substantially (≥ `min_overlap_frac`) — face-over-
       face, not an edge/corner near-miss;
@@ -4326,7 +4326,7 @@ def seam_advisories(objs, related, band_frac=0.065, min_overlap_frac=0.35,
     to the author.
 
     `related` is the set of `frozenset({a, b})` pairs already joined by an attach
-    edge (articulated parts are excluded by the caller — B-CARRY/B-DETACH cover
+    edge (articulated parts are excluded by the caller — I-CARRY/W-DETACH cover
     them). So this only fires on genuinely unrelated static parts that look seated."""
     names = [o.name for o in objs]
     by = {o.name: o for o in objs}
@@ -4368,14 +4368,14 @@ def seam_advisories(objs, related, band_frac=0.065, min_overlap_frac=0.35,
             # the DETAIL is the part with the smaller seat footprint (host is broader).
             detail, host = (a, b) if (ea[other[0]] * ea[other[1]] <=
                                       eb[other[0]] * eb[other[1]]) else (b, a)
-            out.append({"code": "B-SEAM", "parts": [a, b], "msg": (
+            out.append({"code": "I-SEAM", "parts": [a, b], "msg": (
                 f"part '{detail}' sits {gaps[s]:.4f} apart from '{host}' with aligned, "
                 f"overlapping faces but no attach/joint between them — a hand-placed seat "
                 f"that didn't quite land flush. Seat it with a relation instead: `attach "
                 f"{detail} to:(planar on {host} normal:… @ (u,v))` closes the gap exactly "
                 f"and tracks '{host}' if it moves or resizes; a raw `move` leaves this gap "
                 f"and drifts when a build param moves it. (geo-review intensive heuristic; suppress "
-                f"with `# aitna-ignore: B-SEAM`.)")})
+                f"with `# aitna-ignore: I-SEAM`.)")})
     return out
 
 
@@ -4422,7 +4422,7 @@ def _flush_lift(cbb, hbb, frac, contact_tol_frac, min_overlap_frac):
 def apply_seat_lift(objs, attach_parent, joints=(), frac=G.COINCIDENCE_EPS_FRAC,
                     contact_tol_frac=0.02, min_overlap_frac=0.35, part_owner=None):
     """Nudge each FLUSH-attached part a sub-visible distance along its host's face
-    normal so the two coincident faces don't z-fight (the shimmer B-SEAM steers
+    normal so the two coincident faces don't z-fight (the shimmer I-SEAM steers
     authors away from hand-fixing with a raw move). Cosmetic + build-time ONLY: it
     runs on the realized objects AFTER analysis, so the IR relation and the evaluated
     geometry stay exactly coplanar — only the rendered/exported mesh is lifted. This
@@ -4436,7 +4436,7 @@ def apply_seat_lift(objs, attach_parent, joints=(), frac=G.COINCIDENCE_EPS_FRAC,
     unifies both edge kinds: static `attach_parent` (child→host), and each jointed
     part riding the part its pivot sits in (so a limb on a lifted base rides too).
     A jointed part takes no OWN lift (a pivot mate isn't a flush face seat); it only
-    inherits. Magnitude is scale-relative (invisible at any grid, like B-SEAM's band);
+    inherits. Magnitude is scale-relative (invisible at any grid, like I-SEAM's band);
     direction is the axis-aligned seat normal (exact for the flat seats that z-fight)."""
     by = {o.name: o for o in objs}
     bbox = {n: _world_bbox(o) for n, o in by.items()}

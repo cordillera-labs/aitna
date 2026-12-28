@@ -1390,7 +1390,7 @@ the new cases): Python gate all suites PASS (run_tests 785, test_eval 1044);
 `texture_equiv` 251 → 277; `anim_equiv` 698, unchanged; `diag_surface` 317
 assets, 0 divergent; `same_source_equiv --strict` clean; `cargo test -p
 aitna-core` 1035 + new; `test_geo.py` all pass except the known
-degenerate-instancing fixture of the `B-ZFIGHT` plan.
+degenerate-instancing fixture of the `W-ZFIGHT` plan.
 
 **Found during the build (filed):** a procedural pattern under `uv:box` is a
 3-D field in Blender and a per-face 2-D field in the GLB, so a `wave` on a face

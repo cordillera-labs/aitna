@@ -1,35 +1,35 @@
 {
   "advisories": [
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "wheel_front_left__back_plate"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "wheel_front_right__back_plate"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "wheel_rear_left__back_plate"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "wheel_rear_right__back_plate"
       ],
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "afterburners",
         "carbon_trim"
@@ -37,7 +37,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "afterburners",
         "diffuser_fins"
@@ -45,7 +45,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "afterburners",
         "exhausts"
@@ -53,7 +53,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "afterburners",
         "intake"
@@ -61,7 +61,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_shell",
         "body_sides"
@@ -69,7 +69,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_shell",
         "canopy_shell"
@@ -77,7 +77,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_shell",
         "carbon_trim"
@@ -85,7 +85,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_shell",
         "diffuser_fins"
@@ -93,7 +93,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_shell",
         "glazing"
@@ -101,7 +101,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_shell",
         "gloss_band"
@@ -109,7 +109,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_shell",
         "neon"
@@ -117,7 +117,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_shell",
         "rear_wing__endplates"
@@ -125,7 +125,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_shell",
         "rear_wing__supports"
@@ -133,7 +133,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_shell",
         "seams"
@@ -141,7 +141,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_shell",
         "vent_blades"
@@ -149,7 +149,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_shell",
         "wells"
@@ -157,7 +157,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_sides",
         "carbon_trim"
@@ -165,7 +165,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_sides",
         "glazing"
@@ -173,7 +173,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_sides",
         "gloss_band"
@@ -181,7 +181,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_sides",
         "head_lamps"
@@ -189,7 +189,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_sides",
         "intake"
@@ -197,7 +197,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_sides",
         "intake_blades"
@@ -205,7 +205,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_sides",
         "intake_core"
@@ -213,7 +213,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_sides",
         "neon"
@@ -221,7 +221,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_sides",
         "pods"
@@ -229,7 +229,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_sides",
         "seams"
@@ -237,7 +237,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_sides",
         "skirts"
@@ -245,7 +245,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_sides",
         "tail_lamps"
@@ -253,7 +253,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body_sides",
         "wells"
@@ -261,7 +261,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "canopy_shell",
         "glazing"
@@ -269,7 +269,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "canopy_shell",
         "intake"
@@ -277,7 +277,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "canopy_shell",
         "vent_blades"
@@ -285,7 +285,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "carbon_trim",
         "diffuser_fins"
@@ -293,7 +293,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "carbon_trim",
         "exhausts"
@@ -301,7 +301,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "carbon_trim",
         "intake_blades"
@@ -309,7 +309,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "carbon_trim",
         "seams"
@@ -317,7 +317,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "carbon_trim",
         "splitter"
@@ -325,7 +325,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "carbon_trim",
         "tub"
@@ -333,7 +333,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "carbon_trim",
         "wells"
@@ -341,7 +341,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "diffuser_fins",
         "exhausts"
@@ -349,7 +349,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "diffuser_fins",
         "tub"
@@ -357,7 +357,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "exhausts",
         "intake"
@@ -365,7 +365,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "glazing",
         "intake"
@@ -373,7 +373,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "glazing",
         "vent_blades"
@@ -381,7 +381,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "gloss_band",
         "head_lamps"
@@ -389,7 +389,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "gloss_band",
         "intake_blades"
@@ -397,7 +397,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "gloss_band",
         "neon"
@@ -405,7 +405,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "gloss_band",
         "seams"
@@ -413,7 +413,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "gloss_band",
         "tail_lamps"
@@ -421,7 +421,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "head_lamps",
         "intake_blades"
@@ -429,7 +429,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "head_lamps",
         "neon"
@@ -437,7 +437,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "head_lamps",
         "seams"
@@ -445,7 +445,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "intake",
         "rear_wing__supports"
@@ -453,7 +453,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "intake_core",
         "neon"
@@ -461,7 +461,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "intake_core",
         "skirts"
@@ -469,7 +469,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "intake_core",
         "tub"
@@ -477,7 +477,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "neon",
         "seams"
@@ -485,7 +485,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "neon",
         "skirts"
@@ -493,7 +493,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "rear_wing__endplates",
         "rear_wing__foils"
@@ -501,7 +501,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "rear_wing__foils",
         "rear_wing__supports"
@@ -509,7 +509,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "rear_wing__foils",
         "rear_wing__wing_light"
@@ -517,7 +517,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "rear_wing__supports",
         "vent_blades"
@@ -525,7 +525,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "seams",
         "skirts"
@@ -533,7 +533,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "seams",
         "wells"
@@ -541,7 +541,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "splitter",
         "tub"
@@ -549,7 +549,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tub",
         "wells"
@@ -557,7 +557,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__back_plate",
         "wheel_front_left__rim_barrel"
@@ -565,7 +565,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__brake_disc",
         "wheel_front_left__caliper"
@@ -573,7 +573,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__caliper",
         "wheel_front_left__rim_barrel"
@@ -581,7 +581,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__hub",
         "wheel_front_left__spokes"
@@ -589,7 +589,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__rim_barrel",
         "wheel_front_left__rim_light"
@@ -597,7 +597,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__rim_barrel",
         "wheel_front_left__spokes"
@@ -605,7 +605,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__rim_barrel",
         "wheel_front_left__tire"
@@ -613,7 +613,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__rim_light",
         "wheel_front_left__spokes"
@@ -621,7 +621,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_left__rim_light",
         "wheel_front_left__tire"
@@ -629,7 +629,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__back_plate",
         "wheel_front_right__rim_barrel"
@@ -637,7 +637,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__brake_disc",
         "wheel_front_right__caliper"
@@ -645,7 +645,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__caliper",
         "wheel_front_right__rim_barrel"
@@ -653,7 +653,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__hub",
         "wheel_front_right__spokes"
@@ -661,7 +661,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__rim_barrel",
         "wheel_front_right__rim_light"
@@ -669,7 +669,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__rim_barrel",
         "wheel_front_right__spokes"
@@ -677,7 +677,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__rim_barrel",
         "wheel_front_right__tire"
@@ -685,7 +685,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__rim_light",
         "wheel_front_right__spokes"
@@ -693,7 +693,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_front_right__rim_light",
         "wheel_front_right__tire"
@@ -701,7 +701,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__back_plate",
         "wheel_rear_left__rim_barrel"
@@ -709,7 +709,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__brake_disc",
         "wheel_rear_left__caliper"
@@ -717,7 +717,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__caliper",
         "wheel_rear_left__rim_barrel"
@@ -725,7 +725,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__hub",
         "wheel_rear_left__spokes"
@@ -733,7 +733,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__rim_barrel",
         "wheel_rear_left__rim_light"
@@ -741,7 +741,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__rim_barrel",
         "wheel_rear_left__spokes"
@@ -749,7 +749,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__rim_barrel",
         "wheel_rear_left__tire"
@@ -757,7 +757,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__rim_light",
         "wheel_rear_left__spokes"
@@ -765,7 +765,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_left__rim_light",
         "wheel_rear_left__tire"
@@ -773,7 +773,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__back_plate",
         "wheel_rear_right__rim_barrel"
@@ -781,7 +781,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__brake_disc",
         "wheel_rear_right__caliper"
@@ -789,7 +789,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__caliper",
         "wheel_rear_right__rim_barrel"
@@ -797,7 +797,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__hub",
         "wheel_rear_right__spokes"
@@ -805,7 +805,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__rim_barrel",
         "wheel_rear_right__rim_light"
@@ -813,7 +813,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__rim_barrel",
         "wheel_rear_right__spokes"
@@ -821,7 +821,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__rim_barrel",
         "wheel_rear_right__tire"
@@ -829,7 +829,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__rim_light",
         "wheel_rear_right__spokes"
@@ -837,7 +837,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "wheel_rear_right__rim_light",
         "wheel_rear_right__tire"
@@ -845,7 +845,119 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "I-SEAM",
+      "parts": [
+        "body_shell",
+        "skirts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "body_sides",
+        "splitter"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "canopy_shell",
+        "tub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "exhausts",
+        "tail_lamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "gloss_band",
+        "skirts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "head_lamps",
+        "neon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "head_lamps",
+        "wheel_front_left__caliper"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "intake",
+        "splitter"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "tub",
+        "wheel_front_left__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "tub",
+        "wheel_front_right__rim_barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "wells",
+        "wheel_front_left__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "wells",
+        "wheel_front_right__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "wells",
+        "wheel_rear_left__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "wells",
+        "wheel_rear_right__rim_light"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "tub",
@@ -1261,118 +1373,6 @@
         "wheel_rear_right__rim_light",
         "wheel_rear_right__spokes",
         "wheel_rear_right__tire"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "body_shell",
-        "skirts"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "body_sides",
-        "splitter"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "canopy_shell",
-        "tub"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "exhausts",
-        "tail_lamps"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "gloss_band",
-        "skirts"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "head_lamps",
-        "neon"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "head_lamps",
-        "wheel_front_left__caliper"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "intake",
-        "splitter"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "tub",
-        "wheel_front_left__rim_barrel"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "tub",
-        "wheel_front_right__rim_barrel"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "wells",
-        "wheel_front_left__rim_light"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "wells",
-        "wheel_front_right__rim_light"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "wells",
-        "wheel_rear_left__rim_light"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "wells",
-        "wheel_rear_right__rim_light"
       ],
       "suppressed": false
     }

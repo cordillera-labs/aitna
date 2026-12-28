@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-zfight_probes — the `B-ZFIGHT` verdicts of twelve reduced probes, graded against
+zfight_probes — the `W-ZFIGHT` verdicts of twelve reduced probes, graded against
 the EXACT TRUTH of each probe instead of against the other kernel.
 
 WHY THIS EXISTS. `geo_review_equiv` grades the Rust review against the Blender
@@ -227,7 +227,7 @@ def rel(name: str) -> str:
 
 
 def zfight_pairs(advisories) -> list[list[str]]:
-    return sorted(sorted(a["parts"]) for a in advisories if a["code"] == "B-ZFIGHT")
+    return sorted(sorted(a["parts"]) for a in advisories if a["code"] == "W-ZFIGHT")
 
 
 def rust_verdict(binary: str, name: str, ir6: bool) -> list[list[str]]:
@@ -274,7 +274,7 @@ def bake_reference() -> int:
         doc[n] = zfight_pairs(r.get("advisories", []))
     with open(REFERENCE_PATH, "w") as fh:
         fh.write(json.dumps({
-            "_": "Blender reference B-ZFIGHT verdicts of the probes. Bake with: "
+            "_": "Blender reference W-ZFIGHT verdicts of the probes. Bake with: "
                  "PYTHONPATH=. python3 grammar_freeze/zfight_probes.py "
                  "--bake-reference (needs Blender).",
             "blender": sorted({recs[rel(n)].get("blender", "?") for n in probes()}),

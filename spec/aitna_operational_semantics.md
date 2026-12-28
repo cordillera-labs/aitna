@@ -565,7 +565,7 @@ SOLID loft of three or more sections is its centroid.
 sections (§3.7.1), and 10 steps between two sections (1 when `ruled`). A quad starts at
 the lower section and the lower sample, `[S(k, r), S(k+1, r), S(k+1, r+1), S(k, r+1)]`.
 Its bounds are the bounds of the loft. A wall that passes through itself is the build
-advisory `B-LOFT-CROSS`.
+advisory `W-LOFT-CROSS`.
 
 **Rounded corners of a flat region.** `round(r)` of a `Surface{Planar}` puts an arc of
 radius `r`, tangent to both edges, at every corner between two straight edges, convex or
@@ -1413,7 +1413,7 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
     the host face's CURRENT material (a prior finish, bare clay, or an earlier
     decal — stacked decals layer in source order). Where the mask is 0 the base
     shows through unchanged. Metric host only (flat/cap/cylinder wall); a
-    non-metric/uncharted host paints nothing (`B-FINISH-EMPTY`, mirroring
+    non-metric/uncharted host paints nothing (`W-FINISH-EMPTY`, mirroring
     relief's build-time drop). `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
     un-raised path.
@@ -1880,7 +1880,7 @@ mountable analytic surface.
 
 **Two rows named out loud.** A flat face on a CONCAVE host insets 0 — no
 placement of a flat face inside a bore touches everywhere, so the rim buries and
-`B-OVERLAP` reports the depth, which is the observable failure. A convex face
+`W-OVERLAP` reports the depth, which is the observable failure. A convex face
 that CONFORMS to a concave host insets 0 as well, and the definition gives that
 without a special case.
 

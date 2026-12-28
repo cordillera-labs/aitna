@@ -1319,7 +1319,7 @@ pub fn compile_static_in_with_resolver<'a>(
 }
 
 /// The value-layer parameter binding of a compile: each value an exact
-/// number or an INEXACT f64 (`B-ZFIGHT` Part 2). An f64 crosses the API as
+/// number or an INEXACT f64 (`W-ZFIGHT` Part 2). An f64 crosses the API as
 /// INEXACT; a rational STRING crosses it exact (ruling Q9,
 /// [`crate::exactnum::param_value`]).
 pub type Params = BTreeMap<String, Num>;
@@ -2895,7 +2895,7 @@ fn attach_seat_pass(
         }
         let seated = {
             // The seat DECLINE scope (`seat_report=…` at `evaluator.py:5336`) —
-            // a `B-SEAT-APPROX` row is attributed to this part.
+            // an `I-SEAT-APPROX` row is attributed to this part.
             let _report = crate::seat_declines::scope(name.as_str());
             statement_attach_mat(st, direct.as_ref(), ports.as_ref(), None, env, &*inst_ports)
         };
@@ -3697,7 +3697,7 @@ fn is_axis_name(expr: &Expr, env: &mut Env) -> bool {
 }
 
 /// [`eval_anchor`] with the EXACT companion of an `axis` or `frame` value
-/// (`B-ZFIGHT` Part 2, the twin of `evaluator.py`'s `XTup` / `XFrame`): the
+/// (`W-ZFIGHT` Part 2, the twin of `evaluator.py`'s `XTup` / `XFrame`): the
 /// geometry keeps its f64 values, computed as before.
 fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XAnchor>), String> {
     if is_axis_name(expr, env) {
@@ -3915,7 +3915,7 @@ fn make_frame_x_or_f64(
     make_frame(f(o), f(n), up.map(f)).map(|g| (g, None))
 }
 
-// ---- exact joint pivots, axes and rests (`B-ZFIGHT` Part 2, ruling Q16) ----
+// ---- exact joint pivots, axes and rests (`W-ZFIGHT` Part 2, ruling Q16) ----
 
 type X3 = [crate::exactnum::Exact; 3];
 
@@ -4171,7 +4171,7 @@ struct JointRow<'a> {
     /// carries (`curve::baked_pieces`). Never a sampled polyline.
     path_pieces: Option<Vec<Piece>>,
     parent: Option<String>,
-    /// The exact record (`B-ZFIGHT` Part 2, ruling Q16).
+    /// The exact record (`W-ZFIGHT` Part 2, ruling Q16).
     x: JointX,
     /// From the DOF expression to `dof_value`.
     law: DofLaw,
@@ -4817,7 +4817,7 @@ fn eval_direct_joints<'a>(
         // pivot/axis from the target (non-travel); seats empty → pose = identity.
         let mut pivot = [0.0, 0.0, 0.0];
         let mut axis = [0.0, 0.0, 1.0];
-        // the EXACT pivot, axis and rest (`B-ZFIGHT` Part 2, the twin of
+        // the EXACT pivot, axis and rest (`W-ZFIGHT` Part 2, the twin of
         // `_eval_direct_joints`): computed beside the f64 ones, which become
         // their lowering at the end. `None` = INEXACT.
         let mut pivx: Option<X3> = Some(zero3x());
@@ -6064,7 +6064,7 @@ fn selector_region(
     // each plane — applied by `seat_finish_region` once the region is built.
     //
     // ALWAYS a `capplanes` region, never a whole-part fallback: a cap that cannot
-    // resolve yields ZERO planes, which paints nothing and trips B-FINISH-EMPTY,
+    // resolve yields ZERO planes, which paints nothing and trips W-FINISH-EMPTY,
     // rather than silently recolouring the entire solid.
     let cap_host: Option<&Expr> = on_host.or_else(|| match (&call.kind, h) {
         (ExprKind::Call { pos, .. }, "caps") => pos.first(),
@@ -8026,7 +8026,7 @@ fn call_argx(call: &Expr, i: usize, name: &str, default: Num, env: &mut Env) -> 
 /// A primitive arg by position OR colon-name as a 3-vector (`_v3x` of
 /// `_parg`: a scalar broadcasts to all three lanes, a Frame/axis anchor yields
 /// its origin), else the origin. Each EXACT component stays exact (the IR 6.0
-/// switch ON; `B-ZFIGHT` Part 2); the default origin is exact too.
+/// switch ON; `W-ZFIGHT` Part 2); the default origin is exact too.
 fn call_arg_v3x(call: &Expr, i: usize, name: &str, env: &mut Env) -> Result<[Num; 3], String> {
     let z = || [Num::int(0), Num::int(0), Num::int(0)];
     let ExprKind::Call { pos, named, .. } = &call.kind else {

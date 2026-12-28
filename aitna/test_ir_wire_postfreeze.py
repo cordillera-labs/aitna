@@ -968,7 +968,7 @@ def check_path_migration() -> int:
     tolerance-free: a point matches the frozen bits, or it matches its pinned
     delta bit-for-bit. Anything else fails. Neither file regenerates.
 
-    A SECOND pinned amendment, at the IR 6.0 release (`B-ZFIGHT` Part 2). The
+    A SECOND pinned amendment, at the IR 6.0 release (`W-ZFIGHT` Part 2). The
     pieces now carry the LOWERING of exact values, where 5.x carried f64
     arithmetic: a quarter turn's cosine is the exact 0, not 6.1e-17. That moves
     53 samples (`circle_rail_probe` 48, `rect_rail_probe` 5) by the noise the
@@ -1115,7 +1115,7 @@ def check_version_gate() -> int:
     `decode`/`filter`, nullable channels and the `Xf.place` mark, so a 4.0
     reader refuses a 3.x wire too. The 5.0 release (texture-sort step 2) added
     six `TexOp` operations, which a 4.0 reader refuses by name, so a 5.0 reader
-    refuses a 4.x wire. The 6.0 release (`B-ZFIGHT` Part 2) made the value
+    refuses a 4.x wire. The 6.0 release (`W-ZFIGHT` Part 2) made the value
     layer exact and changed the meaning of `Xf` (a `Mat4` writes its chain), so
     a 6.0 reader refuses a 5.x wire. The 7.0 release added the node `LoftN`,
     which a 6.0 reader cannot draw. The major gate turns each into a

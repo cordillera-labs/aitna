@@ -1,21 +1,14 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
+      "code": "I-HIDDEN",
       "parts": [
         "chip"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
-      "parts": [
-        "chip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body",
         "end_cap"
@@ -23,7 +16,14 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-FLOAT",
+      "parts": [
+        "chip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "body",
