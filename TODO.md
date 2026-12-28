@@ -10,6 +10,19 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-28 — QUEUED: wood grain, then furniture (composed-surface plan, steps 6, 9, 10)
+
+A solid pattern already runs through a cut (cheatsheet, "CUTS"). Wood needs three more
+things from the RATIFIED plan
+[2026-10-21-composed-surface-appearance.md](agent-plans/2026-10-21-composed-surface-appearance.md):
+- **Step 6, `frame:` on a leaf.** The frame puts the axis of the trunk in the part, so a cut
+  across it shows rings and a cut along it shows long grain.
+- **A grain with two lengths**, fine across the rings and long along the trunk (plan §5.3).
+- **A `wood` material** (step 10). The plan writes it with the pointful block (step 9), and
+  the spelling of that block waits on a ruling.
+
+Then a furniture showcase: curved and bevelled parts, whose grain follows from the cut.
+
 ## 2026-12-28 — the naming law (branch `fix/naming-law`)
 
 `aitna.test_naming_law` rewrites the corpus: `f(e)` and `let v = e` with `f(v)` must

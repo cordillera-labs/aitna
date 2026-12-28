@@ -1508,6 +1508,10 @@ let scuffed: Material = material(base_colour:(0.6,0.62,0.65), metallic:0.9,
 # SAME physical grain whatever its size — `scale:` is per-region (right for bands/
 # decals, wrong for grain). Smooth patterns (wave/voronoi/noise) need a LARGER
 # normal-range swing than stepped ones (dots/grid/checker) to read at equal depth.
+# CUTS: a solid pattern (uv:box, the default) fills the part, so a cut or a bevel shows
+# the inside of the pattern. Use `pitch:` for a part that you cut: a cut never moves
+# the pattern. `scale:` fits the pattern to the part's bounding box, so a cut that
+# makes the part smaller also squashes the pattern.
 # `pitch:` needs a METRIC mapping: under `uv:chart` on a `conical`/`spherical` surface
 # (chart units are angles) it is `E-TEX-METRIC` — use `scale:` there.
 let brushed: Material = material(base_colour:(0.62,0.64,0.68), metallic:1.0,
