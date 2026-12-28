@@ -963,12 +963,12 @@
         [
           "receiver_housing",
           "salt_pipes",
-          0.09479683815303727
+          0.09479661243969144
         ],
         [
           "receiver_housing",
           "receiver_crown",
-          0.06000246695371156
+          0.060000001424923524
         ],
         [
           "tower",
@@ -1158,7 +1158,7 @@
         [
           "receiver_housing",
           "thermal_bands",
-          0.02000173535178147
+          0.020000016118276887
         ],
         [
           "heliostat_field__2__0__foundation",

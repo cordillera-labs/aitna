@@ -3,6 +3,7 @@ bpy/bmesh/mathutils).  Each Geo realizes to a single mesh object with its world
 transform baked into the vertices, so boolean modifiers compose in shared space.
 """
 import math
+import struct
 from .. import fmath
 from .. import exactnum as _XN
 import contextlib
@@ -1557,14 +1558,89 @@ def _bevel(obj, width, segments=1):
     return obj
 
 
-def _solidify(obj, t):
+def _flat_normal(co, polys, mat=None):
+    """The unit normal of a FLAT mesh, or None. It comes from the area of all faces, in
+    f64 around the centre. `mat` is the pose of the profile: a profile lies in the
+    plane z = 0 of its own frame, so its z axis is the better number when it agrees."""
+    c = [sum(v[d] for v in co) / len(co) for d in range(3)]
+    q = [tuple(v[d] - c[d] for d in range(3)) for v in co]
+    area = [0.0, 0.0, 0.0]
+    for p in polys:
+        for i in range(1, len(p) - 1):
+            u, v = (tuple(q[p[k]][d] - q[p[0]][d] for d in range(3)) for k in (i, i + 1))
+            area[0] += u[1] * v[2] - u[2] * v[1]
+            area[1] += u[2] * v[0] - u[0] * v[2]
+            area[2] += u[0] * v[1] - u[1] * v[0]
+    ln = math.hypot(*area)
+    if ln == 0.0:
+        return None
+    n = tuple(x / ln for x in area)
+    # float32 storage moves a vertex out of the plane by half an ULP of its coordinate
+    far = max(abs(x) for v in co for x in v)
+    size = max(math.hypot(*v) for v in q)
+    if any(abs(sum(a * b for a, b in zip(v, n))) > 4 * 2 ** -24 * far + 1e-7 * size for v in q):
+        return None
+    if mat is not None:
+        z = [mat.m[4 * i + 2] for i in range(3)]
+        lz = math.hypot(*z)
+        if lz > 0.0:
+            z = tuple(x / lz * (1 if sum(a * b for a, b in zip(z, n)) > 0 else -1) for x in z)
+            if math.dist(z, n) < 1e-4:
+                return z
+    return n
+
+
+def _solidify_mod(obj, name, thickness, even=False, mat=None):
+    """Apply SOLIDIFY and put the new skin at the right place.
+
+    The modifier gives the topology: one half of the vertices are the originals, and the
+    other half is the new skin. The DIRECTION that it moves a vertex in has an error that
+    grows with the distance from the origin over the size of a face. A ring of 0.005 at
+    z = 0.3 leaned by 5e-5, so a wall of 5e-4 with the length 1 was wrong by 9 %
+    (AF-71). So the modifier runs around the origin, and the skin is the ORIGINAL vertex
+    plus the displacement that it had there. A flat profile needs no measured
+    displacement: it is `thickness` along the normal."""
+    co, polys = _mesh_of(obj)
+    k = len(co)
+    lo, hi = ([f(v[d] for v in co) for d in range(3)] for f in (min, max)) if k else ((), ())
+    centre = [(a + b) * 0.5 for a, b in zip(lo, hi)]
+    near = [tuple(v[d] - centre[d] for d in range(3)) for v in co]
+    verts = obj.data.vertices
+    verts.foreach_set("co", [x for v in near for x in v])
+    near = [tuple(v.co) for v in verts]
+    mod = obj.modifiers.new(name, "SOLIDIFY")
+    mod.thickness = thickness
+    mod.offset = 1.0
+    mod.use_even_offset = even
+    _apply_mod(obj, mod)
+    verts = obj.data.vertices
+    out = [tuple(v.co) for v in verts]
+    if len(out) != 2 * k:                # the modifier dropped or added a vertex
+        verts.foreach_set("co", [v[d] + centre[d] for v in out for d in range(3)])
+        obj.data.update()
+        return obj
+    drift = [sum(math.dist(p, q) for p, q in zip(half, near)) for half in (out[:k], out[k:])]
+    first = drift[0] > drift[1]          # the new skin is the first half
+    skin = out[:k] if first else out[k:]
+    n = _flat_normal(co, polys, mat)
+    if n is not None:
+        along = sum((s[d] - p[d]) * n[d] for s, p in zip(skin, near) for d in range(3))
+        # The thickness in float32, as the coordinates are: a slab from -0.08 with the
+        # height 0.08 then ends at 0 exactly, flush with another one that ends there.
+        step = math.copysign(struct.unpack("f", struct.pack("f", thickness))[0], along)
+        skin = [tuple(p[d] + n[d] * step for d in range(3)) for p in co]
+    else:
+        skin = [tuple(p[d] + (s[d] - q[d]) for d in range(3)) for p, s, q in zip(co, skin, near)]
+    halves = (skin, co) if first else (co, skin)
+    verts.foreach_set("co", [x for half in halves for v in half for x in v])
+    obj.data.update()
+    return obj
+
+
+def _solidify(obj, t, mat=None):
     if obj is None:                  # an inner op produced nothing (e.g. an empty
         return None                  # section) — drop cleanly, don't AttributeError
-    mod = obj.modifiers.new("solid", "SOLIDIFY")
-    mod.thickness = t
-    mod.offset = 1.0
-    _apply_mod(obj, mod)
-    return obj
+    return _solidify_mod(obj, "solid", t, mat=mat)
 
 
 def _solidified(field, obj, op):
@@ -1582,12 +1658,8 @@ def _shell(obj, t):
     mesh an inner skin, so the wall reads from any cut/opening)."""
     if obj is None:
         return None
-    mod = obj.modifiers.new("shell", "SOLIDIFY")
-    mod.thickness = abs(t)
-    mod.offset = 1.0                 # wall goes INWARD from the original surface
-    mod.use_even_offset = True
-    _apply_mod(obj, mod)
-    return obj
+    # the wall goes INWARD from the original surface
+    return _solidify_mod(obj, "shell", abs(t), even=True)
 
 
 def _sdf_offset(obj, d):
@@ -2704,7 +2776,7 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
             obj = realize(g.profile, mat)
         if obj is None:                      # an OPEN Path profile → a ruled WALL (no caps)
             return _extrude_wall(g.profile, g.height, mat)
-        return _solidified(field, obj, lambda o: _solidify(o, g.height))
+        return _solidified(field, obj, lambda o: _solidify(o, g.height, mat))
 
     if t == "Sweep":
         if type(g.rail).__name__ == "Edges":

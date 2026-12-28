@@ -2956,8 +2956,11 @@ spokes.
 **Kind:** a small error in the reference mesh · found with AF-70 (2026-12-28) · Blender
 backend
 
-**STATUS — OPEN, needs a ruling.** The trigger is a float32 normal at z ≠ 0, and `SOLIDIFY`
-extrudes along it. A solidify in the frame of the profile fixes it and can move goldens.
+**STATUS — FIXED (2026-12-28).** The trigger is the distance from the origin, z included.
+`SOLIDIFY` computes a direction of its own for each vertex, and its error grows with that
+distance over the size of a face. The normals of the mesh have no such error. The backend
+now places the new skin itself (`realize.py::_solidify_mod`). No mesh or material golden
+moves. The depths in eight records of the geometry review move by 2.5e-6 at most.
 
 ```
 t = shape {
