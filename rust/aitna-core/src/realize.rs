@@ -1055,7 +1055,7 @@ fn unwrap_xf(g: &Geo) -> (Option<&Geo>, Mat4) {
 /// `curve::sample_pieces`, the one canonical recipe.
 fn path_points(g: &Geo) -> Option<Vec<Vec3>> {
     match g {
-        Geo::Path { pts, pieces } => {
+        Geo::Path { pts, pieces, .. } => {
             if pieces.is_empty() {
                 Some(points(pts))
             } else {
@@ -3244,7 +3244,7 @@ fn edge_sides(pts: &[Vec3]) -> Sides {
 /// The wire carries `Path.pts` alone (`Geo::Path`), and the points do not say
 /// whether they sample a curve or are the corners of a polyline.
 fn attach_curves(g: &mut Geo, curves: &[Curve]) {
-    if let Geo::Path { pts, pieces } = g {
+    if let Geo::Path { pts, pieces, .. } = g {
         if pieces.is_empty() {
             let p = points(pts);
             if let Some(c) = curves.iter().find(|c| c.pts == p) {
@@ -3402,6 +3402,7 @@ mod tests {
                 [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]
             ]),
             pieces: Vec::new(),
+            seg: None,
         };
         let m = bm_revolve(Some(&prof), 2.0 * core::f64::consts::PI, 4).expect("revolve");
         assert_eq!(m.pos.len(), 10, "vertices");
@@ -3415,6 +3416,7 @@ mod tests {
         let near = |r: f64| Geo::Path {
             pts: serde_json::json!([[r, 0.0, 0.0], [1.0, 0.0, 0.0]]),
             pieces: Vec::new(),
+            seg: None,
         };
         let m = bm_revolve(Some(&near(0.0099)), 2.0 * core::f64::consts::PI, 48).expect("revolve");
         assert_eq!(m.pos.len(), 49);
@@ -3427,7 +3429,7 @@ mod tests {
     /// sense. An open lathe faces the spec front `θ̂ × ∂meridian`.
     #[test]
     fn a_lathe_winds_by_the_spec_front_in_every_direction_and_sense() {
-        let loop_pts = |pts: serde_json::Value| Geo::Path { pts, pieces: Vec::new() };
+        let loop_pts = |pts: serde_json::Value| Geo::Path { pts, pieces: Vec::new(), seg: None };
         let up = serde_json::json!([
             [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]
         ]);
@@ -3636,6 +3638,7 @@ mod tests {
         let prof = Geo::Path {
             pts: serde_json::json!([[-0.007, 0.0, 0.0], [0.007, 0.0, 0.0]]),
             pieces: Vec::new(),
+            seg: None,
         };
         let rail = arc_rail(0.002, 16);
         let m = swept(Some(&prof), &rail, true).unwrap();
@@ -3688,7 +3691,7 @@ mod tests {
     }
 
     fn poly(pts: &[Vec3]) -> Geo {
-        Geo::Path { pts: serde_json::json!(pts), pieces: Vec::new() }
+        Geo::Path { pts: serde_json::json!(pts), pieces: Vec::new(), seg: None }
     }
 
     #[test]
