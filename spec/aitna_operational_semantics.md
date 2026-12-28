@@ -1863,7 +1863,8 @@ This carry rule composes with articulated membership:
 - a jointed host carries its attached static descendants,
 - an attached host carries its own jointed descendants,
 - an attached rigged subassembly rides the owning joint of its attached host (for a
-  port of an instance: the joint that moves the part the port sits on),
+  port of an instance: the joint that moves the part the port sits on). A joint whose
+  subject IS the subassembly comes first: it moves the whole of it,
   with the subassembly's own root joints nested under that host joint.
 
 The carry model is therefore one unified assembly graph with two edge kinds:

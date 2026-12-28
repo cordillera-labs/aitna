@@ -153,7 +153,7 @@
       "child": "upper::boom_hinge",
       "host_part": "upper",
       "kind": "joint-parent",
-      "parent": null,
+      "parent": "slew",
       "part": "upper::arm"
     },
     {
@@ -167,14 +167,14 @@
       "child": "upper::arm::service::flap_pivot",
       "host_part": "upper",
       "kind": "joint-parent",
-      "parent": null,
+      "parent": "upper::boom_hinge",
       "part": "upper::arm__service__inspection_flap"
     },
     {
       "child": "upper::arm::service::flap_pivot",
       "host_part": "upper",
-      "kind": "instance-root-joint",
-      "parent": "upper",
+      "kind": "instance-joint-parent",
+      "parent": "upper::boom_hinge",
       "part": "upper::arm__service__inspection_flap"
     },
     {
@@ -308,7 +308,7 @@
   "instances": [
     {
       "id": "upper",
-      "parent_joint": null,
+      "parent_joint": "slew",
       "parent_part": null,
       "source_ref": {
         "col": 3,
@@ -459,7 +459,7 @@
       "mount_up_y_source_ref": null,
       "mount_up_z_source_ref": null,
       "mount_value": null,
-      "parent": null,
+      "parent": "slew",
       "part": "upper::arm",
       "path_pieces": null,
       "pivot": [
@@ -554,7 +554,7 @@
       "mount_up_y_source_ref": null,
       "mount_up_z_source_ref": null,
       "mount_value": null,
-      "parent": null,
+      "parent": "upper::boom_hinge",
       "part": "upper::arm__service__inspection_flap",
       "path_pieces": null,
       "pivot": [

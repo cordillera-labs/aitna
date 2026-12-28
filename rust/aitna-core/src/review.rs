@@ -1120,25 +1120,18 @@ fn drop_advisories(skips: &[String]) -> Vec<Advisory> {
 /// to gets a part left where it was authored, orbiting a distant anchor.
 ///
 /// The measurement is the reference's exactly: the distance from the pivot to
-/// the part's world bounding box (zero inside it), against half the box
-/// diagonal. Both terms read the box of the module docstring, so the predicate
-/// is triangulation-invariant.
+/// the part's bounding box (zero inside it), against half the box diagonal. Both
+/// terms read a box, so the predicate is triangulation-invariant.
+///
+/// BOTH SIDES ARE READ AT ZERO DOF. `JointNode::pivot` is written in the frame the
+/// author drew the part in, so the box must be too, and that is the box of the LOCAL
+/// mesh. The posed box includes every ancestor's rest DOF.
 ///
 /// The TIER GATE is the reference's too, and it is not on this rule — it is on
 /// the joint list. `render.py::geo_review` narrows the joints to the ANIMATED
 /// ones below the animation tier, so the standard rung asks the question only
 /// of a hinge some `animate` channel drives. Above it, every hinge is asked.
-fn seat_advisories(
-    ir: &AssetIR,
-    parts: &[(String, Mesh)],
-    boxes: &[(Vec3, Vec3)],
-    tier: Tier,
-) -> Vec<Advisory> {
-    let index: HashMap<&str, usize> = parts
-        .iter()
-        .enumerate()
-        .map(|(i, (n, _))| (n.as_str(), i))
-        .collect();
+fn seat_advisories(ir: &AssetIR, locals: &HashMap<String, Mesh>, tier: Tier) -> Vec<Advisory> {
     let chan: HashSet<&str> = ir.channels.iter().map(|c| c.name.as_str()).collect();
     let mut out = Vec::new();
     for j in &ir.joints {
@@ -1155,10 +1148,10 @@ fn seat_advisories(
         let Some(part) = j.part.as_deref().map(obj_name) else {
             continue;
         };
-        let Some(&pi) = index.get(part.as_str()) else {
+        let Some(local) = locals.get(&part).filter(|m| !m.pos.is_empty()) else {
             continue;
         };
-        let (lo, hi) = boxes[pi];
+        let (lo, hi) = aabb(&local.pos);
         let piv = vec3_or_zero(&j.pivot);
         let diag = dist(lo, hi);
         let diag = if diag == 0.0 { 1e-9 } else { diag };
@@ -2617,7 +2610,7 @@ pub fn review(
         )
     });
     // `B-CARRY` reads a rotor on a hinge chain at ZERO DOF, which is its LOCAL
-    // mesh. Keep one per joint subject; nothing else needs it.
+    // mesh, and `B-SEAT` reads every hinge subject there. Keep one per joint subject.
     let rotor_names: HashSet<String> = ir
         .joints
         .iter()
@@ -2663,7 +2656,7 @@ pub fn review(
         &explicit_hosts(ir, body),
         tier,
     ));
-    advisories.extend(seat_advisories(ir, &parts, &boxes, tier));
+    advisories.extend(seat_advisories(ir, &rotor_locals, tier));
     advisories.extend(zfight_advisories(&parts));
     advisories.extend(seat_approx_advisories(declines));
     if tier >= Tier::Animation {
@@ -4116,15 +4109,14 @@ mod tests {
 
     #[test]
     fn a_pivot_far_outside_the_part_is_b_seat() {
-        let parts = vec![("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
-        let boxes = vec![([0.0; 3], [1.0, 1.0, 1.0])];
+        let locals = HashMap::from([("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))]);
         // Half the diagonal is 0.866; the pivot sits 4 away on +X.
         let ir = ir_with(
             r#"{"id": "spin", "kind": "hinge", "part": "wheel", "dof": "turn",
                 "pivot": [5.0, 0.5, 0.5]}"#,
             r#"{"name": "turn", "mode": ""}"#,
         );
-        let out = seat_advisories(&ir, &parts, &boxes, Tier::Standard);
+        let out = seat_advisories(&ir, &locals, Tier::Standard);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].code, "B-SEAT");
         assert_eq!(out[0].parts, vec!["wheel".to_string()]);
@@ -4133,39 +4125,36 @@ mod tests {
 
     #[test]
     fn a_pivot_inside_the_part_is_silent() {
-        let parts = vec![("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
-        let boxes = vec![([0.0; 3], [1.0, 1.0, 1.0])];
+        let locals = HashMap::from([("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))]);
         let ir = ir_with(
             r#"{"id": "spin", "kind": "hinge", "part": "wheel", "dof": "turn",
                 "pivot": [0.5, 0.5, 0.5]}"#,
             r#"{"name": "turn", "mode": ""}"#,
         );
-        assert!(seat_advisories(&ir, &parts, &boxes, Tier::Standard).is_empty());
+        assert!(seat_advisories(&ir, &locals, Tier::Standard).is_empty());
     }
 
     #[test]
     fn the_standard_rung_asks_only_the_animated_hinges() {
-        let parts = vec![("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
-        let boxes = vec![([0.0; 3], [1.0, 1.0, 1.0])];
+        let locals = HashMap::from([("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))]);
         let ir = ir_with(
             r#"{"id": "spin", "kind": "hinge", "part": "wheel", "dof": "turn",
                 "pivot": [5.0, 0.5, 0.5]}"#,
             "",
         );
-        assert!(seat_advisories(&ir, &parts, &boxes, Tier::Standard).is_empty());
-        assert_eq!(seat_advisories(&ir, &parts, &boxes, Tier::Animation).len(), 1);
+        assert!(seat_advisories(&ir, &locals, Tier::Standard).is_empty());
+        assert_eq!(seat_advisories(&ir, &locals, Tier::Animation).len(), 1);
     }
 
     #[test]
     fn a_slide_is_not_a_b_seat_subject() {
-        let parts = vec![("sled".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
-        let boxes = vec![([0.0; 3], [1.0, 1.0, 1.0])];
+        let locals = HashMap::from([("sled".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))]);
         let ir = ir_with(
             r#"{"id": "glide", "kind": "slide", "part": "sled", "dof": "pos",
                 "pivot": [5.0, 0.5, 0.5]}"#,
             r#"{"name": "pos", "mode": ""}"#,
         );
-        assert!(seat_advisories(&ir, &parts, &boxes, Tier::Animation).is_empty());
+        assert!(seat_advisories(&ir, &locals, Tier::Animation).is_empty());
     }
 
     #[test]

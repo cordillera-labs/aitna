@@ -1,20 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-SEAT",
-      "parts": [
-        "arm__3__link"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAT",
-      "parts": [
-        "arm__4__link"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 6,
   "ok": true,
