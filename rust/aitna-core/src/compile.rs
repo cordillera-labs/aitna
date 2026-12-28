@@ -1478,11 +1478,13 @@ fn compile_shape<'a>(
     // The statements that pass a lane param to an instance. The harvest answers for
     // each of them, and one that it does not reach refuses the lanes.
     let mut carriers: Vec<usize> = Vec::new();
+    let mut paints = false;
     if let Some(a) = ask.filter(|a| !a.refused.get()) {
         let names: Vec<&str> = a.params.iter().map(String::as_str).collect();
         match crate::dof_reach::dof_only(body, program, &names) {
             Ok(reach) => {
                 carriers = reach.carriers;
+                paints = reach.paints;
                 env.lanes = Some(Rc::new(Lanes {
                     first: names.iter().map(|n| binding[*n].clone()).collect(),
                     params: a.params.clone(),
@@ -2018,6 +2020,11 @@ fn compile_shape<'a>(
     };
     for f in shape_finishes(body, &mut env, &finish_seats, src)? {
         finishes.push(serde_json::to_value(&f).map_err(|e| e.to_string())?);
+    }
+    if let Some(a) = ask.filter(|a| paints && !a.refused.get()) {
+        if !materials_hold(body, &mut env) {
+            a.refused.set(true);
+        }
     }
 
     // drivers: invert joint→drivers into param→[joint ids] (sorted).
@@ -6287,6 +6294,28 @@ fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> 
         }
         _ => Ok(None),
     }
+}
+
+/// Does each material of the shape evaluate at each lane of `env`? One that fails
+/// refuses the compile at that value ([`shape_finishes`]).
+fn materials_hold(body: &[Stmt], env: &mut Env) -> bool {
+    let Some(l) = env.lanes.clone() else { return true };
+    let mut read: Vec<&Expr> = Vec::new();
+    for st in body {
+        if let StmtKind::Finish { material: Some(m), .. } = &st.kind {
+            match &m.kind {
+                ExprKind::List(items) => read.extend(items),
+                _ => read.push(m),
+            }
+        }
+    }
+    read.retain(|m| crate::dof_reach::expr_mentions(m, &l.names));
+    let ok = l.more.iter().all(|values| {
+        env.rebind(&l, values);
+        read.iter().all(|m| eval_material_geo(m, env).is_ok())
+    });
+    env.rebind(&l, &l.first);
+    ok
 }
 
 /// `eval_materials` (`evaluator.py:5125`) for the chart-free direct case: each

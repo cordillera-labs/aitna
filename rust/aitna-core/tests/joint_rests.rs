@@ -203,6 +203,10 @@ fn a_param_that_moves_dofs_alone_needs_one_compile() {
         // `fn`s: of the shape, with a block, with the name of the param as a parameter
         ("fn f(x: Scalar): Scalar = x * q\n  fn g(p: Scalar): Scalar = { let m = f(p)  result m * m }", "g(p) + f(x: p)", &[]),
         ("let k = { let m = p  result m * 2 }", "k", &["k"]),
+        // materials: in the `finish`, through `let`s, in a cycle, from a scalar `let`
+        ("finish cart with:material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 3 + p * p)", "p", &[]),
+        ("let g = p * p\n  let m = material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 3 + g)\n  let n = m\n  \
+          finish cart with:[n, material(name: \"o\", base_colour: (0, 0, 1))]", "g", &["g", "m", "n"]),
         // a `fn`, a `where` and a `param` that read another param
         ("fn f(x: Scalar): Scalar = x * q\n  param r: distance = q\n  where q < 2\n  let g = f(q)", "p + r", &[]),
     ] {
@@ -264,7 +268,9 @@ fn each_other_read_of_the_param_needs_a_compile_per_value() {
         // the DOF reads `p` through the default of another param
         (ParamMeta, "", "param r: distance = p * 2".into(), "p + r"),
         (Where, "", "where p < 2".into(), "p"),
-        (Finish, "", "finish cart with:material(name: \"m\", base_colour: (p, 0, 0))".into(), "p"),
+        (Finish, "", "finish (planar(normal: (p, 0, 1)) on cart) with:material(name: \"m\", base_colour: (1, 0, 0))".into(), "p"),
+        // a material that something else than a `finish` reads
+        (Arithmetic, "", "let m = material(name: \"m\", base_colour: (p, 0, 0))".into(), "m"),
         (Fn, "", "fn f(x: Scalar): Scalar = x * p\n  let k = f(2)".into(), "p + k"),
         (Animate, "", "animate q loop period:(1 + p)".into(), "p"),
         (Arithmetic, "", "fn f(x: Scalar): Scalar = (x < 0.5) * 2".into(), "f(p)"),
@@ -308,6 +314,9 @@ fn an_error_is_the_error_of_the_compile() {
         ("", "finish cart with:material(name: \"m\", base_colour: (nobody, 0, 0))", 1),
         // at the values that make `p` zero: the first value compiles
         ("sub = shape {\n  param x: distance in 0..1 = 0\n  part leaf = cyl(0.1, 1)\n}", "part g = sub(x: 1 / p)", 2),
+        // a material that fails at a later value
+        ("", "finish cart with:material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 1 / p)", 2),
+        ("", "let m = material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 1 / p)\n  finish cart with:m", 2),
         ("sub = shape {\n  param x: distance in 0..1 = 0\n  part leaf = cyl(0.1, 1)\n}",
          "part g = ring(count: 2, radius: 1) of { i -> let k = i / p  result sub(x: k) }", 2),
     ] {

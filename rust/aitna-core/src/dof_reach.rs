@@ -41,7 +41,7 @@ pub enum Blocker {
     ParamMeta,
     /// A `where` reads it.
     Where,
-    /// A `finish` reads it.
+    /// The subject of a `finish` reads it.
     Finish,
     /// The body of a `fn` of this shape reads it.
     Fn,
@@ -56,7 +56,7 @@ pub enum Blocker {
     Arithmetic,
 }
 
-/// What the params reach, when that is DOFs and instance arguments alone.
+/// What the params reach, when that is DOFs, instance arguments and materials alone.
 #[derive(Debug, Default)]
 pub struct Reach {
     /// The `let`s that read a param, directly or through another `let`. Their memo
@@ -67,6 +67,9 @@ pub struct Reach {
     /// The indices in the shape body of the statements that pass one of the names
     /// to an instance.
     pub carriers: Vec<usize>,
+    /// Does the material of a `finish` read one of the names? No joint reads a
+    /// material, but the compile fails at a value that the material refuses.
+    pub paints: bool,
 }
 
 /// What `params` of a shape reach. `Err` when one of them reaches anything but the
@@ -105,8 +108,25 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
         }
     }
     let cx = Decls { body, program };
+    // The `let`s that hold a material, or anything else that is not a number, and the
+    // `let`s that read them. A `finish` may read them, and nothing else may.
+    let mut paint: HashSet<String> = HashSet::new();
+    loop {
+        let before = paint.len();
+        for st in body {
+            if let StmtKind::Let { name, value, .. } = &st.kind {
+                if lets.contains(name) && (expr_mentions(value, &paint) || !cx.scalar(value, &mut Vec::new())) {
+                    paint.insert(name.clone());
+                }
+            }
+        }
+        if paint.len() == before {
+            break;
+        }
+    }
+    let mut paints = false;
     let arith = |e: &Expr| {
-        if !expr_mentions(e, &tainted) || cx.scalar(e, &mut Vec::new()) {
+        if !expr_mentions(e, &tainted) || (!expr_mentions(e, &paint) && cx.scalar(e, &mut Vec::new())) {
             Ok(())
         } else {
             Err(Blocker::Arithmetic)
@@ -116,8 +136,9 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
     let mut carriers = Vec::new();
     for (i, st) in body.iter().enumerate() {
         let blocker = match &st.kind {
-            StmtKind::Let { value, .. } => {
-                arith(value)?;
+            StmtKind::Let { .. } => continue,
+            StmtKind::Finish { subject, material: Some(m), .. } if none([Some(subject), None, None, None, None]) => {
+                paints |= expr_mentions(m, &tainted);
                 continue;
             }
             StmtKind::Joint { of, on, to, by, dof, .. } => {
@@ -125,7 +146,7 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
                     return Err(Blocker::JointMount);
                 }
                 if expr_mentions(of, &tainted) {
-                    if by.is_none() || !cx.instance_args(of, &tainted) {
+                    if by.is_none() || expr_mentions(of, &paint) || !cx.instance_args(of, &tainted) {
                         return Err(Blocker::JointMount);
                     }
                     carriers.push(i);
@@ -137,7 +158,9 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
                 }
                 continue;
             }
-            StmtKind::Named { tag: NamedTag::Part, value, .. } if cx.instance_args(value, &tainted) => {
+            StmtKind::Named { tag: NamedTag::Part, value, .. }
+                if !expr_mentions(value, &paint) && cx.instance_args(value, &tainted) =>
+            {
                 if expr_mentions(value, &tainted) {
                     carriers.push(i);
                 }
@@ -145,6 +168,7 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
             }
             StmtKind::Attach { subject, to, by, at, roll, .. }
                 if none([to.as_ref(), by.as_ref(), at.as_ref(), roll.as_ref(), None])
+                    && !expr_mentions(subject, &paint)
                     && cx.instance_args(subject, &tainted) =>
             {
                 if expr_mentions(subject, &tainted) {
@@ -168,7 +192,7 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
             return Err(blocker);
         }
     }
-    Ok(Reach { lets, names: tainted, carriers })
+    Ok(Reach { lets, names: tainted, carriers, paints })
 }
 
 /// The `let`s of a stamp block that read one of `names`, added to `names`.

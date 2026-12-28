@@ -6895,6 +6895,11 @@ compares the rests with one compile per value over the corpus.
 - **A slide in a scaled instance has two laws for its rest:** the f64 product, or
   the lowering of the exact product where the value has one. A lane carries both
   numbers (`RestLane`).
+- **A `finish` cannot move a joint, and it can still fail.** The finish pass runs
+  after the joint layer, so a clock that also feeds a material (`emission_strength: 3 +
+  glow(drive)`) shares the compile. A compile at a value that the material refuses
+  gives an error, so `compile::materials_hold` evaluates each such material at each
+  lane, and a failure refuses the lanes.
 - **Each clock of the corpus shares one compile** (2026-12-28), and the test pins
   that. The `joint_rests` field of the stage record counts the values that shared a
   compile (`shared`) and the compiles (`alone`).
