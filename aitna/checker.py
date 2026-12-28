@@ -7091,14 +7091,30 @@ class Checker:
             # is a separate chart concern; keeping it off avoids a check-pass/build gap.)
             return T(SOLID, FIELD, EDGES)
         if h == "loft":
+            for msg in vocab.loft_arg_errors(len(e.pos), e.named):
+                self.err("E-ARG", msg, e)
             a, b = parg(0), parg(1)
+            for p in e.pos[2:]: self.infer(p)
+            self._infer_named(e)
+            ok = (PATH, SURFACE, GROUP, "Any", EMPTY)
+            bad = False
+            if len(e.pos) == 2:
+                for x, nm, p in ((a, "first", e.pos[0]), (b, "second", e.pos[1])):
+                    # a list types as a Group, but a list is no profile
+                    if x.sort not in ok or isinstance(p, A.ListLit):
+                        bad = True
+                        self.err("E-SORT",
+                                 f"loft needs two profiles, each a Path or a flat "
+                                 f"Surface (got {'a list' if x.sort == GROUP else x.sort} "
+                                 f"as the {nm} arg); to join two "
+                                 f"built solids use bridge", e)
             # TOPOLOGY must agree (you bridge like loops): both open chains or both
             # closed loops. A closed loop is a Surface region OR a closed Path; an open
             # chain is an open Path. Mixing them is ill-posed → E-CAP.
             def is_open(x):
                 return x.sort == PATH and not x.has(CLOSED)
             a_open, b_open = is_open(a), is_open(b)
-            unknown = a.sort in ("Any", EMPTY) or b.sort in ("Any", EMPTY)
+            unknown = bad or a.sort in ("Any", EMPTY) or b.sort in ("Any", EMPTY)
             if not unknown and a_open != b_open:
                 self.err("E-CAP",
                          "loft profiles must agree topologically: both open Paths or "

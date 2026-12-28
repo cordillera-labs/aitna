@@ -5007,7 +5007,9 @@ its loop:
   A prim walks its vertex indexes down for `disc`, `ngon` and the inner rim of an
   `annulus`, and up for the rest. Any other region follows its face winding.
 - `loft`: the band quad is the one of `bmesh.ops.bridge_loops`, `[b, b_next,
-  a_next, a]`. `realize.rs::bridge_rings` states the direction of the walk.
+  a_next, a]`. `realize.rs::bridge_rings` states the direction of the walk. The
+  sheet between two OPEN paths does not use that operator. Its quad is
+  `[a, a_next, b_next, b]` in both realizers, whatever the direction of the loft.
 
 **A boolean must keep the diagonal.** The EXACT solver removes the diagonal of a
 quad that it cuts. `realize.py::_split_twisted` makes that diagonal an edge of the
@@ -5094,6 +5096,20 @@ The language has no parameter of sort `Material` (AF-33).
 `belt_curve` feed the wire goldens, so `walker_leg`, `two_joint_arm`,
 `rail_carriage` and `cleat_belt` are new files with real pins, bores and stops, and
 not edits of the fixtures.
+
+## The front of a `loft` sheet is profile × ruling (2026-12-28)
+
+Ruled by Alex. Op-sem §3.4 stated `(p₁, p₂)` = (ruling, profile) for `loft`, so the
+front was `(b − a) × T_profile`. Both realizers and both charts build the opposite
+side, `T_profile × (b − a)`. The spec now states the side that the code builds.
+
+- **Example.** `loft(segment((0,0,0), (1,0,0)), segment((0,1,0), (1,1,0)))` has its
+  front on +Z. `thicken(0.1)` puts the material at `z` in `0..0.1`, in both kernels.
+- **Why the spec changes and not the code.** Two independent backends agree, and
+  authored `thicken`, `extrude` and mounted marks depend on that side. The other
+  repair turns each of them inside out.
+- **Scope.** The rule is for a loft of two open Paths. A closed tube has no ruled
+  front yet; RESEARCH records how the two realizers differ there.
 
 ## An exact number is cheaper, not different: literals once, small operands on the stack (2026-12-28)
 
