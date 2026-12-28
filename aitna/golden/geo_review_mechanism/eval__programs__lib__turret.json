@@ -1,0 +1,24 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "base",
+        "guns"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "base",
+    "body",
+    "guns"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/lib/turret.aitna",
+  "shape": "cannon",
+  "tier": "mechanism"
+}

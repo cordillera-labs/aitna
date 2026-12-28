@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "base",
+    "stud"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/attach_probe.aitna",
+  "shape": "attach_probe",
+  "tier": "mechanism"
+}

@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "post_left",
+    "post_right",
+    "sign_panel",
+    "top_beam"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/sponsor_gantry.aitna",
+  "shape": "sponsor_gantry",
+  "tier": "mechanism"
+}

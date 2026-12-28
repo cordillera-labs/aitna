@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "cabinet",
+    "console"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/softened_console.aitna",
+  "shape": "softened_console",
+  "tier": "mechanism"
+}

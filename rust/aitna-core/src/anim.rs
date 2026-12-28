@@ -1594,6 +1594,27 @@ struct ClipCtx {
     params: Params,
 }
 
+/// Every `animate` channel of a compiled asset, resolved to its bucket: the
+/// declared lines, plus the lines of instanced sub-shapes ([`assembly_animations`]).
+/// `ir` is the compile of `body`. The imports load once for each call.
+pub(crate) fn resolved_channels(
+    body: &[Stmt],
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &crate::modules::Resolver,
+    ir: &AssetIR,
+) -> Vec<Channel> {
+    let rig_names: BTreeSet<String> = ir.joints.iter().map(|j| j.id.clone()).collect();
+    let imports = crate::compile::Imports::load(program, base_dir, resolver);
+    let mut env = Env::from_body(body);
+    env.add_file_lets(program);
+    for (alias, m) in imports.iter() {
+        env.add_module(alias, &m.nodes);
+    }
+    let stamps = assembly_animations(body, program, &imports, ir);
+    resolve_channels(body, &mut env, &rig_names, &ir.drivers, stamps)
+}
+
 fn clip_ctx(
     body: &[Stmt],
     params: &Params,
@@ -1606,14 +1627,7 @@ fn clip_ctx(
     let rig_names: BTreeSet<String> = joints.iter().map(|j| j.id.clone()).collect();
     let rest_map: HashMap<String, f64> = joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
 
-    let imports = crate::compile::Imports::load(program, base_dir, resolver);
-    let mut env = Env::from_body(body);
-    env.add_file_lets(program);
-    for (alias, m) in imports.iter() {
-        env.add_module(alias, &m.nodes);
-    }
-    let stamps = assembly_animations(body, program, &imports, ir);
-    let channels = resolve_channels(body, &mut env, &rig_names, &ir.drivers, stamps);
+    let channels = resolved_channels(body, program, base_dir, resolver, ir);
 
     // An APPEARANCE or GEOMETRY channel reaches no node, so it neither stretches
     // the loop nor takes a track. It is still reported: a channel the author

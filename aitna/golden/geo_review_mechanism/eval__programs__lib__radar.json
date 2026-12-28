@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "dish",
+    "head",
+    "pedestal"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/lib/radar.aitna",
+  "shape": "scanner",
+  "tier": "mechanism"
+}

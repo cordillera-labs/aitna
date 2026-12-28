@@ -1,0 +1,90 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "door_panel",
+        "keys__11__pad"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "door_panel",
+        "keys__2__pad"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "door_panel",
+        "keys__3__pad"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "door_panel",
+        "keys__4__pad"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "door_panel",
+        "keys__6__pad"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "door_panel",
+        "keys__7__pad"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "door_panel",
+        "keys__8__pad"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "door_panel",
+        "keys__9__pad"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "door_panel",
+    "keys__0__pad",
+    "keys__10__pad",
+    "keys__11__pad",
+    "keys__1__pad",
+    "keys__2__pad",
+    "keys__3__pad",
+    "keys__4__pad",
+    "keys__5__pad",
+    "keys__6__pad",
+    "keys__7__pad",
+    "keys__8__pad",
+    "keys__9__pad"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/airlock_keypad.aitna",
+  "shape": "airlock_keypad",
+  "tier": "mechanism"
+}

@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "base_plate",
+    "border_recess",
+    "chevrons"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/booster_tile.aitna",
+  "shape": "booster_tile",
+  "tier": "mechanism"
+}

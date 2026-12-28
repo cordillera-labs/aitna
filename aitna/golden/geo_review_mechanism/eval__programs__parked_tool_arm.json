@@ -1,0 +1,48 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "arm_upper",
+        "cradle_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "arm_upper",
+        "cradle_bumpers"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "arm_upper",
+        "cradle_latch"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 14,
+  "ok": true,
+  "parts": [
+    "arm_base_block",
+    "arm_base_seated",
+    "arm_fore",
+    "arm_tool_head",
+    "arm_upper",
+    "cradle_base",
+    "cradle_bumpers",
+    "cradle_latch",
+    "cradle_left",
+    "cradle_right",
+    "cradle_saddle"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/parked_tool_arm.aitna",
+  "shape": "parked_tool_arm",
+  "tier": "mechanism"
+}
