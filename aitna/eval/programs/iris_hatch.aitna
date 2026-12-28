@@ -31,8 +31,17 @@ let soft: Scalar = varpi / varpi
 # 1 when an option equals k, else 0: the copy count of an optional part
 fn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))
 fn slab(centre: Vec, extent: Vec): Solid = cube(extent * soft) |> move(centre * soft)
-fn tube(inner: Scalar, outer: Scalar, low: Scalar, high: Scalar): Solid = annulus(inner * soft, outer * soft) |> extrude(high - low) |> move((0, 0, low))
+fn tube(r_in: Scalar, r_out: Scalar, low: Scalar, high: Scalar): Solid = annulus(r_in * soft, r_out * soft) |> extrude(high - low) |> move((0, 0, low))
 fn rod(r: Scalar, x: Scalar, y: Scalar, low: Scalar, high: Scalar): Solid = disc(r * soft) |> extrude(high - low) |> move((x, y, low))
+# A bar with round ends, from the origin along +X. Each end is half of a 12-gon that lies
+# round the circle of radius r, so a pin with that radius fits at both ends.
+fn capsule(length: Scalar, r: Scalar): Surface = {
+  let a: Scalar = r * 0.268
+  let b: Scalar = r * 0.7321
+  result polygon([(-a, r), (-b, b), (-r, a), (-r, -a), (-b, -b), (-a, -r),
+    (length + a, -r), (length + b, -b), (length + r, -a), (length + r, a), (length + b, b), (length + a, r)])
+}
+fn peg(r: Scalar, x: Scalar, y: Scalar, low: Scalar, high: Scalar): Solid = ngon(20, r * soft) |> extrude(high - low) |> move((x, y, low))
 fn bar(a: Vec, b: Vec, r: Scalar): Solid = sweep(ngon(8, r * soft)) along (segment(a * soft, b * soft))
 
 # ---- the edge law ------------------------------------------------------------
@@ -53,19 +62,26 @@ fn edge_u(r: Scalar, d: Scalar, swing: Scalar): Scalar = {
   result on_arc + (sqrt(run_in * run_in - arc_r * arc_r + past * past) - run_in) / d
 }
 # The region between two edges, from the radius r0 to the radius r1.
-fn between(a0: Scalar, a1: Scalar, gap: Scalar, r0: Scalar, r1: Scalar, d: Scalar, swing: Scalar): Surface = {
+fn between(a0: Scalar, a1: Scalar, slit: Scalar, r0: Scalar, r1: Scalar, d: Scalar, swing: Scalar): Surface = {
   let u0: Scalar = edge_u(r0, d, swing)
   let u1: Scalar = edge_u(r1, d, swing)
-  fn ccw(i: Scalar): Vec = (edge_x(a1, u0 + (u1 - u0) * i / 8, -gap / 2, d, swing), edge_y(a1, u0 + (u1 - u0) * i / 8, -gap / 2, d, swing))
-  fn cw(i: Scalar): Vec = (edge_x(a0, u0 + (u1 - u0) * i / 8, gap / 2, d, swing), edge_y(a0, u0 + (u1 - u0) * i / 8, gap / 2, d, swing))
+  # seven steps on the arc, and one step to the end: no three points lie on one line
+  let bend: Scalar = min(swing, u0 + 0.9 * (u1 - u0))
+  fn at(i: Scalar): Scalar = u0 + (bend - u0) * min(i, 7) / 7 + (u1 - bend) * max(i - 7, 0)
+  fn ccw(i: Scalar): Vec = (edge_x(a1, at(i), -slit / 2, d, swing), edge_y(a1, at(i), -slit / 2, d, swing))
+  fn cw(i: Scalar): Vec = (edge_x(a0, at(i), slit / 2, d, swing), edge_y(a0, at(i), slit / 2, d, swing))
   # the outer end follows the circle r1
-  let end_a: Scalar = atan2(edge_y(a1, u1, -gap / 2, d, swing), edge_x(a1, u1, -gap / 2, d, swing))
-  let end_b: Scalar = atan2(edge_y(a0, u1, gap / 2, d, swing), edge_x(a0, u1, gap / 2, d, swing))
+  let end_a: Scalar = atan2(edge_y(a1, u1, -slit / 2, d, swing), edge_x(a1, u1, -slit / 2, d, swing))
+  let end_b: Scalar = atan2(edge_y(a0, u1, slit / 2, d, swing), edge_x(a0, u1, slit / 2, d, swing))
   let bow: Scalar = r1 / cos((end_a - end_b) / 6)
   fn end(i: Scalar): Vec = (bow * cos(end_a + (end_b - end_a) * i / 6), bow * sin(end_a + (end_b - end_a) * i / 6))
   result polygon([ccw(0), ccw(1), ccw(2), ccw(3), ccw(4), ccw(5), ccw(6), ccw(7), ccw(8), end(1), end(3), end(5),
     cw(8), cw(7), cw(6), cw(5), cw(4), cw(3), cw(2), cw(1), cw(0)])
 }
+
+# How far a lip goes under the next plate, as a part of `pin_step`. Six or seven blades are so
+# wide that a full lip would not find room in the housing.
+fn lip_reach(pin_step: Scalar): Scalar = min(0.48, 1.6 - 1.337 * pin_step)
 
 # ---- colour and materials ---------------------------------------------------
 fn hue_chan(h: Scalar, s: Scalar): Scalar = 1 - s * (0.5 - 0.5 * cos(tau * h))
@@ -76,13 +92,19 @@ fn hue_rgb(h: Scalar, s: Scalar, v: Scalar): Vec = {
   result (v * r * r, v * g * g, v * b * b)
 }
 let brushed: Material = material(base_colour: (0.50, 0.52, 0.55), metallic: 1,
-  roughness: texture(pattern: noise, pitch: 0.03, range: (0.16, 0.46)))
+  roughness: mix(pattern(wave, pitch: 0.0045), pattern(noise, pitch: 0.05), mask: 0.5) |> remap(0.16, 0.44))
+# Paint with chips down to the steel. One mask drives colour, gloss and metal. `bare` is
+# the share of the paint that is gone: 0 is new, 1 is an edge that boots and tools hit.
+fn worn(tint: Vec, bare: Scalar, grain: Scalar): Material = {
+  let chips: Texture = smoothstep(pattern(noise, pitch: grain), 0.68 - 0.19 * bare, 0.70 - 0.19 * bare)
+  result material(base_colour: mix(tint, (0.42, 0.43, 0.45), mask: chips), roughness: 0.46 - 0.12 * chips, metallic: 0.9 * chips)
+}
+let primer: Material = material(base_colour: (0.13, 0.14, 0.15), roughness: 0.6, metallic: 0.2)
 let bright: Material = material(base_colour: (0.62, 0.63, 0.65), metallic: 1, roughness: 0.22)
 let dark_steel: Material = material(base_colour: (0.13, 0.135, 0.145), metallic: 0.85, roughness: 0.42)
 let graphite: Material = material(base_colour: (0.03, 0.033, 0.038), metallic: 0.4, roughness: 0.5)
 let galvanized: Material = material(base_colour: (0.40, 0.42, 0.44), metallic: 0.85, roughness: 0.42)
 let rubber: Material = material(base_colour: (0.012, 0.012, 0.013), roughness: 0.85)
-let glass: Material = material(base_colour: (0.75, 0.88, 0.9), roughness: 0.04, transmission: 0.95, ior: 1.45, alpha: 0.16)
 let hazard_yellow: Material = material(base_colour: (0.83, 0.47, 0.01), roughness: 0.45)
 let hazard_black: Material = material(base_colour: (0.014, 0.014, 0.016), roughness: 0.5)
 let bronze: Material = material(base_colour: (0.46, 0.27, 0.10), metallic: 1, roughness: 0.34)
@@ -102,7 +124,7 @@ fn gear_tooth(pitch: Scalar, play: Scalar): Surface = {
 # closed iris is at (-pin_circle, 0). `turn` opens it.
 iris_blade = shape {
   param turn: angle in 0..1 = 0
-  param step: angle in 0.39..1.05 = 0.6  # between two pins
+  param pin_step: angle in 0.39..1.05 = 0.6  # between two pins
   param pin_circle: distance in 0.8..1.2 = 0.91
   param swing: angle in 0.3..0.7 = 0.5
   param tip_radius: distance in 0.004..0.03 = 0.01
@@ -114,37 +136,40 @@ iris_blade = shape {
   param arm_y: distance in -0.5..0 = -0.2
   param capped: index in <0, 1> = 0  # 1 on the blade that carries the seal
   param cap_radius: distance in 0.01..0.05 = 0.022
-  let pitch_d: Scalar = 2 * pin_circle * sin(step / 2)
-  let under: Scalar = min(0.38, 0.17 / step)  # how far the lip goes under the next plate
+  let pitch_d: Scalar = 2 * pin_circle * sin(pin_step / 2)
+  let under: Scalar = lip_reach(pin_step)
   let lip_top: Scalar = -thickness - clearance
   let lip_low: Scalar = lip_top - thickness
   let arm_top: Scalar = lip_low - clearance - 0.002
   let arm_low: Scalar = arm_top - 0.010
   fn layer(region: Surface, low: Scalar, high: Scalar): Solid = region |> extrude(high - low) |> move((-pin_circle, 0, low))
-  let plate: Solid = layer(between(-step / 2, step / 2, clearance, tip_radius, end_radius, pitch_d, swing), -thickness, 0)
-  let lip: Solid = layer(between((-0.5 - under) * step, -0.08 * step, clearance, tip_radius, end_radius, pitch_d, swing), lip_low, lip_top)
-  # the strip that welds the lip to the plate, and the post that welds the arm to the lip
-  let strip: Solid = layer(between(-0.4 * step, -0.14 * step, clearance, 4 * tip_radius, end_radius - 0.004, pitch_d, swing), lip_top - thickness / 3, -thickness * 2 / 3)
-  let post: Solid = rod(0.012, arm_x, arm_y, arm_low + 0.004, lip_top - thickness / 2)
+  let plate: Solid = layer(between(-pin_step / 2, pin_step / 2, clearance, tip_radius, end_radius, pitch_d, swing), -thickness, 0)
+  let lip: Solid = layer(between((-0.5 - under) * pin_step, -0.08 * pin_step, clearance, tip_radius, end_radius, pitch_d, swing), lip_low, lip_top)
+  # three rivets join the lip to the plate, and a post joins the arm to the lip
+  let rivets: Solid = weld(map(count: 3) of { k: index ->
+    let far: Scalar = edge_u(end_radius * (0.4 + 0.25 * k), pitch_d, swing)
+    result peg(min(0.009, 0.04 * pin_step * end_radius * (1 + 0.6 * k)), edge_x(-0.27 * pin_step, far, 0, pitch_d, swing) - pin_circle, edge_y(-0.27 * pin_step, far, 0, pitch_d, swing), lip_top - thickness / 3, -thickness * 2 / 3) })
+  let post: Solid = peg(0.012, arm_x, arm_y, arm_low + 0.004, lip_top - thickness / 2)
   let arm_length: Scalar = sqrt(arm_x * arm_x + arm_y * arm_y)
   let arm_angle: Scalar = atan2(arm_y, arm_x)
-  let arm: Solid = disc(0.026) ∪ (quad(arm_length, 0.032) |> move((arm_length / 2, 0, 0))) ∪ (disc(0.016) |> move((arm_length, 0, 0))) ∖ disc(0.012 + clearance / 2)
-    |> extrude(0.010) |> rotz(arm_angle) |> move((0, 0, arm_low))
+  let arm: Solid = capsule(arm_length, 0.017) ∪ ngon(20, 0.027) ∖ ngon(20, 0.012 + clearance / 2) |> extrude(0.010) |> rotz(arm_angle) |> move((0, 0, arm_low))
   # the drive pin runs in a slot of the ring, below the arm
-  let drive_pin: Solid = rod(0.012, lever * cos(arm_angle), lever * sin(arm_angle), arm_low - clearance - 0.011, arm_low + 0.005)
+  let drive_pin: Solid = peg(0.012, lever * cos(arm_angle), lever * sin(arm_angle), arm_low - clearance - 0.011, arm_low + 0.005)
   # a painted tongue on the tip; blade 0 also carries the cap over the point where all
   # the tips meet
-  let tongue: Solid = layer(between(-0.2 * step, 0.2 * step, 0, cap_radius + 0.004, cap_radius + 0.13, pitch_d, swing), -thickness / 2, 0.003)
-  let cap: Solid = weld(map(count: capped) of { k: index -> rod(cap_radius, -pin_circle, 0, clearance, clearance + 0.004)
-    ∪ layer(between(-0.1 * step, 0.1 * step, 0, 0.8 * cap_radius, cap_radius + 0.02, pitch_d, swing), -thickness / 3, clearance + 0.002) })
+  let tongue_r: Scalar = cap_radius + clearance + 0.002
+  let tongue: Solid = polygon([(tongue_r, 0.12 * pin_step * cap_radius), (tongue_r, -0.12 * pin_step * cap_radius), (cap_radius + 0.10, -0.24 * pin_step * cap_radius - 0.024 * pin_step), (cap_radius + 0.12, 0), (cap_radius + 0.10, 0.12 * pin_step * cap_radius)])
+    |> extrude(0.003 + thickness / 2) |> move((-pin_circle, 0, -thickness / 2))
+  let bridge_half: Scalar = min(0.004, 0.2 * pin_step * cap_radius)  # it stays on its own plate
+  let cap: Solid = weld(map(count: capped) of { k: index -> peg(cap_radius, -pin_circle, 0, clearance, clearance + 0.004)
+    ∪ (polygon([(0.8 * cap_radius, bridge_half), (0.8 * cap_radius, -bridge_half), (cap_radius + 0.025, -bridge_half), (cap_radius + 0.025, bridge_half)]) |> extrude(clearance + 0.002 + thickness / 3) |> move((-pin_circle, 0, -thickness / 3))) })
   let crest: Solid = tongue ∪ cap
-  part leaf = plate ∪ lip ∪ strip ∪ post ∪ arm ∪ drive_pin ∪ crest
+  part leaf = plate ∪ lip ∪ rivets ∪ post ∪ arm ∪ drive_pin ∪ crest
   anchor pin_axis = axis(segment((0, 0, arm_low), (0, 0, arm_top)))
   joint swing_blade = hinge leaf to:pin_axis -> a = turn
-  finish leaf with: galvanized
+  finish leaf with: dark_steel
   finish (faces from plate) with: brushed
-  finish (faces from lip) with: dark_steel
-  finish (faces from drive_pin) with: bronze
+  finish (faces from arm) with: galvanized
   finish (faces from crest) with: hazard_yellow
 }
 
@@ -152,12 +177,12 @@ iris_blade = shape {
 # The origin is the centre of its top flange. A fan turns under the grating.
 service_shaft = shape {
   param bore: distance in 0.3..0.45 = 0.4
-  param depth: distance in 1..2.6 = 1.8
+  param shaft_length: distance in 1..2.6 = 1.8
   param lamp_power: ratio in 0..1 = 0.7
   let wall: Scalar = (bore + 0.05) * soft  # inner radius
-  let rings: count = floor(depth / 0.42)
-  let pitch: Scalar = (depth - 0.2) / rings
-  part tube_wall = group([tube(wall, wall + 0.012, -depth, 0), tube(wall + 0.012, wall + 0.05, -0.014, 0)])
+  let rings: count = floor(shaft_length / 0.42)
+  let pitch: Scalar = (shaft_length - 0.2) / rings
+  part tube_wall = group([tube(wall, wall + 0.012, -shaft_length, 0), tube(wall + 0.012, wall + 0.05, -0.014, 0)])
   let rib_set: Solid = weld(map(count: rings) of { k: index -> tube(wall - 0.022, wall - 0.0005, -0.13 - pitch * k, -0.1 - pitch * k) })
   part hoops = map(count: rings) of { k: index -> tube(wall + 0.0125, wall + 0.03, -0.13 - pitch * k, -0.1 - pitch * k) }
   # a light ring under every rib
@@ -165,15 +190,16 @@ service_shaft = shape {
   part ribs = rib_set ∪ lamps
   # the ladder on the -Y side, and three conduits on the +Y side
   let rail_y: Scalar = -(wall - 0.115)
-  let rungs: count = floor((depth - 0.2) / 0.15)
+  let rungs: count = floor((shaft_length - 0.2) / 0.15)
+  let ladder_mid: Scalar = -0.025 - (shaft_length - 0.127) / 2  # it stands on the grating
   part ladder = group([
-    slab((-0.13, rail_y, -depth / 2), (0.012, 0.036, depth - 0.05)), slab((0.13, rail_y, -depth / 2), (0.012, 0.036, depth - 0.05)),
+    slab((-0.13, rail_y, ladder_mid), (0.012, 0.036, shaft_length - 0.127)), slab((0.13, rail_y, ladder_mid), (0.012, 0.036, shaft_length - 0.127)),
     map(count: rungs) of { k: index -> bar((-0.124, rail_y, -0.1 - 0.15 * k), (0.124, rail_y, -0.1 - 0.15 * k), 0.010) },
     map(count: rings) of { k: index -> mirror(axis: x) of { slab((0.142, rail_y - 0.028, -0.115 - pitch * k), (0.010, 0.075, 0.022)) } }])
-  part conduits = group([map(count: 3) of { k: index -> rod(0.015 + 0.004 * mod(k, 2), (k - 1) * 0.05, wall - 0.050, -depth + 0.1, -0.02) }])
+  part conduits = group([map(count: 3) of { k: index -> rod(0.015 + 0.004 * mod(k, 2), (k - 1) * 0.05, wall - 0.050, -shaft_length + 0.1, -0.02) }])
   part clamps = group([map(count: rings) of { k: index -> slab((0, wall - 0.046, -0.1 - pitch * (k + 0.5)), (0.17, 0.052, 0.022)) }])
   # the floor: a grating, the fan below it, and the light at the bottom
-  let floor_z: Scalar = -depth + 0.1
+  let floor_z: Scalar = -shaft_length + 0.1
   part grating = group([
     tube(wall - 0.03, wall - 0.001, floor_z - 0.022, floor_z),
     map(count: 19) of { k: index -> slab(((k - 9) * wall / 10, 0, floor_z - 0.010), (0.005, 2 * sqrt((wall - 0.028) * (wall - 0.028) - (k - 9) * (k - 9) * wall * wall / 100), 0.018)) },
@@ -183,7 +209,7 @@ service_shaft = shape {
     place(ring(count: 5, radius: 0)) of { slab((0.21, 0, 0), (wall - 0.17, 0.11, 0.004)) |> rotx(0.42) |> move((0, 0, floor_z - 0.055)) }])
   joint fan_turn = spin fan to:(axis(segment((0, 0, floor_z - 0.1), (0, 0, floor_z))))
   animate fan_turn loop period: 2
-  part glow = rod(wall - 0.002, 0, 0, -depth + 0.001, -depth + 0.004)
+  part glow = rod(wall - 0.002, 0, 0, -shaft_length + 0.001, -shaft_length + 0.004)
   let cool: Material = material(base_colour: (0.7, 0.85, 1), emission: (0.45, 0.78, 1), emission_strength: 14 * lamp_power)
   let warm: Material = material(base_colour: (0.9, 0.5, 0.2), emission: (1, 0.42, 0.10), emission_strength: 5 * lamp_power)
   anchor top = (planar(normal: (0, 0, 1)) on tube_wall) @ center
@@ -256,9 +282,14 @@ actuator_bay = shape {
   param gear_at: angle in -0.3..0 = -0.1  # where the pinion stands
   param drop: distance in 0.08..0.3 = 0.12
   let pinion_radius: Scalar = gear_radius * 14 / 216
-  part ram = place(ring(count: when_is(kind, 0), radius: 0, at: (ram_x, ram_y, -0.0155))) of { ram_drive(reach: reach, aim: aim, stroke_length: stroke_length, drop: drop - 0.0155) }
+  part ram = place(ring(count: when_is(kind, 0), radius: 0, at: (ram_x, ram_y, -0.032))) of { ram_drive(reach: reach, aim: aim, stroke_length: stroke_length, drop: drop - 0.032) }
   part motor = place(ring(count: when_is(kind, 1), radius: gear_radius + pinion_radius, start: gear_at)) of {
     motor_drive(turn: turn, pitch_radius: pinion_radius, tooth: tau * gear_radius / 216, drop: drop) }
+  # the control box in the tip of the corner
+  part control_box = group([slab((ram_x + 0.235, 0, 0.030 - drop), (0.070, 0.150, 0.058)), slab((ram_x + 0.235, 0, 0.061 - drop), (0.078, 0.158, 0.005)),
+    map(count: 3) of { k: index -> rod(0.0065, ram_x + 0.235, (k - 1) * 0.035, 0.063 - drop, 0.069 - drop) },
+    sweep(ngon(8, 0.006)) along (catmull([(ram_x + 0.202, 0.05, 0.022 - drop), (ram_x + 0.165, 0.055, 0.016 - drop), (ram_x + 0.140, 0.10, 0.0075 - drop), (ram_x + 0.110, 0.15, 0.0075 - drop)]))])
+  finish control_box with: galvanized
 }
 
 # The supply of the actuator: a tank, a pump, an accumulator and a valve block. The
@@ -274,8 +305,8 @@ power_pack = shape {
     map(count: 3) of { k: index -> rod(0.0065, 0.027 + 0.018 * k, 0.055, 0.054, 0.072) }])
   part accumulator = group([rod(0.021, 0.045, 0.125, 0.0485, 0.070), sphere(0.021) |> move((0.045, 0.125, 0.070))])
   part hoses = group([
-    sweep(disc(0.0055)) along (catmull([(0.0145, 0.045, 0.030), (-0.006, 0.040, 0.030), (-0.020, 0.010, 0.026), (-0.022, -0.06, 0.020), (-0.022, -0.16, 0.014)])),
-    sweep(disc(0.0055)) along (catmull([(0.0145, 0.065, 0.030), (-0.006, 0.070, 0.030), (-0.020, 0.100, 0.026), (-0.022, 0.150, 0.020), (-0.022, 0.185, 0.014)]))])
+    sweep(ngon(8, 0.0055)) along (catmull([(0.0145, 0.045, 0.030), (-0.006, 0.040, 0.030), (-0.020, 0.010, 0.026), (-0.022, -0.06, 0.020), (-0.022, -0.16, 0.014)])),
+    sweep(ngon(8, 0.0055)) along (catmull([(0.0145, 0.065, 0.030), (-0.006, 0.070, 0.030), (-0.020, 0.100, 0.026), (-0.022, 0.150, 0.020), (-0.022, 0.185, 0.014)]))])
   finish tray with: dark_steel
   finish tank with: motor_blue
   finish block with: bright
@@ -285,13 +316,13 @@ power_pack = shape {
 
 # ---- a warning beacon ---------------------------------------------------------
 # A lamp head with two lenses, under a guard. The head turns only while the hatch
-# moves, and its lenses are brightest in the middle of the motion.
+# moves.
 beacon = shape {
   param sweep: angle in 0..tau = 0
   part foot_ring = group([
     rod(0.064, 0, 0, 0, 0.003), tube(0.046, 0.064, 0.002, 0.012),
     # the guard: four hoops on the foot, and a cap that they carry
-    place(ring(count: 4, radius: 0, start: tau / 8)) of { sweep(ngon(8, 0.0032)) along (catmull([(0.055, 0, 0.008), (0.056, 0, 0.040), (0.047, 0, 0.066), (0.027, 0, 0.081), (0, 0, 0.085)])) },
+    place(ring(count: 4, radius: 0, start: tau / 8)) of { sweep(ngon(6, 0.0034)) along (polyline([(0.055, 0, 0.008), (0.056, 0, 0.042), (0.051, 0, 0.060), (0.038, 0, 0.075), (0.019, 0, 0.0835), (0, 0, 0.085)])) },
     rod(0.014, 0, 0, 0.081, 0.089)])
   part head = group([
     rod(0.034, 0, 0, 0.0045, 0.010), rod(0.027, 0, 0, 0.009, 0.056), cone(r_base: 0.027, height: 0.012, r_top: 0.016) |> move((0, 0, 0.0615)),
@@ -305,7 +336,7 @@ beacon = shape {
 }
 
 iris_hatch = shape {
-  param blades: count in 6..16 = 10
+  param blades: count in 6..16 = 8
   param outer_radius: distance in 0.9..1.1 = 0.95  # of the round housing of the mechanism
   param aperture_radius: distance in 0.3..0.4 = 0.4
   param blade_thickness: distance in 0.006..0.012 = 0.008
@@ -325,31 +356,33 @@ iris_hatch = shape {
   let bore: Scalar = aperture_radius * soft
   let round_r: Scalar = outer_radius * soft
   let thick: Scalar = blade_thickness * soft
-  let gap: Scalar = clearance * soft
+  let air: Scalar = clearance * soft
 
   # ---- the iris ----
-  let step: Scalar = tau / blades * soft  # between two pivot pins
+  let pin_step: Scalar = tau / blades * soft  # between two pivot pins
+  let half_sine: Scalar = sin(pin_step / 2)
   let pin_circle: Scalar = (round_r - 0.04) * soft
-  let pitch_d: Scalar = 2 * pin_circle * sin(step / 2)
-  let seal_radius: Scalar = 0.45 * blades * gap + 0.008  # covers the place where the tips meet
+  let pitch_d: Scalar = 2 * pin_circle * half_sine
+  # the cap covers the place where the tips meet, out to where the lips cover the gaps
+  let seal_radius: Scalar = max(0.45 * blades * air + 0.008, air / (pin_step * lip_reach(pin_step)) + 0.003)
   let end_radius: Scalar = bore + 0.07
   # the plates must leave the hole, and the seal on the tip of blade 0 must leave it too
   let swing: Scalar = max(2 * asin((bore + seal_radius + 0.006) / (2 * pin_circle)),
-    2 * asin((bore + gap / 2 + 0.004) / (2 * pin_circle) + sin(step / 2)) - step)
+    2 * asin((bore + air / 2 + 0.004) / (2 * pin_circle) + half_sine) - pin_step)
   fn swing_at(a: ratio): angle = a * swing
 
   # ---- the levels, from the floor down ----
   let glass_low: Scalar = -0.022 * soft
-  let plate_top: Scalar = glass_low - 2 * gap - 0.004
-  let lip_low: Scalar = plate_top - 2 * thick - gap
-  let arm_top: Scalar = lip_low - gap - 0.002
-  let ring_top: Scalar = arm_top - 0.010 - gap
+  let plate_top: Scalar = glass_low - 2 * air - 0.004
+  let lip_low: Scalar = plate_top - 2 * thick - air
+  let arm_top: Scalar = lip_low - air - 0.002
+  let ring_top: Scalar = arm_top - 0.010 - air
   let ring_low: Scalar = ring_top - 0.012
-  let base_top: Scalar = ring_low - gap
+  let base_top: Scalar = ring_low - air
   let base_low: Scalar = base_top - 0.014
 
   # ---- the arm of a blade, in the axes of its pivot pin ----
-  let weld_a: Scalar = -0.25 * step
+  let weld_a: Scalar = -0.25 * pin_step
   let weld_u: Scalar = edge_u(end_radius - 0.024, pitch_d, swing)
   let arm_x: Scalar = edge_x(weld_a, weld_u, 0, pitch_d, swing) - pin_circle
   let arm_y: Scalar = edge_y(weld_a, weld_u, 0, pitch_d, swing)
@@ -383,39 +416,42 @@ iris_hatch = shape {
   let lug_r: Scalar = round_r + 0.05
   let lug_mid: Scalar = tau / 8 - 0.1 / lug_r
   let lug_0: Scalar = lug_mid + ring_travel / 2
-  let first_pin: Scalar = lug_mid + step / 2
+  let first_pin: Scalar = lug_mid + pin_step / 2
   let centre_line: Axis = axis(segment((0, 0, -0.2), (0, 0, 0)))
 
   # ======================= the housing =======================
   let corner: Surface = polygon([(0.42 * round_r, 0.42 * round_r), (tile_half - 0.03, 0.42 * round_r), (tile_half - 0.03, tile_half - 0.10), (tile_half - 0.10, tile_half - 0.03), (0.42 * round_r, tile_half - 0.03)])
   let cavity: Surface = disc(round_r) ∪ corner ∪ (corner |> rotz(pi))
   let tile: Surface = quad(2 * tile_half, 2 * tile_half)
-  part housing = group([
-    tile ∖ cavity |> extrude(housing_depth - 0.024) |> move((0, 0, 0.012 - housing_depth)),
-    tile ∖ disc(bore + 0.1) |> extrude(0.012) |> move((0, 0, -housing_depth))])
+  # the bezel stands over the position flag and lets one colour through at a time
+  let bezel: Surface = (sector(round_r + 0.063, lug_mid - ring_travel * 1.3, lug_mid + ring_travel * 1.3) ∖ disc(round_r + 0.027))
+    ∖ (sector(round_r + 0.057, lug_mid - ring_travel * 0.4, lug_mid + ring_travel * 0.4) ∖ disc(round_r + 0.037))
+  fn bezel_leg(at_a: Scalar): Group = group([slab((round_r + 0.080, 0, ring_top + 0.0075), (0.042, 0.010, 0.0026)),
+    peg(0.0045, round_r + 0.096, 0, -housing_depth, ring_top + 0.0085)]) |> rotz(at_a, about: origin)
+  let casing: Solid = tile ∖ cavity |> extrude(housing_depth - 0.012) |> move((0, 0, -housing_depth))
+  let bottom: Solid = tile ∖ disc(bore + 0.002) |> extrude(0.012) |> move((0, 0, -housing_depth))
+  let flag_bezel: Solid = weld(group([bezel |> extrude(0.003) |> move((0, 0, ring_top + 0.006)), bezel_leg(lug_mid - ring_travel * 1.25), bezel_leg(lug_mid + ring_travel * 1.25)]))
+  # the base plate, with the guard of the hole, the hub of the ring and the pivot pins
+  let base: Solid = tube(bore + 0.002, round_r + 0.004, base_low, base_top)
+  let guard: Solid = tube(bore + 0.002, bore + 0.012, 0.006 - housing_depth, lip_low - air)
+  let hub: Solid = tube(ring_in - 0.022, ring_in - air, base_top - 0.004, ring_top)
+  let pins: Solid = weld(place(ring(count: blades, radius: pin_circle, start: first_pin)) of { peg(0.012, 0, 0, base_top - 0.004, arm_top + 0.001) })
+  part housing = casing ∪ bottom ∪ base ∪ guard ∪ hub ∪ pins ∪ flag_bezel
   surface housing_top = planar(normal: (0, 0, 1)) on housing
-  let sunk: Vec = (0, 0, 0.012)  # from the top of the housing to the floor
-  # the base plate carries the guard of the hole, the hub of the ring and the pivot pins
-  let deck_steel: Solid = tube(bore + 0.002, round_r - 0.0005, base_low, base_top)
-  let guard: Solid = tube(bore + 0.002, bore + 0.012, base_top - 0.004, lip_low - gap)
-  let hub: Solid = tube(ring_in - 0.022, ring_in - gap, base_top - 0.004, ring_top)
-  let pins: Solid = weld(place(ring(count: blades, radius: pin_circle, start: first_pin)) of { rod(0.012, 0, 0, base_top - 0.004, arm_top + 0.001) })
-  part base_plate = deck_steel ∪ guard ∪ hub ∪ pins |> move(sunk)
-  attach base_plate to:(housing_top @ center)
-  finish housing with: graphite
-  finish base_plate with: dark_steel
+  finish housing with: primer
+  finish (faces from base) with: dark_steel
   finish (faces from hub) with: bronze
   finish (faces from pins) with: bright
+  finish (faces from flag_bezel) with: graphite
 
   # ======================= the mechanism =======================
   part iris = place(ring(count: blades, radius: pin_circle, at: (0, 0, plate_top), start: first_pin)) of { k: index -> iris_blade(
-    turn: swing_at(aperture), step: step, pin_circle: pin_circle, swing: swing, tip_radius: gap / sin(step / 2), end_radius: end_radius,
-    thickness: thick, clearance: gap, lever: lever, arm_x: arm_x, arm_y: arm_y,
+    turn: swing_at(aperture), pin_step: pin_step, pin_circle: pin_circle, swing: swing, tip_radius: air / half_sine, end_radius: end_radius,
+    thickness: thick, clearance: air, lever: lever, arm_x: arm_x, arm_y: arm_y,
     capped: when_is(k, 0), cap_radius: seal_radius) }
   # the ring: one slot per blade, and the lug that the actuator drives
-  let slot_w: Scalar = 0.012 + gap / 2
-  let slot: Surface = (quad(slot_length, 2 * slot_w) |> rotz(atan2(slot_y1 - slot_y0, slot_x1 - slot_x0)) |> move(((slot_x0 + slot_x1) / 2, (slot_y0 + slot_y1) / 2, 0)))
-    ∪ (disc(slot_w) |> move((slot_x0, slot_y0, 0))) ∪ (disc(slot_w) |> move((slot_x1, slot_y1, 0)))
+  let slot_w: Scalar = 0.012 + air / 2
+  let slot: Surface = capsule(slot_length, slot_w) |> rotz(atan2(slot_y1 - slot_y0, slot_x1 - slot_x0)) |> move((slot_x0, slot_y0, 0))
   let slots: Surface = weld(place(ring(count: blades, radius: 0, start: first_pin)) of { slot })
   let is_motor: Scalar = when_is(actuator, 1)
   # The ring ends in a quadrant in the corner. It carries the pin of the ram or the
@@ -432,7 +468,7 @@ iris_hatch = shape {
   fn flag(at_a: Scalar): Solid = sector(round_r + 0.058, at_a - ring_travel * 0.42, at_a + ring_travel * 0.42) ∖ disc(round_r + 0.036) |> extrude(0.005) |> move((0, 0, ring_top - 0.004))
   let flag_shut: Solid = flag(lug_mid)
   let flag_open: Solid = flag(lug_mid + ring_travel)
-  let lug_pin: Solid = rod(0.0065, lug_r * cos(lug_0), lug_r * sin(lug_0), ring_low - 0.018, ring_low + 0.006)
+  let lug_pin: Solid = rod(0.0065, lug_r * cos(lug_0), lug_r * sin(lug_0), ring_low - 0.034, ring_low + 0.006)
   let ring_teeth: Solid = weld(map(count: is_motor * (2 * tooth_n + 1)) of { k: index -> gear_tooth(tau * gear_r / 216, 0.002) |> extrude(0.010) |> move((gear_r - 0.0095, 0, ring_low + 0.001)) |> rotz(lug_0 + (k - tooth_n) * tooth_a, about: origin) })
   part drive_ring = ring_plate ∪ flag_shut ∪ flag_open ∪ lug_pin ∪ ring_teeth
   joint ring_turn = hinge drive_ring to:centre_line -> a = ring_at(aperture)
@@ -477,39 +513,40 @@ iris_hatch = shape {
   let hazard_marks: Solid = weld(place(ring(count: 28, radius: 0)) of {
     polygon([(bore + 0.007, -0.022), (bore + 0.057, 0.010), (bore + 0.057, 0.050), (bore + 0.007, 0.018)]) |> extrude(0.002) |> move((0, 0, 0.0125)) })
   let bolts: Solid = weld(place(ring(count: 16, radius: round_r - 0.002, start: tau / 32)) of { ngon(6, 0.012) |> extrude(0.006) |> move((0, 0, 0.010)) })
-  part floor_plate = deck ∪ hazard_base ∪ hazard_marks ∪ bolts
+  # the edges that wear first: the rim of the hole and the border of the tile
+  let edges: Solid = tube(bore + 0.0005, bore + 0.005, 0.0005, 0.0145) ∪ (tile ∖ quad(2 * tile_half - 0.024, 2 * tile_half - 0.024) |> extrude(0.0125) |> move((0, 0, 0.001)))
+  part floor_plate = deck ∪ hazard_base ∪ hazard_marks ∪ bolts ∪ edges
   attach floor_plate to:(housing_top @ center)
-  finish floor_plate with: coat_dark
+  finish floor_plate with: worn((0.055, 0.062, 0.07), 0.45 * wear, 0.06)
+  finish (faces from edges) with: worn(hue_rgb(paint_hue, 0.95, paint_value), 0.4 + 0.6 * wear, 0.03)
   finish (faces from hazard_base) with: hazard_yellow
   finish (faces from hazard_marks) with: hazard_black
   finish (faces from bolts) with: bright
   surface floor_top = planar(normal: (0, 0, 1)) on deck
   # the cover of the mechanism, and the rubber lip of the hole
-  let glass_disc: Surface = annulus(bore + 0.0215, round_r - 0.001)
-  let panes: Solid = weld(map(count: when_is(cover, 2)) of { k: index -> weld(group([glass_disc |> extrude(0.010) |> move((0, 0, -0.010)),
+  let glass_disc: Surface = annulus(bore + 0.0215, round_r - 0.02)
+  let clear: Scalar = when_is(cover, 2)
+  let panes: Solid = weld(map(count: clear) of { k: index -> weld(group([glass_disc |> extrude(0.010) |> move((0, 0, -0.010)),
     corner_pane |> extrude(0.010) |> move((0, 0, -0.010)), corner_pane |> rotz(pi) |> extrude(0.010) |> move((0, 0, -0.010))])) })
-  let bar_n: count = 7
+  let bar_n: count = 5
   let bar_step: Scalar = (round_r - bore - 0.10) / (bar_n + 1)
-  let bars: Solid = weld(map(count: bar_n * when_is(cover, 1)) of { k: index -> tube(bore + 0.07 + bar_step * (k + 1) - 0.0025, bore + 0.07 + bar_step * (k + 1) + 0.0025, -0.008, 0.004) })
+  let bars: Solid = weld(map(count: bar_n * when_is(cover, 1)) of { k: index -> tube(bore + 0.07 + bar_step * (k + 1) - 0.0025, bore + 0.07 + bar_step * (k + 1) + 0.0025, -0.006, 0.0115) })
+  # work lights under the edge of the floor plate
+  let strip_light: Solid = tube(round_r - 0.017, round_r - 0.006, -0.0095, -0.0005)
   let hole_lip: Solid = tube(bore + 0.0005, bore + 0.022, -0.0095, -0.0005)
-  # the bezel under the glass lets one colour of the position flag through at a time
-  let bezel: Solid = (sector(round_r + 0.072, lug_mid - ring_travel * 1.35, lug_mid + ring_travel * 1.35) ∖ disc(round_r + 0.024)) ∖ (sector(round_r + 0.056, lug_mid - ring_travel * 0.3, lug_mid + ring_travel * 0.3) ∖ disc(round_r + 0.038))
-    |> extrude(0.004) |> move((0, 0, -0.013))
-  part cover_set = hole_lip ∪ bezel ∪ panes ∪ bars
+  part cover_set = hole_lip ∪ strip_light ∪ panes ∪ bars
   attach cover_set to:(housing_top @ center)
-  finish cover_set with: graphite
+  finish cover_set with: material(base_colour: (0.03, 0.033, 0.038) * (1 - clear) + (0.75, 0.88, 0.9) * clear, metallic: 0.4 * (1 - clear), roughness: 0.5 - 0.46 * clear, transmission: 0.95 * clear, alpha: 1 - 0.84 * clear)
   finish (faces from hole_lip) with: rubber
+  finish (faces from strip_light) with: material(base_colour: (1, 0.95, 0.85), emission: (1, 0.86, 0.66), emission_strength: 9 * lamp_power)
   part beacons = place(ring(count: 2, radius: (tile_half - 0.10) * √2, at: (0, 0, 0.012), start: 3 * diagonal)) of { beacon(sweep: aperture * 2 * tau) }
   attach beacons to:(housing_top @ center)
-  # dim at rest, and brightest in the middle of the motion
-  finish beacons.lenses with: material(base_colour: (1, 0.5, 0.05), emission: (1, 0.40, 0.03), emission_strength: lamp_power * (3 + 80 * aperture * (1 - aperture)))
+  finish beacons.lenses with: material(base_colour: (1, 0.5, 0.05), emission: (1, 0.40, 0.03), emission_strength: 16 * lamp_power)
 
   # ======================= below =======================
-  part shaft = service_shaft(bore: bore, depth: shaft_depth, lamp_power: lamp_power)
-  attach shaft to:((planar(normal: (0, 0, -1)) on base_plate) @ center) by:shaft.top
+  part shaft = service_shaft(bore: bore, shaft_length: shaft_depth, lamp_power: lamp_power)
+  attach shaft to:((planar(normal: (0, 0, -1)) on housing) @ center) by:shaft.top
   let coat: Material = material(base_colour: hue_rgb(paint_hue, 0.95, paint_value), roughness: 0.38, metallic: 0.05)
-  let coat_flat: Material = material(base_colour: hue_rgb(paint_hue, 0.95, paint_value), roughness: 0.38, metallic: 0.05)
-  let coat_dark: Material = material(base_colour: (0.07, 0.075, 0.08), roughness: 0.5, metallic: 0.3)
 
   anchor center = point((0, 0, 0))
 }

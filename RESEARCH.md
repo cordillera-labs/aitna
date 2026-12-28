@@ -6912,3 +6912,20 @@ a wall thinner than that counts one hit of two, so a point in the AIR behind the
 as inside. A ray that clips the corner of a thin tube does the same at any wall thickness.
 `B-CLASH`, `B-OVERLAP` and `B-HIDDEN` therefore confirm a witness with the winding number
 before they report. A new rule that asks "is this point inside" must do so too.
+
+## Iris blades with edges of one radius cannot meet (2026-12-28)
+
+All blades of an iris turn by one angle θ, each about its own pin. Blade k + 1 seen from
+blade k does not turn then. Each of its points moves along a circle of radius
+`D = 2 · Rp · sin(π / N)`, the distance between two pins (`Rp` is the radius of the pin
+circle, `N` the count). `iris_hatch.aitna` uses this law three times:
+
+- **An edge that is an arc of radius `D` through the centre never closes its gap.** The
+  tip of the next blade runs along that arc. Measured on the meshes at nine apertures and
+  four sizes: the distance between two blades stays at the `clearance` within 0.02 mm. The
+  arc is necessary for the angle θ_open only. Beyond it the edge goes straight, or the
+  blades of a large `N` curl away from their pins and the arms cross.
+- **A cover for the gap must reach under the NEXT blade against the opening sense.** The
+  mirror image of that lip runs into its neighbour as soon as the iris moves.
+- **Flat blades that overlap in a cycle cannot cover the centre.** At the point where all
+  the tips meet, each blade would lie above the next. One blade must carry a cap.

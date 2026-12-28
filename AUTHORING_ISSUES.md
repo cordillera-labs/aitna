@@ -3044,3 +3044,253 @@ Each one is legal, and each one gives a wrong or a surprising result.
    its parts, so the asset is a kit of units on one plain part.
 4. **`B-SEAM` does not see a third part in the gap.** Two flanges with a deck plate
    between them read as a seat that missed by the thickness of the plate.
+
+---
+
+## AF-120 — the GLB holds one mesh for each copy of a stamped unit
+
+**Kind:** size of the export, no message · found while `iris_hatch` was rebuilt
+(2026-12-28) · Rust exporter (native and browser)
+
+**STATUS — OPEN, untriaged.**
+
+```
+arm = shape {
+  param turn: angle in 0..1 = 0
+  part foot_plate = cube(0.1)
+  part lever = cube(0.05) |> move((0, 0, 0.2))
+  joint j = hinge lever to:(axis(segment((0, 0, 0), (0, 0, 0.2)))) -> a = turn
+}
+top = shape {
+  param drive: ratio in 0..1 = 0
+  part arms = place(ring(count: 3, radius: 0.3)) of { arm(turn: drive) }
+}
+```
+
+`aitna export glb` writes six meshes for the two parts of `arm`, one per copy. The
+exporter bakes the place of each copy into its vertices, so the buffers differ and no
+later step can share them. glTF lets three nodes share one mesh. The cheatsheet calls the
+result of `place` an `InstancedMesh`. In `iris_hatch`, the seven blades without the cap
+are one shape of 0.24 MB, written seven times.
+
+**Proposed fix.** Keep the mesh of a stamped part in the axes of its unit, put the stamp
+into the node, and let equal parts share one `meshes` entry.
+
+---
+
+## AF-121 — `alpha` does not reach the GLB, so glass is opaque
+
+**Kind:** wrong material, silent · found with AF-120 (2026-12-28) · Rust exporter
+(native and browser)
+
+**STATUS — OPEN, untriaged.**
+
+```
+top = shape {
+  part pane = cube(1)
+  finish pane with: material(base_colour: (0.7, 0.8, 0.9), alpha: 0.2)
+}
+```
+
+The GLB material is `"alphaMode": "BLEND"` with `"baseColorFactor": [0.7, 0.8, 0.9, 1.0]`.
+The fourth number must be 0.2. `realize.rs` reads `alpha` into a local that only sets
+`alphaMode`. The IDE shows this GLB, so a window there hides what is behind it.
+`transmission` has no effect either (no `KHR_materials_transmission`).
+
+**What the hatch does instead.** The cover of its mechanism is a grating. `cover: 2` is
+the glass, and it is not the default for this reason only.
+
+**Proposed fix.** Write `alpha` into `baseColorFactor[3]`, and write the transmission
+extension.
+
+---
+
+## AF-122 — an `attach` of an array with no copies is a `B-DROP`
+
+**Kind:** false report · found with AF-120 (2026-12-28) · measured in Rust
+
+**STATUS — OPEN, untriaged.**
+
+```
+top = shape {
+  param n: count in 0..3 = 0
+  part base = cube(1)
+  part arms = place(ring(count: n, radius: 0.2)) of { arm() }     # `arm` of AF-120
+  attach arms to:((planar(normal: (0, 0, 1)) on base) @ center)
+}
+```
+
+With `n` at 0 the review says "part 'attach@12' dropped at eval — attach must name an
+already-declared part". `arms` is declared, and it is empty on purpose. A count of 0 is
+the only spelling for an optional rigged unit.
+
+**What the hatch does instead.** `actuator_bay` holds the ram and the motor, one with a
+count of 1 and one with a count of 0, and the hatch attaches the bay.
+
+**Proposed fix.** An attach of an empty array does nothing.
+
+---
+
+## AF-123 — the first frame in the IDE waits for 48 compiles of the animation
+
+**Kind:** speed · found with AF-120 (2026-12-28) · IDE and Rust
+
+**STATUS — OPEN, untriaged.** A param that is animated and that drives a joint costs one
+compile of the WHOLE asset for each of its samples. The IDE runs `session_tracks` with 24
+samples and then the GLB clip with 24 keys, both before the first frame
+(`pipeline-timings.mjs browser`, `calls.evaluate`). A material that reads the same param
+adds 24 more compiles. Measured on one machine:
+
+| asset | compiles | first frame |
+|---|---|---|
+| `portal_harbor_crane` | 49 | 6.95 s |
+| `iris_hatch`, an early version | 42 | 4.5 s |
+| the same, its lamps read `aperture` too | 66 | 6.7 s |
+| the same, without its `animate` line | 1 | 1.0 s |
+
+**Why the shortcut does not apply.** `compile::joint_rests` serves all the keys with one
+compile when `dof_reach::dof_only` accepts the param. It refuses the hatch twice. The
+param is an ARGUMENT of an instance (each blade is a stamped unit with its own joint),
+and its pose laws are `fn`s, because AF-64 moves the sizes of a law that reads them
+directly. An asset that stamps a rigged unit, as the cheatsheet asks, cannot take the
+shortcut. The only spelling that can is one hand-written part and joint per blade.
+
+**Proposed fix.** Draw the rest pose first, and bake the tracks and the clip after it.
+Then let `dof_only` follow a param through an instance argument into the DOF expression
+of the unit, and through the body of a pure `fn`.
+
+---
+
+## AF-124 — each source reference scans the source text from its start
+
+**Kind:** speed · found with AF-123 (2026-12-28) · Rust
+
+**STATUS — OPEN, untriaged.** `compile.rs::source_ref_value` calls `byte_to_linecol`
+twice for each part, joint and finish of each copy, and that function counts the lines
+from byte 0. In a profile of one compile of `iris_hatch` (`valgrind --tool=callgrind`),
+`source_ref_value` is 30 % of `compile_static_in`. The cost is the number of records times
+the size of the file, so a comment makes each compile slower. AF-123 multiplies it by 48.
+
+**Proposed fix.** One table of line starts per source, and a binary search.
+
+---
+
+## AF-125 — `B-ZFIGHT` takes 0.1 s for each pair of parts in one plane
+
+**Kind:** speed · found with AF-120 (2026-12-28) · Rust review
+
+**STATUS — OPEN, untriaged.** The eight blades of `iris_hatch` are flat plates in one
+plane that never touch. The standard review takes 3.7 s, and 0.4 s without the blades. A
+debugger stops in `exact2d::coincident_region` each time. The 28 pairs therefore cost
+about 0.12 s each, and sixteen blades have 120 pairs. The bounding boxes of two blades
+overlap, so a box test does not reject the pair.
+
+**Proposed fix.** Reject a pair with a float distance test of the two outlines before the
+exact sections.
+
+---
+
+## AF-126 — a `move` on a stamped rigged unit fails with "unsupported head"
+
+**Kind:** misleading message, and a gap between the checker and the compiler · found with
+AF-120 (2026-12-28) · measured in Rust
+
+**STATUS — OPEN, untriaged.**
+
+```
+top = shape {
+  part base = cube(1)
+  part arms = place(ring(count: 2, radius: 0.2)) of { arm() } |> move((0, 0, 1))   # `arm` of AF-120
+}
+```
+
+Both checkers accept it. The compile stops with `unsupported head 'arm'`, which does not
+name the `move`. The offset belongs in the `at:` of the ring.
+
+**Proposed fix.** Pose the copies, or refuse the pipe in the checkers and name the `at:`.
+
+---
+
+## AF-127 — an optional operand cannot have a finish of its own
+
+**Kind:** missing spelling · found with AF-120 (2026-12-28) · measured in Rust
+
+**STATUS — OPEN, untriaged.**
+
+```
+top = shape {
+  param capped: index in <0, 1> = 0
+  let body: Solid = cube(0.2)
+  let cap: Solid = weld(map(count: capped) of { k: index -> cube(0.1) |> move((0, 0, 0.12)) })
+  part unit = body ∪ cap
+  finish (faces from cap) with: material(base_colour: (1, 0, 0))
+}
+```
+
+With `capped` at 0 the finish gives `B-FINISH-EMPTY`. The operand is empty because the
+author said so. The hatch welds its optional cap to an operand that is always there, and
+paints that one.
+
+**Proposed fix.** No advisory when the operand itself denotes the empty solid.
+
+---
+
+## AF-128 — `B-SEAM` reads the bounding box of a ring as a full face
+
+**Kind:** false positive · found with AF-120 (2026-12-28) · both kernels state the rule on
+boxes; measured in Rust
+
+**STATUS — OPEN, untriaged.**
+
+```
+top = shape {
+  part collar = annulus(0.30, 0.34) |> extrude(0.01) |> move((0, 0, 0.03))
+  part housing = annulus(0.60, 0.70) |> extrude(0.01)
+}
+```
+
+"part 'collar' sits 0.0200 apart from 'housing' with aligned, overlapping faces". The two
+rings have no point above each other: the collar lies inside the hole. A machine of
+layers round one axis meets this for each pair of static rings. The first draft of the
+hatch had 94 of these reports.
+
+**Proposed fix.** Test the overlap on the outlines of the two faces, not on the boxes.
+
+---
+
+## AF-129 — `pipeline-timings.mjs browser` skips a program with an import
+
+**Kind:** gap in a tool · found with AF-123 (2026-12-28) · IDE tools
+
+**STATUS — OPEN, untriaged.** The crane, the hatch and the sensor tower are the heaviest
+programs, and the browser report leaves all of them out ("skipped"). `inline-imports.mjs`
+makes one file of a program and its imports, and the report could open that file.
+
+---
+
+## AF-130 — three points on one straight edge make a solid that no boolean accepts
+
+**Kind:** Rust realizer, loud · found by the random settings of `iris_hatch`
+(2026-12-28) · Rust (native and browser)
+
+**STATUS — OPEN, untriaged.**
+
+```
+t = shape {
+  part a = cube(0.02) ∪ (polygon([(0.1781187647900675, -0.06143060165152293),
+    (0.29354162937168454, -0.12359822834591748), (0.3704902057594292, -0.16504331280884718),
+    (0.05814857753743244, -0.013098526219469997)]) |> extrude(0.01) |> move((-0.86, 0, -0.05)))
+}
+```
+
+`aitna realize` stops with `boolean operand b self-intersects`. The polygon is simple. Its
+first three points lie on one line up to the rounding of `sin` and `cos`: the author
+computed them as points along a straight edge. The extrude alone builds, so the author sees
+the error only when a boolean reads the solid, and at some sizes only. In `iris_hatch`, 22 of 200
+random settings failed this way. With seven decimals in place of seventeen, it builds.
+
+**What the hatch does instead.** Its blade edge has no point inside the straight run.
+
+**Proposed fix.** Drop a contour point that is collinear with its neighbours within the
+float32 step, as `csg::drop_noise_vertices` does for the 2-D boolean.
+
