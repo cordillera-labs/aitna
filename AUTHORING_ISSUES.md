@@ -3120,3 +3120,244 @@ loft only, so the wall of a tube keeps the side that `bridge_rings` gives it.
 **Proposed fix.** Decide the front first. The list form has the front profile × ruling for a
 tube (op-sem §3.4), and Blender's result for two profiles is the outside. Then make both
 kernels agree.
+
+---
+
+## AF-100 — `max(a, b, c)` drops its third argument
+
+**Kind:** wrong value, silent · found while `solar_concentrator` was rebuilt
+(2026-12-28) · BOTH kernels, both checkers
+
+**STATUS — OPEN, untriaged.**
+
+```
+t = shape {
+  part a = cube(max(1, 2, 3))
+}
+```
+
+The cube has a side of 2. `min(3, 2, 1)` gives 2 as well. Both checkers report no
+diagnostic. The cheatsheet lists `min` and `max` and states no number of arguments.
+
+**What it cost.** The first radius of the mirror field was the maximum of three rules.
+The third rule keeps the mirrors of one ring apart, and it did not hold. The default was
+correct. The first random settings with 12 or 16 mirrors in the inner ring had mirrors that
+could meet in the sweep. No review of the default can show this.
+
+**What the asset does instead.** `max(max(a, b), c)`.
+
+**Proposed fix.** Fold over all the arguments, or refuse the third one with `E-ARG`.
+
+---
+
+## AF-101 — one edit evaluates the still parts of a scene 36 times
+
+**Kind:** compile time · found with AF-100 (2026-12-28) · Rust and browser
+
+**STATUS — OPEN, untriaged.** One edit of `solar_concentrator` in the IDE calls `evaluate`
+36 times: once for the IR, 24 times for the tracks and 11 times for the clip. Each call
+evaluates the whole shape. `drive` reaches the heliostats as an instance argument, so
+`dof_reach::dof_only` refuses the one compile that would serve all the keys. The evaluation
+is 80 % of the time to the first frame (2.4 s of 3.1 s, before the merge of #77; see AF-110). The tower, the tanks and the
+roads do not read `drive`, and they cost as much in each key as about 25 heliostats.
+
+**What the asset does instead.** It keeps two parts in the heliostat, it puts the still
+half of each stand in arrays of the main shape, and its clock rests at both ends of the day.
+The rest makes keys equal, and equal keys share one compile.
+
+**Proposed fix.** Let `dof_only` follow a param into the argument of an instance whose own
+DOF expressions are the only readers. Three compiles would then serve the edit.
+
+---
+
+## AF-102 — the cost of a part grows with its place in the file
+
+**Kind:** compile time, a surprise · found with AF-101 (2026-12-28) · Rust
+
+**STATUS — OPEN, untriaged.** `source_ref_value` (`compile.rs`) calls `byte_to_linecol` for
+both ends of each statement, and that function counts from the start of the text. A copy of a
+sub-shape does it again for each of its statements.
+
+The same 12 lines, 50 copies of a shape with one joint, measured with callgrind on
+`aitna compile`: 42 M instructions at the top of a file, and 120 M behind 250 lines of comment.
+In a 24 KB asset it is about 15 % of each compile.
+
+**What the asset does instead.** The heliostat stands first in the file. A longer header
+comment above it would make each edit slower.
+
+**Proposed fix.** Make the table of the line starts once for each source, and search it.
+
+---
+
+## AF-103 — a ring of literal numbers costs ten times a ring of floats
+
+**Kind:** compile time, a surprise · found with AF-101 (2026-12-28) · Rust
+
+**STATUS — OPEN, untriaged.** `place(ring(count: 60, radius: 1)) of { cube(0.01) }` costs
+148 M instructions in `aitna compile`. With `start: varpi / varpi - 1`, which is 0 as a
+float, it costs 16 M. The exact frames of the ring hold the cosines of 1/60 turn as algebraic
+numbers, and each copy multiplies them. The author sees no difference in the source and no
+message. `cube((0.3, 0.2, 0.01)) |> align(frame(…, normal: (-0.01, 0.01, 1)))` has the same
+cause.
+
+**Proposed fix.** Compute the exact chain of a ring frame only when a reader asks for it
+(`B-ZFIGHT`, the wire), or state the float spelling in the cheatsheet.
+
+---
+
+## AF-104 — the GLB holds one mesh for each copy
+
+**Kind:** file size · found with AF-100 (2026-12-28) · Rust GLB writer
+
+**STATUS — OPEN, untriaged.** `linear(count: 50, …) of { unit() }` with one sphere in `unit`
+writes 50 meshes and 48 000 stored triangles. The copies differ in their placement alone, but
+the writer puts the placement into the vertices. A combinator of plain solids is one part, and
+it stores all its copies too. In `solar_concentrator` the reflectors of one ring are one
+mesh, and the file holds each of them. An instance in the source is thus not an instance in
+the file, and a viewer cannot batch the draw calls.
+
+**Proposed fix.** Write the mesh in the frame of the part, key it on its content, and put the
+placement on the node.
+
+---
+
+## AF-105 — `B-SEAM` reads a ring of posts as one face
+
+**Kind:** false positive · found with AF-100 (2026-12-28) · measured in the Rust review
+
+**STATUS — OPEN, untriaged.**
+
+```
+seam = shape {
+  part base = disc(3) |> extrude(0.1) |> move((0, 0, -0.1))
+  part plate = disc(1) |> extrude(0.01)
+  part posts = place(ring(count: 8, radius: 2)) of { cube(0.2) |> move((0, 0, 0.16)) }
+  attach plate to:((planar(normal: (0, 0, 1)) on base) @ center)
+  attach posts to:((planar(normal: (0, 0, 1)) on base) @ center)
+}
+```
+
+`B-SEAM` says that the plate misses the posts by 0.05 and asks for an `attach` between
+them. The plate stands inside the ring and is 0.9 away from each post. The rule compares
+the bounding boxes of the two parts, and the box of the ring covers its empty middle.
+
+**What the asset does instead.** Each array has a detail that reaches the ground: an earth
+strap, a cable duct, a pipe shoe. The boxes then overlap and the rule does not fire.
+
+**Proposed fix.** Compare the boxes of the connected components.
+
+---
+
+## AF-106 — two parts on one host may overlap, and no review says so
+
+**Kind:** false negative · found with AF-100 (2026-12-28) · measured in the Rust review
+
+**STATUS — OPEN, untriaged.**
+
+```
+sib = shape {
+  part base = box((-1, -1, -0.1), (1, 1, 0))
+  part a = cube(0.4) |> move((0, 0, 0.2))
+  part b = cube(0.4) |> move((0.2, 0, 0.2))
+  attach a to:((planar(normal: (0, 0, 1)) on base) @ center)
+  attach b to:((planar(normal: (0, 0, 1)) on base) @ center)
+}
+```
+
+`a` and `b` overlap by half of their volume. Without the two `attach` lines, `B-OVERLAP`
+reports the pair at a depth of 0.2. With them, no tier reports it. The rule exempts a pair in one
+relation component, because a seat may sink into its host. Two guests of one host have no
+seat between them. A scene must attach everything to its ground to pass `B-FLOAT`, and then
+`B-OVERLAP` checks nothing in it.
+
+**What it hid.** A torque tube through solid bearings (0.016), pipes inside the tanks (0.010),
+wheels inside a chassis (0.008). An independent check of the exported mesh found them.
+
+**Proposed fix.** Exempt the pair of a guest and its host, and not the pair of two guests.
+
+---
+
+## AF-107 — `finish array.part` stops the reference on a nested array
+
+**Kind:** crash · found when `solar_concentrator` went to Blender (2026-12-28) · Blender
+backend only
+
+**STATUS — OPEN, untriaged.**
+
+```
+unit = shape {
+  part body = cube(0.1)
+  part cap = cube(0.05) |> move((0, 0, 0.075))
+}
+nest = shape {
+  part bank = map(count: 2) of { row: index -> place(ring(count: 3, radius: 1 + row)) of { k: index -> unit() } }
+  finish bank.cap with: material(base_colour: (1, 0, 0))
+}
+```
+
+`apply_finishes` (`render.py`) sorts the pairs `(copy index, object)`. The copy index is the
+outer one, so the three copies of a row have the same index, and Python compares two
+Blender objects: `TypeError: '<' not supported between instances of 'Object' and 'Object'`.
+Rust paints the caps.
+
+**What the asset does instead.** The heliostat finishes its own parts.
+
+**Proposed fix.** Sort on the whole index path of the name.
+
+---
+
+## AF-108 — a region finish on `array.part` paints the other parts too
+
+**Kind:** wrong output, silent · found with AF-107 (2026-12-28) · BOTH kernels
+
+**STATUS — OPEN, untriaged.** With the shapes of AF-107,
+`finish (planar(normal: (0, 0, 1)) on bank.body) with: red` paints the top of each `body` and the
+top of each `cap`. The target keeps `bank` and loses `body`. No diagnostic fires. The form
+without the part, `… on bank`, gives the same result and says what it does.
+
+It is also the cheapest way to paint one side of a part in each copy: it costs one selector
+for the field, and `finish (planar(…) on body)` in the sub-shape measures the part again in
+each copy. `solar_concentrator` writes `on heliostat_field.reflector` for its glass, and the caps
+of its bearings turn to glass too.
+
+**Proposed fix.** Keep the part name in the target, as the plain `finish bank.cap` does.
+
+---
+
+## AF-109 — a region finish on a whole array writes a key that the reference omits
+
+**Kind:** IR divergence · found by `ir_equiv` on `solar_concentrator` (2026-12-28) · Rust only
+
+**STATUS — OPEN, untriaged.** With the shapes of AF-107,
+`finish (planar(normal: (0, 0, 1)) on bank) with: red`: the target of the Rust wire has
+`"family": false`, and the reference writes no such key. With `on bank.body` the two wires are
+equal. The mesh and the materials are equal in both forms.
+
+**What the asset does instead.** It names the part.
+
+---
+
+## AF-110 — a clock that also feeds a material compiles each key a second time
+
+**Kind:** compile time · found by the browser timing of `solar_concentrator` after the merge of
+#77 (2026-12-28) · Rust and browser
+
+**STATUS — OPEN, untriaged.** `drive` turns the mirrors, and the glow of the receiver reads it
+(`emission_strength: 3.4 - 2.2 * shade_at(drive)`). Since #77 such a coupled channel is a
+`material` channel too. `anim::bake_material_clip` then compiles the whole shape at each key,
+and it does not read the phases that the tracks already compiled (`ClipCtx::phase_memo`).
+
+Measured in the browser, `node ide/tools/pipeline-timings.mjs browser`, one machine:
+
+| The glow | First frame | `evaluate` |
+|---|---|---|
+| a constant `3.4` | 3.7 s | 2.9 s |
+| reads `drive` | 5.7 s | 4.7 s |
+
+The GLB does not carry the result: glTF core has no material animation (`W-ANIM-MATERIAL`).
+
+**What the asset does instead.** Nothing. A glow that follows the light is the purpose of the
+clock, so the asset keeps it and pays 2 s.
+
+**Proposed fix.** Read the materials of a key from the same memo as its joints. The material
+pass can also wait until after the first frame.

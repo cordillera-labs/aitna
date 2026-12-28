@@ -234,11 +234,10 @@ fn the_overlay_is_opt_in_and_the_default_wire_is_untouched() {
     .expect("recorded compile");
 
     assert!(plain.instance_records.is_empty(), "the default compile records nothing");
-    assert_eq!(
-        rich.instance_records.len(),
-        45,
-        "3 rows + 36 mirrors + the receiver's own two distributions"
-    );
+    let field: Vec<_> = rich.instance_records.iter().filter(|r| r.path.starts_with("heliostat_field")).collect();
+    let mirrors = field.iter().filter(|r| r.callee.as_deref() == Some("heliostat")).count();
+    let rows = field.iter().filter(|r| r.provider.as_deref() == Some("map")).count();
+    assert_eq!((rows, mirrors), (3, 36), "one record for each row and for each mirror");
     assert!(
         !plain.to_wire().contains("instance_records"),
         "the default wire carries no `instance_records` key"
