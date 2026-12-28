@@ -3320,15 +3320,18 @@ not the cause: the same text written out twice gives the same areas.
 **Kind:** the first frame is slow · found while the hexapod was timed (2026-12-28) ·
 Rust kernel and IDE
 
-**STATUS — OPEN, untriaged.** `recompileTimed` (`ide/src/main.js`) awaits the tracks before
-it starts the realize. `channel_tracks_of` compiles the asset once per sample, 24 times
-for each coupled channel, and the first realize bakes the clip with 24 compiles more.
-`compile::joint_rests` serves all keys from one compile only when the param reaches the
+**STATUS — FIXED by #83.** The IDE draws the first frame before the tracks, and one compile
+serves all keys. The hexapod now has its first frame after 1.4 to 1.6 s, on the same 4 cores.
+
+The defect was this. `recompileTimed` (`ide/src/main.js`) awaited the tracks before
+it started the realize. `channel_tracks_of` compiled the asset once per sample, 24 times
+for each coupled channel, and the first realize baked the clip with 24 compiles more.
+`compile::joint_rests` served all keys from one compile only when the param reached the
 DOFs of DIRECT joints. The idiom of the cheatsheet for a gait,
-`leg(phase: drive + k * pi)`, passes the clock as an argument of an instance, so it takes
+`leg(phase: drive + k * pi)`, passes the clock as an argument of an instance, so it took
 the slow path.
 
-Measured in headless Chromium on 4 cores, first frame:
+Measured before the fix in headless Chromium on 4 cores, first frame:
 
 | asset | first frame | of it: tracks | first realize call | the mesh alone |
 |---|---|---|---|---|
@@ -3340,7 +3343,7 @@ One native compile of the hexapod takes about 130 ms. In a callgrind profile,
 `source_ref_value` has 25 % of the instructions, and `harvest_copy` spends most of the
 rest on serde round trips of `Geo` through `serde_json::Value`.
 
-**Proposed fix.** Any one of: evaluate the DOF expressions of an instance argument
+**The fix that the entry proposed.** Any one of: evaluate the DOF expressions of an instance argument
 without the geometry (`joint_rests` for instances); draw the mesh before the tracks
 arrive; share one set of compiles between the tracks and the clip.
 
