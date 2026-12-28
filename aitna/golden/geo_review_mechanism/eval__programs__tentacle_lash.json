@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "root",
+    "seg0",
+    "seg1",
+    "seg2",
+    "seg3"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/tentacle_lash.aitna",
+  "shape": "tentacle_lash",
+  "tier": "mechanism"
+}

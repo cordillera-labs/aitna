@@ -92,7 +92,7 @@ fn usage() -> ExitCode {
          aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
-         aitna review --json [--tier=T] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (B-* advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism)\n  \
+         aitna review --json [--tier=T] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (B-* advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune B-CLASH)\n  \
          aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--timings[=PATH]]\n  \
                                export glTF 2.0 with geometry, materials, and animation\n  \
                                (--timings: the stage times as JSON, on stderr or in PATH)\n  \
@@ -366,6 +366,31 @@ fn cmd_review(args: &[String]) -> ExitCode {
         eprintln!("aitna: unknown review tier {tier_arg:?}");
         return ExitCode::from(2);
     };
+    let mut opts = aitna_core::review::Options::default();
+    for a in args {
+        // `N` or `N,M`: the samples of the animation, and of the domain box.
+        if let Some(v) = a.strip_prefix("--clash-samples=") {
+            let ns: Option<Vec<usize>> = v.split(',').map(|n| n.trim().parse().ok()).collect();
+            opts.clash_samples = match ns.as_deref() {
+                Some([path]) if *path >= 2 => {
+                    aitna_core::review::ClashSamples { path: *path, ..opts.clash_samples }
+                }
+                Some([path, domain]) if *path >= 2 => {
+                    aitna_core::review::ClashSamples { path: *path, domain: *domain }
+                }
+                _ => {
+                    eprintln!("aitna: --clash-samples={v:?}: write N or N,M with N of at least 2");
+                    return ExitCode::from(2);
+                }
+            };
+        } else if let Some(v) = a.strip_prefix("--clash-ceiling=") {
+            let Ok(n) = v.parse() else {
+                eprintln!("aitna: --clash-ceiling={v:?}: write a whole number of contact triangles");
+                return ExitCode::from(2);
+            };
+            opts.clash_ceiling = Some(n);
+        }
+    }
     let mut sink = args.iter().rev().find_map(|a| TimingsSink::parse(a));
     let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     if paths.is_empty() {
@@ -375,7 +400,7 @@ fn cmd_review(args: &[String]) -> ExitCode {
     // goes to its own sink, never into the envelope.
     let mut one = |file: &Path, rel: &str| {
         let (env, t) = aitna_core::timings::collect(aitna_core::timings::native_clock, || {
-            review_file_envelope(file, rel, tier)
+            review_file_envelope(file, rel, tier, opts)
         });
         if let Some(sink) = sink.as_mut() {
             sink.push("review", rel, &t.to_json());
@@ -414,6 +439,7 @@ fn review_file_envelope(
     path: &Path,
     rel: &str,
     tier: aitna_core::review::Tier,
+    opts: aitna_core::review::Options,
 ) -> serde_json::Value {
     use aitna_core::ast::StmtKind;
 
@@ -477,7 +503,7 @@ fn review_file_envelope(
         resolver: &resolver,
     };
     let reviewed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        aitna_core::review::review(&ir, body, tier, &declines, Some(&motion))
+        aitna_core::review::review(&ir, body, tier, &declines, Some(&motion), opts)
     }));
     let out = match reviewed {
         Ok(r) => r,

@@ -2829,3 +2829,47 @@ differ between the two realizers:
 
 **The exit:** align the first corner of the bevel corner fill with Blender's, and
 carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases.
+
+## The PYTHON `B-CLASH` has defects that the port does not copy (2026-12-28)
+
+`render.py::clash_advisories`. `grammar_freeze/clash_divergences.json` pins each
+row they cause, by reason. The port is the reference for the fix.
+
+1. **It misses deep clashes.** `_probe_depth` reads about 220 probes for each part.
+   `block_and_tackle` has 150 link pairs 0.008 deep that it does not report.
+2. **It drops a pair that overlaps at rest**, so the motion of that pair is never
+   graded. The ruled baseline is the depth change over rest.
+3. **It under-reads a rest depth**, and then reports a pair whose depth is constant
+   (3 rows at each rung).
+4. **It returns early when the entry shape declares no `animate` line**, so a channel
+   of an instanced sub-shape is never swept (`station_clock`).
+5. **It swallows every exception and returns an empty list**, which reads as clean.
+6. **Its sampling can hold a channel still** (RESEARCH). The port shares this one, and
+   announces it. The fix is one law in both kernels.
+7. **`B-DETACH` runs only for `--geo-check intensive`.** `render.py::main` compares the
+   string, so `animation` (its documented name) and `mechanism` skip it silently.
+
+**Exit:** give the reference `_overlap_depth`, the rest depth of
+`review/clash.rs::rest_depth` and the coprime sample count, re-bake the two motion
+trees, and delete the pins.
+
+## `B-OVERLAP` trusts one parity walk (2026-12-28)
+
+RESEARCH, "The parity walk calls a point in the air inside", has the mechanism.
+`B-CLASH` confirms its witness. `B-OVERLAP` does not, in either kernel. No corpus
+row is known to be wrong. **Exit:** confirm the witness in both kernels in one change.
+
+## A faceted wheel can clash with the ground that it rolls on (2026-12-28)
+
+A wheel of `n` facets that rests on a facet turns a vertex down into the ground by
+`r · (1 − cos(π/n))`. That is over the `mechanism` tolerance, so both kernels can
+report a wheel that only rolls. No corpus asset shows it. **Exit:** the exact curve
+of a turned body (agent-plans/2026-08-01-resolution-invariant-denotation.md).
+
+## The browser review realizes each part again (2026-12-28)
+
+The review worker compiles and realizes the design a second time, because a wasm
+instance does not share its memory with the build worker. A design whose realize
+or `B-ZFIGHT` takes longer than 30 s (`coral_heatsink`, `scatter_dist_probe`) gets
+"review not run", and the pill says so. **Exit:** the stage caches of the live-edit
+plan, step 3.

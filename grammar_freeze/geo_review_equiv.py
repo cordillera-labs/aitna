@@ -13,7 +13,11 @@ than the geometry they were read off.
 
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py            # the matrix
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --tier animation
-    #   the SECOND rung: its own golden tree, its own baseline, four more codes
+    #   the SECOND rung: its own golden tree, its own baseline, five more codes
+    PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --tier mechanism
+    #   the THIRD rung: `B-CLASH` over the whole DOF domain box, and nothing else
+    PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --clash-samples 7 --tier animation
+    #   needs Blender: both kernels LIVE at another sample count (no golden)
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --verbose  # + every divergence
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --gate     # ratchet, CI contract
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --update-baseline
@@ -164,20 +168,23 @@ TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
 # asks only the ANIMATED hinges there, so the two rungs are different questions,
 # not a subset). One merged record would instead have made every consumer read a
 # tier key it does not have today.
-TIERS = ("standard", "animation")
+#
+# `mechanism` asks `B-CLASH` a third question: the poses of the whole DOF domain
+# box, at surface tolerance. Every other code answers there as it does at
+# `animation`, so this tree grades and holds `B-CLASH` alone.
+TIERS = ("standard", "animation", "mechanism")
 
 # The codes the port implements at the standard rung. Grow it in the commit that
 # ports the code — never to make a red run green.
 STANDARD_CODES = ("B-EMPTY", "B-FLOAT", "B-ZFIGHT", "B-SEAT-APPROX", "B-SEAT",
                   "B-DROP", "B-FINISH-EMPTY", "B-FINISH-AMBIGUOUS", "B-CARRY")
 
-# What the animation rung ADDS. The reference runs these four from `animation`
+# What the animation rung ADDS. The reference runs these five from `animation`
 # up, so only the animation tree can grade them.
-ANIMATION_CODES = ("B-LOOSE", "B-SEAM", "B-HIDDEN", "B-OVERLAP")
+ANIMATION_CODES = ("B-LOOSE", "B-SEAM", "B-HIDDEN", "B-OVERLAP", "B-CLASH")
 
 # The codes the reference runs at a rung this port has NOT reached, per tier.
-# `B-CLASH` sweeps the declared animation path; `B-DETACH` and
-# `B-DECAL-DIST-CYL` are the remaining debts. All stay out of the graded set
+# `B-DETACH` and `B-DECAL-DIST-CYL` are the remaining debts. All stay out of the graded set
 # through `PORTED_CODES` rather than being listed here. This map names the
 # opposite case: a code the port DOES implement that the tree cannot grade.
 _UNGRADED_AT = {
@@ -186,6 +193,9 @@ _UNGRADED_AT = {
                     "animation`"
                  for c in ANIMATION_CODES},
     "animation": {},
+    "mechanism": {c: "the `animation` tree grades it; the rule asks the same "
+                     "question at both rungs"
+                  for c in STANDARD_CODES + ANIMATION_CODES if c != "B-CLASH"},
 }
 
 # Set by `configure_tier` — the module default is the standard rung.
@@ -194,6 +204,8 @@ GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "geo_review")
 INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "geo_review_baseline.json")
+CLASH_PINS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "clash_divergences.json")
 PORTED_CODES = STANDARD_CODES
 
 
@@ -210,10 +222,29 @@ def configure_tier(tier: str) -> None:
     INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
     BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                  f"geo_review_baseline{suffix}.json")
-    PORTED_CODES = STANDARD_CODES + (ANIMATION_CODES if tier != "standard"
-                                     else ())
+    PORTED_CODES = {"standard": STANDARD_CODES,
+                    "animation": STANDARD_CODES + ANIMATION_CODES,
+                    "mechanism": ("B-CLASH",)}[tier]
     UNGRADED_CODES = dict(_UNGRADED_AT[tier])
-    KNOWN_DIVERGENCES = dict(_KNOWN_AT[tier])
+    KNOWN_DIVERGENCES = {**_KNOWN_AT.get(tier, {}), **clash_pins(tier)}
+
+
+def clash_pins(tier: str) -> dict:
+    """The `B-CLASH` pins of one rung, from `clash_divergences.json`:
+    `{tier: {rel: {reason: [[part, part], …]}}}`. They live in a data file
+    because one chain hoist holds 150 of them. The contract is that of every
+    other pin: the reason is a key of `DIVERGENCE_REASONS`, and a pin that no
+    longer fires fails the gate."""
+    with open(CLASH_PINS_PATH) as fh:
+        table = json.load(fh)["pins"].get(tier, {})
+    out = {}
+    for rel, by_reason in table.items():
+        for reason, pairs in by_reason.items():
+            if reason not in DIVERGENCE_REASONS:
+                raise SystemExit(f"{CLASH_PINS_PATH}: unknown reason {reason!r}")
+            for pr in pairs:
+                out[(rel, "B-CLASH", tuple(sorted(pr)))] = reason
+    return out
 
 # The two finish codes, together. `finish_errors` on the Rust side excuses
 # exactly these and nothing else: the port declines a construct the reference
@@ -240,6 +271,37 @@ _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s re
 # that the port does not reproduce. Delete an entry the day its reason is fixed
 # — a pin that no longer fires is itself a gate failure (`stale_known`).
 DIVERGENCE_REASONS = {
+    "clash-probe-miss":
+        "`B-CLASH`, the port alone: the pair is CLEAR at rest and motion "
+        "drives it deeper than the threshold. The reference measures the depth "
+        "on about 220 surface probes for each part (`_probe_depth`), and no "
+        "probe lands deep enough. The port reads the exact `pen` of "
+        "`B-OVERLAP`. Measured on `block_and_tackle`, whose chain links pass "
+        "through each other when the hoist runs: 0.0080 deep at a threshold of "
+        "0.0026. A dense sampling of the intersection volume on BLENDER's own "
+        "meshes, at the same pose, agrees with the port. The exit is the exact "
+        "measure in the reference (`_overlap_depth`).",
+    "clash-rest-dropped":
+        "`B-CLASH`, the port alone: the pair overlaps at rest, and motion "
+        "drives it deeper by more than the threshold. The reference DROPS a "
+        "pair whose rest depth is over the threshold, so it never grades the "
+        "motion. The ruled baseline is the depth CHANGE over rest (DECISIONS, "
+        "`Zero errors and warnings is an achievable state`). Measured on "
+        "`tower_crane`: the trolley sits 0.05 in the boom and travels to 0.11. "
+        "The exit is the ruled baseline in the reference.",
+    "clash-rest-misread":
+        "`B-CLASH`, the reference alone: the pair overlaps at rest at (nearly) "
+        "the depth that the motion reaches, so the motion creates nothing. The "
+        "surface probes under-read the rest depth, and the reference takes the "
+        "pair for clear. Measured on `solar_concentrator`: a heliostat fork is "
+        "0.040 deep in its reflector at rest and in every pose. The exit is a "
+        "true rest depth in the reference (`review/clash.rs::rest_depth`).",
+    "clash-nested-channel":
+        "`B-CLASH`, the port alone: the only channel belongs to an instanced "
+        "sub-shape. `clash_advisories` returns early when the entry shape "
+        "declares no `animate` line of its own, before `resolve_channels` "
+        "could find the channel. Measured on `station_clock`: the clock hand "
+        "sweeps through the pillar. The exit is that early return.",
     "tangency":
         "a ZERO-CLEARANCE contact, which the two kernels resolve differently. "
         "The parts touch exactly — no interpenetration, and no VERTEX of "
@@ -857,7 +919,9 @@ def _golden_of(rec: dict) -> dict:
         "shape": rec.get("shape"),
         "tier": rec.get("tier", TIER),
         "parts": rec.get("parts", []),
-        "advisories": rec.get("advisories", []),
+        # The mechanism tree holds the codes it grades and no copy of the rest.
+        "advisories": [a for a in rec.get("advisories", [])
+                       if TIER != "mechanism" or a["code"] in PORTED_CODES],
         "islands": rec.get("islands"),
         "pieces": rec.get("pieces"),
         "eval_skips": rec.get("eval_skips", []),
@@ -877,7 +941,7 @@ def load_goldens() -> dict:
 
 # =============================================================== Rust side ==
 
-def rust_reviews(rels: list[str]) -> tuple[dict, str | None]:
+def rust_reviews(rels: list[str], extra=()) -> tuple[dict, str | None]:
     """({rel: envelope}, unavailable_reason) from `aitna review --json`.
 
     `cwd=REPO` and FILE arguments, so the envelope's `path` comes back as the
@@ -895,7 +959,8 @@ def rust_reviews(rels: list[str]) -> tuple[dict, str | None]:
         return {}, "no Rust `aitna` binary (build it: cd rust && cargo build)"
     RB.assert_fresh(binary, "geo_review_equiv")
     try:
-        out = subprocess.run([binary, "review", "--json", f"--tier={TIER}", *rels],
+        out = subprocess.run([binary, "review", "--json", f"--tier={TIER}", *extra,
+                              *rels],
                              cwd=REPO, capture_output=True, text=True,
                              check=False, timeout=1800)
     except (OSError, subprocess.TimeoutExpired) as ex:
@@ -1173,6 +1238,36 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
     return counts, findings
 
 
+def live_clash(samples: int, only: str | None) -> int:
+    """`--clash-samples N`: both kernels LIVE at another sample count, `B-CLASH`
+    alone. The count is a PARAMETER of the contract, so the agreement must not
+    depend on the default (TODO, the `B-CLASH` ruling). Grades nothing: it prints
+    the shared rows and each side's own, with the port's rest depth, which names
+    the class of the row. Needs Blender."""
+    rels = [r for r in target_files() if only is None or only in r]
+    os.environ["AITNA_CLASH_SAMPLES"] = str(samples)
+    recs = run_bake(rels)
+    envs, unavailable = rust_reviews(rels, [f"--clash-samples={samples}"])
+    if unavailable:
+        print(unavailable, file=sys.stderr)
+        return 2
+    both = 0
+    for rel in rels:
+        ref = {tuple(a["parts"]) for a in recs.get(rel, {}).get("advisories", [])
+               if a["code"] == "B-CLASH"}
+        port = {tuple(sorted(c["parts"])): c
+                for c in envs.get(rel, {}).get("clashes", [])}
+        both += len(ref & set(port))
+        for pr in sorted(ref - set(port)):
+            print(f"  {rel}: reference only {list(pr)}")
+        for pr in sorted(set(port) - ref):
+            c = port[pr]
+            print(f"  {rel}: port only {list(pr)} depth {c['depth']:.5f}, "
+                  f"rest {c['rest']:.5f}")
+    print(f"B-CLASH at {samples} samples, tier {TIER}: {both} shared rows")
+    return 0
+
+
 def verdict(gate: bool, bad: list, stale_known: int, fail: int) -> int:
     """The exit code `main()` returns for the graded (non-`--update-baseline`,
     non-`--bake-*`) path, factored out so `selftest()` can pin its corners
@@ -1216,8 +1311,13 @@ def main() -> int:
     ap.add_argument("--tier", default="standard", choices=list(TIERS),
                     help="which rung's golden tree to bake or grade")
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--clash-samples", type=int, default=None,
+                    help="grade nothing: run B-CLASH live on both sides at this "
+                         "sample count (needs Blender)")
     a = ap.parse_args()
     configure_tier(a.tier)
+    if a.clash_samples is not None:
+        return live_clash(a.clash_samples, a.only)
 
     if a.selftest:
         from grammar_freeze import bake_cache as BC

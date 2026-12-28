@@ -3369,7 +3369,7 @@ function showReview() {
     el.title = `the geometry review gave no answer, so nothing was measured: ${st.reason}`;
   } else {
     el.className = "pill warn";
-    el.textContent = `⚠ ${missed.length} not measured`;
+    el.textContent = `⚠ ${missed.length} check${missed.length > 1 ? "s" : ""} incomplete`;
     el.title = missed.map((n) => `${n.code} (${n.reason}): ${n.msg}`).join("\n\n");
   }
 }
@@ -3392,7 +3392,12 @@ function dropCoreReview() {
 }
 
 // Review the model on screen with the Rust core. Never awaited by a build.
-function runCoreReview(source, path, params, overlays, tier, isCurrent) {
+//
+// `coreReviewSeq` alone decides whether the answer is stale: it moves when a
+// foreground frame replaces the model. The build generation does not serve here.
+// A geometry channel that plays starts a background build for each frame, and
+// those builds would drop every answer.
+function runCoreReview(source, path, params, overlays, tier) {
   dropCoreReview();
   if (!reviewClient.worker) spawnClient(reviewClient);
   const seq = coreReviewSeq;
@@ -3400,7 +3405,7 @@ function runCoreReview(source, path, params, overlays, tier, isCurrent) {
   coreReviewState = { state: "running" };
   showReview();
   coreReviewDone = coreReview(source, path, params, overlays, tier).then((r) => {
-    if (seq !== coreReviewSeq || !isCurrent()) return;
+    if (seq !== coreReviewSeq) return;
     coreReviewState = r.ok
       ? { state: "done", tier, advisories: r.value.advisories || [], not_run: r.value.not_run || [] }
       : { state: "failed", reason: r.error || "no answer" };
@@ -4120,7 +4125,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     // frame has the same geometry, and an edit often replaces it.
     const reviewFinal = () => {
       if (local && !background) {
-        runCoreReview(source, corePath(want), paramVals, overlays, requestedLintTier, requestIsCurrent);
+        runCoreReview(source, corePath(want), paramVals, overlays, requestedLintTier);
       }
     };
     await showModel(buf, review, { ...show, final, stage: "mesh" });

@@ -706,7 +706,9 @@ pub fn review_module(
             base_dir: Some(base_dir.as_path()),
             resolver: &resolver,
         };
-        let out = aitna_core::review::review(&ir, body, tier, &declines, Some(&motion));
+        let out = aitna_core::review::review(
+            &ir, body, tier, &declines, Some(&motion), Default::default(),
+        );
         Ok(out.envelope(path, shape, tier))
     })
 }

@@ -344,6 +344,23 @@ hinge = shape {
 }
 `;
 
+// A channel that rebuilds the geometry: the subject of `B-DETACH`, which the
+// Rust core does not have.
+const GROWING_BLOCK = `
+grower = shape {
+  param grow: ratio in 0..1 = 0
+  part base = cube((1, 1, 0.1))
+  part block = cube((0.2, 0.2, 0.2)) |> move((grow, 0, 0.15))
+  animate grow loop
+}
+`;
+
+const setDesign = async (page, src, shape) => {
+  await page.evaluate((text) => window.__ideTest.setSource(text), src);
+  await page.waitForFunction((want) => window.__ideTest.getState().asset?.shape === want,
+    shape, { timeout: 60_000 });
+};
+
 const reviewed = (page, tier) => page.waitForFunction((want) => {
   const s = window.__ideTest.getState();
   return s.lintTier === want && s.coreReview?.state === "done" && s.coreReview.tier === want;
@@ -354,12 +371,20 @@ test("the static page runs the physical review at the selected tier and says wha
     const page = await harness.newPage(t);
     await openExample(page, "hexapod.aitna", "hexapod");
     await reviewed(page, "standard");
-    await page.evaluate((src) => window.__ideTest.setSource(src), CLASHING_HINGE);
-    await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "hinge",
-      null, { timeout: 60_000 });
+    await setDesign(page, CLASHING_HINGE, "hinge");
     await reviewed(page, "standard");
+    const clashes = () => page.evaluate(() => window.__ideTest.getState().review.advisories
+      .filter((a) => a.code === "B-CLASH").map((a) => a.parts));
+    assert.deepEqual(await clashes(), [], "the standard tier does not ask for a clash");
     await page.selectOption("#lint-tier-select", "animation");
     await reviewed(page, "animation");
+    assert.deepEqual(await clashes(), [["arm", "post"]]);
+    assert.equal(await page.evaluate(() => window.__ideTest.getState().pillReview), "",
+      "a complete review shows no pill");
+
+    await setDesign(page, GROWING_BLOCK, "grower");
+    await page.waitForFunction(() => window.__ideTest.getState().pillReview.includes("incomplete"),
+      null, { timeout: 60_000 });
     const state = await page.evaluate(() => ({
       ...window.__ideTest.getState(),
       saved: localStorage.getItem("aitna-ide-lint-tier"),
@@ -373,9 +398,9 @@ test("the static page runs the physical review at the selected tier and says wha
     assert.equal(state.mobile, "animation");
     // Either the rule answered or the page says that it did not. Silence on
     // both is the defect.
-    assert.deepEqual(state.coreReview.not_run.map((n) => n.code), ["B-CLASH"]);
-    assert.match(state.pillReview, /1 not measured/);
-    assert.match(state.title, /B-CLASH/);
+    assert.deepEqual(state.coreReview.not_run.map((n) => n.code), ["B-DETACH"]);
+    assert.match(state.pillReview, /1 check incomplete/);
+    assert.match(state.title, /B-DETACH \(not-ported\)/);
   });
 
 test("multi-material reflector primitives retain correct culling bounds while posed",

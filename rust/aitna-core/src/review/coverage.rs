@@ -29,6 +29,14 @@ pub enum Reason {
     NotPorted,
     /// The rule needs the source program, and the caller gave only the IR.
     NoSource,
+    /// The work ceiling of the tier refused a part of the measurement.
+    Budget,
+    /// The sample count reads a motion at too few of its phases.
+    Sampling,
+    /// A DOF declares no domain, so its reachable range is unknown.
+    NoDomain,
+    /// The measurement itself failed.
+    Error,
 }
 
 impl Reason {
@@ -37,7 +45,16 @@ impl Reason {
         match self {
             Reason::NotPorted => "not-ported",
             Reason::NoSource => "no-source",
+            Reason::Budget => "budget",
+            Reason::Sampling => "sampling",
+            Reason::NoDomain => "no-domain",
+            Reason::Error => "error",
         }
+    }
+
+    /// The rule gave a verdict on a part of its subject.
+    fn partial(self) -> bool {
+        matches!(self, Reason::Budget | Reason::Sampling | Reason::NoDomain)
     }
 }
 
@@ -50,6 +67,8 @@ pub struct NotRun {
     pub reason: Reason,
     /// One sentence for a person: what was not measured, and on what subject.
     pub msg: String,
+    /// The part pairs left out, when the rule is about pairs and measured some.
+    pub pairs: Vec<[String; 2]>,
 }
 
 impl NotRun {
@@ -59,12 +78,14 @@ impl NotRun {
             "code": self.code,
             "reason": self.reason.word(),
             "msg": self.msg,
+            "pairs": self.pairs,
         })
     }
 
     /// The line a command-line front end prints on stderr.
     pub fn line(&self) -> String {
-        format!("{} NOT MEASURED ({}): {}", self.code, self.reason.word(), self.msg)
+        let what = if self.reason.partial() { "NOT FULLY MEASURED" } else { "NOT MEASURED" };
+        format!("{} {what} ({}): {}", self.code, self.reason.word(), self.msg)
     }
 }
 
@@ -133,30 +154,35 @@ pub(super) fn unported(ir: &AssetIR, tier: Tier, channels: Option<&[Channel]>) -
                 "{walls} finish(es) distribute a decal on a cylinder wall, and this core \
                  paints nothing there and has no rule that reports it"
             ),
+            pairs: Vec::new(),
         });
     }
     if tier < Tier::Animation {
         return out;
     }
-    // A joint moves at the `mechanism` rung whatever the program animates. At
-    // the `animation` rung it moves when a channel reaches a joint; without a
-    // resolved channel list, any declared channel counts.
-    let animated = match channels {
-        Some(chs) => chs
-            .iter()
-            .any(|c| c.bucket == Bucket::Coupled || direct_joint(ir, &c.name).is_some()),
-        None => !ir.channels.is_empty(),
-    };
-    let moves = !ir.joints.is_empty() && (tier >= Tier::Mechanism || animated);
     match channels {
         None => {
-            if !ir.channels.is_empty() {
+            // A joint moves at the `mechanism` rung whatever the program animates.
+            // Below it, any declared channel can be the one that moves a joint.
+            let animated = !ir.channels.is_empty();
+            if !ir.joints.is_empty() && (tier >= Tier::Mechanism || animated) {
+                out.push(NotRun {
+                    code: "B-CLASH".into(),
+                    reason: Reason::NoSource,
+                    msg: "the caller gave no source program, so the motion of the joints is \
+                          unknown"
+                        .into(),
+                    pairs: Vec::new(),
+                });
+            }
+            if animated {
                 out.push(NotRun {
                     code: "B-DETACH".into(),
                     reason: Reason::NoSource,
                     msg: "the caller gave no source program, so the channels that rebuild \
                           the geometry are unknown"
                         .into(),
+                    pairs: Vec::new(),
                 });
             }
         }
@@ -171,20 +197,10 @@ pub(super) fn unported(ir: &AssetIR, tier: Tier, channels: Option<&[Channel]>) -
                          does not check that a moving part stays on its mount",
                         geom.join(", ")
                     ),
+                    pairs: Vec::new(),
                 });
             }
         }
-    }
-    if moves {
-        out.push(NotRun {
-            code: "B-CLASH".into(),
-            reason: Reason::NotPorted,
-            msg: format!(
-                "{} joint(s) can move, and this core does not check that parts pass \
-                 through each other in motion",
-                ir.joints.len()
-            ),
-        });
     }
     out
 }
@@ -210,10 +226,20 @@ fn distributed_wall_decals(ir: &AssetIR) -> usize {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::review::{review, Review};
+    use crate::review::{review, Options, Review};
 
     /// Review the last shape of `src`, with or without its [`Motion`].
     pub(in crate::review) fn run(src: &str, tier: Tier, with_motion: bool) -> Review {
+        run_with(src, tier, with_motion, Options::default())
+    }
+
+    /// [`run`] with the knobs of the review.
+    pub(in crate::review) fn run_with(
+        src: &str,
+        tier: Tier,
+        with_motion: bool,
+        opts: Options,
+    ) -> Review {
         let program = crate::parse(src).expect("fixture must parse");
         let (name, body) = program
             .iter()
@@ -239,7 +265,7 @@ pub(super) mod tests {
             base_dir: None,
             resolver: &resolver,
         };
-        review(&ir, body, tier, &[], with_motion.then_some(&motion))
+        review(&ir, body, tier, &[], with_motion.then_some(&motion), opts)
     }
 
     fn rows(r: &Review) -> Vec<(&str, Reason)> {
