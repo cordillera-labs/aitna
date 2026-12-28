@@ -102,6 +102,17 @@ fn usage() -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    // A debug switch of the evaluator (`aitna_core::fn_memo`): the output is the
+    // same in each mode, and `verify` panics where a kept result is wrong.
+    match std::env::var("AITNA_FN_MEMO").as_deref() {
+        Err(_) | Ok("on") => {}
+        Ok("off") => aitna_core::fn_memo::set_mode(aitna_core::fn_memo::Mode::Off),
+        Ok("verify") => aitna_core::fn_memo::set_mode(aitna_core::fn_memo::Mode::Verify),
+        Ok(other) => {
+            eprintln!("aitna: AITNA_FN_MEMO is on, off or verify, not {other:?}");
+            return ExitCode::from(2);
+        }
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
         return usage();

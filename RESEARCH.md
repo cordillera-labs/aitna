@@ -6521,3 +6521,26 @@ and CPU time.
   additions, so 4,563 calls were 9 % of the instructions.
 - **Compare the PARTS of two rationals in a test, not the values.** The wire
   writes the numerator and the denominator, and `new_raw` does not reduce them.
+
+## A memo of `fn` calls: what an arguments-only key gets wrong (2026-12-28)
+
+Each point has a program in the tests of `aitna-core/src/fn_memo.rs`, and the
+arguments-only key gives a wrong result for each.
+
+- **`Num`'s `==` compares the f64 alone.** `1/10` and the INEXACT `0.1` are equal,
+  and `f(x) = 3 * x` gives `3/10` for one and an f64 for the other. `0.0` and
+  `-0.0` are equal too, and `atan2` tells them apart.
+- **Scope is dynamic in the Rust evaluator.** A free name of a shape-level `fn`
+  reads a caller's local before the shape's `let`. A block-local `fn` also
+  replaces the callee of a shape-level `fn` that the block calls.
+- **A kept call must still note its reads.** Without the note, a `let` that took a
+  kept result does not depend on the part it measures, and it stays at the old
+  place after the seat bake.
+- **The first read of a defaulted `param` notes nothing and the second read notes
+  the name.** `lookup` finds the memo entry on the second read. A replay must do
+  what the SECOND evaluation does.
+- **The committed corpus repeats 23 pure calls in 430 shapes.** It shows that the
+  memo changes no asset, and it does not test the memo. The random programs do.
+- **`error` text can hold a `Debug` dump whose order is random.**
+  `sem_cases/frameset_part_ring.aitna` prints a `HashMap` of a field's reduction
+  table, so two runs of ONE binary differ. Compare such a pair as a multiset.
