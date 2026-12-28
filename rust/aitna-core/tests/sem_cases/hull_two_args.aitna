@@ -1,0 +1,1 @@
+d = hull(cube(1), sphere(1))

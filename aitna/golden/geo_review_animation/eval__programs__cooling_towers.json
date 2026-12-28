@@ -1,28 +1,21 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "plinth"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "tower_a__beacon_top__lens"
       ],
       "suppressed": false
     },
     {
-      "code": "B-HIDDEN",
+      "code": "I-HIDDEN",
       "parts": [
         "tower_b__beacon_top__lens"
       ],
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_a__base_ring",
         "tower_a__chimney"
@@ -30,7 +23,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_a__base_ring",
         "tower_a__hazard_collar"
@@ -38,7 +31,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_a__beacon_top__housing",
         "tower_a__beacon_top__stalk"
@@ -46,7 +39,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_a__beacon_top__stalk",
         "tower_a__chimney"
@@ -54,7 +47,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_a__chimney",
         "tower_a__crown_lip"
@@ -62,7 +55,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_a__chimney",
         "tower_a__hazard_collar"
@@ -70,7 +63,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_a__chimney",
         "tower_a__pipe_band_a"
@@ -78,7 +71,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_a__chimney",
         "tower_a__pipe_band_b"
@@ -86,7 +79,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_a__chimney",
         "tower_a__pipe_band_c"
@@ -94,7 +87,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_a__chimney",
         "tower_a__walkway_high"
@@ -102,7 +95,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_a__chimney",
         "tower_a__walkway_low"
@@ -110,7 +103,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_a__chimney",
         "tower_a__walkway_mid"
@@ -118,7 +111,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_b__base_ring",
         "tower_b__chimney"
@@ -126,7 +119,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_b__base_ring",
         "tower_b__hazard_collar"
@@ -134,7 +127,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_b__beacon_top__housing",
         "tower_b__beacon_top__stalk"
@@ -142,7 +135,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_b__beacon_top__stalk",
         "tower_b__chimney"
@@ -150,7 +143,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_b__chimney",
         "tower_b__crown_lip"
@@ -158,7 +151,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_b__chimney",
         "tower_b__hazard_collar"
@@ -166,7 +159,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_b__chimney",
         "tower_b__pipe_band_a"
@@ -174,7 +167,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_b__chimney",
         "tower_b__pipe_band_b"
@@ -182,7 +175,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_b__chimney",
         "tower_b__pipe_band_c"
@@ -190,7 +183,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_b__chimney",
         "tower_b__walkway_high"
@@ -198,7 +191,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_b__chimney",
         "tower_b__walkway_low"
@@ -206,7 +199,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "tower_b__chimney",
         "tower_b__walkway_mid"
@@ -214,7 +207,39 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "I-SEAM",
+      "parts": [
+        "plinth",
+        "tower_a__base_ring"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "plinth",
+        "tower_a__chimney"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "plinth",
+        "tower_b__base_ring"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-SEAM",
+      "parts": [
+        "plinth",
+        "tower_b__chimney"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "tower_a__chimney",
@@ -362,38 +387,6 @@
         "tower_b__walkway_high",
         "tower_b__walkway_low",
         "tower_b__walkway_mid"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "plinth",
-        "tower_a__base_ring"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "plinth",
-        "tower_a__chimney"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "plinth",
-        "tower_b__base_ring"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "plinth",
-        "tower_b__chimney"
       ],
       "suppressed": false
     }

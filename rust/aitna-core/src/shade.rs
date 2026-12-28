@@ -247,7 +247,17 @@ pub fn smooth_join(t0: Vec3, t1: Vec3) -> bool {
 /// samples `pieces`. With no pieces, or with pieces that do not sample to
 /// `pts`, each step is a straight line: the outline is then the polyline.
 pub fn path_sides(pieces: &[crate::geo::Piece], pts: &[Vec3]) -> Vec<(Vec3, Vec3)> {
-    use crate::curve::{canonical_steps, piece_deriv};
+    let steps: Vec<usize> = pieces.iter().map(crate::curve::canonical_steps).collect();
+    path_sides_at(pieces, pts, &steps)
+}
+
+/// [`path_sides`] with `steps[i]` steps for piece `i`.
+pub(crate) fn path_sides_at(
+    pieces: &[crate::geo::Piece],
+    pts: &[Vec3],
+    steps: &[usize],
+) -> Vec<(Vec3, Vec3)> {
+    use crate::curve::piece_deriv;
     let mut out: Vec<(Vec3, Vec3)> = pts
         .windows(2)
         .map(|w| {
@@ -255,12 +265,11 @@ pub fn path_sides(pieces: &[crate::geo::Piece], pts: &[Vec3]) -> Vec<(Vec3, Vec3
             (c, c)
         })
         .collect();
-    let steps: Vec<usize> = pieces.iter().map(canonical_steps).collect();
     if steps.iter().sum::<usize>() != out.len() {
         return out;
     }
     let mut k = 0;
-    for (pc, &n) in pieces.iter().zip(&steps) {
+    for (pc, &n) in pieces.iter().zip(steps) {
         for i in 0..n {
             let c = out[k].0;
             // a curve can stop at a point (a zero derivative); its chord then

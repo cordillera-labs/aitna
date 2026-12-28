@@ -69,7 +69,7 @@ impl LineIndex {
 
 /// One diagnostic object in the check envelope, shaped exactly like
 /// `aitna/service.py`'s `/api/check` handler emits — `{code, msg, line, col,
-/// severity}` — so `ide/src/main.js` consumes a wasm result identically to the
+/// severity, stage}` — so `ide/src/main.js` consumes a wasm result identically to the
 /// Python service response.
 fn diag_json(code: &str, msg: &str, span: Span, li: &LineIndex) -> serde_json::Value {
     let (line, col) = li.line_col(span.start);
@@ -79,6 +79,7 @@ fn diag_json(code: &str, msg: &str, span: Span, li: &LineIndex) -> serde_json::V
         "line": line,
         "col": col,
         "severity": aitna_core::sem::severity(code),
+        "stage": "check",
     })
 }
 
@@ -687,7 +688,7 @@ pub fn review_module(
             Err(msg) => return refuse(msg),
         };
         // The seat-decline collector is open around the compile: that is the
-        // only moment when the evidence of `B-SEAT-APPROX` exists.
+        // only moment when the evidence of `I-SEAT-APPROX` exists.
         let (compiled, declines) = aitna_core::seat_declines::collect(|| {
             aitna_core::compile::compile_static_with_params(
                 shape,

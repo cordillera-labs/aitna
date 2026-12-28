@@ -2,7 +2,7 @@
 //!
 //! The twin of `mesh_equiv_gate.rs`, one tier up. `mesh_equiv` grades the
 //! METRICS of a realized solid; this grades the VERDICTS the review reads off
-//! that solid — the `B-*` advisories. It runs
+//! that solid — the review advisories. It runs
 //! `grammar_freeze/geo_review_equiv.py --gate`, which compares
 //! `aitna review --json` against the Blender-baked goldens in
 //! `aitna/golden/geo_review/`, asset by asset, CODE for code and PART SET for
@@ -28,10 +28,10 @@
 //! ALL THREE RUNGS ARE GATED, one test each. The `animation` rung has its own golden
 //! tree (`aitna/golden/geo_review_animation/`), its own baseline
 //! (`grammar_freeze/geo_review_baseline_animation.json`), its own pin table and
-//! five more codes — `B-LOOSE`, `B-SEAM`, `B-HIDDEN`, `B-OVERLAP`, `B-CLASH`. It is a
-//! different QUESTION, not a superset of the standard verdicts: `B-SEAT` asks
+//! five more codes — `I-LOOSE`, `I-SEAM`, `I-HIDDEN`, `W-OVERLAP`, `W-CLASH`. It is a
+//! different QUESTION, not a superset of the standard verdicts: `W-SEAT` asks
 //! only the animated hinges at `standard`, so one baseline could not hold both.
-//! The `mechanism` rung grades `B-CLASH` alone, over the whole DOF domain box.
+//! The `mechanism` rung grades `W-CLASH` alone, over the whole DOF domain box.
 //! Each test runs the same instrument with its own `--tier`, and the three
 //! baselines ratchet independently.
 //!
@@ -113,7 +113,7 @@ fn geo_review_animation_differential_holds_its_baseline() {
     gate_at("animation");
 }
 
-/// The MECHANISM rung: `B-CLASH` over every pose that a hand can reach.
+/// The MECHANISM rung: `W-CLASH` over every pose that a hand can reach.
 #[test]
 fn geo_review_mechanism_differential_holds_its_baseline() {
     gate_at("mechanism");

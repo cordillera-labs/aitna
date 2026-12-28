@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "stack__0__bar",
         "stack__1__bar"

@@ -614,7 +614,7 @@ def sqrt_rational(q: Fraction) -> KElem:
 
 
 # ------------------------------------------------------------ reduction --
-# The SMALLEST FIELD of a value (ruling Q14, `B-ZFIGHT` Part 2): the one
+# The SMALLEST FIELD of a value (ruling Q14, `W-ZFIGHT` Part 2): the one
 # canonical form of the 6.0 wire writes each irrational coefficient in the
 # smallest field of the family that holds it, so equal values write equal
 # bytes whatever field they were computed in. Normative, the same in both

@@ -161,9 +161,9 @@ def straddle_fold_audit(n):
 
 def degenerate_instancing_audit(n):
     """Build the degenerate-instancing programs (fuzz.gen_degenerate_instancing) and
-    assert each RAISES B-ZFIGHT: a mirror across a plane through a symmetric body, or
+    assert each RAISES W-ZFIGHT: a mirror across a plane through a symmetric body, or
     a linear/grid/radial that stacks copies in place, leaves doubled co-facing faces
-    the within-part z-fight pass must catch. Failure = B-ZFIGHT MISSING (the whole
+    the within-part z-fight pass must catch. Failure = W-ZFIGHT MISSING (the whole
     point is to prove the lint fires; verified real guard — pass off → none fire).
     Returns (checked, failures)."""
     from aitna.parser_postfreeze import parse
@@ -181,8 +181,8 @@ def degenerate_instancing_audit(n):
         except Exception as exc:
             failures.append((s, mode, "build-error", f"{type(exc).__name__}: {exc}"))
             continue
-        if not any(l["code"] == "B-ZFIGHT" for l in lints):
-            failures.append((s, mode, "no-zfight", "B-ZFIGHT did not fire"))
+        if not any(l["code"] == "W-ZFIGHT" for l in lints):
+            failures.append((s, mode, "no-zfight", "W-ZFIGHT did not fire"))
     return n, failures
 
 
@@ -238,7 +238,7 @@ def main():
         n = int(argv[1]) if len(argv) > 1 else 40
         checked, fails = degenerate_instancing_audit(n)
         print(f"degenerate-instancing audit over {checked} coincident-copy configs: "
-              f"{checked - len(fails)}/{checked} correctly raised B-ZFIGHT", flush=True)
+              f"{checked - len(fails)}/{checked} correctly raised W-ZFIGHT", flush=True)
         for s, mode, kind, head in fails[:25]:
             print(f"  [seed {s} {mode}] {kind}: {head}")
         print("  every degenerate mirror/array/grid/radial flagged"

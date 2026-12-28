@@ -1946,7 +1946,7 @@ const SEV = { error: "error", lint: "warning", warn: "warning",
 // applied together — a silently-dropped part is now VISIBLE in the gutter.
 let checkDiags = [];
 let dropDiags = [];
-let buildDiags = [];      // contiguity advisories (B-FLOAT) from the last GLB build
+let buildDiags = [];      // contiguity advisories (W-FLOAT) from the last GLB build
 function applyDiags() {
   // The drop and build markers belong to the source of the LAST build. A shorter
   // source leaves some of them past its end, and CodeMirror throws on those.
@@ -1966,7 +1966,7 @@ function advisoryToCM(adv) {
   const r = refToRange(ref);
   if (!r) return null;
   const line = editor.state.doc.lineAt(r.from);      // whole-line underline (like dropToCM)
-  const severity = adv.code === "B-DROP" ? "error" : adv.code.startsWith("I-") ? "info" : "warning";  // a dropped part is an error
+  const severity = adv.code.startsWith("E-") ? "error" : adv.code.startsWith("I-") ? "info" : "warning";
   return { from: line.from, to: line.to, severity,
            message: `${adv.code}: ${advMsg(adv)}` };
 }
@@ -3404,8 +3404,8 @@ function openNameModal(cand, mat) {
 
 // -------- build review: piece-count stat + ALL build-time diagnostics --------
 // Rides the GLB build as X-Aitna-Review ({parts, pieces, advisories}). advisories is
-// the full standard-tier geo_review B-* set (B-FINISH-EMPTY/-AMBIGUOUS, B-EMPTY,
-// B-CARRY, B-ZFIGHT, B-FLOAT) plus B-DROP (a part the build silently dropped at eval —
+// the full standard-tier set of the geometry review (W-FINISH-EMPTY/-AMBIGUOUS, W-EMPTY,
+// I-CARRY, W-ZFIGHT, W-FLOAT) plus E-DROP (a part the build silently dropped at eval —
 // worse than a lint: a whole part vanishes while the static check stays green). Each
 // becomes an inline marker on its part's line; the header pills summarize by kind.
 // The last build's review envelope, kept so the agent panel's `realize` tool can
@@ -3503,13 +3503,13 @@ function applyReview(src) {
   catch { rev = null; }
   lastReview = rev;
   const all = (rev && rev.advisories) || [];
-  // The review grades the MESH; the other W-* rows grade what the export carries. The header pills and the inline markers speak about parts, so they
+  // The review grades the MESH. A row of the `build` stage grades what the export carries, except E-DROP. The header pills and the inline markers speak about parts, so they
   // take the review alone. An I-* row is a suggestion: it gets a marker and no pill. The staged preview reports the W-ANIM-* tier,
   // where a channel — not a part — is the subject.
-  const marked = all.filter((a) => !a.code.startsWith("W-") || a.code === "W-SELF-CROSS");
+  const marked = all.filter((a) => a.stage !== "build" || a.code === "E-DROP");
   const advs = marked.filter((a) => !a.code.startsWith("I-"));
-  const finishAdvs = advs.filter((a) => a.code.startsWith("B-FINISH"));
-  const otherAdvs = advs.filter((a) => !a.code.startsWith("B-FINISH"));
+  const finishAdvs = advs.filter((a) => a.code.startsWith("W-FINISH"));
+  const otherAdvs = advs.filter((a) => !a.code.startsWith("W-FINISH"));
 
   const pe = $("pill-pieces");
   if (pe) {
@@ -3540,8 +3540,8 @@ function applyReview(src) {
   if (re) {
     if (!otherAdvs.length) { re.hidden = true; re.title = ""; }
     else {
-      const drops = otherAdvs.filter((a) => a.code === "B-DROP").length;
-      const floats = otherAdvs.filter((a) => a.code === "B-FLOAT").length;
+      const drops = otherAdvs.filter((a) => a.code === "E-DROP").length;
+      const floats = otherAdvs.filter((a) => a.code === "W-FLOAT").length;
       const rest = otherAdvs.length - drops - floats;
       const bits = [];
       if (drops) bits.push(`${drops} dropped`);
@@ -3766,7 +3766,7 @@ function rebuildMountOverlays() {
 //                   the ir, the tracks and every realize stage (live-edit plan
 //                   §4 step 2). One build runs for seconds on a heavy asset.
 //
-//   reviewWorker  — the geometry review (B-*) of the final frame. It runs for
+//   reviewWorker  — the geometry review of the final frame. It runs for
 //                   seconds on a heavy rig at the `mechanism` tier, so it has
 //                   a thread of its own and no build or check waits for it.
 //
@@ -4107,7 +4107,7 @@ async function loadCore() {
 // not be made — no worker yet, an unresolved import (the overlay map served no
 // source for it — wasm has no filesystem to fall back to), a top-level error
 // (parse/compile reject), a timeout, or a throw. Per-part SKIPs are NOT a
-// failure: they become B-SKIP advisories so a refused part is visible.
+// failure: they become E-DROP advisories so a refused part is visible.
 //
 // `reason` carries the refusal text. With no service there is no fallback, so
 // the caller must SHOW it: a build that quietly does not happen is worse than
@@ -6077,7 +6077,7 @@ const agentHost = {
       advisories: lastReview?.advisories || [],
       // The rules that gave no answer. The agent must not read them as clean.
       not_run: coreReviewState?.state === "failed"
-        ? [{ code: "B-*", reason: "error", msg: coreReviewState.reason }]
+        ? [{ code: "*", reason: "error", msg: coreReviewState.reason }]
         : lastReview?.not_run || [],
     };
   },

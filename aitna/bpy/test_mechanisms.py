@@ -9,8 +9,8 @@ pair of parts penetrates at any pose. At the default sizes each part also has
 the volume and the bounds it had before it took parameters.
 
 WHY THIS SUITE MEASURES PENETRATION ITSELF. The review cannot see a jointed pair
-that overlaps AT REST: `B-CLASH` leaves that pair to `B-OVERLAP`, and `B-OVERLAP`
-asks unrelated pairs only (DEFERRED, `B-OVERSEAT`). A pin wider than its bore
+that overlaps AT REST: `W-CLASH` leaves that pair to `W-OVERLAP`, and `W-OVERLAP`
+asks unrelated pairs only (DEFERRED, `I-OVERSEAT`). A pin wider than its bore
 reviews with zero warnings. The `TEETH` rows pin both halves of that.
 """
 import io
@@ -74,7 +74,7 @@ DEFAULTS = {
     },
 }
 
-# parts that turn about the centre of an arc: `B-SEAT` fires on any pivot far from
+# parts that turn about the centre of an arc: `W-SEAT` fires on any pivot far from
 # its part, and here the far pivot is the design
 ABOUT_AN_ARC = ("unit__block", "__collar")
 
@@ -244,7 +244,7 @@ def problems(src, base=T.LIB):
     found = [f"{s} {p}: {e}" for s, p, e in E.EVAL_SKIPS]
     found += [f"{a['code']} {a['parts']}"
               for a in Rnd.geo_review(sd, src, objs, "mechanism")
-              if not (a["code"] == "B-SEAT"
+              if not (a["code"] == "W-SEAT"
                       and a["parts"][0].endswith(ABOUT_AN_ARC))]
     for o in objs:
         count, open_edges = pieces(o)

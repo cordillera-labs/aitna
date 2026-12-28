@@ -81,7 +81,7 @@ def settings(file, shape, motion):
 def fixture(file, shape, motion, sizes):
     """The mechanism on a bench by its `foot`, with its motion left free.
 
-    The motion rests at 0: `B-SEAT` compares a part's POSED bounds with its
+    The motion rests at 0: `W-SEAT` compares a part's POSED bounds with its
     unposed pivot, so it is wrong for a chained joint at any other rest pose
     (AUTHORING_ISSUES AF-34). A `ratio` runs past its domain by an expression,
     because a `ratio` parameter outside 0..1 is `W-RANGE`."""

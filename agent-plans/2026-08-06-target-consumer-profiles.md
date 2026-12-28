@@ -104,7 +104,7 @@ everywhere.
   input, because its fields are camera and scene settings, not GLB
   capabilities: a visibility model (`raster-fixed` with bits and near plane,
   `raster-revz-float`, `raytrace`, `sdf`), the export's position precision,
-  and a maximum view distance. `B-ZFIGHT` reads it to report the distance at
+  and a maximum view distance. `W-ZFIGHT` reads it to report the distance at
   which a gap z-fights. The design lives in
   [2026-10-19-zfight-visibility-precision.md](2026-10-19-zfight-visibility-precision.md)
   §C.3 and §C.5.

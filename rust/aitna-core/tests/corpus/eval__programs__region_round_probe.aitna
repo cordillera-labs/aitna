@@ -1,0 +1,35 @@
+# `round(r)` of a flat region (op-sem §3.4, "Rounded corners"). Every reader takes ONE
+# exact outline: lines and arcs, each arc tangent to both edges of its corner.
+#
+#   sheet    the region itself.
+#   plate    `extrude`: the arc walls are smooth, and they are tangent to the flat walls.
+#   bracket  a concave polygon: the arc at the reflex corner is on the other side.
+#   stretch  `scale` after `round` gives elliptic corners.
+#   turned   `round` after a turn and a scale keeps circular corners.
+#   washer   two rounded regions and a disc in 2-D booleans, then `extrude`.
+#   rail     a rounded profile along a path.
+#   tyre     a rounded profile around an axis.
+#   lid      `offset` of a rounded region.
+#   link     `loft(a, b)` between two rounded regions.
+#   grown    a grid of regions, each one rounded.
+#   m_*      seats on the region, on its cap, and at its center.
+region_round_probe = shape {
+  let face: Surface = quad(1, 0.6) |> round(0.1)
+  let slab: Solid = face |> extrude(0.1)
+  let hex: Surface = ngon(6, 0.4) |> round(0.1)
+  let stud: Solid = cube((0.04, 0.04, 0.04))
+  part sheet = face |> move((0, -2, 0))
+  part plate = slab
+  part bracket = polygon([(-0.4, -0.4), (0.6, -0.4), (0.6, 0), (0, 0), (0, 0.6), (-0.4, 0.6)]) |> round(0.08) |> extrude(0.1) |> move((2, 0, 0))
+  part stretch = quad(0.5) |> round(0.1) |> scale((2, 1, 1)) |> extrude(0.1) |> move((4, 0, 0))
+  part turned = quad(0.5) |> rotz(0.3) |> scale((1.5, 1, 1)) |> round(0.1) |> extrude(0.1) |> move((6, 0, 0))
+  part washer = (hex ∖ (quad(0.2) |> round(0.05))) |> extrude(0.1) |> move((8, 0, 0))
+  part rail = sweep(quad(0.2, 0.1) |> round(0.03)) along arc((0, 0, 0), 0.5, 0, pi) |> move((0, 2, 0))
+  part tyre = quad(0.3, 0.2) |> round(0.06) |> rotx(pi / 2) |> move((0.5, 0, 0)) |> revolve(tau) |> move((2, 2, 0))
+  part lid = face |> offset(0.05) |> extrude(0.1) |> move((6, 2, 0))
+  part link = loft(face, quad(0.5) |> round(0.2) |> move((0, 0, 0.5))) |> move((8, 2, 0))
+  part grown = grid(rows: 1, cols: 2, gap: 0.6) of { quad(0.5, 0.3) } |> round(0.1) |> extrude(0.1) |> move((10, 0, 0))
+  part m_edge = stud |> move(hex @ (1, 0.5)) |> move((8, 0, 0.1))
+  part m_cap = stud |> move((cap(at: end) on slab) @ (0.8, 0.5))
+  part m_center = stud |> move(face @ center) |> move((0, -2, 0.02))
+}

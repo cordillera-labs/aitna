@@ -1,7 +1,7 @@
-"""The `B-ZFIGHT` exact-kernel differential — Python side.
+"""The `W-ZFIGHT` exact-kernel differential — Python side.
 
 `aitna/coplanar.py` and `rust/aitna-core/src/exact2d.rs` must answer IDENTICALLY
-on identical face inputs (the parity requirement of the exact-`B-ZFIGHT` work).
+on identical face inputs (the parity requirement of the exact-`W-ZFIGHT` work).
 The corpus differential (`grammar_freeze/geo_review_equiv.py`) grades the two
 review ladders end to end, but it needs Blender and a bake, and it feeds each
 kernel its OWN mesh — so it cannot isolate the kernel from the mesh.
@@ -53,7 +53,7 @@ def _reflex_face_fails() -> int:
     """REGRESSION (2026-12-28): the key of a non-convex face must have the sense
     of its winding, whichever vertex comes first. The first triple of the face can
     stand at a reflex corner. The underside of the perforated deck of
-    `sensor_tower` then keyed as a face that looks up, and `B-ZFIGHT` reported the
+    `sensor_tower` then keyed as a face that looks up, and `W-ZFIGHT` reported the
     joint between the deck and the frame below it. Rust reads triangles only, so
     the fixture that both kernels share cannot hold this case."""
     loop = [(0., 0., 1.), (4., 0., 1.), (4., 4., 1.), (2., 1., 1.), (0., 4., 1.)]

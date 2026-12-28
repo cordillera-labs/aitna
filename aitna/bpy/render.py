@@ -110,8 +110,8 @@ def make_material():
 # EEVEE PBR preview when True (env AITNA_SHADED=1); else Workbench flat base colors.
 SHADED = os.environ.get("AITNA_SHADED", "") not in ("", "0")
 _FINISH_MAT_CACHE = {}
-FINISH_MISS = []      # finish advisories from the last apply_finishes — B-FINISH-EMPTY
-                      # (painted nothing) + B-FINISH-AMBIGUOUS (a `planar` hit >1 face);
+FINISH_MISS = []      # finish advisories from the last apply_finishes — W-FINISH-EMPTY
+                      # (painted nothing) + W-FINISH-AMBIGUOUS (a `planar` hit >1 face);
                       # read by geo_review and returned by apply_finishes
 
 
@@ -1597,7 +1597,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
     coloured per-element by a cycling list (realize_parts) — leave them untouched."""
     _FINISH_MAT_CACHE.clear()
     _DECAL_MAT_CACHE.clear()
-    FINISH_MISS.clear()      # region finishes that resolved to zero faces (B-FINISH-EMPTY)
+    FINISH_MISS.clear()      # region finishes that resolved to zero faces (W-FINISH-EMPTY)
     skip = skip or set()
     decal_seq = [0]          # unique footprint-UV-layer counter (one per flush decal)
     by_name = {o.name: o for o in objs}
@@ -1710,7 +1710,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
                     continue
                 if len(marks) > 1 and axis is not None:
                     FINISH_MISS.append({
-                        "code": "B-DECAL-DIST-CYL", "parts": [owner] if owner else [],
+                        "code": "W-DECAL-DIST-CYL", "parts": [owner] if owner else [],
                         "msg": "a DISTRIBUTED texture decal on a cylinder wall isn't "
                                "supported yet — `emboss` the distributed mark (relief "
                                "distributes on curved walls), or place the marks with "
@@ -1753,7 +1753,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
         if painted and subkind == "planarplane" and ambiguous > 1:
             where = owner if owner else "any part"
             FINISH_MISS.append({
-                "code": "B-FINISH-AMBIGUOUS",
+                "code": "W-FINISH-AMBIGUOUS",
                 "parts": [owner] if owner else [],
                 # EVIDENCE, not a verdict: the component count itself, so a port
                 # that counts over a different face unit can be graded on the
@@ -1780,7 +1780,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
                 hint = (" — the operand contributes no face here (it may be fully "
                         "carved away, or isn't part of this solid)")
             FINISH_MISS.append({
-                "code": "B-FINISH-EMPTY",
+                "code": "W-FINISH-EMPTY",
                 "parts": [owner] if owner else [],
                 "msg": f"finish on the {selkind} region of '{where}' matched no faces, "
                        f"so it painted nothing{hint}",
@@ -1788,7 +1788,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
     # {id(finish): material | [cycle materials]} — the material-anim pass looks these
     # up per finish. (Pre-join plain-array cycles never reach here — they're painted in
     # realize_parts; their materials come back via out_cycle_mats, keyed by part name.)
-    # Also return a COPY of the B-FINISH-EMPTY misses so a caller gets a race-free
+    # Also return a COPY of the W-FINISH-EMPTY misses so a caller gets a race-free
     # snapshot (the module global `FINISH_MISS` is transient — the next apply_finishes
     # clears it; geo_review still reads the global, ide_worker reads this return).
     return fin_mat, list(FINISH_MISS)
@@ -2547,7 +2547,7 @@ def connected_pieces(objs, cap=600):
 def _logical_relations(sd):
     """attach/joint relations among the shape's parts:
       related  — parts that appear in ANY attach edge (host or child),
-      artic    — parts driven by a joint (rig-governed; B-CARRY/B-DETACH own them),
+      artic    — parts driven by a joint (rig-governed; I-CARRY/W-DETACH own them),
       comp     — attach-connected component id per part (union-find over attach edges),
                  so parts attached to a common host share a component.
 
@@ -2558,7 +2558,7 @@ def _logical_relations(sd):
     radial/linear/scatter … on S of {…}` bound as a part). `attach_parent`
     itself stays untouched — it carries rig/assembly semantics and a `let`
     genuinely is not an assembly node — only the LINT's notion of "related"
-    widens, which is what feeds `B-LOOSE`/`B-FLOAT` below."""
+    widens, which is what feeds `I-LOOSE`/`W-FLOAT` below."""
     related, artic, parent = set(), set(), {}
 
     def find(a):
@@ -2617,7 +2617,7 @@ def _explicit_hosts(sd):
     """part → the host the AUTHOR named for it: the assembly graph's
     `attach_parent`, widened by the same two "rides on" edges `_logical_relations`
     adds (a `let`-hosted attach target and a surface-mounted stamping bank, AF-2).
-    B-CARRY reads this to stay silent on a part whose carrier the author already
+    I-CARRY reads this to stay silent on a part whose carrier the author already
     declared (AF-12). A part that is only a HOST is absent — hosting somebody else
     does not say who carries you."""
     hosts = {}
@@ -2641,13 +2641,13 @@ def _explicit_hosts(sd):
 
 
 def seat_approx_advisories():
-    """B-SEAT-APPROX — an `attach`/seating `joint` named a flat seating face, but
+    """I-SEAT-APPROX — an `attach`/seating `joint` named a flat seating face, but
     the depth law (opsem §5, seat inset) declined to compute its inset
     (DECISIONS.md "§F.1 closed"). The part still seats — flush at its frame,
     origin-at-frame (§E) — this only says the DEPTH is not analytic yet.
     Reads `E.EVAL_SEAT_DECLINES`, the side channel `eval_assembly` fills the
     same way it fills `E.EVAL_FINISHES` (evaluator.py)."""
-    return [{"code": "B-SEAT-APPROX", "parts": [d["part"]],
+    return [{"code": "I-SEAT-APPROX", "parts": [d["part"]],
              "msg": (f"'{d['part']}' seat depth not computed — {d['reason']}; "
                      f"the part seats flush at its frame (origin-at-frame)")}
             for d in E.EVAL_SEAT_DECLINES]
@@ -2656,11 +2656,14 @@ def seat_approx_advisories():
 def relation_advisories(sd, objs, intensive=False, analysis=None):
     """Where the LOGICAL graph (attach + joint) and the GEOMETRIC graph (parts that
     touch) disagree — the "are your parts staffed sensibly?" signal.
-      B-FLOAT (both tiers) — a static part touching nothing else with no attach/joint:
+      W-FLOAT (both tiers) — a static part touching nothing else with no attach/joint:
         disconnected geometry that likely wants an `attach`.
-      B-LOOSE (intensive) — two parts touch but sit in different attach-components with
-        no relation: the overlap counterpart to B-SEAM's gap ("attach, don't raw-move").
+      I-LOOSE (intensive) — two parts touch but sit in different attach-components with
+        no relation: the overlap counterpart to I-SEAM's gap ("attach, don't raw-move").
     A lone single-part shape and articulated parts are exempt (rig owns the latter).
+    A part that stands on the ground of the scene does not float: its lowest point is
+    within the contact tolerance of the lowest point of all parts. The Rust port is
+    `review.rs::ground_top`.
     `analysis` — reuse a `_contact_analysis` result instead of recomputing (the caller
     already ran it for the piece-count stat)."""
     if len(objs) < 2:
@@ -2668,11 +2671,19 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
     part_touch = (analysis or _contact_analysis(objs))["part_touch"]
     related, artic, comp = _logical_relations(sd)
     out = []
+    world = {o.name: [o.matrix_world @ v.co for v in o.data.vertices] for o in objs}
+    pts = [v for vs in world.values() for v in vs]
+    ground = None
+    if pts:
+        lo, hi = (Vector([f(v[k] for v in pts) for k in range(3)]) for f in (min, max))
+        ground = lo.z + max(1e-4, 0.003 * (hi - lo).length)
     for o in objs:
         p = o.name
         if p in artic or p in related or part_touch.get(p):
             continue
-        out.append({"code": "B-FLOAT", "parts": [p], "msg":
+        if ground is not None and any(v.z <= ground for v in world[p]):
+            continue
+        out.append({"code": "W-FLOAT", "parts": [p], "msg":
                     f"part '{p}' touches no other part and has no attach/joint — it "
                     f"floats free; `attach` it to a host (or leave it if it is "
                     f"deliberately a separate piece)"})
@@ -2686,7 +2697,7 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
                 seen.add(key)
                 if comp.get(p) is not None and comp.get(p) == comp.get(q):
                     continue                         # same attach-component → related
-                out.append({"code": "B-LOOSE", "parts": [p, q], "msg":
+                out.append({"code": "I-LOOSE", "parts": [p, q], "msg":
                             f"'{p}' and '{q}' touch but share no attach/joint — they "
                             f"read as one piece yet aren't bound; `attach` one to the "
                             f"other if it should ride it"})
@@ -2873,20 +2884,20 @@ def unsuppressed(advs, src):
 
 
 def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
-    """Build-time geometry review (B-* rules) — a LADDER of physical claims:
+    """Build-time geometry review — a LADDER of physical claims:
        off       — skip.
-       standard  — DEFAULT, "a plausible static model": B-EMPTY (a part built
-                   nothing) + B-CARRY on animated joints + B-ZFIGHT (coincident
+       standard  — DEFAULT, "a plausible static model": W-EMPTY (a part built
+                   nothing) + I-CARRY on animated joints + W-ZFIGHT (coincident
                    coplanar faces — a visible defect, motion or not) +
-                   B-LOFT-CROSS (a loft that passes through itself).
+                   W-LOFT-CROSS (a loft that passes through itself).
        animation — "a plausible animated model" (legacy alias: intensive):
-                   B-CARRY on EVERY joint + B-ZFIGHT + B-HIDDEN + B-OVERLAP
-                   (volume interpenetration at rest, pairs named) + B-SEAM
-                   ("attach, don't raw-move") + B-CLASH swept along the
-                   DECLARED animation path. B-DETACH belongs to this rung too,
+                   I-CARRY on EVERY joint + W-ZFIGHT + I-HIDDEN + W-OVERLAP
+                   (volume interpenetration at rest, pairs named) + I-SEAM
+                   ("attach, don't raw-move") + W-CLASH swept along the
+                   DECLARED animation path. W-DETACH belongs to this rung too,
                    and `detach_advisories` runs it, because it rebuilds the scene. Game allowances stay: what the
                    shipped animation never reaches is legal.
-       mechanism — "a possible physical object": everything above, but B-CLASH
+       mechanism — "a possible physical object": everything above, but W-CLASH
                    sweeps the whole reachable DOF domain BOX (extremes + a
                    low-discrepancy box sampling — a user's hand, not the GIF,
                    decides where the DOFs go) at surface tolerance instead of
@@ -2905,8 +2916,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     # shape's DIRECT joints only — an instanced sub-shape's hinge rides the
     # `Group{rig}` value and is harvested into the assembly — so the review
     # used to grade the rig it did not build. `hexapod`'s thigh hinges live in
-    # the instanced `leg` shape; the rig poses them and B-SEAM graded `thigh`
-    # as a STATIC part, and B-SEAT never asked about their pivots at all. The
+    # the instanced `leg` shape; the rig poses them and I-SEAM graded `thigh`
+    # as a STATIC part, and W-SEAT never asked about their pivots at all. The
     # assembly's `assembly_joints` is the list `aitna/ir.py` writes to
     # `AssetIR.joints`, so the review now reads exactly what the IR publishes
     # and what the Rust port reads.
@@ -2925,14 +2936,14 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                             all_joints=all_joints))
     keep(R.seat_advisories(objs, joints))
     keep(R.zfight_advisories(objs))                   # all tiers
-    keep(seat_approx_advisories())                     # all tiers — B-SEAT-APPROX
-    keep(R.loft_cross_advisories(graph.assembly_parts))  # all tiers — B-LOFT-CROSS
-    keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # B-FLOAT (+B-LOOSE)
+    keep(seat_approx_advisories())                     # all tiers — I-SEAT-APPROX
+    keep(R.loft_cross_advisories(graph.assembly_parts))  # all tiers — W-LOFT-CROSS
+    keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
     if tier >= 2:
         keep(R.hidden_advisories(objs))
-        # `B-OVERLAP` asks UNRELATED pairs only, off the ONE relation map
-        # `B-LOOSE` and `B-SEAM` already read. See `overlap_pairs`.
+        # `W-OVERLAP` asks UNRELATED pairs only, off the ONE relation map
+        # `I-LOOSE` and `I-SEAM` already read. See `overlap_pairs`.
         _rel, _artic, _comp = _logical_relations(sd)
         op = overlap_pairs(objs, _artic, _comp)
         if op:
@@ -2941,9 +2952,9 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
             op = sorted(op, key=lambda pr: -pr[2])
             named = ", ".join(f"'{a}'+'{b}' (~{d:.4f})" for a, b, d in op[:4]) \
                 + (", …" if len(op) > 4 else "")
-            out.append({"code": "B-OVERLAP",
+            out.append({"code": "W-OVERLAP",
                         "parts": sorted({p for pr in op for p in pr[:2]}),
-                        # EVIDENCE, like B-FINISH-AMBIGUOUS's `components`: the
+                        # EVIDENCE, like W-FINISH-AMBIGUOUS's `components`: the
                         # advisory names a UNION of parts, but the claim is about
                         # PAIRS. `grammar_freeze/geo_review_equiv.py` grades the
                         # pair set and logs the depth.
@@ -2952,9 +2963,9 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                                 f"volumes overlap by the depth shown (flush contact "
                                 f"doesn't count); trim with a boolean, bore a real "
                                 f"clearance, or re-anchor.")})
-        # B-SEAM — a STATIC part hand-aligned a tiny gap off another's face with no
+        # I-SEAM — a STATIC part hand-aligned a tiny gap off another's face with no
         # relation (the "attach, don't raw-move" footgun). Skip articulated parts
-        # (rig-governed; B-CARRY/B-DETACH cover them) and already-attached pairs.
+        # (rig-governed; I-CARRY/W-DETACH cover them) and already-attached pairs.
         articulated = {j.get("part") for j in all_joints if j.get("part")}
         static_objs = [o for o in objs if o.name not in articulated]
         related = set()
@@ -2972,7 +2983,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
 
 
 def detach_advisories(sd, nodes, params=None, samples=8):
-    """B-DETACH (animation tier, GEOM channels) — a moving part that slides OFF its
+    """W-DETACH (animation tier, GEOM channels) — a moving part that slides OFF its
     mount. The channel's param reaches no joint and no material, so each frame
     builds the model again, and the rig rules never see the motion.
 
@@ -3058,7 +3069,7 @@ def detach_advisories(sd, nodes, params=None, samples=8):
                     apart[(a, b)] = apart.get((a, b), 0) + 1
         if failed:
             NOT_RUN.append({
-                "code": "B-DETACH", "reason": "error", "pairs": [],
+                "code": "W-DETACH", "reason": "error", "pairs": [],
                 "msg": f"{len(failed)} of {samples} samples of channel '{pname}' do "
                        f"not build: {failed[0]}"})
         for (a, b), cnt in sorted(apart.items()):
@@ -3066,7 +3077,7 @@ def detach_advisories(sd, nodes, params=None, samples=8):
                 continue
             a, b = sorted((a, b))
             out.append({
-                "code": "B-DETACH", "parts": [a, b],
+                "code": "W-DETACH", "parts": [a, b],
                 "msg": (f"parts '{a}' and '{b}' are joined at rest but lose contact in "
                         f"{cnt}/{samples} sampled frames of '{pname}' — the "
                         f"moving part slides off its mount. If they're meant to stay "
@@ -3115,7 +3126,7 @@ def _overlap_depth(xsoup, ybvh, ysoup, ybox, band, floor=0.0, confirm=False):
     `R.on_surface` for the boundary and the parity walk for the rest.
 
     THE MEASURE IS ORDER-FREE, CONTINUOUS, ZERO ON CONTACT AND COMPLETE, and
-    `review.rs`'s `B-OVERLAP` section note argues each property with its
+    `review.rs`'s `W-OVERLAP` section note argues each property with its
     witness. Read it before you change one line here: the measure is what makes
     the verdict portable between two kernels that hold two solids a few ULP
     apart. The Rust port is `review.rs::overlap_depth`.
@@ -3130,7 +3141,7 @@ def _overlap_depth(xsoup, ybvh, ysoup, ybox, band, floor=0.0, confirm=False):
     `floor` is a depth the caller already has: the answer is `max(floor, pen)`,
     and a candidate at or under it is never measured to the end. `confirm`
     accepts a candidate only when the winding number agrees (`realize.winds`):
-    `B-CLASH` asks thousands of points, and the parity walk is wrong where its
+    `W-CLASH` asks thousands of points, and the parity walk is wrong where its
     ray clips a corner."""
     xv, xt, _xbvh = xsoup
     yv, yt, ytree = ysoup
@@ -3273,17 +3284,17 @@ def overlap_pairs(objs, artic=(), comp=None):
     by construction.
 
     THE RULE ASKS UNRELATED PAIRS ONLY. `artic` and `comp` are
-    `relation_advisories`' own `B-LOOSE` exemption set, off the one map
+    `relation_advisories`' own `I-LOOSE` exemption set, off the one map
     `_logical_relations` builds: neither part articulated, and the two in no
     common attach component. The seat law PRESCRIBES cross-part penetration on a
     related pair (opsem section 5: a flat bottom on a curved host sinks by the
     sagitta, ~0.0101 on `seat_inset_probe`, twenty times `eps`), so a related
     pair's contact discipline belongs to the seating law, not here. `attach` is
     the composition primitive and this rule must not make it lint-dirty by
-    construction. See DECISIONS.md, "`B-OVERLAP` asks UNRELATED pairs only".
+    construction. See DECISIONS.md, "`W-OVERLAP` asks UNRELATED pairs only".
 
     THE VERDICT IS `depth > eps`, AND THE DEPTH IS AN EXACT ORDER-FREE MEASURE.
-    `_overlap_depth` states it; `review.rs`'s `B-OVERLAP` section note argues
+    `_overlap_depth` states it; `review.rs`'s `W-OVERLAP` section note argues
     its four properties, each with the corpus witness that demanded it. The
     threshold is not a tolerance covering for a weak predicate — it is the term
     that makes the verdict CONTINUOUS in the geometry, and continuity is what
@@ -3310,10 +3321,10 @@ def overlap_pairs(objs, artic=(), comp=None):
     be the contained one) and guarded twice — the two world boxes must meet, and
     a vertex outside the other's box is skipped before it costs a ray.
 
-    A buried part co-firing `B-HIDDEN` is correct and intended: this rule claims
+    A buried part co-firing `I-HIDDEN` is correct and intended: this rule claims
     buried parts too, and the two advisories name different remedies. See
-    DECISIONS.md, "The `B-OVERLAP` candidate filter has two clauses" and "The
-    `B-OVERLAP` depth is an exact order-free measure"; the Rust port is
+    DECISIONS.md, "The `W-OVERLAP` candidate filter has two clauses" and "The
+    `W-OVERLAP` depth is an exact order-free measure"; the Rust port is
     `review.rs::overlap_pairs`, clause for clause."""
     meshes = [o for o in objs if getattr(o, "data", None) is not None
               and hasattr(o.data, "vertices") and len(o.data.vertices)]
@@ -3387,7 +3398,7 @@ def overlap_pairs(objs, artic=(), comp=None):
             # A ray of the parity walk that clips a thin wall counts one of its two
             # hits, and a point in the air then reads as inside. So a pair that fires
             # is measured again, and each witness needs the winding number too, as in
-            # `B-CLASH` (`_overlap_depth`, `confirm`).
+            # `W-CLASH` (`_overlap_depth`, `confirm`).
             for confirm in (False, True):
                 depth = max(
                     _overlap_depth(soup(a), world[b.name], soup(b), box(b), band_a,
@@ -3507,7 +3518,7 @@ def _rest_depth(a, b, floor, enough, slack, cells=16384):
 
 
 def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
-    """B-CLASH (animation tier, RIG channels) — parts that pass THROUGH each
+    """W-CLASH (animation tier, RIG channels) — parts that pass THROUGH each
     other somewhere in the DECLARED animation range. A real mechanism never
     sweeps one part through another: a hinge arm that clears its post at rest
     but slices it mid-swing is a mechanically implausible model, and the
@@ -3532,18 +3543,18 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
     dovetails slide ON contact; only interpenetration is unphysical.
 
     THE CONTRACT is the module note of `rust/aitna-core/src/review/clash.rs`:
-    the depth is `_overlap_depth`, the exact measure of `B-OVERLAP`; a pair fires
+    the depth is `_overlap_depth`, the exact measure of `W-OVERLAP`; a pair fires
     when its deepest pose is over the TRUE rest depth (`_rest_depth`) by more
     than `eps`; and the two sample counts are parameters. `samples` is a least
     count: the sweep takes the next one that shares no factor with a channel's
     cycle count (`rigmath.fair_count`).
 
     A pose that does not evaluate is a row of `NOT_RUN`, never a silent pass.
-    GEOM (rebuild-per-frame) channels are B-DETACH's domain, not swept here."""
+    GEOM (rebuild-per-frame) channels are W-DETACH's domain, not swept here."""
     try:
         models, poses = _clash_poses(sd, samples, reachable, box_samples)
     except Exception as exc:
-        NOT_RUN.append({"code": "B-CLASH", "reason": "error", "pairs": [],
+        NOT_RUN.append({"code": "W-CLASH", "reason": "error", "pairs": [],
                         "msg": f"a pose of the sweep does not evaluate: {exc}"})
         return []
     if not poses:
@@ -3631,7 +3642,7 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                     else "during the declared animation")
             at_rest = f", against ~{base:.3f} at rest" if base >= 5e-4 else ""
             out.append({
-                "code": "B-CLASH", "parts": [a, b],
+                "code": "W-CLASH", "parts": [a, b],
                 "depth": worst, "rest": base,
                 "msg": (f"parts '{a}' and '{b}' pass through each other {span} "
                         f"(at {poses[pose][1]}, penetrating "
@@ -3685,7 +3696,7 @@ def _clash_solids(models, objs):
         slots.append(slot)
     if failed:
         part = min(failed)
-        NOT_RUN.append({"code": "B-CLASH", "reason": "error", "pairs": [],
+        NOT_RUN.append({"code": "W-CLASH", "reason": "error", "pairs": [],
                         "msg": f"{len(failed)} part(s) do not build at a size of the "
                                f"sweep: '{part}': {failed[part]}"})
     return slots, solids
@@ -3693,7 +3704,7 @@ def _clash_solids(models, objs):
 
 def _clash_poses(sd, samples, reachable, box_samples):
     """`(models, [(dofs, label, model, [rest dofs, …]), …])`: the pose plan of
-    `B-CLASH`. Model 0 is the model of the review. The others are those that a param
+    `W-CLASH`. Model 0 is the model of the review. The others are those that a param
     of the sweep builds in another shape (`_clash_model`)."""
     base, rest = _clash_model(sd, {})
     models, joints = [base], base["joints"]
@@ -3761,7 +3772,7 @@ def _clash_poses(sd, samples, reachable, box_samples):
             open_.append(j["name"])
     if open_:
         NOT_RUN.append({
-            "code": "B-CLASH", "reason": "no-domain", "pairs": [],
+            "code": "W-CLASH", "reason": "no-domain", "pairs": [],
             "msg": f"{', '.join(sorted(open_))} declare(s) no domain, so the reachable "
                    f"range is unknown and only the declared animation moved it"})
     box = sorted(doms)
