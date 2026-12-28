@@ -288,6 +288,12 @@ offset    gear2d |> offset(-0.02)              Solid→Solid (Minkowski) / Surfa
             flat region grows its outline in-plane; a curved sheet (ribbon) shifts along its FRONT normal (parallel surface):
             a positive `d` moves to the front, a negative `d` to the back
 round     cube(1) |> round(0.05)               fillet-all (global counterpart of selective bevel)
+          quad(1, 0.6) |> round(0.1)           a FLAT region: every corner becomes an exact arc of radius r. Then use it anywhere:
+            `quad(1, 0.6) |> round(0.1) |> extrude(0.05)` = a plate with smooth vertical corners. `quad`/`ngon`/`polygon` (concave too).
+            Holes are fine: `(quad(1) ∖ quad(0.3)) |> round(0.05)` rounds the outline and the hole. Round BEFORE a `∪`/`∩`,
+            and before a `∖` that cuts the edge: `(quad(1) |> round(0.1)) ∪ disc(0.6)`; the other order is E-CAP.
+            `bevel` of a flat region does NOTHING (W-BEVEL-FLAT): use `round(r)` for its corners, or `bevel` after `extrude`.
+            E-CAP too: a `sector`, and an r larger than the edges can hold (a `quad(w, h)` takes at most min(w, h)/2).
 shell     cube(1) |> shell(0.04)               hollow a Solid to an even-thickness wall. Solid ONLY (a Surface has no
             interior — `shell <Surface>` is E-SORT → use `thicken` for thickness, `offset` for a parallel wall)
 faces     faces(plate) → [Surface]    edges(plate) → [Path]
@@ -298,7 +304,7 @@ section   section(solid, plane(normal:(0,0,1), at:(px,py,pz)))   the flat cross-
             solid → a planar Surface (then extrude/thicken it). `at:` is OPTIONAL — omit it and the cut goes through
             the solid's CENTRE; `plane` carries the cut normal (and optional point).
 hull      hull(group([a, b, c]))                the tightest CONVEX wrapper around a bundle of solids (cf. weld, which
-            keeps concavities). Takes a `group([...])`.
+            keeps concavities). A surplus argument of any geometry op is E-ARG. Takes ONE group or list: `hull([a, b])`; `hull(a, b)` is E-ARG.
 ```
 
 `offset`/`round` are **sort-polymorphic, not field-gated** — offsetting one shape

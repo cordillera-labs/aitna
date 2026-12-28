@@ -2508,6 +2508,7 @@ impl<'a> Env<'a> {
         if word == "along" {
             if let ExprKind::Call { head: h, pos, .. } = &head.kind {
                 if head_name(h)? == "sweep" && !pos.is_empty() {
+                    check_operands("sweep", pos.len())?;
                     let profile = self.eval(&pos[0])?.geo()?;
                     let rail_val = self.eval(arg)?.geo()?;
                     let rail = match rail_val {
@@ -3158,6 +3159,9 @@ impl<'a> Env<'a> {
         let probe = self.eval_stamp_body_at(body, 0)?;
         if matches!(probe, Val::Mark(_)) {
             return Err(NESTED_MARK_PROBE.into());
+        }
+        if matches!(&probe, Val::Geo(g) if crate::loft::is_rounded(g)) {
+            return Err(crate::loft::ROUND_MARK.into());
         }
         if Self::as_mark_profile(&probe).is_none() {
             return Ok(None); // a Solid/part → rigid seat stamping
@@ -3823,6 +3827,7 @@ impl<'a> Env<'a> {
         // before the transform arms below run the builtin and hide a callable
         // binding of the same name (E-SHADOW-HEAD)
         self.refuse_callable_shadow(head)?;
+        check_operands(head, crate::sem::operand_count(head, pos.len() + 1, named))?;
         check_transform_arity(head, pos.len())?;
         match head {
             // `move`/`rot*`/`rotate`/`scale` keep exact parameters exact (the IR
@@ -3901,9 +3906,20 @@ impl<'a> Env<'a> {
                     Some(e) => (self.eval(e)?.as_f64()?.round_ties_even() as i64).max(1),
                     None => default_seg,
                 };
+                let subj = subj.geo()?;
+                if crate::loft::is_region(&subj) && head == "bevel" && sel.is_none() {
+                    return Ok(Val::Geo(Box::new(subj))); // no edge to cut (W-BEVEL-FLAT)
+                }
+                if crate::loft::is_region(&subj) && head == "round"
+                {
+                    if sel.is_some() || w < 0.0 {
+                        return Err(crate::loft::NO_ROUND.into());
+                    }
+                    return Ok(Val::Geo(Box::new(crate::loft::round_region(subj, w)?)));
+                }
                 Ok(Val::Geo(Box::new(Geo::Bevel {
                     width: w,
-                    child: Some(Box::new(subj.geo()?)),
+                    child: Some(Box::new(subj)),
                     sel,
                     segments,
                 })))
@@ -4185,6 +4201,7 @@ impl<'a> Env<'a> {
         // A prim's params hold the lowering of each value; with the IR 6.0
         // switch ON, each exact param also rides in `$x` (`Env._prim`).
         let prim = |kind: &str, ps: Vec<(&str, P)>| Ok(Val::Geo(Box::new(prim_geo(kind, ps))));
+        check_operands(head, crate::sem::operand_count(head, pos.len(), named))?;
         match head {
             "cube" => {
                 let a = self.parg(pos, named, 0, "size")?;
@@ -5128,6 +5145,17 @@ impl<'a> Env<'a> {
             // (`box`, 0.08). The `with strut …` spelling arrives as a clause and
             // routes through `eval_clause`, but both land in the same code.
             "connect" => self.eval_connect(pos, None),
+            // `round(x, r)` is `x |> round(r)`, as `offset(x, d)` is `x |> offset(d)`
+            // (`vocab.PIPE_HEADS`)
+            "move" | "scale" | "rotx" | "roty" | "rotz" | "rotate" | "align" | "bevel" | "round"
+                if !pos.is_empty() =>
+            {
+                let subj = self.eval(&pos[0])?;
+                let name = Expr { kind: ExprKind::Name(head.into()), span };
+                let (pos, named) = (pos[1..].to_vec(), named.to_vec());
+                let call = Expr { kind: ExprKind::Call { head: Box::new(name), pos, named }, span };
+                self.apply_transform(subj, &call)
+            }
             // The reference's builtin-dispatch fallthrough (`evaluator.py:584`)
             // raises `EvalError(f"unsupported head '{h}'")`. The text is WIRE DATA:
             // a part whose expression raises this degrades to an `AssetIR.skips`
@@ -5215,6 +5243,7 @@ pub(crate) fn is_surface_value(g: &Geo) -> bool {
         | Geo::Faces { .. } => true,
         Geo::Prim { kind, .. } => vocab::is_flat_surface_kind(kind),
         Geo::Xf { child: Some(c), .. } => is_surface_value(c),
+        Geo::Bevel { child: Some(c), .. } if crate::loft::is_rounded(g) => is_surface_value(c),
         _ => false,
     }
 }
@@ -5950,6 +5979,15 @@ fn segment_val(a: [f64; 3], b: [f64; 3], x: Option<[[Exact; 3]; 2]>) -> Val {
         pieces: vec![Piece::Line { a, b }],
         seg: Some(std::rc::Rc::new(crate::geo::SegEnds(x))),
     }))
+}
+
+/// The runtime twin of the checker's E-ARG for a wrong number of operands
+/// (`evaluator.py::_check_operands`).
+fn check_operands(head: &str, n: usize) -> Result<(), String> {
+    match crate::sem::operand_error(head, n, false) {
+        Some(msg) => Err(format!("E-ARG: {msg}")),
+        None => Ok(()),
+    }
 }
 
 /// The runtime twin of the checker's E-ARG for a transform
