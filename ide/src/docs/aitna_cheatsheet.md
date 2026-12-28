@@ -1695,8 +1695,9 @@ asset = shape {
   target a copy's named sub-part to override: **`finish bank.cap with:[red, lit, amber]`**
   (per-copy CYCLE over the caps) or `finish bank.base with:brass` (uniform). Composition
   always wins over the inherited default (it's strictly more specific). `finish bank
-  with:[…]` (no sub-part) cycles whole buttons. Materials ride the objects, so animation
-  (a slide-depress on the cap) composes for free.
+  with:[…]` (no sub-part) cycles whole buttons. A single instance takes the same
+  target: `part knob = button(…)`, then `finish knob.cap with:red`. Materials ride the
+  objects, so animation (a slide-depress on the cap) composes for free.
   - **Scope:** the materials a sub-shape's `finish` names must be in ITS scope — define
     them **inside the sub-shape**, or as **file-level `let`s** (top-level, outside any
     `shape {}` — those are visible to every shape). A *composing* shape's internal `let`s
