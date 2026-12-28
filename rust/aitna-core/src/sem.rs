@@ -12147,6 +12147,12 @@ fn leaf_profile(n: &Expr) -> (u32, usize) {
         }
         let mut kids = Vec::new();
         expr_children(x, &mut kids);
+        // the reference holds the callee `lib.unit` as an argument
+        if let ExprKind::Call { head, .. } = &x.kind {
+            if matches!(head.kind, ExprKind::Field(..)) {
+                kids.push(head);
+            }
+        }
         for c in kids {
             walk(c, nums, names);
         }
@@ -12272,8 +12278,15 @@ fn collect_dups<'a>(n: &'a Expr, counts: &mut HashMap<String, Vec<&'a Expr>>) {
         descend_fused_clause(n, counts);
         return;
     }
-    let substantial =
-        matches!(&n.kind, ExprKind::Pipe(..)) || matches!(&n.kind, ExprKind::Call { pos, .. } if !pos.is_empty());
+    // The reference writes `lib.unit(…)` as an application whose first argument is
+    // the callee, so a call of a member always has an argument.
+    let substantial = match &n.kind {
+        ExprKind::Pipe(..) => true,
+        ExprKind::Call { head, pos, .. } => {
+            !pos.is_empty() || matches!(head.kind, ExprKind::Field(..))
+        }
+        _ => false,
+    };
     if substantial {
         let (nums, names) = leaf_profile(n);
         if nums > 0 || names > 1 {
@@ -12434,7 +12447,8 @@ fn exact_sig(n: &Expr) -> String {
         ExprKind::Call { head, pos, named } => {
             let h = match &head.kind {
                 ExprKind::Name(s) => s.clone(),
-                _ => exact_sig(head),
+                // `_sig` of an application: the length of the text gates I-LET
+                _ => format!("@apply({}", exact_sig(head)),
             };
             let mut nv: Vec<String> =
                 named.iter().map(|(k, v)| format!("{k}:{}", exact_sig(v))).collect();

@@ -100,3 +100,26 @@ fn json_envelope_reports_parse_reject() {
         "located span, got {span}"
     );
 }
+
+/// AF-72: `lib.unit(x: 1)` holds its callee as an argument in the reference, so a
+/// repeated call of an imported shape is a repeated sub-expression.
+#[test]
+fn i_let_sees_a_repeated_call_of_an_imported_shape() {
+    let dir = std::env::temp_dir().join(format!("aitna_check_ilet_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("lib.aitna"),
+        "unit = shape {\n  param x: distance in 0..5 = 1\n  part a = cube(x)\n}\n",
+    )
+    .unwrap();
+    for (call, fires) in [("lib.unit(x: 1)", true), ("lib.unit(x: w)", true), ("lib.unit()", false)] {
+        let main = dir.join("main.aitna");
+        std::fs::write(
+            &main,
+            format!("import \"lib\" as lib\nd = shape {{\n  let w = 2\n  part a = {call}\n  part b = {call}\n}}\n"),
+        )
+        .unwrap();
+        assert_eq!(run_check_json(&main).contains("\"I-LET\""), fires, "{call}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
