@@ -259,7 +259,7 @@ loft      loft(profA, profB)                   two profiles, joined by a STRAIGH
             `loft([disc(0.4), disc(0.6) |> move((0,0,0.5)), disc(0.3) |> move((0,0,1))])` = a vase body.
             `loft([a, b, c], ruled: true)` = STRAIGHT walls with an edge at each section, still ONE body.
             Do NOT chain `loft(a, b)`, `loft(b, c)` for a curved body: that is a row of flat bands, with caps inside a solid.
-            Space the sections EVENLY: very unequal distances overshoot. Write the list out — a computed list (`map(…)`), a third
+            Space the sections EVENLY: very unequal distances overshoot. Write the list out IN the call — a name for a list, `map(…)`, a third
             profile by position, and `smooth:` are E-ARG.
             CLOSED sections join start to start: `disc`/`circle`/`ngon` start at +X, `quad`/`rect` at the corner (-w/2, -h/2).
             So a square-to-round duct needs `disc(r) |> rotz(-3*tau/8)`; a start that is far off is E-CAP. A section is a Path,
