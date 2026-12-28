@@ -5094,6 +5094,41 @@ The choices below fulfil the ruling. Alex has not ruled on them one by one.
 - **`loft(a, b)` reads the rounded outline too**, so that the two forms agree. The realizer
   still aligns its two rings on their samples.
 
+## `hull` takes any set of points, and the text decides if it is flat (2026-12-28)
+
+**Status: PROPOSED.** Alex asked for `hull` in the Rust kernel and over simple shapes: "It's
+the convex hull of a set of points, and any object which is defined as simply a set of points
+[...] you should be able to compute a hull." Alex has not ruled on the rules below. The
+normative text is op-sem §3.6.
+
+- **The rule for the sort.** `hull` gives a flat region when the program text shows that every
+  item lies in one plane `z = c`, and a solid in every other case. The text shows it when each
+  z is a number. So two discs side by side are a slot, and `extrude` takes it. Two discs at two
+  heights are a cylinder. A height that is a `param` always makes a solid.
+- **Why not the rule of `weld`.** `weld` and the 2-D booleans type all flat operands as a flat
+  region, and the build refuses operands in different planes. That rule would refuse two discs
+  at two heights, which is the first thing an author expects of `hull`.
+- **Why the text, and not the values.** The sort must be known at check time. A sort that
+  followed the values would change when a param reaches 0. A param never changes the sort here.
+- **The build refuses the rest.** A flat point set that has the sort `Solid` is an error, and so
+  are points on one line. Before, Blender gave a mesh with volume 0, or nothing at all.
+- **What the rule does not see.** A flat region that comes in through a `Surface` parameter of a
+  `fn`, an imported `fn`, or a tilted plane has no level, so its hull is a solid. The author
+  draws the slot in z = 0 inside the call, and then moves or turns it. An explicit word for a
+  flat hull (`hull([…], flat: true)`) can remove this limit. It is not built.
+- **One reader.** `aitna/level.py` and `rust/aitna-core/src/level.rs` read the text once, after
+  the parse, and mark the operand. The checker reads the mark for the sort, and the evaluator
+  reads it for the error. The evaluator does not know the types of the checker.
+- **The kernel.** Rust uses `aitna-core/src/hull.rs`, the hull of `B-CARRY`, and not the hull of
+  `manifold-rust`. It keeps the input points bit for bit, its answer does not depend on their
+  order, and the browser bundle holds it already. The new step joins its triangles into planar
+  facets. Blender uses `bmesh.ops.convex_hull`.
+- **Shading.** The angle rule of 28° holds for a hull with a curved solid, a curved outline or
+  a curved path (see "The shading normal is the normal of the denoted surface"). A hull of
+  polygons and points has flat facets.
+- **The wire does not change.** The Python codec of wire 7.0 writes the node `Hull` already. The
+  loose points of a call are one `Path`.
+
 ## A geometry head refuses a wrong number of operands (2026-12-28)
 
 Alex approved the fix of `hull(a, b)` (AF-94), so that no argument is ignored in silence. This change

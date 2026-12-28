@@ -994,17 +994,21 @@ kernel over the closed solid between each pair of consecutive section rings.
 That does NOT work today. At the bend that provokes the fold, the rail turns
 about 52° per sampled step on `buoy_cleats`, so ring `i` and ring `i+1` cross
 each other and the SLAB is itself an illegal operand. The slab must therefore
-be the CONVEX HULL of the two rings, and neither backend has a robust hull
-the kernel can consume (`Geo::Hull` in the Blender reference is Blender's own,
-and it is not ported). Blender's boolean would have to fold the identical
-slabs for the reference to agree, so the two sides move together or not at all.
+be the CONVEX HULL of the two rings. Blender's boolean would have to fold the
+identical slabs for the reference to agree, so the two sides move together or not
+at all.
 
 Cost if it lands: every self-crossing sweep changes shape, so every metric
 golden that covers one re-bakes, and the refusal becomes dead code.
 
-**Trigger:** a robust convex hull enters `aitna-core` (the `Geo::Hull` port is
-the natural carrier), or an authored asset genuinely wants a tube fatter than
-its bend and the refusal blocks it.
+**The hull exists since 2026-12-28:** `Geo::Hull` in both kernels, on
+`aitna-core/src/hull.rs` and `bmesh.ops.convex_hull`. So this half of the old trigger
+is met, and the construction is possible. It is still not free of meaning: a hull fills
+the concavity of a section (an I-beam), and a section that turns between two samples is
+no hull of its ends (`agent-plans/2026-08-06-self-crossing-sweeps-and-text-paths.md` §4.1).
+
+**Trigger:** an authored asset genuinely wants a tube fatter than its bend and the
+refusal blocks it.
 
 
 ## A coaxial stator that SHOULD ride the rotor — the residual `B-CARRY` case

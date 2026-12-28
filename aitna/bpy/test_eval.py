@@ -5659,6 +5659,43 @@ def test_loft_sections():
        and L.rounded(_loft_value("quad(1)")) is None)
 
 
+def test_hull():
+    """`hull` (op-sem §3.6): its operands on the wire, its bounds, and the errors that only
+    the build can see. The twin is `tests/hull_op.rs`; `test_geo.py` measures the meshes."""
+    from . import geo as G
+    from . import hull as H
+    from . import loft as L
+
+    env = E.Env(_shape("t = shape {}"), {})
+    h = _loft_value("hull([(1, 2), cube(1), [point(0, 0, 3)], group([(4, 5, 6), disc(1)]), "
+                    "segment((0, 0, 0), (0, 0, 7))])")
+    ok("hull: the operands in the order of the text, and the loose points as one path",
+       [type(i).__name__ for i in h.items] == ["Prim", "Prim", "Path", "Path"]
+       and h.items[-1].pts == [(1.0, 2.0, 0.0), (0.0, 0.0, 3.0), (4.0, 5.0, 6.0)], repr(h.items))
+    ok("hull: its box is the box of its points",
+       env._geo_aabb(h) == ((-1, -1, -0.5), (4, 5, 7)), repr(env._geo_aabb(h)))
+    for e, dim in (("hull([disc(1), disc(1) |> move((1, 0, 0))])", 2),
+                   ("[disc(1), disc(1) |> move((1, 0, 0))] |> hull()", 2),
+                   ("hull(quad(1) |> round(0.2)) |> rotx(1)", 2), ("hull(annulus(0.2, 1))", 2),
+                   ("hull([disc(1) ∖ disc(0.5), (0, 0, 0.001)])", 3)):
+        v = _loft_value(e)
+        ok(f"hull: {e} spans {dim}", H.span(H.flat_points(v))[0] == dim and L.is_region(v) == (dim == 2))
+    for e, text in (("hull([disc(1), disc(1) |> move((1, 0, w))])", H.FLAT_SOLID),
+                    ("hull([disc(1) |> rotx(1), circle(2) |> rotx(1)])", H.FLAT_SOLID),
+                    ("hull([(0, 0, 0), (1, 1, 1), (2, 2, 2)])", H.NO_AREA),
+                    ("hull((1, 2, 3))", H.NO_AREA), ("hull([])", H.NO_AREA),
+                    ("hull([cube(1), 3])", H.OPERAND), ("hull(ring(5, 1))", H.OPERAND),
+                    ("hull(planar(normal: (0, 0, 1)) on cube(1))", H.OPERAND),
+                    ("hull([disc(1), quad(1)]) |> round(0.1)", L.NO_ROUND)):
+        src = "t = shape {\n  param w: distance in 0..1 = 0\n  part p = " + e + "\n}"
+        try:
+            sd = _shape(src)
+            E.Env(sd, {}).eval(sd.body[-1].expr)
+            ok(f"hull: {e} is refused", False)
+        except E.EvalError as exc:
+            ok(f"hull: {e} is refused", str(exc) == text, str(exc))
+
+
 def test_region_round():
     """`round(r)` of a flat region: the readers in the evaluator (op-sem §3.4, "Rounded
     corners"). `test_geo.py` measures the meshes."""
@@ -7504,6 +7541,7 @@ CASES = (
     test_loft_correspondence,
     test_loft_through,
     test_loft_sections,
+    test_hull,
     test_region_round,
     test_path_pieces,
     test_exact_curve,

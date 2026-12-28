@@ -266,6 +266,11 @@ ASSETS = [
         "aitna/eval/programs/loft_sections_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__loft_sections_probe.aitna",
     ),
+    # `hull`: every kind of operand, a flat hull, and the loose points as one `Path`
+    (
+        "aitna/eval/programs/hull_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__hull_probe.aitna",
+    ),
     # `round(r)` of a flat region: one exact outline for every reader
     (
         "aitna/eval/programs/region_round_probe.aitna",

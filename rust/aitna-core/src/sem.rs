@@ -5315,7 +5315,13 @@ impl Sem {
                     _ => None,
                 })
             };
-            let d = self.resolve_let_expr(id).or_else(|| if anchors { anchor() } else { None });
+            let d = (self.block_lets.iter().rev().find_map(|f| f.get(id).cloned()))
+                .or_else(|| self.resolve_let_expr(id))
+                .or_else(|| match self.lookup(id) {
+                    Some(("let", _)) => self.top_lets.get(id).cloned(),
+                    _ => None,
+                })
+                .or_else(|| if anchors { anchor() } else { None });
             let Some(d) = d else { break };
             n = d;
         }
@@ -5378,6 +5384,8 @@ impl Sem {
             && !matches!(t.sort.as_str(), s if s == PATH || s == POINT || s == VEC
                 || s == GROUP || s == ANY || s == crate::types::EMPTY)
             && call_head(&self.written(n, true)) != Some("point")
+            // a `fn` under the name `hull` is E-SHADOW-HEAD, and its argument is no operand
+            && !self.fn_valued(&ExprKind::Name("hull".into()).bare(), 0)
         {
             self.err_at(n.span, "E-SORT", format!("`hull` takes solids, flat regions, paths and \
                 points, in one list — got {} (§3.6)", t.sort));
@@ -15041,7 +15049,7 @@ mod tests {
             format!("{big}let cube = big\ns = shape {{\n  part p = cube(1)\n}}"),
             format!("{big}let maker = big\nlet cube = maker\ns = shape {{\n  part p = sphere(1)\n}}"),
             "s = shape {\n  fn big(r: distance): Solid = sphere(r)\n  let hull = big\n  \
-             part p = hull(cube(1))\n}"
+             part p = hull(1)\n}"
                 .to_string(),
             format!("{big}fn mk(): Solid = {{\n  let cube = big\n  result cube(1)\n}}\n\
                      s = shape {{\n  part a = mk()\n}}"),

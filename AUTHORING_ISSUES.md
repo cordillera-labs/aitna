@@ -2887,3 +2887,17 @@ combinators give `E-ARG`.
 
 **Proposed fix.** Add the legal names to the table of AF-96, and refuse every other name. Measure the
 corpus first.
+
+---
+
+## AF-170 — `hull` built nothing in Rust, and dropped flat shapes, paths and points in Blender
+
+**Kind:** silent wrong output, both checkers accepted it · found by Alex (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** Every `hull(…)` passed the check, and the Rust kernel then said "no
+parts to export". In Blender two discs worked, but two discs in one plane gave a mesh with volume 0, and
+two `circle` paths or four points gave no part and no message. A `halfspace`, a `Frame` or a number was
+accepted too.
+
+`hull` now takes any set of points in both kernels (op-sem §3.6). The sort comes from the text, and
+the rule is a PROPOSED decision (DECISIONS, "`hull` takes any set of points").

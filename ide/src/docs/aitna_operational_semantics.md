@@ -644,7 +644,7 @@ over a uniform group — every element is the same `T`, so `f` types on all of t
 Transforms (`move/rot*/scale`) are *container* ops, not in this set — they act on
 the whole assembly (`ring |> rotz θ` turns the ring, not each element in place) and
 pass a `Group` through unchanged. Booleans are binary/aggregating — also excluded
-(use `hull`/explicit combine). A **heterogeneous** `Group` (element type unknown /
+(use `weld`/`hull`/explicit combine). A **heterogeneous** `Group` (element type unknown /
 `Any`) does NOT auto-distribute — `f` may not type on every member ⇒ E-SORT; map
 it explicitly or apply `f` before grouping.
 
@@ -653,8 +653,38 @@ it explicitly or apply `f` before grouping.
 ```
 mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)
 field : Solid          → Solid{Field}           (DROP Faces,Edges)
-hull  : Group          → Solid{Field,Faces,Edges}   (ONE operand; a second one is E-ARG)
+hull  : Group | value  → Solid{Field,Faces,Edges}   (ONE operand; a second one is E-ARG)
+                       | Surface{Planar,OneSided,Edges}   (the text shows one plane)
 ```
+
+**`hull`.** `hull(x)` is the convex hull of the set of all points of `x`.
+
+- *The operand* is one value, a list or a `Group`, nested to any depth. An item is a `Solid`,
+  a `Surface`, a `Path` or a point: a vector, `point(…)`, or a 2-vector in the plane z = 0.
+  Every other value has no points: a number, a `Frame` and a `FrameSet` are `E-SORT`. A
+  `halfspace` with no bound and a place on a solid (`planar(…) on s`, `faces(s)`) are `E-CAP`.
+- *A curved item* gives the points of its canonical mesh, and a path its canonical samples.
+  So `hull([disc(r), disc(r) |> move((0, 0, h))])` is `cyl(r, h)`, moved up by `h/2`, and a
+  convex solid is its own hull.
+- *The LEVEL* of an expression is a number `c`: the text shows that the value lies in the plane
+  `z = c`. A flat primitive, `circle` and `rect` have the level 0. A point has the level `z`,
+  and a list, a `Group`, a `weld`, a boolean, a path through points and a `hull` have the level
+  that all their items share. `move((x, y, z))` adds `z`. `rotz`, `round`, `bevel`, `offset`,
+  `double_sided` and `fill` keep the level, and `scale` multiplies it. `radial`, `grid`, `map`,
+  `mirror(axis: x | y)` and a `linear` with no z step keep the level of their body. A `let`, a
+  block and a `fn` of the file are read through. Each z must be a number that the text states,
+  or arithmetic on such numbers. A `param`, a DOF and a binder are not such numbers. Every
+  other expression has no level.
+- *The sort.* The hull of an operand with a level is a `Surface{Planar}`: the convex region,
+  with the front of a `disc` at that place. Every other hull is a `Solid`. So a parameter never
+  changes the sort. The checker decides this from the text.
+- *At build* the points are a line when none is farther than 1e-6 of the size of the set from
+  it, and flat by the same measure. Points on one line, or fewer than three points, are an
+  error. A flat set that has the sort `Solid` is an error too. No kernel makes a mesh with no
+  volume in its place.
+- *The result.* A `Solid` is closed, its facets are planar and its corners are points of the
+  operand. It does not depend on the order of the items. A flat hull has no exact outline, so
+  its `round`, and a `loft` through three or more sections with it, are `E-CAP`.
 
 Group aggregators (reduce a Group to one value — the fold side of §3.5):
 ```

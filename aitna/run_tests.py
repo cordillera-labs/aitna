@@ -2943,6 +2943,43 @@ for _nm, _call in (
         ("boundary", "sweep(disc(0.1)) along boundary(quad(1), quad(2))")):
     NEG[f"a wrong number of operands is E-ARG: {_nm}"] = (
         "E-ARG", "asset = shape {\n  part a = " + _call + "\n}\n")
+# `hull` (op-sem §3.6). `extrude` takes a flat region and refuses a solid, so it reads the
+# sort that the text gives. The same table is in `tests/hull_op.rs`.
+_HULL = "asset = shape {{\n  param w: distance in 0..2 = 1\n" \
+    "  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n  part a = hull({}){}\n}}\n"
+for _nm, _call in (
+        ("moved in the plane", "[disc(1), disc(1) |> move((w, 0, 0))]"),
+        ("one level above zero", "[disc(1) |> move((0, 0, 0.5)), disc(1) |> move((w, 0, 1 - 0.5))]"),
+        ("turned and scaled", "[disc(w), quad(1) |> rotz(0.3) |> scale(w)]"),
+        ("2-D points", "[(0, 0), (1, 0), (0, w)]"),
+        ("a closed path", "circle(1)"),
+        ("a weld", "weld([disc(1), disc(1) |> move((1, 0, 0))])"),
+        ("a radial", "radial(6, w) of { disc(0.1) }"),
+        ("a map", "map(4) of { i: index -> disc(0.1) |> move((i, 0, 0)) }"),
+        ("a linear", "linear(4, (w, 0, 0)) of { disc(0.1) }"),
+        ("an arc", "[disc(1), arc((0, 0, 0), 2, 0, 1)]"),
+        ("a hull", "hull([disc(1), disc(1) |> move((1, 0, 0))])"),
+        ("a name", "ends")):
+    POS[f"a flat hull: {_nm}"] = _HULL.format(_call, " |> extrude(0.1)")
+for _nm, _call in (
+        ("a param is the height", "[disc(1), disc(1) |> move((0, 0, w))]"),
+        ("two levels", "[disc(1), disc(1) |> move((0, 0, 1))]"),
+        ("a tilt", "[disc(1), disc(1) |> rotx(0.4)]"),
+        ("a solid in the list", "[disc(1), cube(1)]"),
+        ("a point off the plane", "[(0, 0, 0), (1, 0, 0), (0, 1, w)]"),
+        ("a column", "linear(4, (0, 0, w)) of { disc(0.1) }")):
+    POS[f"a solid hull: {_nm}"] = _HULL.format(_call, "")
+    NEG[f"a solid hull: {_nm}"] = ("E-SORT", _HULL.format(_call, " |> extrude(0.1)"))
+for _nm, _code, _call in (
+        ("a number", "E-SORT", "[cube(1), 3]"),
+        ("a frame", "E-SORT", "frame(origin: (0, 0, 1), normal: (0, 0, 1))"),
+        ("a frame set", "E-SORT", "ring(5, 1)"),
+        ("a halfspace", "E-CAP", "halfspace(normal: (0, 0, 1))"),
+        ("two halfspaces", "E-CAP", "halfspace(normal: (0, 0, 1)) ∩ halfspace(normal: (1, 0, 0))"),
+        ("a face of a solid", "E-CAP", "planar(normal: (0, 0, 1)) on cube(1)")):
+    NEG[f"hull of {_nm}"] = (_code, _HULL.format(_call, ""))
+POS["a hull of bounded, pointed and path operands"] = _HULL.format(
+    "[cube(1) ∩ halfspace(normal: (0, 0, 1)), circle(1), point(0, 0, 2), group([(1, 2, 3)])]", "")
 NEG["hull of two loose shapes is E-ARG"] = ("E-ARG", """
 asset = shape {
   part a = hull(cube(1), sphere(0.4) |> move((2, 0, 0)))

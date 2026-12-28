@@ -303,8 +303,16 @@ faces     faces(plate) → [Surface]    edges(plate) → [Path]
 section   section(solid, plane(normal:(0,0,1), at:(px,py,pz)))   the flat cross-section where the plane cuts the
             solid → a planar Surface (then extrude/thicken it). `at:` is OPTIONAL — omit it and the cut goes through
             the solid's CENTRE; `plane` carries the cut normal (and optional point).
-hull      hull(group([a, b, c]))                the tightest CONVEX wrapper around a bundle of solids (cf. weld, which
-            keeps concavities). A surplus argument of any geometry op is E-ARG. Takes ONE group or list: `hull([a, b])`; `hull(a, b)` is E-ARG.
+hull      hull([a, b, c])                       the tightest CONVEX shape around everything in ONE list or group (cf. weld, which
+            keeps concavities). Items: solids, flat shapes, paths and points, in any mix. `hull(a, b)` is E-ARG.
+            A cylinder from two discs, a cone-like duct when they differ, a rock from points:
+              hull([disc(0.5), disc(0.5) |> move((0, 0, 1))])      →  Solid, the same as cyl(0.5, 1), standing on z = 0
+              hull([(0,0,0), (1,0,0), (0,1,0), (0.3,0.3,1)])       →  Solid
+            A SLOT: all items in one plane give a flat Surface, so extrude it:
+              hull([disc(0.2), disc(0.2) |> move((length, 0, 0))]) |> extrude(0.1)
+            Flat = each z is a NUMBER in the text, and all are the same (a param in x or y is fine). With a param or a tilt in z it is a
+            Solid, and points that end up in one plane are then a build error. Draw a slot in z = 0, then move or turn the hull.
+            No `halfspace` (cut a solid with it first), no Frame.
 ```
 
 `offset`/`round` are **sort-polymorphic, not field-gated** — offsetting one shape
@@ -521,7 +529,7 @@ fracture  solid |> fracture(dist:grid, nx:4, ny:1, nz:2, gap:0.02)              
             rock, diced masonry/blocks. (Reach for `panel` for RAISED plating on a face; `fracture` genuinely SPLITS a solid.)
             ⚠ `panel`/`inset`/`fracture` take EVERY setting BY NAME — `panel(depth:0.2)`, never a bare positional
             (a bare positional is dropped, depth silently stays 0.04 → E-ARG flags it now). Only the piped subject is positional.
-coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
+coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull([a, b, …])
 ```
 
 A per-element shape op (`bevel`/`round`/`offset`/`extrude`/`thicken`/`shell`/

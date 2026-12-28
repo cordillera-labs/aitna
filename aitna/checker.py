@@ -3988,7 +3988,9 @@ class Checker:
         for _ in range(32):
             if not isinstance(n, A.Name):
                 break
-            d = self._resolve_let_expr(n.id)
+            d = next((f[n.id] for f in reversed(self._block_lets) if n.id in f), None)
+            if d is None:
+                d = self._resolve_let_expr(n.id)
             if d is None and anchors and self._sd is not None:
                 d = next((s.expr for s in self._sd.body
                           if isinstance(s, A.AnchorStmt) and s.name == n.id), None)
@@ -4032,7 +4034,9 @@ class Checker:
                      "a solid. Use the solid, or a flat shape at that place (§3.6)", n)
         elif t.sort not in (SOLID, SURFACE, PATH, POINT, VEC, GROUP, "Any", EMPTY):
             p = self._written(n, anchors=True)
-            if not (isinstance(p, A.Call) and p.head == "point"):
+            # a `fn` under the name `hull` is E-SHADOW-HEAD, and its argument is no operand
+            if not (isinstance(p, A.Call) and p.head == "point") \
+                    and not self._fn_valued(A.Name(0, 0, id="hull")):
                 self.err("E-SORT", "`hull` takes solids, flat regions, paths and points, in one "
                          f"list — got {t.sort} (§3.6)", n)
 

@@ -6827,3 +6827,22 @@ angles of the quad. A `thicken(0.02)` of a sheet through four ribs stood 1.9e-4 
 corner, which is ten times the tolerance of the mesh gate. `Mesh::quads` now records the
 quads that `smooth_face` makes, and `solidify::for_each_corner` reads them. It helps the
 warped quads of a `sweep` ribbon and of a two-section `loft` as well.
+
+## The evaluator does not know the sort that the checker gave (2026-12-28)
+
+`hull` is a flat region or a solid by the TEXT of its operand, and the build must refuse a
+flat set that has the sort `Solid`. The evaluator has values and no types, and it can run
+without the checker. A value cannot answer the question: two discs at the height 0 have the
+same values when the author wrote `0` and when a param is 0. So the parser marks the operand
+(`level.py`, `level.rs`), and both read the mark. In Rust the mark is `Expr::in_plane`, a
+`Cell` that the AST JSON leaves out. Code that builds an `Expr` or an `A.Call` from parts
+must keep the operand node itself, and not a copy of its fields.
+
+## A hull of kernel output has faces that are almost coplanar (2026-12-28)
+
+The boolean kernels round to float32, so the corners of one face of a turned
+`cube ∖ cyl` lie 6e-8 off one plane. The exact hull of these points has slivers on every
+face. `hull::facets` joins the triangles that lie within 2e-7 of the size from one plane,
+starts each facet at its largest triangle, and drops a vertex on a straight edge. The first
+face has the best plane: a sliver as the start gives a plane that is wrong by far more than
+its points are.
