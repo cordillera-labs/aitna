@@ -3184,6 +3184,8 @@ random sample picks that site, so the Python gate fails on some runs. Replay:
 materials included. **Proposed fix.** Decide which grouping `spec/aitna_asset_ir.md`
 means, then make the two kernels agree.
 
+---
+
 ## AF-80 — `scale` after `extrude` does not scale the height
 
 **Kind:** both kernels, SILENT · found in the rebuild of `night_runner` (2026-12-28)
@@ -3565,3 +3567,19 @@ report the turn.
    assembly also paints the parts of each `planet`, so the unit cannot keep its bronze.
 5. **Edge wear has no field and no selector** (0 lines, but a limit on the look): AF-136,
    and the geometry fields of the composed-appearance plan, step 6.
+---
+
+## AF-160 — an edit that shortens the source can hide its own checker error (2026-12-28)
+
+**Kind:** IDE defect · found while a browser test typed a broken design during a build
+
+**STATUS — FIXED (2026-12-28).** `applyDiags` leaves out each marker that lies past the
+end of the document, and `ide/test/browser/live-edit.test.mjs` holds the case. What was
+wrong: `applyDiags` (`ide/src/main.js`) sent the checker markers
+together with the drop markers and the build markers of the LAST build. When the new
+source is shorter, an old marker lies past its end. CodeMirror then threw
+(`RangeError: Invalid position 93 in document of length 13`), and `recompile` stopped
+before it showed the error. The pill said nothing, and the model stayed marked stale.
+
+Repro: open a design that has a build advisory (`B-*`), then replace the whole source
+with `rig = shape {`.
