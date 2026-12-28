@@ -369,3 +369,17 @@ def shadow_head_msg(kind, name):
     return (f"{kind} '{name}' takes the name of the built-in `{name}` head. A callable "
             f"binding may not do that: a call `{name}(…)` always means the built-in. "
             f"Rename it to what it is (e.g. `body`, `chassis`).")
+
+
+def loft_arg_errors(npos, named):
+    """The E-ARG messages for a `loft` call with `npos` profiles (a piped subject
+    counts) and the named-argument keys `named`: one text for both checkers and both
+    evaluators (`sem.rs::loft_arg_errors` is the Rust twin). Empty when the call is
+    legal."""
+    out = [f"`loft` has no argument `{k}:` — it takes two profiles by position, "
+           f"`loft(a, b)`, and joins them with a straight wall" for k in named]
+    if npos != 2:
+        out.append(f"`loft` takes exactly two profiles by position, `loft(a, b)`; got "
+                   f"{npos}. It takes no list. For more sections, write one `loft` for "
+                   f"each neighbouring pair: `loft(a, b)`, then `loft(b, c)`")
+    return out

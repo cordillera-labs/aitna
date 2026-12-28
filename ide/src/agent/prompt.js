@@ -37,6 +37,10 @@ parts meet — call \`realize\` for the part boxes and the physical-review
 advisories, and \`screenshot\` to look at it. A diagnostic cannot tell you that a
 handle points the wrong way.
 
+When a design has parameters, look at more than its defaults: before you present
+it, run \`sample_sheet\` once in \`extremes\` mode and once in \`random\` mode, and
+repair what fails. \`set_params\` shows one variant and never edits the source.
+
 ## How to answer
 
 Say what you changed and why, in one or two sentences, and name the construct

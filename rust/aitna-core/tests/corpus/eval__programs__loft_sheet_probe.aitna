@@ -1,0 +1,31 @@
+# Loft of two OPEN paths: the realized sheet, and the correspondence that the
+# mesh and the chart share (op-sem §3.4, "Which points of two loft sections
+# correspond"). Every quad here is planar, so the split of a quad into two
+# triangles cannot move a metric.
+#
+#   sheet    a 2-point pair: one quad. It used to realize as a 5 cm box.
+#   bent     one catmull and its translate: an open sheet with 4 borders. The
+#            realizer used to join the last point of each path to its first one.
+#   split    3 pieces against 2: each section splits at the arc-length fractions
+#            of the joints of the other one.
+#   fan      an arc against a line: a whole arc keeps its 24 samples, and the
+#            line takes the same own parameter.
+#   m_*      a mark on each sheet. A mark sits on the sheet, not beside it.
+loft_sheet_probe = shape {
+  let s2: Surface = loft(polyline([(-0.4, 0, 0), (0.4, 0, 0)]), polyline([(-0.2, 0, 0.8), (0.6, 0, 0.8)]))
+  let wave: Path = catmull([(-0.5, 1, 0), (-0.1, 1.2, 0), (0.2, 0.9, 0), (0.5, 1, 0)])
+  let bend: Surface = loft(wave, wave |> move((0.1, 0, 0.7)))
+  let zig: Path = polyline([(0, 2, 0), (0.2, 2, -0.1), (0.7, 2, 0.1), (1, 2, 0)])
+  let peak: Path = polyline([(0, 2, 0.6), (0.6, 2, 0.9), (1, 2, 0.6)])
+  let cut: Surface = loft(zig, peak)
+  let rib: Surface = loft(arc((0, 3, 0), 0.5, 0.2, 2.6), polyline([(0.3, 2.9, 0), (-0.3, 2.9, 0)]))
+  let stud: Solid = cube((0.04, 0.04, 0.04))
+  part sheet = s2
+  part bent = bend
+  part split = cut
+  part fan = rib
+  part m_sheet = stud |> move(s2 @ (0.3, 0.5))
+  part m_bent = stud |> move(bend @ (0.7, 0.5))
+  part m_split = stud |> move(cut @ (0.45, 0.5))
+  part m_fan = stud |> move(rib @ (0.25, 0.5))
+}

@@ -316,6 +316,9 @@ loft a b : dimension by SORT: both Surface regions → Solid{Field} (capped); bo
            Surface (closed loops → a seamless tube{Edges}, open chains → a sheet{OneSided,Edges});
            topology must agree (both closed or both open)
            (ruled, uncapped); one of each → E-CAP (a loop can't rule onto an arc)
+           exactly TWO profiles, by position: another count, a list of profiles, or any
+           named argument → E-ARG; a profile that is no Path and no Surface → E-SORT
+           which point of `b` goes with which point of `a`: the section rule below
 sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
                   p Surface | Path{Closed} → Solid{Field}        (tube)
                   p Path (open)            → Surface{OneSided,Edges}  (ruled ribbon)
@@ -416,10 +419,48 @@ direction is set by an already-oriented input — so the choice bottoms out, no
 backend discretion:
 
     sweep   : p₁ = rail travel (Framed rail's direction) ; p₂ = profile param (open Path)
-    loft a b: p₁ = ruling a→b (argument order)           ; p₂ = shared profile param
+    loft a b: p₁ = shared profile param                  ; p₂ = ruling a→b (argument order)
     revolve : p₁ = sweep angle (right-hand about oriented axis, +Z default) ; p₂ = generatrix param
 
 This is the same right-hand rule as the planar/winding case (one principle).
+
+**Which points of two loft sections correspond.** `loft a b` is the ruled surface
+`S(u, v) = (1 − v)·C_a(u) + v·C_b(u)`, and it depends on the shared profile parameter
+`u`. One function decides that parameter, `bpy/loft.py` and its twin `loft.rs`. The
+realizer and the chart both read it, so a point of the chart is a point of the surface
+that the realizer samples.
+
+*Open sections* (two open Paths). The rule reads the exact pieces of each section.
+
+1. When the two sections have the same number of pieces, piece `j` of `a` goes with
+   piece `j` of `b`, each by its own parameter. A joint goes to a joint, and a cubic
+   stays a cubic. The lengths of the pieces have no influence.
+2. Otherwise each section is split at the arc-length fractions of the joints of the
+   other one. Two joints whose fractions differ by at most 1e-9 are one joint. The
+   sections then have equal piece counts, and rule 1 applies.
+3. A curved piece under a non-uniform scale has no exact length read (§3.7.1). Its
+   split point is measured on its canonical samples.
+
+The sheet has two profile edges and two side edges. It has no edge from the last point
+of a section to its first point.
+
+*Closed sections.* The two loops may differ in their start point and in their direction.
+The realizer selects the alignment that gives the smallest sum of squared distances,
+and it bridges loops of unequal sample counts. The chart of such a tube, or of the wall
+of such a solid, exists only when sample `i` of `a` goes with sample `i` of `b`: equal
+counts, and an alignment that changes nothing. In every other case the wall is
+unCharted, and `on`, `@ (u, v)` and the edge roles are `E-CAP` at build.
+
+*A section that is one point* fits an open and a closed section, and gives a fan. Two
+such sections are `E-CAP`. A profile with no outline (a curved Surface, a group), and a
+closed loop with fewer than 3 distinct points, are `E-CAP` at realize. A realizer never
+puts another shape in the place of a loft that it cannot build.
+
+The chart coordinate `u` of `@ (u, v)` is the arc-length fraction of the FIRST section,
+measured on its samples. The matching point of the second section is the point with the
+same own parameter in the same matched pieces. A quad whose corners `a₀ a₁ b₁ b₀` are
+not coplanar is realized as two triangles, so there a chart point can stand off the mesh
+by at most `|a₀ − a₁ + b₁ − b₀| / 4`.
 
 **A sheet op grows along the front.** `thicken(t)`, `extrude(t)` on a sheet, `offset(d)` of
 a curved sheet and `shell(t)` of a sheet move the surface along its front normal `∂p₁ × ∂p₂`
@@ -2447,7 +2488,8 @@ E-BIND       bare assignment, or wrong binding form for the value
 E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
              receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)
-E-ARG        wrong/unknown keyword for the op (e.g. `gap`/`spread` on a polar combinator)
+E-ARG        wrong/unknown keyword for the op (e.g. `gap`/`spread` on a polar combinator);
+             a `loft` with other than two profiles
 E-CAP        capability missing (surface on a smoothed solid; loft on open profile;
              metric `gap` on a cone/revolved-shell/sphere; `on` an unCharted surface —
              a closed shell, a holed/annular face, a field face — §3.8)

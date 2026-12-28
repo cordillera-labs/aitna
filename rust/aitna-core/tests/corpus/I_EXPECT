@@ -54,6 +54,7 @@ eval__programs__landing_halo.aitna I-DOUBLE-SIDED:1
 eval__programs__lib__radar.aitna I-LET:1
 eval__programs__lib__turret.aitna I-LET:1
 eval__programs__loft_probe.aitna I-LET:1
+eval__programs__loft_sheet_probe.aitna I-ARRAY:1,I-DOUBLE-SIDED:4
 eval__programs__map_probe.aitna I-UNIFORM:1
 eval__programs__mast_platform.aitna I-RATIO:1
 eval__programs__mathfn_probe.aitna I-ARRAY:1,I-LET:1

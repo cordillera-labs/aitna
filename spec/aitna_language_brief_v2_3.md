@@ -1014,7 +1014,7 @@ choice is deterministic (backend-independent), not merely existent:
 | Op | first param (oriented by) | second param (oriented by) | front normal |
 |---|---|---|---|
 | `sweep` | rail travel (the `Framed` rail's direction) | profile param (the open `Path`) | `T_rail × T_profile` |
-| `loft a b` | ruling, **a → b** (argument order) | shared profile param (both `Path`s) | `(b−a) × T_profile` |
+| `loft a b` | shared profile param (both `Path`s) | ruling, **a → b** (argument order) | `T_profile × (b−a)` |
 | `revolve` | sweep angle (right-hand about the oriented axis, +Z default) | generatrix param (the open `Path`) | `T_circumferential × T_generatrix` |
 
 This is the same right-hand rule the planar/winding case uses, so the two are one

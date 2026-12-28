@@ -2803,6 +2803,48 @@ surface: membership is decided against the seed triangle's plane, never against
 the last accepted neighbour's. Pairwise growth would swallow a whole sphere at
 any tolerance, because each neighbour is nearly coplanar with the last one.
 
+## A `loft` of two open Paths was a closed tube, and every gate was green
+
+`_bm_loft` and `bm_loft` joined the last point of each profile to its first point, for
+an open profile too. Op-sem §3.4 states a sheet. A two-point profile has no ring at all,
+and both realizers returned a 5 cm box for it. Three things hid the defect:
+
+- The only corpus asset that lofts Paths, `loft_probe`, lofts two segments and keeps the
+  loft in a `let`. It puts marks on the chart and never realizes the loft itself.
+- Both realizers had the same defect, so the differential gates compared equal shapes.
+- A Rust unit test asserted the closed band, with a name that says "uncapped". It pinned
+  the defect.
+
+`loft_sheet_probe` realizes four open sheets and mounts a mark on each one.
+
+**The mesh and the chart had different correspondences.** The realizer paired sample `i`
+with sample `i`. The chart paired equal arc-length fractions. The two agree only for
+sections with proportional edge lengths, so a translated or uniformly scaled copy hid it.
+`loft.py` / `loft.rs` now hold the one correspondence (op-sem §3.4).
+
+**A straight pairing of two CLOSED sections is wrong.** `rect` starts at a corner and
+`circle` starts at angle 0. A pairing by the own parameter turns the wall of
+`loft(circle(…), rect(…))` by 135°, and a disc that faces the other way gives a bow tie.
+The realizers avoid both: they select the start and the direction of the second ring.
+So the closed case keeps that alignment, and the chart refuses a `(u, v)` when the
+alignment is not the identity. A chart for the other cases needs a rule for the seam and
+the direction of closed sections first.
+
+**The two realizers wind a closed tube by different rules.** Blender recalculates the
+normals, so a tube faces outward. Rust keeps profile × ruling, which is the side of the
+chart. The two agree for a counter-clockwise profile that is lofted along its normal.
+`loft(circle(0.5), circle(0.4) |> move((0, 0, -1)))` faces outward in Blender and inward
+in Rust. No gate reads the winding of an open mesh (`quad_split.rs` takes the absolute
+volume), and no corpus asset has such a tube. This difference stays: the front rule of
+op-sem §3.4 is for open profiles, and a closed tube needs its own rule first. An open
+sheet and a capped solid have no such difference.
+
+**A chart point on a twisted quad does not lie on the triangles.** The chart is the
+bilinear patch, and the realizer splits the quad on one diagonal. The gap is at most
+`|a₀ − a₁ + b₁ − b₀| / 4`. It is a sampling error: more samples make it smaller. Do not
+read it as a wrong correspondence. `test_geo.py::test_loft_sheet_and_chart` compares the
+pairing on the two profile edges, where the split has no effect.
+
 ## A `loft` between two COPLANAR profiles is a zero-volume plate, not a wedge
 
 Found while bisecting the bevel port's residual (2026-08-03).
@@ -6466,6 +6508,26 @@ still runs there. The `bpy` wheel on PyPI is Blender as a Python module, and
 - **EEVEE is slow on a CPU.** A Workbench render of `tower_crane` takes 14 s.
   One asset of `test_render_parity.py` takes about 80 to 110 s, with three
   assets at the same time on 4 cores.
+
+## The IDE compiles a preview that a `where` rule refuses (2026-12-28)
+
+No build stage evaluates a `where` rule. `compile.rs` skips the statement, and the
+checker folds each rule at the param DEFAULTS only (`W-WHERE-REST`, a lint, so it
+does not block). `check_module` takes no params. A preview value from a slider can
+therefore break a rule, and the model still builds with no message.
+
+To test a set of values, write them into a copy of the source with the
+`rewrite_param_defaults` endpoint and check that copy. The variation sheet does this
+for each cell (`ide/src/sheet/engine.js`, `judge`). The two calls take about 6 ms on
+a small asset. A rule of an imported shape at the values that its instance receives
+is not covered: the checker folds that shape at its own defaults.
+
+## An idle callback with no timeout can keep the compiler from loading (2026-12-28)
+
+The IDE loads the wasm bundle from `requestIdleCallback`. A machine that draws the
+viewport in software has no idle period, so the callback never ran and the page
+stayed at "loading compiler…". The browser suite saw it as `openExample` timeouts on
+a loaded machine. The call now has a 1 s timeout.
 
 ## Blender splits a quad at the first corner of its loop (2026-12-28)
 
