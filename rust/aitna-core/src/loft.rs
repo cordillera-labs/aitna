@@ -15,6 +15,7 @@ use crate::curve;
 use crate::geo::Piece;
 use crate::mat4::{Mat4, Vec3};
 use crate::pathmath::neumaier_sum;
+use crate::shade::{dot, sub, unit};
 use crate::vecnorm::dist3;
 
 /// Two joints whose arc-length fractions differ by less than this are ONE joint.
@@ -214,16 +215,53 @@ fn sample(sec: &Section, (j, t0, t1): Run, n: usize) -> Vec<Vec3> {
     pts.into_iter().map(|p| sec.1.xform_point(p)).collect()
 }
 
-/// The paired samples of two OPEN sections, in section order. A span takes the
-/// larger sample count of its two pieces, so neither curve loses a sample.
+/// Each matched span of two OPEN sections and its sample count. A span takes the
+/// larger count of its two pieces, so neither curve loses a sample.
+fn runs(a: &Section, b: &Section) -> Vec<(Run, Run, usize)> {
+    spans(a, b)
+        .into_iter()
+        .map(|(ra, rb)| (ra, rb, sub_steps(&a.0[ra.0], ra).max(sub_steps(&b.0[rb.0], rb))))
+        .collect()
+}
+
+/// The paired samples of two OPEN sections, in section order.
 pub fn sheet_pairs(a: &Section, b: &Section) -> Vec<Pair> {
     let mut out: Vec<Pair> = Vec::new();
-    for (ra, rb) in spans(a, b) {
-        let n = sub_steps(&a.0[ra.0], ra).max(sub_steps(&b.0[rb.0], rb));
+    for (ra, rb, n) in runs(a, b) {
         let skip = usize::from(!out.is_empty());
         out.extend(sample(a, ra, n).into_iter().zip(sample(b, rb, n)).skip(skip));
     }
     out
+}
+
+/// The section tangents of one step of [`sheet_pairs`], at its two ends: those of
+/// `a`, then those of `b`.
+pub type StepSides = ((Vec3, Vec3), (Vec3, Vec3));
+
+/// The section tangents at the two ends of each step of [`sample`]. A zero
+/// derivative takes the chord.
+fn tangents(sec: &Section, (j, t0, t1): Run, n: usize) -> Vec<(Vec3, Vec3)> {
+    let (o, pts) = (sec.1.xform_point([0.0; 3]), sample(sec, (j, t0, t1), n));
+    (0..n)
+        .map(|i| {
+            let c = unit(sub(pts[i + 1], pts[i]));
+            let at = |k: usize| {
+                let t = if k == n { t1 } else { t0 + (t1 - t0) * (k as f64 / n as f64) };
+                let d = unit(sub(sec.1.xform_point(curve::piece_deriv(&sec.0[j], t)), o));
+                if dot(d, c) > 0.0 { d } else { c }
+            };
+            (at(i), at(i + 1))
+        })
+        .collect()
+}
+
+/// For each step of [`sheet_pairs`], the tangents of both sections at its two ends.
+/// The shading normal reads them.
+pub fn sheet_sides(a: &Section, b: &Section) -> Vec<StepSides> {
+    runs(a, b)
+        .into_iter()
+        .flat_map(|(ra, rb, n)| tangents(a, ra, n).into_iter().zip(tangents(b, rb, n)))
+        .collect()
 }
 
 // --------------------------------------------------------------------------- //

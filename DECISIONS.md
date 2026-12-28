@@ -5046,6 +5046,49 @@ Nothing is built yet.
 - **A body panel is a region of one surface** (`S @ (a..b, c..d)`), so two panels
   agree along their shared line with no continuity constraint.
 
+## The shading normal is the normal of the denoted surface (2026-12-28)
+
+**Status: not yet ratified by Alex.** Built on `feat/smooth-normals`. The table of the
+constructors is in
+[agent-plans/2026-12-28-smooth-normals.md](agent-plans/2026-12-28-smooth-normals.md) §2.
+
+**The rule.** A realized mesh samples a surface. The shading normal at a corner of a
+face is the unit normal of the surface that the program describes, at that corner, on
+the piece of the surface that the face samples. It points to the side the face winds
+to. A face of a flat piece has its own geometric normal.
+
+**One definition.** `aitna-core/src/shade.rs` holds it, and `aitna/bpy/shade.py` is the
+twin. The GLB `NORMAL`, the IDE and Blender read it. The planned `facing(…)` and
+curvature fields (composed-surface-appearance plan §7) must read it as well. They are
+not built.
+
+**Smooth is a recorded fact, and sharp is the default.** A constructor records the
+exact normals of the curved surface it samples. A face with no record is flat. So
+`prism(32, …)` keeps 32 flat sides, and `cyl` is round at every segment count. The
+author chooses facets with `prism`, `ngon`, `polygon`, `polyline` and `chamfer`.
+
+**Why not a crease angle.** An angle cutoff reads the mesh and not the program. It
+cannot tell a fine `prism` from a coarse `cyl`, it blends a shallow chamfer into the
+faces beside it, and its answer changes with the resolution. The angle rule remains
+only where an op destroys the source surface: the voxel remesh of `weld fillet:`,
+`smoothmin` and a solid `offset`, the relief meshes, the band of a `bridge`, and a
+`hull` of curved solids. The cutoff there is 28°, so a regular 12-gon stays sharp.
+
+**Why the record is a set of facets and not a normal per vertex.** The boolean kernel
+merges coplanar faces by face id, so a new id for each facet changes the mesh. This
+work moves no vertex. A piece of a cut face still lies in the facet it came from, and
+`shade::corner_normals` finds it there by position.
+
+**A row of lofts is a row of bands.** `map(…) of { i -> loft(ring(i), ring(i + 1)) }`
+denotes ruled bands that meet at an edge, and a `polyline` ring has corners. Both stay
+sharp. The smooth-loft plan of the same date states the same: "a normal from the
+denotation is correctly faceted". The body of the NIGHT RUNNER car is such a row, so
+it stays faceted until it uses `loft([a, b, c])` with smooth sections.
+
+**What the wire does not say.** `Path.pts` does not say whether the points sample a
+curve or are the corners of a polyline. The compiler hands the exact pieces to the
+realizer in memory (`PartNode::curves`). The IR wire format does not change.
+
 ## The mechanism library: port names, derived sizes, a held motion (2026-12-28)
 
 **The port names are `foot` and `pad`** (ruled by Alex). `foot` is the end that

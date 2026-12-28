@@ -828,6 +828,7 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
     // here: the repair runs, and every signed island the repair flipped is
     // flipped back, so a cavity stays a cavity.
     recalc_preserve_cavities(&mut out);
+    out.field = both_fields(a, b);
     Ok(Some(out))
 }
 
@@ -1078,7 +1079,17 @@ fn planar_boolean_in(
             .collect();
         out.set_tex_maps(&maps);
     }
+    out.field = both_fields(a, b);
     Ok(Some(out))
+}
+
+/// The normal field of a boolean: the fields of both operands. A piece of a cut
+/// face lies in the facet it came from, and `shade::corner_normals` finds it
+/// there, so the kernel needs no new face id.
+fn both_fields(a: &Mesh, b: &Mesh) -> crate::shade::NormalField {
+    let mut f = a.field.clone();
+    f.extend(&b.field);
+    f
 }
 
 /// Is `p` inside the 2-D triangle `v`? Orientation-agnostic: the three edge

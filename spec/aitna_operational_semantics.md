@@ -1114,7 +1114,18 @@ its lowest point to its highest. The slope of the surface along a direction of a
 `s` (in metres of the placed surface) is `R·∂h/∂s`. The slope does not depend on the size
 of the part, on the atlas size, or on a bake resolution; `scale:` and `pitch:` only set the
 gradient of `h`. The Blender reference sets the Bump node to Strength 1 and Distance `R`.
-The GLB writes the tangent-space normal `(−R·∂h/∂s_T, −R·∂h/∂s_B, 1)/‖·‖`.
+The GLB writes the tangent-space normal `(−R·∂h/∂s_T, −R·∂h/∂s_B, 1)/‖·‖`, with `s_B`
+UP the image. A primitive that reads such a map carries `TANGENT`.
+
+*The shading normal.* (Built, not yet ratified: DECISIONS 2026-12-28.) A realizer gives
+each corner of a face the unit normal of the DENOTED surface at that corner, on the piece
+of the surface that the face samples, and on the side the face winds to. A face of a flat
+piece has its geometric normal. The facets of `prism`, `ngon`, `polygon`, `polyline` and
+`chamfer` are denoted, so they are flat pieces. The facets of `cyl`, `cone`, `sphere`,
+`disc`, `circle`, `arc`, `catmull`, `revolve` and `round` are samples of a curve. Every
+other reader of a face normal (a projection, a selector, a seat) reads the geometric
+normal of the face. Under a transform the shading normal follows the covector law of
+§3.2.1.
 
 *The strip.* A tree whose leaves are all `wave` leaves with one `pitch:` p is a function
 of `t = x·10/(π²·p)` alone, where `x` is the texture-space X (the wave kernel above). An
