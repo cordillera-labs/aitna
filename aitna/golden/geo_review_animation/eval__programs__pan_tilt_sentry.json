@@ -2,10 +2,12 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.01441733593765713,
       "parts": [
         "head__yoke",
         "mast__pole"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {

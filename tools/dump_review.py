@@ -87,6 +87,7 @@ def review(path):
     objs, _rig = RN.build(nodes, {})
     meshes = [o for o in objs if getattr(o, "type", None) == "MESH"]
 
+    RN.NOT_RUN.clear()
     analysis = RN._contact_analysis(meshes)
     # An EMPTY source suppresses nothing, so this is the RAW rule. The real
     # source's verdict rides each advisory as `suppressed` instead.
@@ -109,22 +110,31 @@ def review(path):
             # the UNION of the parts, and the claim is about the PAIRS, so the
             # differential grades this column rather than the union.
             rec["pairs"] = [[a1, b1, d] for a1, b1, d in a["pairs"]]
+        if a["code"] == "B-CLASH":
+            rec["depth"], rec["rest"] = a["depth"], a["rest"]
         if a.get("components") is not None:
             # `B-FINISH-AMBIGUOUS`'s disjoint-face count — the number the port
             # is graded on, beside the advisory itself.
             rec["components"] = a["components"]
         out.append(rec)
-    out.sort(key=lambda r: (r["code"], r["parts"], r.get("joint") or ""))
-
-    return {
+    rec = {
         "rel": rel, "ok": True, "shape": sd.name, "tier": TIER,
         "blender": bpy.app.version_string,
         "parts": sorted(o.name for o in meshes),
-        "advisories": out,
         "islands": analysis["islands"],
         "pieces": analysis["pieces"],
         "eval_skips": sorted({f"{s}.{p}: {e}" for s, p, e in E.EVAL_SKIPS}),
     }
+    # `B-DETACH` builds the model once for each sample and clears the scene, so it
+    # comes after every read of this build.
+    if RN.GEO_TIERS[TIER] >= 2:
+        out += [{"code": a["code"], "parts": sorted(a["parts"]),
+                 "suppressed": bool(is_suppressed(a))}
+                for a in RN.detach_advisories(sd, nodes)]
+    out.sort(key=lambda r: (r["code"], r["parts"], r.get("joint") or ""))
+    rec["advisories"] = out
+    rec["not_run"] = list(RN.NOT_RUN)
+    return rec
 
 
 def run():

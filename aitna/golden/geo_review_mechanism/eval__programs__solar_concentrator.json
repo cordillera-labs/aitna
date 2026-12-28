@@ -2,10 +2,42 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.007530247669852398,
       "parts": [
         "heliostat_field__0__11__reflector",
         "heliostat_field__1__11__reflector"
       ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.02414596097229712,
+      "parts": [
+        "heliostat_field__1__10__pedestal",
+        "heliostat_field__1__10__reflector"
+      ],
+      "rest": 0.01973092560897337,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.02571582806567944,
+      "parts": [
+        "heliostat_field__2__10__pedestal",
+        "heliostat_field__2__10__reflector"
+      ],
+      "rest": 0.01954215758445593,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.023178339160246357,
+      "parts": [
+        "heliostat_field__2__11__pedestal",
+        "heliostat_field__2__11__reflector"
+      ],
+      "rest": 0.02173346291832314,
       "suppressed": false
     }
   ],

@@ -2,10 +2,12 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.011236071484796622,
       "parts": [
         "base__stem",
         "pod__collar"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {

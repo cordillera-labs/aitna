@@ -25,14 +25,10 @@ use super::Tier;
 /// [`Reason::word`], so a consumer can switch on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
-    /// This core has no implementation of the rule.
-    NotPorted,
     /// The rule needs the source program, and the caller gave only the IR.
     NoSource,
     /// The work ceiling of the tier refused a part of the measurement.
     Budget,
-    /// The sample count reads a motion at too few of its phases.
-    Sampling,
     /// A DOF declares no domain, so its reachable range is unknown.
     NoDomain,
     /// The measurement itself failed.
@@ -43,10 +39,8 @@ impl Reason {
     /// The wire word.
     pub fn word(self) -> &'static str {
         match self {
-            Reason::NotPorted => "not-ported",
             Reason::NoSource => "no-source",
             Reason::Budget => "budget",
-            Reason::Sampling => "sampling",
             Reason::NoDomain => "no-domain",
             Reason::Error => "error",
         }
@@ -54,7 +48,7 @@ impl Reason {
 
     /// The rule gave a verdict on a part of its subject.
     fn partial(self) -> bool {
-        matches!(self, Reason::Budget | Reason::Sampling | Reason::NoDomain)
+        matches!(self, Reason::Budget | Reason::NoDomain)
     }
 }
 
@@ -112,6 +106,18 @@ impl Motion<'_> {
     pub(super) fn channels(&self, ir: &AssetIR) -> Vec<Channel> {
         crate::anim::resolved_channels(self.body, self.program, self.base_dir, self.resolver, ir)
     }
+
+    /// The program at other values of the params named in `values`.
+    pub(super) fn compile(&self, values: &[(&str, f64)]) -> Result<AssetIR, String> {
+        let mut binding = self.params.clone();
+        for (name, v) in values {
+            binding.insert(name.to_string(), crate::exactnum::Num::from(*v));
+        }
+        crate::compile::compile_static_with_params(
+            self.shape, self.body, self.src, self.source, &binding, self.program, self.base_dir,
+            self.resolver,
+        )
+    }
 }
 
 /// The joint that a channel name selects directly: the joint of that name, else
@@ -133,94 +139,36 @@ pub(super) fn direct_joint<'a>(ir: &'a AssetIR, channel: &str) -> Option<&'a str
 }
 
 /// The channels that rebuild the GEOMETRY: `B-DETACH`'s subject.
-fn geometry_channels(ir: &AssetIR, channels: &[Channel]) -> Vec<String> {
+pub(super) fn geometry_channels<'a>(ir: &AssetIR, channels: &'a [Channel]) -> Vec<&'a Channel> {
     channels
         .iter()
         .filter(|c| c.bucket == Bucket::Geom && direct_joint(ir, &c.name).is_none())
-        .map(|c| c.name.clone())
         .collect()
 }
 
-/// The `not_run` rows of the rules that this core does not implement.
-/// `channels` is `None` when the caller gave no [`Motion`].
-pub(super) fn unported(ir: &AssetIR, tier: Tier, channels: Option<&[Channel]>) -> Vec<NotRun> {
-    let mut out = Vec::new();
-    let walls = distributed_wall_decals(ir);
-    if walls > 0 {
-        out.push(NotRun {
-            code: "B-DECAL-DIST-CYL".into(),
-            reason: Reason::NotPorted,
-            msg: format!(
-                "{walls} finish(es) distribute a decal on a cylinder wall, and this core \
-                 paints nothing there and has no rule that reports it"
-            ),
-            pairs: Vec::new(),
-        });
-    }
+/// The `not_run` rows of a caller that gave no [`Motion`]: each rule about motion
+/// that has a possible subject.
+pub(super) fn no_source(ir: &AssetIR, tier: Tier) -> Vec<NotRun> {
     if tier < Tier::Animation {
-        return out;
+        return Vec::new();
     }
-    match channels {
-        None => {
-            // A joint moves at the `mechanism` rung whatever the program animates.
-            // Below it, any declared channel can be the one that moves a joint.
-            let animated = !ir.channels.is_empty();
-            if !ir.joints.is_empty() && (tier >= Tier::Mechanism || animated) {
-                out.push(NotRun {
-                    code: "B-CLASH".into(),
-                    reason: Reason::NoSource,
-                    msg: "the caller gave no source program, so the motion of the joints is \
-                          unknown"
-                        .into(),
-                    pairs: Vec::new(),
-                });
-            }
-            if animated {
-                out.push(NotRun {
-                    code: "B-DETACH".into(),
-                    reason: Reason::NoSource,
-                    msg: "the caller gave no source program, so the channels that rebuild \
-                          the geometry are unknown"
-                        .into(),
-                    pairs: Vec::new(),
-                });
-            }
-        }
-        Some(chs) => {
-            let geom = geometry_channels(ir, chs);
-            if !geom.is_empty() {
-                out.push(NotRun {
-                    code: "B-DETACH".into(),
-                    reason: Reason::NotPorted,
-                    msg: format!(
-                        "channel(s) {} rebuild the geometry in each frame, and this core \
-                         does not check that a moving part stays on its mount",
-                        geom.join(", ")
-                    ),
-                    pairs: Vec::new(),
-                });
-            }
-        }
-    }
-    out
-}
-
-/// The finishes that distribute a flush decal on a cylinder wall:
-/// `render.py::apply_finishes` reports `B-DECAL-DIST-CYL` for each.
-fn distributed_wall_decals(ir: &AssetIR) -> usize {
-    fn find(v: &serde_json::Value) -> bool {
-        match v {
-            serde_json::Value::Object(m) => {
-                m.get("decal").is_some_and(|d| {
-                    let marks = d.get("marks").and_then(|m| m.as_array()).map_or(0, Vec::len);
-                    marks > 1 && d.get("axis").is_some_and(|a| !a.is_null())
-                }) || m.values().any(find)
-            }
-            serde_json::Value::Array(a) => a.iter().any(find),
-            _ => false,
-        }
-    }
-    ir.finishes.iter().filter(|f| find(f)).count()
+    // A joint moves at the `mechanism` rung whatever the program animates. Below
+    // it, any declared channel can be the one that moves a joint.
+    let animated = !ir.channels.is_empty();
+    let clash = !ir.joints.is_empty() && (tier >= Tier::Mechanism || animated);
+    [
+        ("B-CLASH", clash, "the motion of the joints is unknown"),
+        ("B-DETACH", animated, "the channels that rebuild the geometry are unknown"),
+    ]
+    .into_iter()
+    .filter(|(_, subject, _)| *subject)
+    .map(|(code, _, what)| NotRun {
+        code: code.into(),
+        reason: Reason::NoSource,
+        msg: format!("the caller gave no source program, so {what}"),
+        pairs: Vec::new(),
+    })
+    .collect()
 }
 
 #[cfg(test)]
@@ -294,16 +242,13 @@ pub(super) mod tests {
         }
     }
 
-    /// `B-DETACH` has the gap of `B-CLASH`: a geometry channel is its subject.
-    /// The `standard` tier does not ask for it.
+    /// A geometry channel is the subject of `B-DETACH`. The `standard` tier does
+    /// not ask for it.
     #[test]
-    fn a_geometry_channel_announces_the_detach_gap() {
-        assert_eq!(rows(&run(GEOMETRY_CHANNEL, Tier::Standard, true)), vec![]);
+    fn a_geometry_channel_without_its_source_is_announced() {
+        assert_eq!(rows(&run(GEOMETRY_CHANNEL, Tier::Standard, false)), vec![]);
         for tier in [Tier::Animation, Tier::Mechanism] {
-            assert_eq!(
-                rows(&run(GEOMETRY_CHANNEL, tier, true)),
-                vec![("B-DETACH", Reason::NotPorted)]
-            );
+            assert_eq!(rows(&run(GEOMETRY_CHANNEL, tier, true)), vec![]);
             assert_eq!(
                 rows(&run(GEOMETRY_CHANNEL, tier, false)),
                 vec![("B-DETACH", Reason::NoSource)]
@@ -314,12 +259,10 @@ pub(super) mod tests {
     /// The announcement reaches both readers with the same facts.
     #[test]
     fn a_row_names_its_code_and_its_reason_twice() {
-        let r = run(GEOMETRY_CHANNEL, Tier::Animation, true);
-        let row = &r.not_run[0];
-        assert!(row.line().starts_with("B-DETACH NOT MEASURED (not-ported): "));
-        assert!(row.msg.contains("grow"));
+        let r = run(GEOMETRY_CHANNEL, Tier::Animation, false);
+        assert!(r.not_run[0].line().starts_with("B-DETACH NOT MEASURED (no-source): "));
         let env = r.envelope("t.aitna", "t", Tier::Animation);
         assert_eq!(env["not_run"][0]["code"], "B-DETACH");
-        assert_eq!(env["not_run"][0]["reason"], "not-ported");
+        assert_eq!(env["not_run"][0]["reason"], "no-source");
     }
 }

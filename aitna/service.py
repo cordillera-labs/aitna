@@ -446,7 +446,8 @@ def build_glb(source: str, rel_path: str, shape=None, params=None, overlays=None
     # eval-time B-DROP), keyed to parts. Cached alongside the GLB so a cache-hit still
     # reports them, not just a fresh build.
     review = {"parts": res.get("parts"), "pieces": res.get("pieces"),
-              "islands": res.get("islands"), "advisories": res.get("advisories") or []}
+              "islands": res.get("islands"), "advisories": res.get("advisories") or [],
+              "not_run": res.get("not_run") or []}
     review["lint_tier"] = res.get("lint_tier") or lint_tier
     GLB_CACHE[key] = {"hash": ghash, "glb": glb, "review": review}
     return glb, ghash, shape_name, False, review

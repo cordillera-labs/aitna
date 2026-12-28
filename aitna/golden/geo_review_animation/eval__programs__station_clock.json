@@ -1,6 +1,16 @@
 {
   "advisories": [
     {
+      "code": "B-CLASH",
+      "depth": 0.019458247638504057,
+      "parts": [
+        "clock_head__hand",
+        "pillar_post"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
       "code": "B-LOOSE",
       "parts": [
         "clock_head__dial",
