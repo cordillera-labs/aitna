@@ -1105,7 +1105,9 @@ order-independent (hoist into `let x: String = …`). Raster only.
 ### A failed image import renders MAGENTA/black missing-texture, not a silent flat colour
 
 EEVEE-only (Workbench flat still shows the base colour). Intentional — a broken
-texture path is loud.
+texture path is loud. The GLB export also reports `W-TEX-IMAGE` with the path (AF-142).
+`bpy.data.images.load` does NOT refuse a file that is not an image: it returns a
+datablock of size (0, 0), so `_load_image` reads the size.
 
 ### `scale:` vs `pitch:` and the noise-scale silent no-op
 

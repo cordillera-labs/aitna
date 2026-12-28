@@ -3199,3 +3199,23 @@ A material that an `animate` drives keeps its channel: `--target godot` writes o
 channel for each lamp.
 
 The material gate moved: SKIP 12 → 2, PASS 1931 → 1941, FAIL 0. No golden changed.
+
+---
+
+## AF-142 — an image that does not load is silent in the GLB export
+
+**Kind:** silent wrong output · both kernels · (2026-12-28)
+
+**STATUS — DONE (2026-12-28).** `texture(image: "/etc/hostname")` and a path to no file
+exported with exit 0 and no message. The design says what the surface shows: the
+magenta missing-texture marker (RESEARCH, "A failed image import renders MAGENTA/black").
+It did not say that the export must speak.
+
+The export now reports `W-TEX-IMAGE` with the path and the reason: the file does not
+exist, it is not a PNG or a JPEG image, or its data is damaged. The export decodes the
+whole file, because a good signature with a broken body reached the GLB. It is a warning
+and not an error, as the design keeps the marker and the rest of the asset. Two surfaces
+changed: a file that is not an image shows the marker (it was a flat colour), and so does
+a WebP or another format that glTF cannot carry. In Python, Blender opened a file that is
+not an image without an error, so `_load_image` now reads the size. An image inside a
+composed texture had its message already (`W-TEX-TREE`).

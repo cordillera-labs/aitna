@@ -2906,13 +2906,19 @@ def test_missing_texture_marker():
     # A texture whose image FAILS to load (missing file / unreadable bytes) must render the
     # loud magenta 'missing texture' checker — NOT a silent flat colour someone could mistake
     # for the intended look. Assert the material carries a TEX_CHECKER whose Color1 is magenta.
+    # A file that Blender opens but cannot decode (this source file) counts too (AF-142).
+    for spec in ("nope/does_not_exist.png", os.path.abspath(__file__)):
+        _check_missing_texture_marker(spec)
+
+
+def _check_missing_texture_marker(spec):
     from aitna.parser_postfreeze import parse as _parse
     src = """
 misstex = shape {
   part slab = box((-1, -1, -0.1), (1, 1, 0.1))
-  finish (planar(normal: (0, 0, 1)) on slab) with:texture(image: "nope/does_not_exist.png")
+  finish (planar(normal: (0, 0, 1)) on slab) with:texture(image: "%s")
 }
-"""
+""" % spec
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
@@ -2930,9 +2936,9 @@ misstex = shape {
                              for n in m.node_tree.nodes)
                    for m in slab.data.materials if m)
         if loud:
-            PASS.append("missing texture → loud magenta checker marker (not a silent flat colour)")
+            PASS.append(f"missing texture ({os.path.basename(spec)}) → loud magenta checker marker")
         else:
-            FAIL.append("missing texture: no magenta checker marker built")
+            FAIL.append(f"missing texture ({os.path.basename(spec)}): no magenta checker marker built")
     except Exception as exc:
         import traceback; traceback.print_exc()
         FAIL.append(f"missing texture marker: raised {type(exc).__name__}: {exc}")

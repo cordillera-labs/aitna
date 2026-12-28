@@ -906,6 +906,16 @@ fn assemble(
             "message": why,
         }));
     }
+    let mut image_notes = report.image_notes.clone();
+    image_notes.sort();
+    image_notes.dedup();
+    for (channel, why) in image_notes {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-IMAGE",
+            "channel": channel,
+            "message": why,
+        }));
+    }
     notes.extend(finish_notes.iter().cloned());
     if !notes.is_empty() {
         review["advisories"] = serde_json::json!(notes);
@@ -1547,6 +1557,9 @@ struct MetricSets {
     /// `(slot.channel, why)` for every composed texture, or image in one, the
     /// bake could not build as authored (`W-TEX-TREE`).
     tree_notes: Vec<(String, String)>,
+    /// `(slot.channel, reason)` for each image leaf of a channel or a decal that
+    /// does not load (`W-TEX-IMAGE`).
+    image_notes: Vec<(String, String)>,
 }
 
 /// One extra UV set of a GLB: a metric tile length, or a 1-D strip.
@@ -2175,6 +2188,32 @@ impl SolidPlan {
     }
 }
 
+/// Why the GLB writer cannot use the `image:` of the texture leaf `def`, or
+/// `None` when it can (or when the leaf has no image). The reason names the
+/// path. The writer decodes the whole file: a file with a good signature and a
+/// broken body gives a GLB that no viewer can show.
+fn image_problem(def: &serde_json::Value, base_dir: Option<&Path>) -> Option<String> {
+    use aitna_core::texbake;
+    let spec = def.get("image").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty())?;
+    let why = match texbake::embedded_image(spec, base_dir) {
+        Some((bytes, _)) => match image::load_from_memory(&bytes) {
+            Ok(_) => return None,
+            Err(e) => format!("the image data is damaged ({e})"),
+        },
+        None if spec.starts_with("data:") => "the data is not a PNG or a JPEG image".into(),
+        None if aitna_core::finish::image_loads(spec, base_dir) => {
+            "the file is not a PNG or a JPEG image".into()
+        }
+        None if cfg!(target_arch = "wasm32") => {
+            "the browser cannot read a file path; use a `data:` URI".into()
+        }
+        None => String::from("the file does not exist"),
+    };
+    let label: String = spec.chars().take(60).collect();
+    let more = if spec.chars().count() > 60 { "…" } else { "" };
+    Some(format!("the image `{label}{more}` did not load: {why}"))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn gltf_material(
     slot: &aitna_core::finish::Slot,
@@ -2200,11 +2239,33 @@ fn gltf_material(
         Some(t.clone())
     };
     let has_tex = |key: &str| slot.tex.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+    // A plain image that does not load is a warning, never silence. (A composed
+    // texture reports its own leaves, in `tree_channel`.)
+    let mut broken: Vec<&str> = Vec::new();
+    for (key, def) in &slot.tex {
+        if let Some(why) = image_problem(def, base_dir) {
+            broken.push(key);
+            let shows = match key.as_str() {
+                "normal" => "the channel is not written",
+                _ => "the channel shows the missing-texture marker",
+            };
+            sets.image_notes
+                .push((format!("{}.{key}", slot.name), format!("{why}; {shows}")));
+        }
+    }
+    for d in slot.decal.iter().filter_map(|d| d.tex.as_ref()) {
+        if let Some(why) = image_problem(d, base_dir) {
+            sets.image_notes.push((
+                format!("{}.decal", slot.name),
+                format!("{why}; the decal shows the missing-texture marker"),
+            ));
+        }
+    }
     // A `uv:chart` TILE repeats, so each procedural leaf takes a period of the
     // whole unit cell (`TexSpec::for_chart`) and the repeat shows no seam.
     let chart = slot.uv_mode == "chart" && slot.decal.is_empty() && solid.is_none();
     // The raster for one channel: the author's own image when it loads and glTF
-    // can read it, else the baked pattern.
+    // can read it, else the missing-texture marker or the baked pattern.
     let raster = |key: &str,
                   color: bool,
                   bank: &mut TexBank,
@@ -2218,7 +2279,7 @@ fn gltf_material(
         }
         let spec_img = def.get("image").and_then(serde_json::Value::as_str);
         if let Some(s) = spec_img.filter(|s| !s.is_empty()) {
-            if aitna_core::finish::image_loads(s, base_dir) {
+            if !broken.contains(&key) {
                 let (bytes, mime) = texbake::embedded_image(s, base_dir)?;
                 let tile = texbake::image_tile_m(def);
                 let nearest =
@@ -3522,6 +3583,7 @@ fn build_glb(
     report.decode_slots = metric_sets.decode_slots;
     report.tex_units_slots = metric_sets.tex_units_slots;
     report.tree_notes = metric_sets.tree_notes;
+    report.image_notes = metric_sets.image_notes;
     let mut atlases: Vec<serde_json::Value> = solid
         .iter()
         .filter_map(|(name, b)| {
@@ -3829,6 +3891,9 @@ struct ExportReport {
     /// `(slot.channel, why)` for every composed texture the bake could not
     /// build as authored (`W-TEX-TREE`).
     tree_notes: Vec<(String, String)>,
+    /// `(slot.channel, reason)` for each image leaf of a channel or a decal that
+    /// does not load (`W-TEX-IMAGE`).
+    image_notes: Vec<(String, String)>,
     /// One record per SOLID atlas: the material, the size, the charts and the
     /// folds the unwrap opened a chart for (`SolidBake`).
     atlases: Vec<serde_json::Value>,

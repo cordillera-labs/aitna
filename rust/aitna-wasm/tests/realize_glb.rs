@@ -1634,6 +1634,45 @@ fn a_missing_image_in_a_tree_reports_w_tex_tree_and_shows_the_marker() {
     assert!(rgb.chunks(3).any(|p| p != first), "the marker is not flat");
 }
 
+/// A plain image that is missing, is not an image, or is damaged is
+/// `W-TEX-IMAGE` with the path in the message, and the channel shows the
+/// marker. The export was silent, and it wrote a flat colour or the damaged
+/// bytes.
+#[test]
+fn a_plain_image_that_does_not_load_reports_w_tex_image() {
+    let dir = temp_dir("plain_image");
+    std::fs::write(dir.join("text.png"), "not an image").unwrap();
+    std::fs::write(dir.join("cut.png"), b"\x89PNG\r\n\x1a\ncut").unwrap();
+    for (file, why) in [
+        ("no_such.png", "does not exist"),
+        ("text.png", "is not a PNG or a JPEG"),
+        ("cut.png", "is damaged"),
+    ] {
+        for channel in ["base_colour", "roughness", "normal"] {
+            let src = format!(
+                "ms = shape {{\n  part a = box((0, 0, 0), (1, 1, 1))\n  \
+                 finish a with:material({channel}: texture(image: \"{file}\"))\n}}\n"
+            );
+            let (glb, review) = realize_native(&src, &dir.join("ms.aitna"));
+            let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+            let note = notes
+                .iter()
+                .find(|a| a["code"] == "W-TEX-IMAGE")
+                .unwrap_or_else(|| panic!("{file} on {channel}: {review}"));
+            let msg = note["message"].as_str().unwrap();
+            assert!(msg.contains(file) && msg.contains(why), "{note}");
+            if channel == "base_colour" {
+                let mat = the_material(&glb);
+                let t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+                    .as_u64()
+                    .unwrap() as usize;
+                let (_, _, rgb) = texture_pixels(&glb, t);
+                assert!(rgb.chunks(3).any(|p| p == [255, 0, 255]), "{file}: magenta");
+            }
+        }
+    }
+}
+
 /// The extras record of a tree holds the tree, and a path leaf carries the
 /// content digest of the bytes the bake read (plan §8.1).
 #[test]
