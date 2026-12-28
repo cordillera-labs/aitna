@@ -26,7 +26,7 @@ has no result for the part.
 | `B-DECAL-DIST-CYL` | `W-DECAL-DIST-CYL` | None. The statement paints nothing. |
 | `B-CARRY` | `I-CARRY` | A part that rests near a moving target. It merges with the checker's `I-CARRY`. |
 | `B-LOOSE` | `I-LOOSE` | Two parts that only stand in contact. 133 of 310 corpus assets have one. |
-| `B-SEAM` | `I-SEAM` | Two flanges with a plate between them (AUTHORING_ISSUES, AF-62). |
+| `B-SEAM` | `I-SEAM` | Two flanges with a plate between them (AUTHORING_ISSUES, AF-75). |
 | `B-HIDDEN` | `I-HIDDEN` | A mechanism in a closed housing. |
 | `B-SEAT-APPROX` | `I-SEAT-APPROX` | Each seat on a general curved host. |
 | `B-FLOAT` | **`W-FLOAT`** or `I-FLOAT` | A scene of separate objects. See the question. |

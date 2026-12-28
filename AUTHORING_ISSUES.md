@@ -2724,7 +2724,7 @@ program that compiles today: it needs a ruling.
 
 ---
 
-## AF-62 — four things that cost time on the new `sensor_tower` (2026-12-28)
+## AF-75 — four things that cost time on the new `sensor_tower` (2026-12-28)
 
 Each one is legal, and each one gives a wrong or a surprising result.
 
