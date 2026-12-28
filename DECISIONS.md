@@ -5043,3 +5043,26 @@ Nothing is built yet.
   evaluates a closed form and needs no arc-length table.
 - **A body panel is a region of one surface** (`S @ (a..b, c..d)`), so two panels
   agree along their shared line with no continuity constraint.
+
+## The mechanism library: port names, derived sizes, a held motion (2026-12-28)
+
+**The port names are `foot` and `pad`** (ruled by Alex). `foot` is the end that
+stays put, `pad` is the end that moves. Every mechanism in `aitna/assets/lib` has
+both, so `attach next to:last.pad by:next.foot` joins any two of them. A mechanism
+adds a port only where it needs one. An older port name stays as a second name
+for the same place.
+
+**A mechanism derives, it does not refuse.** Its sizes are `param`s with a
+domain, and every combination inside the domains is a valid mechanism: the bore,
+the walls, the ears and the stroke are `let`s over those sizes. The alternative
+was a `where` per relation. It fails, because a `where` is folded at the shape's
+own defaults only and does not reach a caller (AUTHORING_ISSUES AF-31).
+
+**The shape holds its own motion.** The clear range is a `let` over the sizes, and
+the joint reads the motion parameter clamped into it. The declared domain stays
+the range of the default sizes. The clear range counts the mechanism and the face
+it stands on. It does not count a payload on `pad`, which the shape cannot see.
+
+**A material is a composition-site `finish`**, not a parameter: `finish
+my_hinge.tongue with:brass`. The part names are therefore part of the interface.
+The language has no parameter of sort `Material` (AF-33).

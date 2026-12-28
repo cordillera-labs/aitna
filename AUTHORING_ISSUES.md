@@ -1744,3 +1744,136 @@ post-freeze wire suite, which had to be run by hand. That is the hazard
 `CLAUDE.md` command table lists it, and `tests.py`'s docstring now opens with
 "NOTHING IS OPTIONAL". Verified by corrupting a golden and confirming the gate
 exits 1.
+
+---
+
+## AF-31 — nothing holds a caller to a `param` domain or to a `where`
+
+**Kind:** silent acceptance · found while the mechanism library took its sizes
+as parameters (2026-12-28) · BOTH kernels
+
+**STATUS — OPEN, untriaged.**
+
+```
+u = shape {
+  param w: distance in 0.1..0.5 = 0.2
+  param bend: angle in 0..2 = 0.5
+  where bend < w * 5
+  part a = cube(w)
+  part b = cube(w) |> move((0, 0, 1))
+  anchor ax = axis(segment((-1, 0, 0), (1, 0, 0)))
+  joint j = hinge b to:ax -> q = bend
+}
+top = shape {
+  part x = u(w: 0.1, bend: 0.9)   # breaks the `where`: 0.9 < 0.5 is false
+  part y = u(w: 0.9)              # outside the domain 0.1..0.5
+}
+```
+
+`python3 -m aitna.cli` prints `VALID (no diagnostics)`, and `aitna check` prints
+`OK — no diagnostics`. Both kernels fold a `where` at the shape's OWN defaults
+only (`W-WHERE-REST`). The checker compares a domain with the shape's own
+default only. An instance call reaches neither test.
+
+**What it costs.** The author of a library cannot refuse a bad size. A `where`
+in a library shape reads as a guard and guards nothing.
+
+**What the mechanism library does instead.** It derives. Each clear range is a
+`let` over the sizes, and the shape clamps the motion into it:
+`let held_bend: angle = min(max(bend, -dip), pi + dip)`. The mechanism then
+cannot collide with itself at any `bend`. The cost is a slider that stops acting
+before its end, with no message.
+
+**Proposed fix.** At an instance call whose arguments fold to constants, fold the
+callee's domains and its `where` predicates in the call's environment, and raise
+an error on a false one. `_scalar_folder` already does this at the defaults.
+
+---
+
+## AF-32 — a domain may read a size, but a slider does not follow it
+
+**Kind:** two readers of one domain disagree · found with AF-31 (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+u = shape {
+  param w: distance in 0.1..0.5 = 0.2
+  let hi: angle = w * 5
+  param bend: angle in 0..hi = 0.5
+  part a = cube(w)
+  part b = cube(w) |> move((0, 0, 1))
+  anchor ax = axis(segment((-1, 0, 0), (1, 0, 0)))
+  joint j = hinge b to:ax -> q = bend
+}
+top = shape { part x = u(w: 0.1, bend: 0.9) }
+```
+
+The checker accepts the domain `0..hi`. The joint of the instance carries the
+domain `(0, 0.5)`, so it does follow `w`. But `evaluator.shape_params`, which
+feeds a slider and the domain sweep of `B-CLASH`, evaluates the domain at the
+DEFAULT sizes, so it answers `(0, 1)` at every `w`. And `bend: 0.9` is accepted
+(AF-31). This is the spelling an author wants for "the swing range follows from
+the sizes". It is not usable until the readers agree and a value is held to it.
+
+---
+
+## AF-33 — a shape cannot take a `Material` as a parameter
+
+**Kind:** missing parameter kind, and a checker that disagrees with the evaluator
+· found with AF-31 (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+`param coat: Material = steel` is `E-SORT` (unknown kind). The nearest spelling
+is a choice of names:
+
+```
+let steel: Material = material(base_colour: (0.6, 0.6, 0.6), metallic: 1)
+let brass: Material = material(base_colour: (0.8, 0.6, 0.2), metallic: 1)
+u = shape {
+  param w: distance in 0.1..0.5 = 0.2
+  param coat: choice in <steel, brass> = steel
+  part a = cube(w)
+  finish a with:coat
+}
+top = shape { part x = u(coat: brass) }
+```
+
+Both checkers refuse it: "`with:` must be a Material or Texture, got Scalar".
+The Python evaluator, given the same program, paints `brass`.
+
+**The spelling that works** is the composition-site finish: `part hinge =
+clevis()`, then `finish hinge.bracket with:brass`. It needs no parameter, it
+takes any material, and the mechanism library documents it. The gap that stays:
+one argument cannot recolour several parts, and `attach clevis()` with no name
+gives the author no obvious handle to finish.
+
+**Proposed fix.** Type a `choice` parameter by the sort of its items.
+
+---
+
+## AF-34 — the mechanism tier cannot see a pin that is wider than its bore
+
+**Kind:** false negative in the build-tier review · found by breaking the clevis
+on purpose (2026-12-28) · the Python review
+
+**STATUS — OPEN.** The first half is `B-OVERSEAT` (DEFERRED), whose trigger
+fired on 2026-08-18. This entry adds the repro and the second half.
+
+**1. A jointed pair that overlaps AT REST has no rule.** `clash_advisories`
+skips it ("interpenetrates at rest — B-OVERLAP's job"), and `overlap_pairs`
+asks unrelated pairs only. In `clevis_hinge.aitna`, replace the bore radius
+`pin_radius + clearance` with `pin_radius - 0.001`. The knuckle is then cut into
+by the pin at every pose, and the mechanism tier raises nothing. A tongue wider
+than its fork is silent for the same reason.
+
+**2. `_surface_probes` puts points where there is no surface.** It fans each
+polygon from its first vertex. The end face of a bored knuckle is one polygon
+with a hole, so some of its "surface" points lie inside the bore, where the pin
+is. `clash_advisories` then measures an overlap at rest that does not exist, and
+skips the pair for the whole sweep. `Mesh.calc_loop_triangles` gives the real
+triangulation.
+
+`aitna/bpy/test_mechanisms.py` measures every pair itself for these two reasons.
+**Do not read zero warnings at the mechanism tier as proof of clearance.**
