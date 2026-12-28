@@ -157,7 +157,14 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   `{"$": "Mat4", "m": [16 floats]}` and an exact one as its chain
   `{"$": "Mat4", "x": [factor, ...]}` (6.0; a reader multiplies the factors
   exactly and lowers each entry once).
-- **A made face** (wire 7.0). The target of `finish (faces from X(made: bevel))` is
+- **A convex hull.** `hull([a, b, …])` is `{"$": "Hull", "items": [<geo>, ...]}`. The items
+  keep the order of the text, and a `Group` gives its items. The loose points of the call are
+  ONE `Path` at the end of `items`; it has no pieces, because it is no curve. The result is a
+  solid, or a flat region when all points lie in one plane (operational semantics §3.6). The
+  Python codec of wire 7.0 writes this node already, so it is no wire change. The Rust reader
+  refused it before 2026-12-28.
+
+ **A made face** (wire 7.0). The target of `finish (faces from X(made: bevel))` is
   `{"kind": "provenance", "geo": <X>, "made": "bevel"}`. `made` is `"bevel"` or
   `"round"`: the target is only the faces that this op made on the edges of X
   (op-sem §10). The key is absent when the source has no `made:`. A reader refuses

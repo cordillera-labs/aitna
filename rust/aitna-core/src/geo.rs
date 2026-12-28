@@ -179,7 +179,9 @@ impl Geo {
             | Geo::Fracture { child, .. }
             | Geo::Shell { child, .. }
             | Geo::Faces { child, .. } => child.as_deref_mut().into_iter().collect(),
-            Geo::Group { items, .. } | Geo::Weld { items, .. } => items.iter_mut().collect(),
+            Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
+                items.iter_mut().collect()
+            }
             Geo::LoftN { sections, .. } => sections.iter_mut().collect(),
             Geo::Smin { a, b, .. }
             | Geo::Op { a, b, .. }
@@ -198,6 +200,16 @@ impl Geo {
                 profile.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
             }
             _ => Vec::new(),
+        }
+    }
+
+    /// The copies that a stamped value holds: the items of its groups
+    /// (`evaluator.py::_copies`).
+    pub fn copies(&self) -> usize {
+        match self {
+            Geo::Group { items, .. } => items.iter().map(Geo::copies).sum(),
+            Geo::Xf { child: Some(c), .. } => c.copies(),
+            _ => 1,
         }
     }
 
@@ -222,6 +234,17 @@ impl Geo {
             stack.extend(g.children_mut());
         }
         out
+    }
+}
+
+/// [`Geo::copies`] of a wire `geo` payload.
+pub fn wire_copies(v: &Value) -> usize {
+    match v.get("$").and_then(Value::as_str) {
+        Some("Group") => {
+            v.get("items").and_then(Value::as_array).map_or(0, |a| a.iter().map(wire_copies).sum())
+        }
+        Some("Xf") => v.get("child").map_or(1, wire_copies),
+        _ => 1,
     }
 }
 
@@ -307,6 +330,15 @@ pub enum Geo {
         #[serde(default)]
         items: Vec<Geo>,
         fillet: f64,
+    },
+
+    /// `hull([a, b, …])` (`geo.py::Hull`): the convex hull of the points of all items.
+    /// The loose points of the call are ONE `Path` at the end of `items`. The result is a
+    /// solid, or a flat region when all points lie in one plane; the evaluator refuses a
+    /// flat set that the checker typed as a solid (op-sem §3.6).
+    Hull {
+        #[serde(default)]
+        items: Vec<Geo>,
     },
 
     /// `smoothmin a b k:` / `a |> smoothmin b k:` (`geo.py:286`) — the binary

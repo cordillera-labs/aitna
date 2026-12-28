@@ -8,9 +8,14 @@
 //! falls in the CONVEX HULL of the candidate. The reference builds that hull
 //! with `bmesh.ops.convex_hull` and answers the point test with a parity ray
 //! (`_hull_bvh` + `_in_hull`). This module is the Blender-free replacement for
-//! both halves. It is not a general computational-geometry library: it holds
-//! exactly what that one consumer needs — hull faces, and a containment test
-//! over them.
+//! both halves. It holds what its two consumers need: hull faces and a containment
+//! test over them, and for the operator `hull` (op-sem §3.6) the planar facets of a
+//! hull, the outline of a flat one, and the dimension of a point set.
+//!
+//! `hull` does not call the hull of `manifold-rust`. This one keeps the input points bit
+//! for bit, where that kernel works on its own rounded copy; its answer is a function of
+//! the point SET; it is tested against brute force; and `I-CARRY` puts it in the browser
+//! bundle already.
 //!
 //! Two semantics of the reference that an `I-CARRY` integrator must reproduce:
 //!
@@ -89,17 +94,18 @@
 //!   impossible for a point outside a closed convex surface, so it only ever
 //!   reports numerical noise; the second is the ordinary interior point.
 //!
-//! Cost is `O(n · F)` for `n` points and `F` hull faces, with a `O(n log n)`
-//! sort in front of it. The input order is normalized by that sort, so the
+//! Cost is one plane test for each of the `n` points and `F` hull faces, with an
+//! `O(n log n)` sort in front of it. The input order is normalized by that sort, so the
 //! output is a function of the point SET and not of its order.
 //!
 //! # Why this module is `pub`
 //!
-//! Every module of `aitna-core` is `pub`, and the hull's consumer (`I-CARRY` in
-//! `review.rs`) lands in a later slice. A `pub(crate)` surface with no caller
-//! yet would read as dead code to `clippy -D warnings`.
+//! Every module of `aitna-core` is `pub`, and `tests/hull_diff_harness.rs` reads it.
 
+use crate::chart;
+use crate::geo::Geo;
 use crate::mat4::Vec3;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// The relative half of the module's one tolerance. See the module header.
 pub const EPS_REL: f64 = 1e-12;
@@ -295,17 +301,16 @@ pub fn convex_hull(points: &[Vec3]) -> Hull {
     }
 
     // ---- beneath-beyond over the rest of the cloud ------------------------
+    let mut hull = Build::new(&verts, faces);
     for &p in &pts {
         if seed.contains(&p) {
             continue;
         }
-        let planes: Vec<Option<(Vec3, f64)>> =
-            faces.iter().map(|f| face_plane(&verts, f)).collect();
         let mut best = None;
         let mut best_d = eps;
-        for (i, pl) in planes.iter().enumerate() {
-            if let Some((nn, d)) = pl {
-                let dd = dot(*nn, p) - d;
+        for (i, f) in hull.faces.iter().enumerate() {
+            if let Some((nn, d)) = f.plane {
+                let dd = dot(nn, p) - d;
                 if dd > best_d {
                     best_d = dd;
                     best = Some(i);
@@ -313,29 +318,16 @@ pub fn convex_hull(points: &[Vec3]) -> Hull {
             }
         }
         let Some(start) = best else { continue }; // inside the hull already
-        let visible = flood_visible(&faces, &planes, p, eps, start);
-        if visible.iter().all(|&v| v) {
+        let visible = hull.flood_visible(p, eps, start);
+        if visible.len() == hull.faces.len() {
             // Numerical noise only: a point outside a closed convex surface
             // always leaves at least one face turned away from it.
             continue;
         }
-        let horizon = horizon_edges(&faces, &visible);
-        if horizon.is_empty() {
-            continue;
-        }
-        let ip = verts.len();
         verts.push(p);
-        let kept: Vec<[usize; 3]> = faces
-            .iter()
-            .zip(visible.iter())
-            .filter(|(_, &v)| !v)
-            .map(|(f, _)| *f)
-            .collect();
-        faces = kept;
-        for (a, b) in horizon {
-            faces.push([a, b, ip]);
-        }
+        hull.replace(&verts, &visible);
     }
+    let faces = hull.faces.iter().map(|f| f.v).collect();
 
     compact(verts, faces, eps)
 }
@@ -355,54 +347,103 @@ fn face_plane(verts: &[Vec3], f: &[usize; 3]) -> Option<(Vec3, f64)> {
     Some((nn, dot(nn, a)))
 }
 
-/// The visible set, as a flood fill from `start` through shared edges. Growing
-/// the set through adjacency (instead of testing every face on its own) is what
-/// keeps the horizon a single closed cycle, and so the rebuilt surface closed.
-fn flood_visible(
-    faces: &[[usize; 3]],
-    planes: &[Option<(Vec3, f64)>],
-    p: Vec3,
-    eps: f64,
-    start: usize,
-) -> Vec<bool> {
-    let mut vis = vec![false; faces.len()];
-    vis[start] = true;
-    let mut stack = vec![start];
-    while let Some(i) = stack.pop() {
-        for (j, f) in faces.iter().enumerate() {
-            if vis[j] || !share_edge(&faces[i], f) {
-                continue;
-            }
-            if let Some((nn, d)) = planes[j] {
-                if dot(nn, p) - d > eps {
-                    vis[j] = true;
+/// One face of the hull under construction, with its plane.
+struct Face {
+    v: [usize; 3],
+    plane: Option<(Vec3, f64)>,
+}
+
+/// The hull under construction. `at` maps each directed edge to its face, so the
+/// neighbour over the edge `a → b` is `at[(b, a)]`.
+struct Build {
+    faces: Vec<Face>,
+    at: HashMap<(usize, usize), usize>,
+}
+
+fn edges_of(v: [usize; 3]) -> [(usize, usize); 3] {
+    [(v[0], v[1]), (v[1], v[2]), (v[2], v[0])]
+}
+
+impl Build {
+    fn new(verts: &[Vec3], faces: Vec<[usize; 3]>) -> Build {
+        let mut b = Build { faces: Vec::new(), at: HashMap::new() };
+        for v in faces {
+            b.push(verts, v);
+        }
+        b
+    }
+
+    fn push(&mut self, verts: &[Vec3], v: [usize; 3]) {
+        for e in edges_of(v) {
+            self.at.insert(e, self.faces.len());
+        }
+        self.faces.push(Face { v, plane: face_plane(verts, &v) });
+    }
+
+    /// The visible set, as a flood fill from `start` through shared edges, in index
+    /// order. Growing the set through adjacency (instead of testing every face on its
+    /// own) is what keeps the horizon a single closed cycle, and so the rebuilt
+    /// surface closed.
+    fn flood_visible(&self, p: Vec3, eps: f64, start: usize) -> BTreeSet<usize> {
+        let mut vis = BTreeSet::from([start]);
+        let mut stack = vec![start];
+        while let Some(i) = stack.pop() {
+            for (a, b) in edges_of(self.faces[i].v) {
+                let j = self.at[&(b, a)];
+                let above = self.faces[j].plane.is_some_and(|(nn, d)| dot(nn, p) - d > eps);
+                if above && vis.insert(j) {
                     stack.push(j);
                 }
             }
         }
+        vis
     }
-    vis
-}
 
-/// Do the two faces share an edge (two vertices)?
-fn share_edge(a: &[usize; 3], b: &[usize; 3]) -> bool {
-    a.iter().filter(|v| b.contains(v)).count() == 2
-}
-
-/// The horizon: the directed edges of the visible faces whose opposite edge is
-/// NOT visible. The direction is the visible face's own winding, so a new face
-/// `[a, b, p]` inherits the outward orientation with no further test.
-fn horizon_edges(faces: &[[usize; 3]], visible: &[bool]) -> Vec<(usize, usize)> {
-    let mut dir: Vec<(usize, usize)> = Vec::new();
-    for (f, _) in faces.iter().zip(visible.iter()).filter(|(_, &v)| v) {
-        dir.push((f[0], f[1]));
-        dir.push((f[1], f[2]));
-        dir.push((f[2], f[0]));
+    /// Remove the visible faces and close the opening with faces to the newest
+    /// vertex. The horizon is the directed edges of the visible faces whose opposite
+    /// edge is NOT visible. The direction is the visible face's own winding, so a new
+    /// face `[a, b, p]` inherits the outward orientation with no further test.
+    fn replace(&mut self, verts: &[Vec3], visible: &BTreeSet<usize>) {
+        let mut horizon: Vec<(usize, usize)> = Vec::new();
+        for &i in visible {
+            for (a, b) in edges_of(self.faces[i].v) {
+                if !visible.contains(&self.at[&(b, a)]) {
+                    horizon.push((a, b));
+                }
+            }
+        }
+        for &i in visible {
+            for e in edges_of(self.faces[i].v) {
+                self.at.remove(&e);
+            }
+        }
+        // a new face takes the slot of a removed one, so no other face moves
+        let ip = verts.len() - 1;
+        let mut free = visible.iter().copied();
+        for (a, b) in horizon {
+            let v = [a, b, ip];
+            let f = Face { v, plane: face_plane(verts, &v) };
+            let k = free.next().unwrap_or(self.faces.len());
+            for e in edges_of(v) {
+                self.at.insert(e, k);
+            }
+            if k < self.faces.len() {
+                self.faces[k] = f;
+            } else {
+                self.faces.push(f);
+            }
+        }
+        // each other slot takes the last face
+        let rest: Vec<usize> = free.collect();
+        for k in rest.into_iter().rev() {
+            self.faces.swap_remove(k);
+            if let Some(f) = self.faces.get(k) {
+                for e in edges_of(f.v) {
+                    self.at.insert(e, k);
+                }
+            }
+        }
     }
-    dir.iter()
-        .copied()
-        .filter(|&(a, b)| !dir.contains(&(b, a)))
-        .collect()
 }
 
 /// Drop every vertex no face uses, and renumber. An interior seed point can end
@@ -449,8 +490,11 @@ fn planar_hull(pts: &[Vec3], origin: Vec3, n: Vec3, eps: f64) -> Vec<Vec3> {
         })
         .collect();
     q.sort_by(|a, b| (a.0, a.1).partial_cmp(&(b.0, b.1)).unwrap());
-    let cross2 = |o: (f64, f64, usize), a: (f64, f64, usize), b: (f64, f64, usize)| {
-        (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0)
+    // how far `a` is to the right of the line `o → b`: a corner of the hull is outside it
+    let bulge = |o: (f64, f64, usize), a: (f64, f64, usize), b: (f64, f64, usize)| {
+        let (x, y) = (b.0 - o.0, b.1 - o.1);
+        let l = (x * x + y * y).sqrt();
+        if l <= eps { 0.0 } else { ((a.0 - o.0) * y - (a.1 - o.1) * x) / l }
     };
     let mut chain: Vec<(f64, f64, usize)> = Vec::new();
     for pass in 0..2 {
@@ -464,7 +508,7 @@ fn planar_hull(pts: &[Vec3], origin: Vec3, n: Vec3, eps: f64) -> Vec<Vec3> {
         };
         for p in it {
             while chain.len() >= lo
-                && cross2(chain[chain.len() - 2], chain[chain.len() - 1], p) <= eps * eps
+                && bulge(chain[chain.len() - 2], chain[chain.len() - 1], p) <= eps
             {
                 chain.pop();
             }
@@ -473,6 +517,222 @@ fn planar_hull(pts: &[Vec3], origin: Vec3, n: Vec3, eps: f64) -> Vec<Vec3> {
         chain.pop();
     }
     chain.iter().map(|c| pts[c.2]).collect()
+}
+
+// ------------------------------------------------- the operator `hull` (§3.6) --
+
+/// A point set is FLAT when no point is farther from its best plane than this part of
+/// its size, and it is a LINE by the same measure. Blender stores float32 (6e-8
+/// relative), so a thinner set has no thickness there. The twin is `bpy/hull.py`.
+pub const FLAT_REL: f64 = 1e-6;
+
+/// Two faces of a hull are one planar facet when they are this close to one plane, as a
+/// part of the size of the hull. The boolean kernels round to float32.
+const FACET_REL: f64 = 2e-7;
+
+/// The text of the error for a set with no area.
+pub const NO_AREA: &str = "`hull` has no shape here: there are fewer than three points, or all \
+    points lie on one line. Add a point off the line (§3.6)";
+
+/// The text of the error for a flat set that has the sort `Solid`.
+pub const FLAT_SOLID: &str = "`hull` is a solid here, but all points lie in one plane. For a \
+    solid, move one shape out of the plane. For a flat region, write \
+    `hull(…, flat: true)` (§3.6)";
+
+/// The text of the error for a set that is not flat, in a hull that the text calls flat.
+pub(crate) const NOT_FLAT: &str = "`hull(…, flat: true)` is a flat region, but its points do \
+    not lie in one plane. Move the shapes into one plane, or remove `flat: true` for a solid \
+    (§3.6)";
+
+/// The text of the error for a flat hull of values whose points only the mesh knows.
+pub(crate) const NOT_SEEN: &str = "`hull(…, flat: true)` takes flat primitives, paths and \
+    points, and what you make from them. It does not take a solid or a `section` (§3.6)";
+
+/// The number of dimensions that a point set spans, by [`FLAT_REL`], its size, and the
+/// unit normal of its plane when it spans two or more.
+pub fn span(pts: &[Vec3]) -> (usize, f64, Vec3) {
+    let Some(&p0) = pts.first() else { return (0, 0.0, [0.0; 3]) };
+    let p1 = pts[argmax(pts, |p| dist(p, p0))];
+    let size = dist(p1, p0);
+    if size <= EPS_REL * p0.iter().fold(0.0, |m: f64, c| m.max(c.abs())) {
+        return (0, size, [0.0; 3]);
+    }
+    let p2 = pts[argmax(pts, |p| line_dist(p, p0, p1))];
+    if line_dist(p2, p0, p1) <= FLAT_REL * size {
+        return (1, size, [0.0; 3]);
+    }
+    let n = unit(cross(sub(p1, p0), sub(p2, p0)));
+    let off = pts.iter().fold(0.0, |m: f64, p| m.max(dot(n, sub(*p, p0)).abs()));
+    (if off <= FLAT_REL * size { 2 } else { 3 }, size, n)
+}
+
+/// Can the realizer read points from `g`? A place on a solid and a material have none.
+pub(crate) fn has_points(g: &Geo) -> bool {
+    match g {
+        Geo::Xf { child, .. } | Geo::Bevel { child, .. } | Geo::Offset { child, .. } => {
+            child.as_deref().is_some_and(has_points)
+        }
+        Geo::Group { items, .. } => items.iter().all(has_points),
+        Geo::Mat4 { .. }
+        | Geo::MaterialDef { .. }
+        | Geo::TextureDef { .. }
+        | Geo::TexOp { .. }
+        | Geo::Finish { .. }
+        | Geo::SurfaceSel { .. }
+        | Geo::SubSurf { .. }
+        | Geo::SideRef { .. }
+        | Geo::Faces { .. } => false,
+        _ => true,
+    }
+}
+
+/// The sampled points of a flat shape or a path, for [`span`]. `None` when the value is a
+/// solid, or when only the mesh knows its points. A boolean gives the points of its
+/// operands, which lie in the same plane.
+pub(crate) fn flat_points(g: &Geo) -> Option<Vec<Vec3>> {
+    let all = |xs: &[Geo]| {
+        let mut out = Vec::new();
+        for x in xs {
+            out.extend(flat_points(x)?);
+        }
+        Some(out)
+    };
+    match g {
+        Geo::Prim { kind, params, .. } if kind == "polygon" => {
+            Some(crate::realize::points(params.get("pts")?))
+        }
+        Geo::Prim { kind, params, x } if kind == "annulus" => {
+            let r = params.get("outer").cloned().unwrap_or_else(|| 0.5.into());
+            let disc = serde_json::json!({ "r": r });
+            chart::geo_path_pts(&Geo::Prim { kind: "disc".into(), params: disc, x: x.clone() })
+        }
+        Geo::Prim { .. } | Geo::Path { .. } => chart::geo_path_pts(g),
+        Geo::Xf { mat, child: Some(c), .. } => {
+            let m = crate::geom::as_mat4(mat);
+            Some(flat_points(c)?.into_iter().map(|p| m.xform_point(p)).collect())
+        }
+        Geo::Bevel { child: Some(c), .. } | Geo::Offset { child: Some(c), .. } => flat_points(c),
+        Geo::Op { op, a: Some(a), b: Some(b) } => {
+            let mut out = flat_points(a)?;
+            if op == "union" {
+                out.extend(flat_points(b)?);
+            }
+            Some(out)
+        }
+        Geo::Loft { a: Some(a), b: Some(b) } => {
+            let mut out = flat_points(a)?;
+            out.extend(flat_points(b)?);
+            Some(out)
+        }
+        Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => all(items),
+        _ => None,
+    }
+}
+
+/// `n` or `-n`: the front of a flat hull in the frame `mat` (op-sem §3.6). It has a
+/// positive z there, as a `disc` has. A plane that holds the z axis takes the sign from
+/// y, and then from x.
+pub(crate) fn front(n: Vec3, mat: &crate::mat4::Mat4) -> Vec3 {
+    let o = mat.xform_point([0.0; 3]);
+    let ax = |v: Vec3| sub(mat.xform_point(v), o);
+    let (x, y, z) = (ax([1.0, 0.0, 0.0]), ax([0.0, 1.0, 0.0]), ax([0.0, 0.0, 1.0]));
+    let det = mat.linear_det();
+    for (a, b) in [(x, y), (z, x), (y, z)] {
+        let up = cross(a, b);
+        let s = dot(n, up) * det;
+        if s.abs() > FLAT_REL * dot(up, up).sqrt() * det.abs() {
+            return if s > 0.0 { n } else { n.map(|c| -c) };
+        }
+    }
+    n
+}
+
+/// The corners of the hull of a flat set, counter-clockwise about `n`.
+pub fn outline(pts: &[Vec3], n: Vec3, size: f64) -> Vec<Vec3> {
+    planar_hull(pts, pts[0], n, FACET_REL * size)
+}
+
+/// The planar facets of a solid hull, as loops of its corners, counter-clockwise seen from
+/// outside. A vertex inside a facet or on a straight edge goes. `None` when the faces do
+/// not group into simple loops; the caller then keeps the triangles.
+pub fn facets(h: &Hull, size: f64) -> Option<Vec<Vec<usize>>> {
+    let tol = FACET_REL * size;
+    let tri = |i: usize| h.faces[i].map(|v| h.verts[v]);
+    let area = |i: usize| {
+        let [a, b, c] = tri(i);
+        norm(cross(sub(b, a), sub(c, a)))
+    };
+    let at: HashMap<(usize, usize), usize> =
+        h.faces.iter().enumerate().flat_map(|(i, f)| edges_of(*f).map(|e| (e, i))).collect();
+    // the largest face of a facet has the best plane, so it starts the facet
+    let mut order: Vec<usize> = (0..h.faces.len()).collect();
+    order.sort_by(|&i, &j| area(j).total_cmp(&area(i)).then(i.cmp(&j)));
+    let mut of = vec![usize::MAX; h.faces.len()];
+    let mut loops: Vec<Vec<usize>> = Vec::new();
+    for s in order {
+        if of[s] != usize::MAX {
+            continue;
+        }
+        let id = loops.len();
+        let (n, d) = face_plane(&h.verts, &h.faces[s])?;
+        of[s] = id;
+        let mut stack = vec![s];
+        let mut next: BTreeMap<usize, usize> = BTreeMap::new();
+        let mut members = vec![s];
+        while let Some(i) = stack.pop() {
+            for (a, b) in edges_of(h.faces[i]) {
+                let j = *at.get(&(b, a))?;
+                let flat = of[j] == usize::MAX
+                    && tri(j).iter().all(|p| (dot(n, *p) - d).abs() <= tol)
+                    && face_plane(&h.verts, &h.faces[j]).is_none_or(|(m, _)| dot(m, n) > 0.0);
+                if flat {
+                    of[j] = id;
+                    stack.push(j);
+                    members.push(j);
+                }
+            }
+        }
+        for i in members {
+            for (a, b) in edges_of(h.faces[i]) {
+                if of[at[&(b, a)]] != id && next.insert(a, b).is_some() {
+                    return None;
+                }
+            }
+        }
+        let first = *next.keys().next()?;
+        let mut lp = vec![first];
+        while next[&lp[lp.len() - 1]] != first {
+            lp.push(next[&lp[lp.len() - 1]]);
+            if lp.len() > next.len() {
+                return None;
+            }
+        }
+        if lp.len() != next.len() {
+            return None;
+        }
+        loops.push(lp);
+    }
+    // a vertex of two facets is on their common edge; it goes when that edge is straight
+    let mut uses: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (k, lp) in loops.iter().enumerate() {
+        for &v in lp {
+            uses.entry(v).or_default().push(k);
+        }
+    }
+    for (v, ks) in uses {
+        if ks.len() > 2 || ks.iter().any(|&k| loops[k].len() < 4) {
+            continue;
+        }
+        let i = loops[ks[0]].iter().position(|&x| x == v)?;
+        let lp = &loops[ks[0]];
+        let (a, b) = (lp[(i + lp.len() - 1) % lp.len()], lp[(i + 1) % lp.len()]);
+        if line_dist(h.verts[v], h.verts[a], h.verts[b]) <= tol {
+            for k in ks {
+                loops[k].retain(|&x| x != v);
+            }
+        }
+    }
+    Some(loops)
 }
 
 // --------------------------------------------------------------- vectors --

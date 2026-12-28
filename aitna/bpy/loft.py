@@ -417,6 +417,10 @@ def is_region(geo):
         return is_region(geo.a) and (geo.op == "diff" or is_region(geo.b))
     if isinstance(geo, (G.Group, G.Weld)):
         return bool(geo.items) and all(is_region(g) for g in geo.items)
+    if isinstance(geo, G.Hull):
+        from . import hull
+        pts = hull.flat_points(geo)
+        return pts is not None and hull.span(pts)[0] == 2
     return isinstance(geo, G.Fill) or isinstance(geo, G.Offset) and is_region(geo.child)
 
 
