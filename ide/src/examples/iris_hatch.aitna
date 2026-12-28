@@ -628,7 +628,8 @@ iris_hatch = shape {
   let corner_pane: Surface = polygon([(0.45 * round_r, 0.45 * round_r), (tile_half - 0.032, 0.45 * round_r), (tile_half - 0.032, tile_half - 0.102), (tile_half - 0.102, tile_half - 0.032), (0.45 * round_r, tile_half - 0.032)]) ∖ disc(round_r + 0.005)
   let spoke_l: Scalar = window_out - rim_out + 0.02
   let spokes: Surface = weld(place(ring(count: 8, radius: 0)) of { quad(spoke_l, 0.022) |> move(((window_out + rim_out) / 2, 0, 0)) })
-  let floor_region: Surface = tile ∖ disc(window_out) ∖ corner_window ∖ (corner_window |> rotz(pi)) ∪ spokes ∪ annulus(bore, rim_out)
+  # 1 mm smaller than the housing on each side
+  let floor_region: Surface = quad(2 * tile_half - 0.002, 2 * tile_half - 0.002) ∖ disc(window_out) ∖ corner_window ∖ (corner_window |> rotz(pi)) ∪ spokes ∪ annulus(bore, rim_out)
   let deck: Solid = floor_region |> extrude(0.012)
   # hazard marks on the collar, and the bolts of the frame
   let hazard_base: Solid = tube(bore + 0.004, bore + 0.060, 0.010, 0.0135)
@@ -636,7 +637,7 @@ iris_hatch = shape {
     polygon([(bore + 0.007, -0.022), (bore + 0.057, 0.010), (bore + 0.057, 0.050), (bore + 0.007, 0.018)]) |> extrude(0.002) |> move((0, 0, 0.0125)) })
   let bolts: Solid = weld(place(ring(count: 16, radius: round_r - 0.002, start: tau / 32)) of { ngon(6, 0.012) |> extrude(0.006) |> move((0, 0, 0.010)) })
   # the edges that wear first: the rim of the hole and the border of the tile
-  let edges: Solid = tube(bore + 0.0005, bore + 0.005, 0.0005, 0.0145) ∪ (quad(2 * tile_half - 0.002, 2 * tile_half - 0.002) ∖ quad(2 * tile_half - 0.024, 2 * tile_half - 0.024) |> extrude(0.0125) |> move((0, 0, 0.001)))
+  let edges: Solid = tube(bore + 0.0005, bore + 0.005, 0.0005, 0.0145) ∪ (quad(2 * tile_half - 0.004, 2 * tile_half - 0.004) ∖ quad(2 * tile_half - 0.026, 2 * tile_half - 0.026) |> extrude(0.0125) |> move((0, 0, 0.001)))
   part floor_plate = deck ∪ hazard_base ∪ hazard_marks ∪ bolts ∪ edges
   attach floor_plate to:(housing_top @ center)
   finish floor_plate with: worn((0.055, 0.062, 0.07), 0.45 * wear, 0.06)
@@ -661,9 +662,15 @@ iris_hatch = shape {
   finish cover_set with: material(base_colour: (0.03, 0.033, 0.038) * (1 - clear) + (0.75, 0.88, 0.9) * clear, metallic: 0.4 * (1 - clear), roughness: 0.5 - 0.46 * clear, transmission: 0.95 * clear, alpha: 1 - 0.84 * clear)
   finish (faces from hole_lip) with: rubber
   finish (faces from strip_light) with: material(base_colour: (1, 0.95, 0.85), emission: (1, 0.86, 0.66), emission_strength: 9 * lamp_power)
-  part beacons = place(ring(count: 2, radius: (tile_half - 0.10) * √2, at: (0, 0, 0.012), start: 3 * diagonal)) of { beacon(sweep: aperture * 2 * tau) }
-  attach beacons to:(housing_top @ center)
-  finish beacons.lenses with: material(base_colour: (1, 0.5, 0.05), emission: (1, 0.40, 0.03), emission_strength: 16 * lamp_power)
+  # two beacons, in the corners that hold no machine
+  let beacon_at: Scalar = tile_half - 0.10
+  let beacon_glow: Material = material(base_colour: (1, 0.5, 0.05), emission: (1, 0.40, 0.03), emission_strength: 16 * lamp_power)
+  part beacon_left = beacon(sweep: aperture * 2 * tau) |> move((-beacon_at, beacon_at, 0.012))
+  part beacon_right = beacon(sweep: aperture * -2 * tau) |> move((beacon_at, -beacon_at, 0.012))
+  attach beacon_left to:(housing_top @ center)
+  attach beacon_right to:(housing_top @ center)
+  finish beacon_left.lenses with: beacon_glow
+  finish beacon_right.lenses with: beacon_glow
 
   # ======================= below =======================
   part shaft = service_shaft(bore: bore, shaft_length: shaft_depth, lamp_power: lamp_power)

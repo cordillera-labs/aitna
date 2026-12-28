@@ -1,24 +1,15 @@
 {
-  "advisories": [
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "floor_plate",
-        "housing"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 141,
   "ok": true,
   "parts": [
-    "beacons__0__foot_ring",
-    "beacons__0__head",
-    "beacons__0__lenses",
-    "beacons__1__foot_ring",
-    "beacons__1__head",
-    "beacons__1__lenses",
+    "beacon_left__foot_ring",
+    "beacon_left__head",
+    "beacon_left__lenses",
+    "beacon_right__foot_ring",
+    "beacon_right__head",
+    "beacon_right__lenses",
     "control_box",
     "cover_set",
     "drive_ring",

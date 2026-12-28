@@ -3419,3 +3419,32 @@ The painted faces were the same. The hatch now keeps the cap out of a painted op
 **Proposed fix.** Match a `faces from` finish of a unit against the parts of its own copy
 only.
 
+---
+
+## AF-133 — a name for a stamped unit changes which finishes share a material
+
+**Kind:** a name changes the result · found by `test_naming_law` on `iris_hatch`
+(2026-12-28) · Python reference only; Rust holds the law
+
+**STATUS — OPEN, untriaged.**
+
+```
+let grey: Material = material(base_colour: (0.1, 0.1, 0.1))
+unit = shape { part body = cube(0.1)  part cap = cube(0.05) |> move((0, 0, 0.1))
+  finish body with: grey }
+top = shape {
+  part units = place(ring(count: 2, radius: 0.5)) of { unit() }
+  finish units.cap with: material(base_colour: (1, 0, 0))
+}
+```
+
+With `let v = unit()` and `of { v }`, the reference evaluates the unit once in place of once
+per copy. The finishes of the copies then share one material, and each `material.mid` after
+them has a lower number (`$.finishes[45].material.mid`: `m45` became `m43` in the hatch).
+Two spellings of one program give a GLB with other material slots.
+
+**What the hatch does instead.** Its two beacons are two parts, not a stamp.
+
+**Proposed fix.** Key the mint of a `mid` by the copy, or evaluate the closure of a uniform
+stamp once.
+
