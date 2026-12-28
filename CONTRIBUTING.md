@@ -276,7 +276,10 @@ would be excused as provenance without anyone having looked at it.
 byte-exactness is physically unavailable: Blender stores mesh coordinates in
 single precision, and a different CSG kernel triangulates the same solid
 differently by design (`DECISIONS.md`, "Geometry backend: a MESH kernel"). So
-`grammar_freeze/mesh_equiv.py` measures the SOLID, not its triangulation.
+`grammar_freeze/mesh_equiv.py` measures the SOLID, not its triangulation. This
+holds for planar faces. Each diagonal of a NON-PLANAR quad is a different surface,
+so the two realizers share one split rule, and `aitna/golden/quad_split.json` pins
+it (`DECISIONS.md`, "A non-planar quad splits at the first corner of its loop").
 
 * **The unit is a PART.** PASS / SKIP / FAIL count parts; ref-fail, partial and
   no-golden count assets.

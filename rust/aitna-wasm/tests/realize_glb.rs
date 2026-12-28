@@ -735,12 +735,18 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// 9 of its values round once where the 5.x path rounded at each step (at most
 /// 1.8e-16; the plan's §J.6). The byte length is unchanged; the two textured
 /// assets keep their pins.
+///
+/// Re-pinned a third time, deliberately, for the shared split of a non-planar
+/// quad (DECISIONS, "A non-planar quad splits at the first corner of its
+/// loop"): `hologram_conduit_cube` sweeps a `disc`, and its wall quads now split
+/// on the diagonal that Blender takes. The JSON chunk and the byte length are
+/// unchanged; only POSITION and TEXCOORD_0 values move, with their triangles.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
         ("eval__programs__weld_probe.aitna", 1_518_688, 0x6a11_1764_bc2e_9537),
-        ("eval__programs__hologram_conduit_cube.aitna", 113_180, 0xc66a_68a4_9dbe_b7aa),
+        ("eval__programs__hologram_conduit_cube.aitna", 113_180, 0x891e_2ae7_fdcc_dfea),
         ("eval__programs__tex_flow_probe.aitna", 5_236, 0x3a69_7348_76e1_7693),
     ];
     for (asset, len, hash) in want {

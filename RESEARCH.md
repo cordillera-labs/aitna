@@ -6466,3 +6466,43 @@ still runs there. The `bpy` wheel on PyPI is Blender as a Python module, and
 - **EEVEE is slow on a CPU.** A Workbench render of `tower_crane` takes 14 s.
   One asset of `test_render_parity.py` takes about 80 to 110 s, with three
   assets at the same time on 4 cores.
+
+## Blender splits a quad at the first corner of its loop (2026-12-28)
+
+"The metrics are triangulation-invariant" is true for planar faces only. The two
+diagonals of a non-planar quad bound a tetrahedron between them, and its volume is
+the difference between the two results. A twisted `loft` in
+`aitna/golden/quad_split.json` had a volume of 0.365 in Rust and 0.572 in Blender,
+with the same vertices and the same triangle count.
+
+- **The choice of Blender.** `mesh_tessellate.cc` splits on corners 0 and 2, and
+  flips to 1 and 3 when `is_quad_flip_v3_first_third_fast` finds a fold. A test of
+  20 000 random twisted quads agreed each time. It does not look at the lengths.
+  `mesh_intersect.cc` (the EXACT boolean) has the same rule in double precision.
+- **`reverse_faces` keeps the first corner.** The loop `0 1 2 3` becomes
+  `0 3 2 1`, so the diagonal stays.
+- **The walk of `bridge_loops` depends on the geometry.** Its loops run with their
+  normals from the second ring to the first. A loft that goes DOWN thus starts its
+  quads one corner away from the same loft that goes UP. When both rings have a cap
+  face, the winding of the caps decides (`bmo_bridge.cc`, the "winding votes").
+- **The order of a `disc` boundary is against its winding.** `create_circle` makes
+  its edges so that `_boundary_loops` walks the indexes down; the loop of a `quad`
+  or a `polygon` walks up. A `polygon` that the author wrote clockwise has a
+  flipped face, but its loop still walks up. The Rust port followed the winding,
+  so it swept each `disc` with the other diagonal.
+
+## The EXACT boolean dissolves the diagonal of a cut non-planar quad (2026-12-28)
+
+The solver cuts the correct two triangles. Then it joins the pieces that came from
+one input face, and it can dissolve each edge that is not an edge of the input
+mesh (`mesh_boolean.cc`, `init_face_merge_state`). The diagonal is such an edge. A
+cut twisted quad comes back as one non-planar polygon of 7 or 11 corners, and the
+tessellator then fills that polygon with some other surface. On the `loft_cut` part
+of `aitna/golden/quad_split.json` the volume was wrong by 0.9 %. A quad that the
+cut does not touch keeps its loop.
+
+**The repair:** `realize.py::_split_twisted` splits each non-planar quad in the
+reach of the other operand before the cut. The diagonal is then an input edge and
+survives. `mast_platform` moved from 1.8e-5 to 1.1e-6 of the Rust volume. The
+repair skips a quad that bends less than 0.001 rad, because `_clean_coincident`
+fuses its halves after the cut.

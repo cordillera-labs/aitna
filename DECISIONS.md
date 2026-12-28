@@ -52,7 +52,9 @@ it. Ratified 2026-07-22 (execution ordering in `ROADMAP.md` Phase 3):
   manifold-GUARANTEED triangle booleans — exactly `Op(diff/union)` + relief, and a
   strict upgrade over Blender for the web target (watertight output; robust on the
   co-planar / near-degenerate inputs that hung the reference — RESEARCH.md's 1e-7
-  off-line weld). We are NOT bug-for-bug matching Blender's triangulation; the ε-gate
+  off-line weld). We are NOT bug-for-bug matching Blender's triangulation of planar
+  faces (a non-planar quad has one shared split, see "A non-planar quad splits at the
+  first corner of its loop"); the ε-gate
   matches the intended SOLID (volume / topology / sampled surface-distance). That is
   WHY the byte-exact→ε boundary sits precisely at mesh baking.
 - **B-Rep/NURBS kernels (Truck, Fornjot) = REJECTED for the port.** Adopting one
@@ -4967,6 +4969,57 @@ animation belong to a different design than the one on screen.
 ## The fixed wasm budget is replaced by a size ratchet (RATIFIED by Alex 2026-10-25)
 
 Ruling Q-f of the realizer port set a soft budget of 1 MiB brotli for the IDE wasm bundle. The bundle sits at 1,241,766 B, and the first frame under 1 s at p95 has priority over the download size. A budget that is always exceeded guards nothing. The ratchet replaces it: `rust/aitna-wasm/wasm-size-baseline.json` holds the measured size, and `check-wasm-size.py` fails a build that grows by more than the larger of 1 % and 8 KiB. The same tree gives the same bytes, so the margin only has to absorb honest change, and a growth is then a reviewed number in the PR diff. A change of toolchain makes the sizes not comparable, so the check warns and does not fail.
+
+## A non-planar quad splits at the first corner of its loop (RATIFIED by Alex, 2026-12-28)
+
+A quad whose corners are not coplanar has no surface of its own. Each of its two
+diagonals gives a different one. The Blender reference and the Rust realizer did
+not always choose the same diagonal, so one program had two shapes. On an early
+`night_runner` the volume of one part differed by 1.35e-4 relative, and a surface
+distance by 1.6 mm.
+
+**The rule, for both realizers.** The quad `[p0, p1, p2, p3]` splits on `p0–p2`.
+If that diagonal folds the quad back on itself, it splits on `p1–p3`. "Folds" is
+`(p1−p0)×(p2−p0) · (p3−p0)×(p2−p0) > 0`. The code is `realize.rs::quad_folds` and
+`realize.py::_quad_folds`.
+
+**Why this rule.** It is the rule that Blender already applies, in its tessellator
+and in its EXACT boolean (RESEARCH, "Blender splits a quad at the first corner of
+its loop"). Thus Rust moves to Blender, and the reference surfaces stay.
+
+- It compares no lengths. A rule that takes the shorter diagonal must decide
+  equal lengths, and each symmetric twisted loft has them. There f32 and f64
+  noise would select the surface.
+- The fold test can only flip on noise when the two normals are perpendicular.
+  The nearest quad of the corpus has a cosine of 0.0038 between them, out of
+  67 454 non-planar quads. A quad with three collinear corners also gives a dot
+  product near zero, but it is planar, so both splits give the same surface.
+- A reversal that keeps the first corner keeps the diagonal. So a mirrored part
+  has the mirrored surface.
+- A concave planar quad folds on its outside diagonal, so it needs no other case.
+
+**The cost: the loop is part of the contract.** A loop that starts one corner later
+gives the other surface. Two constructors make non-planar quads, and each states
+its loop:
+
+- `sweep`: the wall quad is `[a[p], a[q], b[q], b[p]]`, with `p → q` along the
+  profile loop. `_profile_loops` / `profile_loops` fix the direction of that loop.
+  A prim walks its vertex indexes down for `disc`, `ngon` and the inner rim of an
+  `annulus`, and up for the rest. Any other region follows its face winding.
+- `loft`: the band quad is the one of `bmesh.ops.bridge_loops`, `[b, b_next,
+  a_next, a]`. `realize.rs::bridge_rings` states the direction of the walk.
+
+**A boolean must keep the diagonal.** The EXACT solver removes the diagonal of a
+quad that it cuts. `realize.py::_split_twisted` makes that diagonal an edge of the
+operand first.
+
+**What we did not do.** Blender could emit triangles by the old Rust rule, or both
+sides could take a new geometric rule. Both change the reference surfaces. We
+measured the smallest such change, one winding-based direction for all profile
+loops: it moved the metrics of parts in 36 assets. The rule above moved two.
+
+`aitna/golden/quad_split.json` pins the rule. `rust/aitna-core/tests/quad_split.rs`
+and `aitna/bpy/test_geo.py` read it.
 
 ## A loft through three or more sections is smooth; `ruled: true` is the straight one (2026-12-28)
 
