@@ -8,6 +8,12 @@ A typed, declarative 3D geometry language where **a file denotes a bounded param
   <sub>Every car is <a href="aitna/gallery/night_runner.aitna">one Aitna file</a> with different parameters. <a href="docs/hypercar-sheet.md">See 24 of them, on light and on dark</a></sub>
 </p>
 
+<p align="center">
+  <a href="aitna/gallery/planetary_gearbox.aitna"><img src="docs/images/planetary-gearbox.webp" width="640" alt="Animation: a planetary gearbox. A steel sun gear drives four bronze planet gears round the inside of a toothed ring."></a>
+  <br>
+  <sub>One page of source: <a href="aitna/gallery/planetary_gearbox.aitna">a planetary gearbox</a>. Choose two counts, and every tooth, bearing and bolt follows.</sub>
+</p>
+
 Aitna is a small algebra of shapes and transforms with first-class typed parameters, named parts, frames, anchors, surfaces, and field-driven materials, so authored structure survives lowering instead of being flattened to anonymous CSG geometry.
 
 * **A file is a family of models:** Bounded parameter domains (`0..tau`, `20%..80%`, `<3,4,6>`) double as animation contracts, static physical-claims bounds, and procedural variant samplers.

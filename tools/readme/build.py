@@ -94,6 +94,25 @@ def sheet(cli, work):
         tile([shot[n, theme] for n in CARS], 4, OUT / f"hypercar-sheet-{theme}.webp", 88)
 
 
+def save_loop(work, name, frames, seconds, quality=80):
+    shots = [Image.open(work / f"{name}-{i:03d}.png").convert("RGB") for i in range(frames)]
+    shots[0].save(OUT / f"{name}.webp", save_all=True, append_images=shots[1:],
+                  duration=round(1000 * seconds / frames), loop=0, quality=quality, method=6)
+
+
+def gearbox(cli, work):
+    """Four planets: the picture repeats after a quarter of the turn of the carrier."""
+    name, frames = "planetary-gearbox", 60
+    glb = work / f"{name}.glb"
+    export(cli, ROOT / "aitna/gallery/planetary_gearbox.aitna", glb, "--clip", "loop=clock",
+           "--texture-size", "1024")
+    blender([{"glb": str(glb), "out": str(work / f"{name}-{{}}.png"), "theme": "light",
+              "exposure": -0.7, "scale": 3.05, "size": [640, 360], "samples": 24,
+              "camera": {"at": [-2.2, -7.4, 7.4], "look": [0, -0.05, 0.2], "lens": 76},
+              "frames": frames, "part": 0.25, "from": i, "step": 2} for i in range(2)], work, name)
+    save_loop(work, name, frames, 6, quality=66)
+
+
 def examples(cli, work):
     blocks = re.findall(r"```aitna\n(.*?)```", (ROOT / "README.md").read_text(), re.S)
     jobs = []
@@ -119,21 +138,18 @@ def examples(cli, work):
         if not loop:
             Image.open(work / f"{name}.png").convert("RGB").save(OUT / f"{name}.webp", quality=92, method=6)
             continue
-        n = loop["frames"]
-        shots = [Image.open(work / f"{name}-{i:03d}.png").convert("RGB") for i in range(n)]
-        shots[0].save(OUT / f"{name}.webp", save_all=True, append_images=shots[1:],
-                      duration=round(1000 * loop["seconds"] / n), loop=0, quality=80, method=6)
+        save_loop(work, name, loop["frames"], loop["seconds"])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", nargs="*", help="hero, sheet, examples (default: all)")
+    parser.add_argument("what", nargs="*", help="hero, sheet, gearbox, examples (default: all)")
     parser.add_argument("--cli", default=ROOT / "rust/target/release/aitna")
     parser.add_argument("--work", type=Path, default=ROOT / "build/readme")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
-    steps = {"hero": hero, "sheet": sheet, "examples": examples}
+    steps = {"hero": hero, "sheet": sheet, "gearbox": gearbox, "examples": examples}
     for name in args.what or steps:
         steps[name](args.cli, args.work)
     for picture in sorted(OUT.glob("*.webp")):

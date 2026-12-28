@@ -3,10 +3,11 @@
 JOBS.json is a list of jobs. A job is one GLB in one theme:
   {"glb": path, "out": path.png, "theme": "light" | "dark", "size": [w, h],
    "samples": n, "camera": {"at": [x, y, z], "look": [x, y, z], "lens": mm},
-   "scale": s, "exposure": stops, "frames": n, "from": i, "step": k}
+   "scale": s, "exposure": stops, "frames": n, "from": i, "step": k, "part": p}
 `scale` multiplies the model, so that a small model fits the studio of a car.
 With `frames`, the job plays the first animation of the GLB as n pictures, and
 `out` holds a `{}` for the number. `from` and `step` select a part of the n.
+`part` is the fraction of the animation to play, for a model that repeats sooner.
 """
 import json
 import math
@@ -130,7 +131,7 @@ def render(job):
     # the frames are the loop: the last one is the step before the first
     first, last = (f(a.frame_range[i] for a in bpy.data.actions) for i, f in ((0, min), (1, max)))
     for i in range(job["from"], n, job["step"]):
-        at = first + (last - first) * i / n
+        at = first + (last - first) * job.get("part", 1) * i / n
         scene.frame_set(int(at), subframe=at % 1)
         scene.render.filepath = job["out"].format(f"{i:03d}")
         bpy.ops.render.render(write_still=True)
