@@ -10,6 +10,15 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-28 — the naming law (branch `test/naming-law`)
+
+`aitna.test_naming_law` rewrites the corpus: `f(e)` and `let v = e` with `f(v)` must
+give one result, in each kernel. It found sixteen sites that break the law (AF-40 to
+AF-55). Fix the SILENT ones first: AF-42, AF-43, AF-45 to AF-48, AF-50 and AF-51. A fix makes
+its row in the `KNOWN` table stale, and the test then asks you to delete the row.
+AF-56 to AF-60 came from the same session: an imported scalar, a boolean after a
+rotation, a missing `B-EMPTY`, a compiler panic, and `at:center`.
+
 ## 2026-12-28 — the mechanism library (branch `feat/mechanism-library`)
 
 `aitna/assets/lib` holds eleven parameterized mechanisms with the ports `foot` and

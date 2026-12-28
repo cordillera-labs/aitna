@@ -1,0 +1,905 @@
+"""The naming law: to give an expression a name does not change the result.
+
+    python3 -m aitna.test_naming_law                  # the Python kernel, one sample
+    python3 -m aitna.test_naming_law --rust           # the Rust kernel (AITNA_RUST_BIN)
+    python3 -m aitna.test_naming_law [--rust] --full  # every site, both scopes
+    … --seed=N      replay a sample           … --asset=NAME  only these assets
+
+The test takes each asset of the corpus and makes a MUTANT of its text. It
+moves argument expressions into a fresh `let`, and it puts the value of a `let`
+that has one reader back where that reader names it. Then ONE kernel checks and
+compiles both programs, and the test compares the two results. The law needs no
+second kernel, so it also finds a fault that both kernels have. A Python/Rust
+differential does not find a spelling that no asset uses (`axis(rail)`,
+RESEARCH.md 2026-12-28).
+
+What it compares: the codes of the checker errors, and the whole asset IR (parts
+and geometry, anchors, joints, edges, drivers, finishes, skips). `PROVENANCE`
+lists the fields that it does not compare.
+
+A mutant changes many sites at once. When it fails, the test halves the set of
+sites until one site is left, and reports that site.
+
+Two tables hold the sites where the law does not hold:
+
+  SYNTAX  the language needs syntax at the site, and says so (a checker error,
+          or a rule in `spec/`).
+  KNOWN   a defect, recorded in AUTHORING_ISSUES.md.
+
+Each row has a minimal pair of programs. The test runs each pair on each run. A
+row whose kernel no longer fails is STALE and fails the test, so a fix must
+delete its row. A kernel that the row does not name must pass the pair.
+"""
+from __future__ import annotations
+
+import concurrent.futures
+import contextlib
+import glob
+import io
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass
+from typing import Callable, Optional
+
+from . import ast as A
+from . import ir as IR
+from . import test_order
+from .checker import check_text
+from .lexer_postfreeze import lex
+from .parser_postfreeze import Parser
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna",
+         "aitna/assets/lib/**/*.aitna")
+# More than 1 s for one compile in the Python kernel. `--full` takes them.
+SLOW = ("stamp_seal", "dist_mark_probe", "control_pedestal")
+FRESH = "naming_law_"
+
+
+# ------------------------------------------------------------ the program text
+class SpanParser(Parser):
+    """The reference parser, plus the token span of each expression, its
+    grouping parentheses included. The span fields of the AST leave those out,
+    so a text edit cannot use them."""
+
+    def __init__(self, toks):
+        super().__init__(toks)
+        self.spans = {}
+        self.keep = []      # an `id()` is unique only while its node lives
+
+    def _mark(self, method):
+        a = self.i
+        node = getattr(Parser, method)(self)
+        if isinstance(node, A.Node):
+            b = self.i - 1
+            while b > a and self.toks[b].kind == "NEWLINE":
+                b -= 1
+            old = self.spans.get(id(node))
+            if old:
+                a, b = min(a, old[0]), max(b, old[1])
+            else:
+                self.keep.append(node)
+            self.spans[id(node)] = (a, b)
+        return node
+
+
+for _m in ("parse_expr", "parse_pipe", "parse_or", "parse_and", "parse_cmp",
+           "parse_add", "parse_mul", "parse_app", "parse_postfix", "parse_atom",
+           "parse_paren", "parse_list", "parse_closure", "parse_toplevel",
+           "parse_shape_stmt", "parse_let", "parse_fn"):
+    setattr(SpanParser, _m, lambda self, _m=_m: self._mark(_m))
+
+
+@dataclass
+class Frame:
+    """One scope. A new `let` goes before token `at`. `wrap` says how that `let`
+    becomes legal there: `stmt` as it is, `result` with a `result` keyword after
+    it, `brace` with a new block that ends after token `end`."""
+    binders: set
+    at: int
+    wrap: str = "stmt"
+    end: Optional[int] = None
+    host: str = ""              # the head that owns a closure (`map`, `mirror`)
+    body: Optional[A.Node] = None
+
+
+@dataclass
+class Site:
+    """One expression that the test can move."""
+    prog: "Program"
+    node: A.Node                # the expression that gets a name, or loses it
+    span: tuple                 # the tokens to replace
+    path: tuple                 # the slots from the statement down to the node
+    frames: list
+    shape: Optional[str]
+    let: Optional[tuple] = None         # inline: the tokens of the `let`
+    frame: Optional[Frame] = None       # naming: the scope of the new `let`
+
+    @property
+    def slot(self):
+        return self.path[-1]
+
+    @property
+    def root(self):
+        return self.path[0]
+
+    @property
+    def kind(self):
+        return kind_of(self.node)
+
+    @property
+    def text(self):
+        return self.prog.text(self.prog.span(self.node))
+
+
+def kind_of(n):
+    if isinstance(n, A.Call):
+        return n.head
+    if isinstance(n, (A.Bin, A.Unary)):
+        return n.op
+    if isinstance(n, A.Pipe):
+        return "|>" + kind_of(n.right)
+    return type(n).__name__
+
+
+def children(n):
+    """(slot, child) for each direct expression child of `n`."""
+    if isinstance(n, A.Call):
+        for i, x in enumerate(n.pos):
+            yield f"{n.head}#{i}", x
+        for k, x in n.named.items():
+            yield f"{n.head}.{k}", x
+        for k, x in n.clause_expr.items():
+            yield f"{n.head} {k}", x
+        for k, x in n.blocks.items():
+            yield f"{n.head} {k}", x
+    elif isinstance(n, A.Pipe):
+        yield "|>left", n.left
+        yield "|>right", n.right
+    elif isinstance(n, A.Bin):
+        yield f"{n.op}left", n.left
+        yield f"{n.op}right", n.right
+    elif isinstance(n, A.Unary):
+        yield n.op, n.operand
+    elif isinstance(n, A.At):
+        yield "@base", n.base
+        yield "@coord", n.coord
+    elif isinstance(n, A.Subscript):
+        yield "[]base", n.base
+        yield "[]index", n.index
+    elif isinstance(n, A.FieldAcc):
+        yield ".base", n.base
+    elif isinstance(n, A.Range):
+        yield "..lo", n.lo
+        yield "..hi", n.hi
+    elif isinstance(n, (A.VecLit, A.ListLit, A.ChoiceSet)):
+        for i, x in enumerate(n.items):
+            yield f"{type(n).__name__}#{i}", x
+
+
+# The expression fields of each statement. `emit` names parts, so it has none.
+STMT_SLOTS = {
+    A.LetStmt: ("expr",), A.PartStmt: ("expr",), A.AnchorStmt: ("expr",),
+    A.SurfaceStmt: ("expr",), A.WhereStmt: ("expr",), A.ExprStmt: (),
+    A.ParamStmt: ("domain", "default"),
+    A.AnimateStmt: ("domain", "period", "rate", "ease"),
+    A.JointStmt: ("of", "on", "to", "by", "dof_domain", "dof_default", "dof_expr"),
+    A.AttachStmt: ("shape", "to", "by", "at", "roll"),
+    A.FinishStmt: ("target", "material"),
+    A.ReliefStmt: ("target", "depth", "material"),
+    A.EmitStmt: (), A.ImportStmt: (),
+}
+# A child here is not a value: a transform, or the head of an `alias.shape(…)`.
+NOT_A_VALUE = ("|>right", "@apply#0")
+
+
+def names_in(n, out=None):
+    """Each name that `n` reads, the names that `n` binds included."""
+    out = set() if out is None else out
+    if isinstance(n, A.Name):
+        out.add(n.id)
+    elif isinstance(n, A.Call):
+        out.add(n.head)
+    if isinstance(n, A.Closure):
+        names_in(n.body, out)
+    elif isinstance(n, A.Block):
+        for s in n.stmts:
+            names_in(s.expr if isinstance(s, A.LetStmt) else s.body, out)
+        names_in(n.result, out)
+    elif isinstance(n, A.Node):
+        for _, c in children(n):
+            if c is not None:
+                names_in(c, out)
+    return out
+
+
+def count_names(n, out):
+    """Add to `out` each name of the statement `n`: [bindings, mentions]."""
+    if isinstance(n, (list, tuple)):
+        for x in n:
+            count_names(x, out)
+    elif isinstance(n, dict):
+        count_names(list(n.values()), out)
+    elif isinstance(n, A.Node):
+        bound, read = [], []
+        if isinstance(n, A.Name):
+            read.append(n.id)
+        elif isinstance(n, A.Call):
+            read.append(n.head)
+        elif isinstance(n, A.AnimateStmt):
+            read.append(n.name)         # it names a channel
+        elif not isinstance(n, A.FieldAcc) and getattr(n, "name", None):
+            bound.append(n.name)
+        if isinstance(n, A.JointStmt):
+            bound.append(n.dof_name)
+        if isinstance(n, (A.Closure, A.FnStmt)):
+            bound += [p[0] for p in n.params]
+        for i, names in enumerate((bound, read)):
+            for x in names:
+                out.setdefault(x, [0, 0])[i] += 1
+        count_names(list(vars(n).values()), out)
+
+
+class Program:
+    """One source text, its sites, and the two rewrites."""
+
+    def __init__(self, src):
+        self.src = src
+        self.toks = lex(src)
+        self.parser = SpanParser(self.toks)
+        self.nodes = self.parser.parse_program()
+        starts = [0] + [m.end() for m in re.finditer("\n", src)]
+        self.off = [starts[t.line - 1] + t.col - 1 for t in self.toks]
+        self.sites, self.lets, self.uses = [], [], []
+        shapes = [n for n in self.nodes if isinstance(n, A.ShapeDef)]
+        self.instances = self._reach(
+            {n.name for n in shapes}
+            | {n.alias for n in self.nodes if isinstance(n, A.ImportStmt)})
+        self.driven = self._reach(
+            {s.name for n in shapes for s in n.body if isinstance(s, A.ParamStmt)})
+        self.instanced = set()
+        for n in shapes:
+            for s in n.body:
+                self.instanced |= self._mentions(s)
+        for st in self.nodes:
+            sp = self.parser.spans.get(id(st))
+            if isinstance(st, A.ShapeDef):
+                binders = {getattr(s, "name", "") for s in st.body}
+                binders |= {s.dof_name for s in st.body if isinstance(s, A.JointStmt)}
+                for s in st.body:
+                    # the parser adds an `animate` for a bare `spin`: no text
+                    sp = self.parser.spans.get(id(s))
+                    if sp:
+                        self._stmt(s, [Frame(binders, sp[0])], st.name)
+            elif sp:
+                self._stmt(st, [Frame(set(), sp[0])], None)
+
+    @staticmethod
+    def _mentions(s):
+        c = {}
+        count_names(s, c)
+        return {k for k, (_, read) in c.items() if read}
+
+    def _reach(self, names):
+        """`names`, plus each `let` and `fn` that reads one of them."""
+        names, size = set(names), -1
+        stmts = [s for n in self.nodes
+                 for s in (n.body if isinstance(n, A.ShapeDef) else [n])
+                 if isinstance(s, (A.LetStmt, A.FnStmt))]
+        while size != len(names):
+            size = len(names)
+            names |= {s.name for s in stmts if self._mentions(s) & names}
+        return names
+
+    # -- text
+    def end(self, tok):
+        t = self.toks[tok]
+        return self.off[tok] + len(t.val) + {"KEYARG": 1, "STR": 2}.get(t.kind, 0)
+
+    def text(self, span):
+        return self.src[self.off[span[0]]:self.end(span[1])]
+
+    def span(self, n):
+        s = self.parser.spans.get(id(n))
+        if s and isinstance(n, A.Call):
+            # a clause (`f(x) on host`) joins the call after its span is marked
+            for x in [*n.clause_expr.values(), *n.blocks.values()]:
+                t = self.span(x)
+                s = (s[0], max(s[1], t[1])) if t else s
+        elif s is None and isinstance(n, (A.Bin, A.Pipe, A.Range)):
+            # `a + b` of `a + b + c`: no parse method returns the inner node
+            pair = (n.lo, n.hi) if isinstance(n, A.Range) else (n.left, n.right)
+            l, r = map(self.span, pair)
+            s = (l[0], r[1]) if l and r else None
+        return s
+
+    # -- the walk
+    def _stmt(self, s, frames, shape):
+        if isinstance(s, A.FnStmt):
+            return self._body(s.body, {p[0] for p in s.params}, ("fn:body",), frames, shape)
+        if isinstance(s, A.LetStmt):
+            self.lets.append((s, self.parser.spans.get(id(s)), frames, shape))
+        tag = s.jkind if isinstance(s, A.JointStmt) else type(s).__name__[:-4].lower()
+        for f in STMT_SLOTS[type(s)]:
+            x = getattr(s, f)
+            if x is not None:
+                self._expr(x, (f"{tag}:{f}",), frames, shape)
+
+    def _body(self, body, binders, path, frames, shape):
+        """A closure or `fn` body: a new scope."""
+        host = path[-1].split(" ")[0]
+        if isinstance(body, A.Block):
+            binders = binders | {s.name for s in body.stmts}
+            for s in body.stmts:
+                sp = self.parser.spans[id(s)]
+                self._stmt(s, frames + [Frame(binders, sp[0], host=host, body=body)], shape)
+            at = sp[1]
+            while not (self.toks[at].kind == "IDENT" and self.toks[at].val == "result"):
+                at += 1
+            f, body = Frame(binders, at, host=host, body=body), body.result
+        else:
+            sp = self.span(body)
+            if sp is None:
+                return
+            prev = self.toks[sp[0] - 1]
+            if prev.kind == "IDENT" and prev.val == "result":
+                f = Frame(binders, sp[0] - 1)
+            elif prev.kind == "SYM" and prev.val == "=":
+                f = Frame(binders, sp[0], "brace", sp[1])
+            else:
+                f = Frame(binders, sp[0], "result")
+            f.host, f.body = host, body
+        self._expr(body, path + ("body",), frames + [f], shape)
+
+    def _expr(self, n, path, frames, shape):
+        if isinstance(n, A.Closure):
+            return self._body(n.body, {p[0] for p in n.params}, path, frames, shape)
+        site = Site(self, n, self.span(n), path, frames, shape)
+        if isinstance(n, A.Name):
+            self.uses.append(site)
+        elif site.span and path[-1] not in NOT_A_VALUE:
+            self.sites.append(site)
+        for slot, c in children(n):
+            if c is not None:
+                self._expr(c, path + (slot,), frames, shape)
+
+    # -- the two rewrites
+    def naming_sites(self, pick):
+        """Each expression, with the scope of its `let`: the scope that holds
+        it, or (if `pick()`) the outermost scope of the shape that still binds
+        each name it reads."""
+        out = []
+        for s in self.sites:
+            f = s.frames[-1]
+            if len(s.frames) > 1 and pick():
+                used = names_in(s.node)
+                for g in reversed(s.frames[:-1]):
+                    if used & f.binders:
+                        break
+                    f = g
+            out.append(Site(self, s.node, s.span, s.path, s.frames, s.shape, frame=f))
+        return out
+
+    def inline_sites(self):
+        """Each `let` with one reader, if its value means the same there."""
+        counts = {}
+        for st in self.nodes:
+            count_names(st, counts)
+        out = []
+        for st, let, frames, shape in self.lets:
+            if counts.get(st.name) != [1, 1]:
+                continue
+            for u in self.uses:
+                if u.node.id != st.name:
+                    continue
+                inner = u.frames[len(frames):] if shape == u.shape else u.frames
+                if any(names_in(st.expr) & f.binders for f in inner):
+                    continue
+                if st.ann and u.slot.endswith(":dof_expr"):
+                    # the annotation sets the unit of the DOF (cheatsheet, UNITS
+                    # BY SORT); without the `let` it is lost
+                    continue
+                out.append(Site(self, st.expr, u.span, u.path, u.frames, u.shape, let=let))
+        return out
+
+    def rewrite(self, sites):
+        """The text with each site of `sites` rewritten. No two may overlap."""
+        cut, lets, frame = [], {}, {}
+        for k, s in enumerate(sites):
+            at = (self.off[s.span[0]], self.end(s.span[1]))
+            if s.let:
+                cut.append((self.off[s.let[0]], self.end(s.let[1]), ""))
+                cut.append((*at, f"({s.text})"))
+            else:
+                lets.setdefault(s.frame.at, []).append(f"let {FRESH}{k} = ({s.text})\n")
+                frame[s.frame.at] = s.frame
+                cut.append((*at, f"{FRESH}{k}"))
+        for at, new in lets.items():
+            f, o = frame[at], self.off[at]
+            head, tail = {"stmt": ("", ""), "result": ("\n", "result "),
+                          "brace": ("{ ", "result ")}[f.wrap]
+            cut.append((o, o, head + "".join(new) + tail))
+            if f.wrap == "brace":
+                cut.append((self.end(f.end),) * 2 + ("\n}",))
+        out, pos = [], 0
+        for a, b, t in sorted(cut, key=lambda c: c[:2]):
+            assert a >= pos, "two edits overlap"
+            out += [self.src[pos:a], t]
+            pos = b
+        return "".join(out) + self.src[pos:]
+
+
+def layers(sites, rng, limit):
+    """Split `sites` into sets with no overlap. `limit` sets at most."""
+    left = list(sites)
+    rng.shuffle(left)
+    for _ in range(limit):
+        layer, rest, taken = [], [], []
+        for s in left:
+            foot = [s.span] + ([s.let] if s.let else [])
+            if all(y < a or x > b for a, b in taken for x, y in foot):
+                taken += foot
+                layer.append(s)
+            else:
+                rest.append(s)
+        if not layer:
+            return
+        yield layer
+        left = rest
+
+
+# ------------------------------------------------------------ the results
+# Fields that hold the text or the place of an expression, not its value: the
+# IDE's edit metadata (spec/aitna_asset_ir.md) and two labels. Any key that ends
+# in `source_ref` is one too.
+PROVENANCE = {
+    "source", "placement_target", "placement_kind", "placement_anchor_kind",
+    "placement_value", "placement_basis_u", "placement_basis_v", "scale_kind",
+    "mount", "mount_kind", "mount_value", "mount_basis_u", "mount_basis_v",
+    "choice_labels",
+    "ease",             # `ChannelRec.ease` is a label only (opsem §9.2)
+}
+
+
+def strip(v, key=""):
+    """The asset JSON without provenance."""
+    if isinstance(v, dict):
+        return {k: strip(x, k) for k, x in v.items()
+                if not k.endswith("source_ref") and k not in PROVENANCE}
+    if isinstance(v, list):
+        if key == "spans":          # which faces share a statement, not where it is
+            seen = {}
+            return [seen.setdefault(json.dumps(x), len(seen)) for x in v]
+        if key == "skips":          # `shape:attach@5: …`
+            return [re.sub(r"@\d+", "@", x) for x in v]
+        return [strip(x) for x in v]
+    return v
+
+
+def show(v):
+    s = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+    return s if len(s) < 160 else s[:160] + "…"
+
+
+def first_diff(a, b, path="$"):
+    if type(a) is type(b) and isinstance(a, dict):
+        for k in sorted(set(a) | set(b)):
+            if k not in a or k not in b:
+                return (f"{path}.{k}: {show(a[k]) if k in a else 'absent'} became "
+                        f"{show(b[k]) if k in b else 'absent'}")
+            d = first_diff(a[k], b[k], f"{path}.{k}")
+            if d:
+                return d
+        return None
+    if type(a) is type(b) and isinstance(a, list) and len(a) == len(b):
+        return next((d for i, (x, y) in enumerate(zip(a, b))
+                     if (d := first_diff(x, y, f"{path}[{i}]"))), None)
+    # `repr` keeps `1` from `1.0` and `0.0` from `-0.0`
+    return None if repr(a) == repr(b) else f"{path}: {show(a)} became {show(b)}"
+
+
+ERRORS = "checker errors"       # the result key beside the shape names
+
+
+def verdict(base, new):
+    """Why `new` breaks the law, or None. A shape that does not compile in the
+    original program is not judged."""
+    if ERRORS not in new:
+        return new.get("", "no result")
+    if base[ERRORS] != new[ERRORS]:
+        return f"{ERRORS}: {base[ERRORS]} became {new[ERRORS]}"
+    for shape, v in base.items():
+        if isinstance(v, str):
+            continue
+        w = new.get(shape, "the shape is gone")
+        d = w if isinstance(w, str) else first_diff(v, w)
+        if d:
+            return f"{shape}: {d}"
+    return None
+
+
+# ------------------------------------------------------------ the kernels
+def corpus():
+    return sorted({os.path.relpath(f, REPO) for g in GLOBS
+                   for f in glob.glob(os.path.join(REPO, g), recursive=True)})
+
+
+class PythonKernel:
+    name = "python"
+
+    def run(self, jobs):
+        """[(path, source)] -> [{ERRORS: codes, shape: asset JSON or error text}]"""
+        return [self._one(*j) for j in jobs]
+
+    def _one(self, rel, src):
+        home = os.path.join(REPO, os.path.dirname(rel))
+        r = check_text(src, rel, improvements=False, base_dir=home)
+        try:
+            nodes = Parser(lex(src)).parse_program()
+        except Exception as e:  # noqa: BLE001 — any refusal is a result
+            return {"": f"parse: {e}"}
+        out = {ERRORS: sorted(d.code for d in r.errors)}
+        for n in nodes:
+            if isinstance(n, A.ShapeDef):
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        ir = IR.compile_ir(n, {}, program=nodes, source=rel, base_dir=home)
+                    out[n.name] = strip(IR.asset_to_json(ir))
+                except Exception as e:  # noqa: BLE001
+                    out[n.name] = f"{type(e).__name__}: {e}"
+        return out
+
+
+class RustKernel:
+    name = "rust"
+    WORKERS = 2
+
+    def __init__(self, binary):
+        self.bin = os.path.abspath(binary)
+        # a mutant sits beside its original, so that its imports resolve
+        self.tmp = tempfile.TemporaryDirectory()
+        for f in corpus():
+            d = os.path.join(self.tmp.name, f)
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            shutil.copy(os.path.join(REPO, f), d)
+
+    def _call(self, chunk):
+        def call(verb):
+            p = subprocess.run([self.bin, verb, "--json", *chunk],
+                               capture_output=True, text=True)
+            return [json.loads(x) for x in p.stdout.splitlines()]
+        out = {p: {} for p in chunk}
+        checked = call("check")
+        assert len(checked) == len(chunk), "`aitna check` gives one line for each file"
+        for p, e in zip(chunk, checked):
+            if e["parsed"]:
+                out[p][ERRORS] = sorted(d["code"] for d in e["diags"]
+                                        if d["code"].startswith("E-"))
+            else:
+                out[p][""] = f"parse: {e['parse_error']}"
+        for e in call("compile"):
+            if "shape" in e:
+                out[e["path"]][e["shape"]] = (strip(json.loads(e["wire"]))
+                                              if "wire" in e else e["error"])
+        return [out[p] for p in chunk]
+
+    def run(self, jobs):
+        paths = []
+        for i, (rel, src) in enumerate(jobs):
+            p = os.path.join(self.tmp.name, os.path.dirname(rel), f"{FRESH}{i}.aitna")
+            with open(p, "w") as fh:
+                fh.write(src)
+            paths.append(p)
+        chunks = [paths[i:i + 40] for i in range(0, len(paths), 40)]
+        with concurrent.futures.ThreadPoolExecutor(self.WORKERS) as ex:
+            out = [r for rows in ex.map(self._call, chunks) for r in rows]
+        for p in paths:
+            os.unlink(p)
+        return out
+
+
+# ------------------------------------------------------------ the exceptions
+@dataclass
+class Row:
+    id: str
+    why: str
+    kernels: tuple              # the kernels where the pair fails
+    match: Callable             # Site -> bool: the sites that the sweep leaves out
+    inline: str                 # the minimal pair
+    named: str
+    code: Optional[str] = None  # SYNTAX: the checker error of the named program
+
+
+BOTH, PY, RS = ("python", "rust"), ("python",), ("rust",)
+
+
+def shape(body, before=""):
+    return f"{before}x = shape {{\n{body}\n}}\n"
+
+
+def pair(before, expr, use, prelude=""):
+    """`use` has one `%s`: the expression, then its name."""
+    return (shape(before + use % expr, prelude),
+            shape(before + f"  let v = {expr}\n" + use % "v", prelude))
+
+
+BOX = "  part b = cube(1)\n  surface top = planar(normal: (0, 0, 1)) on b\n"
+PAINT = "  let red = material(base_colour: (1, 0, 0))\n"
+LEG = """leg = shape {
+  param t: angle in -1..1 = 0
+  part p = cube(0.1)
+  anchor pin = axis(segment((0, 0, 0), (1, 0, 0)))
+  joint j = hinge p to:pin -> q = t
+}
+"""
+RINGS = ("  let hi = ring(count: 3, radius: 0.3) |> move((0, 0, 1))\n"
+         "  let lo = ring(count: 3, radius: 0.4)\n")
+D = "  param d: angle in 0..1 = 0\n"
+PIN = ("pin = shape {\n  let r0 = 0.2\n  param r: distance in 0.1..0.5 = %s\n"
+       "  part p = cyl(r, 1)\n}\n")
+
+
+def is_mark(s):
+    """A piece of a selector or of a charted mark. `surface`, `finish`, `emboss`
+    and `engrave` read these pieces by their syntax."""
+    return (s.root in ("surface:expr", "finish:target", "relief:target")
+            and (len(s.path) == 1 or s.slot in ("@base", "body")
+                 or s.slot.endswith(" of") or s.slot.startswith("ListLit#")))
+
+
+def in_closure(s):
+    return s.frame is not s.frames[0] and s.frame.host != "fn:body"
+
+
+def has_instance(s, n=None):
+    return bool(names_in(n or s.node) & s.prog.instances)
+
+
+SYNTAX = [
+    Row("seat-subject", "`attach` and a joint seat a PART or an instance call; a `let` is "
+        "not a part", BOTH,
+        lambda s: s.root == "attach:shape" and len(s.path) == 1
+        or s.root.endswith(":of") and len(s.path) == 1,
+        *pair(BOX, "leg()", "  attach %s to:top at:(0.5, 0.5) by:pin", LEG), "E-REL-SUBJECT"),
+    Row("bare-by", "a bare name after `by:` is a port of the subject", BOTH,
+        lambda s: s.root.endswith(":by") and len(s.path) == 1,
+        *pair(BOX + "  part q = cube(0.2)\n", "(planar(normal: (0, 0, -1)) on q)",
+              "  attach q to:top at:(0.5, 0.5) by:%s"), "E-PORT-MISSING"),
+    Row("point-list", "`polyline` and `catmull` take a list literal (AF-25 asks for more)",
+        BOTH, lambda s: s.slot in ("polyline#0", "catmull#0") and s.kind == "ListLit",
+        *pair("", "[(0, 0, 0), (1, 0, 0), (1, 1, 0)]",
+              "  part p = sweep(disc(0.01)) along (polyline(%s))"), "E-ARG"),
+    Row("polygon-z", "the z of a `polygon` point is a literal 0", BOTH,
+        lambda s: "polygon#0" in s.path and s.slot == "VecLit#2",
+        *pair("", "0", "  part p = polygon([(0, 0, %s), (1, 0, 0), (0, 1, 0)]) |> extrude(1)"),
+        "E-POLYGON-FLAT"),
+    Row("texture-range", "the `range:` of a texture is a literal pair", BOTH,
+        lambda s: s.slot == "texture.range",
+        *pair("  part b = cube(1)\n", "(0.2, 0.8)",
+              "  finish b with:(material(roughness: texture(pattern: noise, scale: 4, range: %s)))"),
+        "E-ARG"),
+    Row("material-cycle", "`finish … with:[a, b]` is a list literal", BOTH,
+        lambda s: s.path == ("finish:material",) and s.kind == "ListLit",
+        *pair("  part b = cube(1)\n" + PAINT, "[red, red]", "  finish b with:%s"), "E-SORT"),
+    Row("faces-from-operand", "the operand of `faces from h(normal: …)` is the NAME `h` with "
+        "a face filter (GRAMMAR_SPEC §1.4)", BOTH,
+        lambda s: s.slot == "faces from",
+        *pair(PAINT + "  let c = cube(0.5)\n  part b = cube(1) ∖ (c |> move((0, 0, 0.5)))\n",
+              "c(normal: (0, 0, 1))", "  finish (faces from %s) with:red")),
+]
+
+KNOWN = [
+    Row("AF-40", "`let` in the block of a combinator: Rust stamps the result expression and "
+        "drops the `let`s", RS,
+        lambda s: in_closure(s) and (s.frame.host in ("mirror", "scatter", "chain")
+                                     or has_instance(s, s.frame.body)),
+        shape("  part p = mirror(axis: x) of { cube(0.1) |> move((0.3, 0, 0)) }"),
+        shape("  part p = mirror(axis: x) of {\n    let v = (0.3, 0, 0)\n"
+              "    result cube(0.1) |> move(v) }")),
+    Row("AF-41", "Rust finds an instance by the syntax of the `part`, not through a `let`", RS,
+        lambda s: has_instance(s) or "place#0" in s.path,
+        *pair("", "leg()", "  part p = %s", LEG)),
+    Row("AF-42", "`joint … to:` a named port of an instance: Rust takes the default axis", RS,
+        lambda s: s.root in ("hinge:to", "slide:to", "travel:to")
+        and len(s.path) == 1 and s.kind == "FieldAcc",
+        *pair(D + "  part a = leg()\n  part q = cube(0.1)\n", "a.pin",
+              "  joint k = hinge q to:%s -> s = d", LEG)),
+    Row("AF-43", "`halfspace(v)` of a named plane cuts at the origin", BOTH,
+        lambda s: s.slot == "halfspace#0" and s.kind == "plane",
+        *pair("", "plane(normal: (0, 0, 1), at: (0, 0, 0.5))",
+              "  part b = sphere(1) ∩ halfspace(%s)")),
+    Row("AF-43-section", "`section(s, v)` of a named plane cuts through the centre", PY,
+        lambda s: s.slot == "section#1" and s.kind == "plane",
+        *pair("", "plane(normal: (0, 0, 1), at: (0, 0, 0.2))",
+              "  part b = section(cube(1), %s) |> extrude(0.1)")),
+    Row("AF-44", "`@ v` of a named pair", BOTH,
+        lambda s: s.slot == "@coord" and s.kind == "VecLit",
+        *pair(BOX, "(0.2, 0.5)", "  part s = cube(0.1) |> move(top @ %s)")),
+    Row("AF-45", "`anchor a = v` of a named axis: Rust drops the anchor, Python drops its "
+        "exact record", BOTH,
+        lambda s: s.root == "anchor:expr" and len(s.path) == 1 and s.kind == "axis",
+        *pair("  part b = cube(1)\n", "axis(segment((0, 0, 0.36), (0, 0, 0.52)))",
+              "  anchor a = %s")),
+    Row("AF-46", "a named selector or mark: `finish` reads it as a part name", BOTH, is_mark,
+        *pair(PAINT + BOX, "(planar(normal: (0, 0, 1)) on b)", "  finish %s with:red")),
+    Row("AF-47", "a named face of `panel … on`: the panel goes to the top face", BOTH,
+        lambda s: s.slot == "panel on",
+        *pair("  let c = cube((1.2, 0.8, 0.1))\n", "(planar(normal: (0, -1, 0)) on c)",
+              "  part p = c |> (panel(rows: 2, cols: 2, gap: 0.01, depth: 0.02) on %s)")),
+    Row("AF-48", "a named member or a named `strut(…)`: `connect` takes the default member",
+        BOTH, lambda s: s.slot in ("strut#0", "connect with"),
+        *pair(RINGS, "cyl(0.02, 0.06)", "  part p = connect(hi, lo) with strut(%s)")),
+    Row("AF-49", "the default of a `param` reads a `let` of its shape: an instance of the "
+        "shape cannot find it", BOTH,
+        lambda s: s.root == "param:default" and s.shape in s.prog.instanced,
+        shape("  part a = pin()", PIN % "0.2"), shape("  part a = pin()", PIN % "r0")),
+    Row("AF-50", "a `let` in a block between a param and an instance: Python loses the "
+        "driver, Rust stops at AF-40", BOTH,
+        lambda s: in_closure(s) and has_instance(s, s.frame.body)
+        and bool(names_in(s.node) & s.prog.driven),
+        shape(D + "  part p = map(count: 2) of { i: index -> leg(t: d + i * 0.1) }", LEG),
+        shape(D + "  part p = map(count: 2) of { i: index ->\n    let v = d + i * 0.1\n"
+              "    result leg(t: v) }", LEG)),
+    Row("AF-51", "a named layout on a port of an instance loses the edge to its host, so it "
+        "stays behind when the port moves", BOTH,
+        lambda s: s.root == "part:expr" and len(s.path) == 1 and isinstance(s.node, A.Call)
+        and (has_instance(s) or isinstance(s.node.clause_expr.get("on"), A.FieldAcc)),
+        *pair(D + "  part a = leg(t: d)\n",
+              "grid(rows: 1, cols: 2) on (a.top) of { cube(0.01) }", "  part p = %s",
+              LEG.replace("  anchor", "  anchor top = planar(normal: (0, 0, 1)) on p\n  anchor"))),
+    Row("AF-52", "a second name for a `halfspace`: `faces from` finds no plane", BOTH,
+        lambda s: s.root == "let:expr" and len(s.path) == 1 and s.kind == "halfspace",
+        *pair("", "halfspace(normal: (1, 0, 0), at: (0.1, 0, 0))",
+              "  let c = %s\n  part b = cube(1) ∩ c\n  surface f = faces from c\n"
+              "  part p = grid(rows: 1, cols: 1) on f of { cube(0.1) }")),
+    Row("AF-53", "a named pair after `gap:` or `spread:` of a charted layout", RS,
+        lambda s: re.search(r"\.(gap|spread)$", " ".join(s.path[-2:]).split(" ")[-1])
+        and s.kind == "VecLit" or len(s.path) > 1 and s.path[-2].endswith(".spread")
+        and s.kind == "Range",
+        *pair(BOX, "(0.2, 0.3)",
+              "  part p = grid(rows: 2, cols: 2, gap: %s) on top of { cube(0.1) }")),
+    Row("AF-54", "`joint … to:` a named direction of a Frame: the Python checker refuses it",
+        PY, lambda s: s.root == "hinge:to" and len(s.path) == 1 and s.kind == "FieldAcc"
+        and s.node.name in ("normal", "up", "right"),
+        *pair(D + "  part q = cube(0.1)\n"
+              "  let f = frame(origin: (0, 0, 1), normal: (0, 1, 0))\n", "f.normal",
+              "  joint k = hinge q to:%s -> s = d")),
+    Row("AF-55", "a `let` in the block of a charted layout of marks: the Python checker no "
+        "longer reads a mark", PY,
+        lambda s: s.root in ("surface:expr", "relief:target") and in_closure(s),
+        shape(BOX + "  surface m = ring(count: 3, radius: 0.2) on top of { disc(0.02) }\n"
+              "  emboss m depth: 0.01"),
+        shape(BOX + "  surface m = ring(count: 3, radius: 0.2) on top of {\n"
+              "    let v = 0.02\n    result disc(v) }\n  emboss m depth: 0.01")),
+    Row("AF-25-weld", "`weld(group(v))` of a named list", BOTH,
+        lambda s: s.kind == "ListLit" and s.slot == "group#0"
+        and ("weld#0" in s.path or "|>left" in s.path),
+        *pair("", "[cube(1), sphere(1)]", "  part p = weld(group(%s))")),
+    Row("AF-25", "a named list: Rust cannot evaluate a list", RS,
+        lambda s: s.kind == "ListLit" and s.slot.endswith("#0"),
+        *pair("", "[cube(1), sphere(1)]", "  part p = group(%s)")),
+    Row("AF-25-of", "`of v` of a named list", BOTH,
+        lambda s: s.kind == "ListLit" and s.slot.endswith(" of"),
+        *pair("", "[cube(0.1), sphere(0.1)]",
+              "  part p = linear(count: 4, offset: (0.3, 0, 0)) of %s")),
+]
+
+
+def check_rows(kernel):
+    """Each row against its own pair: a stale row, or a fault that spread."""
+    bad = []
+    rows = SYNTAX + KNOWN
+    res = kernel.run([("aitna/gallery/row.aitna", t) for r in rows for t in (r.inline, r.named)])
+    for i, r in enumerate(rows):
+        base, new = res[2 * i], res[2 * i + 1]
+        if base.get(ERRORS) != [] or any(isinstance(v, str) for v in base.values()):
+            bad.append(f"row {r.id}: the inline program is not clean: {show(base)}")
+            continue
+        v = verdict(base, new)
+        if kernel.name not in r.kernels:
+            if v:
+                bad.append(f"row {r.id}: {kernel.name} fails too now — {v}")
+        elif not v:
+            bad.append(f"row {r.id} is STALE: {kernel.name} obeys the law here now. Delete the "
+                       f"row (or the kernel) and close its entry. [{r.why}]")
+        elif r.code and r.code not in new.get(ERRORS, []):
+            bad.append(f"row {r.id}: expected {r.code}, got {v}")
+    return bad
+
+
+# ------------------------------------------------------------ the sweep
+def sweep(kernel, seed, full=False, assets=None, depth=1):
+    """Returns (failures, counts). A failure is (path, sites, verdict)."""
+    rng = random.Random(seed)
+    progs = {}
+    for f in corpus():
+        name = os.path.basename(f)[:-len(".aitna")]
+        if assets and name not in assets or not (full or assets) and name in SLOW:
+            continue
+        with open(os.path.join(REPO, f)) as fh:
+            src = fh.read()
+        progs[f] = Program(src)
+    base = dict(zip(progs, kernel.run([(f, p.src) for f, p in progs.items()])))
+    rows = [r for r in SYNTAX + KNOWN if kernel.name in r.kernels]
+    counts = {"assets": len(progs), "named": 0, "inlined": 0, "left out": 0,
+              "shapes that do not compile": sum(
+                  isinstance(v, str) for r in base.values() for v in r.values())}
+    work = []
+    for f, p in progs.items():
+        picks = [lambda: False, lambda: True] if full else [lambda: rng.random() < 0.5]
+        for pick in picks:
+            keep = []
+            for s in p.naming_sites(pick):
+                if any(r.match(s) for r in rows):
+                    counts["left out"] += 1
+                else:
+                    keep.append(s)
+            for layer in layers(keep + p.inline_sites(), rng, 10 ** 6 if full else depth):
+                work.append((f, layer))
+                for s in layer:
+                    counts["inlined" if s.let else "named"] += 1
+    # a work item: (path, sites, the failed mutant that it is one half of)
+    fails, work = [], [(f, sites, None) for f, sites in work]
+    while work:
+        res = kernel.run([(f, progs[f].rewrite(sites)) for f, sites, _ in work])
+        again, halves = [], {}
+        for (f, sites, whole), new in zip(work, res):
+            why = verdict(base[f], new)
+            if whole:
+                halves.setdefault(id(whole), [whole, False])[1] |= bool(why)
+            if why and len(sites) == 1:
+                fails.append((f, sites, why))
+            elif why:
+                half, whole = len(sites) // 2, (f, sites, why)
+                again += [(f, sites[:half], whole), (f, sites[half:], whole)]
+        # only the two halves together fail
+        fails += [whole for whole, failed in halves.values() if not failed]
+        work = again
+    return fails, counts
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    opts = dict(a.lstrip("-").partition("=")[::2] for a in argv)
+    seed = int(opts["seed"]) if "seed" in opts else test_order.seed() or 0
+    full = "full" in opts
+    t0 = time.time()
+    if "rust" in opts:
+        from grammar_freeze import rust_bin
+        binary = rust_bin.resolve(os.path.join(REPO, rust_bin.DEFAULT_BIN))
+        if not binary:
+            print("no Rust binary: build aitna-cli, or set AITNA_RUST_BIN")
+            return 2
+        rust_bin.assert_fresh(binary, "the naming law")
+        kernel, depth = RustKernel(binary), 2
+    else:
+        kernel, depth = PythonKernel(), 1
+    how = "--full" if full else f"--seed={seed}"
+    print(f"NAMING LAW: {kernel.name}, {how}", flush=True)
+    bad = check_rows(kernel)
+    fails, counts = sweep(kernel, seed, full, set(filter(None, opts.get("asset", "").split(","))),
+                          depth)
+    for f, sites, why in fails:
+        bad.append(f"{f} ({sites[0].shape or 'file scope'}): {why}" + "".join(
+            f"\n    {' > '.join(s.path)}: `{show(s.text)}` "
+            + ("in place of its `let`" if s.let else "as a `let`") for s in sites[:8]))
+    if not opts.get("asset") and counts["named"] < 5000:
+        bad.append(f"the sweep went empty: {counts}")
+    for b in bad:
+        print("  ✗", b)
+    print(f"  {', '.join(f'{v} {k}' for k, v in counts.items())}; {len(SYNTAX)} syntax rows, "
+          f"{len(KNOWN)} known defects; {time.time() - t0:.0f} s")
+    print(f"naming law ({kernel.name}): " + ("PASS" if not bad else
+          f"{len(bad)} FAILED — replay with {how}"))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

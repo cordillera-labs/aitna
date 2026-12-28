@@ -41,6 +41,9 @@ Three layers:
                                                 port; the IR 6.0 wire)
   3f. mechanisms     — aitna.test_mechanisms  (assets/lib at many sizes: the
                                                 checker, the evaluator, the ports)
+  3g. naming law     — aitna.test_naming_law  (a corpus rewrite: an expression
+                                                and its name give one result;
+                                                the Rust half is a cargo test)
   4. geometry B-*    — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
   5. render parity   — aitna.bpy.test_render_parity (RUNS IN BLENDER: the reference
                                                 against the Rust GLB, ΔE00 per pixel;
@@ -88,6 +91,7 @@ SUITES = (
     ("aitna.test_exact", "exact comparison API (parity fixture)", []),
     ("aitna.test_exactnum", "exact value layer + IR 6.0 wire (parity fixture)", None),
     ("aitna.test_mechanisms", "mechanism library", None),
+    ("aitna.test_naming_law", "naming law (metamorphic)", []),
     ("aitna.library_compat", "library compatibility",
      lambda argv: ["--with-blender"] if "--lib-geo" in argv else []),
 )

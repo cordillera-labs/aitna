@@ -64,8 +64,8 @@ python3 -m aitna.tests --no-geo   # THE standard Python gate — runs run_tests,
                                   # test_ir_wire_postfreeze, import_guard,
                                   # test_arrange, fmath, rigmath, coplanar,
                                   # exact, exactnum, mechanisms,
-                                  # library_compat in one exit code
-                                  # (~65 s).
+                                  # naming_law, library_compat in one
+                                  # exit code (~2 min).
                                   # Do not substitute a subset: a suite left
                                   # out of a session's habit is how test_ir
                                   # silently broke (RESEARCH, the _INLINE_MOUNT
@@ -81,6 +81,13 @@ python3 -m aitna.test_ir_wire_postfreeze   # the POST-FREEZE wire goldens (91
                                   # goldens carry `source_ref` line numbers, so
                                   # editing an asset's COMMENTS moves them.
 python3 -m aitna.test_ir          # canonical IR laws + IDE edit/rewrite only
+python3 -m aitna.test_naming_law  # "a name does not change the result", a seeded
+                                  # sample of corpus rewrites. The gate runs the
+                                  # Python half; `cargo test -p aitna-cli --test
+                                  # naming_law_gate` runs the Rust half. By hand,
+                                  # after a change to how a kernel reads arguments:
+python3 -m aitna.test_naming_law --full          # every site, ~4 min
+python3 -m aitna.test_naming_law --rust --full   # ~35 s, release AITNA_RUST_BIN
 
 # Shared-state audit — periodic, NOT part of a gate. Each mode below must be
 # green. A suite that passes in the default order and fails in one of these

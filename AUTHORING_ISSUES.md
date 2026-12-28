@@ -1937,7 +1937,7 @@ its payload stays with the instance as a whole. No diagnostic says so.
 **Kind:** silent loss of a driver, the same root as AF-24 · found while
 `cleat_belt` was written (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — OPEN, untriaged.** AF-50 is the same loss for a `let` in a block.
 
 ```
 belt = shape {
@@ -2037,3 +2037,576 @@ that is not an arc has no such spelling, so the library has none.
 **Proposed fix.** Pose the PATH only, and leave the mesh of a part that a `travel`
 joint owns in its authoring frame (with the rotation of the pose carried by the
 path's frame). It needs a ruling, because the part's geometry on the wire changes.
+
+---
+
+## AF-40 to AF-55 — a name changes the result
+
+**Kind:** one defect class, sixteen sites · found by `aitna.test_naming_law` (2026-12-28)
+
+A `let` names a value, so `f(e)` and `let v = e` with `f(v)` must agree. At each
+site below a kernel reads the SYNTAX of an argument and does not follow the name.
+AF-25 and AF-29 are the same class. #62 fixed it for `axis(…)`.
+
+The checkers accept the named program unless the entry says otherwise. Each entry
+has one row in the `KNOWN` table of `aitna/test_naming_law.py`. When a fix makes
+the row stale, the test fails: delete the row and close the entry.
+
+**The common fix.** Give each kernel one function that resolves a name to its
+defining expression, through every hop, and call it at each site that reads
+syntax. Then refuse what the site does not know. The SILENT entries are silent
+because an unknown argument takes a default.
+
+---
+
+## AF-40 — a `let` in the block of a combinator is lost
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part p = mirror(axis: x) of {
+    let v = (0.3, 0, 0)
+    result cube(0.1) |> move(v) }
+}
+```
+
+**Wrong:** RUST. Loud: `unbound name 'v'`.
+
+`compile.rs::combinator_of` keeps `body.result` of the block and drops its
+locals. `mirror`, `scatter` and `chain` take that path for every block. `map`,
+`place`, `grid`, `linear`, `ring` and `radial` take it when the block makes an
+instance; with plain geometry they are right.
+
+**Proposed fix.** Carry the block's `let`s with the stamp, and bind them (after
+the binders) in the environment that evaluates the result.
+
+---
+
+## AF-41 — an instance behind a `let` is not found
+
+**STATUS — OPEN, untriaged.**
+
+```
+leg = shape {
+  param t: angle in -1..1 = 0
+  part p = cube(0.1)
+  anchor pin = axis(segment((0, 0, 0), (1, 0, 0)))
+  joint j = hinge p to:pin -> q = t
+}
+x = shape {
+  let v = leg()
+  part p = v
+}
+```
+
+**Wrong:** RUST. Loud: `unsupported head 'leg'`.
+
+`compile.rs::instance_of` and `combinator_of` match the syntax of the `part`
+expression. They do not follow a `let`. The same fault meets `part p = v` of a
+layout of instances (`unbound name 'leg'`), and `place(v) of { leg() }` of a
+named ring.
+
+**Proposed fix.** Follow the `let` hops with `Env::bound_def_expr` before the
+match, as #62 did for an anchor.
+
+---
+
+## AF-42 — a joint on a named port of an instance takes the default axis
+
+**STATUS — OPEN, untriaged.**
+
+```
+leg = shape {
+  param t: angle in -1..1 = 0
+  part p = cube(0.1)
+  anchor pin = axis(segment((0, 0, 0), (1, 0, 0)))
+  joint j = hinge p to:pin -> q = t
+}
+x = shape {
+  param d: angle in 0..1 = 0
+  part a = leg()
+  part q = cube(0.1)
+  let v = a.pin
+  joint k = hinge q to:v -> s = d
+}
+```
+
+**Wrong:** RUST. SILENT: the hinge gets the default axis, `(0, 0, 1)` in place
+of `(1, 0, 0)`. This is the #62 fault at another site.
+
+`compile.rs::eval_joint_target_both` looks for an instance port BEFORE it
+follows the `let`, and not again after. The target then fails to evaluate, and
+the caller's `Err(_) => {}` arm keeps the default pivot and axis.
+
+**Proposed fix.** Look for the port again after `resolve_to_expr`, and make a
+target that does not evaluate a skip with its text. The second half stops the
+whole class.
+
+---
+
+## AF-43 — `halfspace(v)` of a named plane cuts at the origin
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  let v = plane(normal: (0, 0, 1), at: (0, 0, 0.5))
+  part b = sphere(1) ∩ halfspace(v)
+}
+```
+
+**Wrong:** BOTH kernels. SILENT: the cut goes through the origin, not through
+the named plane. `section(s, v)` has the same fault in Python only (row `AF-43-section`);
+Rust is right there.
+
+`eval.rs` (the `halfspace` arm) and `evaluator.py` test that the argument IS a
+`plane(…)` call, and use the default plane if it is not. `section` in
+`evaluator.py` does the same.
+
+**Proposed fix.** Evaluate the argument to a plane value, and refuse any other
+value.
+
+---
+
+## AF-44 — `surface @ v` of a named pair does not evaluate
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part b = cube(1)
+  surface top = planar(normal: (0, 0, 1)) on b
+  let v = (0.2, 0.5)
+  part s = cube(0.1) |> move(top @ v)
+}
+```
+
+**Wrong:** BOTH kernels. Rust is loud. Python drops the part (or leaves the seat
+out) and records a skip; a mark stays flat.
+
+The `@` arm reads the pair from a tuple literal. A named NUMBER inside a literal
+pair, `@ (c, 0.9)`, is right.
+
+**Proposed fix.** Evaluate the coordinate, and accept a value of two numbers. A
+named pair of RANGES is refused by both checkers, so it is not part of this
+entry.
+
+---
+
+## AF-45 — `anchor a = v` of a named axis loses the anchor or its exact record
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part b = cube(1)
+  let v = axis(segment((0, 0, 0.36), (0, 0, 0.52)))
+  anchor a = v
+}
+```
+
+**Wrong:** BOTH kernels. Rust is SILENT: the anchor is gone from the IR. Python
+keeps it, but its exact record is gone and the axis reads `0.16000000000000003`
+in place of `0.16`.
+
+`eval_anchor_both` in Rust dispatches on the `axis(…)` syntax; an axis has no
+value form there. Python evaluates the name to floats. The operational semantics
+lets an exact value carry more than a float, but it gives no reason for the name
+to matter.
+
+**Proposed fix.** Resolve the name to its definition before the dispatch, in
+both kernels.
+
+---
+
+## AF-46 — `finish` reads a named selector as a part name
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  let red = material(base_colour: (1, 0, 0))
+  part b = cube(1)
+  surface top = planar(normal: (0, 0, 1)) on b
+  let v = (planar(normal: (0, 0, 1)) on b)
+  finish v with:red
+}
+```
+
+**Wrong:** BOTH kernels. SILENT: the paint covers the whole part, or no part at
+all, and `specificity` goes from 3 to 0. The name becomes the target `["part",
+"v"]`.
+
+`_finish_target` (`evaluator.py`) and `finish_target` (`compile.rs`) know a
+`surface` name and a part name. They read any other name as a part. A `let` of a
+selector, `surface s = v` of that `let`, `v @ (…)` of a named mark, and `let v =
+inst.part; finish v` all fail.
+
+**Proposed fix.** Resolve a `let` name to its definition, and refuse a name that
+is neither a part nor a selector.
+
+---
+
+## AF-47 — `panel … on v` goes to the top face
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  let c = cube((1.2, 0.8, 0.1))
+  let v = (planar(normal: (0, -1, 0)) on c)
+  part p = c |> (panel(rows: 2, cols: 2, gap: 0.01, depth: 0.02) on v)
+}
+```
+
+**Wrong:** BOTH kernels. SILENT: the panel goes to the default (top) face.
+
+The `panel` arm reads the normal from the selector syntax after `on`.
+
+**Proposed fix.** Evaluate the operand of `on` to a face, and refuse any other
+value.
+
+---
+
+## AF-48 — `strut(v)` takes the default member
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  let hi = ring(count: 3, radius: 0.3) |> move((0, 0, 1))
+  let lo = ring(count: 3, radius: 0.4)
+  let v = cyl(0.02, 0.06)
+  part p = connect(hi, lo) with strut(v)
+}
+```
+
+**Wrong:** BOTH kernels. SILENT: each member is the default box, not the
+cylinder.
+
+`eval.rs` and `evaluator.py` ask if the argument of `strut(…)` is a call.
+`connect … with v` of a named `strut(…)` has the same fault for a member that is
+not the default.
+
+**Proposed fix.** Evaluate the argument to a shape or a profile word.
+
+---
+
+## AF-49 — a `param` default that reads a `let` of its shape fails in an instance
+
+**STATUS — OPEN, untriaged.**
+
+```
+pin = shape {
+  let r0 = 0.2
+  param r: distance in 0.1..0.5 = r0
+  part p = cyl(r, 1)
+}
+x = shape {
+  part a = pin()
+}
+```
+
+**Wrong:** BOTH kernels. Rust is loud: `unbound name 'r0'`. Python drops the
+parts of the instance, and records a skip. The shape alone compiles.
+
+An instance binds the defaults of the shape before the `let`s of that shape
+exist.
+
+**Proposed fix.** Bind the `param` defaults in the environment of the shape, in
+the order of their dependencies; or refuse the default in the checker. The spec
+must say which.
+
+---
+
+## AF-50 — a driver that goes through a `let` in a block is lost
+
+**STATUS — OPEN, untriaged.**
+
+```
+leg = shape {
+  param t: angle in -1..1 = 0
+  part p = cube(0.1)
+  anchor pin = axis(segment((0, 0, 0), (1, 0, 0)))
+  joint j = hinge p to:pin -> q = t
+}
+x = shape {
+  param d: angle in 0..1 = 0
+  part p = map(count: 2) of { i: index ->
+    let v = d + i * 0.1
+    result leg(t: v) }
+}
+```
+
+**Wrong:** PYTHON (Rust stops earlier, at AF-40). SILENT: `assembly_drivers`
+does not list `d`, so no slider moves the joints.
+
+`ref_closure` does not enter the `let`s of a block. AF-36 is the same root for a
+`fn` body.
+
+**Proposed fix.** Add the `let`s of the block, and of a `fn` body, to the
+reference closure. One fix closes both entries.
+
+---
+
+## AF-51 — a named layout on a port of an instance does not move with the port
+
+**STATUS — OPEN, untriaged.**
+
+```
+leg = shape {
+  param t: angle in -1..1 = 0
+  part p = cube(0.1)
+  anchor top = planar(normal: (0, 0, 1)) on p
+  anchor pin = axis(segment((0, 0, 0), (1, 0, 0)))
+  joint j = hinge p to:pin -> q = t
+}
+x = shape {
+  param d: angle in 0..1 = 0
+  part a = leg(t: d)
+  let v = grid(rows: 1, cols: 2) on (a.top) of { cube(0.01) }
+  part p = v
+}
+```
+
+**Wrong:** BOTH kernels. SILENT: the IR has no `part-owner` edge for `p`. When
+`d` moves, the port moves and the layout stays behind.
+
+The relation graph reads the host from the `on` clause of the `part` expression.
+It does not follow a `let`. In Python, a layout of INSTANCES on a plain host
+also loses its `instance-parent` edge.
+
+**Proposed fix.** Resolve the name before the read of the `on` clause.
+
+---
+
+## AF-52 — `faces from` finds no plane behind a second name
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  let v = halfspace(normal: (1, 0, 0), at: (0.1, 0, 0))
+  let c = v
+  part b = cube(1) ∩ c
+  surface f = faces from c
+  part p = grid(rows: 1, cols: 1) on f of { cube(0.1) }
+}
+```
+
+**Wrong:** BOTH kernels. Loud in Rust (`E-CAP`). Python drops the part and
+records the same text as a skip.
+
+`faces from c` finds the plane through one `let` hop, and `let c = v` makes two.
+
+**Proposed fix.** Follow the hops to the end.
+
+---
+
+## AF-53 — `gap: v` and `spread: (v, …)` of a charted layout
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part b = cube(1)
+  surface top = planar(normal: (0, 0, 1)) on b
+  let v = (0.2, 0.3)
+  part p = grid(rows: 2, cols: 2, gap: v) on top of { cube(0.1) }
+}
+```
+
+**Wrong:** RUST. Loud: `expected a number, got Vec`. A named range in `spread:
+(v, 0.1..0.9)` fails too. Without `on`, a named `gap:` is right.
+
+The charted layout reads the pair from a tuple literal.
+
+**Proposed fix.** Evaluate the argument, and accept a value of two numbers or
+two ranges.
+
+---
+
+## AF-54 — the Python checker refuses a named `frame.normal` as a hinge target
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  param d: angle in 0..1 = 0
+  part q = cube(0.1)
+  let f = frame(origin: (0, 0, 1), normal: (0, 1, 0))
+  let v = f.normal
+  joint k = hinge q to:v -> s = d
+}
+```
+
+**Wrong:** PYTHON checker. Loud: `E-DOF`, "target is Vec". The Rust checker
+accepts it, and both compilers agree on the result.
+
+The Python checker types `f.normal` as an Axis only at the `to:` site itself.
+
+**Proposed fix.** Ratify one answer. The two checkers must agree, whichever it
+is.
+
+---
+
+## AF-55 — the Python checker does not see a mark behind a `let` in a block
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part b = cube(1)
+  surface top = planar(normal: (0, 0, 1)) on b
+  surface m = ring(count: 3, radius: 0.2) on top of {
+    let v = 0.02
+    result disc(v) }
+  emboss m depth: 0.01
+}
+```
+
+**Wrong:** PYTHON checker. Loud: `E-SORT`, "the target must be a charted mark".
+The Rust checker accepts it, and both compilers are right.
+
+The Python checker looks for the profile call in the block, and does not step
+over the `let`s.
+
+**Proposed fix.** Read the `result` of the block.
+
+---
+
+## AF-56 — Rust does not read a scalar of an imported module
+
+**Kind:** Rust, loud, at compile · (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+# h.aitna
+let r: distance = 0.3
+# main.aitna
+import "h" as h
+x = shape { part p = cube(h.r) }
+```
+
+Both checkers accept it, and the Python kernel compiles it. Rust fails with
+`cannot evaluate Field(…)`.
+
+The `Field` arm of `Env::eval` (`eval.rs`) looks for an instance port and for a
+member of a Frame. It never looks in `mod_scopes`, where `ModScope::defs`
+already holds the `let` of the module.
+
+**Proposed fix.** In that arm, if the base is an import alias, evaluate
+`defs[member]` in the scope of the module, as `call_module_fn` does for a `fn`.
+
+---
+
+## AF-57 — Rust refuses a nested boolean after a rotation
+
+**Kind:** Rust realizer, loud · (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  let bell = (cone(0.075, 0.1, 0.02) |> move((0, 0, -0.05))) ∖ (cone(0.07, 0.094, 0.0144) |> move((0, 0, -0.053)))
+  let collar = annulus(0.014, 0.02) |> extrude(0.035) |> move((0, 0, -0.005))
+  part shade = (bell ∪ collar) |> roty(-0.9)
+}
+```
+
+`aitna export glb` stops with `boolean operand a self-intersects`. Without the
+`roty`, or with a quarter turn, it exports. The six other angles that were
+tried all fail; some report `a directed edge is used twice`. `bell` alone and
+`collar` alone export at the same angle.
+
+The realizer moves a transform down to the leaves, so the boolean runs on
+rotated operands. `csg.rs::check_operand` then refuses the result of the inner
+`∖` as operand `a` of the outer `∪`. The cause is probably the float32 rounding of
+that result: it moves the vertices off their planes, and the crossing predicate is
+exact. The size of the crossings was not measured. RESEARCH, "The boolean kernels guarantee topological validity, NOT
+crossing-freedom", records the same cause for a fold of unions. Here the operand
+is a kernel result inside a tree.
+
+**Proposed fix.** Realize the boolean tree in the frame in which the author
+wrote it, and apply the outer rigid transform to the mesh. A second option is to
+skip the crossing test for an operand that is itself a kernel result, and to
+keep the test for outside meshes. Both change meshes, so both need a run of the
+mesh gate.
+
+---
+
+## AF-58 — a fully subtracted part gives no `B-EMPTY` in Rust
+
+**Kind:** Rust review, silent · (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+gone = shape {
+  part keep = cube(0.2)
+  part p = cube(1) ∖ cube(2)
+}
+```
+
+`aitna review` lists the part `keep` only: no `B-EMPTY`, no part error. `aitna
+export glb` writes one part and returns 0. `aitna/bpy/test_geo.py` requires
+`B-EMPTY` for this case in Blender.
+
+`review.rs::realize_parts` reads `Ok(None)` as "a bare Path, not a part" and
+goes to the next part. A boolean that leaves nothing also returns `Ok(None)`.
+`empty_advisories` therefore never sees it. Its unit test passes because it
+makes an empty mesh by hand.
+
+**Proposed fix.** On `Ok(None)`, keep the part with an empty mesh when its
+geometry has the sort of a solid or a surface. Drop it only for a Path or an
+Edges value.
+
+---
+
+## AF-59 — the Rust compiler panics on a transform with a missing argument
+
+**Kind:** Rust, panic · (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape { part p = cube(1) |> rotate(axis: (0, 0, 1), angle: 0.5) }
+```
+
+`aitna compile` and `aitna export glb` do not run the checker, so they panic:
+`index out of bounds: the len is 0` in `eval.rs::apply_transform`. Both checkers
+refuse this program (`E-ARG`).
+
+The arms of `rotate`, `move`, `rotx`/`roty`/`rotz`, `scale` and `extrude` read
+`pos[0]` and `pos[1]` with no test of the length. Two of them panic on a program
+that the Rust checker ACCEPTS: `cube(1) |> scale()` and `disc(1) |> extrude()`.
+The Python checker accepts `scale()` too.
+
+**Proposed fix.** One helper, `arg(pos, i, head)`, that returns `Err` with the
+text of the checker, for every arm that reads a positional argument by its
+index. The checkers must also require the argument of `scale` and `extrude`.
+
+---
+
+## AF-60 — `attach … at:center` passes the checker and does not seat
+
+**Kind:** both kernels · (2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part b = cube(1)
+  surface top = planar(normal: (0, 0, 1)) on b
+  part q = cube(0.2)
+  attach q to:top at:center
+}
+```
+
+Both checkers accept it. Rust fails with `unbound name 'center'`. Python leaves
+`q` at the origin and records a skip. `at:(0.5, 0.5)` is right.
+
+**Proposed fix.** Read `center` as `(0.5, 0.5)`, as `@ center` does, or refuse
+it in the checkers.
