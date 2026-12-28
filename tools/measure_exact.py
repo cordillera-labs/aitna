@@ -1,8 +1,8 @@
 """Measure the exact comparison API (`aitna/exact.py`) on the corpus's planes.
 
 The plan `agent-plans/2026-10-19-zfight-visibility-precision.md` parks two
-measurements that can revise the `B-ZFIGHT` constants (DEFERRED, "The
-measurements that can revise the `B-ZFIGHT` constants"): the count of
+measurements that can revise the `W-ZFIGHT` constants (DEFERRED, "The
+measurements that can revise the `W-ZFIGHT` constants"): the count of
 COMPARISONS that each degree ceiling sends to the constructive tier, and the
 constructive cost at `p = 2^-64`. Part 1 also sets `NODE_CAP` from the node
 counts of the constructive trees that real planes build. This script makes all

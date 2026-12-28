@@ -442,8 +442,8 @@ def build_glb(source: str, rel_path: str, shape=None, params=None, overlays=None
     if not res.get("ok"):
         raise RuntimeError(res.get("error", "worker failed"))
     glb = open(out, "rb").read()
-    # Build review: the piece-count stat + ALL build-time diagnostics (geo_review B-* +
-    # eval-time B-DROP), keyed to parts. Cached alongside the GLB so a cache-hit still
+    # Build review: the piece-count stat + ALL build-time diagnostics (geo_review +
+    # eval-time E-DROP), keyed to parts. Cached alongside the GLB so a cache-hit still
     # reports them, not just a fresh build.
     review = {"parts": res.get("parts"), "pieces": res.get("pieces"),
               "islands": res.get("islands"), "advisories": res.get("advisories") or [],
@@ -654,7 +654,7 @@ class Handler(BaseHTTPRequestHandler):
             "rigs": r.rigs,
             "diagnostics": [
                 {"code": d.code, "msg": d.msg, "line": d.line, "col": d.col,
-                 "severity": d.severity} for d in r.diagnostics],
+                 "severity": d.severity, "stage": "check"} for d in r.diagnostics],
         })
 
     def _probe(self, body):

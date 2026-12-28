@@ -278,7 +278,7 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
             if poly_i not in idxs:                 # generate-and-TEST: must cover the hit
                 return
             # CARDINALITY: `planar` names exactly ONE FLAT face. Reject an emission that
-            # resolves to >1 disjoint face (ambiguous — the same rule the B-FINISH-AMBIGUOUS
+            # resolves to >1 disjoint face (ambiguous — the same rule the W-FINISH-AMBIGUOUS
             # build lint enforces) OR to a curved wall's tessellation facet-cone (a strip of
             # a cylinder — one component, but not one face). A genuine flat face has tightly
             # clustered facet normals; `cylindrical`/provenance is the tool for a wall.

@@ -138,7 +138,7 @@ pub(super) fn direct_joint<'a>(ir: &'a AssetIR, channel: &str) -> Option<&'a str
         .map(|j| j.id.as_str())
 }
 
-/// The channels that rebuild the GEOMETRY: `B-DETACH`'s subject.
+/// The channels that rebuild the GEOMETRY: `W-DETACH`'s subject.
 pub(super) fn geometry_channels<'a>(ir: &AssetIR, channels: &'a [Channel]) -> Vec<&'a Channel> {
     channels
         .iter()
@@ -157,8 +157,8 @@ pub(super) fn no_source(ir: &AssetIR, tier: Tier) -> Vec<NotRun> {
     let animated = !ir.channels.is_empty();
     let clash = !ir.joints.is_empty() && (tier >= Tier::Mechanism || animated);
     [
-        ("B-CLASH", clash, "the motion of the joints is unknown"),
-        ("B-DETACH", animated, "the channels that rebuild the geometry are unknown"),
+        ("W-CLASH", clash, "the motion of the joints is unknown"),
+        ("W-DETACH", animated, "the channels that rebuild the geometry are unknown"),
     ]
     .into_iter()
     .filter(|(_, subject, _)| *subject)
@@ -242,7 +242,7 @@ pub(super) mod tests {
         }
     }
 
-    /// A geometry channel is the subject of `B-DETACH`. The `standard` tier does
+    /// A geometry channel is the subject of `W-DETACH`. The `standard` tier does
     /// not ask for it.
     #[test]
     fn a_geometry_channel_without_its_source_is_announced() {
@@ -251,7 +251,7 @@ pub(super) mod tests {
             assert_eq!(rows(&run(GEOMETRY_CHANNEL, tier, true)), vec![]);
             assert_eq!(
                 rows(&run(GEOMETRY_CHANNEL, tier, false)),
-                vec![("B-DETACH", Reason::NoSource)]
+                vec![("W-DETACH", Reason::NoSource)]
             );
         }
     }
@@ -260,9 +260,9 @@ pub(super) mod tests {
     #[test]
     fn a_row_names_its_code_and_its_reason_twice() {
         let r = run(GEOMETRY_CHANNEL, Tier::Animation, false);
-        assert!(r.not_run[0].line().starts_with("B-DETACH NOT MEASURED (no-source): "));
+        assert!(r.not_run[0].line().starts_with("W-DETACH NOT MEASURED (no-source): "));
         let env = r.envelope("t.aitna", "t", Tier::Animation);
-        assert_eq!(env["not_run"][0]["code"], "B-DETACH");
+        assert_eq!(env["not_run"][0]["code"], "W-DETACH");
         assert_eq!(env["not_run"][0]["reason"], "no-source");
     }
 }

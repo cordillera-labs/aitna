@@ -4032,7 +4032,7 @@ mod tests {
 
     /// REGRESSION (2026-12-28). A union that a rotation turns and a second
     /// boolean then reads as its operand: the head of the former
-    /// `sensor_tower`, whose pan and tilt made 6 of the 8 `B-DETACH` builds
+    /// `sensor_tower`, whose pan and tilt made 6 of the 8 `W-DETACH` builds
     /// fail with "boolean operand b self-intersects". The rotation must not
     /// decide whether the asset builds, so every angle must build, and every
     /// angle must give the volume of the unturned solid.

@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000219044552,
       "parts": [
         "belt_surface",
@@ -11,7 +11,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000161396471,
       "parts": [
         "belt_surface",
@@ -21,7 +21,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.0020000040922444045,
       "parts": [
         "belt_surface",
@@ -31,7 +31,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000199476872,
       "parts": [
         "belt_surface",
@@ -41,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05987152763123057,
       "parts": [
         "belt_surface",
@@ -51,7 +51,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05987160406627683,
       "parts": [
         "belt_surface",
@@ -61,7 +61,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.03970342191888764,
       "parts": [
         "chassis",
@@ -71,7 +71,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.039999992218945554,
       "parts": [
         "chassis",
@@ -81,7 +81,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.02718730218400563,
       "parts": [
         "chassis",
@@ -91,7 +91,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05835390036111876,
       "parts": [
         "chassis",
@@ -101,7 +101,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05983135413660925,
       "parts": [
         "chassis",
@@ -111,7 +111,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000164429511,
       "parts": [
         "cleats__0__bar",
@@ -121,7 +121,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000170452471,
       "parts": [
         "cleats__0__bar",
@@ -131,7 +131,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.004625925830690465,
       "parts": [
         "cleats__0__bar",
@@ -141,7 +141,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.0012437196799867235,
       "parts": [
         "cleats__0__bar",
@@ -151,7 +151,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000185805269,
       "parts": [
         "cleats__0__bar",
@@ -161,7 +161,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000192873276,
       "parts": [
         "cleats__0__bar",
@@ -171,7 +171,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05683900906163354,
       "parts": [
         "cleats__0__bar",
@@ -181,7 +181,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05907063531920025,
       "parts": [
         "cleats__0__bar",
@@ -191,7 +191,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000265753219,
       "parts": [
         "cleats__1__bar",
@@ -201,7 +201,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.00700000015062706,
       "parts": [
         "cleats__1__bar",
@@ -211,7 +211,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000227371224,
       "parts": [
         "cleats__1__bar",
@@ -221,7 +221,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000001444733661,
       "parts": [
         "cleats__1__bar",
@@ -231,7 +231,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.056154055154676946,
       "parts": [
         "cleats__1__bar",
@@ -241,7 +241,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.058991493085551495,
       "parts": [
         "cleats__1__bar",
@@ -251,7 +251,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000001204516139,
       "parts": [
         "cleats__2__bar",
@@ -261,7 +261,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000254896824,
       "parts": [
         "cleats__2__bar",
@@ -271,7 +271,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05925100600170546,
       "parts": [
         "cleats__2__bar",
@@ -281,7 +281,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05967156778731853,
       "parts": [
         "cleats__2__bar",
@@ -291,7 +291,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.00700000144474853,
       "parts": [
         "cleats__3__bar",
@@ -301,7 +301,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000156653985,
       "parts": [
         "cleats__3__bar",
@@ -311,7 +311,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.045991705170812955,
       "parts": [
         "cleats__3__bar",
@@ -321,7 +321,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.042705879874513485,
       "parts": [
         "cleats__3__bar",
@@ -331,7 +331,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000212906605,
       "parts": [
         "cleats__4__bar",
@@ -341,7 +341,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.004625925831584466,
       "parts": [
         "cleats__4__bar",
@@ -351,7 +351,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05769298001375616,
       "parts": [
         "cleats__4__bar",
@@ -361,7 +361,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05939333992838659,
       "parts": [
         "cleats__4__bar",
@@ -371,7 +371,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000208993069,
       "parts": [
         "cleats__5__bar",
@@ -381,7 +381,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.007000000170733991,
       "parts": [
         "cleats__5__bar",
@@ -391,7 +391,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.027378185746599483,
       "parts": [
         "cleats__6__bar",
@@ -401,7 +401,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.059700894577776824,
       "parts": [
         "cleats__6__bar",
@@ -411,7 +411,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05305625226908161,
       "parts": [
         "cleats__7__bar",
@@ -421,7 +421,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05921814840364734,
       "parts": [
         "cleats__7__bar",

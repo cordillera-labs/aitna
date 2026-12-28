@@ -1,10 +1,10 @@
-"""Blender-side tests for the build-tier geometry review (B-* rules). RUNS INSIDE
+"""Blender-side tests for the build-tier geometry review. RUNS INSIDE
 BLENDER:
 
     blender -b -P aitna/bpy/test_geo.py
 
 Builds tiny synthetic Aitna programs, realizes them, runs geo_review, and asserts
-which B-* advisories fire — locking in the tricky predicates (z-fight signed
+which advisories fire — locking in the tricky predicates (z-fight signed
 normal + exterior test, carry seating, hidden enclosure), the tier scoping, and
 suppression. Exit code 1 on any failure.
 """
@@ -38,10 +38,10 @@ def codes_for(src, mode, anim_target=None):
 
 
 def check_carry_ablation(name, src, mode, patch, want_fire, tests_nothing):
-    """Assert what B-CARRY did BEFORE one named fix, with that fix ablated.
+    """Assert what I-CARRY did BEFORE one named fix, with that fix ablated.
 
     A fixture that already held before a fix proves nothing about the fix. Each
-    B-CARRY fix therefore pins its claim twice: once as the shipped verdict, and
+    I-CARRY fix therefore pins its claim twice: once as the shipped verdict, and
     once here — `patch` restores the pre-fix behaviour, and `want_fire` states
     the verdict the OLD code gave. `patch` maps (module, attribute) to the
     pre-fix value; every attribute is restored in the `finally`.
@@ -58,19 +58,19 @@ def check_carry_ablation(name, src, mode, patch, want_fire, tests_nothing):
     finally:
         for (mod, attr), value in old.items():
             setattr(mod, attr, value)
-    if ("B-CARRY" in codes) is not want_fire:
+    if ("I-CARRY" in codes) is not want_fire:
         FAIL.append(f"{name}: {tests_nothing} (got={sorted(codes)})")
     else:
         PASS.append(name)
 
 
 def check_carry_pre_af12(name, src, mode="standard"):
-    """Assert the PRE-AF-12 predicate raised B-CARRY on `src`.
+    """Assert the PRE-AF-12 predicate raised I-CARRY on `src`.
 
     The two AF-12 fixtures (CARRY_BEARING, CARRY_MOUNTED) claim the fix silences
     a false positive. This pins the other half of the claim: it neutralizes both
     AF-12 exemptions (the bearing test in realize, the explicit-mount map in
-    render) and requires B-CARRY to fire."""
+    render) and requires I-CARRY to fire."""
     check_carry_ablation(
         name, src, mode,
         {(Rz, "_axisymmetric"): (lambda *a, **k: False),
@@ -79,7 +79,7 @@ def check_carry_pre_af12(name, src, mode="standard"):
 
 
 def check_carry_pre_eps(name, src, mode="standard"):
-    """Assert the predicate with `eps` RESTORED raised B-CARRY on `src`.
+    """Assert the predicate with `eps` RESTORED raised I-CARRY on `src`.
 
     `eps = max(0.02, (tmx.z − tmn.z) · 0.5)` scaled the contact tolerance by
     half the ROTOR's height, so a tall rotor called a real gap "touching". The
@@ -100,7 +100,7 @@ def check_carry_pre_zero_dof(name, src, mode="standard"):
 
     `carry_advisories` reads the rotor at zero DOF, because a rest DOF can open
     the gap the advisory measures. This restores the rest-pose reading and
-    requires B-CARRY to be silent, which is the true positive the fix wins
+    requires I-CARRY to be silent, which is the true positive the fix wins
     back."""
     check_carry_ablation(
         name, src, mode, {(Rz, "_zero_dof_bbox"): Rz._world_bbox}, False,
@@ -112,7 +112,7 @@ def check_carry_pre_wrap_top(name, src, mode="standard"):
 
     `_wraps_footprint` silences a pair only when the rotor is NESTED in the
     candidate. A wide part resting on a small rotor's top face contains that
-    rotor's footprint too, and it is the pair B-CARRY exists for. This drops
+    rotor's footprint too, and it is the pair I-CARRY exists for. This drops
     the below-the-top condition and requires the guard to swallow the pair."""
     def contain_only(cand, rotor):
         (cmn, cmx), (tmn, tmx) = cand, rotor
@@ -125,11 +125,11 @@ def check_carry_pre_wrap_top(name, src, mode="standard"):
 
 
 def check_carry_pre_wrap(name, src, mode="standard"):
-    """Assert the predicate without the HOST guards raised B-CARRY.
+    """Assert the predicate without the HOST guards raised I-CARRY.
 
     `_wraps_footprint` silences a pair whose candidate surrounds the rotor in
     the plane — the candidate is the host. This removes the guard and requires
-    B-CARRY to fire, which is the false positive the fix removes.
+    I-CARRY to fire, which is the false positive the fix removes.
 
     It removes `_lies_inside` with it. The two guards read the SAME relation on
     two different measures, so a candidate that surrounds its rotor in the plane
@@ -143,13 +143,13 @@ def check_carry_pre_wrap(name, src, mode="standard"):
 
 
 def check_carry_pre_solid(name, src, mode="standard"):
-    """Assert the predicate WITHOUT the solid exemption raised B-CARRY.
+    """Assert the predicate WITHOUT the solid exemption raised I-CARRY.
 
     `_lies_inside` silences a pair whose rotor turns INSIDE the candidate, on
     the rotor's own solid rather than on its box. A box cannot see that
     relation when either part stands proud on one axis. This removes the
-    exemption and requires B-CARRY to fire, which is the false positive the fix
-    removes. See DECISIONS.md "B-CARRY reads the rotor's solid, not its box"."""
+    exemption and requires I-CARRY to fire, which is the false positive the fix
+    removes. See DECISIONS.md "I-CARRY reads the rotor's solid, not its box"."""
     check_carry_ablation(
         name, src, mode, {(Rz, "_lies_inside"): (lambda solid, hull, **k: False)},
         True, "the box-only predicate was already silent — the fixture tests nothing")
@@ -319,7 +319,7 @@ t = shape {
 # on the forearm's top, and never chains onto `elbow_joint`. The elbow's
 # `rest: 0.4` swings the forearm out from under the palm, so the rest pose shows
 # a gap and the authored pose shows contact. `_zero_dof_bbox` reads the authored
-# pose, so B-CARRY fires. This is `loader_arm`'s defect, in miniature.
+# pose, so I-CARRY fires. This is `loader_arm`'s defect, in miniature.
 CARRY_REST_GAP = """
 t = shape {
   part forearm = box((-0.05, -0.05, 0.95), (0.05, 0.05, 1.5))
@@ -395,7 +395,7 @@ t = shape {
 }
 """
 
-# --- B-FINISH-EMPTY: a region finish that resolves to zero faces paints nothing
+# --- W-FINISH-EMPTY: a region finish that resolves to zero faces paints nothing
 FINISH_OFFAXIS = """
 t = shape {
   let m: Material = material(base_colour: (0.8, 0.2, 0.2))
@@ -418,7 +418,7 @@ t = shape {
   finish (faces from peg(normal: (0, 0, 1))) with:m
 }
 """
-# --- B-FINISH-AMBIGUOUS: `planar` (names ONE face) catching two disjoint coplanar
+# --- W-FINISH-AMBIGUOUS: `planar` (names ONE face) catching two disjoint coplanar
 # faces — two side-by-side tabs share the +Z normal + top plane, so the selector paints
 # both. The cardinality rule flags it (narrow with provenance / a specific selector).
 FINISH_AMBIG = """
@@ -450,6 +450,12 @@ t = shape {
   part block = cube(0.3) |> move((0, 0, 0.6))
 }
 """                                          # block hovers with a gap → 2 pieces
+PIECE_GROUND = """
+t = shape {
+  part left = cube(1) |> move((0, 0, -5))
+  part right = cube(1) |> move((4, 0, -4.99))
+}
+"""                                          # both stand on the ground, which is not z = 0
 PIECE_TOUCH = """
 t = shape {
   part plate = cube((1, 1, 0.1))
@@ -470,7 +476,7 @@ t = shape {
 """                                          # ONE part, two non-touching copies → 2 pieces
 
 # --- AF-2: the stamping family registers its relation edge (grid … on S bound as a
-# part touches its host and must NOT read as B-LOOSE/B-FLOAT).
+# part touches its host and must NOT read as I-LOOSE/W-FLOAT).
 LOOSE_STAMPED_BANK = """
 t = shape {
   part frame = cube((1, 1, 0.1))
@@ -494,14 +500,14 @@ t = shape {
 ZF_SUPPRESSED = """
 t = shape {
   part floor = cube((1, 1, 0.1))
-  part decal = cube((0.4, 0.4, 0.02)) |> move((0, 0, 0.04))  # aitna-ignore: B-ZFIGHT
+  part decal = cube((0.4, 0.4, 0.02)) |> move((0, 0, 0.04))  # aitna-ignore: W-ZFIGHT
 }
 """
 
-# --- seam (B-SEAM, intensive): a small block hand-moved to hover a tiny gap above a
+# --- seam (I-SEAM, intensive): a small block hand-moved to hover a tiny gap above a
 # plate's top face, no attach — the "should have attached" footgun. Plate top at
 # z=0.05; block half-height 0.1, centre 0.16 → bottom 0.06 → a 0.01 gap.
-# B-SEAT-APPROX (DECISIONS.md "§F.1 closed"): a `by:`-seated pad on a swept
+# I-SEAT-APPROX (DECISIONS.md "§F.1 closed"): a `by:`-seated pad on a swept
 # ribbon — an UNTIERED host (chart.py mints no `seat=` at all), so the depth
 # law declines and names the generic reason.
 SEAT_APPROX_UNTIERED = """t = shape {
@@ -536,7 +542,7 @@ t = shape {
 SEAM_SUPPRESSED = """
 t = shape {
   part plate = cube((1, 1, 0.1))
-  part block = cube((0.3, 0.3, 0.2)) |> move((0, 0, 0.16))  # aitna-ignore: B-SEAM
+  part block = cube((0.3, 0.3, 0.2)) |> move((0, 0, 0.16))  # aitna-ignore: I-SEAM
 }
 """
 # SCALE INVARIANCE: SEAM_GAP at a ×1000 grid — same PROPORTIONS (gap = 1% of the
@@ -1265,12 +1271,12 @@ TRAVEL_PHASED = """t = shape {{
 
 def test_rest_pose_analysis():
     check("rest-pose analysis: phased travel crates don't z-fight",
-          TRAVEL_PHASED.format(phase=0.5), "intensive", absent=("B-ZFIGHT",))
+          TRAVEL_PHASED.format(phase=0.5), "intensive", absent=("W-ZFIGHT",))
     check("rest-pose analysis: coincident travel crates still z-fight",
-          TRAVEL_PHASED.format(phase=0.0), "intensive", present=("B-ZFIGHT",))
+          TRAVEL_PHASED.format(phase=0.0), "intensive", present=("W-ZFIGHT",))
 
 
-# --- B-CLASH: motion-swept pass-through across the DECLARED animation range.
+# --- W-CLASH: motion-swept pass-through across the DECLARED animation range.
 # An arm swinging about +Z from rest (+X, clear of the post at +Y) sweeps
 # through the post mid-range when the domain reaches it — mechanically
 # implausible even though the rest pose is clean. Bounding the domain to the
@@ -1376,7 +1382,7 @@ d = shape {
         FAIL.append(f"coupled material channel: raised {type(exc).__name__}: {exc}")
 
 
-# --- B-OVERLAP means PENETRATION, never contact: a flush stack (the attach-seat
+# --- W-OVERLAP means PENETRATION, never contact: a flush stack (the attach-seat
 # geometry) must stay silent; a block half-buried in the floor must be named.
 OV_FLUSH = """
 t = shape {
@@ -1427,25 +1433,25 @@ def check_coaxial_depth(name):
 
 def test_overlap_semantics():
     check("overlap: flush stacked contact is not penetration",
-          OV_FLUSH, "intensive", absent=("B-OVERLAP",))
+          OV_FLUSH, "intensive", absent=("W-OVERLAP",))
     check("overlap: a half-buried block is penetration",
-          OV_BURIED, "intensive", present=("B-OVERLAP",))
+          OV_BURIED, "intensive", present=("W-OVERLAP",))
     check("overlap and hidden silent for a part in the air under a thin roof",
-          THIN_ROOF % "0.6", "intensive", absent=("B-OVERLAP", "B-HIDDEN"))
+          THIN_ROOF % "0.6", "intensive", absent=("W-OVERLAP", "I-HIDDEN"))
     check("overlap fires for a part that cuts the wall under the thin roof",
-          THIN_ROOF % "0.2", "intensive", present=("B-OVERLAP",))
+          THIN_ROOF % "0.2", "intensive", present=("W-OVERLAP",))
     check_coaxial_depth("overlap: coaxial studs with coincident walls overlap")
 
 
 def test_motion_clash():
     check("motion clash: arm sweeps through the post mid-range",
-          CLASH_SWING.format(hi="pi"), "intensive", present=("B-CLASH",))
+          CLASH_SWING.format(hi="pi"), "intensive", present=("W-CLASH",))
     check("motion clash: domain bounded to the clear range is silent",
-          CLASH_SWING.format(hi="0.7"), "intensive", absent=("B-CLASH",))
+          CLASH_SWING.format(hi="0.7"), "intensive", absent=("W-CLASH",))
     check("motion clash: flush slider on its rail is silent",
-          CLASH_SLIDER, "intensive", absent=("B-CLASH",))
+          CLASH_SLIDER, "intensive", absent=("W-CLASH",))
     check("motion clash: pin spinning inside its knuckle is silent",
-          CLASH_PIN, "intensive", absent=("B-CLASH",))
+          CLASH_PIN, "intensive", absent=("W-CLASH",))
 
 
 # The Rust twins of the next fixtures are in `rust/aitna-core/src/review/clash.rs`
@@ -1489,16 +1495,16 @@ t = shape {
 
 def test_clash_baseline():
     check("motion clash: a seated carriage that travels is silent",
-          CLASH_SEATED.format(h=0.1, z=0.05), "mechanism", absent=("B-CLASH",))
+          CLASH_SEATED.format(h=0.1, z=0.05), "mechanism", absent=("W-CLASH",))
     check("motion clash: a seated carriage that hits a stop fires",
-          CLASH_SEATED.format(h=0.16, z=0.08), "animation", present=("B-CLASH",))
+          CLASH_SEATED.format(h=0.16, z=0.08), "animation", present=("W-CLASH",))
     check("motion clash: a round wheel that turns in its beam is silent",
-          CLASH_WHEEL, "mechanism", absent=("B-CLASH",))
+          CLASH_WHEEL, "mechanism", absent=("W-CLASH",))
     check("motion clash: a channel of 12 cycles is not held still",
-          CLASH_FAST, "animation", present=("B-CLASH",))
+          CLASH_FAST, "animation", present=("W-CLASH",))
 
 
-# --- B-DETACH: a GEOMETRY channel that drives a limb off its body.
+# --- W-DETACH: a GEOMETRY channel that drives a limb off its body.
 DETACH_LIMB = """
 t = shape {{
   param gait: ratio in 0..1 = 0
@@ -1558,12 +1564,12 @@ t = shape {
 
 def test_mechanism_tier():
     check("mechanism ladder: declared subrange is clear — animation tier silent",
-          CLASH_LADDER, "animation", absent=("B-CLASH",))
+          CLASH_LADDER, "animation", absent=("W-CLASH",))
     check("mechanism ladder: the DOMAIN reaches the post — mechanism tier fires",
-          CLASH_LADDER, "mechanism", present=("B-CLASH",))
+          CLASH_LADDER, "mechanism", present=("W-CLASH",))
 
 
-# --- B-SEAT reads the part and its pivot in ONE frame. The forearm turns about a
+# --- W-SEAT reads the part and its pivot in ONE frame. The forearm turns about a
 # pivot it touches, and the upper arm it hangs on rests far from 0. The posed bounds
 # of the forearm are a long way from the unposed pivot, and that is no defect.
 SEAT_POSED = """m = shape {
@@ -1577,9 +1583,9 @@ SEAT_FAR = SEAT_POSED.replace("(-0.1, 3, 0), (0.1, 3, 0)", "(-0.1, 1, 0), (0.1, 
 
 def test_seat_zero_dof():
     check("seat: a pivot the part touches is silent under a posed parent",
-          SEAT_POSED, "animation", absent=("B-SEAT",))
+          SEAT_POSED, "animation", absent=("W-SEAT",))
     check("seat: a pivot far from the part as drawn still fires",
-          SEAT_FAR, "animation", present=("B-SEAT",))
+          SEAT_FAR, "animation", present=("W-SEAT",))
 
 
 # --- instanced idle: a sub-shape's OWN animate channel (here a bare spin's
@@ -2218,13 +2224,13 @@ def test_loft_sheet_and_chart():
         (PASS if "E-CAP" in str(exc) else FAIL).append(
             f"region round: a face of a solid is refused — {exc}")
 
-    # B-LOFT-CROSS: the wall of a list whose last section goes back through the others
+    # W-LOFT-CROSS: the wall of a list whose last section goes back through the others
     for nm, r, z, want in (("crosses itself", 0.5, 0.5, True), ("is clean", 0.3, 2, False)):
         src = ("t = shape {\n  part p = loft([disc(0.4), disc(0.4) |> move((0, 0, 1)), "
                f"disc(0.2) |> move((0, 0, 1.02)), disc({r}) |> move((0, 0, {z}))])\n}}")
         objs = build(src)
         Rnd.PROGRAM = _parse(src)
-        got = "B-LOFT-CROSS" in {a["code"] for a in Rnd.geo_review(
+        got = "W-LOFT-CROSS" in {a["code"] for a in Rnd.geo_review(
             Rnd.main_shape(Rnd.PROGRAM), src, list(objs.values()), "standard")}
         (PASS if got == want else FAIL).append(f"loft: the review says that the wall {nm}")
 
@@ -3981,7 +3987,7 @@ def test_subshape_finish_names_and_seat():
     #     the sub-shape still carried its plane frozen in the sub-shape's OWN
     #     pre-seat frame — the instance's world attach seat (baked into the
     #     GEOMETRY) was never composed into that frozen plane, so the region
-    #     matched no realized face (B-FINISH-EMPTY).
+    #     matched no realized face (W-FINISH-EMPTY).
     from aitna.parser_postfreeze import parse as _parse
     src = """probe = shape {
       let m1: Material = material(base_colour:(0.8,0.1,0.1))
@@ -4832,7 +4838,7 @@ t = shape {
         fails.append(f"seated raised {type(exc).__name__}: {exc}")
 
     # 5) non-metric host: the relief SKIPS with the metric E-CAP (a build drop →
-    #    B-DROP in the IDE), the part itself still builds.
+    #    E-DROP in the IDE), the part itself still builds.
     try:
         from aitna.bpy import evaluator as EV
         b = build("""
@@ -5177,10 +5183,10 @@ def test_revolve_fold():
 def test_degenerate_instancing():
     # Adversarial degenerate instancing: a mirror across a plane through a symmetric
     # body, or a linear/grid/radial that stacks copies in place (zero spacing / zero
-    # radius). Each leaves doubled co-facing faces the within-part B-ZFIGHT pass must
+    # radius). Each leaves doubled co-facing faces the within-part W-ZFIGHT pass must
     # catch — one geometric signal for every such combinator. Random spacings never
     # land exactly zero, so these are otherwise unfuzzed. Every case MUST raise
-    # B-ZFIGHT (verified real guard: pass off → none fire; and legit spaced arrays /
+    # W-ZFIGHT (verified real guard: pass off → none fire; and legit spaced arrays /
     # offset mirrors stay silent).
     from aitna.bpy.fuzz_build import degenerate_instancing_audit
     checked, fails = degenerate_instancing_audit(40)
@@ -5189,7 +5195,7 @@ def test_degenerate_instancing():
             f"seed {s} ({mode}) {kind}" for s, mode, kind, _ in fails[:6]))
     else:
         PASS.append(f"degenerate instancing: {checked} coincident-copy mirror/array/"
-                    "grid/radial cases all raise within-part B-ZFIGHT")
+                    "grid/radial cases all raise within-part W-ZFIGHT")
 
 
 def test_uv_chart_fuzz():
@@ -5968,7 +5974,7 @@ def test_mirror_pose_world_symmetry():
 
 def test_mirror_winding_outward():
     # The re-derive rule's mesh half: a reflecting bake flips winding back so
-    # faces stay outward (shading, booleans, B-* review all assume it).
+    # faces stay outward (shading, booleans, the geometry review all assume it).
     # Discriminator: SIGNED volume — an inside-out lobe contributes negative
     # volume, so a mirrored pair with one inverted copy sums to ~0 while a
     # correct pair sums to ~2x the single lobe. (A naive per-poly outwardness
@@ -6477,113 +6483,115 @@ def main():
     test_weld_operand_unions()
     test_sweep_respects_distance_domain()
     check("zfight fires on flush exposed coincidence", ZF_DECAL, "standard",
-          present=["B-ZFIGHT"])
+          present=["W-ZFIGHT"])
     check("zfight ignores a buried stacked interface", ZF_STACK, "standard",
-          absent=["B-ZFIGHT"])
+          absent=["W-ZFIGHT"])
     check("carry fires on seated part of an animated joint", CARRY_SEATED,
-          "standard", present=["B-CARRY"])
+          "standard", present=["I-CARRY"])
     check("carry skipped for a non-animated joint (standard)", CARRY_STATIC,
-          "standard", absent=["B-CARRY"])
+          "standard", absent=["I-CARRY"])
     check("carry caught for any joint (intensive)", CARRY_STATIC, "intensive",
-          present=["B-CARRY"])
+          present=["I-CARRY"])
     check("carry ignores a gimbal with a gap", CARRY_GIMBAL, "standard",
-          absent=["B-CARRY"])
+          absent=["I-CARRY"])
     check("carry ignores a bearing on the rotor's axis", CARRY_BEARING,
-          "intensive", absent=["B-CARRY"])
+          "intensive", absent=["I-CARRY"])
     check_carry_pre_af12("carry fired on the bearing before AF-12", CARRY_BEARING,
                          "intensive")
     check("carry ignores a part the author mounted elsewhere", CARRY_MOUNTED,
-          "standard", absent=["B-CARRY"])
+          "standard", absent=["I-CARRY"])
     check_carry_pre_af12("carry fired on the mounted part before AF-12",
                          CARRY_MOUNTED, "standard")
     check("carry ignores a real gap over a tall rotor", CARRY_TALL_GAP,
-          "standard", absent=["B-CARRY"])
+          "standard", absent=["I-CARRY"])
     check_carry_pre_eps("carry fired on the tall rotor's gap under eps",
                         CARRY_TALL_GAP, "standard")
     check("carry fires on a seat a rest DOF opens", CARRY_REST_GAP,
-          "standard", present=["B-CARRY"])
+          "standard", present=["I-CARRY"])
     check_carry_pre_zero_dof("carry missed the rest-opened seat at the rest pose",
                              CARRY_REST_GAP, "standard")
     check("carry ignores a host that surrounds its rotor", CARRY_WRAP,
-          "standard", absent=["B-CARRY"])
+          "standard", absent=["I-CARRY"])
     check_carry_pre_wrap("carry fired on the surrounding host before the guard",
                          CARRY_WRAP, "standard")
     check("carry ignores a host its rotor stands proud of", CARRY_PROUD,
-          "standard", absent=["B-CARRY"])
+          "standard", absent=["I-CARRY"])
     check_carry_pre_solid("carry fired on the proud host before the solid test",
                           CARRY_PROUD, "standard")
     check("carry fires on a wide part resting on a small rotor", CARRY_WIDE_TOP,
-          "standard", present=["B-CARRY"])
+          "standard", present=["I-CARRY"])
     check_carry_pre_wrap_top("a containment-only guard swallowed the wide part",
                              CARRY_WIDE_TOP, "standard")
     check("hidden fires for an enclosed part (intensive)", HIDDEN, "intensive",
-          present=["B-HIDDEN"])
+          present=["I-HIDDEN"])
     check("hidden not flagged in standard tier", HIDDEN, "standard",
-          absent=["B-HIDDEN"])
+          absent=["I-HIDDEN"])
     check("empty fires when a boolean annihilates a part", EMPTY_ANNIH, "standard",
-          present=["B-EMPTY"])
+          present=["W-EMPTY"])
     check("empty silent when the subtraction leaves a real solid", EMPTY_OK, "standard",
-          absent=["B-EMPTY"])
-    check("empty silenced in the off tier", EMPTY_ANNIH, "off", absent=["B-EMPTY"])
+          absent=["W-EMPTY"])
+    check("empty silenced in the off tier", EMPTY_ANNIH, "off", absent=["W-EMPTY"])
     check("finish-empty fires on an off-axis normal", FINISH_OFFAXIS, "standard",
-          present=["B-FINISH-EMPTY"])
+          present=["W-FINISH-EMPTY"])
     check("finish-empty silent when the normal matches a face", FINISH_MATCHES,
-          "standard", absent=["B-FINISH-EMPTY"])
+          "standard", absent=["W-FINISH-EMPTY"])
     check("finish-empty fires when provenance contributes no face", FINISH_PROV_CARVED,
-          "standard", present=["B-FINISH-EMPTY"])
+          "standard", present=["W-FINISH-EMPTY"])
     check("finish-empty silenced in the off tier", FINISH_OFFAXIS, "off",
-          absent=["B-FINISH-EMPTY"])
+          absent=["W-FINISH-EMPTY"])
     check("finish-ambiguous fires when planar catches two disjoint faces", FINISH_AMBIG,
-          "standard", present=["B-FINISH-AMBIGUOUS"])
+          "standard", present=["W-FINISH-AMBIGUOUS"])
     check("finish-empty silent on an attached part's seated face", FINISH_ATTACHED,
-          "standard", absent=["B-FINISH-EMPTY"])
+          "standard", absent=["W-FINISH-EMPTY"])
     check_pieces("pieces: a floating part is its own piece", PIECE_FLOAT, 2)
     check_pieces("pieces: a resting part merges into one", PIECE_TOUCH, 1)
     check_pieces("pieces: an attached part seated on a face interior merges", PIECE_SEATED, 1)
     check_pieces("pieces: one part with two disjoint islands splits", PIECE_MIRROR, 2)
     check("float fires on a part touching nothing with no relation", PIECE_FLOAT,
-          "standard", present=["B-FLOAT"])
+          "standard", present=["W-FLOAT"])
+    check("float silent on two parts that stand on the ground", PIECE_GROUND,
+          "standard", absent=["W-FLOAT"])
     check("float silent on a resting (touching) part", PIECE_TOUCH,
-          "standard", absent=["B-FLOAT"])
-    check("float silent on an attached part", PIECE_SEATED, "standard", absent=["B-FLOAT"])
+          "standard", absent=["W-FLOAT"])
+    check("float silent on an attached part", PIECE_SEATED, "standard", absent=["W-FLOAT"])
     check("loose fires on a touching-but-unattached pair (intensive)", PIECE_TOUCH,
-          "intensive", present=["B-LOOSE"])
-    check("loose silent in the standard tier", PIECE_TOUCH, "standard", absent=["B-LOOSE"])
+          "intensive", present=["I-LOOSE"])
+    check("loose silent in the standard tier", PIECE_TOUCH, "standard", absent=["I-LOOSE"])
     check("loose silent on an attached pair (intensive)", PIECE_SEATED,
-          "intensive", absent=["B-LOOSE"])
+          "intensive", absent=["I-LOOSE"])
     check("loose silent on a stamped bank vs its `on` host (AF-2)",
-          LOOSE_STAMPED_BANK, "intensive", absent=["B-LOOSE", "B-FLOAT"])
+          LOOSE_STAMPED_BANK, "intensive", absent=["I-LOOSE", "W-FLOAT"])
     check("float silent on a stamped bank vs its `on` host (AF-2)",
-          LOOSE_STAMPED_BANK, "standard", absent=["B-FLOAT"])
+          LOOSE_STAMPED_BANK, "standard", absent=["W-FLOAT"])
     check("loose silent on a let-hosted attach through an opaque wrapper (AF-2)",
-          LOOSE_LET_HOSTED_ATTACH, "intensive", absent=["B-LOOSE", "B-FLOAT"])
+          LOOSE_LET_HOSTED_ATTACH, "intensive", absent=["I-LOOSE", "W-FLOAT"])
     check("float silent on a let-hosted attach through an opaque wrapper (AF-2)",
-          LOOSE_LET_HOSTED_ATTACH, "standard", absent=["B-FLOAT"])
+          LOOSE_LET_HOSTED_ATTACH, "standard", absent=["W-FLOAT"])
     check("loose still fires on an unrelated touching pair (AF-2 must not blind it)",
-          PIECE_TOUCH, "intensive", present=["B-LOOSE"])
+          PIECE_TOUCH, "intensive", present=["I-LOOSE"])
     check("finish-ambiguous silent on a single-face planar", FINISH_MATCHES,
-          "standard", absent=["B-FINISH-AMBIGUOUS"])
-    check("off tier is silent", ZF_DECAL, "off", absent=["B-ZFIGHT", "B-CARRY"])
-    check("suppression silences B-ZFIGHT", ZF_SUPPRESSED, "standard",
-          absent=["B-ZFIGHT"])
+          "standard", absent=["W-FINISH-AMBIGUOUS"])
+    check("off tier is silent", ZF_DECAL, "off", absent=["W-ZFIGHT", "I-CARRY"])
+    check("suppression silences W-ZFIGHT", ZF_SUPPRESSED, "standard",
+          absent=["W-ZFIGHT"])
     check("seam fires on a static part hand-aligned off a face (intensive)",
-          SEAM_GAP, "intensive", present=["B-SEAM"])
+          SEAM_GAP, "intensive", present=["I-SEAM"])
     check("seam not flagged in standard tier", SEAM_GAP, "standard",
-          absent=["B-SEAM"])
+          absent=["I-SEAM"])
     check("seam silent when the pair is properly attached", SEAM_ATTACHED,
-          "intensive", absent=["B-SEAM"])
+          "intensive", absent=["I-SEAM"])
     check("seam silent for a deliberately floating prop (wide gap)", SEAM_FLOATING,
-          "intensive", absent=["B-SEAM"])
+          "intensive", absent=["I-SEAM"])
     check("seam silent for comparable side-by-side runs (not a seat)", SEAM_PARALLEL,
-          "intensive", absent=["B-SEAM"])
-    check("suppression silences B-SEAM", SEAM_SUPPRESSED, "intensive",
-          absent=["B-SEAM"])
+          "intensive", absent=["I-SEAM"])
+    check("suppression silences I-SEAM", SEAM_SUPPRESSED, "intensive",
+          absent=["I-SEAM"])
     check("seam is scale-invariant — fires on a ×1000 coordinate grid too",
-          SEAM_LARGE_GRID, "intensive", present=["B-SEAM"])
+          SEAM_LARGE_GRID, "intensive", present=["I-SEAM"])
     check("seam floor is scale-relative — a flush pair on a large grid is not a seam",
-          SEAM_LARGE_TOUCH, "intensive", absent=["B-SEAM"])
+          SEAM_LARGE_TOUCH, "intensive", absent=["I-SEAM"])
     check("seam catches a wider hand-slop gap (6% of face, inside the 6.5% band)",
-          SEAM_WIDER, "intensive", present=["B-SEAM"])
+          SEAM_WIDER, "intensive", present=["I-SEAM"])
     # --- seat lift (anti-z-fight): a flush attach is nudged +n̂ at render/export time
     LIFT_FLUSH = """
 t = shape {
@@ -6873,7 +6881,7 @@ t = shape {
         "some bolt vertices sit below the cap"))
 
     check("seat-approx fires on an untiered (swept-ribbon) host", SEAT_APPROX_UNTIERED,
-          "standard", present=["B-SEAT-APPROX"])
+          "standard", present=["I-SEAT-APPROX"])
     try:
         Rnd.clear_scene()
         nodes = parse(SEAT_APPROX_UNTIERED)
@@ -6881,7 +6889,7 @@ t = shape {
         sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
         objs, _ = Rnd.build(nodes, {})
         advs = Rnd.geo_review(sd, SEAT_APPROX_UNTIERED, objs, "standard")
-        seat_advs = [a for a in advs if a["code"] == "B-SEAT-APPROX"]
+        seat_advs = [a for a in advs if a["code"] == "I-SEAT-APPROX"]
         if len(seat_advs) == 1 and seat_advs[0]["parts"] == ["pad"] \
                 and "no analytic inset" in seat_advs[0]["msg"]:
             PASS.append("seat-approx: names the DECLINED part and its reason")
@@ -6904,11 +6912,11 @@ t = shape {
         gp_objs, _ = Rnd.build(gp_nodes, {})
         gp_advs = Rnd.geo_review(gp_sd, gp_src, gp_objs, "standard")
         gp_codes = {a["code"] for a in gp_advs}
-        if "B-SEAT-APPROX" not in gp_codes:
+        if "I-SEAT-APPROX" not in gp_codes:
             PASS.append("seat-approx: silent on gauge_pod's real cylinder-wall inset")
         else:
             FAIL.append("seat-approx: silent on gauge_pod's real cylinder-wall inset "
-                        f"— got {[a for a in gp_advs if a['code'] == 'B-SEAT-APPROX']}")
+                        f"— got {[a for a in gp_advs if a['code'] == 'I-SEAT-APPROX']}")
     except Exception as exc:
         FAIL.append("seat-approx: silent on gauge_pod's real cylinder-wall inset "
                     f"— raised {type(exc).__name__}: {exc}")
@@ -6916,7 +6924,7 @@ t = shape {
     for f in FAIL:
         print("  FAIL", f)
     print("=" * 60)
-    print(f"geometry (B-*) tests: {len(PASS)} passed, {len(FAIL)} failed")
+    print(f"geometry review tests: {len(PASS)} passed, {len(FAIL)} failed")
     print("=" * 60)
     sys.exit(1 if FAIL else 0)
 
