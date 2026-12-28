@@ -46,7 +46,7 @@ fn a_complete_review_is_silent_on_both() {
     assert_eq!(err, "");
 }
 
-/// The library hinge, with its `bend` driven past the clear range: the tongue
+/// The library hinge without its hold, its `bend` driven past the clear range: the tongue
 /// swings through the bracket and the bench. The unmodified file is clean.
 #[test]
 fn a_clashing_hinge_is_reported_at_both_motion_tiers() {
@@ -55,6 +55,9 @@ fn a_clashing_hinge_is_reported_at_both_motion_tiers() {
     let driven = clean
         .replace("param bend: angle in -0.2..1.5", "param bend: angle in -1.5..3.0")
         .replace("attach clevis(bend: 0.65 + sin(sway) * 0.8)", "attach clevis(bend: 0.75 + sin(sway) * 2.2)");
+    // The hinge holds `bend` inside its clear range, so the hold must go too.
+    assert!(driven.contains("-> a = held_bend"));
+    let driven = driven.replace("-> a = held_bend", "-> a = bend");
     assert_ne!(clean, driven);
     let clashes = |env: &serde_json::Value| -> Vec<serde_json::Value> {
         let rows = env["advisories"].as_array().unwrap();
