@@ -76,13 +76,6 @@
         "visor"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-SEAT",
-      "parts": [
-        "digger_arm__bucket"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

@@ -1487,6 +1487,25 @@ def test_mechanism_tier():
           CLASH_LADDER, "mechanism", present=("B-CLASH",))
 
 
+# --- B-SEAT reads the part and its pivot in ONE frame. The forearm turns about a
+# pivot it touches, and the upper arm it hangs on rests far from 0. The posed bounds
+# of the forearm are a long way from the unposed pivot, and that is no defect.
+SEAT_POSED = """m = shape {
+  part upper = box((-0.05, 0, -0.05), (0.05, 3, 0.05))
+  part fore = box((-0.04, 3, -0.04), (0.04, 3.4, 0.04))
+  joint lift = hinge upper to:axis(segment((-0.1, 0, 0), (0.1, 0, 0))) -> a: angle in 0..2 rest: 1.4
+  joint bend = hinge fore on lift to:axis(segment((-0.1, 3, 0), (0.1, 3, 0))) -> b: angle in 0..1 rest: 0
+}"""
+SEAT_FAR = SEAT_POSED.replace("(-0.1, 3, 0), (0.1, 3, 0)", "(-0.1, 1, 0), (0.1, 1, 0)")
+
+
+def test_seat_zero_dof():
+    check("seat: a pivot the part touches is silent under a posed parent",
+          SEAT_POSED, "animation", absent=("B-SEAT",))
+    check("seat: a pivot far from the part as drawn still fires",
+          SEAT_FAR, "animation", present=("B-SEAT",))
+
+
 # --- instanced idle: a sub-shape's OWN animate channel (here a bare spin's
 # desugared auto-loop) must surface per copy when the PARENT is the build
 # target — an instanced clock hand keeps sweeping. (r42: station_clock fell
@@ -6267,6 +6286,7 @@ def main():
     test_clash_baseline()
     test_detach()
     test_mechanism_tier()
+    test_seat_zero_dof()
     test_instanced_idle_channel()
     test_polygon_realizes()
     test_non_planar_quad_split()
