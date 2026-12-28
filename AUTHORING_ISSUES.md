@@ -4003,3 +4003,40 @@ clock, so the asset keeps it and pays 2 s.
 
 **Proposed fix.** Read the materials of a key from the same memo as its joints. The material
 pass can also wait until after the first frame.
+
+---
+
+## AF-191 — no gate reads the baked atlas of most assets with a solid pattern
+
+**Kind:** gap in a gate · found when `solar_concentrator` moved from plain textures to solid
+patterns (2026-12-28)
+
+**STATUS — OPEN, untriaged.** A solid pattern bakes into an atlas (`aitna_core::atlas`), and
+`aitna textures` lists no row for it. So `texture_equiv` grades nothing of such an asset and
+prints no message. `solar_concentrator` went from 151 graded textures to 0, and its GLB
+holds four atlas images.
+
+Two gates cover parts of the path:
+
+- `texture_equiv` grades the solid kernels and the trees at sample points (`solid_cases`). It
+  reads no unwrap and no atlas.
+- `test_render_parity.py` compares a render of the GLB with the Blender render, but only for a
+  fixed slice of assets.
+
+Of 311 files in `aitna/eval/programs` and `aitna/gallery`, 37 have a texture and 10 of those
+have no row at all. Four of the 10 are not in the slice: `solar_concentrator`,
+`portal_harbor_crane`, `night_runner` and `rusted_oil_drum`. A file with both kinds of texture
+is not in this count.
+
+**What a gate would compare.** For each atlas image of the exported GLB, take points on the
+triangles that use it:
+
+1. Read the texel at the UV of the point, bilinear, as a viewer does.
+2. Evaluate the texture tree at the position of the point in the pattern space of the part, with
+   `sample_tree3`, the Python reference that `texture_equiv` has.
+3. Compare the two colours. Take no point near a chart border or a hard edge of the pattern,
+   where the texel size decides the answer.
+
+This finds a wrong unwrap, a wrong frame and two charts that share texels. The point
+cases cannot find them. The gate needs no Blender. **First step, cheap:** print the number
+of solid slots that `texture_equiv` leaves out, so that a loss of coverage is visible.
