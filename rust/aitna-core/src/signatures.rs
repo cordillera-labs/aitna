@@ -181,6 +181,17 @@ pub(crate) fn two_sizes(head: &str) -> String {
     format!("`{head}` has two sizes: give it by position or as `radius:`, not both")
 }
 
+/// The E-ARG text for a `strut` whose profile is `word`, or `None` (`vocab.strut_error`).
+pub(crate) fn strut_error(word: &str) -> Option<String> {
+    (!matches!(word, "box" | "cyl")).then(|| {
+        format!("`strut` takes the profile `box` or `cyl`, not `{word}`: `strut(box, 0.1)`")
+    })
+}
+
+/// The operand of `connect(…) with` that is no `strut(…)` (`vocab.WITH_STRUT`).
+pub(crate) const WITH_STRUT: &str =
+    "`connect(a, b) with` takes `strut(box, t)` or `strut(cyl, t)`";
+
 /// A call of a user `fn` or `shape` (`vocab.fn_args_error`).
 #[derive(Default)]
 pub(crate) struct UserCall<'a> {

@@ -3414,16 +3414,14 @@ the gate takes more than 10 minutes.
 
 ---
 
-## AF-153 — `strut(box, 0.1)` ignores the thickness
+## AF-153 — `strut(box, 0.1)` ignored the thickness
 
 **Kind:** silent wrong output, both kernels · found by the generated test of AF-98 (2026-12-28)
 
-**STATUS — OPEN. The fix changes a tracked asset, so it waits for a ruling.**
+**STATUS — FIXED (2026-12-28), ruled by Alex: "strut uses the thickness".** `strut(box, t)` and
+`strut(cyl, t)` are a profile and a thickness, and `thickness: t` is legal too. Another profile is
+`E-ARG`. A `connect(…) with` something that is no `strut` is `E-ARG` too; it built the default member.
+The leg struts of `cargo_crane` go from 0.08 to 0.10.
 
-`connect(a, b) with strut(box, 0.16)` is the form of the cheatsheet. Both builds read a member only from
-a call, `strut(box(0.16))`. So the word form builds a box of the default thickness 0.08. Also
-`strut(sphere(0.05))` builds a box, and a third argument is dropped. `eval/programs/cargo_crane` writes
-`strut(box, 0.1)` and gets 0.08. `truss_probe` pins the present behavior.
-
-**Proposed fix.** The row of `strut` becomes a profile word, `box` or `cyl`, and a thickness. Read both,
-and refuse every other word and every other argument.
+**Open.** `strut(cyl(r, t))` is legal, and only its last argument is read. The first one is dropped.
+`strut(box(t))` is read by both builds and refused by both checkers, because `box` takes two corners.

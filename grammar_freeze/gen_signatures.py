@@ -156,6 +156,9 @@ HEADS = {
     "connect": ("let a = ring(count: 6, radius: 1)\n"
                 "  let b = ring(count: 6, radius: 1, at: (0, 0, 1))\n  ", "a, b", "",
                 "with strut(box, 0.1)", _PART, {}),
+    "strut": ("let a = ring(count: 6, radius: 1)\n"
+              "  let b = ring(count: 6, radius: 1, at: (0, 0, 1))\n  ", "box, 0.1", "", "",
+              "part body = connect(a, b) with {e}", {"thickness": ("0.1", "0.2")}),
     "panel": (_S, "s", "rows: 2, cols: 3", "on (" + _UP + ")", _PART,
               {"rows": ("2", "3"), "cols": ("2", "3"), "gap": ("0.02", "0.05"),
                "depth": ("0.02", "0.05"), "dist": ("voronoi", "poisson"), "count": None,
@@ -186,8 +189,7 @@ HEADS = {
     **{h: ("", "0.5, 2", "", "", _NUM, {}) for h in ("atan2", "mod", "min", "max", "hash")},
     "rand": ("", "0, 1, 3", "", "", _NUM, {}),
 }
-NO_PIPE = {"boundary", "pattern"}                      # a prefix operator; a bare word is no value
-NO_CALL = {"strut"}                                    # legal only after `connect(…) with`
+NO_PIPE = {"boundary", "pattern", "strut"}                      # a prefix operator; a bare word is no value
 
 
 def _s(text):
@@ -246,8 +248,6 @@ def cases():
     """[{head, kind, src}], and {head, kind: "reads", name, src, other} for a listed name."""
     out = []
     for head, sig in sorted(vocab.SIGNATURES.items()):
-        if head in NO_CALL:
-            continue
         pre, pos, named, clause, wrap, values = HEADS[head]
         pos, named = _split(pos), _split(named)
 

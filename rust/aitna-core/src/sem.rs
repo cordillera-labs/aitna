@@ -130,7 +130,7 @@ use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
-use crate::signatures::{fn_args_error, operand_names, signature_error, two_sizes, UserCall};
+use crate::signatures::{fn_args_error, operand_names, signature_error, strut_error, two_sizes, UserCall, WITH_STRUT};
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
@@ -9479,6 +9479,16 @@ impl Sem {
                 } else {
                     &[]
                 };
+                if let (true, Some(w)) = (h == "connect", Self::clause(clauses, "with")) {
+                    let w = match &w.kind {
+                        ExprKind::Name(id) => self.resolve_let_expr(id).unwrap_or(w.clone()),
+                        _ => w.clone(),
+                    };
+                    let call = matches!(w.kind, ExprKind::Call { .. });
+                    if call && call_head(&w) != Some("strut") {
+                        self.err("E-ARG", WITH_STRUT.into());
+                    }
+                }
                 self.infer_call_args(pos, named, clauses, skip);
                 // `radial`/`grid`/`linear … on S` mount on a chartable Surface
                 // (checker.py 5583); `place`/`chain`/`connect` do not gate, and
@@ -9563,8 +9573,20 @@ impl Sem {
                 group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
             }
             "strut" => {
-                for p in pos {
-                    if !matches!(&p.kind, ExprKind::Name(_)) {
+                // the first positional is a profile WORD, or a name of a profile call
+                let first = match &pos[0].kind {
+                    ExprKind::Name(id) => self.resolve_let_expr(id).unwrap_or(pos[0].clone()),
+                    _ => pos[0].clone(),
+                };
+                let (word, bound) = match &first.kind {
+                    ExprKind::Name(id) => (id.as_str(), self.lookup(id).is_some()),
+                    _ => (call_head(&first).unwrap_or("?"), false),
+                };
+                if let (false, Some(msg)) = (bound, strut_error(word)) {
+                    self.err("E-ARG", msg);
+                }
+                for (i, p) in pos.iter().enumerate() {
+                    if i > 0 || !matches!(&p.kind, ExprKind::Name(_)) {
                         self.infer(p);
                     }
                 }

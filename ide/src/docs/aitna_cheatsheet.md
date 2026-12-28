@@ -504,7 +504,8 @@ map       THREE modes: `map(count:n) of { i: index -> … }` = n copies paramete
             `map` binds a VALUE per index — it has no chart layout to define, so an `on S`
             clause is refused (E-ARG). Lay out directly on a surface with
             `ring`/`grid`/`radial`/`linear(…) on S of { … }` instead.
-connect   connect(ringTop, ringBot) with strut(box, 0.16)  (one strut per pair; a frustum truss)
+connect   connect(ringTop, ringBot) with strut(box, 0.16)  (one strut per pair; a frustum truss). The
+            profile is `box` or `cyl`, then the thickness: `strut(cyl, thickness: 0.05)`
 mirror    mirror(axis:x) of { wing }                    (reflected copies; plane through the origin)
           mirror(normal:(1,1,0)) of { wing }            ANY plane orientation — a true reflection about the plane ⊥ the normal
           mirror(axis:x, at:(0.4, 0, 0)) of { wing }    `at:` = a POINT on the mirror plane (works with axis:/normal:); default origin

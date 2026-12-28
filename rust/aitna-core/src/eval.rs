@@ -29,7 +29,7 @@ use crate::exactnum::{Exact, Num, NumVec};
 use crate::fn_memo::{self, FnMemo, Frame, Locals};
 use crate::mat4::Mat4;
 use crate::relief::{self, MarkGeom};
-use crate::signatures::{call_parts, fn_args_error, signature_error, two_sizes, UserCall};
+use crate::signatures::{call_parts, fn_args_error, signature_error, strut_error, two_sizes, UserCall, WITH_STRUT};
 use crate::vocab;
 
 /// One `emboss`/`engrave` graft: wrap the owner part's geo in `Op(op, host, mesh)`
@@ -530,6 +530,8 @@ const STRUT_ARG_MSG: &str =
 /// row, as the reference does.
 pub(crate) fn is_argument_refusal(err: &str) -> bool {
     err == STRUT_ARG_MSG
+        || err.contains("`strut` takes the profile ")
+        || err.contains(WITH_STRUT)
         || err == AXIS_ARG_MSG
         || err.contains("(…) needs a plane — ")
         || err.contains(": `on` needs a face selector, ")
@@ -2699,14 +2701,9 @@ impl<'a> Env<'a> {
     /// `_call_connect` (`evaluator.py:1610`): span one strut per index-paired frame
     /// between two `FrameSet`s → a rig-less `Group` of posed member prims.
     ///
-    /// The member spec is read STRUCTURALLY off the `with` operand (through its
-    /// names, [`Env::follow`]), never evaluated:
-    /// it counts only when it is `strut(<call>…)` — i.e. `w.pos[0]` is itself a
-    /// CALL. `strut box 0.10` parses as `strut(box, 0.10)` (two positionals, the
-    /// first a bare `Name`), so it hits neither branch and the defaults
-    /// (`box`, `0.08`) stand — a quirk of the reference that is load-bearing wire
-    /// data. Only `strut (box 0.10)` — `pos[0] = box(0.10)` — actually sets them,
-    /// and then the thickness is the spec's LAST positional.
+    /// The member is read off the `with` operand through its names ([`Env::follow`]), and its
+    /// profile is a word: `strut(box, t)`, `strut(cyl, t)`. A call `strut(cyl(r, t))` gives the
+    /// profile by its head and the thickness by its LAST positional.
     fn eval_connect(&mut self, pos: &[Expr], with_arg: Option<&Expr>) -> Result<Val, String> {
         let a = self.eval(&pos[0])?;
         let b = self.eval(&pos[1])?;
@@ -2716,24 +2713,34 @@ impl<'a> Env<'a> {
         let (mut shape, mut thick) = ("box", 0.08);
         if let Some(w) = with_arg {
             let (w, at) = self.follow(w);
-            if let ExprKind::Call { head, pos: wpos, .. } = &w.kind {
-                if matches!(&head.kind, ExprKind::Name(n) if n == "strut") && !wpos.is_empty() {
-                    let (spec, at) = self.follow_from(Written::Ast(&wpos[0]), at);
-                    if matches!(&spec.kind, ExprKind::Name(id) if self.locals.get(id).is_some()) {
-                        // a value has no profile word, and the default member would
-                        // be silent
-                        return Err(STRUT_ARG_MSG.into());
-                    }
-                    if let ExprKind::Call { head: sh, pos: spos, .. } = &spec.kind {
-                        shape = match &sh.kind {
-                            ExprKind::Name(n) if n == "cyl" => "cyl",
-                            _ => "box",
-                        };
-                        if let Some(last) = spos.last() {
-                            thick = self.eval_in(at, last)?.as_f64()?;
-                        }
-                    }
+            let (wpos, wnamed) = match call_parts(&w) {
+                Some((h, pos, named, _)) if matches!(&h.kind, ExprKind::Name(n) if n == "strut") => {
+                    (pos, named)
                 }
+                _ => return Err(format!("E-ARG: {WITH_STRUT}")),
+            };
+            if let Some(msg) = signature_error("strut", wpos.len(), wnamed, &[]) {
+                return Err(format!("E-ARG: {msg}"));
+            }
+            let size = wpos.get(1).or(wnamed.first().map(|(_, e)| e));
+            let (spec, spec_at) = self.follow_from(Written::Ast(&wpos[0]), at);
+            let (word, spos): (&str, &[Expr]) = match &spec.kind {
+                // a value has no profile word
+                ExprKind::Name(id) if self.locals.get(id).is_some() => {
+                    return Err(STRUT_ARG_MSG.into());
+                }
+                ExprKind::Name(id) => (id, &[]),
+                ExprKind::Call { head, pos, .. } => (head_name(head)?, pos),
+                _ => ("?", &[]),
+            };
+            if let Some(msg) = strut_error(word) {
+                return Err(format!("E-ARG: {msg}"));
+            }
+            shape = if word == "cyl" { "cyl" } else { "box" };
+            if let Some(t) = size {
+                thick = self.eval_in(at, t)?.as_f64()?;
+            } else if let Some(last) = spos.last() {
+                thick = self.eval_in(spec_at, last)?.as_f64()?;
             }
         }
         // `zip` stops at the shorter FrameSet.

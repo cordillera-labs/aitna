@@ -3,16 +3,16 @@
 # Group of `Xf(translate(mid) @ align_z(d), <box|cyl>)` members.
 #
 # The member spec is read STRUCTURALLY off the `with` operand (never evaluated
-# as geometry) and only counts when `strut`'s first positional is itself a CALL:
+# as geometry). Its profile is the word `box` or `cyl`:
 #
-#   * `with strut box 0.10` parses as `strut(box, 0.10)` — pos[0] is a bare
-#     Name, so NEITHER the shape NOR the thickness is read and the defaults
-#     (box, 0.08) stand. That quirk lands on the wire, so it is pinned here.
+#   * `strut(box, 0.1)` is the profile and the thickness. Until 2026-12-28 it
+#     gave the defaults (box, 0.08): NEITHER word was read, without a message
+#     (AF-153).
 #   * `with strut (cyl 0.02 0.06)` parses as `strut(cyl(0.02, 0.06))` — pos[0]
 #     IS a call, so shape = cyl and thickness = the spec's LAST positional
 #     (0.06). Only that last positional is ever evaluated.
-#   * a spec head that is neither `box` nor `cyl` still sets the thickness but
-#     falls back to a box member.
+#   * a profile that is neither `box` nor `cyl` is E-ARG. It was a box until
+#     2026-12-28.
 #   * with no `with` clause at all the defaults stand.
 #
 # `zip` stops at the SHORTER FrameSet, so a 4-frame ring paired with a 3-frame
@@ -29,16 +29,16 @@ truss_probe = shape {
   let lower: FrameSet = ring(count: 2, radius: 0.3, at: (0, 0, 0))
   let fine_top: FrameSet = ring(count: 3, radius: 0.05, at: (0, 0, 0.37))
   let fine_bot: FrameSet = ring(count: 3, radius: 0.89, at: (0, 0, 0))
-  # defaults (box, 0.08): `strut box 0.10` sets NEITHER
+  # a profile word and a thickness
   part a_default = connect(top, bot) with strut(box, 0.1)
   # an explicit CALL spec: cyl members whose thickness is the LAST positional
   part b_cyl = connect(top, bot) with strut(cyl(0.02, 0.06))
-  # an unknown spec head falls back to `box`, but the thickness IS read
-  part c_unknown = connect(top, bot) with strut(sphere(0.05))
-  # no `with` at all -> the same defaults as a_default
+  # the thickness by name
+  part c_unknown = connect(top, bot) with strut(box, thickness: 0.05)
+  # no `with` at all -> the defaults, box and 0.08
   part d_bare = connect(top, bot)
   # zip truncates to the shorter set: 3 struts, not 4
-  part e_short = connect(top, few) with strut(sphere(0.04))
+  part e_short = connect(top, few) with strut(box, 0.04)
   # straight down (d = -Z, the rot(x, pi) branch)
   part f_down = connect(upper, lower) with strut(cyl(0.01, 0.03))
   # straight up (d = +Z, the identity branch)

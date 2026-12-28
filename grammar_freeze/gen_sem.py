@@ -612,6 +612,10 @@ BOUNDARY = [
     ("pattern_scale_and_pitch", "d = pattern(noise, scale:2, pitch:0.5)\n", "E-ARG"),
     ("pattern_pitch_nonpositive", "d = pattern(noise, pitch:0)\n", "E-ARG"),
     ("prim_arity_short", "d = cyl(1)\n", "E-ARG"),
+    ("strut_profile", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  part p = connect(a, a) with strut(sphere(0.05))\n}\n", "E-ARG"),
+    ("connect_with_no_strut", "d = shape {\n  let a = ring(count: 3, radius: 1)\n"
+     "  part p = connect(a, a) with cyl(0.05, 1)\n}\n", "E-ARG"),
     ("prim_unknown_named", "d = cyl(radius:1, height:2, bogus:3)\n", "E-ARG"),
     ("combinator_bad_key", "d = ring(count:6, wibble:2)\n", "E-ARG"),
     ("radial_gap_hint", "d = radial(count:6, gap:2)\n", "E-ARG"),

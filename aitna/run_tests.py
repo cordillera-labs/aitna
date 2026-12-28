@@ -2823,6 +2823,20 @@ t = shape {
 }
 """)
 
+NEG["E-ARG strut takes the profile box or cyl"] = ("E-ARG", """
+t = shape {
+  let a = ring(count: 3, radius: 1)
+  part p = connect(a, a) with strut(sphere(0.05))
+}
+""")
+
+NEG["E-ARG connect takes a strut"] = ("E-ARG", """
+t = shape {
+  let a = ring(count: 3, radius: 1)
+  part p = connect(a, a) with cyl(0.05, 1)
+}
+""")
+
 NEG["E-ARG rotation refuses named args other than about:"] = ("E-ARG", """
 t = shape {
   part p = cube(0.2) |> rotz(0.3, pivot: (1, 0, 0))

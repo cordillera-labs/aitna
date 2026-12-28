@@ -249,8 +249,8 @@ SIGNATURES = {
     "mirror": _sig("axis?", "normal at by", "of", "of",
                    form="`mirror(axis: x) of { … }`", either="axis|normal"),
     "connect": _sig("_ _", clauses="with", blocks="with",
-                    form="two frame sets: `connect(a, b) with strut(box(0.1))`"),
-    "strut": _sig("*", form="`strut(box(0.1))`"),
+                    form="two frame sets: `connect(a, b) with strut(box, 0.1)`"),
+    "strut": _sig("_ thickness?", form="a profile and a thickness: `strut(box, 0.1)`"),
     # detail
     "panel": _sig("_", "rows cols gap depth dist count seed", "on",
                   form="`s |> panel(rows: 2, cols: 3) on (planar on s)`"),
@@ -369,6 +369,16 @@ def signature_error(head, npos, named=(), clauses=(), blocks=()):
 def two_sizes(head):
     """The E-ARG text for a `bevel` or `round` with a size by position and by name."""
     return f"`{head}` has two sizes: give it by position or as `radius:`, not both"
+
+
+def strut_error(word):
+    """The E-ARG text for a `strut` whose profile is `word`, or None."""
+    return None if word in ("box", "cyl") else \
+        f"`strut` takes the profile `box` or `cyl`, not `{word}`: `strut(box, 0.1)`"
+
+
+# the operand of `connect(…) with` that is no `strut(…)`
+WITH_STRUT = "`connect(a, b) with` takes `strut(box, t)` or `strut(cyl, t)`"
 
 
 def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=()):

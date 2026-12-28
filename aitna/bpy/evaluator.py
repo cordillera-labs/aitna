@@ -2584,15 +2584,25 @@ class Env:
             raise EvalError("connect spans two FrameSets")
         shape, thick = "box", 0.08
         w, scope = self.follow(n.clause_expr.get("with"))
-        if isinstance(w, A.Call) and w.head == "strut" and w.pos:
+        if w is not None:
+            if isinstance(w, A.Name):
+                w = A.Call(w.line, w.col, head=w.id)
+            if not (isinstance(w, A.Call) and w.head == "strut"):
+                raise EvalError(f"E-ARG: {_vocab.WITH_STRUT}")
+            self._check_signature("strut", len(w.pos), w)
+            size, at = w.pos[1] if len(w.pos) > 1 else w.named.get("thickness"), scope
             spec, scope = scope.follow(w.pos[0])
             if isinstance(spec, A.Name) and any(spec.id in sc for sc in self.locals):
-                # a value has no profile word, and the default member would be silent
+                # a value has no profile word
                 raise EvalError(STRUT_ARG_MSG)
-            if isinstance(spec, A.Call):
-                shape = spec.head if spec.head in ("box", "cyl") else "box"
-                if spec.pos:
-                    thick = float(scope.eval(spec.pos[-1]))
+            shape = getattr(spec, "head", getattr(spec, "id", "?"))
+            msg = _vocab.strut_error(shape)
+            if msg is not None:
+                raise EvalError(f"E-ARG: {msg}")
+            if size is not None:
+                thick = float(at.eval(size))
+            elif isinstance(spec, A.Call) and spec.pos:      # `strut(cyl(r, t))`
+                thick = float(scope.eval(spec.pos[-1]))
         # a frame position is INEXACT in the first scope of `B-ZFIGHT` Part 2
         # (TECH_DEBT, "frame values are inexact"): an explicit lowering point
         items = [self._strut(XN.lower(fa.pos), XN.lower(fb.pos), thick, shape)

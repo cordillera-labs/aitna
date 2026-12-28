@@ -5436,3 +5436,11 @@ hull syntax should work."
   `revolve(angle:)`. The position stays legal. Both at once is `E-ARG`.
 - The wire keeps its own parameter names (`w`, `r0`), so the IR does not change.
 - `size_rename.py` renames a source file and keeps its lines.
+
+**A `strut` is a profile and a thickness.** Ruled by Alex on AF-153: "yes to both, [...] strut uses
+the thickness".
+
+- `strut(box, t)` and `strut(cyl, t)` build a member of the thickness `t`. The cheatsheet had this form,
+  and both kernels ignored `t`.
+- A profile other than `box` or `cyl` is `E-ARG`. It was a box, without a message.
+- `strut(cyl(r, t))` stays legal: its last argument is the thickness.

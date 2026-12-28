@@ -7450,16 +7450,29 @@ class Checker:
             for p in e.pos: self.infer(p)
             wexpr = e.clause_expr.get("with")
             if wexpr is not None:
+                w = wexpr
+                if isinstance(w, A.Name):
+                    w = self._resolve_let_expr(w.id) or w
+                if isinstance(w, A.Call) and w.head != "strut":
+                    self.err("E-ARG", vocab.WITH_STRUT, e)
                 self.infer(wexpr)
             elem = self._block_elem(e)
             if elem.sort == "Any":
                 elem = T(SOLID, FIELD, FACES, EDGES)
             return group_of(elem, UNIFORM)
         if h == "strut":
-            # first positional is a cross-section style word (box/cyl), not a var
-            for p in e.pos:
-                if not isinstance(p, A.Name):
+            # the first positional is a profile WORD (box/cyl), or a name of a profile call
+            spec = e.pos[0]
+            if isinstance(spec, A.Name):
+                spec = self._resolve_let_expr(spec.id) or spec
+            word = getattr(spec, "head", getattr(spec, "id", "?"))
+            msg = vocab.strut_error(word)
+            if msg is not None and not (isinstance(spec, A.Name) and self.lookup(word)):
+                self.err("E-ARG", msg, e)
+            for i, p in enumerate(e.pos):
+                if i or not isinstance(p, A.Name):
                     self.infer(p)
+            self._infer_named(e)
             return T(SOLID, FIELD, FACES, EDGES)
         if h == "mirror":
             self._infer_named(e)
