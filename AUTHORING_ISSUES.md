@@ -2580,6 +2580,13 @@ now runs in the frame the author wrote, and the pose applies to the result
 boolean"). Still open: two operands that EACH carry the turn, `(a |> roty(t)) ∖ (b
 |> roty(t))`, have no common authored frame.
 
+That spelling is PARTLY closed by the exemption for the kernel's own output
+(DECISIONS, "The kernel's own output skips the crossing test"). Seven angles were
+tried with the collar. Five now export a closed mesh, whose volume is that of the
+unturned part to 7 digits, and the review gives `W-SELF-CROSS` (0.7e-6 to 1.3e-6 deep, 564 to 1174
+pairs): the slivers are still there. The angles 0.3 and 1.1 still stop, with `boolean
+operand a is not a closed oriented surface`.
+
 ```
 x = shape {
   let bell = (cone(0.075, 0.1, 0.02) |> move((0, 0, -0.05))) ∖ (cone(0.07, 0.094, 0.0144) |> move((0, 0, -0.053)))
@@ -3150,3 +3157,29 @@ loft only, so the wall of a tube keeps the side that `bridge_rings` gives it.
 **Proposed fix.** Decide the front first. The list form has the front profile × ruling for a
 tube (op-sem §3.4), and Blender's result for two profiles is the outside. Then make both
 kernels agree.
+
+---
+
+## AF-150 — Python shares one material between the copies of a named sub-assembly
+
+**Kind:** Python evaluator, silent · (2026-12-28)
+
+```
+import "lib/piston_ram" as pr
+x = shape {
+  let v = pr.strut()
+  part p = linear(count: 2, offset: (0.5, 0, 0)) of { v }
+}
+```
+
+With `of { pr.strut() }`, both kernels give each copy its own `mid`. With the `let`,
+Python gives both copies the `mid` of the first, and Rust does not. The colours are
+the same. The difference is the number of GLB material slots.
+
+`test_naming_law` finds it on `portal_harbor_crane` (`part rams`), but only when the
+random sample picks that site, so the Python gate fails on some runs. Replay:
+`python3 -m aitna.test_naming_law --seed=3430152730`.
+
+**Probable cause, not proved.** Python evaluates the `let` once and reuses the value,
+materials included. **Proposed fix.** Decide which grouping `spec/aitna_asset_ir.md`
+means, then make the two kernels agree.

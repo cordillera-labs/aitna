@@ -4266,7 +4266,10 @@ with a tolerance. `manifold-rust` carries one real, acknowledged gap in the
 same input class — its port of the gear test is `#[ignore]` pending
 BatchBoolean precision (`src/manifold_tests/complex.rs:283`), and the crate's
 3-way fold output went non-manifold where upstream's stayed valid — so the
-gate stays as the guard against that. The structural fix for the input class
+gate stayed as the guard against that. **Since 2026-12-28, with `manifold-rust`
+0.10.0, the kernel's own output skips the crossing test, and `csg::boolean` proves
+that each result is closed** (DECISIONS, "The kernel's own output skips the crossing
+test, and a review rule reports it"). The structural fix for the input class
 is upstream of the kernel entirely, and it SHIPPED the same day: a weld/union
 group of same-slab extrusions composes as an exact 2-D union and extrudes once
 (DECISIONS, "A same-slab extrusion group composes in 2-D, not in the 3-D
