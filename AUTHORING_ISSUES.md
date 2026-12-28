@@ -3231,7 +3231,7 @@ of an object to its shortest edge. A bevel of a plain disc agrees in both kernel
 
 **What it costs.** `profile |> extrude(h) |> bevel(r)` is the natural spelling of a machined
 part, and no golden can hold it. The gearbox bevels a round blank first and cuts the teeth
-after that. This costs 5 lines (`blank`, `cog`, `boss`, and one more boolean).
+after that. This costs 4 lines (`blank`, `cog` and `boss`).
 
 **Proposed fix.** Merge the points of the flat outline that are nearer than a tolerance, or
 report the limited width as a build error.
@@ -3247,21 +3247,23 @@ report the limited width as a build error.
 
 ```
 d = shape {
-  let star: Surface = disc(0.09) ∪ weld(radial(count: 15, radius: 0.1) of { quad(0.05, 0.012) })
+  let star: Surface = disc(0.09) ∪ weld(radial(count: 17, radius: 0.1) of { quad(0.05, 0.012) })
   part a = ((disc(0.11) |> extrude(0.2) |> bevel(0.004)) ∩ (star |> extrude(1))) ∖ cyl(0.05, 1)
 }
 ```
 
-"boolean operand a self-intersects". Blender builds it. With 11, 13, 17 or 21 in place of
-15, Rust builds it too. In the gearbox, 23 of 25 designs had a part that failed this way.
+"boolean operand a self-intersects". With 11, 13, 15, 19 or 21 in place of 17, Rust builds
+it. With 23, 25 or 29 it fails also. In one version of the gearbox, 23 of 25 designs had a
+part that failed this way, and Blender built the parts of the default design.
 The probable cause: the result of the first boolean goes to float32, two edges then cross by
 a rounding error, and the test of the second boolean refuses its operand.
 
 **What it costs.** The checker is silent, and the default design can build while the next
 value of a slider does not. An author must test the full domain.
 
-**What the gearbox does instead.** One solid boolean per part: the bore is cut in the flat
-profile.
+**What the gearbox does instead.** Each gear takes one solid boolean, with the bore cut in
+the flat profile. The housing needs two. Its bosses sit 0.006 higher than the flange, and
+with that offset all 25 designs build.
 
 **Proposed fix.** Keep the exact points between two booleans of one part, or repair the
 operand before the test.
@@ -3292,20 +3294,103 @@ points of both flanks (1 line).
 
 ---
 
-## AF-136 — what the one-page gearbox pays for in lines
+## AF-136 — the bevel faces belong to `faces from X` in one kernel only
 
-**Kind:** missing features and defects, measured on one asset of 62 lines (2026-12-28)
+**Kind:** the kernels paint different faces, silent · found by `material_equiv` on
+`planetary_gearbox` (2026-12-28) · Rust against the reference
+
+**STATUS — OPEN, untriaged.**
+
+```
+let red: Material = material(base_colour: (0.8, 0.02, 0.02))
+let blue: Material = material(base_colour: (0.02, 0.1, 0.8))
+d = shape {
+  let raw: Solid = cyl(0.3, 0.2)
+  part body = raw |> bevel(0.02)
+  finish body with: red
+  finish (faces from raw) with: blue
+}
+```
+
+Rust leaves the bevels red. Blender paints them blue. The spec does not say which face
+set a bevel belongs to.
+
+**What it costs.** With the Rust reading, a bright worn edge on a coated part is one line.
+No other selector gives it: `planar` takes each face up to 33° from the normal, and
+`cylindrical` takes each face more than 30° from the axis, so each bevel between a top
+and a wall is in one of the two sets. The gearbox coats only the top of its housing, and
+the sides stay steel for this reason.
+
+**Proposed fix.** Rule that a bevel face comes from no operand, and give it a selector of
+its own, for example `faces from bevel` or a named bevel.
+
+---
+
+## AF-137 — a non-uniform `scale` does not scale an `extrude` height or a bevel
+
+**Kind:** wrong geometry, silent · found with AF-136 (2026-12-28) · measured in Rust; the
+reference gave the same height on the gearbox
+
+**STATUS — OPEN, untriaged.**
+
+```
+d = shape {
+  part a = disc(0.2) |> extrude(1) |> scale((1, 1, 0.5))
+  part b = cyl(0.2, 1) |> scale((1, 1, 0.5))
+}
+```
+
+`a` is 1 high and `b` is 0.5 high. A scale in x and y changes both. A bevel before the scale
+also keeps its width and its angle of 45°, so `cyl(…) |> bevel(0.008) |>
+scale((1, 1, 0.5))` does not give a flat chamfer.
+
+**Proposed fix.** Apply the matrix to the built solid when it is not a similarity, or refuse
+the program.
+
+---
+
+## AF-138 — a joint to `pivot(p)` turns the part by 90°, and nothing says so
+
+**Kind:** a surprising default, silent · found by the mechanism review of all 25 designs of
+`planetary_gearbox` (2026-12-28) · measured in Rust
+
+**STATUS — OPEN, untriaged.**
+
+```
+d = shape {
+  param turn: angle = 0
+  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
+  part b = box((0, -0.05, 0), (1, 0.05, 0.1))
+  joint ja = spin a to:pivot((0, 0, 0.2)) -> qa = turn
+  joint jb = spin b to:axis((0, 0, 1)) -> qb = turn
+}
+```
+
+At `turn` = 0, `b` points along +X as the author drew it, and `a` points along -Y.
+`frame(origin: (0, 0, 0.2), normal: (0, 0, 1), up: (0, 1, 0))` does not turn the part. So the
+default `up` of `pivot` is not +Y for a normal of +Z. The cheatsheet calls `pivot` sugar for
+`frame(origin:, normal:)` and does not name the turn.
+
+**What it costs.** Each gear was a quarter turn off. With 4 planets of 21 teeth, all the
+counts agreed by chance and the default was correct. Other designs had teeth inside teeth.
+
+**Proposed fix.** Let the seat of a default `up` keep +X and +Y for a normal of +Z, or
+report the turn.
+
+---
+
+## AF-139 — what the one-page gearbox pays for in lines
+
+**Kind:** missing features and defects, measured on one asset of 60 lines (2026-12-28)
 
 **STATUS — OPEN, untriaged.** The target was 45 lines. These are the causes, by cost.
 
-1. **A bevel on a cut profile is not reliable** (5 lines): AF-133 and AF-134.
+1. **A bevel on a cut profile is not reliable** (4 lines): AF-133 and AF-134.
 2. **A seat on a face takes one statement per part** (2 lines): AF-130 and AF-131.
 3. **A computed list of points does not exist** (2 lines): AF-26. The outline of a tooth
    is eight calls of `flank(…)`, because `polygon` takes no list from `map`. With one, the
    flank gets as many points as the author wants, for no more text.
 4. **A base coat hides the finishes of a unit** (1 line). `finish all with: steel` in the
    assembly also paints the parts of each `planet`, so the unit cannot keep its bronze.
-5. **Edge wear has no field** (0 lines here). The bevel is a face set of its own, and
-   `finish (faces from raw)` coats all the faces but the bevels. This gives a clean bright
-   edge. It cannot give chips, or a coat that thins out toward the edge (the geometry
-   fields of the composed-appearance plan, step 6).
+5. **Edge wear has no field and no selector** (0 lines, but a limit on the look): AF-136,
+   and the geometry fields of the composed-appearance plan, step 6.

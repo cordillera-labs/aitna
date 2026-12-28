@@ -1750,10 +1750,9 @@ asset = shape {
   Solid = …` then `faces from peg`), NOT an inline sub-expression. Provenance is
   tracked per-operand across the WHOLE boolean tree, so `faces from pipe` still
   resolves when `pipe` was unioned several ops before a later cut.
-- **Bright worn edges on a coated part:** name the solid BEFORE the bevel. The faces that a
-  `bevel` or `round` makes do not come from that solid, so a coat on `faces from` it leaves them bare:
-  `let raw: Solid = … |> extrude(0.2)` · `part body = raw |> bevel(0.004)` · `finish body with:bare_steel` ·
-  `finish (faces from raw) with:black_oxide`.
+- **Bright worn edges on a coated top:** `finish body with:bare_steel`, then
+  `finish (faces(body, normal:(0,0,1))) with:black_oxide`. A face selector leaves a 45° bevel out, so the
+  edge stays bare. `cylindrical` takes that bevel in, so do not coat the wall the same way.
 - **…and two operands that SHARE a base solid are not distinguishable.** Provenance is
   keyed on the source position of the node that INTRODUCED a face, so
   `let a = base |> move((-0.2,0,0))` and `let b = base |> move((0.2,0,0))` both resolve

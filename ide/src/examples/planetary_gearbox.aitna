@@ -27,8 +27,8 @@ planet = shape {
   let race = teeth * m / 4                       # the circle on which the rollers run
   part pin = screw(race * 0.83, 0.14)
   part rollers = radial(count: 17, radius: race, at: (0, 0, 0.066)) of { cyl(race / 6.2, 0.12) }
-  part wheel = cog(teeth, race * 1.17, 0.12)
-  joint mesh = spin wheel to:pivot((0, 0, 0.004)) -> a = turn
+  part wheel = cog(teeth, race * 1.17, 0.12) |> move((0, 0, 0.004))
+  joint mesh = spin wheel to:axis((0, 0, 1)) -> a = turn
   joint cage = spin rollers on mesh to:axis((0, 0, 1)) -> b = -turn * 5 / 12
 }
 
@@ -40,23 +40,21 @@ planetary_gearbox = shape {
   let sun_teeth = reach - teeth
   let ring_teeth = reach + teeth
   let rim = ring_teeth * m / 2 + 0.09
-  let stock: Solid = disc(1) |> extrude(0.16)   # its skin stays black, each cut is bright
-  let flange: Solid = stock |> scale((rim, rim, 1)) |> bevel(0.004)
-  let boss: Solid = stock |> scale((0.055, 0.055, 1)) |> bevel(0.004) |> move((0, 0, 0.006))
+  let boss: Solid = blank(0.055, 0.16) |> move((0, 0, 0.006))
   let bosses: Solid = weld(radial(count: planets * 2, radius: rim) of { boss })
-  part housing = (flange ∪ bosses) ∖ (gear(ring_teeth, 1.25, -0.1) |> extrude(1))
+  part housing = (blank(rim, 0.16) ∪ bosses) ∖ (gear(ring_teeth, 1.25, -0.1) |> extrude(1))
   part screws = radial(count: planets * 2, radius: rim) of { screw(0.03, 0.035) }
   part carrier = blank(rim - 0.12, 0.03)
-  part sun = cog(sun_teeth, sun_teeth * m / 4, 0.2)
+  part sun = cog(sun_teeth, sun_teeth * m / 4, 0.2) |> move((0, 0, 0.036))
   part train = radial(count: planets, radius: reach * m / 2) of { i: index ->
     planet(teeth: teeth, turn: -(clock + i * tau / planets) * ring_teeth / teeth) }
   attach screws to:((planar(normal: (0, 0, 1)) on housing) @ center)
   attach train to:((planar(normal: (0, 0, 1)) on carrier) @ center)
   joint orbit = spin carrier to:axis((0, 0, 1)) -> a = clock
-  joint drive = spin sun to:pivot((0, 0, 0.036)) -> b = clock * 2 * reach / sun_teeth
+  joint drive = spin sun to:axis((0, 0, 1)) -> b = clock * 2 * reach / sun_teeth
   finish all with: steel
   finish carrier with: cast
   finish train.wheel with: bronze
-  finish (faces from stock) with: cast
+  finish (faces(housing, normal: (0, 0, 1))) with: cast           # the bevels stay bright
   animate clock loop period: 24
 }

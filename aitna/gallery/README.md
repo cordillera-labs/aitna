@@ -28,7 +28,7 @@ geometry's arc-length U.
 
 ## One page
 
-- **planetary_gearbox** — a planetary gear stage in 62 lines, which shows how much the
+- **planetary_gearbox** — a planetary gear stage in 60 lines, which shows how much the
   combinators do. Two counts, `planets` and `teeth`, set the machine; the sun, the ring, the
   housing and the bolts follow from them.
   - **The teeth are true involutes at 25°.** `radial` makes a gear from one tooth, and the
@@ -36,10 +36,10 @@ geometry's arc-length U.
     faces the sun and no phase is necessary.
   - **One clock drives 10 joints.** The carrier orbits; the sun, each planet and each roller
     cage turn at the speed that gives rolling contact.
-  - **Worn edges come from the bevels:** the pieces of the housing come from one `stock`. The
-    black coat covers `faces from stock`, and each bevel and each cut stays bright steel.
-  - All 25 combinations review clean. At 250 random settings the clearance between the flanks
-    is 0.08 to 0.11 modules, from the 2-D outlines of the formula.
+  - **Worn edges come from the bevels:** the black coat goes on the flat top only, so each
+    bevel, each cut and the turned sides stay bright steel.
+  - All 25 combinations run without contact. At 250 random settings, slices of the built
+    meshes show a clearance between the flanks of 0.09 to 0.11 modules.
 
 ## Working machine
 
