@@ -6467,6 +6467,26 @@ still runs there. The `bpy` wheel on PyPI is Blender as a Python module, and
   One asset of `test_render_parity.py` takes about 80 to 110 s, with three
   assets at the same time on 4 cores.
 
+## The IDE compiles a preview that a `where` rule refuses (2026-12-28)
+
+No build stage evaluates a `where` rule. `compile.rs` skips the statement, and the
+checker folds each rule at the param DEFAULTS only (`W-WHERE-REST`, a lint, so it
+does not block). `check_module` takes no params. A preview value from a slider can
+therefore break a rule, and the model still builds with no message.
+
+To test a set of values, write them into a copy of the source with the
+`rewrite_param_defaults` endpoint and check that copy. The variation sheet does this
+for each cell (`ide/src/sheet/engine.js`, `judge`). The two calls take about 6 ms on
+a small asset. A rule of an imported shape at the values that its instance receives
+is not covered: the checker folds that shape at its own defaults.
+
+## An idle callback with no timeout can keep the compiler from loading (2026-12-28)
+
+The IDE loads the wasm bundle from `requestIdleCallback`. A machine that draws the
+viewport in software has no idle period, so the callback never ran and the page
+stayed at "loading compiler…". The browser suite saw it as `openExample` timeouts on
+a loaded machine. The call now has a 1 s timeout.
+
 ## Blender splits a quad at the first corner of its loop (2026-12-28)
 
 "The metrics are triangulation-invariant" is true for planar faces only. The two
@@ -6521,6 +6541,29 @@ and CPU time.
   additions, so 4,563 calls were 9 % of the instructions.
 - **Compare the PARTS of two rationals in a test, not the values.** The wire
   writes the numerator and the denominator, and `new_raw` does not reduce them.
+
+## A memo of `fn` calls: what an arguments-only key gets wrong (2026-12-28)
+
+Each point has a program in the tests of `aitna-core/src/fn_memo.rs`, and the
+arguments-only key gives a wrong result for each.
+
+- **`Num`'s `==` compares the f64 alone.** `1/10` and the INEXACT `0.1` are equal,
+  and `f(x) = 3 * x` gives `3/10` for one and an f64 for the other. `0.0` and
+  `-0.0` are equal too, and `atan2` tells them apart.
+- **Scope is dynamic in the Rust evaluator.** A free name of a shape-level `fn`
+  reads a caller's local before the shape's `let`. A block-local `fn` also
+  replaces the callee of a shape-level `fn` that the block calls.
+- **A kept call must still note its reads.** Without the note, a `let` that took a
+  kept result does not depend on the part it measures, and it stays at the old
+  place after the seat bake.
+- **The first read of a defaulted `param` notes nothing and the second read notes
+  the name.** `lookup` finds the memo entry on the second read. A replay must do
+  what the SECOND evaluation does.
+- **The committed corpus repeats 23 pure calls in 430 shapes.** It shows that the
+  memo changes no asset, and it does not test the memo. The random programs do.
+- **`error` text can hold a `Debug` dump whose order is random.**
+  `sem_cases/frameset_part_ring.aitna` prints a `HashMap` of a field's reduction
+  table, so two runs of ONE binary differ. Compare such a pair as a multiset.
 
 ## The corpus spells `axis(…)` in ONE way, so no gate saw a NAMED line fail (2026-12-28)
 
