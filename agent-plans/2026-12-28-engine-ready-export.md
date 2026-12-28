@@ -161,10 +161,17 @@ the palette gives 33 draws. Row 7 is the row that a generated mesh cannot pass.
 
 ## 6. Open questions
 
-- **Q1 — the default.** Does an export with no option keep today's counts? Proposal:
-  yes. The mesh goldens then stay as they are, and `--quality` is an explicit choice.
-- **Q2 — an authored count.** `bevel(r, segments: 8)` is part of the form, by the
-  2026-08-15 ruling. May a quality setting lower it? Proposal: no.
+- **Q1 — the default. RULED 2026-12-28 (Alex).** An export with no option keeps today's
+  detail. A lower detail is an option, and a HIGHER detail is an option too: a final
+  render of a CGI scene can use a very high triangle count. So `ε` has no upper limit on
+  detail by design; the export reports the count and the file size before a large write.
+- **Q2 — remove `segments:` and its alias `cuts:`?** They set a facet count on `bevel`
+  and `round`, and they are the only sample counts in the language. Detail does not
+  belong in the denotation, and no program in `aitna/` uses either word. Proposal:
+  remove both. `bevel` is then one flat cut, `round` is the exact arc, and the export
+  chooses its facets. The `sides` of a `prism` or an `ngon` stay, because a hexagon is a
+  form and not a detail level. This replaces the 2026-08-15 rider that an authored
+  count is denotation.
 - **Q3 — collision in Unity.** Which form do the two common importers read?
 - **Q4 — preset names.** `--quality low | medium | high` as names for three values of
   `ε`, relative to the size of the asset? A bolt and a crane cannot share a length.
