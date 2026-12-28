@@ -31,6 +31,7 @@ between two faces of a mesh whose source surface is known.
 | `sweep` | outline tangent × rail tangent, in the ring's frame | the caps, a corner of the rail or of the outline |
 | `revolve` | meridian tangent × the motion `ẑ × p` | the caps, a corner of the meridian |
 | `loft`, `skin` | outline tangent × ruling | a section of a `skin`, because each band is a separate ruled surface |
+| `loft([a, b, c, …])` | section tangent × the derivative across the sections, both from the exact formula (op-sem §3.4) | the caps, a corner of a section, and each section when `ruled: true` |
 | `shell`, `offset` of a sheet | the child's normals on the moved copy | the rim |
 | `chamfer`, `bevel` with one segment | a flat cut. Over a round rim it is a cone band, with the bisector of the two face normals at each end | both long edges, and the corner face |
 | `round`, `bevel` with more segments | the arc: at each edge of the band the normal of the source face, inside it the angle-weighted mean of the band's facets; a corner of equal radii is part of a ball, and has the normal of that ball | — |

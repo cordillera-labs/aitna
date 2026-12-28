@@ -1978,9 +1978,9 @@ def test_loft_sheet_and_chart():
             (PASS if vol > 0 else FAIL).append(f"loft through {nm}: faces outward")
 
     # B-LOFT-CROSS: the wall of a list whose last section goes back through the others
-    for nm, z, want in (("crosses itself", 0.5, True), ("is clean", 3, False)):
-        src = (f"t = shape {{\n  part p = loft([{d('disc')}, "
-               f"disc(0.45) |> move((0, 0, {z}))])\n}}")
+    for nm, r, z, want in (("crosses itself", 0.5, 0.5, True), ("is clean", 0.3, 2, False)):
+        src = ("t = shape {\n  part p = loft([disc(0.4), disc(0.4) |> move((0, 0, 1)), "
+               f"disc(0.2) |> move((0, 0, 1.02)), disc({r}) |> move((0, 0, {z}))])\n}}")
         objs = build(src)
         Rnd.PROGRAM = _parse(src)
         got = "B-LOFT-CROSS" in {a["code"] for a in Rnd.geo_review(

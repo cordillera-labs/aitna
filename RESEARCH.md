@@ -6718,3 +6718,19 @@ Measured on one Rust binary, over the whole corpus with `grammar_freeze.ir_equiv
 This is the cause of the standing mismatches in the native CLI job (issue #2): the job
 ran the Python 3.10 of Ubuntu 22.04. The job now installs 3.12. A new corpus asset with
 a mark on a curve failed that job before, although both kernels agreed.
+
+## A new IR major must not switch off the exact wire (2026-12-28)
+
+`AssetIR::try_to_wire` ran `wire6::emit` when `aitna_ir == 6`. The bump to 7 stopped it,
+and the Rust wire then held the in-memory `$x` side records and no matrix chain. The
+wire tests of Python were green, because the Python writer has no such test. The byte
+comparison of the two kernels showed it at once. The test is now `>= 6`. At the next
+major, search for a comparison with the present one before you change the constant.
+
+## `transform_pieces` refuses a `Cubic` under a non-uniform scale (2026-12-28)
+
+A polynomial piece is closed under every affine map, and the refusal is only for an
+`Arc`. But the function tests the whole list for a curved piece, so a `Cubic` or a
+`QuadBez` alone is refused too. Its callers want that: they measure arc length, and a
+non-uniform scale changes the fractions. `loft._baked` needs the map alone, so it has
+its own five lines. An `Arc` keeps its angles there, and `u` and `v` hold the ellipse.

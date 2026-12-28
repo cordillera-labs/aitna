@@ -2907,3 +2907,11 @@ instance does not share its memory with the build worker. A design whose realize
 or `B-ZFIGHT` takes longer than 30 s (`coral_heatsink`, `scatter_dist_probe`) gets
 "review not run", and the pill says so. **Exit:** the stage caches of the live-edit
 plan, step 3.
+
+## `@ center` of a TWO-section solid loft is a point of its wall (2026-12-28)
+
+`loft(disc(0.4), disc(0.4) |> move((0, 0, 1))) @ center` is `(-0.4, 0, 0.5)` in both
+kernels. Op-sem §3.4 says that `@ center` of a Solid is its centroid. Both evaluators
+call each `Loft` a surface value, and read the middle of its chart. A loft through three
+or more filled sections (`LoftN`) gives the centroid. **Exit:** use the same test,
+`is_solid_loft`, for `Loft` in both kernels, and review the goldens that move.
