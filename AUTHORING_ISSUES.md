@@ -1939,8 +1939,8 @@ One `mesh_equiv` golden moved as well, with Alex's approval: `maintenance_gantry
 `upper__arm__service__inspection_flap`. The old golden held the flap 1.2 above its
 bracket, where the defect left it. Both kernels now put it on the bracket.
 
-**OPEN: the head of `work_lamp` is 0.37 from its hinge.** `B-SEAT` now reports it. The
-asset is not repaired.
+The head of `work_lamp` was 0.37 from its hinge, and the flap of `maintenance_gantry` cut
+into its bracket. Both assets have a new design (2026-12-28), and neither fault is left.
 
 **OPEN, and silent:** a port that is hand-built from literals names no part, so
 its payload stays with the instance as a whole. No diagnostic says so.
@@ -2580,6 +2580,13 @@ now runs in the frame the author wrote, and the pose applies to the result
 boolean"). Still open: two operands that EACH carry the turn, `(a |> roty(t)) ∖ (b
 |> roty(t))`, have no common authored frame.
 
+That spelling is PARTLY closed by the exemption for the kernel's own output
+(DECISIONS, "The kernel's own output skips the crossing test"). Seven angles were
+tried with the collar. Five now export a closed mesh, whose volume is that of the
+unturned part to 7 digits, and the review gives `W-SELF-CROSS` (0.7e-6 to 1.3e-6 deep, 564 to 1174
+pairs): the slivers are still there. The angles 0.3 and 1.1 still stop, with `boolean
+operand a is not a closed oriented surface`.
+
 ```
 x = shape {
   let bell = (cone(0.075, 0.1, 0.02) |> move((0, 0, -0.05))) ∖ (cone(0.07, 0.094, 0.0144) |> move((0, 0, -0.053)))
@@ -3047,6 +3054,36 @@ Each one is legal, and each one gives a wrong or a surprising result.
 
 ---
 
+## AF-76 — four things found while two corpus models got a new design
+
+**Kind:** mixed, one repro each · found with `work_lamp` and `maintenance_gantry`
+(2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+**1. `fill` does not realize.** Both checkers accept `part a = fill(∂ cube(1))`, the
+example of the cheatsheet. Rust drops the part (`EvalError: unsupported head 'fill'`), and
+the Python build gives 0 parts. There is also no way to turn a `polyline` meridian into a `Solid`: a
+closed `revolve` is a `Surface`, so no boolean accepts it.
+
+**2. A mount on `@ center` moves when the host grows.** A ring mounted on the underside of a
+lamp base was concentric. A cord joined to the base on one side then moved the ring by
+0.05, because `planar(…) on base @ center` is the centre of the bounding box. No
+diagnostic said so. Only a render showed it.
+
+**3. A lens through a tilted face is refused in Rust.** A cone and a coaxial cylinder that
+passes through its end face, both turned by `roty(pi / 2 + 0.45)`: the union of two such
+pairs with other solids gives `boolean operand a self-intersects` at 7 of 11 positions
+along Z. The kernel stores float32, so the tilted end face is not flat. The same pair on a
+cardinal axis passes at all 11.
+
+**4. Two rules do not see a relation inside a nested instance.** `B-LOOSE` reports two parts
+that an `attach` or a joint of the sub-shape relates. The id of an anchor two instances
+down also differs: `upper::arm::service::pin_ax` in Python, and
+`upper::arm__service__pin_ax` in Rust. `ir_equiv` fails on it.
+
+---
+
 ## AF-90 — `round(r)` on a flat region gives sharp corners
 
 **Kind:** silent wrong output, both kernels · found while `loft` learned to read rounded
@@ -3361,3 +3398,31 @@ clock, so the asset keeps it and pays 2 s.
 
 **Proposed fix.** Read the materials of a key from the same memo as its joints. The material
 pass can also wait until after the first frame.
+
+---
+
+## AF-150 — Python shares one material between the copies of a named sub-assembly
+
+**Kind:** Python evaluator, silent · (2026-12-28)
+
+```
+import "lib/piston_ram" as pr
+x = shape {
+  let v = pr.strut()
+  part p = linear(count: 2, offset: (0.5, 0, 0)) of { v }
+}
+```
+
+With `of { pr.strut() }`, both kernels give each copy its own `mid`. With the `let`,
+Python gives both copies the `mid` of the first, and Rust does not. The colours are
+the same. The difference is the number of GLB material slots.
+
+`test_naming_law` finds it on `portal_harbor_crane` (`part rams`), but only when the
+random sample picks that site, so the Python gate fails on some runs. Replay:
+`python3 -m aitna.test_naming_law --seed=3430152730`.
+`solar_concentrator` (`part side_rams`) has two more sites of this kind. The sample depends
+on the corpus, so a seed is valid for one state of the corpus only. `--full` finds all three.
+
+**Probable cause, not proved.** Python evaluates the `let` once and reuses the value,
+materials included. **Proposed fix.** Decide which grouping `spec/aitna_asset_ir.md`
+means, then make the two kernels agree.

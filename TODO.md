@@ -17,7 +17,8 @@ params. `rust/aitna-cli/tests/solar_concentrator.rs` reflects the sun on each fa
 GLB and asks that the ray enters the receiver. AF-100 to AF-110 file what the asset exposed.
 The first frame in the browser takes 5.7 s, and the target was 2 s. Open, for a ruling:
 **AF-101**, the still parts of a scene compile 36 times for one edit, and **AF-110**, the
-glow that reads the clock compiles each key again (2 s of the 5.7 s). **AF-100** is the cheap one to fix
+glow that reads the clock compiles each key again (2 s of the 5.7 s).
+With the build of `perf/first-frame-before-tracks` the asset draws in 1.0 s, and it moves after 5.2 s. **AF-100** is the cheap one to fix
 first: `max(a, b, c)` drops `c` with no message.
 
 ## 2026-12-28 — the naming law (branch `fix/naming-law`)
@@ -413,7 +414,7 @@ all until `B-OVERSEAT` is built.
    also takes `grammar_freeze/clash_divergences.json` and the `not_run` rows.
    The severity table is proposed in
    [agent-plans/2026-12-28-review-code-severity.md](agent-plans/2026-12-28-review-code-severity.md)
-   and waits for a ruling (one open question: `B-FLOAT`).
+   and RATIFIED 2026-12-28 (`B-FLOAT` becomes `W-FLOAT`). Next: the sweep.
 1. ~~**`B-CLASH`**~~ **BUILT 2026-12-28** (`review/clash.rs`; DECISIONS,
    "`B-CLASH` in the Rust core"). The CLI, the wasm
    module and the IDE run it at both motion tiers, and `Review::not_run` announces
