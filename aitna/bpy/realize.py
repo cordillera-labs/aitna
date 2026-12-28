@@ -2614,9 +2614,55 @@ def _rounded_region(g, mat):
     return _obj_from_bm(bm, "round")
 
 
+# How far the squared length of an axis of a frame can be from 1. A chain of turns, or an axis
+# that the source gives to a few digits, is not exact.
+_UNIT_EPS = 1e-6
+
+# How far two unit axes can lean. A frame of a sampled chart takes `v` along a chord of a facet
+# and the normal from the surface, so they lean by half a step: `π/48 = 0.0654` (AF-210). That
+# is no scale.
+_LEAN = 0.1
+
+
+def _keeps_lengths(mat):
+    """Does `mat` keep a length? A scale changes the length of an axis of its linear part `M`,
+    or makes the axes lean. The entries of `Mᵀ·M` hold both."""
+    m = mat.m
+
+    def dot(i, j):
+        return sum(m[4 * k + i] * m[4 * k + j] for k in range(3))
+    return all(abs(dot(i, i) - 1.0) <= _UNIT_EPS for i in range(3)) \
+        and all(abs(dot(i, j)) <= _LEAN for i, j in ((0, 1), (0, 2), (1, 2)))
+
+
+def _holds_length(g):
+    """Does the node `g` hold a length that its arm applies to realized vertices: a height, a
+    thickness, an offset, a width, a blend radius, a gap? `round` of a flat region is not
+    one: its arm rounds the exact outline in the frame of the node."""
+    t = type(g).__name__
+    if t == "Weld":
+        fillets = []
+        _weld_leaves(g, [], fillets)
+        return any(f > 0 for f in fillets)
+    return t in ("Extrude", "Shell", "Offset", "Smin", "Fracture") \
+        or t == "Bevel" and not _loft.is_rounded(g)
+
+
 def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
     mat = mat or G.Mat4()
     t = type(g).__name__
+
+    # A length is a number of the frame of its node, so a scale above the node scales it. The
+    # arms below apply it to vertices that `mat` already moved. That is the same thing only
+    # when `mat` keeps every length.
+    if _holds_length(g) and not _keeps_lengths(mat):
+        with _own_field() as field:
+            obj = _realize_dispatch(g, None, operand)
+        if obj is not None:
+            _ensure_tex(obj)
+            _xform_mesh(obj, mat)
+        _posed_field(field, mat)
+        return obj
 
     if t == "Prim":
         loc = []

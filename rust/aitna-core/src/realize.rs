@@ -2580,7 +2580,15 @@ fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 ///
 /// Returns `None` on any recognition failure, which is the caller's signal to
 /// run the 3-D fold unchanged.
+///
+/// The height of the slab is a length of the group's frame, so a scale in `mat` moves the
+/// finished solid (see `realize_dispatch`).
 fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
+    if !keeps_lengths(mat) {
+        let mut m = compose_same_slab_group(items, &Mat4::IDENT)?;
+        m.transform(mat);
+        return Some(m);
+    }
     if items.len() < 2 {
         return None;
     }
@@ -2885,8 +2893,7 @@ fn place_tex(out: Option<Mesh>, place: bool, mat: &Mat4, p: &Mat4) -> Option<Mes
 /// triangles: `cone ∖ cone` gave 1166 triangles for 380, with more than 1000
 /// crossings (RESEARCH, "A turn breaks the coincident faces of a boolean").
 ///
-/// The scale stays inside, because a child can hold a length that the matrix does
-/// not scale (`offset`, `bevel`, `shell`).
+/// The scale stays inside, so that the pose is a rigid motion.
 fn authored_frame(mat: &Mat4) -> Option<(Mat4, Mat4)> {
     let l = |r: usize, c: usize| mat.m[4 * r + c];
     if (0..3).all(|r| (0..3).filter(|&c| l(r, c) != 0.0).count() <= 1) {
@@ -2931,7 +2938,58 @@ pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     Ok(out)
 }
 
+/// How far the squared length of an axis of a frame can be from 1. A chain of turns, or an
+/// axis that the source gives to a few digits, is not exact.
+const UNIT_EPS: f64 = 1e-6;
+
+/// How far two unit axes can lean. A frame of a sampled chart takes `v` along a chord of a
+/// facet and the normal from the surface, so they lean by half a step: `π/48 = 0.0654`
+/// (AF-210). That is no scale.
+const LEAN: f64 = 0.1;
+
+/// Does `mat` keep a length? A scale changes the length of an axis of its linear part `M`,
+/// or makes the axes lean. The entries of `Mᵀ·M` hold both.
+fn keeps_lengths(mat: &Mat4) -> bool {
+    let l = |r: usize, c: usize| mat.m[4 * r + c];
+    (0..3).all(|i| {
+        (0..3).all(|j| {
+            let d: f64 = (0..3).map(|k| l(k, i) * l(k, j)).sum();
+            if i == j { (d - 1.0).abs() <= UNIT_EPS } else { d.abs() <= LEAN }
+        })
+    })
+}
+
+/// Does the node `g` hold a length that its arm applies to realized vertices: a height, a
+/// thickness, an offset, a width, a blend radius, a gap? `round` of a flat region is not
+/// one: its arm rounds the exact outline in the frame of the node.
+fn holds_length(g: &Geo) -> bool {
+    match g {
+        Geo::Extrude { .. }
+        | Geo::Shell { .. }
+        | Geo::Offset { .. }
+        | Geo::Smin { .. }
+        | Geo::Fracture { .. } => true,
+        Geo::Bevel { .. } => !crate::loft::is_rounded(g),
+        Geo::Weld { .. } => {
+            let (mut leaves, mut fillets) = (Vec::new(), Vec::new());
+            weld_leaves(g, &mut leaves, &mut fillets);
+            fillets.iter().any(|f| *f > 0.0)
+        }
+        _ => false,
+    }
+}
+
 fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    // A length is a number of the frame of its node, so a scale above the node scales it.
+    // The arms below apply it to vertices that `mat` already moved. That is the same thing
+    // only when `mat` keeps every length.
+    if holds_length(g) && !keeps_lengths(mat) {
+        let mut out = realize_dispatch(g, &Mat4::IDENT)?;
+        if let Some(m) = out.as_mut() {
+            m.transform(mat);
+        }
+        return Ok(out);
+    }
     match g {
         Geo::Prim { kind, params, .. } => {
             let mut m = bm_prim(kind, params)?;

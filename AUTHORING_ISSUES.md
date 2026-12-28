@@ -3309,7 +3309,12 @@ means, then make the two kernels agree.
 
 **Kind:** both kernels, SILENT · found in the rebuild of `night_runner` (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28), with AF-137, the same defect found again.** A `scale` now scales every
+length of the value below it, in both kernels (spec §3.2). `extrude`, `thicken`, `shell`, `offset`,
+`bevel`, `round` of a solid, `smoothmin`, the `fillet:` of a `weld` and the `gap:` of a `fracture` had
+the defect. `scale_lengths.rs` and `test_geo.py::test_scale_lengths` hold one table of 16 programs and
+4 scales. Two corpus assets changed: `debris_field` (`rocks`, volume −2.8 %) and `cobble_tile`
+(`cobbles`, −0.2 %), because each stone is a beveled solid that `scatter` scales.
 
 ```
 x = shape {
@@ -3325,7 +3330,7 @@ extrude distance. The Blender reference gives the same meshes, so no
 differential gate can see it. The checker reports nothing.
 
 **Proposed fix.** Apply a scale to the solid that `extrude` makes, in both kernels.
-Until then, scale the profile and write the distance.
+Before the fix, the way around was to scale the profile and write the distance.
 
 ## AF-81 — `finish part.front` on a curved panel paints a part of the front
 
@@ -3415,3 +3420,32 @@ harvest now passes `base_dir`. No CI job runs this gate, so nobody saw it.
 
 **Proposed fix.** Run `grammar_freeze/texture_equiv.py --gate` in CI, with numpy installed: without it
 the gate takes more than 10 minutes.
+
+---
+
+## AF-210 — a `Frame` of a swept tube is not orthogonal, so it shears the part it poses
+
+**Kind:** wrong geometry, small and silent · the value layer, both kernels · found with AF-137
+(2026-12-28)
+
+**STATUS — OPEN, untriaged.**
+
+```
+t = shape {
+  let h: Surface = tubular on (sweep(disc(0.2)) along circle(1))
+  part p = quad(0.05, 0.05) |> extrude(0.1) |> align(h @ (0.25, 0.5))
+}
+```
+
+The three axes of the frame are unit vectors, but `v̂·n̂` is 0.0654 and `û·n̂` is 0.0043. A frame of a
+sphere, of a cylinder or of a plane is exact. 0.0654 is `π/48`, half a step of the 48 steps of a
+circle: `v̂` is the chord of a facet, and `n̂` is the normal at its start. `align` then shears the part
+by 3.7°, so a box on a tube is not a box. In the corpus, `orbital_ring` (`pods`) and
+`inner_track_ring` (`guide_pads`) lean by 0.0654, `banked_racetrack` (`lights`) by 0.0436 and
+`console` (`indicator_row`) by 0.0161.
+
+The realizers allow for it: `keeps_lengths` does not read a lean below 0.1 as a scale.
+
+**Proposed fix.** Keep `n̂` and make the two tangents orthogonal to it, where the chart mints the
+frame. The matrices of the wire and the goldens of these four assets then move. The limit `LEAN` of
+`keeps_lengths` falls to a rounding error.

@@ -6212,6 +6212,54 @@ def test_revolve_offaxis_and_angled():
         FAIL.append(f"revolve-offaxis/angled: raised {type(exc).__name__}: {exc}")
 
 
+def test_scale_lengths():
+    """A `scale` scales every length (AF-137): the law is `x |> scale(s) = S·x`, so the
+    volume of the scaled part is `|det S|` times the volume of `x`, and its box is the
+    scaled box. `rust/aitna-core/tests/scale_lengths.rs` holds the same table."""
+    parts = (
+        ("extrude", "disc(0.2) |> extrude(1)"),
+        ("extrude down", "quad(0.4, 0.3) |> extrude(-0.6)"),
+        ("thicken", "disc(0.2) |> thicken(0.4)"),
+        ("bevel", "cube(1) |> bevel(0.2)"),
+        ("round", "cube(1) |> round(0.2)"),
+        ("selective bevel",
+         "sel |> bevel(∂ (planar(normal: (0, 0, 1)) on sel), radius: 0.2)"),
+        ("shell", "cube(1) |> shell(0.2)"),
+        ("offset", "cube(1) |> offset(0.2)"),
+        ("offset of a region", "quad(1, 1) |> offset(0.2) |> extrude(0.5)"),
+        ("round of a region", "quad(1, 1) |> round(0.2) |> extrude(0.5)"),
+        ("smoothmin", "smoothmin(sphere(0.5), sphere(0.5) |> move((0.6, 0, 0)), k: 0.3)"),
+        ("weld fillet",
+         "weld(group([cube(0.6), cube(0.6) |> move((0.3, 0.3, 0.3))]), fillet: 0.1)"),
+        ("fracture gap", "cube(1) |> fracture(dist: grid, nx: 2, ny: 2, nz: 1, gap: 0.1)"),
+        ("cut of an extrude", "cube(1) ∖ (disc(0.2) |> extrude(1))"),
+        ("cut by a slab group",
+         "cube(1) ∖ weld(radial(count: 3, radius: 0.25) of { quad(0.3, 0.1) |> extrude(0.4) })"),
+        ("two lengths", "quad(1, 1) |> extrude(0.6) |> bevel(0.1)"))
+
+    def measure(e):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            f"t = shape {{\n  let sel: Solid = cube(1)\n  part p = {e}\n}}"), {})
+        me = objs[0].data
+        me.calc_loop_triangles()
+        vs = [tuple(v.co) for v in me.vertices]
+        vol = sum(me.vertices[t.vertices[0]].co.dot(me.vertices[t.vertices[1]].co.cross(
+            me.vertices[t.vertices[2]].co)) for t in me.loop_triangles) / 6
+        return vol, [(min(c), max(c)) for c in zip(*vs)]
+
+    for nm, e in parts:
+        vol, box = measure(e)
+        for s in ((0.5, 0.5, 0.5), (3, 3, 3), (1, 1, 0.5), (0.5, 0.75, -2)):
+            got, gbox = measure(f"({e}) |> scale({s})")
+            want = vol * abs(s[0] * s[1] * s[2])
+            wbox = [tuple(sorted((a * k, b * k))) for (a, b), k in zip(box, s)]
+            ok = abs(got - want) <= 1e-4 * abs(want) and all(
+                abs(g - w) < 1e-5 for p, q in zip(gbox, wbox) for g, w in zip(p, q))
+            (PASS if ok else FAIL).append(
+                f"scale {s} of {nm}: volume {got}, want {want}; box {gbox}, want {wbox}")
+
+
 def test_texture_space_follows_placement():
     # R13/R18: an instance pose is a PLACEMENT, so the `aitna_tex` attribute
     # (the texture-space position every texture mapping reads) leaves it out.
@@ -6325,6 +6373,7 @@ def test_boolean_texture_space():
 
 def main():
     test_boolean_texture_space()
+    test_scale_lengths()
     test_texture_space_follows_placement()
     test_charted_marks()
     test_relief_fuzz()

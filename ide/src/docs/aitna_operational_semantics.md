@@ -152,6 +152,14 @@ table is brief §3.3; this section states the ones the checker decides):
 Γ ⊢ a |> scale … : S{Φ \ {Field}}       (keep Faces/Edges/Planar/Closed; DROP Field)
 ```
 
+**A transform moves the whole denotation.** `⟦a |> scale(s)⟧ = S·⟦a⟧`, where `S` is the linear map of
+`s`. So a scale also scales each length that `a` holds: the height of an `extrude`, the thickness of a
+`thicken` or a `shell`, the distance of an `offset`, the size of a `bevel` or a `round`, the radius of
+a blend, and the `gap:` of a `fracture`. `disc(1) |> extrude(1) |> scale(2)` is 4 wide and 2 high. For
+a solid, `volume(a |> scale(s)) = |det S| · volume(a)`. Under a non-uniform scale such a length has one
+value for each direction: `cube(1) |> bevel(0.1) |> scale((1, 1, 2))` has chamfers that are twice as
+high as they are wide. To keep a length, write it after the `scale`.
+
 Each transform requires its arguments: `rotate` takes two, each other transform takes
 one, and `scale` takes one factor or one VECTOR of factors. `extrude` requires its
 height. The checker refuses a missing argument, and the evaluator refuses it with the

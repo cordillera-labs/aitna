@@ -141,6 +141,8 @@ rotate(a, <frame>)           lid |> rotate(deg(30), hinge_seat)  rotate about th
                             (pivot = F.origin, axis = F.normal — the same (pivot, axis) a joint reads;
                             "seat here, tilted a off the face normal" is one call, no trig)
 scale((x,y,z))                part |> scale((1,1,2))            uniform keeps Field; non-uniform drops it
+                            scales the LENGTHS too: extrude(1) |> scale(0.5) is 0.5 high, and a bevel shrinks.
+                            To keep a length, write it after: scale(0.5) |> bevel(0.01)
                             transforms act on ANY geometry value — a Path too:
                             circle(0.021) |> scale((1, 1.9, 1)) is an ellipse rail (an oval link's sweep path)
 align(<frame>)            arm |> align(dock @ center) pose AT a frame (orient +Z→n̂ AND translate), NO parenting

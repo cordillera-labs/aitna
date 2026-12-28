@@ -6853,8 +6853,7 @@ A larger tolerance is not the fix. `manifold-rust` 0.9.2 imports an f32 mesh wit
 f64 epsilon (`from_mesh_gl` passes `use_single = false`). With the float32 tolerance set by hand, the crossings and the genus stay the same.
 
 The fix is the frame: `realize.rs::authored_frame` runs the boolean without the turn and
-poses the result. The uniform scale stays inside, because `extrude`, `offset`, `bevel`
-and `shell` hold a length that the matrix does not scale.
+poses the result. The uniform scale stays inside, so that the pose is a rigid motion.
 
 ## One compile for all the keys of a coupled channel: where a param hides (2026-12-28)
 
@@ -6928,3 +6927,22 @@ close together that the weld of `mesh_metrics` merged them, and `mesh_equiv` rep
 The cure is in the asset: move the cutter off the lattice. The pocket is 0.0073 of a
 station longer than the lens at each end, and its long edges lie between two mesh lines
 of the skin. Do not read such a report as a defect of the Rust kernel.
+
+## A length in a node belongs to the frame of that node (2026-12-28)
+
+Both realizers push the matrix `M` of a transform down to the leaves. The arm of `extrude`,
+`thicken`, `shell`, `offset`, `bevel`, `round`, `smoothmin`, `weld(fillet:)` or `fracture` then
+applies its length to vertices that `M` already moved. That is right only when `M` keeps every
+length. Under a scale, `disc(1) |> extrude(1) |> scale(2)` gave a solid 4 wide and 1 high, while its
+ports, its charts and its box in the value layer were 2 high.
+
+No differential gate saw it, because both kernels had the defect. A METAMORPHIC test sees it: the
+volume of `x |> scale(s)` is `|det S|` times the volume of `x`. Such a law needs no reference.
+
+The fix is at the top of `realize_dispatch`: under a scale, a node that holds a length is built in
+its own frame, and `M` moves the result. A new node that holds a length must go into `holds_length`
+(Rust) and `_holds_length` (Blender). `compose_same_slab_group` has the same test, because it makes
+its extrusion outside the dispatcher.
+
+Do not test for `MᵀM = I`. A frame of a swept tube has unit axes that lean by up to `π/48` (AF-210).
+Such a frame is no scale, and four corpus assets have one.
