@@ -1654,8 +1654,10 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
                              ((_copy_idx(n, array), ob) for n, ob in by_name.items()
                               if n.startswith(array + "__") and n.endswith("__" + sub))
                              if ci is not None)
+            if not matches:                # a plain instance has no copy index
+                matches = [(0, ob) for ob in owned(f"{array}__{sub}")]
             if not matches:
-                print(f"  ! finish: no sub-part '{sub}' under array '{array}' — a "
+                print(f"  ! finish: no sub-part '{sub}' under '{array}' — a "
                       f"single-part instance flattens to one solid, so finish "
                       f"'{array}' itself (skipped)")
             for ci, ob in matches:
