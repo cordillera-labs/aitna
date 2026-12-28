@@ -424,6 +424,28 @@ These cases are part of the lexer-equivalence corpus (§6 item 1).
 > longer parser stop-words, the `IDENT =` lookahead is gone, and whitespace
 > around `-` carries no meaning (see §3.6).
 
+### 1.7 Depth limits (AF-146, 2026-12-28)
+
+A front end refuses a program over either limit with `E-PARSE`, before it builds a
+tree. The message states the depth and the limit, and the location is the first token
+over the limit.
+
+| Limit | Value | What counts |
+|---|---|---|
+| open brackets | 64 | the `(`, `[` and `{` that are open at one token |
+| operators | 500 | the greatest operator depth of one expression |
+
+The **operator depth** of a stretch of tokens between two separators (`,` or a `NEWLINE`)
+is the number of its operators plus the depth of its deepest operand. An operator is each
+operator token of §1.3 except `:` and `=`, and each of the words `union`, `intersect`,
+`difference`, `boundary`, `of`, `on`, `along`, `from` and `with`. A bracket pair adds one
+level to its operand, plus the depth of what it holds, and each further pair on the same
+operand adds one more. So the depth is an upper bound of the depth of the tree.
+
+Every pass over a tree recurses once per level, so a front end without a limit ends with
+a stack overflow. The deepest corpus program has 12 open brackets and 24 operators.
+Both kernels must run each pass on a program AT both limits.
+
 ---
 
 ## 2. Compilation units

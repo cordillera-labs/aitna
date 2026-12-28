@@ -252,8 +252,8 @@ def clash_pins(tier: str) -> dict:
 
 # The two finish codes, together. `finish_errors` on the Rust side excuses
 # exactly these and nothing else: the port declines a construct the reference
-# paints (a `tubular` selector, a relief-sugar target the wire cannot narrow, a
-# pre-join array cycle), so it has NO answer about that finish. Every geometry
+# paints (a `tubular` selector, a relief-sugar target the wire cannot narrow),
+# so it has NO answer about that finish. Every geometry
 # code still grades on such an asset, because none of them reads a finish.
 FINISH_CODES = ("W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS")
 
@@ -281,7 +281,8 @@ DIVERGENCE_REASONS = {
         "midpoints of the mesh's own cap diagonals, and the two kernels triangulate "
         "a cap differently. A dense sampling of the shared volume says that every "
         "pinned row is a true clash, so the silent side misses it. Measured on "
-        "`hexapod` (`shin` in `thigh`, threshold 0.0062): the true depth goes from "
+        "the first `hexapod` (`shin` in `thigh`, threshold 0.0062; replaced on "
+        "2026-12-28, so it has no pin now): the true depth goes from "
         "0.0102 to 0.0178, the reference reads 0.0166 and the port 0.0129. On "
         "`chain_tentacle` (threshold 0.0070) it goes from 0.0400 to 0.0541, the "
         "port reads 0.0494 and the reference 0.0443. The exit is the true depth in "

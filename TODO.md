@@ -14,10 +14,25 @@ backlog, oldest entries last.
 
 A powered iris on the mechanism library. `rust/aitna-cli/tests/iris_hatch.rs` measures the
 seal, the free hole, the pins in their slots and the blade clearance, and reviews random
-settings (`AITNA_IRIS_SETTINGS=200` for the long run). Open: AF-120 to AF-129 and AF-180 to AF-183. **AF-123**
+settings (`AITNA_IRIS_SETTINGS=200` for the long run). Open: AF-120, AF-122 to AF-129 and AF-180 to AF-183. **AF-123**
 decides the first frame of each asset that stamps a rigged unit: 1.0 s without the
-animation compiles, several seconds with them. **AF-121** makes glass opaque in the IDE,
-so the glass cover of the hatch (`cover: 2`) is not the default.
+animation compiles, several seconds with them. Next: make the glass cover (`cover: 2`)
+the default. AF-121 kept it out, and that defect is fixed.
+
+## 2026-12-28 — the hexapod as a showcase (branch `feat/hexapod-showcase`)
+
+`aitna/eval/programs/hexapod.aitna` is rebuilt: solved leg kinematics, two library rams per
+leg, a moving track. `rust/aitna-cli/tests/hexapod.rs` measures the gait on the meshes. It
+exposed AF-110 to AF-118. #83 fixed AF-111, the slow first frame. AF-118 is half fixed. One
+open entry limits the asset: **AF-112**, an exported clip runs the track backwards in the last
+1/24 of the loop.
+
+## 2026-12-28 — `hull` over any set of points (`feat/hull`)
+
+`hull` is in the Rust kernel, and it takes solids, flat regions, paths and points (AF-170,
+op-sem §3.6). The rule that decides between a flat region and a solid is ratified, and
+`flat: true` states a flat hull where the text does not show it (DECISIONS, "`hull` takes any
+set of points"). `hull(a, b)` and `hull([a, b])` are one form (ruled).
 
 ## 2026-12-28 — QUEUED: wood grain, then furniture (composed-surface plan, steps 6, 9, 10)
 

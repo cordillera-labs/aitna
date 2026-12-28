@@ -347,8 +347,6 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'genus'): _BEV_R3,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'probe_dist'): _BEV_R3,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'volume'): _BEV_R3,
-    ('aitna/eval/programs/hexapod.aitna', 'body', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/hexapod.aitna', 'body', 'volume'): _BEV_R1,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'components'): _BEV_R3,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'euler'): _BEV_R3,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'genus'): _BEV_R3,

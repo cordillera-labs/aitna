@@ -1,41 +1,733 @@
-# Six-legged walker robot.
-# A single `drive` param animates all six legs; each leg is phase-offset
-# by k*(tau/6) so the robot walks with a tripod gait from one clock.
-# ── Leg sub-shape ────────────────────────────────────────────────────────────
-# The leg is modeled about its own origin (the hip joint, sitting on the
-# body rim).  `phase` is the driving angle (0..tau); both hip and knee are
-# coupled DOFs so `animate drive` inside hexapod carries the whole rig.
-leg = shape {
-  param phase: angle in 0..tau = 0
-  # segments (thigh hangs downward from origin, shin continues further down)
-  let thigh_length: distance = 0.32
-  let shin_length: distance = 0.28
-  let segment_r: distance = 0.055
-  fn gait(p: angle): angle = sin(p) * 0.45
-  part thigh = cyl(segment_r, thigh_length) |> move((0, 0, -(thigh_length / 2)))
-  part shin = cyl(segment_r * 0.85, shin_length) |> move((0, 0, -(thigh_length + shin_length / 2)))
-  # hip lifts the whole leg up/down (rotation about X at the origin)
-  anchor hip_axis = axis(segment((-0.06, 0, 0), (0.06, 0, 0)))
-  # knee swings the shin; sits at the base of the thigh
-  anchor knee_axis = axis(segment((-0.05, 0, -thigh_length), (0.05, 0, -thigh_length)))
-  # hip: lift (~sin wave)
-  joint hip_lift = hinge thigh to:hip_axis -> lift = gait(phase)
-  # knee: swing — lags the hip by a quarter turn for a natural step
-  joint knee_swing = hinge shin on hip_lift to:knee_axis -> swing = gait(phase - tau / 4)
-  animate phase loop period: 1.6 ease: sine.inOut
+# HEXAPOD - a six-legged inspection walker on a proving track.
+#
+# One unit is 1 m. The machine looks along +Y, +X is its right side, +Z is up. It
+# walks on the spot and the ground moves, so the view holds still and the loop closes.
+#
+# ONE CLOCK, ONE EXPRESSION. `drive` is one gait cycle. `legs` is one `map` of six
+# copies of `leg`, and copy k gets `drive + k * pi`. The copies go round the body, so
+# every second leg is in step: a tripod gait. `look` is the clock of the head.
+#
+# FROM THE FOOT TO THE JOINTS. A leg states where its foot is and solves for the rest:
+#   THE PATH     `along_at` and `lift_at` give the place of the ankle at a phase. In the
+#                stance it runs back at the speed of the slats. In the swing it lifts,
+#                and it leaves and meets the ground at the speed of the ground.
+#   THE ANGLES   `yaw_at`, `femur_at` and `knee_at` put the ankle there (a plane
+#                triangle, the cosine rule). The ankle cancels the pitch of the leg and
+#                the turntable of the foot cancels its yaw, so the sole never turns.
+#   THE RAMS     Each ram of the library stands on a `clevis`, and its eye holds a pin
+#                of the next link. The distance between the pins gives its stroke, and
+#                the range of the joint gives the length of its barrel.
+#
+# WHY THE POSES ARE `fn`s OF THE PHASE. A joint names the params that DRIVE it. A leg
+# length changes the pose laws too, but nobody moves it on a built machine. A `fn` that
+# takes the phase as its argument keeps the two apart.
+#
+# SIZES. Every value inside a declared domain works with every other one.
+# `rust/aitna-cli/tests/hexapod.rs` measures the slip of the feet, the clearance and
+# the rams on the meshes.
+# ---- from clevis_hinge.aitna ----
+# clevis_hinge — a reusable, mechanically PLAUSIBLE pin hinge.
+# The pin is fixed in the bracket's ears (one rigid body). The tongue swings
+# on a bored knuckle with real running clearance, so nothing interpenetrates
+# at any size or at any bend. Mount it by `foot`, build onto `pad` (the end of
+# the arm), and drive `bend`:
+#
+#     import "clevis_hinge" as ch
+#     attach ch.clevis(bend: 0.65 + sin(sway) * 0.8, arm_length: 0.3)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one: the
+# sizes below are free, and the shape derives the rest (bore, knuckle, ears,
+# plate, pin length, axis height).
+# SWING. The shape derives the clear range from the sizes and holds `bend`
+# inside it: a long, thick or low arm stops before it reaches the plate or the
+# face the hinge stands on. A payload on `pad` is not in that range.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
+# MATERIALS. Finish the parts of an instance: `finish my_hinge.bracket
+# with:brass`, `finish my_hinge.tongue with:brass`.
+let ch_steel: Material = material(name: "HingeSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+let ch_amber: Material = material(name: "HingeAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
+
+let ch_slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
+
+ch_clevis = shape {
+  param bend: angle in -0.2..1.5 = 0.35
+  param pin_radius: distance in 0.008..0.04 = 0.02
+  param tongue_width: distance in 0.03..0.2 = 0.08  # along the pin
+  param arm_length: distance in 0.1..0.6 = 0.19  # from the pin axis to `pad`
+  param arm_thickness: distance in 0.008..0.06 = 0.03
+  param stock: distance in 0.01..0.04 = 0.02  # plate and ear thickness
+  param clearance: distance in 0.0015..0.006 = 0.003  # radial, bore over pin
+  # derived sizes. The knuckle keeps a wall of 0.6 pin radii around the bore,
+  # and it is never thinner than the arm it carries.
+  let bore_radius: distance = pin_radius + clearance
+  let knuckle_radius: distance = max(pin_radius * 1.6 + clearance, arm_thickness)
+  let side_gap: distance = clearance * 5 / 3  # tongue to ear, per side
+  let ear_inner: distance = tongue_width / 2 + side_gap
+  let ear_outer: distance = ear_inner + stock
+  let plate_half_x: distance = ear_outer + stock * 1.25
+  let plate_half_y: distance = knuckle_radius * 2
+  let axis_rise: distance = knuckle_radius * 10 / 7  # pin axis above the plate
+  let axis_z: distance = stock + axis_rise
+  let pin_end: distance = ear_outer + stock / 2
+  # the clear swing. The arm keeps one clearance off the obstacle. It meets
+  # three: the mounting face (the tip, `to_face`), the plate's top (the tip of
+  # a short arm, `to_plate`) and the plate's rim (the underside of a long arm,
+  # `to_rim`). Past vertical the bracket is symmetric, so one limit gives both.
+  let arm_half: distance = arm_thickness / 2 + clearance
+  let tip_radius: distance = sqrt(arm_length * arm_length + arm_half * arm_half)
+  let rim_radius: distance = sqrt(plate_half_y * plate_half_y + axis_rise * axis_rise)
+  let tip_angle: angle = atan2(arm_half, arm_length)
+  let to_face: angle = asin(min(1, axis_z / tip_radius)) - tip_angle
+  let to_plate: angle = asin(min(1, axis_rise / tip_radius)) - tip_angle
+  let to_rim: angle = atan2(axis_rise, plate_half_y) - asin(arm_half / rim_radius)
+  let dip: angle = min(to_face, max(to_plate, to_rim))
+  let held_bend: angle = min(max(bend, -dip), pi + dip)
+  # everything round lives ON the pin axis: X-aligned, centred at axis_z
+  fn on_pin(r: distance, l: distance): Solid = cyl(r, l) |> roty(pi / 2) |> move((0, 0, axis_z))
+  # bracket: base plate + two eared cheeks + the pin, ONE rigid body (a real
+  # clevis pin is fixed in its ears).
+  let plate: Solid = box((-plate_half_x, -plate_half_y, 0), (plate_half_x, plate_half_y, stock))
+  let boss: Solid = on_pin(knuckle_radius, stock)
+  let ear_mid: distance = (ear_inner + ear_outer) / 2
+  let ear_r: Solid = box((ear_inner, -knuckle_radius, stock), (ear_outer, knuckle_radius, axis_z)) ∪ (boss |> move((ear_mid, 0, 0)))
+  let ear_l: Solid = box((-ear_outer, -knuckle_radius, stock), (-ear_inner, knuckle_radius, axis_z)) ∪ (boss |> move((-ear_mid, 0, 0)))
+  part bracket = plate ∪ ear_l ∪ ear_r ∪ on_pin(pin_radius, pin_end * 2)
+  # tongue: a knuckle bored over the pin, fitting between the ears, carrying a
+  # flat arm that starts inside the knuckle wall.
+  let arm_root: distance = knuckle_radius * 6 / 7
+  let arm: Solid = box((-tongue_width / 2, arm_root, axis_z - arm_thickness / 2), (tongue_width / 2, arm_length, axis_z + arm_thickness / 2))
+  part tongue = on_pin(knuckle_radius, tongue_width) ∪ arm ∖ on_pin(bore_radius, tongue_width * 1.25)
+  anchor pin_ax = axis(segment((-pin_end, 0, axis_z), (pin_end, 0, axis_z)))
+  anchor foot = (planar(normal: (0, 0, -1)) on bracket) @ center
+  anchor pad = (planar(normal: (0, 1, 0)) on tongue) @ center
+  joint swing = hinge tongue to:pin_ax -> a = held_bend
+  finish bracket with:ch_steel
+  finish tongue with:ch_amber
 }
 
-# ── Main body ─────────────────────────────────────────────────────────────────
+# ---- from piston_ram.aitna ----
+# piston_ram — a reusable telescopic actuator: blind-bored sleeve + rod + eye.
+# The sleeve is REALLY hollow (a blind bore in a barrel — never a solid the rod
+# would sweep through), the rod runs a real radial clearance, and the stroke is
+# bounded both ways: the rod never bottoms in the bore and never leaves it.
+# Mount it by `foot`, build onto `pad` (the top of the rod-end eye) or pin a
+# load through the eye's axis `eye_ax`, and drive `reach`:
+#
+#     import "piston_ram" as pr
+#     attach pr.strut(reach: 0.5 + sin(pump) * 0.5, stroke_length: 0.2)
+#         to:((planar(normal: (0, 0, 1)) on host) @ center) by:foot
+#
+# SIZES. Every value inside a declared domain works with every other one. The
+# bore, the barrel and the rod length follow from them: the rod keeps 1.25 rod
+# radii of engagement at full reach.
+# THE EYE is one solid piece with the rod. `eye_sink` is how far it sinks into the
+# rod end, as a fraction of the eye's wall.
+# CARRYING. What you attach to `pad` rides it (see `mechanism_chain`).
+# MATERIALS. Finish the parts of an instance: `finish my_ram.sleeve
+# with:brass`, `finish my_ram.piston with:brass`.
+let pr_steel: Material = material(name: "RamSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+let pr_amber: Material = material(name: "RodAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
+
+let pr_slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
+
+pr_strut = shape {
+  param reach: ratio in 0..1 = 0.25  # 0 = retracted, 1 = one full stroke out
+  param rod_radius: distance in 0.008..0.05 = 0.024
+  param stroke_length: distance in 0.02..0.4 = 0.08
+  param eye_bore: distance in 0.004..0.03 = 0.017  # radius of the pin hole
+  param eye_sink: ratio in 0.2..0.8 = 0.5
+  param wall: distance in 0.003..0.012 = 0.005  # barrel wall; flange and eye scale with it
+  param clearance: distance in 0.0015..0.005 = 0.003  # radial, bore over rod
+  # derived sizes, bottom to top: flange, bore floor, a cushion under the
+  # retracted rod, the stroke, the engagement that stays in the bore
+  let bore_radius: distance = rod_radius + clearance
+  let barrel_radius: distance = bore_radius + wall
+  let floor_z: distance = wall * 6
+  let rod_bottom: distance = floor_z + wall * 4
+  let barrel_height: distance = rod_bottom + stroke_length + rod_radius * 1.25
+  let rod_top: distance = barrel_height + wall * 10
+  let rod_length: distance = rod_top - rod_bottom
+  let eye_wall: distance = wall * 2.6
+  let eye_radius: distance = eye_bore + eye_wall
+  let eye_z: distance = rod_top + eye_radius - eye_wall * eye_sink
+  let held_reach: ratio = min(max(reach, 0), 1)
+  # sleeve: barrel + base flange, blind-bored from the top
+  let barrel: Solid = cyl(barrel_radius, barrel_height) |> move((0, 0, barrel_height / 2))
+  let flange: Solid = cyl(barrel_radius + eye_wall, wall * 4) |> move((0, 0, wall * 2))
+  let bore: Solid = cyl(bore_radius, barrel_height) |> move((0, 0, floor_z + barrel_height / 2))
+  part sleeve = barrel ∪ flange ∖ bore
+  # piston: rod (authored retracted) + rod-end eye — a washer (extruded
+  # annulus) turned onto the X pin axis
+  let rod: Solid = cyl(rod_radius, rod_length) |> move((0, 0, rod_bottom + rod_length / 2))
+  let eye: Solid = annulus(eye_bore, eye_radius) |> extrude(wall * 4) |> move((0, 0, -wall * 2)) |> roty(pi / 2) |> move((0, 0, eye_z))
+  part piston = rod ∪ eye
+  anchor stroke = segment((0, 0, rod_bottom), (0, 0, rod_bottom + stroke_length))
+  anchor foot = (planar(normal: (0, 0, -1)) on sleeve) @ center
+  anchor pad = (planar(normal: (0, 0, 1)) on piston) @ center
+  anchor eye_ax = axis(segment((-wall * 4, 0, eye_z), (wall * 4, 0, eye_z)))
+  joint extend = slide piston to:stroke -> e = held_reach
+  finish sleeve with:pr_steel
+  finish piston with:pr_amber
+}
+
+# ---- scalar vocabulary ------------------------------------------------------
+# `soft` is 1 as a float. This machine does not need the exact tier, and the float tier
+# evaluates in a fraction of the time.
+let soft: Scalar = varpi / varpi
+fn mixn(a: Scalar, b: Scalar, t: Scalar): Scalar = a + (b - a) * t
+# 1 when an option equals k, else 0: the copy count of an optional part
+fn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))
+fn optional(copies: Scalar, thing: Shape): Group = group([radial(count: copies, radius: 0) of { thing }])
+
+# ---- the gait ---------------------------------------------------------------
+let duty: Scalar = 14 / 24 * soft  # the part of a cycle that a foot is on the ground
+let splay: Scalar = 0.6 * soft  # how far the front and the rear legs turn outward
+let coxa_out: Scalar = 0.17 * soft  # yaw pin to femur pin
+let ankle_h: Scalar = 0.15 * soft  # ankle pin above the ground
+let bob: Scalar = 0.008 * soft  # the body rises and falls by this, twice a cycle
+fn bob_at(p: angle): distance = bob * cos(2 * p)
+
+# ---- shape vocabulary -------------------------------------------------------
+fn slab(centre: Vec, extent: Vec): Solid = cube(extent * soft) |> move(centre * soft)
+fn hose(r: Scalar, run: Path): Solid = sweep(ngon(6, r * soft)) along run
+# THE PLATE FRAME. A link is a stack of plates and pins across the leg, so it is drawn
+# flat: x runs out along the leg, y runs up, and z is the width. `upright` stands the
+# stack up. Each piece then costs one move.
+fn upright(stack: Shape): Shape = stack |> rotx(pi / 2) |> rotz(pi / 2)
+fn plate(outline: Surface, across: Scalar, thick: Scalar): Solid = outline |> extrude(thick * soft) |> move((0, 0, across - thick / 2) * soft)
+fn pin(x: Scalar, y: Scalar, r: Scalar, l: Scalar): Solid = prism(12, r * soft, l * soft) |> move((x, y, 0) * soft)
+fn knuckle(x: Scalar, y: Scalar, bore: Scalar, r: Scalar, l: Scalar): Solid = ngon(16, r * soft) ∖ ngon(16, bore * soft) |> extrude(l * soft) |> move((x, y, -l / 2) * soft)
+fn post(r: Scalar, z0: Scalar, z1: Scalar): Solid = prism(16, r * soft, z1 - z0) |> move((0, 0, (z0 + z1) / 2) * soft)
+
+# ---- materials --------------------------------------------------------------
+fn hue_chan(h: Scalar, s: Scalar): Scalar = 1 - s * (0.5 - 0.5 * cos(tau * h))
+fn hue_rgb(h: Scalar, s: Scalar, v: Scalar): Vec = {
+  let r: Scalar = hue_chan(h, s)
+  let g: Scalar = hue_chan(h - 1 / 3, s)
+  let b: Scalar = hue_chan(h + 1 / 3, s)
+  result (v * r * r, v * g * g, v * b * b)
+}
+# paint with chips down to the primer; one mask drives colour and gloss
+fn paint(tint: Vec, wear: Scalar): Material = {
+  let chips: Texture = smoothstep(pattern(noise, pitch: 0.05), 0.70 - 0.10 * wear, 0.715 - 0.10 * wear)
+  result material(base_colour: mix(tint, (0.30, 0.31, 0.32), mask: chips), roughness: 0.36 + 0.2 * chips, metallic: 0.05)
+}
+# the ridge between two plates: bare steel, with paint left in the hollows
+fn ridge(tint: Vec, wear: Scalar): Material = {
+  let bare: Texture = smoothstep(pattern(noise, pitch: 0.035), 0.56 - 0.16 * wear, 0.58 - 0.16 * wear)
+  result material(base_colour: mix(tint, (0.36, 0.37, 0.39), mask: bare), roughness: 0.4, metallic: 0.8 * bare)
+}
+fn flat_paint(tint: Vec): Material = material(base_colour: tint, roughness: 0.4, metallic: 0.05)
+let graphite: Material = material(base_colour: (0.026, 0.029, 0.034), metallic: 0.4, roughness: 0.5)
+let gunmetal: Material = material(base_colour: (0.13, 0.135, 0.145), metallic: 0.85, roughness: 0.38)
+let bright_steel: Material = material(base_colour: (0.56, 0.58, 0.61), metallic: 1, roughness: 0.28)
+let safety_yellow: Material = material(base_colour: (0.85, 0.50, 0.01), roughness: 0.45)
+let white_coat: Material = material(base_colour: (0.6, 0.6, 0.57), roughness: 0.45)
+let glass: Material = material(base_colour: (0.02, 0.05, 0.07), metallic: 0.3, roughness: 0.06)
+let bare_steel: Material = material(base_colour: (0.36, 0.37, 0.39), metallic: 0.9, roughness: 0.4)
+let rubber: Material = material(base_colour: (0.012, 0.012, 0.013), roughness: 0.85)
+
+# One leg. The origin is the yaw pin at the height of the femur pin, and +Y runs out along
+# the leg. `heading` is the angle from the front of the machine to the leg.
+leg = shape {
+  param phase: angle in 0..tau = 0
+  param heading: angle in -pi..pi = 0
+  param reach: distance in 0.84..1.0 = 0.92
+  param ride: distance in 0.6..0.74 = 0.67
+  param stride: distance in 0.26..0.46 = 0.38
+  param step_height: distance in 0.08..0.2 = 0.14
+  param femur_length: distance in 0.56..0.66 = 0.6
+  param tibia_length: distance in 0.78..0.9 = 0.84
+  param paint_hue: ratio in 0..1 = 0.1
+  param paint_value: ratio in 0..1 = 0.8
+
+  # ---- the path of the ankle ----
+  fn cycle_at(p: angle): Scalar = mod(p / tau, 1)
+  fn swing_at(p: angle): Scalar = max((cycle_at(p) - duty) / (1 - duty), 0)
+  fn along_at(p: angle): distance = {
+    let s: Scalar = swing_at(p)
+    let slope: Scalar = (duty - 1) / duty
+    result stride * (0.5 - min(cycle_at(p) / duty, 1) + s * s * (3 - 2 * s) + slope * s * (1 - s) * (1 - 2 * s))
+  }
+  fn lift_at(p: angle): distance = 16 * step_height * swing_at(p) * swing_at(p) * (1 - swing_at(p)) * (1 - swing_at(p))
+  # ---- the joint angles that put it there ----
+  fn yaw_at(p: angle): angle = atan2(-along_at(p) * sin(heading), reach + along_at(p) * cos(heading))
+  fn out_at(p: angle): distance = {
+    let shift: Scalar = along_at(p)
+    result sqrt(reach * reach + shift * shift + 2 * reach * shift * cos(heading)) - coxa_out
+  }
+  fn drop_at(p: angle): distance = ride + bob_at(p) - ankle_h - lift_at(p)
+  fn knee_for(out: Scalar, drop: Scalar): angle = acos((femur_length * femur_length + tibia_length * tibia_length - out * out - drop * drop) / (2 * femur_length * tibia_length))
+  fn femur_for(out: Scalar, drop: Scalar): angle = {
+    let span: Scalar = sqrt(out * out + drop * drop)
+    result acos((femur_length * femur_length + span * span - tibia_length * tibia_length) / (2 * femur_length * span)) - atan2(drop, out)
+  }
+  fn femur_at(p: angle): angle = femur_for(out_at(p), drop_at(p))
+  fn knee_at(p: angle): angle = knee_for(out_at(p), drop_at(p))
+  let yaw_now: angle = yaw_at(phase)
+  let femur_now: angle = femur_at(phase)
+  let knee_now: angle = knee_at(phase)
+
+  # ---- the range of both angles, for the rams ----
+  let swept: Scalar = 0.56 * stride  # half the stride, and the overrun of the swing
+  let far_out: Scalar = sqrt(reach * reach + swept * swept + 2 * reach * swept * sin(splay)) - coxa_out
+  let near_out: Scalar = sqrt(reach * reach + swept * swept - 2 * reach * swept * sin(splay)) - coxa_out
+  let high_drop: Scalar = ride + bob - ankle_h
+  let low_drop: Scalar = ride - bob - ankle_h - step_height
+  let femur_low: Scalar = min(min(femur_for(far_out, high_drop), femur_for(far_out, low_drop)), min(femur_for(near_out, high_drop), femur_for(near_out, low_drop))) - 0.012
+  let knee_high: Scalar = knee_for(far_out, high_drop) + 0.01
+
+  # ---- the rams, pin to pin ----
+  let foot_rise: Scalar = 0.01 + 0.03 * 10 / 7  # the pin of a clevis above its foot
+  let link: Scalar = 0.1 * soft  # the arm of a clevis
+  let lift_dead: Scalar = 21.3 * 0.0035 + 1.25 * 0.015 + 0.009
+  let fold_dead: Scalar = 21.3 * 0.0035 + 1.25 * 0.013 + 0.009
+  let lift_y: Scalar = 0.22 * soft
+  let lift_z: Scalar = 0.25 * soft
+  let lug_y: Scalar = 0.33 * soft
+  let lug_z: Scalar = 0.085 * soft
+  fn lift_dy(a: angle): distance = coxa_out + lug_y * cos(a) + lug_z * sin(a) - lift_y
+  fn lift_dz(a: angle): distance = lug_y * sin(a) - lug_z * cos(a) + lift_z
+  fn lift_span(a: angle): distance = sqrt(lift_dy(a) * lift_dy(a) + lift_dz(a) * lift_dz(a))
+  let lift_stroke: distance = lift_span(femur_low) - link - lift_dead
+  fn lift_reach(a: angle): ratio = (lift_span(a) - link - lift_dead) / lift_stroke - 1
+  fn lift_tilt(a: angle): angle = atan2(lift_dz(a), lift_dy(a))
+  let fold_y: Scalar = 0.10 * soft
+  let fold_z: Scalar = 0.105 * soft
+  let crank: Scalar = 0.115 * soft
+  let crank_lead: Scalar = 0.45 * soft
+  fn fold_dy(k: angle): distance = femur_length + crank * cos(k + crank_lead) - fold_y
+  fn fold_dz(k: angle): distance = crank * sin(k + crank_lead) - fold_z
+  fn fold_span(k: angle): distance = sqrt(fold_dy(k) * fold_dy(k) + fold_dz(k) * fold_dz(k))
+  let fold_stroke: distance = fold_span(knee_high) - link - fold_dead
+  fn fold_reach(k: angle): ratio = (fold_span(k) - link - fold_dead) / fold_stroke - 1
+  fn fold_tilt(k: angle): angle = atan2(fold_dz(k), fold_dy(k))
+
+  let coat: Material = flat_paint(hue_rgb(paint_hue, 0.95, paint_value))
+  let knee_x: Scalar = coxa_out + femur_length  # the pins, in the plate frame
+  let ankle_y: Scalar = -tibia_length
+
+  # ======================= hip bracket and coxa ==========================
+  # Each link is one steel frame that the joint moves. The rest of the link is drawn
+  # in the same axes and sits on the middle of the top of the frame (`*_seat`).
+  let shelf: Scalar = -lift_z - foot_rise  # the seat of the lifting ram
+  part bracket = group([
+    upright(plate(polygon([(-0.13, -0.17), (-0.075, shelf - 0.074), (0, shelf - 0.074), (0, shelf - 0.051), (-0.060, shelf - 0.051), (-0.088, -0.15), (-0.088, 0.082), (0, 0.082), (0, 0.105), (-0.13, 0.105)]), 0, 0.066)),
+    slab((0, -0.1235, -0.03), (0.15, 0.013, 0.26)),
+    post(0.040, 0.0825, 0.1045), post(0.040, shelf - 0.0735, shelf - 0.0515), post(0.017, shelf - 0.082, 0.118),
+    hose(0.011, polyline([(0, -0.110, 0.06), (0, -0.100, 0.115), (0, -0.075, 0.148), (0, -0.040, 0.158), (0, -0.010, 0.145), (0, 0, 0.112)]))])
+  let coxa_seat: Vec = (0, (coxa_out + 0.014 - 0.036) / 2, 0.076)
+  part coxa_frame = group([
+    ngon(16, 0.036 * soft) ∖ ngon(16, 0.020 * soft) |> extrude(0.120 - shelf) |> move((0, 0, shelf - 0.044)),
+    upright(pin(coxa_out, 0, 0.014, 0.104))])
+  joint yaw = hinge coxa_frame to:(axis(segment((0, 0, -0.3), (0, 0, 0.1)))) -> a = yaw_now
+  anchor on_coxa = (planar(normal: (0, 0, 1)) on coxa_frame) @ center
+  let ear: Surface = polygon([(0.0, -0.10), (0.09, -0.10), (coxa_out + 0.02, -0.040), (coxa_out + 0.038, -0.014), (coxa_out + 0.038, 0.016), (coxa_out + 0.016, 0.038), (coxa_out - 0.02, 0.038), (0.05, 0.070), (0.0, 0.070)])
+  part casting = group([upright(group([
+    plate(ear, 0.0425, 0.013), plate(ear, -0.0425, 0.013),
+    plate(polygon([(0.03, shelf - 0.040), (0.21, shelf - 0.040), (0.285, shelf - 0.018), (0.285, shelf - 0.0125), (0.15, shelf - 0.0125), (0.070, -0.10), (0.03, -0.10)]), 0, 0.052) |> bevel(0.004)]))]) |> move(-1 * coxa_seat)
+  attach casting to:on_coxa
+  # the seat of the lifting ram, bolted to the end of the casting
+  part saddle = slab((0, 0, -0.006), (0.096, 0.13, 0.012))
+  attach saddle to:((planar(normal: (0, 0, -1)) on casting) @ center) by:(frame(origin: (0, 0.1425 - lift_y, -0.040), normal: (0, 0, 1), up: (0, 1, 0)))
+  finish bracket with: graphite
+  finish coxa_frame with: gunmetal
+  finish saddle with: gunmetal
+  finish casting with: coat
+
+  # ======================= femur, drawn level ==========================
+  let deck_z: Scalar = fold_z - foot_rise  # the seat of the folding ram
+  let femur_seat: Vec = (0, coxa_out + femur_length / 2, deck_z)
+  fn on_girder(drawn: Shape): Shape = drawn |> move(-1 * femur_seat)
+  fn out_x(f: Scalar): Scalar = coxa_out + 0.032 + f * (femur_length - 0.106)
+  let ram_lug: Surface = polygon([(-0.045, 0.055), (0.045, 0.055), (0.018, -0.012), (0.008, -0.018), (-0.008, -0.018), (-0.018, -0.012)]) |> move((coxa_out + lug_y, -lug_z, 0))
+  let knee_ear: Surface = polygon([(-0.13, -0.034), (0.018, -0.032), (0.036, -0.014), (0.036, 0.014), (0.018, 0.032), (-0.13, 0.034)]) |> move((knee_x, 0, 0))
+  part femur_frame = group([upright(group([
+    plate(polygon([(out_x(0), -0.032), (out_x(0.33), -0.045), (out_x(0.67), -0.040), (out_x(1), -0.028), (out_x(1), 0.018), (out_x(0.67), 0.040), (out_x(0.33), 0.045), (out_x(0), 0.032)]), 0, 0.05),
+    plate(polygon([(-0.065, -0.012), (0.065, -0.012), (0.065, 0), (-0.065, 0)]) |> move((coxa_out + fold_y + 0.01, deck_z, 0)), 0, 0.088),
+    knuckle(coxa_out, 0, 0.016, 0.036, 0.066),
+    plate(knee_ear, 0.037, 0.012), plate(knee_ear, -0.037, 0.012), plate(ram_lug, 0.023, 0.010), plate(ram_lug, -0.023, 0.010),
+    pin(coxa_out + lug_y, -lug_z, 0.0078, 0.064), pin(knee_x, 0, 0.014, 0.098)]))])
+  joint lift = hinge femur_frame on yaw to:(axis(segment((-0.05, coxa_out, 0), (0.05, coxa_out, 0)))) -> a = femur_now
+  anchor on_femur = (planar(normal: (0, 0, 1)) on femur_frame) @ center
+  # Two armour plates, one on each side of the girder. A second plate of bare steel,
+  # `inset` smaller, comes through the chamfer of the first: there the paint wears off.
+  fn along_x(f: Scalar): Scalar = coxa_out + 0.07 + f * (femur_length - 0.16)
+  fn femur_plate(across: Scalar, inset: Scalar, chamfer: Scalar): Solid = plate(polygon([
+    (along_x(0) + inset, -0.030 + inset), (along_x(0.12), -0.050 + inset), (along_x(0.62), -0.049 + inset), (along_x(1) - inset, -0.024 + inset),
+    (along_x(1) - inset, 0.024 - inset), (along_x(0.93), 0.040 - inset), (along_x(0.5), 0.052 - inset), (along_x(0), 0.034 - inset)]), across, 0.016 - 1.5 * inset) |> bevel(chamfer)
+  let edge_right: Solid = femur_plate(0.0375, 0.001, 0.001)
+  let edge_left: Solid = femur_plate(-0.0375, 0.001, 0.001)
+  part femur_armour = on_girder(upright(femur_plate(0.0375, 0, 0.0055) ∪ edge_right ∪ femur_plate(-0.0375, 0, 0.0055) ∪ edge_left))
+  attach femur_armour to:on_femur
+  finish femur_frame with: graphite
+  finish femur_armour with: coat
+  finish (faces from edge_right) with: bare_steel
+  finish (faces from edge_left) with: bare_steel
+
+  # ======================= tibia, drawn upright ==========================
+  let crank_x: Scalar = crank * cos(pi / 2 + crank_lead)
+  let crank_y: Scalar = crank * sin(pi / 2 + crank_lead)
+  fn at_knee(outline: Surface): Surface = outline |> move((knee_x, 0, 0))
+  let crank_tip: Scalar = crank_y + 0.018
+  fn down_y(f: Scalar): Scalar = -0.026 - f * (tibia_length - 0.05)
+  let crank_ear: Surface = at_knee(polygon([(-0.034, 0.004), (0.016, 0.030), (crank_x + 0.017, crank_y + 0.012), (crank_x + 0.008, crank_tip), (crank_x - 0.008, crank_tip), (crank_x - 0.017, crank_y + 0.004)]))
+  part tibia_frame = group([upright(group([
+    knuckle(knee_x, 0, 0.016, 0.034, 0.056), knuckle(knee_x, ankle_y, 0.0115, 0.026, 0.034),
+    plate(at_knee(polygon([(-0.026, down_y(0)), (-0.033, down_y(0.33)), (-0.027, down_y(0.67)), (-0.017, down_y(1)), (0.017, down_y(1)), (0.027, down_y(0.67)), (0.033, down_y(0.33)), (0.026, down_y(0))])), 0, 0.034),
+    plate(crank_ear, 0.0205, 0.010), plate(crank_ear, -0.0205, 0.010),
+    pin(knee_x + crank_x, crank_y, 0.0078, 0.060)]))])
+  joint fold = hinge tibia_frame on lift to:(axis(segment((-0.05, knee_x, 0), (0.05, knee_x, 0)))) -> a = knee_now - pi / 2
+  anchor on_tibia = (planar(normal: (0, 0, 1)) on tibia_frame) @ center
+  let tibia_seat: Vec = (0, knee_x + (0.034 + crank_x - 0.017) / 2, crank_tip)
+  # the shin guard: a smooth shell over the outer face of the leg
+  fn guard(f: Scalar, y: Scalar, w: Scalar, d: Scalar): Surface = polygon([
+    (-w, -0.4 * d), (w, -0.4 * d), (w, 0.35 * d), (0.5 * w, 0.8 * d), (-0.5 * w, 0.8 * d), (-w, 0.35 * d)]) |> move((0, knee_x + y, down_y(f)) - tibia_seat)
+  part shin_armour = loft([guard(0.10, 0.026, 0.030, 0.030), guard(0.35, 0.046, 0.042, 0.048), guard(0.60, 0.040, 0.037, 0.042), guard(0.85, 0.022, 0.026, 0.028)])
+  attach shin_armour to:on_tibia
+  finish tibia_frame with: graphite
+  finish shin_armour with: coat
+
+  # ======================= the foot ==========================
+  # The fork cancels the pitch of the leg, the turntable below it cancels the yaw. So
+  # the sole keeps one attitude, and in the stance phase one place on the ground.
+  let ground: Vec = (0, knee_x, ankle_y - ankle_h)
+  let fork: Surface = polygon([(-0.034, -0.072), (0.034, -0.072), (0.026, 0.014), (0.012, 0.026), (-0.012, 0.026), (-0.026, 0.014)]) |> move((knee_x, ankle_y, 0))
+  part ankle_fork = group([
+    upright(group([plate(fork, 0.028, 0.014), plate(fork, -0.028, 0.014), pin(knee_x, ankle_y, 0.0095, 0.084)])),
+    post(0.050, 0.066, 0.082) |> move(ground), post(0.018, 0.048, 0.07) |> move(ground)])
+  joint level = hinge ankle_fork on fold to:(axis(segment((-0.05, knee_x, ankle_y), (0.05, knee_x, ankle_y)))) -> a = pi / 2 - knee_now - femur_now
+  part foot = group([
+    ngon(16, 0.055 * soft) ∖ ngon(16, 0.021 * soft) |> extrude(0.034) |> move(ground + (0, 0, 0.030)),
+    loft(ngon(24, 0.098 * soft) |> move(ground + (0, 0, 0.024)), ngon(24, 0.070) |> move(ground + (0, 0, 0.046))),
+    place(ring(count: 6, radius: 0.071, at: ground)) of { slab((0, 0, 0.041), (0.034, 0.012, 0.034)) }])
+  joint plant = hinge foot on level to:(axis(segment(ground, ground + (0, 0, ankle_h)))) -> a = -yaw_now
+  part sole = prism(24, 0.102 * soft, 0.024) |> bevel(0.005) |> move((0, 0, 0.012))
+  attach sole to:((planar(normal: (0, 0, -1)) on foot) @ center) by:(frame(origin: (0, 0, 0.024), normal: (0, 0, 1), up: (0, 1, 0)))
+  finish ankle_fork with: gunmetal
+  finish foot with: graphite
+  finish sole with: rubber
+
+  # ======================= the hose ==========================
+  # A rig has rigid parts only. So a hose rides ONE link, and both of its ends are on
+  # a pin axis, where a real machine has a rotary union.
+  part femur_hose = on_girder(group([
+    hose(0.009, polyline([(0.062, coxa_out, 0), (0.070, coxa_out + 0.022, 0.018), (0.064, coxa_out + 0.070, 0.034), (0.0525, coxa_out + 0.25 * femur_length, 0.016), (0.0525, coxa_out + 0.75 * femur_length, 0.008), (0.056, knee_x - 0.090, 0.022), (0.066, knee_x - 0.030, 0.028), (0.062, knee_x, 0)])),
+    slab((0.056, knee_x, 0), (0.012, 0.024, 0.024)), slab((0.063, coxa_out, 0), (0.014, 0.022, 0.022))]))
+  attach femur_hose to:on_femur
+  finish femur_hose with: rubber
+
+  # ======================= the rams ==========================
+  part lift_foot = ch_clevis(bend: lift_tilt(femur_now), pin_radius: 0.012, tongue_width: 0.03, arm_length: link, arm_thickness: 0.03, stock: 0.01)
+  attach lift_foot to:((planar(normal: (0, 0, 1)) on saddle) @ center) by:lift_foot.foot
+  part lift_ram = pr_strut(reach: lift_reach(femur_now), rod_radius: 0.015, stroke_length: lift_stroke, eye_bore: 0.009, wall: 0.0035)
+  attach lift_ram to:lift_foot.pad by:lift_ram.foot
+  part fold_foot = ch_clevis(bend: fold_tilt(knee_now), pin_radius: 0.012, tongue_width: 0.03, arm_length: link, arm_thickness: 0.03, stock: 0.01)
+  attach fold_foot to:((planar(normal: (0, 0, 1)) on femur_frame) @ (0.5, (fold_y + 0.036) / (femur_length + 0.072))) by:fold_foot.foot
+  part fold_ram = pr_strut(reach: fold_reach(knee_now), rod_radius: 0.013, stroke_length: fold_stroke, eye_bore: 0.009, wall: 0.0035)
+  attach fold_ram to:fold_foot.pad by:fold_ram.foot
+  finish lift_foot.bracket with: gunmetal
+  finish lift_foot.tongue with: gunmetal
+  finish fold_foot.bracket with: gunmetal
+  finish fold_foot.tongue with: gunmetal
+  finish lift_ram.sleeve with: graphite
+  finish lift_ram.piston with: bright_steel
+  finish fold_ram.sleeve with: graphite
+  finish fold_ram.piston with: bright_steel
+}
+
+# A sensor head that looks along +Y. `foot` is its back plate.
+# 0 is a stereo camera, 1 adds a scanning lidar on the roof.
+sensor_head = shape {
+  param head: index in <0, 1> = 0
+  param paint_hue: ratio in 0..1 = 0.1
+  param paint_value: ratio in 0..1 = 0.8
+  param lamp_power: ratio in 0..1 = 0.6
+  # drawn along +Z with -Y up, then turned to look along +Y
+  fn ahead(drawn: Shape): Shape = drawn |> rotx(-pi / 2) |> move((0, 0.04, 0.012))
+  fn face(z: Scalar, w: Scalar, h: Scalar): Surface = polygon([
+    (-w, -0.55 * h), (-0.72 * w, -h), (0.72 * w, -h), (w, -0.55 * h), (w, 0.45 * h), (0.80 * w, h), (-0.80 * w, h), (-w, 0.45 * h)]) |> move((0, 0, z))
+  part case = ahead(loft([face(0, 0.072, 0.040), face(0.05, 0.128, 0.066), face(0.10, 0.136, 0.070), face(0.15, 0.126, 0.062)]))
+  part mask = group([
+    ahead(group([
+      loft(face(0.145, 0.116, 0.054), face(0.162, 0.108, 0.049)),
+      mirror(axis: x) of { group([
+        annulus(0.026, 0.036) |> extrude(0.036) |> move((0.064, 0, 0.153)), cyl(0.028, 0.03) |> roty(pi / 2) |> move((0.140, 0, 0.078))]) },
+      slab((0, -0.070, 0.135), (0.22, 0.007, 0.085))])),
+    slab((0, 0.041, 0), (0.10, 0.006, 0.05))])
+  part lenses = ahead(group([
+    mirror(axis: x) of { cyl(0.0265, 0.012) |> move((0.064, 0, 0.172)) }, cyl(0.012, 0.010) |> move((0, -0.018, 0.164))]))
+  part lamps = ahead(group([slab((0, 0.022, 0.1635), (0.056, 0.008, 0.004)),
+    mirror(axis: x) of { annulus(0.013, 0.020) |> extrude(0.003) |> roty(pi / 2) |> move((0.1545, 0, 0.078)) }]))
+  let lidar_at: Vec = (0, 0.105, 0.112)
+  part lidar = optional(head, group([
+    cyl(0.046, 0.016) |> move(lidar_at - (0, 0, 0.024)), cyl(0.048, 0.016) |> move(lidar_at + (0, 0, 0.025)), cyl(0.028, 0.05) |> move(lidar_at)]))
+  part lidar_glass = optional(head, annulus(0.036, 0.051) |> extrude(0.032) |> move(lidar_at - (0, 0, 0.0155)))
+  anchor foot = (planar(normal: (0, -1, 0)) on mask) @ center
+  finish case with: flat_paint(hue_rgb(paint_hue, 0.95, paint_value))
+  finish mask with: graphite
+  finish lenses with: glass
+  finish lamps with: material(base_colour: (0.1, 0.6, 0.7), emission: (0.1, 0.85, 1), emission_strength: 10 * lamp_power)
+  finish lidar with: graphite
+  finish lidar_glass with: glass
+}
+
+# What stands on the payload deck: 0 crates, 1 a survey mast, 2 two tanks and a pump. The
+# origin is the middle of the deck.
+deck_load = shape {
+  param payload: index in <0, 1, 2> = 0
+  param half_width: distance in 0.2..0.28 = 0.24
+  param half_length: distance in 0.28..0.38 = 0.33
+  let floor_z: Scalar = 0.007 * soft  # the top of the slats of the deck
+  let survey_on: Scalar = when_is(payload, 1)
+  let tanks_on: Scalar = when_is(payload, 2)
+  fn crate(x: Scalar, y: Scalar, w: Scalar, l: Scalar, h: Scalar): Group = group([
+    cube((w, l, h)) |> bevel(0.012) |> move((x, y, floor_z + h / 2)),
+    map(count: 3) of { k: index -> slab((x, y + (k - 1) * 0.3 * l, floor_z + h / 2), (w + 0.012, 0.022, h + 0.012)) }])
+  part crates = optional(when_is(payload, 0), group([
+    crate(-0.42 * half_width, -0.42 * half_length, 0.72 * half_width, 0.95 * half_length, 0.16), crate(0.42 * half_width, -0.42 * half_length, 0.72 * half_width, 0.95 * half_length, 0.12),
+    crate(0, 0.55 * half_length, 1.5 * half_width, 0.62 * half_length, 0.13)]))
+  # a radome behind, two panel antennas on a mast in front
+  let mast_y: Scalar = 0.5 * half_length
+  fn boom(z: Scalar): Solid = slab((0, mast_y, z), (1.2 * half_width, 0.024, 0.024))
+  part survey = optional(survey_on, group([
+    revolve(polyline([(0, 0, 0), (0.105, 0, 0), (0.105, 0, 0.09), (0.098, 0, 0.125), (0.078, 0, 0.155), (0.045, 0, 0.175), (0, 0, 0.182), (0, 0, 0)])) |> move((0, -0.45 * half_length, floor_z + 0.010)),
+    mirror(axis: x) of { slab((0.62 * half_width, mast_y, 0.317), (0.028, 0.16, 0.26)) }]))
+  part survey_frame = optional(survey_on, group([
+    slab((0, mast_y, floor_z + 0.05), (0.20, 0.18, 0.10)), post(0.022, 0.10, 0.45) |> move((0, mast_y, 0)), boom(0.367), boom(0.257),
+    prism(12, 0.115, 0.012) |> move((0, -0.45 * half_length, floor_z + 0.006))]))
+  let tank_x: Scalar = 0.5 * half_width
+  let tank_z: Scalar = floor_z + 0.112
+  fn strap_y(i: Scalar): Scalar = (0.70 * i - 0.43) * half_length
+  part tanks = optional(tanks_on, mirror(axis: x) of {
+    revolve(polyline([(0, 0, -0.80 * half_length), (0.05, 0, -0.78 * half_length), (0.082, 0, -0.70 * half_length), (0.094, 0, -0.58 * half_length), (0.094, 0, 0.58 * half_length), (0.082, 0, 0.70 * half_length), (0.05, 0, 0.78 * half_length), (0, 0, 0.80 * half_length), (0, 0, -0.80 * half_length)]))
+      |> rotx(pi / 2) |> move((tank_x, -0.08 * half_length, tank_z)) })
+  part tank_frame = optional(tanks_on, group([
+    mirror(axis: x) of { map(count: 2) of { i: index -> group([
+      knuckle(0, 0, 0.095, 0.102, 0.030) |> rotx(pi / 2, about: origin) |> move((tank_x, strap_y(i), tank_z)), slab((tank_x, strap_y(i), floor_z + 0.009), (0.13, 0.03, 0.020))]) } },
+    slab((0, 0.84 * half_length, floor_z + 0.045), (0.16, 0.08, 0.09)), post(0.014, 0.09, 0.14) |> move((0, 0.84 * half_length, 0))]))
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
+  finish crates with: material(base_colour: (0.09, 0.105, 0.08), roughness: 0.55)
+  finish survey with: white_coat
+  finish survey_frame with: graphite
+  finish tanks with: white_coat
+  finish tank_frame with: graphite
+}
+
+# The ground: a proving track, whose slats run back under the machine. One turn of
+# `turn` moves them by `advance`, which is a whole number of marks. So the end of the
+# loop looks like its start, and the covers hide the two ends of the row.
+proving_track = shape {
+  param turn: angle in 0..tau = 0
+  param advance: distance in 0.4..0.85 = 0.65
+  param half_width: distance in 1.2..1.8 = 1.45
+  param half_run: distance in 1.2..2.0 = 1.5
+  let slots: Scalar = floor(advance / 0.105)  # slats per mark
+  let pitch: Scalar = advance / slots
+  let places: Scalar = ceil((2 * half_run + 0.06 + advance) / pitch) + 1
+  let marks: Scalar = ceil(places / slots)
+  let first: Scalar = -half_run - 0.03 - pitch / 2
+  fn slat(k: Scalar): Solid = slab((0, first + pitch * k, -0.011), (2 * half_width, pitch - 0.009, 0.022))
+  part slats = group([map(count: places - marks) of { k: index -> slat(k + 1 + floor(k / (slots - 1))) }])
+  part mark_slats = group([map(count: marks) of { k: index -> slat(k * slots) }])
+  fn run_at(p: angle): distance = -advance * p / tau
+  let run_shift: distance = run_at(turn)
+  joint run = slide slats to:(segment((0, 0, 0), (0, 1, 0))) -> s = run_shift
+  joint run_marks = slide mark_slats to:(segment((0, 0, 0), (0, 1, 0))) -> s = run_shift
+  # the covers, long enough for the travel of the slats, and the side rails
+  let cover: Scalar = advance + 0.27
+  let edge: Scalar = half_width + 0.05
+  part covers = mirror(axis: y) of {
+    polygon([(half_run, 0.006), (half_run + 0.03, 0.05), (half_run + cover - 0.12, 0.05), (half_run + cover, -0.03), (half_run + cover, -0.10), (half_run + cover - 0.02, -0.10), (half_run + cover - 0.02, -0.032), (half_run + cover - 0.13, 0.036), (half_run + 0.05, 0.036), (half_run + 0.03, 0.006)])
+      |> extrude(2 * edge + 0.12) |> rotx(pi / 2) |> rotz(pi / 2) |> move((-edge - 0.06, 0, 0)) }
+  part rails = mirror(axis: x) of { slab((edge + 0.02, 0, 0), (0.05, 2 * half_run - 0.004, 0.05)) }
+  # hazard stripes on the lip of each cover
+  let stripe: Scalar = 2 * edge / 13
+  part stripes = mirror(axis: y) of { map(count: 13) of { k: index ->
+    polygon([(0, 0), (0.5 * stripe, 0), (0.5 * stripe + 0.09, 0.09), (0.09, 0.09)]) |> extrude(0.0015) |> move((-edge - 0.04 + k * stripe, half_run + 0.05, 0.05)) } }
+  anchor foot = frame(origin: (0, 0, -0.025), normal: (0, 0, -1), up: (0, -1, 0))
+  finish covers with: gunmetal
+  finish rails with: safety_yellow
+  finish stripes with: safety_yellow
+  finish slats with: graphite
+  finish mark_slats with: white_coat
+}
+
 hexapod = shape {
-  # single walking clock
-  param drive: angle in 0..tau = 0
-  let body_half_height: distance = 0.12
-  let body_rx: distance = 0.52
-  let body_ry: distance = 0.38
-  let leg_mount_radius: distance = 0.58  # ring radius where hips attach
-  # low elliptical body (box rounded to approximate an ellipsoid carapace)
-  part body = box((-body_rx, -body_ry, -body_half_height), (body_rx, body_ry, body_half_height)) |> round(0.08)
-  # six legs, each phase-offset by i*(tau/6) for a tripod gait
-  part legs = place(ring(count: 6, radius: leg_mount_radius, at: (0, 0, 0))) of { leg_index: index -> leg(phase: drive + leg_index * (tau / 6)) }
-  animate drive loop period: 1.6 ease: sine.inOut
+  param body_length: distance in 1.3..1.7 = 1.5
+  param body_width: distance in 0.52..0.68 = 0.6
+  param femur_length: distance in 0.56..0.66 = 0.6
+  param tibia_length: distance in 0.78..0.9 = 0.84
+  param stance_width: distance in 0.84..1.0 = 0.92  # hip pin to foot, in plan
+  param ride_height: distance in 0.6..0.74 = 0.67  # femur pin above the ground
+  param stride_length: distance in 0.26..0.46 = 0.38
+  param step_height: distance in 0.08..0.2 = 0.14
+  param payload: index in <0, 1, 2> = 0  # crates, a survey mast, tanks
+  param head: index in <0, 1> = 0  # a stereo camera, or with a lidar
+  param paint_hue: ratio in 0..1 = 0.1
+  param paint_value: ratio in 0.25..0.9 = 0.8
+  param wear: ratio in 0..1 = 0.4
+  param lamp_power: ratio in 0..1 = 0.6
+  param drive: angle in 0..tau = 1.5  # one gait cycle
+  param look: angle in 0..tau = 0.6  # one sweep of the head
+
+  let tint: Vec = hue_rgb(paint_hue, 0.95, paint_value)
+  let coat: Material = paint(tint, wear)
+  let thin_coat: Material = flat_paint(tint)
+  let worn_edge: Material = ridge(tint, wear)
+  let half_body: Scalar = body_width / 2 * soft
+  let hip_row: Scalar = 0.36 * body_length * soft  # the front and the rear hips, from the middle
+  let hip_gap: Scalar = 0.13 * soft  # a yaw pin stands this far off the chassis
+
+  # ======================= the chassis ==========================
+  # its plan has one flat for each leg. The vertex between two flats follows from them.
+  let flank: Scalar = 0.8 * half_body  # the middle of a front flat
+  let shoulder: Scalar = hip_row - (half_body - flank) * cos(splay) / sin(splay)
+  let bow: Scalar = hip_row + 0.11
+  let bow_half: Scalar = flank - 0.11 * tan(splay)
+  let deck: Scalar = ride_height + 0.03
+  fn plan(inset: Scalar, z: Scalar): Surface = polygon([
+    (bow_half - 0.45 * inset, bow - inset), (-bow_half + 0.45 * inset, bow - inset), (-half_body + inset, shoulder), (-half_body + inset, -shoulder),
+    (-bow_half + 0.45 * inset, -bow + inset), (bow_half - 0.45 * inset, -bow + inset), (half_body - inset, -shoulder), (half_body - inset, shoulder)]) |> move((0, 0, z))
+  # a straight band that carries the hips, and a belly that tapers under it
+  part chassis = group([loft(plan(0, 0), plan(0, -0.21)), loft(plan(0.012, -0.205), plan(0.10, -0.31))]) |> move((0, 0, deck))
+  let bob_shift: distance = bob_at(drive)
+  joint sway = slide chassis to:(segment((0, 0, 0), (0, 0, 1))) -> s = bob_shift
+  anchor on_chassis = (planar(normal: (0, 0, 1)) on chassis) @ center
+  finish chassis with: graphite
+
+  # ======================= six legs, one expression ==========================
+  # The legs go round the body: right front, middle, rear, left rear, middle, front.
+  # Each one is half a cycle behind the one before it, and that is a tripod gait.
+  fn side(k: Scalar): Scalar = 1 - 2 * min(floor(k / 3), 1)
+  fn row(k: Scalar): Scalar = side(k) * (1 - mod(k, 3))
+  fn facing(k: Scalar): angle = side(k) * (row(k) * splay - pi / 2)
+  fn hip_at(k: Scalar): Vec = (side(k) * (mixn(half_body, flank, abs(row(k))) + hip_gap * cos(row(k) * splay)), row(k) * hip_row + hip_gap * sin(row(k) * splay), ride_height - deck)
+  part legs = map(count: 6) of { k: index -> leg(phase: drive + k * pi, heading: facing(k), reach: stance_width, ride: ride_height, stride: stride_length, step_height: step_height, femur_length: femur_length, tibia_length: tibia_length, paint_hue: paint_hue, paint_value: paint_value) |> rotz(facing(k)) |> move(hip_at(k)) }
+  attach legs to:on_chassis
+
+  # ======================= the hull ==========================
+  # one smooth loft through six ribs, cut by the seams of the armour. A smaller loft
+  # inside it closes the seams.
+  fn rib(t: Scalar, w: Scalar, h: Scalar, keel: Scalar, inside: Scalar, chamfer: Scalar): Surface = {
+    let a: Scalar = w * half_body - inside
+    let base: Scalar = keel + inside
+    let b: Scalar = h - base - inside
+    let c: Scalar = chamfer
+    result polygon([
+      (0.80 * a, base), (a, base + 0.22 * b), (a, base + 0.46 * b - c), (a - 0.5 * c, base + 0.46 * b + c), (0.74 * a + 0.8 * c, base + 0.84 * b - 0.8 * c), (0.74 * a - c, base + 0.84 * b + 0.5 * c), (0.44 * a, base + b),
+      (-0.44 * a, base + b), (-0.74 * a + c, base + 0.84 * b + 0.5 * c), (-0.74 * a - 0.8 * c, base + 0.84 * b - 0.8 * c), (-a + 0.5 * c, base + 0.46 * b + c), (-a, base + 0.46 * b - c), (-a, base + 0.22 * b), (-0.80 * a, base)])
+      |> rotx(pi / 2) |> move((0, t * (body_length - 2 * inside), 0))
+  }
+  # The move at the end also names the faces: Blender does not see the operand of a
+  # `faces from` when it is a bare `loft([…])` (AF-117).
+  fn body(inside: Scalar, chamfer: Scalar): Solid = loft([
+    rib(-0.5, 0.60, 0.168, 0.043, inside, chamfer), rib(-0.3, 0.92, 0.248, 0.010, inside, chamfer), rib(-0.1, 1.0, 0.278, 0, inside, chamfer),
+    rib(0.1, 0.98, 0.273, 0, inside, chamfer), rib(0.3, 0.80, 0.233, 0.010, inside, chamfer), rib(0.5, 0.42, 0.133, 0.048, inside, chamfer)]) |> move((0, 0, 0.002))
+  fn seam(t: Scalar): Solid = slab((0, t * body_length, 0.2), (2, 0.007, 0.8))
+  let core: Solid = body(0.010, 0.012)
+  let edge: Solid = body(0.0018, 0.001)
+  let seams: Solid = weld(group([seam(-0.37), seam(-0.13), seam(0.14), seam(0.36)]))
+  part armour = ((body(0, 0.012) ∪ edge) ∖ seams) ∪ core
+  attach armour to:on_chassis
+  finish armour with: coat
+  finish (faces from core) with: graphite
+  finish (faces from edge) with: worn_edge
+  # ---- on the hull and the chassis ----
+  fn beside(solid: Shape): Shape = mirror(axis: x) of { solid }
+  part vents = beside(map(count: 7) of { k: index -> slab((0, 0, 0), (0.05, 0.012, 0.070)) |> rotz(0.5) |> move((half_body * 0.95, -0.27 * body_length + 0.028 * k, 0.080)) })
+  attach vents to:on_chassis
+  finish vents with: graphite
+  # armour on the flanks, between the middle hips and the outer ones
+  let panel_run: Scalar = shoulder - 0.10
+  part flank_plates = beside(mirror(axis: y) of { group([
+    cube((0.020, panel_run, 0.10)) |> bevel(0.007) |> move((half_body + 0.004, 0.09 + panel_run / 2, -0.118)),
+    map(count: 2) of { k: index -> prism(6, 0.009, 0.01) |> roty(pi / 2) |> move((half_body + 0.017, 0.115 + k * (panel_run - 0.05), -0.088)) }]) })
+  attach flank_plates to:on_chassis
+  finish flank_plates with: thin_coat
+  # and across the bow and the stern
+  part bow_plates = mirror(axis: y) of { group([
+    cube((1.7 * bow_half, 0.020, 0.10)) |> bevel(0.007) |> move((0, bow + 0.004, -0.118)),
+    beside(slab((0.55 * bow_half, bow + 0.028, -0.175), (0.020, 0.056, 0.030)))]) }
+  attach bow_plates to:on_chassis
+  finish bow_plates with: thin_coat
+  part strips = beside(slab((half_body * 0.985, 0.005 * body_length, 0.086), (0.024, 0.20 * body_length, 0.012)))
+  attach strips to:on_chassis
+  finish strips with: status
+  let nose: Scalar = 0.5 * body_length
+  part bumper = group([
+    beside(slab((0.052, nose + 0.001, 0.087), (0.066, 0.022, 0.036))), slab((0, nose - 0.02, 0.03), (0.24, 0.07, 0.030)),
+    beside(slab((0.10, -nose + 0.001, 0.118), (0.074, 0.022, 0.030))), map(count: 4) of { k: index -> slab((0, -nose + 0.001, 0.075 + 0.018 * k), (0.10, 0.022, 0.008)) },
+    slab((0, 0.16 * body_length + 0.05, 0.268), (0.15, 0.10, 0.012)), slab((0, 0.16 * body_length + 0.05, 0.276), (0.11, 0.07, 0.010))])
+  attach bumper to:on_chassis
+  finish bumper with: graphite
+  part headlamps = beside(slab((0.052, nose + 0.010, 0.087), (0.052, 0.012, 0.022)))
+  attach headlamps to:on_chassis
+  finish headlamps with: material(base_colour: (0.9, 0.9, 0.85), emission: (1, 0.93, 0.78), emission_strength: 14 * lamp_power)
+  part tail_lamps = beside(slab((0.10, -nose - 0.010, 0.118), (0.060, 0.012, 0.016)))
+  attach tail_lamps to:on_chassis
+  finish tail_lamps with: material(base_colour: (0.5, 0.01, 0.01), emission: (1, 0.04, 0.02), emission_strength: 7 * lamp_power)
+  let status: Material = material(base_colour: (0.1, 0.6, 0.7), emission: (0.1, 0.85, 1), emission_strength: 10 * lamp_power)
+  fn whip(x: Scalar, rise: Scalar): Group = group([
+    prism(8, 0.012, 0.05) |> move((x, -0.43 * body_length, 0.215)), prism(6, 0.0035, rise) |> move((x, -0.43 * body_length, 0.23 + rise / 2))])
+  part whips = group([whip(0.6 * half_body, 0.62), whip(-0.6 * half_body, 0.40)])
+  attach whips to:on_chassis
+  finish whips with: graphite
+
+  # ======================= the payload deck ==========================
+  let rack_z: Scalar = 0.335 * soft
+  let rack_y: Scalar = -0.13 * body_length
+  let rack_half: Scalar = 0.22 * body_length
+  let rack_w: Scalar = 0.80 * half_body
+  part rack = slab((0, rack_y, rack_z - 0.008), (2 * rack_w, 2 * rack_half, 0.016))
+  attach rack to:on_chassis
+  anchor on_rack = (planar(normal: (0, 0, 1)) on rack) @ center
+  part rack_kit = group([beside(group([
+      slab((rack_w - 0.012, rack_y, rack_z + 0.012), (0.018, 2 * rack_half - 0.006, 0.03)),
+      map(count: 3) of { k: index -> slab((rack_w - 0.04, rack_y + (k - 1) * 0.85 * rack_half, 0.255), (0.03, 0.04, 0.14)) }])),
+    map(count: 5) of { k: index -> slab((0, rack_y + (k - 2) * 0.42 * rack_half, rack_z + 0.003), (1.8 * rack_w, 0.014, 0.008)) }])
+  attach rack_kit to:on_chassis
+  finish rack with: gunmetal
+  finish rack_kit with: graphite
+  part load = deck_load(payload: payload, half_width: rack_w, half_length: rack_half)
+  attach load to:on_rack by:load.foot
+
+  # ======================= the head ==========================
+  # The pan and the nod are joints of this shape, not of a unit that takes `look` as an
+  # argument. One compile then serves every key of the clock.
+  let neck_y: Scalar = 0.35 * body_length
+  let nod_y: Scalar = neck_y + 0.055
+  let nod_z: Scalar = 0.405 * soft
+  let deck_up: Vec = (0, 0, deck)
+  part neck = loft(quad(0.25, 0.20) |> move((0, neck_y - 0.02, 0.13)), quad(0.17, 0.14) |> move((0, neck_y, 0.255)))
+  attach neck to:on_chassis
+  finish neck with: graphite
+  part turret = group([
+    prism(24, 0.064, 0.022) |> move((0, neck_y, 0.267)),
+    upright(group([
+      plate(polygon([(neck_y - 0.045, 0.274), (neck_y + 0.045, 0.274), (nod_y + 0.022, nod_z - 0.012), (nod_y + 0.014, nod_z + 0.018), (nod_y - 0.014, nod_z + 0.018), (nod_y - 0.040, nod_z - 0.030)]), 0, 0.050)]))]) |> move(deck_up)
+  joint pan = hinge turret on sway to:(axis(segment(deck_up + (0, neck_y, 0.25), deck_up + (0, neck_y, 0.29)))) -> a = 0.55 * sin(look) + 0.15 * sin(2 * look)
+  finish turret with: gunmetal
+  part cradle = group([
+    slab((0, nod_y + 0.034, nod_z), (0.096, 0.008, 0.046)), slab((0.036, nod_y + 0.012, nod_z), (0.012, 0.050, 0.036)), slab((-0.036, nod_y + 0.012, nod_z), (0.012, 0.050, 0.036)),
+    prism(12, 0.009, 0.096) |> roty(pi / 2) |> move((0, nod_y, nod_z))]) |> move(deck_up)
+  joint nod = hinge cradle on pan to:(axis(segment(deck_up + (-0.05, nod_y, nod_z), deck_up + (0.05, nod_y, nod_z)))) -> a = 0.12 * cos(2 * look) - 0.06
+  finish cradle with: gunmetal
+  part eyes = sensor_head(head: head, paint_hue: paint_hue, paint_value: paint_value, lamp_power: lamp_power)
+  attach eyes to:((planar(normal: (0, 1, 0)) on cradle) @ center) by:eyes.foot
+
+  # ======================= the ground ==========================
+  let advance: distance = stride_length / duty
+  let track_half: distance = half_body + hip_gap + stance_width + 0.16
+  let track_run: distance = hip_row + (hip_gap + stance_width) * sin(splay) + 0.56 * stride_length + 0.16
+  part bed = slab((0, 0, -0.075), (2 * track_half + 0.16, 2 * (track_run + advance) + 0.30, 0.10))
+  finish bed with: graphite
+  part ground = proving_track(turn: drive, advance: advance, half_width: track_half, half_run: track_run)
+  attach ground to:((planar(normal: (0, 0, 1)) on bed) @ center) by:ground.foot
+
+  animate drive loop period: 4
+  animate look loop period: 4
 }
