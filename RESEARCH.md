@@ -6466,3 +6466,10 @@ still runs there. The `bpy` wheel on PyPI is Blender as a Python module, and
 - **EEVEE is slow on a CPU.** A Workbench render of `tower_crane` takes 14 s.
   One asset of `test_render_parity.py` takes about 80 to 110 s, with three
   assets at the same time on 4 cores.
+
+## An idle callback with no timeout can keep the compiler from loading (2026-12-28)
+
+The IDE loads the wasm bundle from `requestIdleCallback`. A machine that draws the
+viewport in software has no idle period, so the callback never ran and the page
+stayed at "loading compiler…". The browser suite saw it as `openExample` timeouts on
+a loaded machine. The call now has a 1 s timeout.

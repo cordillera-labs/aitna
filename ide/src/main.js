@@ -6699,7 +6699,9 @@ requestAnimationFrame(tick);
   await openStartFile();
 })().catch((e) => pill("pill-check", `workspace: ${e.message}`, "err"));
 detectService();
-(window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => { loadCore(); });
+// The timeout is necessary: a machine that draws the viewport slowly (a software
+// renderer) has no idle period, and without it the compiler never loads.
+(window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => { loadCore(); }, { timeout: 1000 });
 $("save-btn").onclick = exportSource;
 updateSaveButton();
 $("export-glb-btn").onclick = exportGlb;
