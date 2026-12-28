@@ -1,0 +1,34 @@
+# Two garden rocks side by side, one large and one small.
+# Each rock is the convex hull of hand-placed points, so it has flat facets
+# and sharp edges. Each base ring is wider than its top. Both rest on z = 0.
+garden_rock_pair = shape {
+  let small_rock_x: distance = 1.05
+  let small_rock_y: distance = -0.12
+
+  let large_stone: Material = material(base_colour: (0.17, 0.16, 0.14), roughness: 0.92)
+  let small_stone: Material = material(base_colour: (0.23, 0.21, 0.18), roughness: 0.88)
+
+  # Broad, squat boulder with a blunt, tilted crown.
+  part large_rock = hull([
+    (-0.62, -0.22, 0), (-0.38, -0.48, 0), (0.22, -0.52, 0), (0.60, -0.24, 0),
+    (0.58, 0.26, 0), (0.18, 0.50, 0), (-0.42, 0.42, 0), (-0.66, 0.10, 0),
+    (-0.63, -0.20, 0.28), (0.12, -0.52, 0.22), (0.62, 0.03, 0.30),
+    (0.04, 0.50, 0.32), (-0.55, 0.30, 0.40),
+    (-0.30, -0.20, 0.70), (0.10, -0.22, 0.76), (0.34, 0.06, 0.60),
+    (0.02, 0.26, 0.64), (-0.38, 0.10, 0.58)
+  ])
+
+  # Smaller, sharper stone that leans to one side and rises to a ridge.
+  part small_rock = hull([
+    (-0.30, -0.18, 0), (0.02, -0.29, 0), (0.31, -0.12, 0),
+    (0.24, 0.22, 0), (-0.12, 0.27, 0), (-0.33, 0.08, 0),
+    (-0.30, -0.13, 0.19), (0.30, -0.11, 0.12), (0.19, 0.21, 0.20),
+    (-0.17, -0.07, 0.47), (-0.02, 0.05, 0.43), (0.16, -0.04, 0.25),
+    (-0.15, 0.17, 0.33)
+  ])
+    |> rotz(deg(25))
+    |> move((small_rock_x, small_rock_y, 0))
+
+  finish large_rock with: large_stone
+  finish small_rock with: small_stone
+}
