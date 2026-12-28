@@ -148,7 +148,7 @@ fn same_after_steps(label: &str, src: &str, path: &str, overlays: &str) {
         let of = |s: &&Value| s["stage"] == "evaluate";
         stages.expect("stages").iter().find(of).expect("evaluate")["calls"].as_u64().unwrap()
     };
-    let old = aitna_wasm::realize_glb_with_overlays(src, path, "", overlays, None, None);
+    let old = aitna_wasm::realize_glb_with_overlays(src, path, "", overlays, None, None, Some(r#"{"count": 24}"#.into()));
     let old_tracks = aitna_wasm::channel_tracks(src, path, "", overlays, 24).unwrap();
     let mut s = aitna_wasm::BuildSession::new(src, path, "", overlays);
     s.ir_wire().unwrap();

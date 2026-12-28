@@ -99,7 +99,8 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
                 let (got, compiles) = a.sampled(param, &values);
                 assert_eq!(got, a.full(param, &values), "{}::{name} at {param}", path.display());
                 let refused = dof_only(body, &prog, &[param.as_str()]).err();
-                if compiles == 1 {
+                // The first value can fail, before a refused param asks for the second.
+                if compiles == 1 && !(got.is_err() && refused.is_some()) {
                     assert_eq!(refused, None, "{}::{name} at {param}", path.display());
                     reused += 1;
                 } else {
