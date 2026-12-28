@@ -271,6 +271,26 @@ a **stale Rust binary** (older than `rust/**`; rebuild, or set
 `AITNA_ALLOW_STALE_BIN=1` deliberately), and a **new `*source_ref` key name** that
 would be excused as provenance without anyone having looked at it.
 
+## The `generative` baseline (random programs)
+
+`grammar_freeze/generative.py` generates 2,000 programs from fixed seeds, exports each
+one with the Rust CLI, and compares the IR of the two kernels. It needs no Blender and
+about one minute in release. The rule is **accepted means built**: a program that the
+checkers accept builds, or the kernel refuses the geometry with a reason that `REFUSALS`
+lists.
+
+    export PYTHONPATH=. AITNA_RUST_BIN=rust/target/release/aitna
+    python3 -m grammar_freeze.generative --gate        # the ratchet, CI contract
+    python3 -m grammar_freeze.generative --seed 14     # one program and its findings
+
+`generative_baseline.json` lists the SEEDS of each known gap. Movement is red in either
+direction. A new failing seed is a regression: repair it. A seed that builds now is an
+improvement: record it with `--update-baseline`, in the commit that earned it. That
+command refuses to add a failing seed. An edit of the generator changes the programs, so
+the old pins stop applying; `--allow-growth` records new ones, and the commit message
+must say why. The nightly workflow runs seeds that the baseline does not hold, and it is
+red for each finding whose key the baseline does not list.
+
 ## The `mesh_equiv` baseline and its tolerances (the ε tier)
 
 `ir_equiv` gates the port byte-exact up to the IR wire. Below the wire,

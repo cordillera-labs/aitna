@@ -1,0 +1,44 @@
+name: Aitna generated programs
+
+# The pull-request job runs the fixed seeds against the committed ratchet
+# (grammar_freeze/generative_baseline.json). The nightly job runs seeds that no
+# baseline holds, and prints the seed and the source of each new finding.
+
+on:
+  pull_request:
+    paths:
+      - 'aitna/**'
+      - 'grammar_freeze/**'
+      - 'rust/**'
+      - '.github/workflows/generative.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: aitna-generative-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Build the CLI
+        working-directory: rust
+        run: cargo build --locked --release -p aitna-cli
+      - name: Fixed seeds, against the ratchet
+        env:
+          PYTHONPATH: .
+          AITNA_RUST_BIN: rust/target/release/aitna
+        run: python3 -m grammar_freeze.generative --gate
