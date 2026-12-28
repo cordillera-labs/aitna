@@ -152,6 +152,11 @@ table is brief §3.3; this section states the ones the checker decides):
 Γ ⊢ a |> scale … : S{Φ \ {Field}}       (keep Faces/Edges/Planar/Closed; DROP Field)
 ```
 
+Each transform requires its arguments: `rotate` takes two, each other transform takes
+one, and `scale` takes one factor or one VECTOR of factors. `extrude` requires its
+height. The checker refuses a missing argument, and the evaluator refuses it with the
+same text (`E-ARG`).
+
 **Rotation pivot (ratified DECISIONS.md 2026-08-15).** `rotx`/`roty`/`rotz`/
 `rotate` rotate about the world origin. `about: p` names a pivot POINT `p` and
 denotes the composition

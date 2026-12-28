@@ -3525,6 +3525,7 @@ impl<'a> Env<'a> {
         // before the transform arms below run the builtin and hide a callable
         // binding of the same name (E-SHADOW-HEAD)
         self.refuse_callable_shadow(head)?;
+        check_transform_arity(head, pos.len())?;
         match head {
             // `move`/`rot*`/`rotate`/`scale` keep exact parameters exact (the IR
             // 6.0 switch ON): the matrix carries its chain (`B-ZFIGHT` Part 2).
@@ -3639,7 +3640,7 @@ impl<'a> Env<'a> {
             // `a |> bridge b` (`_build_piped` bridge, evaluator.py:2084): the piped
             // subject is the first solid.
             "bridge" => {
-                let b = self.eval(&pos[0])?.geo()?;
+                let b = self.eval(arg(pos, 0, head)?)?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Bridge {
                     a: Some(Box::new(subj.geo()?)),
                     b: Some(Box::new(b)),
@@ -3713,7 +3714,7 @@ impl<'a> Env<'a> {
             // `fillet:`, whose default IS 0.0, so there the `or` is invisible).
             "smoothmin" => {
                 let k = self.smin_k(named)?;
-                let b = self.eval(&pos[0])?.geo()?;
+                let b = self.eval(arg(pos, 0, head)?)?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Smin {
                     a: Some(Box::new(subj.geo()?)),
                     b: Some(Box::new(b)),
@@ -4252,14 +4253,15 @@ impl<'a> Env<'a> {
             // `extrude(profile, height)` (`_call_extrude`, evaluator.py:2091) — the
             // pipe form `|> extrude h` is the same node.
             "extrude" => {
-                let profile = self.eval(&pos[0])?.geo()?;
-                let h = self.eval(&pos[1])?.as_num()?;
+                check_transform_arity("extrude", pos.len().saturating_sub(1))?;
+                let profile = self.eval(arg(pos, 0, "extrude")?)?.geo()?;
+                let h = self.eval(arg(pos, 1, "extrude")?)?.as_num()?;
                 Ok(Val::Geo(Box::new(extrude_geo(profile, &h))))
             }
             // `thicken(profile, t?)` (`_call_thicken`, evaluator.py:2180) — an
             // Extrude with the sheet-metal default thickness 0.04.
             "thicken" => {
-                let profile = self.eval(&pos[0])?.geo()?;
+                let profile = self.eval(arg(pos, 0, "thicken")?)?.geo()?;
                 let t = if pos.len() > 1 {
                     self.eval(&pos[1])?.as_num()?
                 } else {
@@ -4270,7 +4272,7 @@ impl<'a> Env<'a> {
             // `shell(x, t?)` (`_call_shell`, evaluator.py:2185) — hollow a solid to a
             // wall; `t` defaults to 0.04.
             "shell" => {
-                let child = self.eval(&pos[0])?.geo()?;
+                let child = self.eval(arg(pos, 0, "shell")?)?.geo()?;
                 let t = if pos.len() > 1 {
                     self.eval(&pos[1])?.as_f64()?
                 } else {
@@ -4285,8 +4287,8 @@ impl<'a> Env<'a> {
             // auto-face loft between two built SOLIDS: no profiles, no args beyond
             // the two solids. The face pick + skin live in the realizer.
             "bridge" => {
-                let a = self.eval(&pos[0])?.geo()?;
-                let b = self.eval(&pos[1])?.geo()?;
+                let a = self.eval(arg(pos, 0, "bridge")?)?.geo()?;
+                let b = self.eval(arg(pos, 1, "bridge")?)?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Bridge {
                     a: Some(Box::new(a)),
                     b: Some(Box::new(b)),
@@ -4295,7 +4297,7 @@ impl<'a> Env<'a> {
             // `double_sided x` (`_call_double_sided`, evaluator.py:724) — marks a
             // one-sided surface two-sided. Geometrically a PASSTHROUGH: it emits NO
             // node, so the subject's tree reaches the wire unwrapped.
-            "double_sided" => self.eval(&pos[0]),
+            "double_sided" => self.eval(arg(pos, 0, "double_sided")?),
             // `group [g0, g1, …]` (`_call_group`, evaluator.py:3254) — collect raw
             // geo into one `Group` VALUE (`rig` null, `stamps` empty — `geo_to_json`
             // walks every dataclass field, so both ride the wire regardless). A
@@ -4327,7 +4329,7 @@ impl<'a> Env<'a> {
                 } else {
                     0.0
                 };
-                let child = self.eval(&pos[0])?.geo()?;
+                let child = self.eval(arg(pos, 0, "offset")?)?.geo()?;
                 Ok(Val::Geo(Box::new(Geo::Offset {
                     child: Some(Box::new(child)),
                     distance: d,
@@ -4337,8 +4339,8 @@ impl<'a> Env<'a> {
             // binary field blend, both operands POSITIONAL. `k` goes through the
             // `… or 0.05` read, so `k:0` is 0.05, not 0.
             "smoothmin" => {
-                let a = self.eval(&pos[0])?.geo()?;
-                let b = self.eval(&pos[1])?.geo()?;
+                let a = self.eval(arg(pos, 0, "smoothmin")?)?.geo()?;
+                let b = self.eval(arg(pos, 1, "smoothmin")?)?.geo()?;
                 let k = self.smin_k(named)?;
                 Ok(Val::Geo(Box::new(Geo::Smin {
                     a: Some(Box::new(a)),
@@ -4397,8 +4399,8 @@ impl<'a> Env<'a> {
             // along …` WOULD diverge here (`{"$":"Path",…}` for `["segment",…]`); that
             // needs those fields widened to a raw `Value`, not another `Geo` variant.
             "segment" => {
-                let a = self.eval(&pos[0])?.v3()?;
-                let b = self.eval(&pos[1])?.v3()?;
+                let a = self.eval(arg(pos, 0, "segment")?)?.v3()?;
+                let b = self.eval(arg(pos, 1, "segment")?)?.v3()?;
                 Ok(segment_val(a, b))
             }
             // `axis(<segment>|<vec>)` (`_call_axis`, evaluator.py:1129) — a rotation
@@ -5628,6 +5630,24 @@ fn segment_val(a: [f64; 3], b: [f64; 3]) -> Val {
         pts: json!([vec_json(a), vec_json(b)]),
         pieces: vec![Piece::Line { a, b }],
     }))
+}
+
+/// The runtime twin of the checker's E-ARG for a transform
+/// (`evaluator.py::_check_transform_arity`): an entry point that does not run the
+/// checker gets the checker's text. `n` counts the args beside the subject.
+fn check_transform_arity(head: &str, n: usize) -> Result<(), String> {
+    match crate::sem::transform_arity_error(head, n as isize) {
+        Some(msg) => Err(format!("E-ARG: {msg}")),
+        None => Ok(()),
+    }
+}
+
+/// Positional argument `i` of a call of `head`, or an error when the call does
+/// not have it.
+fn arg<'e>(pos: &'e [Expr], i: usize, head: &str) -> Result<&'e Expr, String> {
+    pos.get(i).ok_or_else(|| {
+        format!("E-ARG: `{head}` needs {} positional arg(s) (got {})", i + 1, pos.len())
+    })
 }
 
 /// The declaration half of E-SHADOW-HEAD for one compile: a `fn` at file or

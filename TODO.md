@@ -16,8 +16,8 @@ backlog, oldest entries last.
 give one result, in each kernel. It found sixteen sites that break the law (AF-40 to
 AF-55). Fix the SILENT ones first: AF-42, AF-43, AF-45 to AF-48, AF-50 and AF-51. A fix makes
 its row in the `KNOWN` table stale, and the test then asks you to delete the row.
-AF-56 to AF-60 came from the same session: an imported scalar, a boolean after a
-rotation, a missing `B-EMPTY`, a compiler panic, and `at:center`.
+AF-56 to AF-60 came from the same session. AF-56 to AF-59 are fixed (branch
+`fix/rust-kernel-defects`, with AF-38); AF-60, `at:center`, is open.
 
 ## 2026-12-28 — shading normals from the denoted surface (`feat/smooth-normals`)
 
@@ -33,7 +33,8 @@ it: `aitna.test_mechanisms` and `aitna/bpy/test_mechanisms.py`. Open, for a ruli
 - **AF-35, the open half**: a joint on a whole assembly leaves the assembly's own
   joints behind (`maintenance_gantry`'s boom does not slew). The fix moves two goldens.
 - **AF-39**, an instance with a `travel` joint breaks when it is moved or attached.
-- **AF-38**, the Rust kernel misreads a path port, and a port of an aligned instance.
+- **AF-38, the open half**: an `arc` or `polyline` port does not ride the pose of its
+  instance, in both kernels.
 - **AF-31 / AF-32**, nothing holds a caller to a domain or to a `where`.
 - **AF-34**, the mechanism tier misses a jointed pair that overlaps at rest. Read it
   before you trust `B-CLASH` (Rust has it since #61).

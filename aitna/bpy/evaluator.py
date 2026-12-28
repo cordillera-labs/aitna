@@ -2505,10 +2505,7 @@ class Env:
             # arity from the SAME single source the checker uses (vocab.TRANSFORM_SIG),
             # so a wrong-arity transform fails LOUDLY here rather than silently reading
             # the wrong args (the `rotate (pi/2) 0 0 1` no-op class).
-            ar = _vocab.transform_arities(h)
-            if ar is not None and len(call.pos) not in ar:
-                raise EvalError(f"E-ARG: `{h}` takes {sorted(ar)} positional arg(s), "
-                                f"got {len(call.pos)}")
+            self._check_transform_arity(h, len(call.pos))
             return meth(subj, call)
         # a user fn used in a pipe: subj becomes first positional arg
         fn = self._maybe_fn(h)
@@ -2527,6 +2524,11 @@ class Env:
                                      "sweep", "loft", "fill", "weld", "smoothmin"):
             return self._build_piped(subj, call)
         raise EvalError(f"unsupported transform '{h}'")
+
+    def _check_transform_arity(self, h: str, n: int):
+        msg = _vocab.transform_arity_error(h, n)
+        if msg is not None:
+            raise EvalError(f"E-ARG: {msg}")
 
     def _apply_mat(self, subj, mat: G.Mat4, place: bool = False):
         """Pose `subj` by `mat`. `place` marks every `Xf` this call makes as a
@@ -3032,6 +3034,7 @@ class Env:
     def _build_piped(self, subj, call):
         h = call.head
         if h == "extrude":
+            self._check_transform_arity(h, len(call.pos))
             height = self._sx(self.eval(call.pos[0]))
             return self._extrude(subj, height)
         if h == "revolve":
@@ -3064,6 +3067,7 @@ class Env:
 
     # =================== build ops (call form) ===================
     def _call_extrude(self, n: A.Call):
+        self._check_transform_arity("extrude", len(n.pos) - 1)
         prof = self.eval(n.pos[0])
         h = self._sx(self.eval(n.pos[1]))
         return self._extrude(prof, h)

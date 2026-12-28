@@ -160,6 +160,25 @@ def transform_arities(head):
     return None if sig is None else {len(sig)}
 
 
+def transform_arity_error(head, n):
+    """The E-ARG text for a transform that gets `n` positional args beside its
+    subject, or None when the count is right. The checker and the evaluator both
+    raise this text (Rust twin: `sem.rs::transform_arity_error`)."""
+    if head == "extrude":       # a build op: a surplus arg is not read
+        return None if n >= 1 else "`extrude` takes a height: `extrude(0.2)` (got 0)"
+    arities = transform_arities(head)
+    if arities is None or n in arities:
+        return None
+    if head == "rotate":
+        hint = ("an angle and an axis VECTOR: `rotate a (x,y,z)` (use "
+                "rotx/roty/rotz for an axis-aligned turn)")
+    elif head == "scale":
+        hint = "one factor or one VECTOR of factors: `scale(2)` or `scale((x,y,z))`"
+    else:
+        hint = f"1 arg(s): `{head} " + ("(x,y,z)`" if head == "move" else "angle`")
+    return f"`{head}` takes {hint} (got {n})"
+
+
 # PRIMITIVE positional param NAMES (author-facing, for `cyl radius:… height:…`), the
 # ONE source for both the checker (named-arg + arity validation) and the evaluator
 # (`_call_*` arg lookup) — a drift here = checker-VALID, eval can't find the arg. A

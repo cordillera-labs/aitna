@@ -2596,7 +2596,12 @@ Edges value.
 
 **Kind:** Rust, panic · (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-28) for the transforms and `extrude`.** The checker and
+the evaluator of each kernel raise one text (`vocab.transform_arity_error`,
+`sem.rs::transform_arity_error`). `scale(1, 2, 3)` is refused too: the reference
+evaluator already refused it, and Rust read the first number alone. Still open:
+both checkers accept `smoothmin()`, `bridge()`, `thicken()`, `shell()` and
+`offset()` without an operand. The Rust compile now gives an error, not a panic.
 
 ```
 x = shape { part p = cube(1) |> rotate(axis: (0, 0, 1), angle: 0.5) }
