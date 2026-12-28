@@ -1510,6 +1510,20 @@ rig = shape {
 }
 """
 
+# `made:` selects the faces that an op made on an edge (AF-136)
+POS["faces_made_by_a_bevel"] = """
+rig = shape {
+  let raw: Solid = cube(1)
+  part a = (raw ∖ cyl(0.2, 3)) |> bevel(0.05)
+  let red: Material = material(base_colour: (0.8, 0.2, 0.2))
+  let rims = faces from raw(made: bevel)
+  finish (faces(a, made: bevel)) with:red
+  finish (faces(a, normal: (0, 0, 1), made: bevel)) with:red
+  finish (faces from raw(normal: (0, 0, 1), made: round)) with:red
+  finish rims with:red
+}
+"""
+
 POS["cap_selector_with_a_part_named_cap"] = """
 rig = shape {
   let red: Material = material(base_colour: (0.8, 0.2, 0.2))
@@ -2291,6 +2305,19 @@ thing = shape {
 }
 """)
 
+NEG["E-ARG made: takes the name of an op"] = ("E-ARG", """
+rig = shape {
+  part a = cube(1) |> bevel(0.05)
+  finish (faces(a, made: chamfer)) with: material(base_colour: (1, 0, 0))
+}
+""")
+NEG["E-ARG made: on a provenance operand"] = ("E-ARG", """
+rig = shape {
+  let raw: Solid = cube(1)
+  part a = raw |> bevel(0.05)
+  finish (faces from raw(made: weld)) with: material(base_colour: (1, 0, 0))
+}
+""")
 NEG["E-SORT faces from a non-solid"] = ("E-SORT", """
 thing = shape {
   part p = faces from disc(0.5)

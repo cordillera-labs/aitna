@@ -2673,3 +2673,26 @@ third.
 - **Pale colours.** The tank's `(0.50, 0.72, 0.52)` renders almost white.
   The scene-linear note is in the cheatsheet now; authors still write
   display-like values. Watch in the next round.
+
+## Round r51 — the faces that a bevel or a round makes (AF-136)
+
+Surface under test: the new default owner of a chamfer, and the selector `made:`. The briefs name no
+construct. Four cold authors, one shot each, the cheatsheet alone.
+
+| asset | valid | render | the construct that the author found |
+|---|---|---|---|
+| `worn_ammo_box` | yes | correct | `faces(body, made: round)` on a part that is a boolean |
+| `gilded_keepsake_box` | yes | correct | `faces(body, made: bevel)` after a `move` |
+| `granite_brass_pedestal` | yes | correct | `faces from base_block(made: bevel)`, and `faces from column` with its rim |
+| `anodized_valve_block` | yes | correct | `faces(block, made: bevel, normal: …)`, sixteen times |
+
+**Headline.** 4 of 4 valid, and each render agrees with its brief. No author used the old way (a
+second, larger solid under the first one). `granite_brass_pedestal` read the rule "the first one
+written owns it" and predicted the pale ring at the foot of its column.
+
+**What the authors had to guess**, now in the cheatsheet: the corner patches are in the set; the
+selector works after a `move` or a boolean; `normal:` of a finish keeps the faces within 33°.
+
+**A gap that stays open.** "The chamfers around the top face" has no short spelling. A chamfer at 45°
+is outside the 33° of `normal: (0, 0, 1)`, so the author wrote one finish for each direction, 16 in
+all. Filed as AF-211.

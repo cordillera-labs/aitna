@@ -1,14 +1,14 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
+      "code": "W-FLOAT",
       "parts": [
         "indicators"
       ],
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "bezel_center",
         "bezel_left"
@@ -16,7 +16,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "bezel_center",
         "bezel_right"
@@ -24,7 +24,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "bezel_center",
         "panel_body"
@@ -32,7 +32,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "bezel_left",
         "panel_body"
@@ -40,7 +40,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "bezel_right",
         "panel_body"
@@ -48,7 +48,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "panel_body",
         "switch_panel"

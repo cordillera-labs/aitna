@@ -1,42 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "bracket"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "hoop"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "mixed"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "morph"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "plinth"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "body",
         "m_body"
@@ -44,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "duct",
         "m_duct"
@@ -52,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "duct",

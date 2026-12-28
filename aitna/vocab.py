@@ -242,6 +242,9 @@ def transform_arity_error(head, n):
     return f"`{head}` takes {hint} (got {n})"
 
 
+# the words of `faces(s, made: …)`: the ops that make faces on the edges of a solid
+MADE_BY = ("bevel", "round")
+
 # PRIMITIVE positional param NAMES (author-facing, for `cyl radius:… height:…`), the
 # ONE source for both the checker (named-arg + arity validation) and the evaluator
 # (`_call_*` arg lookup) — a drift here = checker-VALID, eval can't find the arg. A

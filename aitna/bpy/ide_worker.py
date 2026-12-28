@@ -95,7 +95,7 @@ def run_job(job):
         if geo_tier not in ("standard", "animation", "mechanism"):
             raise ValueError(f"unknown physical review tier {geo_tier!r}")
         RD.NOT_RUN.clear()
-        # B-DETACH builds the model once for each sample, so it runs before the
+        # W-DETACH builds the model once for each sample, so it runs before the
         # build that this job keeps.
         detached = ([] if geo_tier == "standard" else RD.unsuppressed(
             RD.detach_advisories(sd, nodes, job.get("params")), src_text))
@@ -121,12 +121,14 @@ def run_job(job):
     # this build's EVAL_SKIPS (parts silently dropped at eval, e.g. `attach` onto an
     # un-chartable face → a whole part vanishes while the static check stays green). One
     # contact pass feeds geo_review's relation advisory AND the piece-count stat.
-    # (B-LOOSE stays intensive-only — too noisy for live editing.)
+    # (I-LOOSE stays intensive-only — too noisy for live editing.)
     an = RD._contact_analysis(objs)
     advisories = detached + RD.geo_review(sd, src_text, objs, geo_tier, analysis=an)
     for (shp, part), err in {(s, p): e for s, p, e in build_skips}.items():
-        advisories.append({"code": "B-DROP", "parts": [part],
+        advisories.append({"code": "E-DROP", "parts": [part],
                            "msg": f"part '{part}' dropped at eval — {err}"})
+    for a in advisories:           # the stage is metadata, not part of the code
+        a["stage"] = "build" if a["code"] == "E-DROP" else "review"
     return {"ok": True, "shape": sd.name, "parts": len(objs),
             "pieces": an["pieces"], "islands": an["islands"],
             "advisories": advisories, "lint_tier": geo_tier,

@@ -11,7 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields as _dc_fields, replace as _dc_replace
 from typing import List, Optional, Tuple
 import math
+import zlib
 from .. import fmath
+from .. import vocab as _vocab
 from .. import exactnum as _N
 
 Vec = Tuple[float, float, float]
@@ -23,7 +25,7 @@ Vec = Tuple[float, float, float]
 class Mat4:
     """A row-major 4x4 affine matrix.
 
-    **The exact form (`B-ZFIGHT` Part 2, changes 3 and 4).** With the IR 6.0
+    **The exact form (`W-ZFIGHT` Part 2, changes 3 and 4).** With the IR 6.0
     switch ON, a matrix built from exact parameters carries them: `x` holds
     the 16 entries as exact values (`aitna/exactnum.py`), and `ops` holds the
     CHAIN of factors that built it, in order (`("translate", v)`,
@@ -51,7 +53,7 @@ class Mat4:
         elif x is None:
             # a matrix given entry by entry is INEXACT: its entries are
             # lowered. The exact matrices are the constructors below, a closed
-            # list (the first scope of `B-ZFIGHT` Part 2): translate, scale,
+            # list (the first scope of `W-ZFIGHT` Part 2): translate, scale,
             # rot, axis_angle, reflect, and the products and inverses of them.
             if any(type(e) is _N.Exact for e in m):
                 m = [float(e) for e in m]
@@ -345,7 +347,7 @@ _XI = tuple(_N.Exact.rat(1) if i in (0, 5, 10, 15) else _N.Exact.rat(0)
 class Prim:
     kind: str                       # box/cyl/cone/sphere/prism/disc/quad/annulus/sector/plane
     params: dict = field(default_factory=dict)
-    # the EXACT value of each param that is exact (`B-ZFIGHT` Part 2):
+    # the EXACT value of each param that is exact (`W-ZFIGHT` Part 2):
     # `params` holds its f64 lowering, which every consumer reads; the 6.0 wire
     # writes this value in its place. None when no param is exact.
     x: Optional[dict] = field(default=None, compare=False, repr=False,
@@ -889,6 +891,16 @@ def prov_id(span) -> int:
     return h or 1
 
 
+MADE_BY = _vocab.MADE_BY
+
+
+def made_id(owner, by) -> int:
+    """The id of a face that the op `by` (a word of `MADE_BY`) made on an edge of the
+    faces with id `owner`. It names both, so a boolean carries the answer to "whose face"
+    and "made by what" in the one FACE attribute."""
+    return (zlib.crc32(f"{owner}:{by}".encode()) & 0x7FFFFFFF) or 1
+
+
 def walk(g):
     """Yield every geo node in the tree rooted at `g` (each once, any order),
     descending through dataclass fields, lists, and tuples."""
@@ -911,17 +923,45 @@ def walk(g):
 
 def prov_table(g) -> dict:
     """{prov_id: span} over every tagged node under `g` — the reverse index the
-    synthesizer uses to turn a stamped face id back into a source span."""
+    synthesizer uses to turn a stamped face id back into a source span. A face that a
+    `bevel` or a `round` made reads as the operand that owns it."""
     out = {}
     for n in walk(g):
         sp = getattr(n, "_prov", None)
         if sp is not None:
-            out.setdefault(prov_id(sp), sp)
+            for i in owned_ids(prov_id(sp)):
+                out.setdefault(i, sp)
     return out
 
 
 def prov_ids(g) -> set:
     """The set of prov ids contributed by the subtree `g` — the forward match set
-    for `faces from <that subtree>`."""
-    return {prov_id(sp) for n in walk(g)
-            if (sp := getattr(n, "_prov", None)) is not None}
+    for `faces from <that subtree>`. The faces that a `bevel` or a `round` made on an
+    operand belong to that operand."""
+    return {i for o in _ordered_ids(g) for i in owned_ids(o)}
+
+
+def owned_ids(owner) -> tuple:
+    """The ids of the faces that belong to `owner`: its own, and those made on them."""
+    return (owner, *(made_id(owner, by) for by in MADE_BY))
+
+
+def made_ids(g, by) -> set:
+    """The match set for `faces from <that subtree>(made: by)`."""
+    return {made_id(o, by) for o in _ordered_ids(g)}
+
+
+def _ordered_ids(g) -> list:
+    """The id of each tagged node of `g` in PREORDER, so the ids of operand `a` of `a ∪ b`
+    come before those of `b`, and the items of a `weld` keep their order."""
+    return [prov_id(sp) for n in walk(g) if (sp := getattr(n, "_prov", None)) is not None]
+
+
+def owner_table(g) -> dict:
+    """id of a face of `g` → (its place in the source, the id that owns it). The FIRST
+    operand owns a face that an op makes between two faces (AF-136)."""
+    out = {}
+    for k, o in enumerate(_ordered_ids(g)):
+        for i in owned_ids(o):
+            out.setdefault(i, (k, o))
+    return out

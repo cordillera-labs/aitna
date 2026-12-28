@@ -140,7 +140,7 @@ _ARG_LABELS = {"radius", "height", "width", "depth", "size", "count", "sides",
                "segments", "cuts"}
 
 import re as _re
-_CODE_RE = _re.compile(r"[A-Z]-[A-Z0-9-]+")   # E-/W-/I-/S-/B-… tier prefixes
+_CODE_RE = _re.compile(r"[A-Z]-[A-Z0-9-]+")   # E-/W-/I-/N-/S- severity prefixes
 _DIRECTIVE_RE = _re.compile(r"aitna-ignore(-next|-file)?\b\s*:?\s*(.*)")
 
 
@@ -181,7 +181,7 @@ def scan_suppressions(src: str) -> _Suppressions:
             continue
         kind = m.group(1) or ""                  # '', '-next', '-file'
         # Codes bind only up to the NEXT comment marker, so a rationale appended
-        # after the directive ("# aitna-ignore: I-LET  # unlike B-ZFIGHT, this
+        # after the directive ("# aitna-ignore: I-LET  # unlike W-ZFIGHT, this
         # one is fine") can't silently enlist the codes it merely mentions.
         codes = set(_CODE_RE.findall(
             _re.split(r"#|--", m.group(2))[0]))
@@ -367,7 +367,7 @@ DISTRIBUTIVE_UNARY = {"bevel", "round", "offset", "extrude", "thicken", "shell",
 # raise — §4.2); the rest (extrude/thicken/revolve/shell) raise/fold and drop rig.
 RIG_PRESERVING_UNARY = {"bevel", "round", "offset", "double_sided"}
 # bevel/round corner-treatment policy: enum keys whose bare-word value is a literal
-POLICY_ENUM_KEYS = {"corner", "cap", "ends", "facing"}
+POLICY_ENUM_KEYS = {"corner", "cap", "ends", "facing", "made"}
 # special `@` coords on a Solid (centre / axis anchors) — keywords, not references
 # What `axis(…)` cannot read a line off. A Point/Frame stays off the list: a
 # `point(…)` infers as a Frame and is a legal direction (eval refuses the rest).
@@ -2956,7 +2956,7 @@ class Checker:
         Shared by W-WHERE-REST and the static-geometry lints (I-TRAVEL-SEG) —
         one notion of "what the checker can read off the source".
 
-        `exact=True` folds on the VALUE LAYER (`B-ZFIGHT` Part 2): a literal
+        `exact=True` folds on the VALUE LAYER (`W-ZFIGHT` Part 2): a literal
         is the exact value of its text, a constant is `exactnum.const`, and
         arithmetic, comparisons and the math fns are the evaluator's
         (`exactnum.MATH1` / `MATH2`), so the lint decides a tie as the
@@ -6168,7 +6168,7 @@ class Checker:
         # painted DECAL — its analytic footprint alpha-masked onto the host face
         # over the chart UVs. The metric-host requirement (flat face / cylinder
         # wall) is enforced at build, where the chart is known (a non-metric host
-        # drops with a B-* skip, the same as relief) — not statically here.
+        # drops with a skip, the same as relief) — not statically here.
 
     # A chart a SurfaceSel head always builds without a metric scale: its chart
     # units are angles (`chart.py`: `metric=False` for conical and spherical).
@@ -7281,6 +7281,13 @@ class Checker:
             # operand X contributed to a boolean — parameter-robust, keys on the
             # named operand, not geometry. The faces may be non-Planar.
             src = e.clause_expr.get("from")
+            # `made:` names an op. It rides `faces(s, made: …)`, or the operand of
+            # `faces from X(made: …)`, as `normal:` does.
+            by = (e if src is None else src).named.get("made") \
+                if src is None or isinstance(src, A.Call) else None
+            if by is not None and not (isinstance(by, A.Name) and by.id in vocab.MADE_BY):
+                self.err("E-ARG", "`made:` names the op that made the faces: "
+                         "`bevel` or `round`", e)
             if src is not None:
                 # provenance keys on the operand's IDENTITY, so `from X` must NAME the
                 # operand (a `let`/part) — a `.member`, or `<name>` optionally carrying
@@ -7306,10 +7313,10 @@ class Checker:
                 # scale`): resolving the builtin head here refused a program the
                 # evaluators build (RESEARCH, the `faces from` operand entry).
                 if (isinstance(src, A.Call)
-                        and ("normal" in src.named or "axis" in src.named)
+                        and not {"normal", "axis", "made"}.isdisjoint(src.named)
                         and self.lookup(src.head) is not None):
                     st = self.infer(A.Name(src.line, src.col, id=src.head))
-                    for v in list(src.pos) + list(src.named.values()):
+                    for v in list(src.pos) + [v for k, v in src.named.items() if k != "made"]:
                         self.infer(v)
                 else:
                     st = self.infer(src)
@@ -7323,7 +7330,7 @@ class Checker:
                     self.infer(v)
                 return group_of(T(SURFACE, ONESIDED, EDGES, INCIDENT))
             t = parg(0)
-            self._infer_named(e)   # `faces s normal:(…)` — filtered face family (§10)
+            self._infer_named_policy(e)   # `faces s normal:(…)` — filtered face family (§10)
             if t.sort == SOLID and not t.has(FACES):
                 self.err("E-CAP", "faces needs a Solid with Faces (a smoothed solid has none) (§9.5)", e)
             return group_of(T(SURFACE, ONESIDED, EDGES, INCIDENT))

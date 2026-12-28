@@ -460,7 +460,7 @@ body.resizing #gl { pointer-events: none; }
 #editor-rail, #editor-rail *,
 #editor-tabs, #editor-tabs *,
 #tree-view, #tree-view *,
-#viewport-context, #viewport-feedback, #render-state, #staged-bar,
+#viewport-context, #viewport-feedback, #render-state, #motion-state, #staged-bar,
 #mobile-view-modes, #mobile-view-modes *,
 #topbar button, #topbar button *,
 #variants-view button, #variants-view button * {
@@ -511,7 +511,16 @@ body.resizing #gl { pointer-events: none; }
 #render-state.show { opacity: 1; transition-delay: .3s; }
 #render-state.stale { color: var(--warn); border-color: var(--warn); }
 #render-state.failed { transition-delay: 0s; }
-body.staged #render-state { display: none; }
+/* The motion of the model is on its way. The same badge, above the render state. */
+#motion-state {
+  position: absolute; z-index: 7; right: 10px; bottom: 44px; pointer-events: none;
+  padding: 3px 9px; font-size: 11px; color: var(--dim);
+  border: 1px solid var(--edge); border-radius: 16px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  opacity: 0; transition: opacity .15s;
+}
+#motion-state.show { opacity: 1; transition-delay: .3s; }
+body.staged #render-state, body.staged #motion-state { display: none; }
 
 /* The staged preview's status strip. It takes the top-left slot the selection
    context normally holds, because nothing in the staged scene is selectable. */
@@ -1004,6 +1013,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   #staged-bar { top: 8px; left: 8px; max-width: calc(100% - 60px); font-size: 11px; }
   #viewport-feedback { bottom: 111px; left: 8px; max-width: calc(100% - 16px); }
   #render-state { bottom: 111px; right: 8px; }
+  #motion-state { bottom: 145px; right: 8px; }
   /* Eight accessible 44px touch targets in a 4x2 dock. The desktop column
      covered most of a phone viewport, while a single row made tiny targets. */
   #vtoolbar {

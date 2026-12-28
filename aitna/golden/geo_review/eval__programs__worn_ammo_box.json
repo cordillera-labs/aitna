@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "body",
+    "handle",
+    "lid"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/worn_ammo_box.aitna",
+  "shape": "worn_ammo_box",
+  "tier": "standard"
+}

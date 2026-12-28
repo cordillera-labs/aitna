@@ -1,0 +1,901 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/gallery/planetary_gearbox.aitna",
+  "eval_skips": [],
+  "parts": {
+    "carrier": {
+      "slots": [
+        {
+          "area": 0.911689763,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.0500000007,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.911689763
+    },
+    "housing": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 1.65072172,
+          "area_fraction": 0.861204794,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.610000014,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": [
+                  [
+                    0.15,
+                    0.15,
+                    0.15
+                  ],
+                  [
+                    0.21,
+                    0.21,
+                    0.21
+                  ]
+                ],
+                "image": null,
+                "kind": "wave",
+                "range": null,
+                "scale": 106.103295
+              }
+            },
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.266036909,
+          "area_fraction": 0.138795206,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.0500000007,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.91675863
+    },
+    "screws": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.106302542,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.610000014,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": [
+                  [
+                    0.15,
+                    0.15,
+                    0.15
+                  ],
+                  [
+                    0.21,
+                    0.21,
+                    0.21
+                  ]
+                ],
+                "image": null,
+                "kind": "wave",
+                "range": null,
+                "scale": 106.103295
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.106302542
+    },
+    "sun": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.372991668,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.610000014,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": [
+                  [
+                    0.15,
+                    0.15,
+                    0.15
+                  ],
+                  [
+                    0.21,
+                    0.21,
+                    0.21
+                  ]
+                ],
+                "image": null,
+                "kind": "wave",
+                "range": null,
+                "scale": 106.103295
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.372991668
+    },
+    "train__0__pin": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0958922322,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.610000014,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": [
+                  [
+                    0.15,
+                    0.15,
+                    0.15
+                  ],
+                  [
+                    0.21,
+                    0.21,
+                    0.21
+                  ]
+                ],
+                "image": null,
+                "kind": "wave",
+                "range": null,
+                "scale": 106.103295
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0958922322
+    },
+    "train__0__rollers": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.166811815,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.610000014,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": [
+                  [
+                    0.15,
+                    0.15,
+                    0.15
+                  ],
+                  [
+                    0.21,
+                    0.21,
+                    0.21
+                  ]
+                ],
+                "image": null,
+                "kind": "wave",
+                "range": null,
+                "scale": 106.103295
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.166811815
+    },
+    "train__0__wheel": {
+      "slots": [
+        {
+          "area": 0.364049382,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.340000004,
+              0.129999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.0,
+                  0.7
+                ],
+                "scale": 83.3333333
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.364049382
+    },
+    "train__1__pin": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0958922321,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.610000014,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": [
+                  [
+                    0.15,
+                    0.15,
+                    0.15
+                  ],
+                  [
+                    0.21,
+                    0.21,
+                    0.21
+                  ]
+                ],
+                "image": null,
+                "kind": "wave",
+                "range": null,
+                "scale": 106.103295
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0958922321
+    },
+    "train__1__rollers": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.166811813,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.610000014,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": [
+                  [
+                    0.15,
+                    0.15,
+                    0.15
+                  ],
+                  [
+                    0.21,
+                    0.21,
+                    0.21
+                  ]
+                ],
+                "image": null,
+                "kind": "wave",
+                "range": null,
+                "scale": 106.103295
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.166811813
+    },
+    "train__1__wheel": {
+      "slots": [
+        {
+          "area": 0.364049409,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.340000004,
+              0.129999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.0,
+                  0.7
+                ],
+                "scale": 83.3333333
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.364049409
+    },
+    "train__2__pin": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0958922322,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.610000014,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": [
+                  [
+                    0.15,
+                    0.15,
+                    0.15
+                  ],
+                  [
+                    0.21,
+                    0.21,
+                    0.21
+                  ]
+                ],
+                "image": null,
+                "kind": "wave",
+                "range": null,
+                "scale": 106.103295
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0958922322
+    },
+    "train__2__rollers": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.166811896,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.610000014,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": [
+                  [
+                    0.15,
+                    0.15,
+                    0.15
+                  ],
+                  [
+                    0.21,
+                    0.21,
+                    0.21
+                  ]
+                ],
+                "image": null,
+                "kind": "wave",
+                "range": null,
+                "scale": 106.103295
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.166811896
+    },
+    "train__2__wheel": {
+      "slots": [
+        {
+          "area": 0.364049572,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.340000004,
+              0.129999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.0,
+                  0.7
+                ],
+                "scale": 83.3333333
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.364049572
+    },
+    "train__3__pin": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0958922322,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.610000014,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": [
+                  [
+                    0.15,
+                    0.15,
+                    0.15
+                  ],
+                  [
+                    0.21,
+                    0.21,
+                    0.21
+                  ]
+                ],
+                "image": null,
+                "kind": "wave",
+                "range": null,
+                "scale": 106.103295
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0958922322
+    },
+    "train__3__rollers": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.166811799,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.610000014,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": [
+                  [
+                    0.15,
+                    0.15,
+                    0.15
+                  ],
+                  [
+                    0.21,
+                    0.21,
+                    0.21
+                  ]
+                ],
+                "image": null,
+                "kind": "wave",
+                "range": null,
+                "scale": 106.103295
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.166811799
+    },
+    "train__3__wheel": {
+      "slots": [
+        {
+          "area": 0.364049409,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.340000004,
+              0.129999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "noise",
+                "range": [
+                  0.0,
+                  0.7
+                ],
+                "scale": 83.3333333
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.364049409
+    }
+  },
+  "shape": "planetary_gearbox"
+}

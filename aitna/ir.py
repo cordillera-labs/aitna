@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import ast as A
 from . import exactnum as _XN
+from . import vocab
 from .bpy import geo as G
 
 # The frame-basis selectors (`_ev_FieldAcc`, evaluator.py): each names ONE axis of
@@ -77,7 +78,7 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # that holds one: a new operation takes a new major (`aitna_asset_ir.md`,
 # "Texture and material values"). No other field changes, so a 4.0 wire IS a
 # 5.0 wire under a new header, and `migrate_wire` upgrades 3.x and 4.x alike.
-# v6 (`B-ZFIGHT` Part 2, the exact value layer; DECISIONS "The value layer is
+# v6 (`W-ZFIGHT` Part 2, the exact value layer; DECISIONS "The value layer is
 # EXACT; a float is a lowering"): an exact value is a tagged expression over the
 # closed node set of opsem §7.1. A `Mat4` writes its CHAIN of factors (`x`) in
 # place of its entries (`m`), a prim's params, an extrude's height and a
@@ -234,7 +235,7 @@ class JointNode:
     path_pieces: Optional[List[Any]] = None
     source_ref: Optional[SourceRef] = None
     mount_source_ref: Optional[SourceRef] = None
-    # IR 6.0 (`B-ZFIGHT` Part 2): the EXACT pivot, axis and rest, beside their
+    # IR 6.0 (`W-ZFIGHT` Part 2): the EXACT pivot, axis and rest, beside their
     # lowering in `pivot` / `axis` / `rest` (ruling Q16). The exact members
     # only; None when none is exact. The wire writes it as `x` on 6.0 only.
     x: Optional[dict] = None
@@ -461,7 +462,7 @@ def geo_to_json(v: Any) -> Any:
     raise TypeError(f"geo_to_json: unencodable {type(v).__name__}: {v!r}")
 
 
-# The geo nodes that carry exact fields on the IR 6.0 wire (`B-ZFIGHT` Part 2):
+# The geo nodes that carry exact fields on the IR 6.0 wire (`W-ZFIGHT` Part 2):
 # a prim's params, an extrude's height and a revolve's angle. Each holds its
 # lowering in the field and its exact value in `x`; the 6.0 wire writes the
 # exact value in the field's place. A `Mat4` carries its chain (above).
@@ -1896,6 +1897,12 @@ def asset_from_json(data: dict) -> AssetIR:
     # MINOR is forward-compatible: a higher wire minor just carries additive
     # optional fields this reader may not use — accepted, unknown keys ignored by
     # the decoders below. (No check needed; documented for the contract.)
+    for f in data.get("finishes", []):
+        # a reader that dropped the word would paint the whole operand
+        sel = f["target"][2] if len(f.get("target", ())) > 2 else None
+        made = sel.get("made") if isinstance(sel, dict) else None
+        if made is not None and made not in vocab.MADE_BY:
+            raise ValueError(f"asset_from_json: this reader does not know `made: {made}`")
 
     def fix_joint(j: JointNode) -> JointNode:
         if isinstance(j.drivers, list):

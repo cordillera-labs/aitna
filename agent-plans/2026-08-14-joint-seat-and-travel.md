@@ -139,7 +139,7 @@ for choosing among the candidates.
 From the same ruling. When a jointed part's intersection region with its
 kinematic parent DECREASES across the animation domain (a corner swings
 out of the host), that indicates an authoring error. The review ladder's
-queued animation-tier row owns it. The B-ZFIGHT exact-region machinery
+queued animation-tier row owns it. The W-ZFIGHT exact-region machinery
 already computes contact regions at a pose; the advisory grades the region
 across sampled DOF values.
 

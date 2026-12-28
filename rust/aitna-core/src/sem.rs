@@ -9241,7 +9241,20 @@ impl Sem {
             }
             // ---- extract down ----
             "faces" => {
-                if let Some(src) = Self::clause(clauses, "from") {
+                let from = Self::clause(clauses, "from");
+                // `made:` names an op. It rides `faces(s, made: …)`, or the operand of
+                // `faces from X(made: …)`, as `normal:` does.
+                let filters: &[(String, Expr)] = match from.map(|s| &s.kind) {
+                    Some(ExprKind::Call { named, .. }) => named,
+                    Some(_) => &[],
+                    None => named,
+                };
+                if let Some((_, by)) = filters.iter().find(|(k, _)| k == "made") {
+                    if !matches!(&by.kind, ExprKind::Name(w) if crate::select::MADE_BY.contains(&w.as_str())) {
+                        self.err("E-ARG", MADE_WORDS.into());
+                    }
+                }
+                if let Some(src) = from {
                     // provenance keys on the operand's IDENTITY, so `from X` must NAME
                     // the operand (a `let`/part) — a `.member`, or `<name>` optionally
                     // carrying a normal:/axis: filter (`notch axis:(…)` parses head=notch).
@@ -9274,14 +9287,16 @@ impl Sem {
                     let st = match &src.kind {
                         ExprKind::Call { head: fh, pos: fp, named: fnm }
                             if matches!(&fh.kind, ExprKind::Name(id) if self.lookup(id).is_some())
-                                && fnm.iter().any(|(k, _)| k == "normal" || k == "axis") =>
+                                && fnm.iter().any(|(k, _)| matches!(k.as_str(), "normal" | "axis" | "made")) =>
                         {
                             let st = self.infer(fh);
                             for a in fp {
                                 self.infer(a);
                             }
-                            for (_, v) in fnm {
-                                self.infer(v);
+                            for (k, v) in fnm {
+                                if k != "made" {
+                                    self.infer(v);
+                                }
                             }
                             st
                         }
@@ -10886,9 +10901,14 @@ const NAMED_ENUM_KEYS: &[&str] = &[
     // distribution / mode enum words: `dist:` (grid|voronoi|poisson, on
     // fracture/panel/inset/scatter) and `yaw:` (free|quarter, on scatter).
     "dist", "yaw",
+    // `faces(s, made: bevel)`: the op that made the faces
+    "made",
     // an image leaf's `decode:` and `filter:` (texture-sort plan §2.6)
     "decode", "filter",
 ];
+
+/// The refusal of an unknown word after `made:` (`checker.py`, the same text).
+const MADE_WORDS: &str = "`made:` names the op that made the faces: `bevel` or `round`";
 
 /// Named numeric constants usable as values (`vocab.CONSTS` keys).
 const CONSTS: &[&str] = &[
@@ -13793,7 +13813,7 @@ fn math2_x(h: &str, a: Num, b: Num) -> Option<FoldX> {
 /// [`scalar_fold`] on the value layer: the twin of the Python folder with
 /// `exact=True`. Literals, constants, arithmetic, comparisons and the math
 /// fns are the evaluator's, so W-WHERE-REST decides a tie as the evaluator
-/// does (`B-ZFIGHT` Part 2).
+/// does (`W-ZFIGHT` Part 2).
 fn scalar_fold_x(
     n: &Expr,
     env: &HashMap<&str, Num>,
@@ -16790,6 +16810,8 @@ mod tests {
         // the `on` host attaches under the post-freeze parser, so only the enum-word
         // E-ARG fires (no host E-SORT).
         assert_eq!(codes("d = cylindrical(facing:sideways) on cyl(1,2)"), vec!["E-ARG"]);
+        assert_eq!(codes("d = faces(cube(1), made: chamfer)"), vec!["E-ARG"]);
+        assert!(codes("d = faces(cube(1), normal: (0, 0, 1), made: bevel)").is_empty());
         assert_eq!(codes("d = cap(cyl(1,2), at:middle)"), vec!["E-ARG"]);
         // the valid enum words — clean.
         assert!(codes("d = cylindrical(facing:inward) on cyl(1,2)").is_empty());

@@ -133,7 +133,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   `smoothstep`, `clamp`, `remap`). MAJOR because a 4.0 reader refuses a `TexOp`
   whose `op` it does not know, so it cannot accept any minor that holds one (the
   rule in item 2 below). No field changes: a 4.0 wire is a 5.0 wire under a new
-  header. **6.0** the exact value layer (`B-ZFIGHT` Part 2; normative text in
+  header. **6.0** the exact value layer (`W-ZFIGHT` Part 2; normative text in
   `aitna_operational_semantics.md` §7.1): an exact value is a tagged
   expression over a closed node set (`rat`, `turns`, `pi`, `sqrt`, `cospi`,
   `sinpi`, `add`, `mul`, `neg`, `inv`). A `Mat4` writes its CHAIN of factors
@@ -145,13 +145,22 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   wire is valid 6.0 content, so `migrate_wire` changes only its header. **7.0**
   the geo node `LoftN` (`loft([a, b, c, …])`, see "A loft through three or more
   sections" below). MAJOR because a 6.x reader cannot draw the node. No field
-  changes: a 6.0 wire is a 7.0 wire under a new header.
+  changes: a 6.0 wire is a 7.0 wire under a new header. 7.0 also has the
+  optional key `made` in a provenance target (see "A made face" below). It
+  joins 7.0 because no release holds 7.0 yet: incompatible changes gather in
+  one major before it ships. The major closes with the CLI release 0.2.0, so a
+  later key of this kind needs 8.0.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as
   `{"$": "Mat4", "m": [16 floats]}` and an exact one as its chain
   `{"$": "Mat4", "x": [factor, ...]}` (6.0; a reader multiplies the factors
   exactly and lowers each entry once).
+- **A made face** (wire 7.0). The target of `finish (faces from X(made: bevel))` is
+  `{"kind": "provenance", "geo": <X>, "made": "bevel"}`. `made` is `"bevel"` or
+  `"round"`: the target is only the faces that this op made on the edges of X
+  (op-sem §10). The key is absent when the source has no `made:`. A reader refuses
+  another word, because a reader that dropped it would paint all of X.
 - **A loft through three or more sections** (wire 7.0). `loft([a, b, c, …])` is
 
   ```json

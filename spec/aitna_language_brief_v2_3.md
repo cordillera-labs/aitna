@@ -1204,11 +1204,10 @@ you're trying to stay independent of.
 
 `faces from X` keys on a **named** solid operand (a `let`/`part`-bound solid used
 in a boolean: `slab ∖ notch` → `faces from notch`), **not** an inline op — there is
-no `faces from round`. A corollary limitation: the *new* faces an edge-treatment
-creates (a `round`/`bevel` fillet surface, a `weld` seam) are **not yet separately
-selectable** — `faces from r` would give *all* faces of the rounded solid, not just
-the rolled ones. Naming op-created faces is a future selector; for now treat a
-distinct fillet material as out of reach.
+no `faces from round`. The *new* faces that a `round` or a `bevel` makes belong to the
+operand whose edge they replace, and `made:` selects them alone:
+`faces(r, made: round)`, `faces from notch(made: bevel)`. The seam of a
+`weld(fillet:)` is **not yet separately selectable**.
 
 **`normal:` resolution (the realizer's contract).** `planar on s normal:(v)`
 selects the face whose outward normal aligns with `v` *within a tolerance*. If `v`
