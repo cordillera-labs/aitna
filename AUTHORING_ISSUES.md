@@ -1903,10 +1903,10 @@ of `B-CLASH` to Rust should not copy points 2 and 3.
 **Kind:** a specified limit that no diagnostic reported · found when one library
 mechanism was attached to the `pad` of another (2026-12-28) · BOTH kernels
 
-**STATUS — FIXED (2026-12-28) for every mount on a port.** Alex ruled that a payload
-rides the port it is attached to. The law is in the operational semantics (section 5,
-"A port carries"), the reason in DECISIONS. `port_carry_probe.aitna` holds one
-member per case. **OPEN: the assembly half below.**
+**STATUS — FIXED (2026-12-28).** Alex ruled that a payload rides the port it is
+attached to, and that a joint on a whole assembly carries the joints inside it. The law
+is in the operational semantics (section 5, "A port carries"), the reason in DECISIONS.
+`port_carry_probe.aitna` holds one member per case.
 
 ```
 import "rail_slide" as rs
@@ -1918,16 +1918,21 @@ top = shape {
 }
 ```
 
-**OPEN — a joint on a whole assembly leaves the assembly's own joints behind.** In
-`joint r = slide arm to:rail -> s = run`, with `arm` an instance that has a hinge
-inside, the bracket slides and the tongue stays. The corpus shows it:
-`maintenance_gantry`'s `slew` turns the crane's head, and the boom hinge inside the
-head has `"parent": null`, so the boom does not slew. The fix is one line per
-kernel (the root joints of an instance ride the joint on the instance). It moves two
-goldens, `maintenance_gantry` (`parent`) and `parts_drawer` (the `parent_joint`
-record), so it waits for a ruling.
+**The assembly half.** In `joint r = slide arm to:rail -> s = run`, with `arm` an
+instance that has a hinge inside, the bracket used to slide and the tongue stayed.
+`maintenance_gantry` had the defect: `slew` turned the crane's head, and the boom did
+not follow. The root joints of an instance now ride the joint on the instance. Two
+goldens moved, with Alex's approval: `maintenance_gantry` (joint parents) and
+`parts_drawer` (the `parent_joint` record).
 
-**Also open, and silent:** a port that is hand-built from literals names no part, so
+**OPEN: the review goldens of `maintenance_gantry` are stale**, one file per tier
+(`aitna/golden/geo_review*/`). They wait for approval, and the animation and mechanism
+rungs of `geo_review_equiv` stay red until then. The corrected pose removes a false
+`B-CLASH` (the flap no longer passes through `front_rail`) and adds a false `B-SEAT`
+on `inspection_flap` (AF-34, point 4). In the mechanism tier the Rust review also
+reports a `B-CLASH` of the flap with `bracket_stem`, and the reference does not.
+
+**OPEN, and silent:** a port that is hand-built from literals names no part, so
 its payload stays with the instance as a whole. No diagnostic says so.
 
 ---
