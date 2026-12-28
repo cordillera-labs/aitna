@@ -1,37 +1,213 @@
+# maintenance_gantry — a slewing boom that carries a level service cage (metres).
+# Three levels of instance: `service_cage` in `arm_module` in `upper_assembly`.
+# The drives, from the ground up:
+#   slew     turns the head on the column
+#   lift     raises the boom, and three more joints follow it:
+#            the ram turns on its lower pin and extends, so its rod eye stays on the boom lug
+#            the cage turns back by the same angle, so its floor stays level
+#            the tie rod turns with the boom. Head, boom, tie rod and cage form a parallelogram
+#   inspect  opens the hatch in the cage floor
+# Every pivot is a pin in a bored knuckle with a running clearance. The parts are drawn at
+# zero DOF: the boom horizontal, the hatch closed.
+# The boom, the ram and the tie rod each turn on the head, and `lift` drives all three. No
+# joint rides another there, so the `I-MOUNT` suggestions do not apply.
+let safety_yellow: Material = material(name: "GantryYellow", base_colour: (0.8, 0.36, 0.012), roughness: texture(pattern: noise, pitch: 0.12, range: (0.3, 0.52)))
+
+let graphite: Material = material(name: "GantryGraphite", base_colour: (0.045, 0.052, 0.062), roughness: 0.5)
+
+let steel: Material = material(name: "GantrySteel", base_colour: (0.55, 0.57, 0.6), metallic: 1, roughness: 0.32)
+
+let chrome: Material = material(name: "RamChrome", base_colour: (0.82, 0.83, 0.85), metallic: 1, roughness: 0.12)
+
+let concrete: Material = material(name: "PlinthConcrete", base_colour: (0.34, 0.33, 0.31), roughness: texture(pattern: noise, pitch: 0.05, range: (0.75, 0.95)))
+
+let tread: Material = material(name: "CageTread", base_colour: (0.2, 0.21, 0.23), metallic: 0.8, roughness: 0.5, normal: texture(pattern: dots, pitch: 0.035, range: (0, 1)))
+
+let warning_red: Material = material(name: "WarningRed", base_colour: (0.62, 0.02, 0.012), roughness: 0.4)
+
+let lens: Material = material(name: "WorkLight", base_colour: (1, 0.95, 0.82), emission: (1, 0.92, 0.72), emission_strength: 4)
+
+# a cylinder along Y, the direction of every boom pin
+fn on_y(r: distance, l: distance, x: distance, z: distance): Solid = cyl(r, l) |> rotx(pi / 2) |> move((x, 0, z))
+
+# a plate that stands in the XZ plane: `outline` holds (x, z) points, `y` is the middle
+fn plate_at(outline: Surface, t: distance, y: distance): Solid = outline |> extrude(t) |> rotx(pi / 2) |> move((0, y + t / 2, 0))
+
+fn both_sides(s: Solid, y: distance): Solid = (s |> move((0, y, 0))) ∪ (s |> move((0, -y, 0)))
+
+# a round tube between two points on one axis
+fn tube_x(x0: distance, x1: distance, y: distance, z: distance): Solid = cyl(0.016, x1 - x0) |> roty(pi / 2) |> move(((x0 + x1) / 2, y, z))
+
+fn tube_y(half: distance, x: distance, z: distance): Solid = cyl(0.0135, half * 2) |> rotx(pi / 2) |> move((x, 0, z))
+
+fn post(x: distance, y: distance, z0: distance, z1: distance): Solid = cyl(0.018, z1 - z0) |> move((x, y, (z0 + z1) / 2))
+
+# the cage hangs from the pin at its origin. It opens its floor hatch about `inspect`
 service_cage = shape {
-  part floor = box((-0.32, -0.22, -0.05), (0.18, 0.22, 0))
-  part back_post_l = box((-0.31, -0.205, 0), (-0.27, -0.165, 0.34))
-  part back_post_r = box((-0.31, 0.165, 0), (-0.27, 0.205, 0.34))
-  part front_post_l = box((0.11, -0.205, 0), (0.15, -0.165, 0.34))
-  part front_post_r = box((0.11, 0.165, 0), (0.15, 0.205, 0.34))
-  part side_rail_l = box((-0.3, -0.205, 0.28), (0.12, -0.165, 0.32))
-  part side_rail_r = box((-0.3, 0.165, 0.28), (0.12, 0.205, 0.32))
-  part back_rail = box((-0.3, -0.205, 0.28), (-0.26, 0.205, 0.32))
-  part front_rail = box((0.11, -0.205, 0.28), (0.15, 0.205, 0.32))
-  part mid_rail_l = box((-0.3, -0.205, 0.13), (0.12, -0.165, 0.17))
-  part mid_rail_r = box((-0.3, 0.165, 0.13), (0.12, 0.205, 0.17))
-  part bracket_stem = box((0.15, -0.04, 0.04), (0.27, 0.04, 0.14))
-  part bracket_pad = box((0.25, -0.12, 0.12), (0.36, 0.12, 0.18))
-  part inspection_flap = box((0.02, -0.13, 0.02), (0.18, 0.13, 0.1))
-  joint flap_pivot = hinge inspection_flap to:pivot((0.18, 0, 0.06), about: (0, 1, 0)).normal -> inspect: angle in -1.2..0.2 rest: -0.45
+  param tie_rise: distance in 0.15..0.25 = 0.19  # tie rod pin above the cage pin
+  let x0: distance = 0.16
+  let x1: distance = 0.96
+  let half: distance = 0.34
+  let floor_z: distance = -0.5
+  let mid_z: distance = -0.12
+  let top_z: distance = 0.3
+  # frame: posts, a middle and a top rail, and the yoke that takes both pins
+  fn side(y: distance): Solid = post(x0, y, floor_z, top_z + 0.005) ∪ post((x0 + x1) / 2, y, floor_z, top_z + 0.005) ∪ post(x1, y, floor_z, top_z + 0.005) ∪ tube_x(x0 - 0.004, x1 + 0.004, y, mid_z)
+  let top_rail: Solid = sweep(disc(0.02)) along (rect(x1 - x0, half * 2) |> move(((x0 + x1) / 2, 0, top_z)))
+  let rails: Solid = side(half) ∪ side(-half) ∪ tube_y(half + 0.007, x1, mid_z) ∪ tube_y(half + 0.007, x0, mid_z) ∪ tube_y(half + 0.007, x0, tie_rise)
+  let yoke_plate: Solid = box((x0 - 0.045, -0.095, mid_z - 0.045), (x0 - 0.01, 0.095, tie_rise + 0.045)) |> bevel(0.006)
+  let ear: Solid = plate_at(polygon([(x0 - 0.03, -0.09), (x0 - 0.03, 0.06), (0, 0.042), (-0.03, 0.03), (-0.042, 0), (-0.03, -0.03), (0, -0.042)]), 0.02, 0)
+  let tie_ear: Solid = plate_at(polygon([(x0 - 0.03, tie_rise - 0.04), (x0 - 0.03, tie_rise + 0.04), (0, tie_rise + 0.028), (-0.024, tie_rise + 0.014), (-0.024, tie_rise - 0.014), (0, tie_rise - 0.028)]), 0.014, 0)
+  # control box on the front rail, with its stop button, and a work light at each front corner
+  let box_y: distance = 0.16
+  let control: Solid = box((x1 - 0.1, -box_y - 0.09, top_z - 0.13), (x1 + 0.005, -box_y + 0.09, top_z + 0.05)) |> bevel(0.008)
+  let stop_button: Solid = cyl(0.024, 0.04) |> bevel(0.004) |> move((x1 - 0.048, -box_y, top_z + 0.062))
+  let lamp_can: Solid = cone(r_base: 0.03, height: 0.08, r_top: 0.05) |> roty(pi / 2) |> move((x1 + 0.05, 0, top_z + 0.004))
+  let lamp_lens: Solid = cyl(0.041, 0.012) |> roty(pi / 2) |> move((x1 + 0.09, 0, top_z + 0.004))
+  let cans: Solid = both_sides(lamp_can, 0.27)
+  let lenses: Solid = both_sides(lamp_lens, 0.27)
+  let yoke: Solid = yoke_plate ∪ both_sides(ear, 0.068) ∪ both_sides(tie_ear, 0.026) ∪ on_y(0.02, 0.17, 0, 0) ∪ on_y(0.011, 0.082, 0, tie_rise)
+  part frame = rails ∪ yoke ∪ control ∪ stop_button ∪ cans ∪ lenses ∪ top_rail
+  # floor: a tread plate with a toe board and an opening for the hatch
+  let plate: Solid = box((x0 - 0.03, -half - 0.03, floor_z - 0.03), (x1 + 0.03, half + 0.03, floor_z))
+  let toe: Solid = (quad(x1 - x0 + 0.06, half * 2 + 0.06) ∖ quad(x1 - x0 + 0.044, half * 2 + 0.044)) |> extrude(0.12) |> move(((x0 + x1) / 2, 0, floor_z - 0.01))
+  let hatch_x: distance = 0.46
+  let opening: Solid = box((hatch_x - 0.004, -0.194, floor_z - 0.1), (hatch_x + 0.354, 0.194, floor_z + 0.1))
+  # two hinge lugs behind the opening hold the hatch pin
+  let hinge_z: distance = floor_z + 0.02
+  let lug: Solid = box((hatch_x - 0.055, -0.012, floor_z - 0.01), (hatch_x - 0.025, 0.012, hinge_z)) ∪ on_y(0.015, 0.024, hatch_x - 0.04, hinge_z)
+  part floor = plate ∪ toe ∪ both_sides(lug, 0.15) ∪ on_y(0.007, 0.32, hatch_x - 0.04, hinge_z) ∖ opening
+  # hatch: a plate with a strap over the hinge pin and a pull ring
+  let strap: Solid = box((hatch_x - 0.04, -0.09, floor_z + 0.008), (hatch_x + 0.12, 0.09, floor_z + 0.02)) ∪ on_y(0.0145, 0.18, hatch_x - 0.04, hinge_z)
+  let pull: Solid = (sweep(disc(0.006)) along (circle(0.03))) |> rotx(pi / 2) |> move((hatch_x + 0.29, 0, floor_z + 0.012))
+  part inspection_flap = box((hatch_x, -0.19, floor_z - 0.012), (hatch_x + 0.35, 0.19, floor_z + 0.01)) ∪ strap ∪ pull ∖ on_y(0.0085, 0.4, hatch_x - 0.04, hinge_z)
+  # tool bracket on the front of the cage: a gusseted arm and a bolted face plate
+  let arm: Solid = plate_at(polygon([(x1 + 0.03, -0.49), (x1 + 0.03, -0.4), (x1 + 0.2, -0.415), (x1 + 0.2, -0.475)]), 0.02, 0)
+  let back_plate: Solid = box((x1 + 0.03, -0.11, -0.515), (x1 + 0.045, 0.11, -0.4))
+  let face_seat: Frame = frame(origin: (x1 + 0.2, 0, -0.445), normal: (1, 0, 0))
+  let face: Solid = cyl(0.075, 0.025) |> align(face_seat)
+  let face_bolts: Solid = weld(ring(count: 6, radius: 0.055) of { prism(6, 0.009, 0.045) }) |> align(face_seat)
+  part tool_bracket = back_plate ∪ both_sides(arm, 0.045) ∪ face ∪ face_bolts
+  joint flap_pivot = hinge inspection_flap to:(axis(segment((hatch_x - 0.04, 0.1, hinge_z), (hatch_x - 0.04, -0.1, hinge_z)))) -> inspect: angle in 0..1.7 rest: 0.6
+  finish frame with:safety_yellow
+  finish (faces from control) with:graphite
+  finish (faces from stop_button) with:warning_red
+  finish (faces from cans) with:graphite
+  finish (faces from lenses) with:lens
+  finish floor with:tread
+  finish inspection_flap with:warning_red
+  finish tool_bracket with:graphite
+  finish (faces from face_bolts) with:steel
 }
 
+# boom, drawn along +X from its root pin at the origin, with the cage on its tip
 arm_module = shape {
-  part boom = box((0, -0.09, -0.07), (2.55, 0.09, 0.07)) ∪ box((0.1, -0.13, -0.02), (1.55, 0.13, 0.12)) ∪ box((2.35, -0.12, -0.1), (2.72, 0.12, 0.16)) |> round(0.03)
-  part root_collar = cyl(0.14, 0.22) |> roty(pi / 2)
-  part service = service_cage |> move((2.74, 0, 0.04))
+  param lift: angle in -0.2..0.8 = 0.35
+  param boom_length: distance in 2.2..2.8 = 2.5  # root pin to cage pin
+  param lug_x: distance in 0.7..1 = 0.85  # ram lug along the boom
+  param lug_drop: distance in 0.14..0.2 = 0.16  # ram lug below the boom axis
+  param tie_rise: distance in 0.15..0.25 = 0.19
+  # the web tapers from `root_half` to `tip_half`
+  let root_half: distance = 0.09
+  let tip_half: distance = 0.05
+  let web_x0: distance = 0.03
+  let web_x1: distance = boom_length - 0.02
+  let slope: angle = atan2(root_half - tip_half, web_x1 - web_x0)
+  let web: Solid = plate_at(polygon([(web_x0, -root_half), (web_x1, -tip_half), (web_x1, tip_half), (web_x0, root_half)]), 0.07, 0)
+  # nine lightening holes, each 60 % of the depth of the web at its place
+  let bay: distance = (boom_length - 0.45) / 9
+  let holes: Solid = weld(map(count: 9) of { i: index -> on_y((root_half - (root_half - tip_half) * (i + 1) / 10) * 0.62, 0.2, 0.28 + bay * i, 0) })
+  # the flanges stop short of the tip, where the ears of the cage swing past
+  let strip_x1: distance = web_x1 - 0.045
+  let strip_length: distance = (strip_x1 - web_x0) / cos(slope)
+  let strip: Solid = cube((strip_length, 0.15, 0.014)) |> bevel(0.003)
+  let mid_x: distance = (web_x0 + strip_x1) / 2
+  let mid_half: distance = root_half - (mid_x - web_x0) * tan(slope)
+  let flanges: Solid = (strip |> roty(slope) |> move((mid_x, 0, mid_half))) ∪ (strip |> roty(-slope) |> move((mid_x, 0, -mid_half)))
+  let lug: Solid = plate_at(polygon([(lug_x - 0.13, -0.05), (lug_x + 0.13, -0.05), (lug_x + 0.035, -lug_drop - 0.02), (lug_x, -lug_drop - 0.036), (lug_x - 0.035, -lug_drop - 0.02)]), 0.018, 0)
+  let root_hub: Solid = on_y(0.075, 0.186, 0, 0)
+  let tip_hub: Solid = on_y(0.044, 0.112, boom_length, 0)
+  part boom = (web ∖ holes) ∪ flanges ∪ root_hub ∪ tip_hub ∪ both_sides(lug, 0.042) ∪ on_y(0.018, 0.112, lug_x, -lug_drop) ∖ on_y(0.038, 0.3, 0, 0) ∖ on_y(0.0225, 0.3, boom_length, 0)
+  part service = service_cage(tie_rise: tie_rise) |> move((boom_length, 0, 0))
+  joint level = hinge service to:(axis(segment((boom_length, -0.05, 0), (boom_length, 0.05, 0)))) -> a = lift
+  finish boom with:safety_yellow
 }
 
+# head, ram and tie rod. The origin is the slewing plane
 upper_assembly = shape {
-  part slewing_head = cyl(0.32, 0.18) |> move((0, 0, 0.09))
-  part arm = arm_module |> move((0.18, 0, 0.11))
-  joint boom_hinge = hinge arm to:pivot((0.18, 0, 0.11), about: (0, 1, 0)).normal -> lift: angle in -0.25..1.1 rest: 0.45
+  param lift: angle in -0.2..0.8 = 0.35
+  param boom_length: distance in 2.2..2.8 = 2.5
+  let root_z: distance = 0.42
+  let tie_rise: distance = 0.19
+  let lug_x: distance = 0.85
+  let lug_drop: distance = 0.16
+  # the ram: the pin on the head, the lug at zero lift, and the lug at `lift`
+  let ram_x: distance = 0.24
+  let ram_z: distance = 0.17
+  let flat_run: distance = lug_x - ram_x
+  let flat_rise: distance = root_z - lug_drop - ram_z
+  let run: distance = lug_x * cos(lift) + lug_drop * sin(lift) - ram_x
+  let rise: distance = root_z + lug_x * sin(lift) - lug_drop * cos(lift) - ram_z
+  let flat_angle: angle = atan2(flat_rise, flat_run)
+  let flat_reach: distance = sqrt(flat_run * flat_run + flat_rise * flat_rise)
+  let ram_angle: angle = atan2(rise, run) - flat_angle
+  let ram_reach: distance = sqrt(run * run + rise * rise) - flat_reach
+  # head: turntable, two cheeks, the pins, and a counterweight behind them
+  let cheek: Solid = plate_at(polygon([(-0.3, 0.03), (0.27, 0.03), (0.3, 0.13), (0.28, 0.215), (0.1, 0.33), (0.09, 0.46), (0.05, 0.64), (-0.05, 0.64), (-0.12, 0.46), (-0.3, 0.3)]), 0.03, 0)
+  let table: Solid = cyl(0.31, 0.06) |> bevel(0.008) |> move((0, 0, 0.03))
+  let table_bolts: Solid = weld(ring(count: 12, radius: 0.275) of { prism(6, 0.014, 0.03) }) |> move((0, 0, 0.068))
+  let boss: Solid = on_y(0.065, 0.016, 0, root_z)
+  let ram_boss: Solid = on_y(0.042, 0.012, ram_x, ram_z)
+  let pins: Solid = on_y(0.035, 0.3, 0, root_z) ∪ on_y(0.02, 0.28, ram_x, ram_z) ∪ on_y(0.011, 0.27, 0, root_z + tie_rise)
+  let weight_block: Solid = box((-0.52, -0.2, 0.08), (-0.27, 0.2, 0.4)) |> bevel(0.02)
+  part slewing_head = table ∪ weight_block ∪ table_bolts ∪ both_sides(cheek, 0.111) ∪ both_sides(boss, 0.132) ∪ both_sides(ram_boss, 0.13) ∪ pins
+  # ram, drawn along +X from its lower pin, then laid on the line to the lug
+  fn on_ram(s: Solid): Solid = s |> roty(-flat_angle) |> move((ram_x, 0, ram_z))
+  fn rod_x(r: distance, x0: distance, x1: distance): Solid = cyl(r, x1 - x0) |> roty(pi / 2) |> move(((x0 + x1) / 2, 0, 0))
+  let barrel_end: distance = 0.47
+  part ram_barrel = on_ram(on_y(0.034, 0.186, 0, 0) ∪ rod_x(0.04, 0.01, barrel_end - 0.03) ∪ rod_x(0.046, barrel_end - 0.045, barrel_end) ∖ rod_x(0.026, 0.07, barrel_end + 0.1) ∖ on_y(0.022, 0.3, 0, 0))
+  part ram_rod = on_ram(rod_x(0.0235, flat_reach - 0.47, flat_reach - 0.02) ∪ on_y(0.036, 0.056, flat_reach, 0) ∖ on_y(0.0195, 0.1, flat_reach, 0))
+  let tie_z: distance = root_z + tie_rise
+  let tie_bore: Solid = on_y(0.0125, 0.1, 0, tie_z)
+  part tie_rod = (rod_x(0.013, 0.01, boom_length - 0.01) |> move((0, 0, tie_z))) ∪ on_y(0.026, 0.03, 0, tie_z) ∪ on_y(0.026, 0.03, boom_length, tie_z) ∖ tie_bore ∖ (tie_bore |> move((boom_length, 0, 0)))
+  part arm = arm_module(lift: lift, boom_length: boom_length, lug_x: lug_x, lug_drop: lug_drop, tie_rise: tie_rise) |> move((0, 0, root_z))
+  joint boom_hinge = hinge arm to:(axis(segment((0, 0.05, root_z), (0, -0.05, root_z)))) -> a = lift
+  joint ram_swing = hinge ram_barrel to:(axis(segment((ram_x, 0.05, ram_z), (ram_x, -0.05, ram_z)))) -> b = ram_angle
+  joint ram_extend = slide ram_rod on ram_swing to:(segment((ram_x, 0, ram_z), (ram_x + cos(flat_angle), 0, ram_z + sin(flat_angle)))) -> e = ram_reach
+  joint tie_swing = hinge tie_rod to:(axis(segment((0, 0.05, tie_z), (0, -0.05, tie_z)))) -> c = lift
+  finish slewing_head with:graphite
+  finish (faces from weight_block) with:safety_yellow
+  finish ram_barrel with:graphite
+  finish ram_rod with:chrome
+  finish tie_rod with:steel
 }
 
 maintenance_gantry = shape {
-  part footing = box((-0.55, -0.55, 0), (0.55, 0.55, 0.18)) |> round(0.04)
-  part column = cyl(0.24, 1.42) |> move((0, 0, 0.89))
-  part upper = upper_assembly |> move((0, 0, 1.6))
-  joint slew = hinge upper to:pivot((0, 0, 1.6), about: (0, 0, 1)).normal -> slew: angle in 0..tau
-  animate slew loop period: 3.2
+  param lift: angle in -0.2..0.8 = 0.35  # boom above the horizontal
+  param boom_length: distance in 2.2..2.8 = 2.5
+  param column_height: distance in 1.4..2 = 1.6  # ground to slewing plane
+  let plinth_z: distance = 0.16
+  part footing = box((-0.55, -0.55, 0), (0.55, 0.55, plinth_z)) |> bevel(0.03)
+  # column: a flanged tube with eight ribs, on anchor bolts
+  let tall: distance = column_height - plinth_z
+  let tube: Solid = cyl(0.19, tall - 0.02) |> move((0, 0, tall / 2))
+  let foot_flange: Solid = cyl(0.38, 0.03) |> bevel(0.005) |> move((0, 0, 0.015))
+  let head_flange: Solid = cyl(0.29, 0.05) |> bevel(0.006) |> move((0, 0, tall - 0.025))
+  let rib: Solid = plate_at(polygon([(0.17, 0.01), (0.345, 0.01), (0.345, 0.05), (0.2, 0.33), (0.17, 0.33)]), 0.016, 0)
+  let ribs: Solid = weld(place(ring(count: 8, radius: 0)) of { rib })
+  let anchor_bolt: Solid = prism(6, 0.022, 0.03) ∪ cyl(0.012, 0.07)
+  let anchor_bolts: Solid = weld(ring(count: 8, radius: 0.325, start: pi / 8) of { anchor_bolt }) |> move((0, 0, 0.042))
+  let door: Solid = box((-0.08, 0.1, 0.5), (0.08, 0.205, 0.86)) |> bevel(0.006)
+  let band: Solid = cyl(0.194, 0.12) |> move((0, 0, tall - 0.2))
+  part column = tube ∪ foot_flange ∪ head_flange ∪ ribs ∪ anchor_bolts ∪ door ∪ band
+  attach column to:((planar(normal: (0, 0, 1)) on footing) @ center)
+  part upper = upper_assembly(lift: lift, boom_length: boom_length) |> move((0, 0, column_height))
+  joint slew = hinge upper to:pivot((0, 0, column_height), about: (0, 0, 1)).normal -> slew: angle in 0..tau
+  finish footing with:concrete
+  finish column with:graphite
+  finish (faces from door) with:safety_yellow
+  finish (faces from band) with:safety_yellow
+  finish (faces from anchor_bolts) with:steel
+  animate slew loop period: 12
+  animate lift pingpong period: 6 ease: sine.inOut
 }
