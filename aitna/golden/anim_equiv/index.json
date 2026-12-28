@@ -101,8 +101,7 @@
   "no_shape": [
     "aitna/eval/programs/lib/fasteners.aitna",
     "aitna/eval/programs/lib/idles.aitna",
-    "aitna/eval/programs/lib/materials.aitna",
-    "aitna/eval/programs/lib/sensor.aitna"
+    "aitna/eval/programs/lib/materials.aitna"
   ],
   "ref_fail": {}
 }

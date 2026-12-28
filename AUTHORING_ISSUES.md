@@ -3015,3 +3015,25 @@ Rust only
 `joint j = hinge wheel to:(axis(line(0.1))) -> a = turn`, the reference writes the exact
 `x.pivot` and `x.axis` of the joint, and the Rust compiler writes neither. With the
 `segment` written inside `axis(…)`, both write them.
+
+---
+
+## AF-75 — four things that cost time on the new `sensor_tower` (2026-12-28)
+
+Each one is legal, and each one gives a wrong or a surprising result.
+
+1. **`anchor top = unit.port` reads the port before the seat.** `radar` is attached
+   7.5 m up, and `anchor top_point = radar.tip` gave z = 1.096. `attach … to:unit.port`
+   reads the seated port. Proposal: read the seated frame in both places, or refuse
+   the first. The asset writes the number.
+2. **A material param does not animate through a sub-shape argument.**
+   `top_section(glow: beacon)` with `glow` in a `finish` makes `beacon` a channel that
+   rebuilds the geometry (`W-ANIM-GEOM`). The route that works is a `finish` at the
+   composition site: `finish top.lamps with:pulse`. The cheatsheet now says so.
+   Proposal: follow the param through the call.
+3. **A seat on a `let` operand binds no part.** `attach bolts to:(planar(…) on plate)`
+   with `let plate` inside `part body = plate ∪ …` seats the bolts, but `B-LOOSE` still
+   calls `body` and `bolts` unrelated. A unit that is itself attached to a port binds all
+   its parts, so the asset is a kit of units on one plain part.
+4. **`B-SEAM` does not see a third part in the gap.** Two flanges with a deck plate
+   between them read as a seat that missed by the thickness of the plate.
