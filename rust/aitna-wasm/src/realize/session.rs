@@ -314,7 +314,7 @@ impl BuildSession {
     }
 
     /// Run `f` with the materials of the realized parts [`untextured`].
-    fn without_rasters<R>(&mut self, f: impl FnOnce(&Self) -> R) -> R {
+    fn without_rasters(&mut self, f: &dyn Fn(&Self) -> RealizeOut) -> RealizeOut {
         let parts = &mut self.realized.as_mut().expect("prepared").parts;
         let saved: Vec<Option<PartMaterials>> = parts
             .iter_mut()
@@ -558,7 +558,7 @@ impl BuildSession {
             let moves = !ir.joints.is_empty() || !ir.channels.is_empty();
             let (shape, still) = (ir.shape.clone(), Animation::default());
             let textures = needs_raster(&self.realized.as_ref().expect("prepared").parts);
-            let mut out = self.without_rasters(|s| {
+            let mut out = self.without_rasters(&|s| {
                 let (Some(real), Ok((_, base_dir))) = (s.realized.as_ref(), &s.workspace) else {
                     unreachable!("prepared")
                 };
@@ -585,7 +585,7 @@ impl BuildSession {
             if !needs_raster(&self.realized.as_ref().expect("prepared").parts) {
                 return self.write(prof, None, None);
             }
-            let mut out = self.without_rasters(|s| s.write(prof, None, None));
+            let mut out = self.without_rasters(&|s| s.write(prof, None, None));
             out.final_quality = false;
             out
         })

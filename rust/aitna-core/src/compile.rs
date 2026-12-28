@@ -66,7 +66,8 @@ pub(crate) fn byte_to_linecol(src: &str, byte: u32) -> (i64, i64) {
             l.push(LineStarts::new(src));
             l.len() - 1
         });
-        l[..=i].rotate_right(1);
+        // The text in use stays at the front, and the last one makes room.
+        l.swap(0, i);
         l[0].linecol(byte)
     })
 }
@@ -1417,11 +1418,16 @@ pub fn joint_rests_begin<'a>(
     )?;
     let lanes = if ask.refused.get() { 0 } else { more.len() };
     crate::timings::note_joint_rests(1 + lanes);
-    let at = |lane: Option<usize>| {
-        let rest = |j: &JointNode| lane.and_then(|k| j.lanes.get(k)).map_or(j.rest, |l| l.rest);
-        ir.joints.iter().map(|j| (j.id.clone(), rest(j))).collect()
-    };
-    Ok(std::iter::once(at(None)).chain((0..lanes).map(|k| at(Some(k)))).collect())
+    let mut out: Vec<HashMap<String, f64>> = Vec::with_capacity(1 + lanes);
+    out.push(ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect());
+    for k in 0..lanes {
+        let mut rests = out[0].clone();
+        for j in ir.joints.iter().filter(|j| !j.lanes.is_empty()) {
+            rests.insert(j.id.clone(), j.lanes[k].rest);
+        }
+        out.push(rests);
+    }
+    Ok(out)
 }
 
 /// More values of some params that a compile evaluates its joint DOFs at
@@ -1471,7 +1477,7 @@ fn compile_shape<'a>(
     let mut env = imports.env(body, binding.clone(), program);
     // The statements that pass a lane param to an instance. The harvest answers for
     // each of them, and one that it does not reach refuses the lanes.
-    let mut carriers: BTreeSet<usize> = BTreeSet::new();
+    let mut carriers: Vec<usize> = Vec::new();
     if let Some(a) = ask.filter(|a| !a.refused.get()) {
         let names: Vec<&str> = a.params.iter().map(String::as_str).collect();
         match crate::dof_reach::dof_only(body, program, &names) {
@@ -1584,7 +1590,7 @@ fn compile_shape<'a>(
                     None
                 };
                 if let Some(h) = harvest {
-                    carriers.remove(&st_idx);
+                    carriers.retain(|c| *c != st_idx);
                     parts.extend(h.parts);
                     h_joints.extend(h.joints);
                     h_anchors.extend(h.anchors);
@@ -1816,7 +1822,7 @@ fn compile_shape<'a>(
         }
         let Some(inst) = instance_of(of, &names, names.here(), home, &imports) else { continue };
         let h = harvest_instance(&pname, of, &inst, &names, &mut env, body, src, &cls, ask)?;
-        carriers.remove(&idx);
+        carriers.retain(|c| *c != idx);
         parts.extend(h.parts);
         h_joints.extend(h.joints);
         // Inline mount subjects harvest their parts/joints/finishes but NOT their
@@ -7561,17 +7567,17 @@ fn argument_lanes<'s>(
         return Some(out);
     }
     // The block `let`s that read a lane name, each with the frame that holds it.
-    let block: Vec<(usize, &str, &Expr)> = levels
-        .iter()
-        .enumerate()
-        .flat_map(|(k, (_, locals))| {
-            locals.iter().filter_map(move |st| match &st.kind {
-                StmtKind::Let { name, value, .. } => Some((2 * k + 1, name.as_str(), value)),
-                _ => None,
-            })
-        })
-        .filter(|(_, n, _)| names.contains(*n))
-        .collect();
+    let mut block: Vec<(usize, &str, &Expr)> = Vec::new();
+    for (k, (_, locals)) in levels.iter().enumerate() {
+        for st in *locals {
+            match &st.kind {
+                StmtKind::Let { name, value, .. } if names.contains(name) => {
+                    block.push((2 * k + 1, name, value));
+                }
+                _ => {}
+            }
+        }
+    }
     let kept = env.kept_entries(&l);
     let mut saved: Vec<Option<Val>> = Vec::new();
     let ok = l.more.iter().all(|values| {

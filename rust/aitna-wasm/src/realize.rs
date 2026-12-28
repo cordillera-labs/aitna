@@ -36,7 +36,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use aitna_core::anim::{
-    bake_clip, bake_material_clip, bake_named_clips, GltfClip, MaterialClip, DEFAULT_KEYS,
+    bake_clip_shared, bake_material_clip, bake_named_clips, GltfClip, MaterialClip, DEFAULT_KEYS,
 };
 use aitna_core::ast::StmtKind;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
@@ -621,63 +621,38 @@ fn bake_animation(
     ir: &aitna_core::ir::AssetIR,
     clip_specs: &[(String, Vec<String>)],
 ) -> Animation {
-    // A failure here must not cost the caller its geometry: the GLB still
-    // ships, and the reason lands in the review beside the parts.
-    //
+    let a = aitna_core::anim::PhaseArgs {
+        params,
+        shape: name,
+        body,
+        src,
+        source: Some(path),
+        program: prog,
+        base_dir,
+        resolver,
+    };
     // With no `--clip` spec the writer bakes the ONE whole-asset loop, named
     // `loop`. With one or more, it bakes one named clip each — the NLA mode of
     // the Blender export path, which is what a game engine selects by state.
-    let mut anim_error: Option<String> = None;
-    let mut clip_notes: Vec<String> = Vec::new();
-    let clips = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if clip_specs.is_empty() {
-            bake_clip(
-                name,
-                body,
-                src,
-                Some(path),
-                params,
-                prog,
-                base_dir,
-                resolver,
-                ir,
-                DEFAULT_KEYS,
-            )
-            .map(|c| (vec![c], Vec::new()))
-        } else {
-            bake_named_clips(
-                name,
-                body,
-                src,
-                Some(path),
-                params,
-                prog,
-                base_dir,
-                resolver,
-                ir,
-                DEFAULT_KEYS,
-                clip_specs,
-            )
-        }
-    })) {
-        Ok(Ok((cs, notes))) => {
-            clip_notes = notes;
-            cs
-        }
-        Ok(Err(msg)) => {
-            anim_error = Some(msg);
-            Vec::new()
-        }
-        Err(panic) => {
-            anim_error = Some(format!("panic: {}", panic_message(&panic)));
-            Vec::new()
-        }
-    };
-    Animation {
-        clips,
-        clip_notes,
-        anim_error,
+    if clip_specs.is_empty() {
+        return bake_animation_shared(&a, ir, &mut Default::default());
     }
+    animation_of(&mut || {
+        bake_named_clips(
+            name, body, src, Some(path), params, prog, base_dir, resolver, ir, DEFAULT_KEYS, clip_specs,
+        )
+    })
+}
+
+/// Run one bake. A failure must not cost the caller its geometry: the GLB still
+/// ships, and the reason lands in the review beside the parts.
+fn animation_of(bake: &mut dyn FnMut() -> Result<(Vec<GltfClip>, Vec<String>), String>) -> Animation {
+    let anim_error = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(bake)) {
+        Ok(Ok((clips, clip_notes))) => return Animation { clips, clip_notes, anim_error: None },
+        Ok(Err(msg)) => msg,
+        Err(panic) => format!("panic: {}", panic_message(&panic)),
+    };
+    Animation { anim_error: Some(anim_error), ..Animation::default() }
 }
 
 /// The clips of [`bake_animation`] with no `--clip` list, over the joint rests that
@@ -687,19 +662,7 @@ fn bake_animation_shared(
     ir: &aitna_core::ir::AssetIR,
     memo: &mut aitna_core::anim::PhaseMemo,
 ) -> Animation {
-    let clip = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        aitna_core::anim::bake_clip_shared(a, ir, DEFAULT_KEYS, memo)
-    }));
-    let (clips, anim_error) = match clip {
-        Ok(Ok(c)) => (vec![c], None),
-        Ok(Err(msg)) => (Vec::new(), Some(msg)),
-        Err(panic) => (Vec::new(), Some(format!("panic: {}", panic_message(&panic)))),
-    };
-    Animation {
-        clips,
-        clip_notes: Vec::new(),
-        anim_error,
-    }
+    animation_of(&mut || Ok((vec![bake_clip_shared(a, ir, DEFAULT_KEYS, memo)?], Vec::new())))
 }
 
 /// The APPEARANCE clip of `ir` for the profile `prof`.

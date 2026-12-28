@@ -14,7 +14,7 @@
 //! `match`es of [`mentions`] name every node kind, so a new kind does not compile
 //! until somebody decides what it reads.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
 use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::fn_memo::PURE_BUILTINS;
@@ -66,7 +66,7 @@ pub struct Reach {
     pub names: HashSet<String>,
     /// The indices in the shape body of the statements that pass one of the names
     /// to an instance.
-    pub carriers: BTreeSet<usize>,
+    pub carriers: Vec<usize>,
 }
 
 /// What `params` of a shape reach. `Err` when one of them reaches anything but the
@@ -113,7 +113,7 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
         }
     };
     let none = |es: [Option<&Expr>; 5]| !es.into_iter().flatten().any(|e| expr_mentions(e, &tainted));
-    let mut carriers = BTreeSet::new();
+    let mut carriers = Vec::new();
     for (i, st) in body.iter().enumerate() {
         let blocker = match &st.kind {
             StmtKind::Let { value, .. } => {
@@ -128,7 +128,7 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
                     if by.is_none() || !cx.instance_args(of, &tainted) {
                         return Err(Blocker::JointMount);
                     }
-                    carriers.insert(i);
+                    carriers.push(i);
                 }
                 match dof {
                     Some(Dof::Coupled { expr, .. }) => arith(expr)?,
@@ -139,7 +139,7 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
             }
             StmtKind::Named { tag: NamedTag::Part, value, .. } if cx.instance_args(value, &tainted) => {
                 if expr_mentions(value, &tainted) {
-                    carriers.insert(i);
+                    carriers.push(i);
                 }
                 continue;
             }
@@ -148,7 +148,7 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
                     && cx.instance_args(subject, &tainted) =>
             {
                 if expr_mentions(subject, &tainted) {
-                    carriers.insert(i);
+                    carriers.push(i);
                 }
                 continue;
             }
@@ -251,33 +251,33 @@ impl Decls<'_> {
                 ExprKind::List(items) => items.iter().all(|x| self.instance_args(x, names)),
                 ExprKind::Closure { params, body } => {
                     let Block { locals, result } = body.as_ref();
-                    let mut bound: HashSet<&str> = HashSet::new();
-                    let fresh = params.iter().map(|(n, _)| n.as_str()).chain(locals.iter().map(|st| match &st.kind {
-                        StmtKind::Let { name, .. } => name.as_str(),
-                        _ => "",
-                    }));
-                    // Each local name is new. A second meaning of a name inside the
-                    // block is not decided here.
-                    for n in fresh {
-                        if n.is_empty() || names.contains(n) || !bound.insert(n) {
+                    // Each local name is new, and no `let` reads itself or a later
+                    // one. A second meaning of a name inside the block is not
+                    // decided here.
+                    let mut unbound: HashSet<String> = HashSet::new();
+                    for (n, _) in params {
+                        if names.contains(n) || !unbound.insert(n.clone()) {
                             return false;
                         }
                     }
+                    for st in locals {
+                        let StmtKind::Let { name, .. } = &st.kind else { return false };
+                        if names.contains(name) || !unbound.insert(name.clone()) {
+                            return false;
+                        }
+                    }
+                    for (n, _) in params {
+                        unbound.remove(n);
+                    }
                     let mut inner = names.clone();
-                    for (i, st) in locals.iter().enumerate() {
-                        let StmtKind::Let { value, .. } = &st.kind else { return false };
-                        let later: HashSet<String> = locals[i..]
-                            .iter()
-                            .filter_map(|s| match &s.kind {
-                                StmtKind::Let { name, .. } => Some(name.clone()),
-                                _ => None,
-                            })
-                            .collect();
-                        if expr_mentions(value, &later)
+                    for st in locals {
+                        let StmtKind::Let { name, value, .. } = &st.kind else { return false };
+                        if expr_mentions(value, &unbound)
                             || (expr_mentions(value, &inner) && !self.scalar(value, &mut Vec::new()))
                         {
                             return false;
                         }
+                        unbound.remove(name);
                         block_reach(std::slice::from_ref(st), &mut inner);
                     }
                     self.instance_args(result, &inner)
