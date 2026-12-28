@@ -778,6 +778,9 @@ fn phase(p: &Section, q: Section) -> Section {
     let (a, b) = fits[turn];
     // the angle, from `u` toward `v`, where the outline starts
     let de = libm::atan2(b, a);
+    if turn == 0 && de.abs() <= TIE {
+        return q; // the present start is the best one
+    }
     let (co, si) = (libm::cos(de), libm::sin(de));
     if turn == 1 {
         sg = -sg;
@@ -795,8 +798,9 @@ fn phase(p: &Section, q: Section) -> Section {
 
 /// The closed sections with their starts and directions moved so that they fit. The
 /// first section with a corner stays; each other one, outward from it, moves to fit
-/// its neighbour. When all are circles the first one stays.
-fn line_up(secs: Vec<Section>, kinds: &[Kind]) -> Vec<Section> {
+/// its neighbour. When all are circles the first one stays. Without `corners`, only the
+/// circles move.
+fn line_up(secs: Vec<Section>, kinds: &[Kind], corners: bool) -> Vec<Section> {
     let mut out = secs;
     let solid: Vec<usize> = (0..out.len()).filter(|&i| kinds[i] != Kind::Point).collect();
     let k = solid.iter().position(|&i| !is_circle(&out[i].0)).unwrap_or(0);
@@ -806,6 +810,9 @@ fn line_up(secs: Vec<Section>, kinds: &[Kind]) -> Vec<Section> {
             let (p, q) = (out[w[0]].clone(), out[w[1]].clone());
             if is_circle(&q.0) {
                 out[w[1]] = phase(&p, q);
+                continue;
+            }
+            if !corners {
                 continue;
             }
             let mut cost = misfit(&p, q.clone(), f64::INFINITY);
@@ -836,8 +843,8 @@ pub fn matched(secs: Vec<Result<Section, &'static str>>) -> Result<Vec<Vec<Piece
         .enumerate()
         .map(|(i, s)| s.map_err(|e| format!("E-CAP: the {} `loft` profile {e}", ordinal(i))))
         .collect::<Result<Vec<Section>, String>>()?;
-    let curves = joined(&secs);
-    let rows = section_samples(&curves);
+    let mut curves = joined(&secs);
+    let mut rows = section_samples(&curves);
     let kinds: Vec<Kind> = rows.iter().map(|r| kind(r)).collect();
     let has = |k: Kind| kinds.contains(&k);
     if kinds.iter().all(|k| *k == Kind::Point) {
@@ -858,6 +865,11 @@ pub fn matched(secs: Vec<Result<Section, &'static str>>) -> Result<Vec<Vec<Piece
                 return Err(short_ring_msg(&ordinal(i)));
             }
         }
+        // a start on a whole circle is no intent of the author, so circles always line up
+        if secs.iter().any(|s| is_circle(&s.0)) {
+            curves = joined(&line_up(secs.clone(), &kinds, false));
+            rows = section_samples(&curves);
+        }
         let mut joints = Vec::new();
         let mut at = 0;
         for m in span_steps(&curves) {
@@ -868,7 +880,7 @@ pub fn matched(secs: Vec<Result<Section, &'static str>>) -> Result<Vec<Vec<Piece
             kinds[i..i + 2].contains(&Kind::Point) || !turned(&rows[i], &rows[i + 1], &joints)
         });
         if !agree {
-            return Ok(joined(&line_up(secs, &kinds)));
+            return Ok(joined(&line_up(secs, &kinds, true)));
         }
     }
     Ok(curves)

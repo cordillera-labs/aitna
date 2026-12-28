@@ -266,7 +266,8 @@ loft      loft(profA, profB)                   two profiles, joined by a STRAIGH
             `loft([quad(0.6), disc(0.3) |> move((0,0,0.5)), quad(0.4) |> move((0,0,1))])` = a square-round-square duct, no `rotz`.
             `loft([quad(1, 0.6) |> round(0.1), quad(1.2, 0.7) |> round(0.25) |> move((0,0,0.5)), …])` = a body with rounded corners.
             Corner joins corner when all sections have the SAME corners. For a sharp section between rounded ones, write `quad(…) |> round(0)`.
-            A small `rotz` of a section (less than half a corner step) stays a twist; a larger one lines up again.
+            A small `rotz` of a section with corners (less than half a corner step) stays a twist; a larger one lines up again.
+            A `rotz` of a `disc`/`circle` changes nothing.
             WHICH POINTS JOIN (open Paths): give both the same number of pieces and corner k joins corner k. With unequal
             counts, the corners of each path land on the other one at the same fraction of the length.
 bridge    bridge(solidA, solidB)               ZERO-DOF connector: seals a wall between two BUILT SOLIDS' nearest usable

@@ -302,10 +302,10 @@ their trigger. The file moves to `completed/` when step 7 ships.
 ## 11. What step 3 found
 
 - **Closed sections with different starts. RULED 2026-12-28 (Alex):** they line up
-  automatically, if that does not change the model too much. BUILT: sections that already
-  agree keep their exact result. Otherwise a section with corners takes the joint and the
-  direction of least misfit `∫|P − Q|²`, and a whole circle takes the closed form
-  `atan2(B, A)` of its first Fourier coefficients (op-sem §3.4, "Closed sections line
+  automatically, if that does not change the model too much. BUILT: a whole circle always
+  takes the closed form `atan2(B, A)` of its first Fourier coefficients. Sections with
+  corners that already agree stay. Otherwise they take the joint and the direction of least
+  misfit `∫|P − Q|²` (op-sem §3.4, "Closed sections line
   up"; DECISIONS). The question was: §3.2 pairs piece `j` with
   piece `j`, and the two-section rule of op-sem §3.4 lets the realizer turn the second
   ring. They disagree for `loft([quad(…), disc(…), quad(…)])`: the start points are 135°

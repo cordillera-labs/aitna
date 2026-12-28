@@ -521,17 +521,19 @@ rounded outline. Where that outline does not exist, `loft(a, b)` keeps the sharp
 closed section, so the evaluator selects them. No section moves or turns in space, and no
 realizer selects a start again.
 
-1. The evaluator first pairs the sections start to start, in their own directions. It
-   compares two neighbours on the paired canonical samples. The pair is TURNED when
-   another start (a joint of the matched sections, or a quarter of the loop) or the other
-   direction gives a smaller sum of squared distances. When no pair is turned, nothing
-   changes. So a small deliberate turn stays.
-2. Otherwise the first section that has a corner is the anchor, and it keeps its start and
-   its direction. When every section is a whole circle or a whole ellipse, the first one is
-   the anchor. The evaluator goes outward from the anchor and fits each section to its
+1. The first section that has a corner is the anchor. It keeps its start and its
+   direction. When every section is a whole circle or a whole ellipse, the first one is the
+   anchor. The evaluator goes outward from the anchor and fits each section to its
    neighbour on the side of the anchor. It passes over a section that is one point.
+2. A whole circle always moves (rule 5). Its start is no intent of the author, so
+   `disc(r) |> rotz(a)` gives one loft for all `a`. A section with corners moves only when
+   a pair is TURNED. The evaluator pairs the sections start to start, in their present
+   directions, and compares two neighbours on the paired canonical samples. A pair is
+   turned when another start (a joint of the matched sections, or a quarter of the loop) or
+   the other direction gives a smaller sum of squared distances. So a small deliberate turn
+   of a section with corners stays.
 3. The *misfit* of `Q` against `P` is `∫₀¹ |P(σ) − Q(σ)|² dσ`. Here `σ` is the arc-length
-   fraction of `P`, and rules 1 and 2 pair the points. Each matched span takes one 5-point
+   fraction of `P`, and the rules under "Which points correspond" pair the points. Each matched span takes one 5-point
    Gauss-Legendre sum.
 4. A section with corners takes the start and the direction of least misfit. Its starts are
    its joints, or the middles of its corner arcs when it starts at one. Two misfits that
@@ -541,12 +543,12 @@ realizer selects a start again.
    has a closed form. Let `A` and `B` be the first Fourier coefficients of `P`,
    `A = ∮ (P·u cos θ + P·v sin θ)` and `B = ∮ (P·v cos θ − P·u sin θ)`, with
    `θ = 2πσ`. The start is `δ = atan2(B, A)`. The direction with the larger `√(A² + B²)`
-   wins, and the author's direction wins a tie.
+   wins, and the author's direction wins a tie. A start within 1e-9 of the best one stays.
 
 So a square, a circle and a square make a duct with no twist. The misfit and `δ` read
 exact curves and no sample count, and they are continuous in the parameters of the
 sections. The selected start changes only at a tie, for example a square at half a step
-from its neighbour, and at the limit of rule 1.
+from its neighbour, and at the limit of rule 2.
 
 *A section that is one point* fits an open and a closed list, and gives a fan. When all
 sections are points, the loft is `E-CAP`.

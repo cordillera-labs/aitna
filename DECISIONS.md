@@ -5067,12 +5067,13 @@ much. The rule is op-sem §3.4, "Closed sections line up". The wire does not cha
 
 The choices below fulfil the ruling. Alex has not ruled on them one by one.
 
-- **A program that built before keeps its result.** The evaluator lines sections up only
-  when the earlier test refused them. This has a cost. The earlier test accepts a circle
-  that starts up to 45° away from a square, and keeps that twist. A `disc |> rotz(a)`
-  beside a square therefore has the twist `a` below 45° and no twist above it: the wall
-  jumps at that limit. No rule removes this jump and also keeps both the old results and
-  the duct without a twist, unless it adds a twist that no author wrote.
+- **A whole circle always lines up.** A turned circle is the same curve, so its start is no
+  intent of the author. `disc |> rotz(a)` beside a square gives one result for all `a`. An
+  earlier form kept a circle that started up to 45° away, with a twist, and the wall jumped
+  at 45°. No corpus asset and no golden depended on that window (measured 2026-12-28).
+- **A section with corners keeps a small turn.** It moves only when the earlier test refused
+  the list, so a deliberate twist stays. A section that turns through the limit of that test
+  changes its corner there.
 - **The misfit is an integral over exact curves**, so no sample count can change the
   start. For a whole circle the best start has a closed form. The other option was the
   quarters of the circle, and a square then keeps up to 45° of twist.

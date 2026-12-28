@@ -630,6 +630,8 @@ def _phase(p, q):
     a, b = fits[turn]
     # the angle, from `u` toward `v`, where the outline starts
     de = fmath.atan2(b, a)
+    if not turn and abs(de) <= _TIE:
+        return q                                     # the present start is the best one
     co, si = fmath.cos(de), fmath.sin(de)
     if turn:
         sg = -sg
@@ -638,10 +640,11 @@ def _phase(p, q):
     return [G.Arc(here.center, here.radius, 0.0, sg * (2 * math.pi), u, v)], q[1]
 
 
-def _line_up(secs, kinds):
+def _line_up(secs, kinds, corners):
     """The closed sections with their starts and directions moved so that they fit. The
     first section with a corner stays; each other one, outward from it, moves to fit its
-    neighbour. When all are circles the first one stays."""
+    neighbour. When all are circles the first one stays. Without `corners`, only the
+    circles move."""
     out = list(secs)
     solid = [i for i, k in enumerate(kinds) if k != "point"]
     first = next((i for i in solid if not _is_circle(secs[i][0])), solid[0])
@@ -651,6 +654,8 @@ def _line_up(secs, kinds):
             p, q = out[i], out[j]
             if _is_circle(q[0]):
                 out[j] = _phase(p, q)
+                continue
+            if not corners:
                 continue
             best, cost = q, _misfit(p, q, math.inf)
             for pieces in (q[0], [_backward(x) for x in q[0][::-1]]):
@@ -680,13 +685,18 @@ def matched(secs):
         for i, r in enumerate(rows):
             if kinds[i] == "closed" and len(set(r[:-1])) < 3:
                 raise ValueError(short_ring_msg(ordinal(i)))
+        # a start on a whole circle is no intent of the author, so circles always line up
+        round_ = _line_up(secs, kinds, False)
+        if any(a is not b for a, b in zip(round_, secs)):
+            curves = [_baked(p, s[1]) for p, s in zip(_split(round_), round_)]
+            rows = section_samples(curves)
         joints, at = [], 0
         for m in _span_steps(curves, _curve.canonical_steps):
             joints.append(at)
             at += m
         if any("point" not in kinds[i:i + 2] and _turned(rows[i], rows[i + 1], joints)
                for i in range(len(rows) - 1)):
-            secs = _line_up(secs, kinds)
+            secs = _line_up(secs, kinds, True)
             curves = [_baked(p, s[1]) for p, s in zip(_split(secs), secs)]
     return curves
 

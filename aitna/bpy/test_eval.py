@@ -5590,9 +5590,21 @@ def test_loft_sections():
         p, want = flat(c)[1][0], a - 3 * math.pi / 4
         ok(f"loft sections: the circle follows a square turned by {a}",
            _close(p, (0.3 * math.cos(want), 0.3 * math.sin(want)), 1e-14), repr(p))
-    # inside an eighth of a turn the paired samples already agree, so nothing moves
-    c = curves("quad(0.6) |> rotz(2)", "disc(0.3)", "quad(0.4) |> rotz(2)")
-    ok("loft sections: starts that agree stay", flat(c)[1][0] == (0.3, 0.0), repr(flat(c)[1][0]))
+    # a turned circle is the same curve: one result for every turn, and no window
+    one = None
+    worst = 0.0
+    for k in range(73):
+        a = math.radians(-180 + 5 * k)
+        th = L.Through(curves("quad(0.6)", f"disc(0.3) |> rotz({a})", "quad(0.4)"), False)
+        now = [th.at(u, v)[0] for u in (0.0, 0.1, 0.45, 0.8) for v in (0.25, 0.5, 0.75)]
+        one = one or now
+        worst = max(worst, max(math.dist(p, q) for p, q in zip(now, one)))
+    ok("loft sections: a turn of the circle changes nothing", worst < 1e-14, repr(worst))
+    # sections with corners that agree start to start stay, and the circle fits them
+    c = curves("quad(0.6)", "disc(0.3)", "quad(0.4) |> rotz(0.5)")
+    ok("loft sections: a small turn of a square beside a circle stays",
+       _close(flat(c)[2][0], (0.2 * math.sqrt(2) * math.cos(0.5 - 3 * math.pi / 4),
+                              0.2 * math.sqrt(2) * math.sin(0.5 - 3 * math.pi / 4)), 1e-15))
     # `_phase` is the least of `_misfit` over the start of the circle
     p = L.section(_loft_value(ell))
     q = L._phase(p, sec("disc(0.7)"))
