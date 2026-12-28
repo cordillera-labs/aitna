@@ -2724,7 +2724,7 @@ program that compiles today: it needs a ruling.
 
 ---
 
-## AF-62 — five things found while two corpus models got a new design
+## AF-76 — five things found while two corpus models got a new design
 
 **Kind:** mixed, one repro each · found with `work_lamp` and `maintenance_gantry`
 (2026-12-28)
