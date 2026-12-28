@@ -1,22 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
-      "parts": [
-        "heliostat_field__0__7__fork",
-        "heliostat_field__0__7__reflector"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-CLASH",
-      "parts": [
-        "heliostat_field__2__8__fork",
-        "heliostat_field__2__8__reflector"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-LOOSE",
       "parts": [
         "ground",

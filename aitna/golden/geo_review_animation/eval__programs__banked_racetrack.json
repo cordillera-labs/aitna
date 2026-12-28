@@ -2,42 +2,92 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.018750071773789043,
+      "parts": [
+        "lights__0__end_cap",
+        "lights__0__lens"
+      ],
+      "rest": 0.00750005256482606,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.018750071773789043,
+      "parts": [
+        "lights__0__lens",
+        "lights__1__end_cap"
+      ],
+      "rest": 0.00750005256482606,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.007764458560223219,
+      "parts": [
+        "lights__0__lens",
+        "lights__1__lens"
+      ],
+      "rest": 0.0047500132975889205,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.018750071779852318,
       "parts": [
         "lights__10__end_cap",
         "lights__10__lens"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.018750071779852318,
       "parts": [
         "lights__11__end_cap",
         "lights__11__lens"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.018750071773792374,
+      "parts": [
+        "lights__6__end_cap",
+        "lights__6__lens"
+      ],
+      "rest": 0.007500052564834387,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.018750071775304862,
       "parts": [
         "lights__7__end_cap",
         "lights__7__lens"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.018750071773789043,
       "parts": [
         "lights__8__end_cap",
         "lights__8__lens"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.018750071773789043,
       "parts": [
         "lights__9__end_cap",
         "lights__9__lens"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {

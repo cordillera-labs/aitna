@@ -2,74 +2,202 @@
   "advisories": [
     {
       "code": "B-CLASH",
+      "depth": 0.09603548241110632,
+      "parts": [
+        "counter_jib",
+        "spreader_side_c"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.40000057294931424,
       "parts": [
         "hoist_cable_port",
         "machine_room"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.059999943217759845,
       "parts": [
         "hoist_cable_port",
         "spreader_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.09999990577065018,
       "parts": [
         "hoist_cable_port",
         "tower_column"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.05999994321935955,
       "parts": [
         "hoist_cable_stbd",
         "spreader_body"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.09603548241228925,
+      "parts": [
+        "jib_boom",
+        "spreader_side_b"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.4000005729492376,
       "parts": [
         "machine_room",
         "trolley_car"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.28000068019460755,
       "parts": [
         "machine_room",
         "trolley_wheels"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.11000013516699549,
+      "parts": [
+        "machine_room",
+        "twistlock_bl"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.11000013516699549,
+      "parts": [
+        "machine_room",
+        "twistlock_fl"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.13755130677568014,
+      "parts": [
+        "mast_arm",
+        "spreader_side_c"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.1855937798192499,
       "parts": [
         "spreader_body",
         "tower_column"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.047337532418119374,
+      "parts": [
+        "spreader_body",
+        "twistlock_bl"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.04733753241814752,
+      "parts": [
+        "spreader_body",
+        "twistlock_br"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.047337055319326284,
+      "parts": [
+        "spreader_body",
+        "twistlock_fl"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.04733705532181236,
+      "parts": [
+        "spreader_body",
+        "twistlock_fr"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.20000004433096963,
       "parts": [
         "tower_column",
         "trolley_car"
       ],
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "B-CLASH",
+      "depth": 0.025000095200384792,
       "parts": [
         "tower_column",
         "trolley_wheels"
       ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.026983340860618245,
+      "parts": [
+        "tower_column",
+        "twistlock_bl"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "depth": 0.02698331389597629,
+      "parts": [
+        "tower_column",
+        "twistlock_fl"
+      ],
+      "rest": 0.0,
       "suppressed": false
     },
     {

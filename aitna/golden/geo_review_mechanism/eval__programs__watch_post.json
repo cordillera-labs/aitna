@@ -1,5 +1,16 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "depth": 0.01319861439396406,
+      "parts": [
+        "head__housing",
+        "post"
+      ],
+      "rest": 0.004552006694963583,
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 3,
   "ok": true,

@@ -16,6 +16,7 @@ import math
 
 from . import geo as G
 from . import curve as _curve
+from . import shade as _shade
 
 # Two joints whose arc-length fractions differ by less than this are ONE joint.
 # A classification of rounded fractions, so it cannot be tolerance-free.
@@ -168,16 +169,48 @@ def _sample(got, j, t0, t1, n):
     return [mat.xform_point(p) for p in pts]
 
 
+def _runs(a, b, steps):
+    """Each matched span of two OPEN sections as `(run of a, run of b, sample count)`.
+    A span takes the larger count of its two pieces, so neither curve loses a sample."""
+    for ja, ta0, ta1, jb, tb0, tb1 in _spans(a, b):
+        yield ((ja, ta0, ta1), (jb, tb0, tb1),
+               max(_sub_steps(steps(a[0][ja]), ta0, ta1),
+                   _sub_steps(steps(b[0][jb]), tb0, tb1)))
+
+
 def sheet_pairs(a, b, steps=_curve.canonical_steps):
     """The paired samples `[(p_a, p_b), …]` of two OPEN sections, in section order.
-    `steps` gives the sample count of one whole piece. A span takes the larger
-    count of its two pieces, so neither curve loses a sample."""
+    `steps` gives the sample count of one whole piece."""
     out = []
-    for ja, ta0, ta1, jb, tb0, tb1 in _spans(a, b):
-        n = max(_sub_steps(steps(a[0][ja]), ta0, ta1),
-                _sub_steps(steps(b[0][jb]), tb0, tb1))
-        row = list(zip(_sample(a, ja, ta0, ta1, n), _sample(b, jb, tb0, tb1, n)))
+    for ra, rb, n in _runs(a, b, steps):
+        row = list(zip(_sample(a, *ra, n), _sample(b, *rb, n)))
         out.extend(row if not out else row[1:])
+    return out
+
+
+def _tangents(got, j, t0, t1, n):
+    """The section tangents at the two ends of each step of `_sample`. A zero
+    derivative takes the chord."""
+    o, pts = got[1].xform_point((0.0, 0.0, 0.0)), _sample(got, j, t0, t1, n)
+    out = []
+    for i in range(n):
+        c = _shade.unit(_shade.sub(pts[i + 1], pts[i]))
+        ends = []
+        for k in (i, i + 1):
+            t = t1 if k == n else t0 + (t1 - t0) * (k / n)
+            d = got[1].xform_point(_curve.piece_deriv(got[0][j], t))
+            d = _shade.unit(_shade.sub(d, o))
+            ends.append(d if _shade.dot(d, c) > 0.0 else c)
+        out.append(tuple(ends))
+    return out
+
+
+def sheet_sides(a, b, steps=_curve.canonical_steps):
+    """For each step of `sheet_pairs`, the tangents of `a` and of `b` at its two ends:
+    `((a0, a1), (b0, b1))`. The shading normal reads them."""
+    out = []
+    for ra, rb, n in _runs(a, b, steps):
+        out.extend(zip(_tangents(a, *ra, n), _tangents(b, *rb, n)))
     return out
 
 

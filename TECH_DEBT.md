@@ -1704,12 +1704,13 @@ exit:
     (16-bit PNG at least), and smooth the difference over more than two texels
     when the file is 8-bit. Grade the result with a ramp test that checks each
     texel.
-  - **Green-channel sign.** The writer encodes `(-dh/du, -dh/dv, 1)` with `v`
-    increasing down the image. Nobody has checked that against glTF's +Y-up
-    tangent convention in a viewer, so the relief may read inverted along `v`.
-    Exit: render a one-direction ramp in a glTF viewer (the iterate harness,
-    `tools/iterate/`, can do it) and fix the sign if the light falls the wrong
-    way.
+  - ~~**Green-channel sign.**~~ CLOSED 2026-12-28. The green axis of a glTF normal
+    map points UP the image. The atlas and the tile bakes followed that rule. The two
+    others took the slope DOWN the image, so their relief read inverted along `v`:
+    `normal_from_height_image` (every image height) and `texbake::bake_normal` (tests
+    only). Both now negate it. A render of a ridge image in three.js confirms the sign
+    on both axes, with and without `TANGENT`
+    (`the_green_channel_points_up_the_image` pins it).
 * **`pitch:` on a box projection — CLOSED 2026-10-19.** The bake used to write
   `1 / pitch` repeats into one cell over the part's normalized box (or chart)
   span, so the grain was right per bounding box and not per metre. Now a
@@ -2835,28 +2836,50 @@ differ between the two realizers:
 **The exit:** align the first corner of the bevel corner fill with Blender's, and
 carry polygons in `realize.rs::Mesh` if a real asset hits one of the other cases.
 
-## The PYTHON `B-CLASH` has defects that the port does not copy (2026-12-28)
+## Shading normals: what the first version does not cover (2026-12-28)
 
-`render.py::clash_advisories`. `grammar_freeze/clash_divergences.json` pins each
-row they cause, by reason. The port is the reference for the fix.
+- **The curves are not on the wire.** `Path.pts` alone cannot say "this is a curve", so
+  the realizer reads the exact pieces from memory (`PartNode::curves`). A consumer that
+  starts from the IR JSON (`realize_value`) shades a `sweep` along a `catmull` as a
+  polyline. Exit: put the pieces on the wire in the next major IR release.
+- **The remeshing ops use an angle.** `weld fillet:`, `smoothmin` and a solid `offset`
+  blend by `shade::CREASE_DEG`. Exit: read the gradient of the distance field at each
+  vertex, which is the exact normal there.
+- **A round corner that is not a ball.** A `round` corner of equal radii and square
+  edges is part of a ball, and `shade::corner_ball` finds it from the rim of the patch.
+  Another corner has no closed form here, so its inner normals are the mean of its
+  facets. We measured an error of up to 0.12 on a unit vector for that mean. The strips
+  and the rim of the patch do not use it.
+- **Vertices are not shared across a texture corner.** A textured part writes one vertex
+  per triangle corner, so `NORMAL` costs 36 bytes per triangle there. Exit: index the
+  textured layout.
+- **Blender and Rust differ where their MESHES differ.** The two boolean and bevel
+  kernels cut some corners into other triangles, so a corner of one has no twin in the
+  other, or lies in another facet. Measured: a chamfer over a dome-and-cheek seam
+  (`lib__turret`, 8 corners), slivers of a boolean, and the voxel remeshes. Blender's
+  bevel also makes crossed quads on two parts of `iris_hatch`, whose normal then has
+  no correct side. They were there before the normals, and the GLB does not have them.
+  Exit: none planned. The GLB is the reference picture.
+- **`tangents` does not split a vertex whose triangles share no edge.** The MikkTSpace
+  reference code does. It needs a mesh that touches itself at one point, with the same
+  normal and the same UV there.
 
-1. **It misses deep clashes.** `_probe_depth` reads about 220 probes for each part.
-   `block_and_tackle` has 150 link pairs 0.008 deep that it does not report.
-2. **It drops a pair that overlaps at rest**, so the motion of that pair is never
-   graded. The ruled baseline is the depth change over rest.
-3. **It under-reads a rest depth**, and then reports a pair whose depth is constant
-   (3 rows at each rung).
-4. **It returns early when the entry shape declares no `animate` line**, so a channel
-   of an instanced sub-shape is never swept (`station_clock`).
-5. **It swallows every exception and returns an empty list**, which reads as clean.
-6. **Its sampling can hold a channel still** (RESEARCH). The port shares this one, and
-   announces it. The fix is one law in both kernels.
-7. **`B-DETACH` runs only for `--geo-check intensive`.** `render.py::main` compares the
-   string, so `animation` (its documented name) and `mechanism` skip it silently.
+## The exact motion checks are slow in the Blender reference (2026-12-28)
 
-**Exit:** give the reference `_overlap_depth`, the rest depth of
-`review/clash.rs::rest_depth` and the coprime sample count, re-bake the two motion
-trees, and delete the pins.
+`clash_advisories` and `detach_advisories` run the exact measure in pure Python.
+`tower_crane` takes about 60 s at `mechanism`. `millipede_drone` takes about 100 s,
+because `B-DETACH` builds the model 9 times and its legs are an SDF. The bake is
+offline. An IDE session with a Python service pays this cost at the two motion
+tiers, and the static page does not. **Exit:** let the service call the Rust review.
+
+## `B-CLASH` reads a lower bound in motion (2026-12-28)
+
+The rest depth is the true one, and the depth in motion is `overlap_depth`. The rule
+therefore never overstates a clash, and it can miss one that is near the threshold.
+Two assets show it: Rust misses four true pairs of `hexapod` at the `animation` tier,
+and Python misses one of `chain_tentacle` (`grammar_freeze/clash_divergences.json`).
+**Exit:** ask `rest_depth` at each pose of a pair that overlaps at rest. It costs one
+search for each pose, so it needs its own measurement of the run time.
 
 ## `B-OVERLAP` trusts one parity walk (2026-12-28)
 
