@@ -6392,6 +6392,20 @@ def test_bevel_cuts():
         a = sum(p.area for p in me.polygons)
         (PASS if abs(got - vol) < 1e-6 and abs(a - area) < 2e-5 else FAIL).append(
             f"{cut}: volume {got}, want {vol}; area {a}, want {area}")
+    # a transform after the cut does not swap its ends, and one inside the solid comes first
+    def half(s):
+        return (f"{s} |> bevel(((∂ (planar(normal: (0, 0, 1)) on {s})) ∩ "
+                f"(∂ (planar(normal: (0, -1, 0)) on {s}))) @ 0.0..0.4, radius: 0.05)")
+    for part, first, last in (
+            (half("post"), (-0.6, -0.1, 0.1), (0.3, -0.1, 0.1)),
+            (half("post") + " |> move((2, 1, 0))", (1.4, 0.9, 0.1), (2.3, 0.9, 0.1)),
+            (half("post") + " |> rotz(pi)", (0.6, 0.1, 0.1), (-0.3, 0.1, 0.1)),
+            (half("post") + " |> scale((-2, 1, 1))", (1.2, -0.1, 0.1), (-0.6, -0.1, 0.1)),
+            (half("(post |> rotz(pi))"), (-0.3, -0.1, 0.1), (0.6, -0.1, 0.1)),
+            (half("(post |> scale((-2, 1, 1)))"), (-0.6, -0.1, 0.1), (1.2, -0.1, 0.1))):
+        vs = [v.co for v in make(part).vertices]
+        at = [any((q - Vector(p)).length < 1e-6 for q in vs) for p in (first, last)]
+        (PASS if at == [False, True] else FAIL).append(f"the ends of {part}: {at}")
     side = "(edges(post, direction: (1, 0, 0)), radius: 0.03"
     for op, want in (("bevel" + side + ")", 10), ("bevel" + side + ", segments: 3)", 18),
                      ("round" + side + ")", 18)):

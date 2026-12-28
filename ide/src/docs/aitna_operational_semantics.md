@@ -441,8 +441,11 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       `bevel`, and `taper:` ⇒ E-ARG
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
-                      x, then in y, then in z, in the frame of the solid that the edge is read
-                      from. A closed rim has no start: a range on it is a build error.
+                      x, then in y, then in z. The order is taken in the frame of the text that
+                      selects the edge: for `(∂ a) ∩ (∂ b)` on `s`, where `s` is, after each
+                      transform inside `s`. A transform AFTER the bevel does not swap the ends.
+                      `edge @ t` as a point is not built (a build error). It must use this
+                      direction, so that `edge @ 0..t` starts at `edge @ 0`. A closed rim has no start: a range on it is a build error.
                       A `bevel` or a `round` of width w on it is complete from lo to hi. Past an end
                       inside the edge it has a plain stop: a facet w long goes up to the edge. When
                       the edge has less room than w past an end, w gets smaller.

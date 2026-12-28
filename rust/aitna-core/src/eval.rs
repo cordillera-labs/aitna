@@ -1990,6 +1990,13 @@ impl<'a> Env<'a> {
                 }
             }
         }
+        if matches!(&baseval, Val::Geo(g) if matches!(**g, Geo::Edges { .. }))
+            && !matches!(coord.kind, ExprKind::Range(..))
+        {
+            return Err("`edge @ t` as a POINT is not built: only the mesh knows where the \
+                        edge is. A range is a selector, `edge @ 0.3..0.7`; for a point use \
+                        a face, `top @ (u, v)`".into());
+        }
         // `edge @ lo..hi` — a part of an edge of a solid
         if let (Val::Geo(g), ExprKind::Range(lo, hi)) = (&baseval, &coord.kind) {
             if let Geo::Edges { child, by, vec, other, index, span: None } = &**g {
