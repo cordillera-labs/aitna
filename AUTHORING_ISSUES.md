@@ -2289,3 +2289,43 @@ is right in both kernels, and the crane uses it for its ropes.
 `part b = lib.unit(x: 1, y: 2)`: the Python checker suggests a `let`, and `aitna check`
 does not. The crane writes one size of its second clevis as `ram_arm * soft`, so the two
 calls are not one expression.
+
+---
+
+## AF-51 — an attach inside an instance loses its host when the instance is attached
+
+**Kind:** IR divergence · found by `ir_equiv` on `portal_harbor_crane` (2026-12-28) ·
+Rust only
+
+**STATUS — OPEN, untriaged.**
+
+```
+unit = shape {
+  part turn_table = cube(0.1)
+  part lid = cube(0.05)
+  attach lid to:((planar(normal: (0, 0, 1)) on turn_table) @ center)
+  anchor foot = (planar(normal: (0, 0, -1)) on turn_table) @ center
+}
+top = shape {
+  part base = cube(1)
+  part u = unit()
+  attach u to:((planar(normal: (0, 0, 1)) on base) @ center) by:u.foot
+}
+```
+
+The reference writes `u::lid` with `attach_parent: u::turn_table`. The Rust compiler
+writes `base`. The poses are equal, so only the wire and the `mate` edges show it. The
+crane gives each turning part of its tool a hinge of its own on one driver.
+
+---
+
+## AF-52 — an axis that a `fn` returns loses its exact value
+
+**Kind:** IR divergence · found by `ir_equiv` on `portal_harbor_crane` (2026-12-28) ·
+Rust only
+
+**STATUS — OPEN, untriaged.** With
+`fn line(x: Scalar): Path = segment((x, -0.02, 0), (x, 0.02, 0))` and
+`joint j = hinge wheel to:(axis(line(0.1))) -> a = turn`, the reference writes the exact
+`x.pivot` and `x.axis` of the joint, and the Rust compiler writes neither. With the
+`segment` written inside `axis(…)`, both write them.

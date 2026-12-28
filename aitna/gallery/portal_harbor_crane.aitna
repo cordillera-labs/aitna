@@ -112,15 +112,14 @@ bogie_set = shape {
     (0.004, 0, -0.012), (wheel_radius, 0, -0.012), (wheel_radius, 0, 0.007), (wheel_radius + 0.004, 0, 0.0085),
     (wheel_radius + 0.004, 0, 0.012), (0.4 * wheel_radius, 0, 0.012), (0.4 * wheel_radius, 0, 0.009), (0.004, 0, 0.009), (0.004, 0, -0.012)]))
     |> rotx(pi / 2) |> move((x, 0, -axle)))
-  fn axle_at(x: Scalar): Path = segment((x, -0.02, -axle), (x, 0.02, -axle))
   part wheel_a = wheel(-0.095)
   part wheel_b = wheel(-0.034)
   part wheel_c = wheel(0.034)
   part wheel_d = wheel(0.095)
-  joint roll_a = hinge wheel_a to:(axis(axle_at(-0.095))) -> a = wheel_turn
-  joint roll_b = hinge wheel_b to:(axis(axle_at(-0.034))) -> a = wheel_turn
-  joint roll_c = hinge wheel_c to:(axis(axle_at(0.034))) -> a = wheel_turn
-  joint roll_d = hinge wheel_d to:(axis(axle_at(0.095))) -> a = wheel_turn
+  joint roll_a = hinge wheel_a to:(axis(segment((-0.095, -0.02, -axle), (-0.095, 0.02, -axle)))) -> a = wheel_turn
+  joint roll_b = hinge wheel_b to:(axis(segment((-0.034, -0.02, -axle), (-0.034, 0.02, -axle)))) -> a = wheel_turn
+  joint roll_c = hinge wheel_c to:(axis(segment((0.034, -0.02, -axle), (0.034, 0.02, -axle)))) -> a = wheel_turn
+  joint roll_d = hinge wheel_d to:(axis(segment((0.095, -0.02, -axle), (0.095, 0.02, -axle)))) -> a = wheel_turn
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, 1), up: (0, 1, 0))
   finish equalizer with: flat_paint(hue_rgb(paint_hue, 0.95, paint_value))
   finish trucks with: graphite
@@ -142,7 +141,7 @@ crane_tool = shape {
   param cargo_hue: ratio in 0..1 = 0.55
   let jaw_z: distance = -0.115
   part rotator_cap = cyl(0.026, 0.010) |> move((0, 0, -0.005))
-  part swivel = cyl(0.018, 0.020) |> move((0, 0, -0.0205))  # the part that turns
+  part swivel = cyl(0.018, 0.020) |> move((0, 0, -0.0205))
   # one half of the grab, its hinge on the X axis: a curved plate, two cheeks, ribs
   fn cheek(x: Scalar): Solid = polygon([(0.0035, -0.0125), (0.0125, -0.0035), (0.085, -0.02), (0.097, -0.08), (0.058, -0.135), (0.0035, -0.158)])
     |> extrude(0.007) |> rotx(pi / 2) |> rotz(pi / 2) |> move((x, 0, 0))
@@ -153,7 +152,6 @@ crane_tool = shape {
     map(count: 3) of { k: index -> polygon([(0.085, -0.02), (0.093, -0.02), (0.106, -0.082), (0.063, -0.144), (0.058, -0.135), (0.097, -0.08)])
       |> extrude(0.006) |> rotx(pi / 2) |> rotz(pi / 2) |> move((-0.055 + 0.052 * k, 0, 0)) }])
   fn flipper(x: Scalar, side: Scalar): Solid = slab((x, side * 0.070, jaw_z + 0.006), (0.03, 0.006, 0.05))
-  let hang: Vec = (0, 0, 0.0105)  # the top of the swivel is the seat of the parts below
   part head = group([
     map(count: when_is(tool, 0)) of { k: index -> group([
       slab((0, 0, -0.045), (0.12, 0.05, 0.03)),
@@ -170,7 +168,7 @@ crane_tool = shape {
       slab((-0.017, 0, -0.065), (0.006, 0.06, 0.075)), slab((0.017, 0, -0.065), (0.006, 0.06, 0.075)),
       slab((0, 0, -0.034), (0.038, 0.03, 0.012)), drum_x(0.026, 0.02) |> move((0, 0, -0.068)),
       cyl(0.008, 0.03) |> move((0, 0, -0.112)),
-      sweep(disc(0.007)) along (arc((0, 0, 0), 0.022, -pi * 0.9, pi / 2)) |> rotx(pi / 2) |> move((0, 0, -0.148))]) }]) |> move(hang)
+      sweep(disc(0.007)) along (arc((0, 0, 0), 0.022, -pi * 0.9, pi / 2)) |> rotx(pi / 2) |> move((0, 0, -0.148))]) }])
   part jaw_front = group([
     map(count: when_is(tool, 0)) of { k: index -> shell_half() |> move((0, 0, jaw_z)) },
     map(count: when_is(tool, 1)) of { k: index -> group([flipper(-0.297, 1), flipper(0.297, 1)]) }])
@@ -182,25 +180,25 @@ crane_tool = shape {
     map(count: when_is(tool, 1) * loaded) of { k: index -> group([
       slab((0, 0, -0.1585), (0.606, 0.114, 0.126)),
       map(count: 24) of { i: index -> slab((-0.2875 + 0.025 * i, 0, -0.1585), (0.012, 0.119, 0.106)) }]) },
-    map(count: when_is(tool, 2) * loaded) of { k: index -> annulus(0.032, 0.085) |> extrude(0.13) |> move((0, 0, -0.065)) |> roty(pi / 2, about: origin) |> move((0, 0, -0.30)) }]) |> move(hang)
+    map(count: when_is(tool, 2) * loaded) of { k: index -> annulus(0.032, 0.085) |> extrude(0.13) |> move((0, 0, -0.065)) |> roty(pi / 2, about: origin) |> move((0, 0, -0.30)) }])
   part cargo_frame = group([
     map(count: when_is(tool, 1) * loaded) of { k: index -> group([
       mirror(axis: x) of { mirror(axis: y) of { slab((0.3, 0.056, -0.1585), (0.012, 0.012, 0.132)) } },
       mirror(axis: y) of { group([slab((0, 0.0565, -0.0985), (0.6, 0.009, 0.010)), slab((0, 0.0565, -0.2180), (0.6, 0.009, 0.012))]) }]) },
     map(count: when_is(tool, 2) * loaded) of { k: index -> group([
       slab((0, 0, -0.30), (0.17, 0.016, 0.016)),
-      bar((-0.080, 0, -0.30), (-0.004, 0, -0.166), 0.003), bar((0.080, 0, -0.30), (0.004, 0, -0.166), 0.003)]) }]) |> move(hang)
+      bar((-0.080, 0, -0.30), (-0.004, 0, -0.166), 0.003), bar((0.080, 0, -0.30), (0.004, 0, -0.166), 0.003)]) }])
   anchor mount = (planar(normal: (0, 0, 1)) on rotator_cap) @ center
   anchor spin_axis = axis(segment((0, 0, -0.1), (0, 0, 0)))
-  surface swivel_top = planar(normal: (0, 0, 1)) on swivel
-  attach head to:(swivel_top @ center)
-  attach cargo to:(swivel_top @ center)
-  attach cargo_frame to:(swivel_top @ center)
   let open_angle: angle = mixn(0.0, 0.85, when_is(tool, 0)) + mixn(0.0, 0.6, when_is(tool, 1))
-  fn hinge_line(side: Scalar): Path = segment((-1, side * 0.070 * when_is(tool, 1), jaw_z + 0.031 * when_is(tool, 1)), (1, side * 0.070 * when_is(tool, 1), jaw_z + 0.031 * when_is(tool, 1)))
-  joint heading = hinge swivel to:spin_axis -> a = turn
-  joint open_front = hinge jaw_front on heading to:(axis(hinge_line(1))) -> a = jaw * open_angle
-  joint open_back = hinge jaw_back on heading to:(axis(hinge_line(-1))) -> a = -jaw * open_angle
+  # the jaws of the grab share one pin; the flippers of the spreader have one each
+  let pin_y: Scalar = 0.070 * when_is(tool, 1)
+  let pin_z: Scalar = jaw_z + 0.031 * when_is(tool, 1)
+  joint heading = hinge head to:spin_axis -> a = turn
+  joint cargo_heading = hinge cargo to:spin_axis -> a = turn
+  joint frame_heading = hinge cargo_frame to:spin_axis -> a = turn
+  joint open_front = hinge jaw_front on heading to:(axis(segment((-1, pin_y, pin_z), (1, pin_y, pin_z)))) -> a = jaw * open_angle
+  joint open_back = hinge jaw_back on heading to:(axis(segment((-1, -pin_y, pin_z), (1, -pin_y, pin_z)))) -> a = -jaw * open_angle
   # a painted box, or a coil of bare steel
   let bare: Scalar = when_is(tool, 2)
   let cargo_tint: Vec = hue_rgb(cargo_hue, 0.9, 0.55) * (1 - bare) + (0.42, 0.43, 0.45) * bare
