@@ -4274,6 +4274,27 @@ gave up when the counts differed, so ONE dropped sliver discarded the provenance
 of the whole operand. Each `finish (faces from …)` on it then painted nothing,
 with a `B-FINISH-EMPTY`. Now only a triangle without a partner falls back.
 
+## The first corner of a non-convex face can point the wrong way
+
+Found 2026-12-28. `coplanar.face_plane` took the normal of a polygon from its
+first three vertices that are not on one line. On a non-convex face that triple
+can stand at a reflex corner, and the key then faces INTO the solid. The underside
+of the perforated deck of `sensor_tower` keyed as a face that looks up, and
+`B-ZFIGHT` reported the hidden joint below it. The witness now gives the line of
+the normal, and the area vector of the whole loop gives its sense. The Rust twin
+reads triangles only, so it never had the defect, and only the differential could
+see it. The test is `_reflex_face_fails` in `aitna/test_coplanar.py`.
+
+## Blender's exact solver drops faces on some placements, and says nothing
+
+Measured on the new `sensor_tower`, 2026-12-28. The mesh differential found ten
+parts where the two kernels disagreed. Rust was right on each one. Blender lost a
+barrel of the camera at ONE position and had it again 2 mm to the side. The
+causes were edges that almost coincide: a barrel that ends on the start of a
+rounded corner, a beam that ends 3 mm inside a rim, a hole that a patch fills and
+a cut opens again. Compare the volume and the open edges of each part in the two
+kernels before you trust a render of a new asset.
+
 ## A strut cap's exact plane key is WITNESS-SENSITIVE, not shape-dependent
 
 Corrected 2026-08-14; the first reading (2026-08-13, "the strut miter cut is
