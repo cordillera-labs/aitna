@@ -1,0 +1,115 @@
+{
+ "about": "The shared split of a non-planar quad (DECISIONS, \"A non-planar quad splits at the first corner of its loop\"). `quads`: a loop and the two positions in that loop that its diagonal joins. `parts`: the absolute divergence volume and the area of each part of `source`, measured on Blender 5.2.2. Read by rust/aitna-core/tests/quad_split.rs and by aitna/bpy/test_geo.py; both compare with a relative tolerance of 1e-5.",
+ "quads": [
+  {
+   "name": "twisted",
+   "loop": [
+    [0, 0, 0],
+    [1, 0, 0],
+    [1, 1, 0.5],
+    [0, 1, 0]
+   ],
+   "diagonal": [0, 2]
+  },
+  {
+   "name": "twisted, the loop starts one corner later (the other surface)",
+   "loop": [
+    [1, 0, 0],
+    [1, 1, 0.5],
+    [0, 1, 0],
+    [0, 0, 0]
+   ],
+   "diagonal": [0, 2]
+  },
+  {
+   "name": "twisted, reversed",
+   "loop": [
+    [0, 0, 0],
+    [0, 1, 0],
+    [1, 1, 0.5],
+    [1, 0, 0]
+   ],
+   "diagonal": [0, 2]
+  },
+  {
+   "name": "twisted, mirrored",
+   "loop": [
+    [0, 0, 0],
+    [0, 1, 0],
+    [-1, 1, 0.5],
+    [-1, 0, 0]
+   ],
+   "diagonal": [0, 2]
+  },
+  {
+   "name": "concave at corner 1",
+   "loop": [
+    [0, 0, 0],
+    [0.4, 0.4, 0.1],
+    [1, 0, 0],
+    [0.5, 1, 0]
+   ],
+   "diagonal": [1, 3]
+  },
+  {
+   "name": "concave at corner 2",
+   "loop": [
+    [0.5, 1, 0],
+    [0, 0, 0],
+    [0.4, 0.4, 0.1],
+    [1, 0, 0]
+   ],
+   "diagonal": [0, 2]
+  },
+  {
+   "name": "convex in its Newell plane, but folded on 0-2",
+   "loop": [
+    [-0.7, 0.7, -0.7],
+    [1.0, 0.5, -0.6],
+    [1.4, 1.7, 0.2],
+    [0.5, 0.4, -0.1]
+   ],
+   "diagonal": [1, 3]
+  }
+ ],
+ "source": [
+  "t = shape {",
+  "  let bend: Path = polyline([(0, 0, 0), (0.1, 0.6, 0.7), (0.9, 0.8, 1.5), (1.4, 1.9, 1.7)])",
+  "  let block: Solid = loft(quad(1, 0.6), quad(0.8, 0.5) |> rotz(0.6) |> move((0, 0, 1)))",
+  "  part loft_up = block",
+  "  part loft_down = loft(quad(1, 0.6), quad(0.8, 0.5) |> rotz(0.6) |> move((0, 0, -1)))",
+  "  part loft_mirrored = mirror(axis: x) of { block |> move((2, 0, 0)) }",
+  "  part loft_disc = loft(disc(0.5), disc(0.4) |> rotx(0.5) |> move((0, 0, 1)))",
+  "  part loft_ngon = loft(ngon(sides: 5, radius: 0.5), ngon(sides: 5, radius: 0.4) |> rotz(0.5) |> move((0, 0, 1)))",
+  "  part loft_outline = loft(rect(1, 0.6), rect(0.8, 0.5) |> rotz(0.6) |> move((0, 0, 1)))",
+  "  part loft_outline_down = loft(rect(1, 0.6), rect(0.8, 0.5) |> rotz(0.6) |> move((0, 0, -1)))",
+  "  part loft_folded = loft(quad(1, 0.1), quad(0.1, 1) |> rotz(0.7) |> move((0, 0, 0.12)))",
+  "  part loft_cut = block ∖ (cube(0.3) |> move((0.5, 0, 0.5)))",
+  "  part sweep_quad = sweep(quad(0.2, 0.1)) along bend",
+  "  part sweep_disc = sweep(disc(0.15)) along bend",
+  "  part sweep_annulus = sweep(annulus(0.08, 0.15)) along bend",
+  "  part sweep_l = sweep(polygon([(0, 0), (0.2, 0), (0.2, 0.1), (0.1, 0.1), (0.1, 0.2), (0, 0.2)])) along bend",
+  "  part sweep_l_cw = sweep(polygon([(0, 0), (0, 0.2), (0.1, 0.2), (0.1, 0.1), (0.2, 0.1), (0.2, 0)])) along bend",
+  "  part sweep_mirrored = sweep(quad(0.2, 0.1) |> scale((-1, 1, 1))) along bend",
+  "  part sweep_region = sweep(disc(0.15) ∖ (quad(0.2, 0.2) |> move((0.12, 0, 0)))) along bend",
+  "}"
+ ],
+ "parts": {
+  "loft_up": {"volume": 0.5716559, "area": 3.947917},
+  "loft_down": {"volume": 0.5716559, "area": 3.947917},
+  "loft_mirrored": {"volume": 1.143312, "area": 7.895834},
+  "loft_disc": {"volume": 0.6037322, "area": 4.057443},
+  "loft_ngon": {"volume": 0.4088369, "area": 3.666335},
+  "loft_outline": {"volume": 0.231287, "area": 3.016056},
+  "loft_outline_down": {"volume": 0.4383226, "area": 2.947917},
+  "loft_folded": {"volume": 0.02602668, "area": 1.004566},
+  "loft_cut": {"volume": 0.5596078, "area": 4.094184},
+  "sweep_quad": {"volume": 0.06227704, "area": 1.96094},
+  "sweep_disc": {"volume": 0.2172745, "area": 3.14933},
+  "sweep_annulus": {"volume": 0.1557038, "area": 4.713647},
+  "sweep_l": {"volume": 0.09582596, "area": 2.685478},
+  "sweep_l_cw": {"volume": 0.09432061, "area": 2.685503},
+  "sweep_mirrored": {"volume": 0.0610927, "area": 1.960942},
+  "sweep_region": {"volume": 0.1444987, "area": 3.621903}
+ }
+}

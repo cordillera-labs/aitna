@@ -566,6 +566,59 @@ def _boundary_loops(bm):
     return loops
 
 
+def _profile_loops(bm, base):
+    """The boundary loops of a realized PROFILE region, in the shared direction (the
+    port is `realize.rs::profile_loops`). `base` is the profile's node with its `Xf`
+    wrappers removed.
+
+    A wall quad of a `sweep` starts at the loop's own order, and a non-planar quad
+    splits at its first corner (DECISIONS, "A non-planar quad splits at the first
+    corner of its loop"). The loop DIRECTION thus selects the surface, so this
+    function states it and does not leave it to the edge order of the bmesh:
+
+      * a PRIM walks its vertex indexes in one fixed sense: DOWN for `disc`, `ngon`
+        and the inner rim of an `annulus` (which holds vertex 0), UP for the rest. A
+        mirrored profile keeps the sense, so it sweeps the mirror image;
+      * any other region follows the winding of its faces.
+
+    The first vertex of each loop does not change."""
+    loops = _boundary_loops(bm)
+    kind = base.kind if type(base).__name__ == "Prim" else None
+    wound = set()
+    if kind is None:
+        for f in bm.faces:
+            vs = [v.index for v in f.verts]
+            wound.update(zip(vs, vs[1:] + vs[:1]))
+    out = []
+    for loop in loops:
+        steps = list(zip(loop, loop[1:] + loop[:1]))
+        if kind is None:
+            keep = 2 * sum(s in wound for s in steps) >= len(steps)
+        else:
+            down = kind in ("disc", "ngon") or (kind == "annulus" and 0 in loop)
+            keep = (2 * sum(b > a for a, b in steps) < len(steps)) == down
+        out.append(loop if keep else [loop[0]] + loop[:0:-1])
+    return out
+
+
+def _quad_folds(p):
+    """Does the diagonal 0-2 fold the quad `p` back on itself? The port of Blender's
+    `is_quad_flip_v3_first_third_fast`, and the twin of `realize.rs::quad_folds`. A
+    quad splits on 0-2, or on 1-3 when this is true."""
+    d = p[2] - p[0]
+    return (p[1] - p[0]).cross(d).dot((p[3] - p[0]).cross(d)) > 0.0
+
+
+def _face_triangles(f):
+    """The triangles of one bmesh face as position triples, by the shared rule
+    (`realize.rs::triangulate`)."""
+    p = [v.co.copy() for v in f.verts]
+    if len(p) == 4:
+        if _quad_folds(p):
+            return [[p[0], p[1], p[3]], [p[1], p[2], p[3]]]
+    return [[p[0], p[k], p[k + 1]] for k in range(1, len(p) - 1)]
+
+
 def _extrude_wall(prof_geo, height, mat):
     """Extrude an OPEN path straight up (+Z) into a ruled wall Surface — no caps, the
     linear-sweep counterpart of a swept ribbon. `circle`/`rect` never reach here (they
@@ -647,7 +700,7 @@ def _profile_section(prof_geo):
         pbm = bmesh.new()
         pbm.from_mesh(me)
         pbm.edges.ensure_lookup_table()
-        loops = [(L, True) for L in _boundary_loops(pbm)]
+        loops = [(L, True) for L in _profile_loops(pbm, base)]
         pbm.free()
         bpy.data.objects.remove(prof, do_unlink=True)
         return verts2d, loops, faces
@@ -774,16 +827,14 @@ def _tri_crosses(p, q):
 def _walls_self_cross(bm):
     """Does this swept WALL fold through itself? The BVH self-overlap is the BROADPHASE
     only — a pair it reports is then decided by the exact `_tri_crosses` predicate, so a
-    tube that merely touches itself is not a crossing. Each quad is fanned exactly as the
-    Rust port triangulates it (`realize.rs::triangulate`), so both sides decide the same
-    triangles."""
+    tube that merely touches itself is not a crossing. Each quad splits exactly as the
+    Rust port splits it (`_face_triangles`), so both sides decide the same triangles."""
     bm.faces.ensure_lookup_table()
     if len(bm.faces) < 4:
         return False
     from mathutils.bvhtree import BVHTree
     tree = BVHTree.FromBMesh(bm, epsilon=1e-6)
-    fan = [[[f.verts[0].co.copy(), f.verts[k].co.copy(), f.verts[k + 1].co.copy()]
-            for k in range(1, len(f.verts) - 1)] for f in bm.faces]
+    fan = [_face_triangles(f) for f in bm.faces]
     fv = [set(f.verts) for f in bm.faces]
     for i, j in tree.overlap(tree):
         if i >= j or (fv[i] & fv[j]):
@@ -1142,14 +1193,15 @@ def _clean_coincident(o):
     bm = bmesh.new()
     bm.from_mesh(o.data)
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-6)
-    bmesh.ops.dissolve_limit(bm, angle_limit=0.001, verts=bm.verts[:], edges=bm.edges[:])
+    bmesh.ops.dissolve_limit(bm, angle_limit=_DISSOLVE_ANGLE, verts=bm.verts[:],
+                             edges=bm.edges[:])
     _recalc_preserve_cavities(bm)
 
     before = _valence_anomalies(bm, _COARSE_WELD)
     if before > 0:
         trial = bm.copy()
         bmesh.ops.remove_doubles(trial, verts=trial.verts[:], dist=_COARSE_WELD)
-        bmesh.ops.dissolve_limit(trial, angle_limit=0.001, verts=trial.verts[:],
+        bmesh.ops.dissolve_limit(trial, angle_limit=_DISSOLVE_ANGLE, verts=trial.verts[:],
                                  edges=trial.edges[:])
         _recalc_preserve_cavities(trial)
         after = _valence_anomalies(trial, _COARSE_WELD)
@@ -1160,6 +1212,49 @@ def _clean_coincident(o):
             trial.free()
 
     bm.to_mesh(o.data)
+    bm.free()
+
+
+_DISSOLVE_ANGLE = 0.001   # rad; `_clean_coincident` fuses faces that meet below it
+
+
+def _split_twisted(obj, other):
+    """Split each non-planar quad of `obj` that the boolean with `other` can cut, on
+    the diagonal of the shared rule (`_quad_folds`).
+
+    The EXACT solver cuts the two triangles of the rule, but then it DISSOLVES the
+    diagonal, because the diagonal is not an edge of the input mesh. A cut quad comes
+    back as one non-planar n-gon, and the tessellator fills that n-gon with a surface
+    that is not the operand's (RESEARCH, "The EXACT boolean dissolves the diagonal of
+    a cut non-planar quad"). A diagonal that is an input edge survives.
+
+    A quad outside the bounding box of `other` cannot be cut, and it keeps its polygon.
+    A quad that bends by less than `_DISSOLVE_ANGLE` stays also: `_clean_coincident`
+    fuses its two halves after the cut."""
+    box = _mesh_bbox(other)
+    if box is None:
+        return
+    lo, hi = box
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    todo = []
+    for f in bm.faces:
+        if len(f.verts) != 4:
+            continue
+        vs = list(f.verts)
+        p = [v.co for v in vs]
+        if any(max(q[k] for q in p) < lo[k] or min(q[k] for q in p) > hi[k]
+               for k in range(3)):
+            continue
+        i = 1 if _quad_folds(p) else 0
+        a, b, c, d = (p[(i + k) % 4] for k in range(4))
+        n0, n1 = (b - a).cross(c - a), (c - a).cross(d - a)
+        if n0.length > 0.0 and n1.length > 0.0 and n0.angle(n1) >= _DISSOLVE_ANGLE:
+            todo.append((f, vs[i], vs[i + 2]))
+    for f, u, v in todo:
+        bmesh.utils.face_split(f, u, v)
+    if todo:
+        bm.to_mesh(obj.data)
     bm.free()
 
 
@@ -1178,6 +1273,8 @@ def _boolean(a, b, op):
     # the two operands BEFORE the cut and rewrites `aitna_tex` after it.
     fa, fb = _tex_affine(a), _tex_affine(b)
     snap = (_tex_snapshot(a), _tex_snapshot(b))
+    _split_twisted(a, b)
+    _split_twisted(b, a)
     mod = a.modifiers.new("bool", "BOOLEAN")
     mod.operation = {"union": "UNION", "diff": "DIFFERENCE",
                      "intersect": "INTERSECT"}[op]
@@ -1488,7 +1585,8 @@ def _profile_loops_3d(geo):
     if obj is not None and obj.data.polygons:
         bm = bmesh.new(); bm.from_mesh(obj.data)
         bm.verts.ensure_lookup_table(); bm.edges.ensure_lookup_table()
-        loops = [[bm.verts[i].co.copy() for i in L] for L in _boundary_loops(bm)]
+        loops = [[bm.verts[i].co.copy() for i in L]
+                 for L in _profile_loops(bm, _unwrap_xf(geo)[0])]
         bm.free(); bpy.data.objects.remove(obj, do_unlink=True)
         return loops
     if obj is not None:
