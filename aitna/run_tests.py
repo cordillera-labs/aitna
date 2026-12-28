@@ -2192,6 +2192,54 @@ thing = shape {
 }
 """)
 
+NEG["E-CAP round of a boolean of regions"] = ("E-CAP", """
+g = shape {
+  let plate: Surface = quad(1) ∪ disc(0.6)
+  part p = plate |> move((1, 0, 0)) |> round(0.1) |> extrude(0.1)
+}
+""")
+NEG["E-CAP round of a sector"] = ("E-CAP", """
+g = shape {
+  part p = sector(0.4, 0, 2) |> round(0.05) |> extrude(0.1)
+}
+""")
+NEG["E-CAP round that does not fit a quad"] = ("E-CAP", """
+g = shape {
+  part p = quad(1, 0.3) |> round(0.16) |> extrude(0.1)
+}
+""")
+NEG["E-CAP a rounded profile in a distributed mark"] = ("E-CAP", """
+g = shape {
+  part base = cube((2, 2, 0.2))
+  surface top = planar(normal: (0, 0, 1)) on base
+  surface m = grid(rows: 1, cols: 2) on top of { quad(0.4, 0.2) |> round(0.05) }
+  emboss m depth: 0.02
+}
+""")
+POS["the fewest and the most operands"] = """
+g = shape {
+  let s: Solid = cube(1)
+  part a = s |> shell |> round |> bevel(0.01)
+  part f = quad(1) |> extrude(0.1)
+  part h = sector(radius: 1, a0: 0, a1: 1) |> extrude(0.1)
+  part i = sweep(disc(radius: 0.1)) along arc((0, 0, 0), radius: 1, a0: 0, a1: 1)
+  part j = ngon(sides: 6, radius: 1) |> extrude(0.1)
+  part b = thicken(quad(1)) |> offset(0.01)
+  part c = group([s, s |> move((2, 0, 0))])
+  part d = sweep(disc(0.02)) along (edges from s)
+  part e = grid(rows: 1, cols: 2, gap: 2) of { quad(1) } |> extrude(0.1)
+}
+"""
+POS["round of a flat region"] = """
+g = shape {
+  part a = quad(1, 0.3) |> round(0.15) |> extrude(0.1)
+  part f = round(quad(1, 0.3), 0.15) |> extrude(0.1)
+  part b = quad(1, 0.3) |> scale(2) |> round(0.3) |> extrude(0.1)
+  part c = (quad(1) |> round(0.1)) ∖ disc(0.2) |> extrude(0.1)
+  part d = annulus(0.1, 0.2) |> round(0.5) |> extrude(0.1)
+  part e = polygon([(0, 0), (1, 0), (0, 1)]) |> round(0.1) |> extrude(0.1)
+}
+"""
 NEG["E-CAP rounded weld needs Field elements"] = ("E-CAP", """
 thing = shape {
   let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
@@ -2839,6 +2887,16 @@ console = shape {
 """
 # a FLAT XY prim (disc/quad/ngon/flat polygon) revolved directly about +Z lathes a flat
 # washer — steer to a polyline/catmull generatrix in the XZ plane.
+LINT["bevel of a flat region has no effect"] = ("W-BEVEL-FLAT", """
+g = shape {
+  part p = quad(1) |> bevel(0.1) |> extrude(0.1)
+}
+""")
+LINT["bevel of a flat section of a loft has no effect"] = ("W-BEVEL-FLAT", """
+g = shape {
+  part p = loft([quad(1) |> bevel(0.1), disc(0.5) |> move((0, 0, 1)), quad(1) |> move((0, 0, 2))])
+}
+""")
 LINT["flat prim revolved about Z lathes flat (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
 washer = shape {
   part w = disc(0.5) |> revolve(tau)
@@ -2847,6 +2905,47 @@ washer = shape {
 LINT["annulus revolved about Z is the soup landmine (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
 hoop = shape {
   part r = annulus(0.07, 0.32) |> revolve(3.43)
+}
+""")
+for _nm, _call in (
+        ("group", "group(cube(1), cube(2))"),
+        ("bridge", "bridge(cube(1), cube(1) |> move((3, 0, 0)), cube(1))"),
+        ("smoothmin", "smoothmin(cube(1), sphere(1), sphere(2), k: 0.1)"),
+        ("smoothmin without operands", "smoothmin()"),
+        ("bridge with one operand", "bridge(cube(1))"),
+        ("thicken without operands", "thicken()"),
+        ("section", "section(cube(1), plane(normal: (0, 0, 1)), cube(1))"),
+        ("faces", "faces(cube(1), cube(1))[0]"),
+        ("fill", "fill(circle(1), circle(2))"),
+        ("sweep", "sweep(disc(0.1), disc(1)) along segment((0, 0, 0), (0, 0, 1))"),
+        ("double_sided", "quad(1) |> double_sided(quad(1))"),
+        ("extrude", "quad(1) |> extrude(1, 2)"),
+        ("thicken", "quad(1) |> thicken(0.1, 0.2)"),
+        ("shell", "cube(1) |> shell(0.1, 0.2)"),
+        ("offset", "cube(1) |> offset(0.1, 0.2)"),
+        ("revolve", "revolve(polyline([(1, 0, 0), (1, 0, 1)]), pi, 2)"),
+        ("round", "cube(1) |> round(0.1, 0.2)"),
+        ("bevel", "cube(1) |> bevel(0.1, 0.2)"),
+        ("disc", "disc(1, 2)"),
+        ("disc without a radius", "disc()"),
+        ("disc with its radius twice", "disc(1, radius: 2)"),
+        ("quad", "quad(1, 2, 3)"),
+        ("square", "square(1, 2)"),
+        ("ngon", "ngon(5, 1, 2)"),
+        ("polygon", "polygon([(0, 0), (1, 0), (0, 1)], 2)"),
+        ("annulus", "annulus(1, 2, 3)"),
+        ("sector", "sector(1, 0, 1, 2)"),
+        ("circle", "circle(1, 2) |> extrude(1)"),
+        ("rect", "rect(1, 2, 3) |> extrude(1)"),
+        ("segment", "sweep(disc(0.1)) along segment((0, 0, 0), (0, 0, 1), (1, 1, 1))"),
+        ("arc", "sweep(disc(0.1)) along arc((0, 0, 0), 1, 0, 1, 2)"),
+        ("elbow", "sweep(disc(0.1)) along elbow((0, 0, 0), (1, 0, 0), (1, 1, 0))"),
+        ("boundary", "sweep(disc(0.1)) along boundary(quad(1), quad(2))")):
+    NEG[f"a wrong number of operands is E-ARG: {_nm}"] = (
+        "E-ARG", "asset = shape {\n  part a = " + _call + "\n}\n")
+NEG["hull of two loose shapes is E-ARG"] = ("E-ARG", """
+asset = shape {
+  part a = hull(cube(1), sphere(0.4) |> move((2, 0, 0)))
 }
 """)
 NEG["a shape named after a head is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
@@ -4125,6 +4224,11 @@ hatch = shape {
   anchor hinge_axis = axis(segment((0, 0, 0), (0, 0, 0.6)))
   joint swing = hinge door to:hinge_axis -> a: angle in 0..1.2 rest: 0
   animate a loop
+}
+""")
+NO_LINT["bevel after extrude cuts the solid"] = ("W-BEVEL-FLAT", """
+g = shape {
+  part p = quad(1) |> extrude(0.1) |> bevel(0.01)
 }
 """)
 NO_LINT["off-axis flat revolve is a real band, not the flat-washer warning"] = ("W-REVOLVE-FLAT", """

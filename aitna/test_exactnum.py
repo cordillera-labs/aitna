@@ -1,4 +1,4 @@
-"""The exact value layer (`B-ZFIGHT` Part 2) — Python side of its parity fixture.
+"""The exact value layer (`W-ZFIGHT` Part 2) — Python side of its parity fixture.
 
 `aitna/exactnum.py` and `rust/aitna-core/src/exactnum.rs` must give
 IDENTICAL answers on `grammar_freeze/exact_lowering_cases.json`: the canonical

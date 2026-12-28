@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base",
         "housing"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "housing",
         "spindle"
@@ -17,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "housing",
@@ -32,7 +32,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "spindle",
         "wheel"

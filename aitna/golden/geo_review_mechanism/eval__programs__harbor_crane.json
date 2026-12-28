@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.09603548241110632,
       "parts": [
         "counter_jib",
@@ -11,7 +11,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.40000057294931424,
       "parts": [
         "hoist_cable_port",
@@ -21,7 +21,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05999994321777607,
       "parts": [
         "hoist_cable_port",
@@ -31,7 +31,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.09999990577065018,
       "parts": [
         "hoist_cable_port",
@@ -41,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05999994321957033,
       "parts": [
         "hoist_cable_stbd",
@@ -51,7 +51,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.13359262800595606,
       "parts": [
         "jib_boom",
@@ -61,7 +61,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.13359260753790048,
       "parts": [
         "jib_boom",
@@ -71,7 +71,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.4000005729492376,
       "parts": [
         "machine_room",
@@ -81,7 +81,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.28000068019460755,
       "parts": [
         "machine_room",
@@ -91,7 +91,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.11000013516699549,
       "parts": [
         "machine_room",
@@ -101,7 +101,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.11000013516699549,
       "parts": [
         "machine_room",
@@ -111,7 +111,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.13755130677568014,
       "parts": [
         "mast_arm",
@@ -121,7 +121,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.300245886137254,
       "parts": [
         "spreader_body",
@@ -131,7 +131,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.05982971191418126,
       "parts": [
         "spreader_body",
@@ -141,7 +141,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.059829711916081434,
       "parts": [
         "spreader_body",
@@ -151,7 +151,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.059829711914069925,
       "parts": [
         "spreader_body",
@@ -161,7 +161,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.0598297119159701,
       "parts": [
         "spreader_body",
@@ -171,7 +171,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.027650971868524426,
       "parts": [
         "spreader_side_a",
@@ -181,7 +181,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.07499980901657084,
       "parts": [
         "spreader_side_b",
@@ -191,7 +191,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.060706138723204725,
       "parts": [
         "spreader_side_c",
@@ -201,7 +201,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.30024588612665193,
       "parts": [
         "spreader_side_c",
@@ -211,7 +211,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.20000004433096963,
       "parts": [
         "tower_column",
@@ -221,7 +221,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.025000095200384792,
       "parts": [
         "tower_column",
@@ -231,7 +231,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.026983340860618245,
       "parts": [
         "tower_column",
@@ -241,7 +241,7 @@
       "suppressed": false
     },
     {
-      "code": "B-CLASH",
+      "code": "W-CLASH",
       "depth": 0.02698331389597629,
       "parts": [
         "tower_column",

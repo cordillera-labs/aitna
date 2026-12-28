@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "junction_cap",
         "left_rail_b"
@@ -9,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "junction_cap",
         "right_rail_a"
@@ -17,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "left_cleats__2__cleat",
         "left_rail_b"
@@ -25,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "left_cleats__2__cleat",
         "right_rail_a"
@@ -33,7 +33,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "left_rail_b",
         "right_cleats__6__cleat"
@@ -41,7 +41,7 @@
       "suppressed": false
     },
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "right_cleats__6__cleat",
         "right_rail_a"

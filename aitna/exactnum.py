@@ -1,10 +1,10 @@
-"""The number of the exact value layer (`B-ZFIGHT` Part 2, change 1).
+"""The number of the exact value layer (`W-ZFIGHT` Part 2, change 1).
 
 `agent-plans/2026-10-19-zfight-visibility-precision.md` Part 2 makes each
 numeric value its EXACT design value (DECISIONS, "The value layer is EXACT; a
 float is a lowering"). This module is the Python kernel's number type; the
 Rust twin is `rust/aitna-core/src/exactnum.rs`. IR 6.0 released it
-(`B-ZFIGHT` Part 2): every numeric literal mints an `Exact`.
+(`W-ZFIGHT` Part 2): every numeric literal mints an `Exact`.
 
 **The first scope is the algebraic tier** (plan §C.2), with `pi` as one formal
 symbol. An `Exact` is a polynomial in `pi`

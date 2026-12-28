@@ -1,63 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "bent"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "core"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "drop"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "duct"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "nose"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "panel"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "squashed"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "stepped"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "canopy",
         "m_canopy"
@@ -65,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "cap_pin",
         "vase"
@@ -73,7 +17,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "hood",
         "m_hood"
@@ -81,7 +25,7 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "m_vase",
         "vase"
@@ -89,7 +33,14 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
+      "code": "W-FLOAT",
+      "parts": [
+        "core"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
       "pairs": [
         [
           "canopy",

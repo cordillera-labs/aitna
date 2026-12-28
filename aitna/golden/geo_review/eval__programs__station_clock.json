@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-ZFIGHT",
+      "code": "W-ZFIGHT",
       "parts": [
         "clock_head__hand",
         "clock_head__hub"

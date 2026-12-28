@@ -192,7 +192,7 @@ function normAxis(axis) {
  *  the canonical law first.
  *
  *  An IR 6.0 joint can also carry `x`, the EXACT pivot / axis / rest (ruling
- *  Q16, `B-ZFIGHT` Part 2). Its `pivot` / `axis` / `rest` are then the
+ *  Q16, `W-ZFIGHT` Part 2). Its `pivot` / `axis` / `rest` are then the
  *  correctly rounded LOWERING of `x`, the one f64 that the Python and Rust rig
  *  math read, so this port reads those fields and ignores `x`: the poses stay
  *  equal to rigmath's by construction. */
@@ -277,6 +277,20 @@ export function sweepValue(meta, phase, ease = null) {
   let u = mode === "pingpong" ? 1 - Math.abs(2 * t - 1) : t;
   if (ease) u = ease(u);
   return lo + (hi - lo) * u;
+}
+
+/** The phase in [0, 1) at which `sweepValue(meta, phase)` is `value`: the first
+ *  one, where the sweep passes it twice. A value outside the domain takes the
+ *  phase of the nearer end. An animation that starts here starts at the rest pose. */
+export function phaseOfValue(meta, value) {
+  const lo = sweepValue(meta, 0);
+  const loop = sweepValue({ ...meta, mode: "loop" }, 0.5);
+  const span = 2 * (loop - lo);
+  const u = span ? Math.min(1, Math.max(0, (value - lo) / span)) : 0;
+  const pingpong = Math.abs(sweepValue(meta, 0.5) - (lo + span)) < 1e-9 * (1 + Math.abs(span));
+  const phase = pingpong ? u / 2 : u;
+  // A loop is at its start again at phase 1; a sweep that runs once is at its end.
+  return phase < 1 || sweepValue(meta, 1) !== lo ? phase : 0;
 }
 
 /** lcm loop duration over channel periods — rigmath.loop_timebase (rational

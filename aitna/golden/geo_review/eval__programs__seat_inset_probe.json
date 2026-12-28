@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-SEAT-APPROX",
+      "code": "I-SEAT-APPROX",
       "parts": [
         "perch"
       ],

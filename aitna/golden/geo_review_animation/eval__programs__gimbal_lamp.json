@@ -1,17 +1,7 @@
 {
   "advisories": [
     {
-      "code": "B-CLASH",
-      "depth": 0.011236071484796622,
-      "parts": [
-        "base__stem",
-        "pod__collar"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base__plinth",
         "base__stem"
@@ -19,11 +9,21 @@
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "I-LOOSE",
       "parts": [
         "base__stem",
         "pod__collar"
       ],
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.011236071484796622,
+      "parts": [
+        "base__stem",
+        "pod__collar"
+      ],
+      "rest": 0.0,
       "suppressed": false
     }
   ],
