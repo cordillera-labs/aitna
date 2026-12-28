@@ -10,7 +10,7 @@
 //! of them; `AITNA_IRIS_SETTINGS=200` takes 200, in the same four parallel parts.
 //!
 //! RELEASE ONLY, like the mesh gate: one review takes 3 s to 20 s in release, because
-//! the exact `B-ZFIGHT` test runs on each pair of blades.
+//! the exact `W-ZFIGHT` test runs on each pair of blades.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

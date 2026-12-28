@@ -13,14 +13,21 @@
 //! | [`BuildSession::channel_tracks`] | [`crate::channel_tracks`] on the same input |
 //! | [`BuildSession::realize_full`] | [`super::realize_glb_with_overlays`] with no clip list |
 //!
-//! The tracks reuse the compile only when the slider binding is empty: the
-//! tracks compile with NO binding, so with a binding they compile on their own,
-//! as before. The `timings` field of an envelope is a measurement and is the
-//! one field that differs.
+//! The `timings` field of an envelope is a measurement and is the one field that
+//! differs.
 //!
-//! Two methods make PREVIEW outputs for the progressive render. The IDE shows
+//! The tracks and the clip read the same joint rests, so the session makes the
+//! rests once ([`aitna_core::anim::Motion`]). [`BuildSession::motion_step`] makes
+//! them one compile at a time. No other call needs it first: a call makes the rests
+//! that are not there.
+//!
+//! Three methods make PREVIEW outputs for the progressive render. The IDE shows
 //! them and never exports them ([`RealizeOut::is_final`] is `false`):
 //!
+//! - [`BuildSession::realize_rest`] is the first frame. It writes the GLB with no
+//!   texture channel and no animation, so it compiles nothing and bakes nothing.
+//!   Its review says what the GLB leaves out: `omits` holds `"textures"` when a
+//!   slot needs a raster, and `"motion"` when the asset has a rig or a channel.
 //! - [`BuildSession::realize_mesh`] writes the GLB with every texture channel
 //!   left out, so each slot shows its scalar PBR factors. It needs no bake.
 //!   When no slot of the asset carries a texture, there is nothing to leave
@@ -42,12 +49,12 @@
 //! only moves work from the finish to an earlier call.
 //!
 //! The session realizes the parts and bakes the node animation ONCE, so the
-//! three realize outputs share the meshes, the finishes and the clips.
+//! realize outputs share the meshes, the finishes and the clips.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use aitna_core::anim::MaterialClip;
+use aitna_core::anim::{MaterialClip, Motion, PhaseArgs, DEFAULT_KEYS};
 use aitna_core::ast::Stmt;
 use aitna_core::compile::Params;
 use aitna_core::finish::PartMaterials;
@@ -56,13 +63,17 @@ use aitna_core::profile::Profile;
 use wasm_bindgen::prelude::*;
 
 use super::{
-    assemble, bake_animation, compile_entry, entry_index, fail, material_clip, parse_profile,
-    realize_parts, shape_at, timed, Animation, BakeWarm, PartOut, RealizeOut, Realized, NO_ENTRY,
+    assemble, bake_animation_shared, compile_entry, entry_index, fail, material_clip,
+    parse_profile, realize_parts, shape_at, timed, Animation, BakeWarm, PartOut, RealizeOut,
+    Realized, NO_ENTRY,
 };
 
 /// The texture sizes that [`BuildSession::realize_preview`] takes: the sizes
 /// that `aitna export glb --texture-size` takes.
 const PREVIEW_SIZES: [u32; 4] = [256, 512, 1024, 2048];
+
+/// The size of a track when the caller names none, as [`crate::channel_tracks`].
+const TRACK_SAMPLES: usize = 24;
 
 /// One source state of the IDE, compiled once and read by every build stage.
 /// See the module documentation for what each method equals.
@@ -83,6 +94,8 @@ pub struct BuildSession {
     ir: Option<Result<AssetIR, String>>,
     /// The realized parts with their finishes, made once.
     realized: Option<Realized>,
+    /// The joint rests of the tracks and of the clip.
+    motion: Option<Motion>,
     /// The node animation, baked once.
     anim: Option<Animation>,
     /// The appearance clip for each profile name that a call asked for.
@@ -181,6 +194,39 @@ fn untextured(pm: &PartMaterials) -> PartMaterials {
     out
 }
 
+/// The compile inputs of the entry shape, and its IR. `None` when a step before it
+/// refused. It borrows the fields one by one, so a caller can change the others.
+#[allow(clippy::type_complexity)]
+fn entry_args<'a>(
+    prog: &'a Option<Result<Vec<Stmt>, String>>,
+    ir: &'a Option<Result<AssetIR, String>>,
+    params: &'a Result<Params, String>,
+    workspace: &'a Result<(aitna_core::modules::Resolver, PathBuf), String>,
+    src: &'a str,
+    path: &'a str,
+) -> Option<(PhaseArgs<'a>, &'a AssetIR)> {
+    let (Some(Ok(program)), Some(Ok(ir)), Ok(params), Ok((resolver, base_dir))) =
+        (prog, ir, params, workspace)
+    else {
+        return None;
+    };
+    let (shape, body) = shape_at(program, entry_index(program, path)?);
+    let base_dir = Some(base_dir.as_path());
+    Some((
+        PhaseArgs {
+            params,
+            shape,
+            body,
+            src,
+            source: Some(path),
+            program,
+            base_dir,
+            resolver,
+        },
+        ir,
+    ))
+}
+
 impl BuildSession {
     /// Parse the source once. The result stays in the session.
     fn parsed(&mut self) -> &Result<Vec<Stmt>, String> {
@@ -234,8 +280,8 @@ impl BuildSession {
 
     /// Check the inputs of a realize, in the order
     /// [`super::realize_glb_with_overlays`] checks them, and make the realized
-    /// parts and the animation once. The error is that entry's refusal.
-    fn prepare(&mut self, profile: Option<&str>) -> Result<&'static Profile, RealizeOut> {
+    /// parts once. The error is that entry's refusal.
+    fn prepare_parts(&mut self, profile: Option<&str>) -> Result<&'static Profile, RealizeOut> {
         if let Err(e) = &self.params {
             return Err(fail(format!("params: {e}")));
         }
@@ -255,41 +301,66 @@ impl BuildSession {
         if let Err(msg) = self.compiled() {
             return Err(fail(msg.clone()));
         }
-        let (Some(Ok(prog)), Some(Ok(ir)), Ok((resolver, base_dir)), Ok(params)) = (
-            self.prog.as_ref(),
-            self.ir.as_ref(),
-            &self.workspace,
-            &self.params,
-        ) else {
-            unreachable!("checked above")
-        };
-        let entry = entry_index(prog, &self.path).expect("checked above");
-        let (name, body) = shape_at(prog, entry);
-        let base = Some(base_dir.as_path());
         if self.realized.is_none() {
-            self.realized = Some(realize_parts(ir, body, &self.src, base));
-        }
-        if self.anim.is_none() {
-            self.anim = Some(bake_animation(
-                name,
-                body,
+            let (a, ir) = entry_args(
+                &self.prog,
+                &self.ir,
+                &self.params,
+                &self.workspace,
                 &self.src,
                 &self.path,
-                params,
-                prog,
-                base,
-                resolver,
-                ir,
-                &[],
-            ));
+            )
+            .expect("checked above");
+            self.realized = Some(realize_parts(ir, a.body, a.src, a.base_dir));
+        }
+        Ok(prof)
+    }
+
+    /// [`BuildSession::prepare_parts`], and make the animation once.
+    fn prepare(&mut self, profile: Option<&str>) -> Result<&'static Profile, RealizeOut> {
+        let prof = self.prepare_parts(profile)?;
+        let (a, ir) = entry_args(
+            &self.prog,
+            &self.ir,
+            &self.params,
+            &self.workspace,
+            &self.src,
+            &self.path,
+        )
+        .expect("checked above");
+        if self.anim.is_none() {
+            let motion = self
+                .motion
+                .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, DEFAULT_KEYS));
+            self.anim = Some(bake_animation_shared(&a, ir, &mut motion.memo));
         }
         if !self.mat_clips.contains_key(prof.name) {
             let mc = material_clip(
-                prof, name, body, &self.src, &self.path, params, prog, base, resolver, ir,
+                prof, a.shape, a.body, a.src, &self.path, a.params, a.program, a.base_dir,
+                a.resolver, ir,
             );
             self.mat_clips.insert(prof.name, mc);
         }
         Ok(prof)
+    }
+
+    /// Run `f` with the materials of the realized parts [`untextured`].
+    fn without_rasters(&mut self, f: &dyn Fn(&Self) -> RealizeOut) -> RealizeOut {
+        let parts = &mut self.realized.as_mut().expect("prepared").parts;
+        let saved: Vec<Option<PartMaterials>> = parts
+            .iter_mut()
+            .map(|p| {
+                let orig = p.mats.take();
+                p.mats = orig.as_ref().map(untextured);
+                orig
+            })
+            .collect();
+        let out = f(self);
+        let parts = &mut self.realized.as_mut().expect("prepared").parts;
+        for (p, orig) in parts.iter_mut().zip(saved) {
+            p.mats = orig;
+        }
+        out
     }
 
     /// Write the GLB of the prepared session at `texture_size`. `warm` is the
@@ -340,6 +411,7 @@ impl BuildSession {
             prog: None,
             ir: None,
             realized: None,
+            motion: None,
             anim: None,
             mat_clips: HashMap::new(),
             staged: None,
@@ -373,6 +445,41 @@ impl BuildSession {
         })
     }
 
+    /// Make some of the joint rests that the tracks and the clip read: at most one
+    /// compile. Returns the stage record of the call (`aitna_core::timings`) as
+    /// JSON, or an empty string when nothing is left to do. An error stops the
+    /// steps; [`BuildSession::channel_tracks`] and the clip then report it.
+    pub fn motion_step(&mut self) -> String {
+        let (more, t) = aitna_core::timings::collect(crate::clock, || self.step_motion());
+        if more {
+            t.to_json().to_string()
+        } else {
+            String::new()
+        }
+    }
+
+    /// The body of [`BuildSession::motion_step`]: `true` when it did something.
+    fn step_motion(&mut self) -> bool {
+        if self.params.is_err() || self.workspace.is_err() || self.entry_name().is_err() {
+            return false;
+        }
+        self.compiled();
+        let Some((a, ir)) = entry_args(
+            &self.prog,
+            &self.ir,
+            &self.params,
+            &self.workspace,
+            &self.src,
+            &self.path,
+        ) else {
+            return false;
+        };
+        let motion = self
+            .motion
+            .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, DEFAULT_KEYS));
+        motion.step(&a).unwrap_or(false)
+    }
+
     /// The `/api/tracks` envelope, equal to [`crate::channel_tracks`] on the
     /// same input. The table binds the slider values of the session, and it
     /// reads the one compile of the session as its base IR.
@@ -381,7 +488,7 @@ impl BuildSession {
             if let Err(e) = &self.workspace {
                 return Err(JsError::new(e));
             }
-            let n = if samples == 0 { 24 } else { samples };
+            let n = if samples == 0 { TRACK_SAMPLES } else { samples };
             if let Err(e) = &self.params {
                 return Ok(serde_json::json!({ "error": format!("params: {e}") }));
             }
@@ -389,33 +496,23 @@ impl BuildSession {
                 return Ok(serde_json::json!({ "error": msg }));
             }
             self.compiled();
-            let Ok(params) = &self.params else {
-                unreachable!("checked above")
-            };
-            let (Some(Ok(prog)), Ok((resolver, base_dir))) = (self.prog.as_ref(), &self.workspace)
-            else {
-                unreachable!("checked above")
-            };
-            let (name, body) = aitna_core::ide::pick_shape(prog, &self.path, None)
-                .expect("entry_name found the shape");
-            let base = Some(base_dir.as_path());
-            let tracks = match self.ir.as_ref() {
-                Some(Ok(ir)) => aitna_core::anim::channel_tracks_of(
-                    name,
-                    body,
-                    &self.src,
-                    Some(&self.path),
-                    params,
-                    &self.path,
-                    prog,
-                    base,
-                    resolver,
-                    n,
-                    ir,
-                ),
-                Some(Err(msg)) => Err(msg.clone()),
-                None => unreachable!("compiled above"),
-            };
+            if let Some(Err(msg)) = &self.ir {
+                return Ok(serde_json::json!({ "error": msg }));
+            }
+            let (a, ir) = entry_args(
+                &self.prog,
+                &self.ir,
+                &self.params,
+                &self.workspace,
+                &self.src,
+                &self.path,
+            )
+            .expect("checked above");
+            let motion = self
+                .motion
+                .get_or_insert_with(|| Motion::new(&a, ir, n, DEFAULT_KEYS));
+            let tracks =
+                aitna_core::anim::channel_tracks_shared(&a, &self.path, n, ir, &mut motion.memo);
             Ok(match tracks {
                 Ok(t) => serde_json::to_value(&t).map_err(|e| JsError::new(&e.to_string()))?,
                 Err(msg) => serde_json::json!({ "error": msg }),
@@ -499,7 +596,49 @@ impl BuildSession {
         })
     }
 
-    /// The first PREVIEW: the GLB with every texture channel left out, so a
+    /// The FIRST FRAME: the GLB at the rest pose, with no texture channel and no
+    /// animation. It needs the meshes and nothing else. The review says what is left
+    /// out (`omits`). [`RealizeOut::is_final`] is `false`.
+    pub fn realize_rest(&mut self, profile: Option<String>) -> RealizeOut {
+        timed(|| {
+            let prof = match self.prepare_parts(profile.as_deref()) {
+                Err(out) => return out,
+                Ok(prof) => prof,
+            };
+            let Some(Ok(ir)) = self.ir.as_ref() else {
+                unreachable!("prepared")
+            };
+            let moves = !ir.joints.is_empty() || !ir.channels.is_empty();
+            let (shape, still) = (ir.shape.clone(), Animation::default());
+            let textures = needs_raster(&self.realized.as_ref().expect("prepared").parts);
+            let mut out = self.without_rasters(&|s| {
+                let (Some(real), Ok((_, base_dir))) = (s.realized.as_ref(), &s.workspace) else {
+                    unreachable!("prepared")
+                };
+                assemble(
+                    &shape,
+                    real,
+                    &still,
+                    None,
+                    Some(base_dir.as_path()),
+                    prof,
+                    None,
+                    false,
+                    None,
+                )
+            });
+            let omits: Vec<&str> = [(textures, "textures"), (moves, "motion")]
+                .iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, w)| *w)
+                .collect();
+            out.note("omits", serde_json::json!(omits));
+            out.final_quality = false;
+            out
+        })
+    }
+
+    /// The mesh PREVIEW: the GLB with every texture channel left out, so a
     /// slot shows its scalar PBR factors and no raster is baked. When no slot
     /// needs a raster, this IS the full-quality GLB of
     /// [`BuildSession::realize_full`], and [`RealizeOut::is_final`] says so.
@@ -509,24 +648,10 @@ impl BuildSession {
                 Err(out) => return out,
                 Ok(prof) => prof,
             };
-            let real = self.realized.as_mut().expect("prepared");
-            if !needs_raster(&real.parts) {
+            if !needs_raster(&self.realized.as_ref().expect("prepared").parts) {
                 return self.write(prof, None, None);
             }
-            let saved: Vec<Option<PartMaterials>> = real
-                .parts
-                .iter_mut()
-                .map(|p| {
-                    let orig = p.mats.take();
-                    p.mats = orig.as_ref().map(untextured);
-                    orig
-                })
-                .collect();
-            let mut out = self.write(prof, None, None);
-            let real = self.realized.as_mut().expect("prepared");
-            for (p, orig) in real.parts.iter_mut().zip(saved) {
-                p.mats = orig;
-            }
+            let mut out = self.without_rasters(&|s| s.write(prof, None, None));
             out.final_quality = false;
             out
         })

@@ -131,13 +131,13 @@ test("realize returns boxes, never geometry, and rounds to authoring precision",
       ok: true,
       parts: [{ name: "body", min: [0, 0, 0.123456789], max: [1, 1, 1] }],
       bounds: [0, 0, 0, 1, 1, 1],
-      advisories: [{ code: "B-FLOAT", parts: ["body"], msg: "part floats" }],
+      advisories: [{ code: "W-FLOAT", parts: ["body"], msg: "part floats" }],
     }),
   });
   const result = await dispatchTool(host, "realize", {});
   assert.equal(result.parts, 1);
   assert.deepEqual(result.part_list[0].min, [0, 0, 0.1235]);
-  assert.equal(result.advisories[0].code, "B-FLOAT");
+  assert.equal(result.advisories[0].code, "W-FLOAT");
   assert.equal(JSON.stringify(result).includes("position"), false);
 });
 

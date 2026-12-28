@@ -285,10 +285,14 @@ option that stays correct under `mirror` and non-uniform `scale`.
 Γ ⊢ smoothmin(a,b) : Solid{Field}                  (DROP Faces, Edges; k = smoothness)
 
 bevel : Solid{…,Edges} → Solid{Faces}              (CONSUMES Edges; error if no Edges)
+        | Surface{Planar,Φ} → Surface{Planar,Φ}    (no effect: a region has no edge of a
+                                                    solid; W-BEVEL-FLAT recommends `round`)
 
 offset d : Solid{Φ} → Solid{Φ}                     (metric offset; row UNCHANGED — NOT
          | Surface{Planar,Φ} → Surface{Planar,Φ}    Field-gated: single-shape offset is
 round  r : (same signature as offset)               native to B-rep, 2-D contour, and SDF)
+         on a Surface{Planar}: one exact outline, or E-CAP (§3.4, "Rounded corners of a
+         flat region")
   † a non-Planar (curved) Surface operand ⇒ E-CAP (use thicken/shell for normal-
     direction thickness); a Path/Group operand ⇒ E-SORT.
 ```
@@ -409,6 +413,8 @@ src @ t        : Path{Framed} | Solid{Spine} → Frame   (arc-length fraction t�
   Solid is sampled via its intrinsic rail; `@center` stays the bbox centroid for ALL sorts.
 
 bevel sel? r [corner:e taper:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
+f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/z, rotate, align,
+                      bevel, round, offset, shell, extrude, thicken, revolve
 round/offset sel? r [corner: …] : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
                       sel ∈ Path | Group(Path) | radius-number; other sort ⇒ E-SORT
                       a Path|Group selector must carry Incident (a solid edge) ⇒ else E-CAP
@@ -508,14 +514,8 @@ either direction. The outline starts at angle 0 for a `disc` and an `ngon`,
 at the corner `(−w/2, −h/2)` for a `quad`, at the first point of a `polygon`. A region
 with a hole and a boolean of regions are `E-CAP`.
 
-*Rounded corners.* `round(r)` of a region puts an arc of radius `r`, tangent to both
-edges, at every corner between two straight edges, convex or reflex. With the turn `φ` of
-the outline at the corner, the arc starts `r·tan(φ/2)` from the corner. The outline is
-exact: lines and arcs. It starts at the middle of the arc at its first corner. A joint
-with no turn gets no arc. `round(0)` gives arcs of no length, so its outline has the same
-piece count as that of the rounded region. Two setbacks that need more than their edge,
-and a corner where an arc meets another edge, are `E-CAP`. `loft(a, b)` reads the same
-rounded outline. Where that outline does not exist, `loft(a, b)` keeps the sharp corners.
+A region with rounded corners has the outline of "Rounded corners of a flat region" below.
+Here it starts at the middle of the arc at its first corner.
 
 *Closed sections line up.* A start point and a direction are not a part of the shape of a
 closed section, so the evaluator selects them. No section moves or turns in space, and no
@@ -565,7 +565,36 @@ SOLID loft of three or more sections is its centroid.
 sections (§3.7.1), and 10 steps between two sections (1 when `ruled`). A quad starts at
 the lower section and the lower sample, `[S(k, r), S(k+1, r), S(k+1, r+1), S(k, r+1)]`.
 Its bounds are the bounds of the loft. A wall that passes through itself is the build
-advisory `B-LOFT-CROSS`.
+advisory `W-LOFT-CROSS`.
+
+**Rounded corners of a flat region.** `round(r)` of a `Surface{Planar}` puts an arc of
+radius `r`, tangent to both edges, at every corner between two straight edges, convex or
+reflex. With the turn `φ` of the outline at the corner, the arc starts `r·tan(φ/2)` from the
+corner. The outline is exact: lines and arcs. EVERY reader of the region takes this one
+outline: its mesh, `extrude`, `thicken`, `sweep`, `revolve`, `loft`, `hull`, `offset`, a
+boolean, the bounds, the chart, `∂` and the shading normal. `loft.section` and
+`loft::section` are the one function.
+
+- A joint with no turn gets no arc. So a `disc`, an `annulus` and a region that is already
+  rounded are their own result. A cut count (`segments:`, `cuts:`) has no influence.
+- `round(0)` puts arcs of no length at the corners. The shape does not change, but a `loft`
+  can pair it corner to corner with a rounded region.
+- `round` of a `Group` of regions rounds each region.
+- A transform before `round` moves the edges, and the arcs stay circular. A non-uniform
+  `scale` after `round` makes them elliptic.
+- A region less holes (`a ∖ b`, also with a `weld` or a group of holes) rounds each contour,
+  when every hole is inside the outline and no contour touches another one, both before and
+  after `round`. The evaluator accepts it only when a bound on the outlines proves this.
+- `E-CAP`: two setbacks that need more than their edge; a corner where an arc or a curve
+  meets another edge (a `sector`); any other boolean or `weld` of regions; an `offset`
+  region; a face of a solid. These have no exact outline. No kernel keeps a sharp corner in
+  its place. The checker reports a union, an intersection, a `sector` and a literal `quad`
+  that is too small. The build reports the others.
+- The chart has the axes of the region without `round`. Its box is that of the rounded
+  outline, so `u = 1` of a rounded `ngon` is on an arc. A seat at a corner that is cut away is
+  off the region (`W-LAYOUT`).
+- The canonical mesh of the region gives an arc its part of the 48 steps of a whole circle,
+  and at least 2. A loft keeps its own count (above).
 
 **A sheet op grows along the front.** `thicken(t)`, `extrude(t)` on a sheet, `offset(d)` of
 a curved sheet and `shell(t)` of a sheet move the surface along its front normal `∂p₁ × ∂p₂`
@@ -624,7 +653,7 @@ it explicitly or apply `f` before grouping.
 ```
 mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)
 field : Solid          → Solid{Field}           (DROP Faces,Edges)
-hull  : Group          → Solid{Field,Faces,Edges}
+hull  : Group          → Solid{Field,Faces,Edges}   (ONE operand; a second one is E-ARG)
 ```
 
 Group aggregators (reduce a Group to one value — the fold side of §3.5):
@@ -1384,7 +1413,7 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
     the host face's CURRENT material (a prior finish, bare clay, or an earlier
     decal — stacked decals layer in source order). Where the mask is 0 the base
     shows through unchanged. Metric host only (flat/cap/cylinder wall); a
-    non-metric/uncharted host paints nothing (`B-FINISH-EMPTY`, mirroring
+    non-metric/uncharted host paints nothing (`W-FINISH-EMPTY`, mirroring
     relief's build-time drop). `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
     un-raised path.
@@ -1851,7 +1880,7 @@ mountable analytic surface.
 
 **Two rows named out loud.** A flat face on a CONCAVE host insets 0 — no
 placement of a flat face inside a bore touches everywhere, so the rim buries and
-`B-OVERLAP` reports the depth, which is the observable failure. A convex face
+`W-OVERLAP` reports the depth, which is the observable failure. A convex face
 that CONFORMS to a concave host insets 0 as well, and the definition gives that
 without a special case.
 
@@ -2605,6 +2634,7 @@ E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
              receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)
 E-ARG        wrong/unknown keyword for the op (e.g. `gap`/`spread` on a polar combinator);
+             a wrong number of operands of a geometry head (`group(a, b)`, `bridge(a)`);
              a `loft` with neither two profiles nor one written list of two or more
 E-CAP        capability missing (surface on a smoothed solid; loft on open profile;
              metric `gap` on a cone/revolved-shell/sphere; `on` an unCharted surface —
@@ -2622,6 +2652,7 @@ E-TARGET     library code uses a non-portable op (target-polymorphism, §3.7)
 E-IMPORT     import cannot resolve: missing file, cycle, or an invalid module (§4.1)
 W-RANGE      param value legal but outside its kind's natural band
              (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
+W-BEVEL-FLAT a `bevel` of a flat region: it has no effect, and the region stays as it is
 W-CONST      a `param` pinned to a single value — cannot vary; use a `let`
 W-LAYOUT     a `gap:`/`spread:`/`radius:` × count whose span leaves the chart, measured at
              the block anchor (frame centres, not footprint): flat face → frames fall off

@@ -4472,7 +4472,17 @@ impl Sem {
             }
             _ => return,
         };
-        let head0 = ref_call_head(bodies[0]).and_then(resolve_flat_prim_kind);
+        // `profile |> round(r)` is still a profile
+        fn bare(mut n: &Expr) -> &Expr {
+            while let ExprKind::Pipe(l, r) = &n.kind {
+                if call_head(r) != Some("round") {
+                    break;
+                }
+                n = l;
+            }
+            n
+        }
+        let head0 = ref_call_head(bare(bodies[0])).and_then(resolve_flat_prim_kind);
         if head0.is_none() {
             return;
         }
@@ -4487,14 +4497,16 @@ impl Sem {
                 );
                 continue;
             }
-            let head = ref_call_head(body).and_then(resolve_flat_prim_kind);
-            if !matches!(head, Some("disc") | Some("quad")) {
+            let head = ref_call_head(bare(body)).and_then(resolve_flat_prim_kind);
+            let round = !std::ptr::eq(bare(body), *body);
+            if round || !matches!(head, Some("disc") | Some("quad")) {
                 let shown = head.unwrap_or("None");
+                let shown = if round { format!("rounded {shown}") } else { shown.into() };
                 self.err(
                     "E-CAP",
                     format!(
                         "a distributed charted mark takes `disc`/`quad` profiles \
-                         for now (an {shown} mark is a planned extension) (§3.9)"
+                         for now ({shown} marks are a planned extension) (§3.9)"
                     ),
                 );
             }
@@ -5288,6 +5300,62 @@ impl Sem {
             }
             _ => None,
         })
+    }
+
+    /// `_check_region_round`: E-CAP for a `round(r)` of a flat region that has no exact
+    /// outline, where the source shows it. `loft::round_region` decides every other case
+    /// at build time.
+    fn check_region_round(&mut self, pos: &[Expr]) {
+        let Some(mut n) = pos.first().cloned() else { return };
+        let mut scaled = false;
+        for _ in 0..32 {
+            let next = match &n.kind {
+                ExprKind::Name(id) => match self.resolve_let_expr(id) {
+                    Some(d) => d,
+                    None => return,
+                },
+                ExprKind::Pipe(l, r) => match call_head(r) {
+                    Some("move" | "rotx" | "roty" | "rotz" | "rotate") => (**l).clone(),
+                    Some("scale") => {
+                        scaled = true;
+                        (**l).clone()
+                    }
+                    _ => return,
+                },
+                _ => break,
+            };
+            n = next;
+        }
+        let boolean = match &n.kind {
+            ExprKind::Bin(op, ..) => {
+                matches!(op.as_str(), "∪" | "∩" | "union" | "intersect")
+            }
+            _ => call_head(&n) == Some("weld"),
+        };
+        if boolean {
+            self.err("E-CAP", "`round` of a union or an intersection of regions has no \
+                exact outline. Round each region before the boolean (§3.4)".into());
+            return;
+        }
+        let ExprKind::Call { pos: args, named, .. } = &n.kind else { return };
+        match call_head(&n) {
+            Some("sector") => self.err("E-CAP", "`round` of a `sector` has no exact outline: \
+                an arc meets another edge at a corner. Only a corner between two straight \
+                edges has an exact fillet (§3.4)".into()),
+            Some("quad" | "square" | "plane")
+                if !scaled && named.is_empty() && !args.is_empty() && pos.len() == 2 =>
+            {
+                let size: Option<Vec<f64>> = args.iter().map(|p| self.const_fold(p)).collect();
+                let (Some(size), Some(r)) = (size, self.const_fold(&pos[1])) else { return };
+                let least = size.iter().copied().fold(f64::INFINITY, f64::min);
+                if 2.0 * r > least * (1.0 + 1e-9) {
+                    self.err("E-CAP", "`round` does not fit this region: two corners need more \
+                        than the whole length of the edge between them. Use a smaller radius \
+                        (§3.4)".into());
+                }
+            }
+            _ => {}
+        }
     }
 
     /// `_range_bounds` (checker.py 3154): the `(lo, hi)` endpoints of a range
@@ -7130,6 +7198,10 @@ impl Sem {
     /// Surface, a surface's rim a Path, a path's ends a Point. `√`/other → coarse.
     fn infer_unary(&mut self, op: &str, x: &Expr) -> Type {
         let t = self.infer(x);
+        if let (true, ExprKind::Vec(items)) = (matches!(op, "∂" | "boundary"), &x.kind) {
+            // `boundary(a, b)`
+            self.err("E-ARG", operand_error("boundary", items.len(), false).unwrap_or_default());
+        }
         match op {
             "neg" | "-" => self.appearance_arith("-", &t, &Type::new(ANY), true).unwrap_or(t),
             "∂" | "boundary" => match t.sort.as_str() {
@@ -8385,6 +8457,14 @@ impl Sem {
     ) -> Option<Type> {
         let skip_named: &[&str] = if h == "double_sided" { &["front", "back"] } else { &[] };
 
+        // a wrong number of operands. A group is mapped by a second call on the same node.
+        if !pos.first().is_some_and(|p| self.elem_override.contains_key(&expr_id(p))) {
+            let from = Self::clause(clauses, "from").is_some();
+            if let Some(msg) = operand_error(h, operand_count(h, pos.len(), named), from) {
+                self.err("E-ARG", msg);
+            }
+        }
+
         // group functor-map (§3.5): a per-element unary op over a Group{Uniform}
         // re-types on the element and re-wraps; a heterogeneous group is E-SORT.
         if DISTRIBUTIVE_UNARY.contains(&h)
@@ -8879,6 +8959,14 @@ impl Sem {
                         self.err("E-CAP", "bevel's edge selector must be a solid edge (from `edges`/`∂`/`∩` of a Solid) — a free Path or a bare Surface's rim isn't on the solid".into());
                     }
                 }
+                if subj.sort == SURFACE && subj.has(PLANAR) && !selective {
+                    // a bevel cuts the edges of a solid, and a region has none
+                    self.err("W-BEVEL-FLAT", "`bevel` of a flat region has no effect: it cuts \
+                        the edges of a Solid. For the corners of a flat shape use \
+                        `|> round(r)`; for the edges of the solid put `bevel` after \
+                        `extrude` (§3.3)".into());
+                    return Some(subj);
+                }
                 if subj.sort == SOLID && !subj.has(EDGES) && !selective {
                     self.err("E-CAP", "bevel needs Edges (a smoothed/field solid has none) — or pass an explicit edge selector".into());
                 }
@@ -8953,6 +9041,8 @@ impl Sem {
                 } else if !matches!(subj.sort.as_str(), s if s == SOLID || s == SURFACE || s == ANY || s == crate::types::EMPTY)
                 {
                     self.err("E-SORT", format!("{h} needs a Solid or Surface, got {}", subj.sort));
+                } else if h == "round" && subj.sort == SURFACE {
+                    self.check_region_round(pos);
                 }
                 subj
             }
@@ -13178,12 +13268,73 @@ fn transform_arity(h: &str) -> Option<usize> {
     }
 }
 
+/// The operands of a call (`vocab.operand_count`): its positional args, and its named
+/// parameters.
+pub(crate) fn operand_count(h: &str, npos: usize, named: &[(String, Expr)]) -> usize {
+    let names: &[&str] = match h {
+        "sweep" => &["profile"],
+        "disc" | "circle" => &["radius"],
+        "quad" | "rect" => &["w", "h"],
+        "ngon" => &["sides", "radius"],
+        "annulus" => &["inner", "outer"],
+        "sector" | "arc" => &["radius", "a0", "a1"],
+        _ => &[],
+    };
+    npos + named.iter().filter(|(k, _)| names.contains(&k.as_str())).count()
+}
+
+/// The E-ARG text for a geometry head with `n` operands, or `None` when the count is right
+/// (`vocab.operand_error`). The subject of a pipe is an operand. `from`: the call has a
+/// `from` clause. The checker and the evaluator both raise this text.
+pub(crate) fn operand_error(h: &str, n: usize, from: bool) -> Option<String> {
+    let (lo, hi, form) = match h {
+        "group" => (1, 1, "ONE list: `group([a, b])`"),
+        "hull" => (1, 1, "ONE group: `hull([a, b])`"),
+        "bridge" => (2, 2, "two solids: `bridge(a, b)`"),
+        "smoothmin" => (2, 2, "two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
+        "section" => (1, 2, "a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
+        "faces" => (1, 1, "ONE solid: `faces(s)` or `faces from s`"),
+        "edges" => (1, 1, "ONE solid: `edges(s)` or `edges from s`"),
+        "boundary" => (1, 1, "ONE shape: `boundary(s)`"),
+        "fill" => (1, 1, "ONE closed shape: `fill(p)`"),
+        "mesh" => (1, 1, "ONE solid: `mesh(s)`"),
+        "field" => (1, 1, "ONE solid: `field(s)`"),
+        "sweep" => (1, 1, "ONE profile: `sweep(p) along r`"),
+        "double_sided" => (1, 1, "ONE surface: `s |> double_sided`"),
+        "extrude" => (1, 2, "a profile and one height: `p |> extrude(0.2)`"),
+        "thicken" => (1, 2, "a surface and one thickness: `s |> thicken(0.04)`"),
+        "shell" => (1, 2, "a solid and one thickness: `s |> shell(0.04)`"),
+        "offset" => (1, 2, "a shape and one distance: `s |> offset(0.02)`"),
+        "revolve" => (1, 2, "a profile and one angle: `p |> revolve(tau)`"),
+        "round" => (1, 2, "a shape and one radius: `s |> round(0.02)`"),
+        "bevel" => (1, 2, "a shape and one width: `s |> bevel(0.02)`"),
+        // flat primitives and paths; a named parameter is an operand too (AF-97)
+        "disc" => (1, 1, "one radius: `disc(0.5)`"),
+        "quad" => (1, 2, "a width and a height: `quad(1, 0.6)`"),
+        "square" => (1, 1, "one side: `square(1)`"),
+        "plane" => (0, 1, "one size: `plane(1)`"),
+        "ngon" => (2, 2, "a side count and a radius: `ngon(6, 0.5)`"),
+        "polygon" => (1, 1, "ONE list of points: `polygon([(0, 0), (1, 0), (0, 1)])`"),
+        "annulus" => (2, 2, "an inner and an outer radius: `annulus(0.2, 0.4)`"),
+        "sector" => (1, 3, "a radius and two angles: `sector(0.5, 0, pi)`"),
+        "circle" => (1, 1, "one radius: `circle(0.5)`"),
+        "rect" => (1, 2, "a width and a height: `rect(1, 0.6)`"),
+        "segment" => (2, 2, "two points: `segment((0, 0, 0), (0, 0, 1))`"),
+        "arc" => (4, 4, "a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
+        "elbow" => (0, 0, "its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`"),
+        _ => return None,
+    };
+    // `faces from s`: the clause holds the solid
+    let (lo, hi) = if from && matches!(h, "faces" | "edges") { (0, 0) } else { (lo, hi) };
+    (n < lo || n > hi).then(|| format!("`{h}` takes {form} (got {n} operands)"))
+}
+
 /// The E-ARG text for a transform that gets `n` positional args beside its
 /// subject, or `None` when the count is right (`vocab.transform_arity_error`). The
 /// checker and the evaluator both raise this text.
 pub(crate) fn transform_arity_error(h: &str, n: isize) -> Option<String> {
     if h == "extrude" {
-        // a build op: a surplus arg is not read
+        // `operand_error` refuses a surplus arg
         return (n < 1).then(|| "`extrude` takes a height: `extrude(0.2)` (got 0)".to_string());
     }
     if transform_arity(h)? as isize == n {
@@ -13577,7 +13728,7 @@ fn math2_x(h: &str, a: Num, b: Num) -> Option<FoldX> {
 /// [`scalar_fold`] on the value layer: the twin of the Python folder with
 /// `exact=True`. Literals, constants, arithmetic, comparisons and the math
 /// fns are the evaluator's, so W-WHERE-REST decides a tie as the evaluator
-/// does (`B-ZFIGHT` Part 2).
+/// does (`W-ZFIGHT` Part 2).
 fn scalar_fold_x(
     n: &Expr,
     env: &HashMap<&str, Num>,
@@ -15093,10 +15244,10 @@ mod tests {
         // `loft` profiles must agree topologically — both open Paths or both closed
         // loops (a Surface or a closed Path). An open curve lofted to a closed loop
         // is ill-posed → E-CAP (checker.py 5279). Surfaced by the fuzz_sem CSG lever.
-        assert_eq!(codes("d = loft(arc(1, 0, 1), disc(1))"), vec!["E-CAP"]);
+        assert_eq!(codes("d = loft(arc((0, 0, 0), 1, 0, 1), disc(1))"), vec!["E-CAP"]);
         assert_eq!(codes("d = loft(circle(1), segment((0,0,0), (1,0,0)))"), vec!["E-CAP"]);
         // matching topology is clean: two open Paths, or two closed loops.
-        assert!(codes("d = loft(arc(1, 0, 1), segment((0,0,0), (1,0,0)))")
+        assert!(codes("d = loft(arc((0, 0, 0), 1, 0, 1), segment((0,0,0), (1,0,0)))")
             .iter()
             .all(|c| *c != "E-CAP"));
         assert!(codes("d = loft(disc(1), quad(1, 1))").iter().all(|c| *c != "E-CAP"));
@@ -15120,12 +15271,12 @@ mod tests {
         ] {
             assert_eq!(codes(src), Vec::<&str>::new(), "{src}");
         }
-        assert_eq!(codes("d = loft([disc(1), disc(1), arc(1, 0, 1)])"), vec!["E-CAP"]);
+        assert_eq!(codes("d = loft([disc(1), disc(1), arc((0, 0, 0), 1, 0, 1)])"), vec!["E-CAP"]);
         assert_eq!(codes("d = loft([disc(1), disc(1), cube(1)])"), vec!["E-SORT"]);
         assert_eq!(codes("d = loft(cube(1), disc(1))"), vec!["E-SORT"]);
         assert_eq!(codes("d = loft(disc(1), [disc(1)])"), vec!["E-SORT"]);
         // an Any/unknown operand tolerates (no false positive).
-        assert!(codes("s = shape {\n  fn mk() = arc(1, 0, 1)\n  part b = loft(mk(), disc(1))\n}")
+        assert!(codes("s = shape {\n  fn mk() = arc((0, 0, 0), 1, 0, 1)\n  part b = loft(mk(), disc(1))\n}")
             .iter()
             .all(|c| *c != "E-CAP"));
     }
@@ -15713,7 +15864,7 @@ mod tests {
 
     #[test]
     fn fill_open_path_is_ecap() {
-        assert_eq!(codes("d = fill(arc(1, 0, 1))"), vec!["E-CAP"]);
+        assert_eq!(codes("d = fill(arc((0, 0, 0), 1, 0, 1))"), vec!["E-CAP"]);
     }
 
     #[test]
@@ -15749,7 +15900,7 @@ mod tests {
         );
         // a mark on a non-Surface (a Path) → E-SORT.
         assert_eq!(
-            esort("s = shape {\n  surface m = disc(0.1) on arc(1, 0, 1) @ (50%, 50%)\n}"),
+            esort("s = shape {\n  surface m = disc(0.1) on arc((0, 0, 0), 1, 0, 1) @ (50%, 50%)\n}"),
             vec!["E-SORT"]
         );
         // a non-disc/quad profile (annulus) → E-CAP.

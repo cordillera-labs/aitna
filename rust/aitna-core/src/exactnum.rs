@@ -1,4 +1,4 @@
-//! The number of the exact value layer (`B-ZFIGHT` Part 2, change 1). The
+//! The number of the exact value layer (`W-ZFIGHT` Part 2, change 1). The
 //! Rust twin of `aitna/exactnum.py`: read that module's docstring first. It is
 //! the normative description of BOTH kernels — the first scope (a polynomial
 //! in `pi` with coefficients in the field of [`crate::exact_field`]), the
@@ -8,7 +8,7 @@
 //! on `grammar_freeze/exact_lowering_cases.json`.
 //!
 //! [`Num`] is the scalar of the value layer: an exact value with its lowering,
-//! or an INEXACT f64. IR 6.0 released the exact value layer (`B-ZFIGHT`
+//! or an INEXACT f64. IR 6.0 released the exact value layer (`W-ZFIGHT`
 //! Part 2): every numeric literal mints an exact value.
 
 use crate::exact_field::{self as KF, KElem};

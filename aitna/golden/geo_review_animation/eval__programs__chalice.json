@@ -1,17 +1,17 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
+      "code": "I-LOOSE",
       "parts": [
-        "cup"
+        "foot",
+        "stem"
       ],
       "suppressed": false
     },
     {
-      "code": "B-LOOSE",
+      "code": "W-FLOAT",
       "parts": [
-        "foot",
-        "stem"
+        "cup"
       ],
       "suppressed": false
     }

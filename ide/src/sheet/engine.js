@@ -46,7 +46,7 @@ export function verdict(diagnostics = [], source = "") {
 export function partWarning(drops = [], advisories = []) {
   const lines = [
     ...drops.map((d) => `${d.part}: ${d.message}`),
-    ...advisories.filter((a) => a.code === "B-SKIP").map((a) => `${a.parts[0]}: ${a.msg}`),
+    ...advisories.filter((a) => a.code === "E-DROP").map((a) => `${a.parts[0]}: ${a.msg}`),
   ];
   return lines.length
     ? `${lines.length} part${lines.length === 1 ? "" : "s"} missing. ${lines.join(" · ")}` : "";
