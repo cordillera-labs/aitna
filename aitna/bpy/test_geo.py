@@ -797,6 +797,48 @@ def test_polygon_realizes():
         FAIL.append(f"polygon realize: raised {type(exc).__name__}: {exc}")
 
 
+def test_non_planar_quad_split():
+    """Blender splits each non-planar quad as `aitna/golden/quad_split.json` says. The
+    Rust realizer reads the same file (`rust/aitna-core/tests/quad_split.rs`)."""
+    import json
+    import bpy
+    with open(os.path.join(SKILL, "aitna", "golden", "quad_split.json")) as fh:
+        g = json.load(fh)
+    for q in g["quads"]:
+        me = bpy.data.meshes.new("quad")
+        me.from_pydata(q["loop"], [], [(0, 1, 2, 3)])
+        tris = [set(t.vertices) for t in me.loop_triangles]
+        got = sorted(tris[0] & tris[1])
+        (PASS if got == q["diagonal"] else FAIL).append(
+            f"quad split: {q['name']} (diagonal {got}, want {q['diagonal']})")
+        bpy.data.meshes.remove(me)
+    try:
+        Rnd.clear_scene()
+        nodes = parse("\n".join(g["source"]) + "\n")
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        objs, _ = Rnd.build(nodes, {})
+        seen = set()
+        for o in objs:
+            want = g["parts"].get(o.name)
+            if want is None:
+                continue
+            seen.add(o.name)
+            mw, me = o.matrix_world, o.data
+            vol = area = 0.0
+            for t in me.loop_triangles:
+                a, b, c = (mw @ me.vertices[i].co for i in t.vertices)
+                n = (b - a).cross(c - a)
+                vol, area = vol + a.dot(n) / 6, area + n.length / 2
+            ok = (abs(abs(vol) - want["volume"]) <= 1e-5 * want["volume"]
+                  and abs(area - want["area"]) <= 1e-5 * want["area"])
+            (PASS if ok else FAIL).append(
+                f"quad split: {o.name} (volume {vol:.7f}, area {area:.7f}, want {want})")
+        if seen != set(g["parts"]):
+            FAIL.append(f"quad split: parts not realized: {set(g['parts']) - seen}")
+    except Exception as exc:
+        FAIL.append(f"quad split: raised {type(exc).__name__}: {exc}")
+
+
 def _neck(o):
     import bpy
     zs = [(o.matrix_world @ v.co).z for v in o.data.vertices
@@ -5829,6 +5871,7 @@ def main():
     test_mechanism_tier()
     test_instanced_idle_channel()
     test_polygon_realizes()
+    test_non_planar_quad_split()
     test_smoothmin_bulges()
     test_weld_coplanarity()
     test_weld_operand_unions()
