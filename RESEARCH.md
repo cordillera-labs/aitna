@@ -6358,7 +6358,9 @@ a stale build and the progressive render. Five things bit the work.
   removes the three compiles of one source state, not these. A compile is
   pure, so `anim::PhaseMemo` answers a REPEATED value from a memo keyed by the
   f64 bit pattern: the closing key of a seamless loop, and the second half of
-  a ping-pong curve. Removing the rest needs the driver left symbolic in one
+  a ping-pong curve. (Since 2026-12-28 one compile serves every key of a channel
+  that moves the DOFs of direct joints alone: see "One compile for all the keys
+  of a coupled channel".) Removing the rest needs the driver left symbolic in one
   compile (plan step 6) or the stage caches of step 3. (An earlier
   version of this entry said the key compiles bind the channel ALONE. That was
   a defect, fixed in the entry "The animation keys ignored the sliders".)
@@ -6748,3 +6750,29 @@ syntax refuses it.
 
 **The gate that covers it:** the `HOLDS` pairs of `aitna/test_naming_law.py`, in both
 kernels.
+
+## One compile for all the keys of a coupled channel: where a param hides (2026-12-28)
+
+A bake reads the joint rests at each key of a coupled channel. When the param
+reaches the shape only through the DOF expressions of its direct joints, one
+compile serves all the keys (`compile::joint_rests`). `dof_reach::dof_only` decides
+that from the syntax. `aitna-core/tests/joint_rests.rs` holds a program for each
+point below.
+
+- **`sem::ref_closure` is not a dependency test for a VALUE.** It follows `let`,
+  `part`, `anchor` and `surface`. It does not follow the default of another
+  `param` (`param r = p * 2`) or the body of a shape-level `fn`. In both cases a
+  test with `ref_closure` accepts the shape and the rest is wrong.
+- **A file-level `let` can read a shape's `param`.** `Env::add_file_lets` puts the
+  binding in the shape's own table, and the name resolves there.
+- **`sem::expr_children` skips the head of a call** and the statements of a block
+  that bind no value. The walk in `dof_reach.rs` names every node kind instead.
+- **A joint rest can depend on geometry.** A `slide` with a `ratio` DOF multiplies
+  by the length of its segment, and a `travel` with a distance divides by the
+  length of its path. The mount of a joint therefore counts as a read.
+- **A DOF that fails freezes at 0, and the compile succeeds.** A sample must keep
+  the 0 for that value and must evaluate the next value again.
+- **The other coupled channels are mostly instance arguments.** Of the 65 in the
+  animated corpus assets, 33 share one compile and 31 are an argument of a `part`
+  or an `attach` instance. `orbital_dock` still runs 23 compiles, 20 of them for
+  `attach dock_clamp(grip: cycle)`.
