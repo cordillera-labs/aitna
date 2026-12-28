@@ -3044,3 +3044,192 @@ Each one is legal, and each one gives a wrong or a surprising result.
    its parts, so the asset is a kit of units on one plain part.
 4. **`B-SEAM` does not see a third part in the gap.** Two flanges with a deck plate
    between them read as a seat that missed by the thickness of the plate.
+
+---
+
+## AF-130 — a face selector that a `fn` returns is refused as a mount
+
+**Kind:** the checker refuses a program that the kernel builds · found while
+`planetary_gearbox` was cut to one page (2026-12-28) · BOTH checkers
+
+**STATUS — OPEN, untriaged.** A relative of AF-46 and AF-47: a name for an expression
+must not change the result.
+
+```
+fn top(s: Solid): Surface = planar(normal: (0, 0, 1)) on s
+d = shape {
+  part plate = cube((1, 1, 0.1))
+  part studs = radial(count: 4, radius: 0.3) on top(plate) of { disc(0.05) |> extrude(0.1) }
+}
+```
+
+`E-CAP`: "a closed shell (`∂ solid`) has no single chart — select one face to mount on".
+`aitna realize` seats the four studs on the plate. With the selector written in place of
+`top(plate)`, both checkers accept the program. The message is wrong too: the
+author did select one face. `attach stud to:(top(plate) @ center)` is accepted, but
+`W-REL-OPAQUE` says that the stud does not ride the plate.
+
+**What it costs.** `planar(normal: (0, 0, 1)) on X` is the most frequent selector, and an
+author cannot give it a short name that takes the solid as an argument.
+
+**Proposed fix.** Read the body of a `fn` that is one selector, as each kernel reads a `let`.
+
+---
+
+## AF-131 — a layout on the face of a moving part does not ride that part
+
+**Kind:** two spellings of one seat, with different motion · found with AF-130
+(2026-12-28) · BOTH checkers give the advisory; the motion itself was not measured
+
+**STATUS — OPEN, untriaged.** AF-2 is the general form.
+
+```
+d = shape {
+  param turn: angle in 0..tau = 0
+  part wheel = cyl(0.5, 0.1)
+  part studs = radial(count: 4, radius: 0.3) on (planar(normal: (0, 0, 1)) on wheel) of { disc(0.05) |> extrude(0.1) }
+  joint turning = spin wheel to:axis((0, 0, 1)) -> a = turn
+}
+```
+
+`I-CARRY`: the studs "won't ride with the rig". The author wrote the layout ON the wheel.
+The spelling that rides is a bare `radial` and one more statement,
+`attach studs to:((planar(normal: (0, 0, 1)) on wheel) @ center)`. The gearbox pays this
+line two times.
+
+**Proposed fix.** `on <face of a part>` states membership, as `attach` does.
+
+---
+
+## AF-132 — the reference needs minutes for a flat boolean with many overlaps
+
+**Kind:** cost in the reference, no wrong result seen · found with AF-130 (2026-12-28) ·
+Blender backend
+
+**STATUS — OPEN, untriaged.** A gear can be cut as a machine cuts it: a straight rack
+tooth rolls along the pitch circle, and the blank loses the union of its positions. The
+source is short, and it gives the exact involute, with the undercut of a small gear.
+
+```
+fn gear(z: Count): Surface = {
+  let r = z / 2
+  fn half(x: Scalar): Scalar = pi / 4 + (x - r) * tan(25°)
+  let rack: Surface = polygon([(r - 1.25, -half(r - 1.25)), (r + 2, -half(r + 2)),
+    (r + 2, half(r + 2)), (r - 1.25, half(r - 1.25))])
+  let space: Surface = weld(map(count: 13) of { k: index ->
+    let roll = (k - 6) / z
+    result rack |> move((0, r * roll, 0)) |> rotz(-roll) })
+  result disc(r + 1) ∖ weld(radial(count: z, radius: 0) of { space })
+}
+d = shape { part g = gear(14) |> extrude(2) }
+```
+
+The Rust kernel needs about 0.1 s. Blender did not finish one gear of 14 teeth in 55 s.
+`_planar_boolean` makes a slab of each of the 182 overlapping cutters and gives all of them
+to the EXACT solver in one call. No golden can hold such an asset, so the gearbox writes
+the points of the involute instead.
+
+**Proposed fix.** Do the flat boolean in 2-D in the reference, or fold the weld in steps.
+
+---
+
+## AF-133 — the reference skips a bevel after a flat boolean, and says nothing
+
+**Kind:** wrong geometry in the reference, silent · found by a trial bake of
+`planetary_gearbox` (2026-12-28) · Blender backend
+
+**STATUS — OPEN, untriaged.**
+
+```
+d = shape {
+  let plan: Surface = disc(0.489) ∪ weld(radial(count: 8, radius: 0.489) of { disc(0.055) })
+  part body = plan |> extrude(0.16) |> bevel(0.004)
+}
+```
+
+The volume in Blender is 0.12617, which is the volume with NO bevel. Rust cuts the bevel
+and gives 0.12614. On a gear profile, some corners also get a spike: one sun gear with
+a tip radius of 0.119 reached y = -0.309. The probable cause: the flat boolean leaves
+very short edges where two outlines cross, and Blender limits the width of ALL the bevels
+of an object to its shortest edge. A bevel of a plain disc agrees in both kernels.
+
+**What it costs.** `profile |> extrude(h) |> bevel(r)` is the natural spelling of a machined
+part, and no golden can hold it. The gearbox bevels a round blank first and cuts the teeth
+after that. This costs 5 lines (`blank`, `cog`, `boss`, and one more boolean).
+
+**Proposed fix.** Merge the points of the flat outline that are nearer than a tolerance, or
+report the limited width as a build error.
+
+---
+
+## AF-134 — Rust refuses a boolean on the result of a boolean
+
+**Kind:** a part that builds at one size and fails at another · found with AF-133
+(2026-12-28) · Rust realizer (native and browser)
+
+**STATUS — OPEN, untriaged.** AF-57 and AF-62 had the same message and another cause.
+
+```
+d = shape {
+  let star: Surface = disc(0.09) ∪ weld(radial(count: 15, radius: 0.1) of { quad(0.05, 0.012) })
+  part a = ((disc(0.11) |> extrude(0.2) |> bevel(0.004)) ∩ (star |> extrude(1))) ∖ cyl(0.05, 1)
+}
+```
+
+"boolean operand a self-intersects". Blender builds it. With 11, 13, 17 or 21 in place of
+15, Rust builds it too. In the gearbox, 23 of 25 designs had a part that failed this way.
+The probable cause: the result of the first boolean goes to float32, two edges then cross by
+a rounding error, and the test of the second boolean refuses its operand.
+
+**What it costs.** The checker is silent, and the default design can build while the next
+value of a slider does not. An author must test the full domain.
+
+**What the gearbox does instead.** One solid boolean per part: the bore is cut in the flat
+profile.
+
+**Proposed fix.** Keep the exact points between two booleans of one part, or repair the
+operand before the test.
+
+---
+
+## AF-135 — the reference does not weld a mirrored flat region
+
+**Kind:** wrong geometry in the reference, silent · found with AF-133 (2026-12-28) ·
+Blender backend
+
+**STATUS — OPEN, untriaged.**
+
+```
+d = shape {
+  let half: Surface = polygon([(0.1, -0.01, 0), (0.1, 0.03, 0), (0.2, 0.02, 0), (0.2, -0.01, 0)])
+  part a = weld(mirror(axis: y) of { half }) |> extrude(0.1)
+}
+```
+
+The two halves overlap by 0.02. Rust gives one component with the volume 0.0005. Blender
+gives two components with the volume 0.0007, so the overlap counts two times. A `∪` with
+one more region corrects the union. But a crown of 57 such teeth with a core disc extruded
+DOWN in place of up, and with 15, 21 or 40 teeth it did not.
+
+**What it costs.** `mirror` cannot make a tooth from one flank, so the gearbox writes the
+points of both flanks (1 line).
+
+---
+
+## AF-136 — what the one-page gearbox pays for in lines
+
+**Kind:** missing features and defects, measured on one asset of 62 lines (2026-12-28)
+
+**STATUS — OPEN, untriaged.** The target was 45 lines. These are the causes, by cost.
+
+1. **A bevel on a cut profile is not reliable** (5 lines): AF-133 and AF-134.
+2. **A seat on a face takes one statement per part** (2 lines): AF-130 and AF-131.
+3. **A computed list of points does not exist** (2 lines): AF-26. The outline of a tooth
+   is eight calls of `flank(…)`, because `polygon` takes no list from `map`. With one, the
+   flank gets as many points as the author wants, for no more text.
+4. **A base coat hides the finishes of a unit** (1 line). `finish all with: steel` in the
+   assembly also paints the parts of each `planet`, so the unit cannot keep its bronze.
+5. **Edge wear has no field** (0 lines here). The bevel is a face set of its own, and
+   `finish (faces from raw)` coats all the faces but the bevels. This gives a clean bright
+   edge. It cannot give chips, or a coat that thins out toward the edge (the geometry
+   fields of the composed-appearance plan, step 6).

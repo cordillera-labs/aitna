@@ -33,6 +33,8 @@ const EXAMPLES = [
     "Eleven lines: one solid, two chained bevels on a planar face set."],
   ["aitna/gallery/gyro_gimbal.aitna", "gyro_gimbal.aitna",
     "Three rings swept along exact circles, each with a flow charge racing it."],
+  ["aitna/gallery/planetary_gearbox.aitna", "planetary_gearbox.aitna",
+    "One page: choose a planet count and a tooth count, and involute gears, bearings and bolts follow."],
   ["aitna/eval/programs/hexapod.aitna", "hexapod.aitna",
     "One drive clock, a coupled hip/knee chain, a per-copy phase offset — it walks."],
   ["aitna/eval/programs/solar_concentrator.aitna", "solar_concentrator.aitna",

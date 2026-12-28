@@ -1302,6 +1302,9 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         The band flows continuously across an assembled
         loop (M1). For a coarser edge-by-edge CHASE instead, `map(edges(s)) of { e -> sweep(p) along
         e }` then a material CYCLE `finish w with:[m0,m1,m2,…]` staggers a pulse copy-to-copy.
+        A param that picks a DESIGN (a tooth count, a number of planets) takes a choice set:
+        `param teeth: count in <13, 17, 21> = 17`. A range `lo..hi` is a value that a hand can sweep, so the
+        `mechanism` review moves it through the range as if it were a motion. It does not move a choice.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —
@@ -1743,6 +1746,10 @@ asset = shape {
   Solid = …` then `faces from peg`), NOT an inline sub-expression. Provenance is
   tracked per-operand across the WHOLE boolean tree, so `faces from pipe` still
   resolves when `pipe` was unioned several ops before a later cut.
+- **Bright worn edges on a coated part:** name the solid BEFORE the bevel. The faces that a
+  `bevel` or `round` makes do not come from that solid, so a coat on `faces from` it leaves them bare:
+  `let raw: Solid = … |> extrude(0.2)` · `part body = raw |> bevel(0.004)` · `finish body with:bare_steel` ·
+  `finish (faces from raw) with:black_oxide`.
 - **…and two operands that SHARE a base solid are not distinguishable.** Provenance is
   keyed on the source position of the node that INTRODUCED a face, so
   `let a = base |> move((-0.2,0,0))` and `let b = base |> move((0.2,0,0))` both resolve

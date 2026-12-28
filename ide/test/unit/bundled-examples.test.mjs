@@ -13,6 +13,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const examples = new Map([
   ["faceted_gem.aitna", "aitna/gallery/faceted_gem.aitna"],
   ["gyro_gimbal.aitna", "aitna/gallery/gyro_gimbal.aitna"],
+  ["planetary_gearbox.aitna", "aitna/gallery/planetary_gearbox.aitna"],
   ["hexapod.aitna", "aitna/eval/programs/hexapod.aitna"],
   ["solar_concentrator.aitna", "aitna/eval/programs/solar_concentrator.aitna"],
   ["spectrum_ring.aitna", "aitna/gallery/spectrum_ring.aitna"],

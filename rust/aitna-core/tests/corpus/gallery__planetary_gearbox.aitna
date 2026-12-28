@@ -1,0 +1,62 @@
+# A planetary gearbox on one page. Choose two counts: every tooth, bearing and bolt follows.
+let grain: Texture = texture(pattern: noise, pitch: 0.012, range: (0, 0.7))
+let brushed: Texture = texture(pattern: wave, pitch: 0.003, range: (0.15, 0.21))
+let steel = material(base_colour: (0.6, 0.61, 0.62), metallic: 1, roughness: brushed)
+let bronze = material(base_colour: (0.6, 0.34, 0.13), metallic: 1, roughness: grain)
+let cast = material(base_colour: (0.05, 0.05, 0.06), metallic: 1, roughness: 0.5, normal: grain)
+let m = 0.014                      # the module: pitch diameter per tooth, one for all gears
+
+fn inv(cosine: Scalar): Scalar = tan(acos(cosine)) - acos(cosine)
+fn gear(z: Count, tip: Scalar, play: Scalar): Surface = {      # z involute teeth, at 25°
+  let r = z / 2
+  fn half(x: Scalar) = (pi / 2 - play) / z + inv(cos(25°)) - inv(min(1, r * cos(25°) / x))
+  fn flank(x: Scalar, sgn: Scalar): Vec = (x * m * cos(half(x)), sgn * x * m * sin(half(x)), 0)
+  let tooth: Surface = polygon([
+    flank(r + tip - 2.4, -1), flank(r - 0.4, -1), flank(r + 0.3, -1), flank(r + tip, -1),
+    flank(r + tip, 1), flank(r + 0.3, 1), flank(r - 0.4, 1), flank(r + tip - 2.4, 1)])
+  result disc((r + tip - 2.25) * m) ∪ weld(radial(count: z, radius: 0) of { tooth })
+}
+fn blank(r: Scalar, h: Scalar): Solid = disc(r) |> extrude(h) |> bevel(0.004)
+fn cog(z: Count, bore: Scalar, h: Scalar): Solid =             # the teeth cut a turned blank
+  blank((z + 1.8) * m / 2, h) ∩ ((gear(z, 1, 0.1) ∖ disc(bore)) |> extrude(1))
+fn screw(r: Scalar, h: Scalar): Solid = blank(r, h) ∖ prism(6, r / 2, 1)
+
+planet = shape {
+  param teeth: count = 21
+  param turn: angle = 0
+  let race = teeth * m / 4                       # the circle on which the rollers run
+  part pin = screw(race * 0.83, 0.14)
+  part rollers = radial(count: 17, radius: race, at: (0, 0, 0.066)) of { cyl(race / 6.2, 0.12) }
+  part wheel = cog(teeth, race * 1.17, 0.12)
+  joint mesh = spin wheel to:pivot((0, 0, 0.004)) -> a = turn
+  joint cage = spin rollers on mesh to:axis((0, 0, 1)) -> b = -turn * 5 / 12
+}
+
+planetary_gearbox = shape {
+  param planets: count in <3, 4, 5, 6, 7> = 4
+  param teeth: count in <13, 17, 21, 25, 29> = 21    # odd: one tooth faces the sun
+  param clock: angle in 0..tau = 0
+  let reach = planets * ceil(max(teeth + 14, (teeth + 2.6) / sin(pi / planets)) / planets)
+  let sun_teeth = reach - teeth
+  let ring_teeth = reach + teeth
+  let rim = ring_teeth * m / 2 + 0.09
+  let stock: Solid = disc(1) |> extrude(0.16)   # its skin stays black, each cut is bright
+  let flange: Solid = stock |> scale((rim, rim, 1)) |> bevel(0.004)
+  let boss: Solid = stock |> scale((0.055, 0.055, 1)) |> bevel(0.004) |> move((0, 0, 0.006))
+  let bosses: Solid = weld(radial(count: planets * 2, radius: rim) of { boss })
+  part housing = (flange ∪ bosses) ∖ (gear(ring_teeth, 1.25, -0.1) |> extrude(1))
+  part screws = radial(count: planets * 2, radius: rim) of { screw(0.03, 0.035) }
+  part carrier = blank(rim - 0.12, 0.03)
+  part sun = cog(sun_teeth, sun_teeth * m / 4, 0.2)
+  part train = radial(count: planets, radius: reach * m / 2) of { i: index ->
+    planet(teeth: teeth, turn: -(clock + i * tau / planets) * ring_teeth / teeth) }
+  attach screws to:((planar(normal: (0, 0, 1)) on housing) @ center)
+  attach train to:((planar(normal: (0, 0, 1)) on carrier) @ center)
+  joint orbit = spin carrier to:axis((0, 0, 1)) -> a = clock
+  joint drive = spin sun to:pivot((0, 0, 0.036)) -> b = clock * 2 * reach / sun_teeth
+  finish all with: steel
+  finish carrier with: cast
+  finish train.wheel with: bronze
+  finish (faces from stock) with: cast
+  animate clock loop period: 24
+}

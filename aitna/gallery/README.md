@@ -26,6 +26,21 @@ geometry's arc-length U.
   along every fracture edge — `sweep (disc) along (edges <fractured group>)` traced with a
   travelling `flow`. Fracture + edge geometry + emission compose.
 
+## One page
+
+- **planetary_gearbox** — a planetary gear stage in 62 lines, which shows how much the
+  combinators do. Two counts, `planets` and `teeth`, set the machine; the sun, the ring, the
+  housing and the bolts follow from them.
+  - **The teeth are true involutes at 25°.** `radial` makes a gear from one tooth, and the
+    same `fn` cuts the ring. The planets have an odd number of teeth, so one tooth always
+    faces the sun and no phase is necessary.
+  - **One clock drives 10 joints.** The carrier orbits; the sun, each planet and each roller
+    cage turn at the speed that gives rolling contact.
+  - **Worn edges come from the bevels:** the pieces of the housing come from one `stock`. The
+    black coat covers `faces from stock`, and each bevel and each cut stays bright steel.
+  - All 25 combinations review clean. At 250 random settings the clearance between the flanks
+    is 0.08 to 0.11 modules, from the 2-D outlines of the formula.
+
 ## Working machine
 
 - **portal_harbor_crane** — a level-luffing dockside crane at 1:20 (one unit is 20 m) that
