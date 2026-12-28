@@ -2724,6 +2724,300 @@ program that compiles today: it needs a ruling.
 
 ---
 
+## AF-62 — the native kernel loses a library part whose rest pose is tilted
+
+**Kind:** a part that builds in one pose and fails in another · found while
+`portal_harbor_crane` was written (2026-12-28) · Rust realizer (native and browser)
+
+**STATUS — FIXED (2026-12-28), Rust, with AF-57:** the boolean runs in the authored frame.
+Measured with the same 60 poses: 0 failures for each unit. It was the costliest entry of
+this round.
+
+```
+import "piston_ram" as pr
+t = shape {
+  part b = cube(0.1) |> rotx(0.7)
+  part m = pr.strut(rod_radius: 0.022, stroke_length: 0.32, eye_bore: 0.014, wall: 0.006)
+  attach m to:((planar(normal: (0, 0, 1)) on b) @ center) by:m.foot
+}
+```
+
+`aitna realize --json` returns `m__sleeve` with
+`"error": "boolean operand a self-intersects"`, and `aitna export glb` refuses the
+file. The kernel does the boolean on operands that are already in the world pose, so
+faces that share a plane in the author's frame miss each other by a rounding error.
+Measured with 60 random tilts in ±1.2 rad and random offsets:
+
+| unit | failed, tilted | failed, level |
+|---|---|---|
+| `strut` (the bored sleeve) | 53 of 60 | 0 of 60 |
+| `yoke` (`frame`, `swing_arm`) | 35 of 60 | 0 of 60 |
+| `clevis` (`bracket`) | 10 of 60 | 0 of 60 |
+
+**What it costs.** The library says that every size works. In the browser, a unit on
+a sloped face fails at most angles. `test_mechanisms.py` measures the units level, in
+Blender, so it does not see this.
+
+**What the crane does instead.** It seats each unit on a level face and lets a joint
+do the tilt: the realizer applies a joint after the boolean.
+
+**Proposed fix.** Do the boolean in the frame of the unit, and move the result.
+
+---
+
+## AF-63 — `finish instance.part with:` does nothing on a plain instance
+
+**Kind:** a documented override that is silent and has no effect · found with AF-62
+(2026-12-28) · BOTH kernels
+
+**STATUS — OPEN, untriaged.**
+
+```
+let brass: Material = material(name: "BR", base_colour: (0.9, 0.6, 0.1), metallic: 1)
+unit = shape {
+  part body = cube(0.1)
+  finish body with: material(name: "INNER", base_colour: (0, 0, 1))
+}
+top = shape {
+  part u = unit()
+  finish u.body with: brass
+}
+```
+
+`aitna materials --json` and the Blender build both paint `u__body` with `INNER`.
+The wire carries the finish, with the target `["subpart", "u", "body"]`. No checker and
+no build reports it. The same line on an array of the unit works. A finish on
+the whole instance (`finish u with: brass`) works too. The header of each file of the
+mechanism library, and AF-33, tell the author to write the form that fails.
+
+**What the crane does instead.** The two rams are one `linear(count: 2, …)`, so
+`finish rams.piston` works.
+
+---
+
+## AF-64 — the mechanism tier moves a SIZE as if it were a pose
+
+**Kind:** false positive · found with AF-62 (2026-12-28) · BOTH kernels
+
+**STATUS — OPEN, untriaged.** The other side of AF-36.
+
+```
+d = shape {
+  param reach: distance in 0.5..2 = 1
+  param turn: ratio in 0..1 = 0
+  part wall = box((reach + 0.1, -0.5, -0.5), (reach + 0.2, 0.5, 0.5))
+  part car = cube(0.1)
+  joint go = slide car to:(segment((0, 0, 0), (1, 0, 0))) -> s = turn * reach
+}
+```
+
+The car stops before the wall at every `reach`. Both kernels report a `B-CLASH` at
+`reach≈1.21, turn≈0.94`. A driver is each param in the closure of the DOF expression, so
+the sweep moves `reach`. The joint then follows the new size, and the meshes stay at
+the default size. That pose cannot exist. An assembly that derives a motion from its
+sizes, which is the rule of the mechanism library, meets this in each joint.
+
+**What the crane does instead.** Its pose laws are `fn`s that take the cycle as an
+argument and read the sizes from the shape: `-> a = luff_at(cycle)`. AF-36 makes that
+spelling hide the sizes from the sweep. The sweep still drives `cycle` over its whole
+domain. A fix of AF-36 alone would bring the false positives back.
+
+**Proposed fix.** Sweep only a param that feeds no geometry, or realize the meshes
+again for a param that does.
+
+---
+
+## AF-65 — `B-OVERLAP` reports a deep overlap between parts that do not touch
+
+**Kind:** false positive on thin tubes · found with AF-62 (2026-12-28) · measured in
+the Rust review; the reference has the same parity walk, not measured
+
+**STATUS — OPEN, untriaged.**
+
+`portal_harbor_crane` at commit `1392871`, with `boom_length: 1.8188,
+tower_height: 0.727, portal_height: 0.45, rail_gauge: 0.6868, boom_bays: 10,
+outreach: 0.1727, inreach: 1.0, drop_angle: 3.0936, travel_run: 0.4033`: the review
+reports `'lattice'+'ram_a__sleeve' (~0.1174)`. The bars of the lattice are 0.008
+thick, so no point can be 0.117 deep in one. On a like setting the two parts were
+0.088 apart (20 000 surface points on the lattice, 3 000 on the sleeve). 10 of 24 random
+settings of that version fired.
+
+**Cause.** `inside` casts a ray along +Z and restarts it `1e-4` after each hit. A ray
+that clips the edge of a thin tube has its two hits closer than that, counts one, and a
+point in the air reads as inside. `B-CLASH` met the same defect and confirms each witness
+with the winding number (`review/clash.rs`, "Each witness is confirmed"). `B-OVERLAP` does
+not.
+
+**What the crane does instead.** The lattice is now the part that the luffing joint
+moves, so `B-CLASH` grades it.
+
+**Proposed fix.** Confirm the witness of `B-OVERLAP` in the same way.
+
+---
+
+## AF-66 — a param that drives a joint cannot also animate a material
+
+**Kind:** silent loss of a channel · found with AF-62 (2026-12-28) · measured in Rust;
+the Python checker is silent too
+
+**STATUS — OPEN, untriaged.**
+
+```
+d = shape {
+  param cycle: angle in 0..tau = 0
+  part lamp = cube(0.1)
+  part arm = cube(0.1) |> move((1, 0, 0))
+  joint turn_arm = hinge arm to:(axis(segment((1, 0, 0), (1, 0, 1)))) -> a = cycle
+  finish lamp with: material(emission: (1, 0, 0), emission_strength: 1 + sin(cycle))
+  animate cycle loop period: 4
+}
+```
+
+`aitna anim --json` lists `cycle` as `coupled` and lists no `material` channel. Remove the
+joint, and `cycle` becomes a `material` channel. The lamp therefore stops blinking when
+the clock also turns an arm, and no checker says so. The crane gives its beacons a clock
+of their own.
+
+---
+
+## AF-67 — a baked clip has 24 keys, whatever its length
+
+**Kind:** quality limit with no message · found with AF-62 (2026-12-28) · Rust
+
+**STATUS — OPEN, untriaged.** `anim.rs` bakes `DEFAULT_KEYS` = 24 keys per loop, and the
+IDE asks for 24 samples (`main.js`, `op: "tracks"`). A loop of 24 s gets one key per second,
+with a straight line between two keys, and `aitna export glb` has no option for it. An
+action of 1 s in a long work cycle can fall between two keys. The crane starts and stops
+each phase on a 24th of the cycle.
+
+**Proposed fix.** A `--keys N` option, and a default that follows from the duration.
+
+---
+
+## AF-68 — an asset that imports the library cannot open in the browser IDE
+
+**Kind:** missing path between two features · found with AF-62 (2026-12-28) · IDE
+
+**STATUS — PARTIAL.** The workspace of the browser is flat (`workspace.js`,
+`safeName`), so `import "../assets/lib/piston_ram" as pr` has no spelling there, and a
+bundled example or a share link is one file. `ide/tools/inline-imports.mjs` now folds the
+imports of a BUNDLED example into one source. **OPEN:** an author who writes a new design
+in the IDE still cannot use the mechanism library, except by a copy of the file.
+
+---
+
+## AF-69 — `Point + (x, y, z)` is refused with a message about a scalar
+
+**Kind:** misleading message · found with AF-62 (2026-12-28) · BOTH checkers
+
+**STATUS — OPEN, untriaged.**
+
+```
+fn raised(a: Point): Solid = cube(0.1) |> move(a + (0, 0, 1))
+```
+
+`E-SORT`: "'+' has no Vec + Scalar form — add a Vec". The author did add a `Vec`. The
+annotation `a: Vec` is accepted, for the same call. The cheatsheet writes points and
+vectors as the same tuple and does not say that a `Point` parameter has no arithmetic
+with a literal.
+
+---
+
+## AF-70 — a flat region with three round holes extrudes the wrong way
+
+**Kind:** wrong geometry, silent · found by `mesh_equiv` on `portal_harbor_crane`
+(2026-12-28) · Rust realizer (native and browser)
+
+**STATUS — OPEN, untriaged.**
+
+```
+d = shape {
+  part plate = (disc(0.5) ∖ (disc(0.1) |> move((0.35, 0, 0))) ∖ (disc(0.1) |> move((-0.2, 0.3, 0)))
+    ∖ (disc(0.1) |> move((-0.2, -0.3, 0)))) |> extrude(0.2)
+}
+```
+
+The plate must fill z from 0 to 0.2. `aitna realize --json` gives a mesh from z = -0.2
+to 0.2, with a volume of 0.165 in place of 0.138. With one hole or two holes, the
+result is right. An `annulus` in place of the `disc` does the same. Blender builds the
+plate correctly. No diagnostic fires. The crane builds its sheaves from a hub, a rim and
+spokes.
+
+---
+
+## AF-71 — the reference bends a thin `extrude(annulus)` that is moved in x and y
+
+**Kind:** a small error in the reference mesh · found with AF-70 (2026-12-28) · Blender
+backend
+
+**STATUS — OPEN, untriaged.**
+
+```
+t = shape {
+  part a = annulus(0.0049, 0.0054) |> extrude(1) |> move((0.1, 1.5, 0.3))
+}
+```
+
+The vertices of `a` lie at radii from 0.00487 to 0.00544 in the Blender mesh, an error of
+4e-5 on a wall of 5e-4. Float32 storage at 1.5 explains 1e-7. A move in x alone or in y
+alone keeps the radii. The Rust realizer gives 0.0049 and 0.0054. The volume of the wall
+moves by 0.25 %, so `mesh_equiv` fails the part. `sweep(annulus(…)) along (segment(a, b))`
+is right in both kernels, and the crane uses it for its ropes.
+
+---
+
+## AF-72 — `I-LET` does not see a repeated call of an imported shape
+
+**Kind:** checker divergence · found by `diag_surface` on `portal_harbor_crane`
+(2026-12-28) · Rust only
+
+**STATUS — OPEN, untriaged.** `part a = lib.unit(x: 1, y: 2)` and
+`part b = lib.unit(x: 1, y: 2)`: the Python checker suggests a `let`, and `aitna check`
+does not. The crane writes one size of its second clevis as `ram_arm * soft`, so the two
+calls are not one expression.
+
+---
+
+## AF-73 — an attach inside an instance loses its host when the instance is attached
+
+**Kind:** IR divergence · found by `ir_equiv` on `portal_harbor_crane` (2026-12-28) ·
+Rust only
+
+**STATUS — OPEN, untriaged.**
+
+```
+unit = shape {
+  part turn_table = cube(0.1)
+  part lid = cube(0.05)
+  attach lid to:((planar(normal: (0, 0, 1)) on turn_table) @ center)
+  anchor foot = (planar(normal: (0, 0, -1)) on turn_table) @ center
+}
+top = shape {
+  part base = cube(1)
+  part u = unit()
+  attach u to:((planar(normal: (0, 0, 1)) on base) @ center) by:u.foot
+}
+```
+
+The reference writes `u::lid` with `attach_parent: u::turn_table`. The Rust compiler
+writes `base`. The poses are equal, so only the wire and the `mate` edges show it. The
+crane gives each turning part of its tool a hinge of its own on one driver.
+
+---
+
+## AF-74 — an axis that a `fn` returns loses its exact value
+
+**Kind:** IR divergence · found by `ir_equiv` on `portal_harbor_crane` (2026-12-28) ·
+Rust only
+
+**STATUS — OPEN, untriaged.** With
+`fn line(x: Scalar): Path = segment((x, -0.02, 0), (x, 0.02, 0))` and
+`joint j = hinge wheel to:(axis(line(0.1))) -> a = turn`, the reference writes the exact
+`x.pivot` and `x.axis` of the joint, and the Rust compiler writes neither. With the
+`segment` written inside `axis(…)`, both write them.
+
+---
+
 ## AF-76 — five things found while two corpus models got a new design
 
 **Kind:** mixed, one repro each · found with `work_lamp` and `maintenance_gantry`
