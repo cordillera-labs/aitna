@@ -2347,54 +2347,6 @@ not the default.
 
 ## AF-49 — a `param` default that reads a `let` of its shape fails in an instance
 
----
-
-## AF-62 — the native kernel loses a library part whose rest pose is tilted
-
-**Kind:** a part that builds in one pose and fails in another · found while
-`portal_harbor_crane` was written (2026-12-28) · Rust realizer (native and browser)
-
-**STATUS — FIXED (2026-12-28), Rust, with AF-57:** the boolean runs in the authored frame.
-Measured with the same 60 poses: 0 failures for each unit. It was the costliest entry of
-this round.
-
-```
-import "piston_ram" as pr
-t = shape {
-  part b = cube(0.1) |> rotx(0.7)
-  part m = pr.strut(rod_radius: 0.022, stroke_length: 0.32, eye_bore: 0.014, wall: 0.006)
-  attach m to:((planar(normal: (0, 0, 1)) on b) @ center) by:m.foot
-}
-```
-
-`aitna realize --json` returns `m__sleeve` with
-`"error": "boolean operand a self-intersects"`, and `aitna export glb` refuses the
-file. The kernel does the boolean on operands that are already in the world pose, so
-faces that share a plane in the author's frame miss each other by a rounding error.
-Measured with 60 random tilts in ±1.2 rad and random offsets:
-
-| unit | failed, tilted | failed, level |
-|---|---|---|
-| `strut` (the bored sleeve) | 53 of 60 | 0 of 60 |
-| `yoke` (`frame`, `swing_arm`) | 35 of 60 | 0 of 60 |
-| `clevis` (`bracket`) | 10 of 60 | 0 of 60 |
-
-**What it costs.** The library says that every size works. In the browser, a unit on
-a sloped face fails at most angles. `test_mechanisms.py` measures the units level, in
-Blender, so it does not see this.
-
-**What the crane does instead.** It seats each unit on a level face and lets a joint
-do the tilt: the realizer applies a joint after the boolean.
-
-**Proposed fix.** Do the boolean in the frame of the unit, and move the result.
-
----
-
-## AF-63 — `finish instance.part with:` does nothing on a plain instance
-
-**Kind:** a documented override that is silent and has no effect · found with AF-62
-(2026-12-28) · BOTH kernels
-
 **STATUS — OPEN, untriaged.**
 
 ```
@@ -2533,95 +2485,6 @@ two ranges.
 ---
 
 ## AF-54 — the Python checker refuses a named `frame.normal` as a hinge target
-
----
-
-let brass: Material = material(name: "BR", base_colour: (0.9, 0.6, 0.1), metallic: 1)
-unit = shape {
-  part body = cube(0.1)
-  finish body with: material(name: "INNER", base_colour: (0, 0, 1))
-}
-top = shape {
-  part u = unit()
-  finish u.body with: brass
-}
-```
-
-`aitna materials --json` and the Blender build both paint `u__body` with `INNER`.
-The wire carries the finish, with the target `["subpart", "u", "body"]`. No checker and
-no build reports it. The same line on an array of the unit works. A finish on
-the whole instance (`finish u with: brass`) works too. The header of each file of the
-mechanism library, and AF-33, tell the author to write the form that fails.
-
-**What the crane does instead.** The two rams are one `linear(count: 2, …)`, so
-`finish rams.piston` works.
-
----
-
-## AF-64 — the mechanism tier moves a SIZE as if it were a pose
-
-**Kind:** false positive · found with AF-62 (2026-12-28) · BOTH kernels
-
-**STATUS — OPEN, untriaged.** The other side of AF-36.
-
-```
-d = shape {
-  param reach: distance in 0.5..2 = 1
-  param turn: ratio in 0..1 = 0
-  part wall = box((reach + 0.1, -0.5, -0.5), (reach + 0.2, 0.5, 0.5))
-  part car = cube(0.1)
-  joint go = slide car to:(segment((0, 0, 0), (1, 0, 0))) -> s = turn * reach
-}
-```
-
-The car stops before the wall at every `reach`. Both kernels report a `B-CLASH` at
-`reach≈1.21, turn≈0.94`. A driver is each param in the closure of the DOF expression, so
-the sweep moves `reach`. The joint then follows the new size, and the meshes stay at
-the default size. That pose cannot exist. An assembly that derives a motion from its
-sizes, which is the rule of the mechanism library, meets this in each joint.
-
-**What the crane does instead.** Its pose laws are `fn`s that take the cycle as an
-argument and read the sizes from the shape: `-> a = luff_at(cycle)`. AF-36 makes that
-spelling hide the sizes from the sweep. The sweep still drives `cycle` over its whole
-domain. A fix of AF-36 alone would bring the false positives back.
-
-**Proposed fix.** Sweep only a param that feeds no geometry, or realize the meshes
-again for a param that does.
-
----
-
-## AF-65 — `B-OVERLAP` reports a deep overlap between parts that do not touch
-
-**Kind:** false positive on thin tubes · found with AF-62 (2026-12-28) · measured in
-the Rust review; the reference has the same parity walk, not measured
-
-**STATUS — OPEN, untriaged.**
-
-`portal_harbor_crane` at commit `1392871`, with `boom_length: 1.8188,
-tower_height: 0.727, portal_height: 0.45, rail_gauge: 0.6868, boom_bays: 10,
-outreach: 0.1727, inreach: 1.0, drop_angle: 3.0936, travel_run: 0.4033`: the review
-reports `'lattice'+'ram_a__sleeve' (~0.1174)`. The bars of the lattice are 0.008
-thick, so no point can be 0.117 deep in one. On a like setting the two parts were
-0.088 apart (20 000 surface points on the lattice, 3 000 on the sleeve). 10 of 24 random
-settings of that version fired.
-
-**Cause.** `inside` casts a ray along +Z and restarts it `1e-4` after each hit. A ray
-that clips the edge of a thin tube has its two hits closer than that, counts one, and a
-point in the air reads as inside. `B-CLASH` met the same defect and confirms each witness
-with the winding number (`review/clash.rs`, "Each witness is confirmed"). `B-OVERLAP` does
-not.
-
-**What the crane does instead.** The lattice is now the part that the luffing joint
-moves, so `B-CLASH` grades it.
-
-**Proposed fix.** Confirm the witness of `B-OVERLAP` in the same way.
-
----
-
-## AF-66 — a param that drives a joint cannot also animate a material
-
-**Kind:** silent loss of a channel · found with AF-62 (2026-12-28) · measured in Rust;
-the Python checker is silent too
 
 **STATUS — OPEN, untriaged.**
 
@@ -2812,8 +2675,194 @@ index. The checkers must also require the argument of `scale` and `extrude`.
 
 **Kind:** both kernels · (2026-12-28)
 
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  part b = cube(1)
+  surface top = planar(normal: (0, 0, 1)) on b
+  part q = cube(0.2)
+  attach q to:top at:center
+}
+```
+
+Both checkers accept it. Rust fails with `unbound name 'center'`. Python leaves
+`q` at the origin and records a skip. `at:(0.5, 0.5)` is right.
+
+**Proposed fix.** Read `center` as `(0.5, 0.5)`, as `@ center` does, or refuse
+it in the checkers.
+
 ---
 
+## AF-61 — a moved FrameSet: `connect` differs between the kernels
+
+**Kind:** kernel divergence, silent · found with the pairs of `test_naming_law`
+(2026-12-28) · not a naming defect
+
+**STATUS — OPEN, untriaged.**
+
+```
+x = shape {
+  let hi = ring(count: 3, radius: 0.3) |> move((0, 0, 1))
+  let lo = ring(count: 3, radius: 0.4)
+  part p = connect(hi, lo) with strut(cyl(0.02, 0.06))
+}
+```
+
+The struts are 1.005 long in Python and 2.002 long in Rust. `_apply_mat` poses a
+frame as `Frame(mat · pos, mat @ rot)`, and `mat @ rot` keeps the translation of
+`mat`. `Frame.mat()` then applies that translation a second time. `connect` reads
+`Frame.pos` in Python, so it sees one move. Rust stores the flattened matrix and
+sees two. `place(hi)` sees two in both kernels.
+
+No corpus asset pipes a `move` into a FrameSet that `connect` reads, so `ir_equiv`
+does not measure it.
+
+**Proposed fix.** Drop the translation of `mat @ rot` in both kernels. `place` of
+a moved FrameSet then lands where the author put it, which changes the result of a
+program that compiles today: it needs a ruling.
+
+---
+
+## AF-62 — the native kernel loses a library part whose rest pose is tilted
+
+**Kind:** a part that builds in one pose and fails in another · found while
+`portal_harbor_crane` was written (2026-12-28) · Rust realizer (native and browser)
+
+**STATUS — FIXED (2026-12-28), Rust, with AF-57:** the boolean runs in the authored frame.
+Measured with the same 60 poses: 0 failures for each unit. It was the costliest entry of
+this round.
+
+```
+import "piston_ram" as pr
+t = shape {
+  part b = cube(0.1) |> rotx(0.7)
+  part m = pr.strut(rod_radius: 0.022, stroke_length: 0.32, eye_bore: 0.014, wall: 0.006)
+  attach m to:((planar(normal: (0, 0, 1)) on b) @ center) by:m.foot
+}
+```
+
+`aitna realize --json` returns `m__sleeve` with
+`"error": "boolean operand a self-intersects"`, and `aitna export glb` refuses the
+file. The kernel does the boolean on operands that are already in the world pose, so
+faces that share a plane in the author's frame miss each other by a rounding error.
+Measured with 60 random tilts in ±1.2 rad and random offsets:
+
+| unit | failed, tilted | failed, level |
+|---|---|---|
+| `strut` (the bored sleeve) | 53 of 60 | 0 of 60 |
+| `yoke` (`frame`, `swing_arm`) | 35 of 60 | 0 of 60 |
+| `clevis` (`bracket`) | 10 of 60 | 0 of 60 |
+
+**What it costs.** The library says that every size works. In the browser, a unit on
+a sloped face fails at most angles. `test_mechanisms.py` measures the units level, in
+Blender, so it does not see this.
+
+**What the crane does instead.** It seats each unit on a level face and lets a joint
+do the tilt: the realizer applies a joint after the boolean.
+
+**Proposed fix.** Do the boolean in the frame of the unit, and move the result.
+
+---
+
+## AF-63 — `finish instance.part with:` does nothing on a plain instance
+
+**Kind:** a documented override that is silent and has no effect · found with AF-62
+(2026-12-28) · BOTH kernels
+
+**STATUS — OPEN, untriaged.**
+
+```
+let brass: Material = material(name: "BR", base_colour: (0.9, 0.6, 0.1), metallic: 1)
+unit = shape {
+  part body = cube(0.1)
+  finish body with: material(name: "INNER", base_colour: (0, 0, 1))
+}
+top = shape {
+  part u = unit()
+  finish u.body with: brass
+}
+```
+
+`aitna materials --json` and the Blender build both paint `u__body` with `INNER`.
+The wire carries the finish, with the target `["subpart", "u", "body"]`. No checker and
+no build reports it. The same line on an array of the unit works. A finish on
+the whole instance (`finish u with: brass`) works too. The header of each file of the
+mechanism library, and AF-33, tell the author to write the form that fails.
+
+**What the crane does instead.** The two rams are one `linear(count: 2, …)`, so
+`finish rams.piston` works.
+
+---
+
+## AF-64 — the mechanism tier moves a SIZE as if it were a pose
+
+**Kind:** false positive · found with AF-62 (2026-12-28) · BOTH kernels
+
+**STATUS — OPEN, untriaged.** The other side of AF-36.
+
+```
+d = shape {
+  param reach: distance in 0.5..2 = 1
+  param turn: ratio in 0..1 = 0
+  part wall = box((reach + 0.1, -0.5, -0.5), (reach + 0.2, 0.5, 0.5))
+  part car = cube(0.1)
+  joint go = slide car to:(segment((0, 0, 0), (1, 0, 0))) -> s = turn * reach
+}
+```
+
+The car stops before the wall at every `reach`. Both kernels report a `B-CLASH` at
+`reach≈1.21, turn≈0.94`. A driver is each param in the closure of the DOF expression, so
+the sweep moves `reach`. The joint then follows the new size, and the meshes stay at
+the default size. That pose cannot exist. An assembly that derives a motion from its
+sizes, which is the rule of the mechanism library, meets this in each joint.
+
+**What the crane does instead.** Its pose laws are `fn`s that take the cycle as an
+argument and read the sizes from the shape: `-> a = luff_at(cycle)`. AF-36 makes that
+spelling hide the sizes from the sweep. The sweep still drives `cycle` over its whole
+domain. A fix of AF-36 alone would bring the false positives back.
+
+**Proposed fix.** Sweep only a param that feeds no geometry, or realize the meshes
+again for a param that does.
+
+---
+
+## AF-65 — `B-OVERLAP` reports a deep overlap between parts that do not touch
+
+**Kind:** false positive on thin tubes · found with AF-62 (2026-12-28) · measured in
+the Rust review; the reference has the same parity walk, not measured
+
+**STATUS — OPEN, untriaged.**
+
+`portal_harbor_crane` at commit `1392871`, with `boom_length: 1.8188,
+tower_height: 0.727, portal_height: 0.45, rail_gauge: 0.6868, boom_bays: 10,
+outreach: 0.1727, inreach: 1.0, drop_angle: 3.0936, travel_run: 0.4033`: the review
+reports `'lattice'+'ram_a__sleeve' (~0.1174)`. The bars of the lattice are 0.008
+thick, so no point can be 0.117 deep in one. On a like setting the two parts were
+0.088 apart (20 000 surface points on the lattice, 3 000 on the sleeve). 10 of 24 random
+settings of that version fired.
+
+**Cause.** `inside` casts a ray along +Z and restarts it `1e-4` after each hit. A ray
+that clips the edge of a thin tube has its two hits closer than that, counts one, and a
+point in the air reads as inside. `B-CLASH` met the same defect and confirms each witness
+with the winding number (`review/clash.rs`, "Each witness is confirmed"). `B-OVERLAP` does
+not.
+
+**What the crane does instead.** The lattice is now the part that the luffing joint
+moves, so `B-CLASH` grades it.
+
+**Proposed fix.** Confirm the witness of `B-OVERLAP` in the same way.
+
+---
+
+## AF-66 — a param that drives a joint cannot also animate a material
+
+**Kind:** silent loss of a channel · found with AF-62 (2026-12-28) · measured in Rust;
+the Python checker is silent too
+
+**STATUS — OPEN, untriaged.**
+
+```
 d = shape {
   param cycle: angle in 0..tau = 0
   part lamp = cube(0.1)
@@ -2864,29 +2913,6 @@ in the IDE still cannot use the mechanism library, except by a copy of the file.
 **STATUS — OPEN, untriaged.**
 
 ```
-x = shape {
-  part b = cube(1)
-  surface top = planar(normal: (0, 0, 1)) on b
-  part q = cube(0.2)
-  attach q to:top at:center
-}
-```
-
-Both checkers accept it. Rust fails with `unbound name 'center'`. Python leaves
-`q` at the origin and records a skip. `at:(0.5, 0.5)` is right.
-
-**Proposed fix.** Read `center` as `(0.5, 0.5)`, as `@ center` does, or refuse
-it in the checkers.
-
----
-
-## AF-61 — a moved FrameSet: `connect` differs between the kernels
-
-**Kind:** kernel divergence, silent · found with the pairs of `test_naming_law`
-(2026-12-28) · not a naming defect
-
----
-
 fn raised(a: Point): Solid = cube(0.1) |> move(a + (0, 0, 1))
 ```
 
@@ -2905,28 +2931,6 @@ with a literal.
 **STATUS — OPEN, untriaged.**
 
 ```
-x = shape {
-  let hi = ring(count: 3, radius: 0.3) |> move((0, 0, 1))
-  let lo = ring(count: 3, radius: 0.4)
-  part p = connect(hi, lo) with strut(cyl(0.02, 0.06))
-}
-```
-
-The struts are 1.005 long in Python and 2.002 long in Rust. `_apply_mat` poses a
-frame as `Frame(mat · pos, mat @ rot)`, and `mat @ rot` keeps the translation of
-`mat`. `Frame.mat()` then applies that translation a second time. `connect` reads
-`Frame.pos` in Python, so it sees one move. Rust stores the flattened matrix and
-sees two. `place(hi)` sees two in both kernels.
-
-No corpus asset pipes a `move` into a FrameSet that `connect` reads, so `ir_equiv`
-does not measure it.
-
-**Proposed fix.** Drop the translation of `mat @ rot` in both kernels. `place` of
-a moved FrameSet then lands where the author put it, which changes the result of a
-program that compiles today: it needs a ruling.
-
----
-
 d = shape {
   part plate = (disc(0.5) ∖ (disc(0.1) |> move((0.35, 0, 0))) ∖ (disc(0.1) |> move((-0.2, 0.3, 0)))
     ∖ (disc(0.1) |> move((-0.2, -0.3, 0)))) |> extrude(0.2)
