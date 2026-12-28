@@ -16,13 +16,6 @@
         "root"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-SEAT",
-      "parts": [
-        "seg3"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

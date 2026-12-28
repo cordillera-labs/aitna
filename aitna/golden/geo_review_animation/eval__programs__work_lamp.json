@@ -39,6 +39,13 @@
       ],
       "rest": 0.0,
       "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "head"
+      ],
+      "suppressed": false
     }
   ],
   "eval_skips": [],

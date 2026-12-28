@@ -1868,7 +1868,8 @@ asks unrelated pairs only. In `clevis_hinge.aitna`, replace the bore radius
 by the pin at every pose, and the mechanism tier raises nothing. A tongue wider
 than its fork is silent for the same reason.
 
-**2. `_surface_probes` puts points where there is no surface.** It fans each
+**2. `_surface_probes` puts points where there is no surface — FIXED by #69,** which
+measures on the real triangles and has no such function. It fanned each
 polygon from its first vertex. The end face of a bored knuckle is one polygon
 with a hole, so some of its "surface" points lie inside the bore, where the pin
 is. `clash_advisories` then measures an overlap at rest that does not exist, and
@@ -1880,16 +1881,19 @@ point in the bore comes near the rail's surface and reads as shallow penetration
 `rail_carriage` at some sizes raises `B-CLASH` with a depth near 0.0004 this way.
 With points off `calc_loop_triangles`, the same rule raises nothing.
 
-**3. `_probe_depth` trusts one parity ray.** A ray that grazes an edge miscounts,
+**3. `_probe_depth` trusts one parity ray — FIXED by #69,** which confirms a point with
+the winding number. A ray that grazes an edge miscounts,
 and a point far from the solid then reads as inside it (measured: a point 0.37
 below a link, depth 0.00007).
 
-**4. `B-SEAT` compares a POSED part with an UNPOSED pivot.** `seat_advisories`
-takes the part's bounds after the rest pose and `j["pivot"]` before it. A joint
-that rides another joint then fires as soon as the parent rests away from 0.
-`double_clevis` with `arm_length: 0.4` fires at its default `swing: 0.25` and is
-silent at `swing: 0`. It also says "the part carries no seat" without a look at the
-seat, so a part that turns about a far centre on purpose always fires
+**4. `B-SEAT` compared a POSED part with an UNPOSED pivot — FIXED (2026-12-28), both
+kernels.** The rule read the part's bounds after the rest pose and the pivot before it,
+so a joint fired as soon as its parent rested away from 0. Both sides are now read at
+zero DOF. Five false warnings go away in the corpus goldens (`chain_tentacle` 2, `frigate`,
+`mining_crawler`, `tentacle_lash`, and `maintenance_gantry` never gets one). One TRUE
+warning appears: `work_lamp`'s head was drawn at the origin, 0.37 from its hinge, and
+the folded rest pose hid that. The rule still says "the part carries no seat" without
+a look at the seat, so a part that turns about a far centre on purpose always fires
 (`rail_carriage`'s `on_curve`, `cleat_belt`).
 
 `aitna/bpy/test_mechanisms.py` measures every pair itself for these reasons.
@@ -1903,10 +1907,10 @@ of `B-CLASH` to Rust should not copy points 2 and 3.
 **Kind:** a specified limit that no diagnostic reported · found when one library
 mechanism was attached to the `pad` of another (2026-12-28) · BOTH kernels
 
-**STATUS — FIXED (2026-12-28) for every mount on a port.** Alex ruled that a payload
-rides the port it is attached to. The law is in the operational semantics (section 5,
-"A port carries"), the reason in DECISIONS. `port_carry_probe.aitna` holds one
-member per case. **OPEN: the assembly half below.**
+**STATUS — FIXED (2026-12-28).** Alex ruled that a payload rides the port it is
+attached to, and that a joint on a whole assembly carries the joints inside it. The law
+is in the operational semantics (section 5, "A port carries"), the reason in DECISIONS.
+`port_carry_probe.aitna` holds one member per case.
 
 ```
 import "rail_slide" as rs
@@ -1918,16 +1922,27 @@ top = shape {
 }
 ```
 
-**OPEN — a joint on a whole assembly leaves the assembly's own joints behind.** In
-`joint r = slide arm to:rail -> s = run`, with `arm` an instance that has a hinge
-inside, the bracket slides and the tongue stays. The corpus shows it:
-`maintenance_gantry`'s `slew` turns the crane's head, and the boom hinge inside the
-head has `"parent": null`, so the boom does not slew. The fix is one line per
-kernel (the root joints of an instance ride the joint on the instance). It moves two
-goldens, `maintenance_gantry` (`parent`) and `parts_drawer` (the `parent_joint`
-record), so it waits for a ruling.
+**The assembly half.** In `joint r = slide arm to:rail -> s = run`, with `arm` an
+instance that has a hinge inside, the bracket used to slide and the tongue stayed.
+`maintenance_gantry` had the defect: `slew` turned the crane's head, and the boom did
+not follow. The root joints of an instance now ride the joint on the instance. Two
+goldens moved, with Alex's approval: `maintenance_gantry` (joint parents) and
+`parts_drawer` (the `parent_joint` record).
 
-**Also open, and silent:** a port that is hand-built from literals names no part, so
+Eight `geo_review` goldens moved too, with Alex's approval: `maintenance_gantry` in each
+of the three tiers, and `chain_tentacle`, `frigate`, `mining_crawler`, `tentacle_lash` and
+`work_lamp` in the animation tier (AF-34, point 4). The gantry's
+mechanism record also shows a true overlap: the flap is 0.035 deep in `bracket_stem` at
+rest and 0.038 at the end of its swing. Both kernels report it.
+
+One `mesh_equiv` golden moved as well, with Alex's approval: `maintenance_gantry`, the part
+`upper__arm__service__inspection_flap`. The old golden held the flap 1.2 above its
+bracket, where the defect left it. Both kernels now put it on the bracket.
+
+**OPEN: the head of `work_lamp` is 0.37 from its hinge.** `B-SEAT` now reports it. The
+asset is not repaired.
+
+**OPEN, and silent:** a port that is hand-built from literals names no part, so
 its payload stays with the instance as a whole. No diagnostic says so.
 
 ---

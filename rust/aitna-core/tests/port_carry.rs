@@ -38,6 +38,8 @@ top = shape {
   attach loose to:unit.loose
   part head = link(bend: a)
   joint pan = spin head to:unit.pad by:head.foot -> p = a
+  part crane = link(bend: a)
+  joint slew = hinge crane to:axis(segment((0, 0, 0), (0, 0, 1))) -> w = a
 }
 ";
 
@@ -68,4 +70,7 @@ fn a_member_rides_the_joint_that_moves_its_port() {
     assert_eq!(parent("pan"), some("unit::upper::swing"), "the member's own joint nests");
     assert_eq!(parent("head::swing"), some("pan"), "and its rig nests under that one");
     assert_eq!(owner("head::base"), some("pan"));
+    // a joint on a whole assembly, with no port in play
+    assert_eq!(parent("crane::swing"), some("slew"), "the assembly's own joints ride it");
+    assert_eq!(owner("crane::base"), some("slew"));
 }
