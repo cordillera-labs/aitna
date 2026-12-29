@@ -1190,6 +1190,28 @@ missing step, so it waits.
   such case on a chart coordinate (`orbital_ring`, plan §J.6), and the first
   scope lowers it.
 
+## Trigonometry in an asset shows a missing primitive — MEASURED, no build yet (2026-12-29)
+
+Alex: the compiler takes the positional complexity, so that a program states what the author
+means. So `sin`, `cos`, `atan2` and `acos` that only place a thing are a sign of a gap. A count
+over the 328 files of `aitna/gallery/`, `aitna/eval/programs/` and `aitna/assets/lib/`: 45 files
+have trigonometry, on 217 of 10,651 lines (2 %). A reading of the 16 files with the most gives
+three groups:
+
+1. **A joint that must reach a point.** The largest group: the hexapod legs, the Stewart legs, the rams of the
+   harbor crane, the maintenance gantry. Each writes a triangle in closed form by hand. The
+   language has no solver, by design (language brief §11), and this does not ask for one: a chain of
+   two links, and a ram between two pivots, are triangles with an exact answer. They can be
+   library functions.
+2. **A bar between two points** (`tower_crane`, `sensor_tower`): `atan2` and `sqrt` pose a cylinder.
+   `sweep(disc(r)) along segment(a, b)` says this today. So the gap is in the assets, or in how
+   the cheatsheet shows it.
+3. **Real mathematics**: an involute tooth, the sun over a mirror field, the limit of a hinge. It
+   stays.
+
+**Trigger:** the next mechanism that solves a leg or a ram by hand. Then group 1 becomes a
+library function with an eval round for its name.
+
 ---
 
 ## `superfrustum`, a smooth primitive with few parameters — RESERVED, not built
