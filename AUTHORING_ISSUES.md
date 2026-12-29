@@ -6442,3 +6442,28 @@ The name of the edge comes first when a selector gives one. A later step is a li
 limit from a piece that continues a longer edge.
 
 **Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.
+
+---
+
+## AF-244 — `smoothmin(a, b, k: 0)` blended by 0.05
+
+**Kind:** wrong geometry, silent, both kernels · found with the laws of the field algebra (2026-12-29)
+
+**STATUS — FIXED (2026-12-29), ruled by Alex.** Both evaluators read `named("k", 0.05) or 0.05`, and `0` is
+false in Python. So a parameter that took `k` to 0 gave a jump: the bulge got smaller, and at 0 it was back
+at 0.05. An explicit 0 stays 0 now, and both realizers build `a ∪ b` for it, with no lattice. One part of the
+corpus changed, `smoothmin_probe.zero_k`. `generative_mesh_laws.py` holds the two laws: `k: 0` is the union,
+and a very small `k` goes to it.
+
+---
+
+## AF-248 — `weld(…, k: r)` is accepted, and no kernel reads the `k:`
+
+**Kind:** an argument with no effect, silent, both kernels · found with AF-244 (2026-12-29)
+
+**STATUS — OPEN, untriaged.** Op-sem §3.6 says that `k:` is a kept alias of `fillet:` on a `weld`, and
+`vocab.SIGNATURES` lists it. `weld([cube(1), sphere(0.6)], k: 0.1)` compiles to `Weld{fillet: 0.0}`, a weld with no
+fillet. The signature cases did not see it, because `gen_signatures.HEADS` has no value pair for that name.
+
+**Proposed fix.** Retire the alias with `E-ARG` and the hint "write `fillet:`", or read it in both evaluators. No
+committed asset uses it.

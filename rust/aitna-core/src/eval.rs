@@ -3760,14 +3760,6 @@ impl<'a> Env<'a> {
         Ok(items)
     }
 
-    /// `smoothmin`'s blend amount: `float(self.named(n, "k", 0.05) or 0.05)`
-    /// (`evaluator.py:3351`). Python's `or` is FALSY-based, so a literal `k:0` (and
-    /// `k:-0.0`) also falls back to 0.05 — only a non-zero value survives.
-    fn smin_k(&mut self, named: &[(String, Expr)]) -> Result<f64, String> {
-        let k = self.named_num(named, "k", 0.05)?;
-        Ok(if k == 0.0 { 0.05 } else { k })
-    }
-
     /// A named scalar arg by colon-key (`self.named(n, key, default)`), evaluated.
     fn named_num(&mut self, named: &[(String, Expr)], key: &str, default: f64) -> Result<f64, String> {
         match named.iter().find(|(k, _)| k == key).map(|(_, e)| e) {
@@ -5028,7 +5020,8 @@ impl<'a> Env<'a> {
             "smoothmin" => {
                 let a = self.eval(arg(pos, 0, "smoothmin")?)?.geo()?;
                 let b = self.eval(arg(pos, 1, "smoothmin")?)?.geo()?;
-                let k = self.smin_k(named)?;
+                // 0.05 when the call has no `k:`. A written 0 stays 0: the plain union.
+                let k = self.named_num(named, "k", 0.05)?;
                 Ok(Val::Geo(Box::new(Geo::Smin {
                     a: Some(Box::new(a)),
                     b: Some(Box::new(b)),
