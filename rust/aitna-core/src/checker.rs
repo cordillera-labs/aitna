@@ -108,7 +108,7 @@ impl Checker {
     /// closure expression for a closure param — matching the `node` the Python
     /// reference passes to `err`.
     fn reserved_bind(&mut self, name: &str, kind: &str, span: Span) {
-        if crate::vocab::unbuilt_error(name).is_some() {
+        if crate::vocab::RESERVED_UNBUILT.contains(&name) {
             self.err(
                 Code::Bind,
                 format!(
