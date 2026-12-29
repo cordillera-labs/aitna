@@ -545,11 +545,14 @@ def _baked_socket(nt, value, kind, uv_mode, bdir, uv_name=None, decal=None, chan
     Aitna's own field (`bake.py`), never a native pattern node (composed-
     surface-appearance plan §10.2). `kind` is `colour`, `scalar` or `height`.
     `uv:box`, `generated` and `triplanar` bake per texel on the material's
-    unwrap; `uv:chart` bakes the unit cell; a single decal bakes its footprint.
+    unwrap; `uv:chart` bakes the unit cell; `tile` (`uv:chart` on a surface
+    with no chart) bakes the metric tile of a `pitch:` leaf; a single decal bakes its footprint.
     A distributed decal (`decal` None in decal mode) takes the SOLID bake."""
     rec = _tex_record(value, bdir)
     if uv_mode == "chart":
         return BK.chart_socket(nt, value, kind, bdir, _load_image, rec)
+    if uv_mode == "tile":
+        return BK.tile_socket(nt, value, kind, bdir, _load_image, rec)
     if uv_mode == "decal" and decal is not None:
         return BK.footprint_socket(nt, value, kind, uv_name or _DECAL_UV, decal, bdir,
                                    _load_image, rec)
@@ -918,6 +921,45 @@ def _projection_mode(mdef, uv):
                       for k in ("base_colour", "metallic", "roughness", "emission", "normal")
                       for t in _tex_leaves(getattr(mdef, k, None)))
     return uv if uv in ("generated", "triplanar") and reads_image else "box"
+
+
+def _reads_tile(mdef):
+    """True when `uv:chart` on a surface with no chart gives this material the TILE
+    reading (op-sem, "The metre tile"): the 2-D reading over the box projection, with
+    each `pitch:` leaf in metres, as an image leaf there. It needs a procedural leaf. A
+    `pitch:` leaf with no tile of its own (inside a composed texture, or a `gradient`)
+    keeps the solid reading for the whole material. `finish.rs::reads_tile` is the Rust
+    twin."""
+    pattern = False
+    for k in ("base_colour", "metallic", "roughness", "emission", "normal"):
+        t = getattr(mdef, k, None)
+        for leaf in _tex_leaves(t):
+            if not isinstance(leaf, G.TextureDef) or leaf.image:
+                continue
+            pattern = True
+            if leaf.pitch and (isinstance(t, G.TexOp) or BK.metric_spec(leaf) is None):
+                return False
+    return pattern
+
+
+def _holds_sheet(geo):
+    """True when a loft, a sweep or a revolve is somewhere in the value `geo`: a surface
+    that `uv:chart` has no chart for. `finish.rs::holds_sheet` is the Rust twin."""
+    seen, stack = set(), [geo]
+    while stack:
+        v = stack.pop()
+        if id(v) in seen:
+            continue
+        seen.add(id(v))
+        if isinstance(v, (G.Loft, G.LoftN, G.Skin, G.Sweep, G.Revolve)):
+            return True
+        if isinstance(v, dict):
+            stack.extend(v.values())
+        elif isinstance(v, (list, tuple)):
+            stack.extend(v)
+        elif dataclasses.is_dataclass(v):
+            stack.extend(vars(v).values())
+    return False
 
 
 def build_finish_material(mdef, bdir=None, uv_mode="box"):
@@ -1690,13 +1732,29 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
         mat = build_finish_material(f.material, bdir, _projection_mode(f.material, uv))
         cyc = ([build_finish_material(m, bdir, _projection_mode(m, uv)) for m in f.cycle]
                if f.cycle else None)
+        plain = list(cyc) if cyc else None
         fin_mat[id(f)] = cyc if f.cycle else mat
+        want_chart = uv == "chart"
+
+        def tile_of(ob, k=None):
+            """`uv:chart` on a part, or on a region with no chart: the TILE material (of
+            entry `k` of the cycle), when the part has a loft, a sweep or a revolve."""
+            mdef = f.material if k is None else f.cycle[k]
+            if want_chart and _reads_tile(mdef) and _holds_sheet((geos or {}).get(ob.name)):
+                m = build_finish_material(mdef, bdir, "tile")
+                if k is None:                  # the material a channel animation keys
+                    fin_mat[id(f)] = m
+                else:
+                    fin_mat[id(f)][k] = m
+                return m
+            return mat if k is None else plain[k]
+
         kind = f.target[0]
         if kind == "all":                 # shape-wide base coat (lowest specificity)
             for ob in objs:
                 if ob.name in skip:        # a cycled array keeps its per-element colours
                     continue
-                si = slot_for(ob, mat)
+                si = slot_for(ob, tile_of(ob))
                 for p in ob.data.polygons:
                     p.material_index = si
             continue
@@ -1713,7 +1771,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                       f"single-part instance flattens to one solid, so finish "
                       f"'{array}' itself (skipped)")
             for ci, ob in matches:
-                paint(ob, cyc[ci % len(cyc)] if cyc else mat)
+                paint(ob, tile_of(ob, ci % len(cyc) if cyc else None))
             continue
         if kind == "part":                # whole-object recolour (cycle = per COPY)
             objs_for = owned(f.target[1])
@@ -1725,9 +1783,9 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             for ob in objs_for:
                 if cyc:                   # rigged array: every sub-part of copy i → cyc[i]
                     ci = _copy_idx(ob.name, f.target[1])
-                    paint(ob, cyc[(ci or 0) % len(cyc)])
+                    paint(ob, tile_of(ob, (ci or 0) % len(cyc)))
                 else:
-                    paint(ob, mat)
+                    paint(ob, tile_of(ob))
             continue
         # side / region — paint only the resolved faces
         owner = f.target[1]
@@ -1792,9 +1850,12 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             # uv:chart → bake the region's own chart UVs; on success paint with the
             # chart-reading material, else fall back to this finish's box material.
             use_mat = mat
-            if getattr(f, "uv", "") == "chart" and _bake_chart_uv(ob, idxs, f.target[2], kind):
-                chart_mat = chart_mat or build_finish_material(f.material, bdir, "chart")
-                use_mat = chart_mat
+            if want_chart:
+                if _bake_chart_uv(ob, idxs, f.target[2], kind):
+                    chart_mat = chart_mat or build_finish_material(f.material, bdir, "chart")
+                    use_mat = chart_mat
+                else:
+                    use_mat = tile_of(ob)
             si = slot_for(ob, use_mat)
             polys = ob.data.polygons
             for i in idxs:
@@ -1927,6 +1988,7 @@ def build(nodes, params):
     # flat base colour only, so it skips the pixels (`bake.ALWAYS` forces them).
     global BAKE_ATLASES
     BAKE_ATLASES = BK.bake_pending(objs, pixels=SHADED or BK.ALWAYS)
+    BK.write_box_uvs(objs)
     _project_by_face(objs)
     # Material-channel-animation plan: for each finish (indexed by its ORDINAL in the
     # full, value-invariant `finishes` list = sub-shape ++ own), the bpy material(s) it
@@ -2959,7 +3021,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                    I-CARRY on EVERY joint + W-ZFIGHT + I-HIDDEN + W-OVERLAP
                    (volume interpenetration at rest, pairs named) + I-SEAM
                    ("attach, don't raw-move") + W-CLASH swept along the
-                   DECLARED animation path. W-DETACH belongs to this rung too,
+                   DECLARED animation path + W-LEAN (a load that leans the wrong
+                   way on its rail). W-DETACH belongs to this rung too,
                    and `detach_advisories` runs it, because it rebuilds the scene. Game allowances stay: what the
                    shipped animation never reaches is legal.
        mechanism — "a possible physical object": everything above, but W-CLASH
@@ -3007,6 +3070,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
+    if tier == 1:
+        _unasked_overlap(sd, objs)
     if tier >= 2:
         keep(R.hidden_advisories(objs))
         # `W-OVERLAP` asks UNRELATED pairs only, off the ONE relation map
@@ -3479,6 +3544,36 @@ def overlap_pairs(objs, artic=(), comp=None):
     return out
 
 
+def _unasked_overlap(sd, objs):
+    """The `NOT_RUN` row of `W-OVERLAP` at the `standard` tier, which does not run the
+    rule: the unrelated pairs whose surfaces cross. A pair that crosses nothing is no
+    subject. The Rust port is `review.rs::unasked_overlap`."""
+    _rel, artic, comp = _logical_relations(sd)
+    meshes = [o for o in objs if getattr(o, "data", None) is not None
+              and hasattr(o.data, "vertices") and len(o.data.vertices)
+              and o.name not in artic]
+    soups = [R.tri_soup(o) for o in meshes]
+    boxes = [_soup_box(s) for s in soups]
+    pairs = []
+    for i, a in enumerate(meshes):
+        for k in range(i + 1, len(meshes)):
+            b = meshes[k]
+            if comp.get(a.name) is not None and comp.get(a.name) == comp.get(b.name):
+                continue
+            eps = max(1e-6, 5e-4 * min(_local_diag(a), _local_diag(b)))
+            if (soups[i][2] is not None and soups[k][2] is not None
+                    and _boxes_allow(boxes[i], boxes[k], eps)
+                    and _contact_bands(soups[i], soups[k], boxes[k])[0]):
+                pairs.append([a.name, b.name])
+    if pairs:
+        named = ", ".join(f"'{a}'+'{b}'" for a, b in pairs[:4])
+        NOT_RUN.append({
+            "code": "W-OVERLAP", "reason": "tier", "pairs": pairs,
+            "msg": f"{len(pairs)} pair(s) of parts meet ({named}"
+                   f"{', …' if len(pairs) > 4 else ''}), and this tier does not measure "
+                   f"how deep. The `animation` tier does"})
+
+
 def _moved_soup(soup, rel):
     """A part's local triangles moved by `rel`, with a tree over them."""
     verts, tris, _bvh = soup
@@ -3624,7 +3719,8 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
         NOT_RUN.append({"code": "W-CLASH", "reason": "error", "pairs": [],
                         "msg": f"a pose of the sweep does not evaluate: {exc}"})
         return []
-    if not poses:
+    rails = [j for j in models[0]["joints"] if j["kind"] in ("travel", "slide")]
+    if not poses and not rails:
         return []
     slots, solids = _clash_solids(models, objs)
 
@@ -3716,6 +3812,139 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                         f"~{worst:.3f}{at_rest}) — a real mechanism never sweeps one part "
                         f"through another. Bound the DOF domain to the clear "
                         f"range, move the pivot, or reshape the parts to clear.")})
+    return out + lean_advisories(models[0], rails, poses, slots[0], solids,
+                                 [set(a["parts"]) for a in out])
+
+
+LEAN_RANGE, LEAN_WINDOW = 60, 20        # degrees
+
+
+def lean_advisories(model, rails, poses, slot, solids, clashes):
+    """W-LEAN (animation tier, RIG) — a load that rides a rail and leans the wrong
+    way, so one side of it cuts the surface below and the other side stands clear.
+
+    The rule turns the load of each `travel` and `slide` joint about its direction of
+    motion. It fires when the load cuts a part, and the angles at which it fits every
+    part are ONE interval inside the range and at most `LEAN_WINDOW` degrees wide. A
+    pair that `W-CLASH` reports (`clashes`) is the motion's fault and gives no row.
+
+    THE CONTRACT is the module note of `rust/aitna-core/src/review/lean.rs`, which
+    argues each term. `slot` is `{part: (solid, joint)}` of the review's own meshes.
+    Only the Rust core has a work ceiling."""
+    if not rails:
+        return []
+    up = {j["name"]: j.get("parent") for j in model["joints"]}
+    on_rail = {j["name"] for j in rails}
+
+    def chain(j):
+        out = []
+        while j in up and j not in out:
+            out.append(j)
+            j = up[j]
+        return out
+
+    above = {n: chain(j) for n, (_b, j) in slot.items()}
+    every = list(range(-LEAN_RANGE, LEAN_RANGE + 1))
+    done, joined, out = set(), {}, []
+    stands = [({}, None)] + [(d, lbl) for d, lbl, size, _r in poses if size == 0]
+    for dofs, label in stands:
+        jw = _rigmath.joint_worlds(model["joints"], dofs)
+        pw = {n: Matrix(m.rows()) for n, m in _rigmath.part_worlds(
+            model["joints"], model["owner"], dofs).items()}
+        for j in rails:
+            name = j["name"]
+            load = [n for n in slot if name in above[n]]
+            if name in done or not load:
+                continue
+            w = Matrix(jw[name].rows())
+            c = w @ Vector((0, 0, 0))
+            tip = (0, 0, 1) if j["kind"] == "travel" else tuple(map(float, j["axis"]))
+            t = w @ Vector(tip) - c
+            if t.length < 1e-12:
+                continue
+            t.normalize()
+            placed = {n: pw.get(n, Matrix.Identity(4)) for n in slot}
+            pts = [placed[n] @ Vector(v) for n in load for v in solids[slot[n][0]][0][0]]
+            lo, hi = _soup_box((pts,))
+            reach = max((p - c).cross(t).length for p in pts)
+            tol = max(1e-4, 0.01 * (hi - lo).length)
+            # The ball that holds each turn of the load. A part with no surface in it is
+            # clear of the load, or holds the load at every angle.
+            along = [(p - c).dot(t) for p in pts]
+            mid = c + t * (0.5 * (min(along) + max(along)))
+            ball = math.hypot(reach, 0.5 * (max(along) - min(along)))
+            held = joined.setdefault(name, set())
+            rail_above = chain(name)
+            hosts = []
+            for n in slot:
+                if (n in load or n in held or any(
+                        k in on_rail and k not in rail_above for k in above[n])):
+                    continue
+                inv, tree = placed[n].inverted(), solids[slot[n][0]][0][2]
+                if tree is not None and tree.find_nearest(inv @ mid, ball)[0] is not None:
+                    hosts.append((n, inv))
+            hosts.sort(key=lambda h: len(solids[slot[h[0]][0]][0][1]))
+
+            def cut(host, deg, floor, among=load):
+                n, inv = host
+                soup, box = solids[slot[n][0]][:2]
+                turn = (inv @ Matrix.Translation(c)
+                        @ Matrix.Rotation(math.radians(deg), 4, t)
+                        @ Matrix.Translation(-c))
+                for x in among:
+                    floor = _pair_depth(solids[slot[x][0]][0], soup, box,
+                                        turn @ placed[x], floor, True)
+                return floor
+
+            def fits(host, among):
+                ok, start = [], -1000
+                for deg in among:
+                    if deg < start:
+                        continue
+                    d = cut(host, deg, 0.5 * tol)
+                    if d > 0.5 * tol:       # no angle nearer than this can fit
+                        start = deg + max(1, int(math.degrees(
+                            (d - 0.5 * tol) / max(reach, 1e-9))))
+                    else:
+                        ok.append(deg)
+                return ok
+
+            free, struck, depth, stuck = every, [], 0.0, False
+            for h in hosts:
+                d = cut(h, 0, tol)
+                if d <= tol:
+                    continue
+                ok = fits(h, free)
+                if not ok:
+                    if fits(h, [k for k in every if k not in free]):
+                        stuck = True        # two parts that no one angle clears
+                        break
+                    held.add(h[0])
+                    continue
+                free, depth = ok, max(depth, d)
+                struck.append(h)
+            if stuck or not struck:
+                continue
+            for h in hosts:
+                if h not in struck and h[0] not in held:
+                    free = fits(h, free)
+            if not (free and free[0] > -LEAN_RANGE and free[-1] < LEAN_RANGE
+                    and free[-1] - free[0] <= LEAN_WINDOW
+                    and free[-1] - free[0] + 1 == len(free)):
+                continue
+            parts = {h[0] for h in struck} | {
+                x for h in struck for x in load if cut(h, 0, tol, [x]) > tol}
+            if any(k <= parts for k in clashes):
+                continue
+            done.add(name)
+            at = f" (at {label})" if label else ""
+            out.append({
+                "code": "W-LEAN", "parts": sorted(parts),
+                "msg": (f"the load of joint '{name}' leans the wrong way{at}: one side "
+                        f"cuts ~{depth:.3f} into the surface and the other side stands "
+                        f"clear. It fits after a turn of about "
+                        f"{0.5 * (free[0] + free[-1]):.0f}° about the direction of "
+                        f"motion. Correct the sign or the size of the lean.")})
     return out
 
 
