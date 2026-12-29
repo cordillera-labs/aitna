@@ -29,6 +29,16 @@ outline of the cut depth along the edge. Queued by Alex: `bevel(edge @ a..b, rad
 stop: S)`, where `S` is such an outline. Plain is the default, and the library holds the
 others. It needs a partial edge that builds, and an eval round for the spelling.
 
+## 2026-12-29 — QUEUED: pattern textures that repeat on a curved surface
+
+Ruled by the user on 2026-12-29. AF-213 (branch `feat/racetrack-showcase`) holds the
+measurements. The tile stays behind `uv:chart`, and the default does not change.
+
+1. Directly after release 0.2.0: `uv:chart` on a loft, a sweep or a revolve uses the
+   projection in metres that an image gets there. The bake of one tile exists.
+2. In 0.3, with the symmetry work: a composed texture keeps its pitch and bakes one tile
+   when its leaves have a common tile.
+
 ## 2026-12-29 — QUEUED for after release 0.2.0: organic form, in four steps
 
 The user ruled the order. The heads are `smoothmin(a, b, k:)`, `weld(…, fillet:)` and
