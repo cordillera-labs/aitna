@@ -614,6 +614,7 @@ def coincident_region(key, tris_a, tris_b):
 
     area = Fraction(0)
     probes = []
+    width = 0.0
     for i in range(len(breaks) - 1):
         x0, x1 = breaks[i], breaks[i + 1]
         xm = (x0 + x1) / 2
@@ -621,9 +622,13 @@ def coincident_region(key, tris_a, tris_b):
             if hi <= lo:
                 continue
             area += (x1 - x0) * (hi - lo)
+            width = max(width, min(float(x1 - x0), float(hi - lo)))
             if len(probes) < PROBE_CAP:
                 probes.append(unproject(key, frame, xm, (lo + hi) / 2))
-    if not probes:
+    # An overlap that is not wider than one f32 step is the rounding of two edges that
+    # meet. A mesh file holds f32 positions, so no render shows it.
+    far = max(abs(x) for tris in (tris_a, tris_b) for t in tris for v in t for x in v)
+    if width <= far * 2.0 ** -23:
         return None
     # The projection drops the dominant axis, so the projected area is the true
     # area scaled by |n̂[axis]| — undo that to name the area in world units.
