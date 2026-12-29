@@ -240,6 +240,161 @@ fn export_reports_a_finish_it_could_not_apply() {
     std::fs::remove_file(out).unwrap();
 }
 
+/// Export `src` as `name.aitna`: `(success, stderr, the bytes of the file if there is one)`.
+fn export_source(name: &str, src: &str, flags: &[&str]) -> (bool, String, Option<Vec<u8>>) {
+    let dir = std::env::temp_dir().join(format!("aitna-lost-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{name}.aitna"));
+    std::fs::write(&file, src).unwrap();
+    let out = dir.join("out.glb");
+    let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["export", "glb"])
+        .arg(&file)
+        .arg("-o")
+        .arg(&out)
+        .args(flags)
+        .output()
+        .expect("launch aitna");
+    let bytes = std::fs::read(&out).ok();
+    std::fs::remove_dir_all(&dir).unwrap();
+    (
+        result.status.success(),
+        String::from_utf8_lossy(&result.stderr).into_owned(),
+        bytes,
+    )
+}
+
+/// A part that does not reach the file is an ERROR that names the part, the line and the
+/// reason: a boolean that leaves nothing, and a part that is a curve.
+#[test]
+fn a_lost_part_fails_the_export() {
+    let cases = [
+        (
+            "gone",
+            "cube(0.1) ∩ (cube(0.1) |> move((1, 0, 0)))",
+            "the geometry is empty",
+        ),
+        ("wire", "circle(1)", "the part is a curve"),
+    ];
+    for (name, expr, why) in cases {
+        let src = format!("{name} = shape {{\n  part good = cube(0.3)\n  part bad = {expr}\n}}\n");
+        let (ok, stderr, file) = export_source(name, &src, &[]);
+        assert!(!ok && file.is_none(), "{name}: {stderr}");
+        assert!(
+            stderr.contains("part `bad`") && stderr.contains(why),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains(&format!("{name}.aitna:3)")),
+            "names the line: {stderr}"
+        );
+
+        let (ok, stderr, file) = export_source(name, &src, &["--allow-partial"]);
+        assert!(ok && file.is_some(), "{name}: {stderr}");
+        assert!(stderr.contains("warning E-DROP: part `bad`"), "{stderr}");
+    }
+}
+
+/// The checker refuses the program, so the export does too, with each error at its place. An
+/// ignored argument gives a model that is wrong and looks finished. `--allow-partial` is for
+/// a lost part, not for an error. The file that is there already stays.
+#[test]
+fn a_program_with_an_error_is_not_exported() {
+    let src = "x = shape {\n  part seats = grid(rows: 4, cols: 4, spacing: (0.5, 0.8)) of \
+               { cube(0.3) }\n  part b = cube(1, bogus: 2)\n}\n";
+    let dir = std::env::temp_dir().join(format!("aitna-errors-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (file, out) = (dir.join("x.aitna"), dir.join("x.glb"));
+    std::fs::write(&file, src).unwrap();
+    std::fs::write(&out, "an older export").unwrap();
+    for flags in [&[][..], &["--allow-partial"], &["--json"]] {
+        let run = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb"])
+            .arg(&file)
+            .arg("-o")
+            .arg(&out)
+            .args(flags)
+            .output()
+            .expect("launch aitna");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(1), "{stderr}");
+        assert!(
+            stderr.contains("x.aitna:2:16: E-ARG `grid` has no argument `spacing:`"),
+            "{stderr}"
+        );
+        assert!(stderr.contains("x.aitna:3:12: E-ARG"), "{stderr}");
+        assert_eq!(std::fs::read(&out).unwrap(), b"an older export");
+        if flags == ["--json"] {
+            let doc: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
+            let at: Vec<_> = doc["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| (e["code"].as_str().unwrap(), e["line"].as_u64().unwrap()))
+                .collect();
+            assert_eq!(at, [("E-ARG", 2), ("E-ARG", 3)]);
+        } else {
+            assert!(run.stdout.is_empty());
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Two committed programs that lose a part stay refused, each for its own reason.
+#[test]
+fn the_programs_that_lose_a_part_are_refused() {
+    for (name, reason) in [
+        ("parts_drawer.aitna", "E-CALL 'height' is a param"),
+        ("edges_probe.aitna", "is lost: the part is a curve"),
+    ] {
+        let src = std::fs::read_to_string(asset(name)).unwrap();
+        let (ok, stderr, file) = export_source(name.trim_end_matches(".aitna"), &src, &[]);
+        assert!(!ok && file.is_none(), "{name}: {stderr}");
+        assert!(stderr.contains(reason), "{name}: {stderr}");
+    }
+}
+
+/// The checker does not know the sort of a closure binder. The export still refuses a moved
+/// point there, and does not leave it in its place (AF-221).
+#[test]
+fn a_moved_point_is_never_silent() {
+    let src = "x = shape {\n  part p = map([(0, 0, 0), (1, 0, 0)]) of \
+               { q -> sphere(0.1) |> move(q |> move((0, 0, 1))) }\n}\n";
+    let (ok, stderr, file) = export_source("moved_point", src, &[]);
+    assert!(!ok && file.is_none(), "{stderr}");
+    assert!(
+        stderr.contains("move a point with arithmetic: `v + d` (line 2)"),
+        "{stderr}"
+    );
+}
+
+/// A warning does not stop an export.
+#[test]
+fn a_program_with_a_warning_is_exported() {
+    // `desk_fan` has W-ANIM-PERIOD
+    let src = std::fs::read_to_string(asset("desk_fan.aitna")).unwrap();
+    let (ok, stderr, file) = export_source("desk_fan", &src, &[]);
+    assert!(ok && file.is_some(), "{stderr}");
+}
+
+/// `--allow-partial` permits some parts, not none.
+#[test]
+fn an_export_with_no_part_left_fails() {
+    let src = "none = shape {\n  part bad = circle(1)\n}\n";
+    let (ok, stderr, file) = export_source("none", src, &["--allow-partial"]);
+    assert!(!ok && file.is_none(), "{stderr}");
+}
+
+/// A part that a parameter turns off denotes ∅. The author chose that, so it is not lost.
+#[test]
+fn a_part_that_denotes_nothing_is_not_lost() {
+    let src = "off = shape {\n  part good = cube(0.3)\n  \
+               part extra = map(count: 0) of { k: index -> cube(0.1) } |> move((1, 0, 0))\n}\n";
+    let (ok, stderr, file) = export_source("off", src, &[]);
+    assert!(ok && file.is_some(), "{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
+}
+
 #[test]
 fn export_is_silent_when_every_finish_applies() {
     let out = output("beacon_plinth_silent");
@@ -293,6 +448,140 @@ fn timings_flag_writes_a_record_and_keeps_the_output() {
     assert!(
         !Path::new(&format!("{}.reached", rec.display())).exists(),
         "the CLI removes PATH.reached once the record is written"
+    );
+}
+
+/// glTF has no field for a clip that plays one time (AF-174). So the `once` channels get
+/// their own clip with a mark in `extras`, and the channels that repeat keep `loop`.
+#[test]
+fn a_once_channel_gets_a_clip_that_says_so() {
+    let dir = std::env::temp_dir().join(format!("aitna-once-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let rail = "slide {p} to:segment((0, 0, 0), (0, 0, 1)) -> {d}: distance in 0..1 rest: 0";
+    let joint = |j: &str, p: &str, d: &str| {
+        format!(
+            "  joint {j} = {}\n",
+            rail.replace("{p}", p).replace("{d}", d)
+        )
+    };
+    let base = format!(
+        "s = shape {{\n  part a = cube(0.2)\n  part b = cube(0.2) |> move((1, 0, 0))\n  \
+         part c = cube(0.2) |> move((2, 0, 0))\n{}{}{}",
+        joint("j", "a", "t"),
+        joint("k", "b", "u"),
+        joint("m", "c", "v")
+    );
+    let export = |modes: [&str; 3]| {
+        let (src, out) = (dir.join("s.aitna"), dir.join("s.glb"));
+        let anim = format!(
+            "  animate j {} period: 2\n  animate k {} period: 3\n  animate m {} period: 5\n}}\n",
+            modes[0], modes[1], modes[2]
+        );
+        std::fs::write(&src, format!("{base}{anim}")).unwrap();
+        let r = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .expect("launch aitna");
+        assert!(r.status.success());
+        let doc = glb_json(&std::fs::read(&out).unwrap()).0;
+        let clips: Vec<(String, bool, usize, f64)> = doc["animations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| {
+                let input = a["samplers"][0]["input"].as_u64().unwrap() as usize;
+                (
+                    a["name"].as_str().unwrap().to_string(),
+                    a["extras"]["aitna_playback"] == "once",
+                    a["channels"].as_array().unwrap().len(),
+                    doc["accessors"][input]["max"][0].as_f64().unwrap(),
+                )
+            })
+            .collect();
+        (
+            clips,
+            String::from_utf8_lossy(&r.stderr).contains("I-ANIM-ONCE"),
+        )
+    };
+    let (clips, note) = export(["once", "once", "pingpong"]);
+    // the `once` clip ends with its longest channel, and not at the lcm of the periods
+    assert_eq!(
+        clips,
+        vec![
+            ("loop".into(), false, 1, 5.0),
+            ("once".into(), true, 2, 3.0)
+        ]
+    );
+    assert!(note);
+    let (clips, note) = export(["pingpong", "loop", "pingpong"]);
+    assert_eq!(clips, vec![("loop".into(), false, 3, 30.0)]);
+    assert!(!note);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// An error speaks the author's language: the expression as it is written, and the line. It
+/// never holds a dump of the kernel's own data.
+#[test]
+fn an_error_names_the_line_and_holds_no_dump() {
+    let cases = [
+        (
+            "list",
+            "group([cube(0.1)] |> move((0, 0, 1)))",
+            "a list `[…]`",
+        ),
+        (
+            "sort",
+            "cube(pivot((0, 0, 1)))",
+            "expected a number, got a Frame",
+        ),
+        ("chart", "cube(1) @ (0.5, 0.5)", "this is a Solid"),
+    ];
+    for (name, expr, why) in cases {
+        let src = format!("{name} = shape {{\n  part good = cube(0.3)\n  part bad = {expr}\n}}\n");
+        let (ok, stderr, _) = export_source(name, &src, &[]);
+        assert!(
+            !ok && stderr.contains(why) && stderr.contains("(line 3)"),
+            "{stderr}"
+        );
+        for dump in ["Expr", "Span", "kind:", "Some(", "Geo::", "\\\""] {
+            assert!(!stderr.contains(dump), "{stderr}");
+        }
+    }
+}
+
+/// A file name with no directory is in the working directory, and so are its imports. An
+/// error inside an imported file names that file.
+#[test]
+fn a_bare_file_name_resolves_its_imports() {
+    let dir = std::env::temp_dir().join(format!("aitna-bare-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let peg =
+        |bad: &str| format!("peg = shape {{\n  part ok = cube(1)\n  part other = {bad}\n}}\n");
+    let main = "import \"parts\" as h\nmain = shape {\n  part a = cube(1)\n  part b = h.peg()\n}\n";
+    std::fs::write(dir.join("main.aitna"), main).unwrap();
+    let run = |bad: &str| {
+        std::fs::write(dir.join("parts.aitna"), peg(bad)).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb", "main.aitna"])
+            .current_dir(&dir)
+            .output()
+            .expect("launch aitna");
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let good = run("cube(2)");
+    let bad = run("cube(pivot((0, 0, 1)))");
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(good.0, "{}", good.1);
+    assert!(
+        !bad.0 && bad.1.contains("(line 3 of ") && bad.1.contains("parts.aitna)"),
+        "{}",
+        bad.1
     );
 }
 
@@ -397,4 +686,200 @@ fn a_wrong_key_option_writes_nothing() {
         assert!(!result.status.success() && clips.is_empty(), "{args:?}");
         assert!(!result.stderr.is_empty(), "{args:?}");
     }
+}
+
+/// Export `source` from a new directory that `files` fill. `old` is in the output file
+/// before the export. Returns the process and what the output file holds after it.
+fn export_with(
+    name: &str,
+    files: &[(&str, &[u8])],
+    source: &str,
+    args: &[&str],
+    old: Option<&[u8]>,
+) -> (std::process::Output, Option<Vec<u8>>) {
+    let dir = std::env::temp_dir().join(format!("aitna-image-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, bytes) in files {
+        std::fs::write(dir.join(file), bytes).unwrap();
+    }
+    std::fs::write(dir.join("im.aitna"), source).unwrap();
+    let out = dir.join("im.glb");
+    if let Some(old) = old {
+        std::fs::write(&out, old).unwrap();
+    }
+    let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["export", "glb"])
+        .arg(dir.join("im.aitna"))
+        .arg("-o")
+        .arg(&out)
+        .args(args)
+        .output()
+        .unwrap();
+    let file = std::fs::read(&out).ok();
+    std::fs::remove_dir_all(&dir).unwrap();
+    (result, file)
+}
+
+/// A part `a` with a finish, and a flat mark `tag` with a decal.
+fn finished(finish: &str) -> String {
+    format!(
+        "im = shape {{\n  part a = box((-1, -1, 0), (1, 1, 1))\n  \
+         surface top = planar(normal: (0, 0, 1)) on a\n  \
+         surface tag = (quad(0.6, 0.6) on top) @ center\n  {finish}\n}}\n"
+    )
+}
+
+const CUT_PNG: &[u8] = b"\x89PNG\r\n\x1a\ncut";
+const CUT_JPEG: &[u8] = b"\xff\xd8\xff\xe0cut";
+
+#[test]
+fn an_image_that_does_not_load_stops_the_export() {
+    let files: &[(&str, &[u8])] = &[
+        ("cut.png", CUT_PNG),
+        ("cut.jpg", CUT_JPEG),
+        ("pic.webp", b"RIFF\0\0\0\0WEBPVP8 "),
+    ];
+    for (k, (finish, file, channel)) in [
+        ("finish a with:texture(image: \"gone.png\")", "gone.png", "base_colour"),
+        ("finish a with:texture(image: \"cut.png\")", "cut.png", "base_colour"),
+        ("finish a with:texture(image: \"cut.jpg\")", "cut.jpg", "base_colour"),
+        ("finish a with:texture(image: \"pic.webp\")", "pic.webp", "base_colour"),
+        ("finish a with:material(normal: texture(image: \"gone.png\"))", "gone.png", "normal"),
+        ("finish tag with:texture(image: \"cut.png\")", "cut.png", "decal"),
+        (
+            "finish a with:material(roughness: mix(0.2, 0.8, mask: texture(image: \"cut.jpg\", decode: linear)))",
+            "cut.jpg",
+            "roughness",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let old: &[u8] = b"the last good file";
+        let (r, left) = export_with(&format!("stop{k}"), files, &finished(finish), &[], Some(old));
+        let err = String::from_utf8_lossy(&r.stderr);
+        assert!(!r.status.success(), "{finish}: {err}");
+        assert_eq!(left.as_deref(), Some(old), "{finish}: the old file stays");
+        assert!(err.contains(file) && err.contains(&format!("{channel} of part a")), "{finish}: {err}");
+        assert!(err.trim_end().lines().last().unwrap().contains("--force"), "{err}");
+
+        let (r, left) = export_with(&format!("force{k}"), files, &finished(finish), &["--force"], None);
+        let err = String::from_utf8_lossy(&r.stderr);
+        assert!(r.status.success(), "{finish}: {err}");
+        assert!(left.unwrap().starts_with(b"glTF"));
+        assert!(err.contains("WARNING: this file is NOT complete") && err.contains(file), "{err}");
+    }
+}
+
+#[test]
+fn each_broken_image_is_in_the_list_and_in_the_json() {
+    let source = finished(
+        "finish a with:material(base_colour: texture(image: \"one.png\"), roughness: texture(image: \"two.png\"))\n  \
+         part b = cube(0.2) |> move((3, 0, 0))\n  finish b with:texture(image: \"one.png\")",
+    );
+    for args in [&["--json"][..], &["--json", "--force"]] {
+        let (r, file) = export_with("list", &[("two.png", CUT_PNG)], &source, args, None);
+        assert_eq!(
+            (r.status.success(), file.is_some()),
+            (args.len() == 2, args.len() == 2)
+        );
+        let review: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+        let rows = review["failed_images"].as_array().unwrap();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert!(rows[0]["message"].as_str().unwrap().contains("one.png"));
+        assert_eq!(
+            rows[0]["used_by"],
+            serde_json::json!([{"part": "a", "channel": "base_colour"}, {"part": "b", "channel": "base_colour"}])
+        );
+        assert_eq!(
+            rows[1]["used_by"],
+            serde_json::json!([{"part": "a", "channel": "roughness"}])
+        );
+    }
+}
+
+/// `--force` is for images, `--allow-partial` is for lost parts, and neither permits the
+/// other fault or an error in the source. A program with both faults lists both.
+#[test]
+fn each_option_covers_its_own_fault() {
+    for (name, lost) in [
+        ("curve", "part b = circle(1)"),
+        (
+            "empty",
+            "part b = cube(0.1) ∩ (cube(0.1) |> move((1, 0, 0)))",
+        ),
+    ] {
+        let source = finished(&format!(
+            "finish a with:texture(image: \"gone.png\")\n  {lost}"
+        ));
+        for (args, image, part) in [
+            (&[][..], true, true),
+            (&["--force"], false, true),
+            (&["--allow-partial"], true, false),
+            (&["--force", "--allow-partial"], false, false),
+        ] {
+            let (r, file) = export_with(name, &[], &source, args, None);
+            let err = String::from_utf8_lossy(&r.stderr);
+            let ok = !image && !part;
+            assert_eq!(
+                (r.status.success(), file.is_some()),
+                (ok, ok),
+                "{name} {args:?}: {err}"
+            );
+            assert!(
+                err.contains("gone.png") && err.contains("part `b`"),
+                "{name} {args:?}: {err}"
+            );
+            assert_eq!(err.contains("Use --force"), image, "{name} {args:?}: {err}");
+            assert_eq!(
+                err.contains("with --allow-partial"),
+                part,
+                "{name} {args:?}: {err}"
+            );
+        }
+    }
+    let source = finished("part b = cube(no_such_name)");
+    let (r, file) = export_with(
+        "source",
+        &[],
+        &source,
+        &["--force", "--allow-partial"],
+        None,
+    );
+    assert!(
+        !r.status.success() && file.is_none(),
+        "{}",
+        String::from_utf8_lossy(&r.stderr)
+    );
+}
+
+/// The picture of a flush decal is in the GLB (AF-222). The export showed the
+/// missing-texture marker for an image that loads.
+#[test]
+fn a_decal_shows_its_picture() {
+    let png = aitna_core::png::encode_rgb8(2, 1, &[200, 0, 0, 0, 0, 200]);
+    let (r, file) = export_with(
+        "decal",
+        &[("two.png", &png)],
+        &finished("finish tag with:texture(image: \"two.png\", filter: nearest)"),
+        &[],
+        None,
+    );
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let file = file.unwrap();
+    let (doc, bin) = glb_json(&file);
+    let view = doc["images"][0]["bufferView"].as_u64().unwrap() as usize;
+    let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let len = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
+    let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+    let texel = |x: u32| {
+        let i = ((img.h / 2 * img.w + x) * 3) as usize;
+        [img.rgb[i], img.rgb[i + 1], img.rgb[i + 2]]
+    };
+    // on a flat face the picture runs against the `u` of the footprint
+    assert_eq!(
+        (texel(img.w / 4), texel(img.w * 3 / 4)),
+        ([0, 0, 200], [200, 0, 0])
+    );
 }

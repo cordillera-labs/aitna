@@ -995,14 +995,14 @@ fn anchor_kind_of(expr: &Expr) -> &'static str {
 fn val_numx(v: Val) -> Result<Num, String> {
     match v {
         Val::Num(n) => Ok(n),
-        other => Err(format!("expected a number, got {other:?}")),
+        other => Err(format!("expected a number, got {}", other.noun())),
     }
 }
 
 fn val_num(v: Val) -> Result<f64, String> {
     match v {
         Val::Num(n) => Ok(n.f()),
-        other => Err(format!("expected a number, got {other:?}")),
+        other => Err(format!("expected a number, got {}", other.noun())),
     }
 }
 
@@ -1357,6 +1357,69 @@ pub fn compile_static_with_params<'a>(
     compile_shape(shape, body, src, source, param_values, program, base_dir, resolver, None)
 }
 
+/// The statement that each open compile reads now, and where the last error came from.
+struct At {
+    /// The start of the statement, one entry for each [`located`] that is open.
+    open: Vec<Option<u32>>,
+    /// `line N`, or `line N of FILE` when the error is not in the entry file.
+    failed: Option<String>,
+}
+
+thread_local! {
+    static AT: RefCell<At> = const { RefCell::new(At { open: Vec::new(), failed: None }) };
+}
+
+/// Note the statement that the next errors belong to.
+fn at_statement(st: &Stmt) {
+    AT.with(|c| {
+        let mut c = c.borrow_mut();
+        c.failed = None;
+        if let Some(top) = c.open.last_mut() {
+            *top = Some(st.span.start);
+        }
+    });
+}
+
+/// Run the compile of one shape, and put the line that failed at the end of its error. An
+/// instance compiles its own shape inside this. The innermost statement counts, and only
+/// the outermost call writes it: a caller can turn an inner error into a skip row, whose
+/// text is wire data.
+fn located<T>(
+    src: &str,
+    source: Option<&str>,
+    f: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    /// Closes the entry on a panic too: the CLI catches one and compiles the next shape.
+    struct Leave;
+    impl Drop for Leave {
+        fn drop(&mut self) {
+            AT.with(|c| c.borrow_mut().open.pop());
+        }
+    }
+    AT.with(|c| c.borrow_mut().open.push(None));
+    let _leave = Leave;
+    f().map_err(|e| {
+        AT.with(|c| {
+            let mut c = c.borrow_mut();
+            let inner = c.open.len() > 1;
+            if let (None, Some(Some(start))) = (&c.failed, c.open.last()) {
+                let line = byte_to_linecol(src, *start).0;
+                c.failed = Some(match source.filter(|_| inner) {
+                    Some(file) => format!("line {line} of {file}"),
+                    None => format!("line {line}"),
+                });
+            }
+            match (inner, c.failed.take()) {
+                (false, Some(at)) => format!("{e} ({at})"),
+                (_, at) => {
+                    c.failed = at;
+                    e
+                }
+            }
+        })
+    })
+}
+
 /// The joint rests (`joint id → AssetIR::joints[..].rest`) of a shape at each of
 /// `values` of ONE `param`, over the binding `param_values`. Entry `i` holds what
 /// [`compile_static_with_params`] gives with `param` bound to `values[i]`, bit
@@ -1444,6 +1507,23 @@ struct LaneAsk<'s> {
 /// joints at more values of some params, and changes nothing else in the result.
 #[allow(clippy::too_many_arguments)]
 fn compile_shape<'a>(
+    shape: &str,
+    body: &'a [Stmt],
+    src: &str,
+    source: Option<&str>,
+    param_values: &Params,
+    program: &'a [Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &'a crate::modules::Resolver,
+    ask: Option<&LaneAsk<'_>>,
+) -> Result<AssetIR, String> {
+    located(src, source, || {
+        compile_body(shape, body, src, source, param_values, program, base_dir, resolver, ask)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_body<'a>(
     shape: &str,
     body: &'a [Stmt],
     src: &str,
@@ -1555,6 +1635,7 @@ fn compile_shape<'a>(
     }
 
     for (st_idx, st) in body.iter().enumerate() {
+        at_statement(st);
         match &st.kind {
             StmtKind::Let { .. } => {}   // bindings resolve on demand
             StmtKind::Param { .. } => {} // declared metas handled by shape_params
@@ -1582,18 +1663,9 @@ fn compile_shape<'a>(
                 let harvest = if let Some(comb) =
                     combinator_of(value, &names, names.here(), home, &imports)
                 {
-                    // `chain` is a SEQUENTIAL fold (placement i depends on copy
-                    // i−1's measured extent), so its stamps can't be pre-computed
-                    // like the parallel stampers — it owns a dedicated harvest.
-                    if call_head_name(comb.head) == Some("chain") {
-                        Some(env.in_scope(comb.at, |env| {
-                            harvest_chain(name, value, &comb, home, &imports, env, body, &cls, ask)
-                        })?)
-                    } else {
-                        Some(harvest_combinator(
-                            name, value, &comb, home, &imports, &mut env, body, &cls, ask,
-                        )?)
-                    }
+                    Some(harvest_combinator(
+                        name, value, &comb, home, &imports, &mut env, body, &cls, ask,
+                    )?)
                 } else if let Some(inst) = instance_of(value, &names, names.here(), home, &imports) {
                     Some(harvest_instance(name, value, &inst, &names, &mut env, body, src, &cls, ask)?)
                 } else {
@@ -1820,6 +1892,7 @@ fn compile_shape<'a>(
     let mount_subjects = relations::attach_subject_names(body);
     let mut inline_done: HashSet<String> = HashSet::new();
     for (idx, st) in body.iter().enumerate() {
+        at_statement(st);
         // The reference walks ONE loop over both relation kinds
         // (`evaluator.py:4118`): an `attach beacon(dome_r:0.2) to:… by:foot`
         // subject is an anonymous instance exactly like a `by:` joint's is.
@@ -1874,8 +1947,8 @@ fn compile_shape<'a>(
     // `stem` AFTER `stem` was seated onto the vessel, so a lazily-resolving `Env`
     // that had already memoized the un-seated `stem` reports a pivot 0.5 m low.
     let seat_mats = attach_seat_pass(
-        shape, body, src, &mut env, &mut rel, &mut parts, &mut h_joints, &mut skips,
-        &mut inst_ports, &dists,
+        shape, body, src, &mut env, &mut rel, &mut parts, &mut h_joints, &mut h_finishes,
+        &mut skips, &mut inst_ports, &dists,
     )?;
 
     // A seated INSTANCE carries its whole rig to the host: the reference bakes the
@@ -1893,6 +1966,10 @@ fn compile_shape<'a>(
             for j in h_joints.iter_mut().filter(|j| ids.contains(j.id.as_str())) {
                 pose_joint_node(mat, j);
             }
+            let prefix = format!("{}::", block.st_name);
+            pose_finishes(&mut h_finishes, |owner| {
+                (owner == block.st_name || owner.starts_with(&prefix)).then_some(mat)
+            });
         }
     }
 
@@ -2037,7 +2114,8 @@ fn compile_shape<'a>(
     } else {
         HashMap::new()
     };
-    for f in shape_finishes(body, &mut env, &finish_seats, src)? {
+    let part_ids: Vec<String> = parts.iter().map(|p| p.id.clone()).collect();
+    for f in shape_finishes(body, &mut env, &finish_seats, &part_ids, src)? {
         finishes.push(serde_json::to_value(&f).map_err(|e| e.to_string())?);
     }
     if let Some(a) = ask.filter(|a| paints && !a.refused.get()) {
@@ -2054,7 +2132,7 @@ fn compile_shape<'a>(
         }
     }
     // ---- animation channels (S8) ----
-    let channels = shape_channels(body, program, &imports, &rel);
+    let channels = shape_channels(body, program, &imports, &rel)?;
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
     // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
@@ -2752,6 +2830,8 @@ fn attach_seat_pass(
     // The harvested instance joints. A DISTRIBUTED seat bakes into them per copy,
     // exactly as the reference's `_pose_rig` does inside `_distribute_attach`.
     h_joints: &mut [JointNode],
+    // The finishes of the harvested instances, whose regions ride the same seats.
+    h_finishes: &mut [Value],
     skips: &mut Vec<String>,
     inst_ports: &mut InstPorts,
     dists: &HashMap<String, StampDist>,
@@ -2809,6 +2889,7 @@ fn attach_seat_pass(
 
     let mut local: HashMap<String, Mat4> = HashMap::new();
     for (idx, st) in body.iter().enumerate() {
+        at_statement(st);
         if !matches!(&st.kind, StmtKind::Attach { .. }) {
             continue;
         }
@@ -2839,8 +2920,8 @@ fn attach_seat_pass(
                 // an anonymous instance-call subject whose harvest never ran — the
                 // subject is not a resolvable sub-shape call. C4b.
                 return Err(format!(
-                    "attach on '{name}': an anonymous instance subject mints its own \
-                     part — not ported (C4b)"
+                    "`attach` of `{name}` cannot seat an instance that has no name: give it \
+                     one (`part p = …`), and attach that part"
                 ));
             }
             skips.push(format!(
@@ -2857,8 +2938,9 @@ fn attach_seat_pass(
         if let Some(Geo::Group { stamps, .. }) = &direct {
             if !stamps.is_empty() {
                 return Err(format!(
-                    "attach on '{name}': a STAMPED subject distributes its seat per copy \
-                     (`_distribute_attach`) — not ported (C4b)"
+                    "`attach` of `{name}` cannot seat the copies of an array one by one: \
+                     attach a part that is not an array, or lay the copies on the target \
+                     with `<layout> on S of {{ … }}`"
                 ));
             }
         }
@@ -2868,8 +2950,9 @@ fn attach_seat_pass(
             // combinator, whose seat DISTRIBUTES per copy (`_distribute_attach`).
             let Some(dist) = dists.get(name) else {
                 return Err(format!(
-                    "attach on '{name}': a stamped / instanced subject distributes its \
-                     seat (`_distribute_attach`) — not ported (C4b)"
+                    "`attach` of `{name}` cannot seat the copies of an array one by one: \
+                     attach a part that is not an array, or lay the copies on the target \
+                     with `<layout> on S of {{ … }}`"
                 ));
             };
             match distribute_attach(st, dist, env, &*inst_ports) {
@@ -2899,6 +2982,9 @@ fn attach_seat_pass(
                         }
                         pose_joint_node(ti, j);
                     }
+                    pose_finishes(h_finishes, |owner| {
+                        owner.starts_with(&prefix).then(|| tis.get(stamp_copy_index(owner)))?
+                    });
                     // D11.5: the per-copy seats above are baked in the HOST's local
                     // frame — register an IDENTITY local seat so the stamped part
                     // still rides its host's final world seat through the same
@@ -2944,6 +3030,7 @@ fn attach_seat_pass(
     // Its skip rows are labelled `joint {st.name}` — NOT `attach {name}` — and every
     // message below is wire data, byte-exact.
     for (idx, st) in body.iter().enumerate() {
+        at_statement(st);
         let StmtKind::Joint { name: jname, of, by, .. } = &st.kind else {
             continue;
         };
@@ -2992,8 +3079,8 @@ fn attach_seat_pass(
             // the VALUE's `stamps`; this port cannot reproduce that decision from a
             // harvested block, so it bails rather than forge the wrong row. C4b.
             return Err(format!(
-                "joint '{jname}': a `by:` mount on a stamped / distributed subject \
-                 needs the per-copy rig — not ported (C4b)"
+                "joint `{jname}` cannot mount the copies of an array with `by:`: put the \
+                 joint in the shape that the array copies"
             ));
         }
         // A STAMPED subject is not built: the seat would have to distribute, and a
@@ -3130,47 +3217,82 @@ fn seat_skip(err: &str) -> Option<String> {
     reference_raises.then(|| format!("EvalError: {err}"))
 }
 
-/// `_seat_plane` (`evaluator.py:4880`) applied to an already-built finish region.
-///
-/// A `planar on P` / `cap on P` face is charted in P's OWN frame; if P is attached,
-/// its realized faces are SEATED on the host, so the un-seated plane misses the
-/// plane-membership match. The region descriptor carries its owner in slot 1, which
-/// is the same `owner`/`cowner` the reference passes, so composing here is exactly
-/// the reference's per-plane call — point by the full transform, normal by the
-/// COVECTOR law (a plane normal is a gradient: `M⁻ᵀ·n`, not `M·n`).
-fn seat_finish_region(target: &mut Value, seat_mats: &HashMap<String, Mat4>) {
-    if seat_mats.is_empty() {
+/// `_pose_finish_region`: a finish target after its part moved by `mat` — a pipe, a stamper
+/// copy, an instance pose or an `attach` seat (AF-234). A region that a sub-shape froze is in
+/// the frame of the sub-shape, and the geometry moves, so each vector of the region moves by
+/// its own law (opsem §3.2.1): a plane is a point and a covector, the axis of a wall is a
+/// vector, a rail is points, and the footprint of a decal is a frame with extents. A `whole`
+/// region and the geometry of a `provenance` region name faces and no place, so they stay.
+fn pose_finish_region(target: &mut Value, mat: &Mat4) {
+    if mat.m == Mat4::IDENT.m || target.get(0).and_then(Value::as_str) != Some("region") {
         return;
     }
-    let Some(arr) = target.as_array() else { return };
-    if arr.first().and_then(Value::as_str) != Some("region") {
-        return;
-    }
-    let Some(owner) = arr.get(1).and_then(Value::as_str) else { return };
-    let Some(mat) = seat_mats.get(owner).cloned() else { return };
-    let seat_pair = |sel: &mut Value| {
-        let (Some(p), Some(n)) = (
-            sel.get("point").and_then(json_v3),
-            sel.get("normal").and_then(json_v3),
-        ) else {
-            return;
-        };
-        let p = mat.xform_point(p);
-        let n = mat.xform_dir(n, DirLaw::Covector);
-        sel["point"] = json!([p[0], p[1], p[2]]);
-        sel["normal"] = json!([n[0], n[1], n[2]]);
-    };
-    let Some(sel) = target.get_mut(2) else { return };
-    match sel.get("kind").and_then(Value::as_str) {
-        Some("planarplane") => seat_pair(sel),
-        Some("capplanes") => {
-            if let Some(planes) = sel.get_mut("planes").and_then(Value::as_array_mut) {
-                for pl in planes.iter_mut() {
-                    seat_pair(pl);
-                }
-            }
+    let point = |v: &mut Value| {
+        if let Some(p) = json_v3(v) {
+            *v = json!(mat.xform_point(p));
         }
+    };
+    let dir = |v: &mut Value, law: DirLaw| {
+        if let Some(d) = json_v3(v) {
+            *v = json!(mat.xform_dir(d, law));
+        }
+    };
+    let plane = |p: &mut Value| {
+        point(&mut p["point"]);
+        dir(&mut p["normal"], DirLaw::Covector);
+    };
+    let Some(sel) = target.get_mut(2).filter(|s| s.is_object()) else { return };
+    match sel.get("kind").and_then(Value::as_str).unwrap_or("") {
+        "planarplane" => plane(sel),
+        "capplanes" => {
+            sel["planes"].as_array_mut().into_iter().flatten().for_each(plane);
+        }
+        "lateral" => dir(&mut sel["axis"], DirLaw::Vector),
+        "tubular" => {
+            for cap in sel["caps"].as_array_mut().into_iter().flatten() {
+                point(&mut cap[0]);
+                dir(&mut cap[1], DirLaw::Covector);
+            }
+            sel["rail"].as_array_mut().into_iter().flatten().for_each(point);
+        }
+        // a family, or a narrowed provenance
+        _ if sel.get("normal").is_some() => dir(&mut sel["normal"], DirLaw::Covector),
         _ => {}
+    }
+    if let Some(decal) = sel.get_mut("decal").filter(|d| d.is_object()) {
+        dir(&mut decal["axis"], DirLaw::Vector);
+        decal["marks"].as_array_mut().into_iter().flatten().for_each(|m| pose_footprint(m, mat));
+    }
+}
+
+/// `_pose_footprint`: the footprint of a decal under `mat`, a unit frame and extents that
+/// take the scale.
+fn pose_footprint(m: &mut Value, mat: &Mat4) {
+    let mut unit = |k: &str, law: DirLaw| -> f64 {
+        let Some(v) = json_v3(&m[k]).map(|v| mat.xform_dir(v, law)) else { return 1.0 };
+        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let turned = (len - 1.0).abs() > 1e-12 && len > 0.0;
+        m[k] = json!(if turned { v.map(|c| c / len) } else { v });
+        if turned { len } else { 1.0 }
+    };
+    let su = unit("tu", DirLaw::Vector);
+    let sv = unit("tv", DirLaw::Vector);
+    unit("n", DirLaw::Covector);
+    if let Some(o) = json_v3(&m["o"]) {
+        m["o"] = json!(mat.xform_point(o));
+    }
+    for (k, s) in [("hw", su), ("hh", sv), ("ztol", if sv > su { sv } else { su })] {
+        if let Some(x) = m[k].as_f64() {
+            m[k] = json!(x * s);
+        }
+    }
+}
+
+/// [`pose_finish_region`] on each finish record that `owns` selects by the owner of its region.
+fn pose_finishes<'m>(finishes: &mut [Value], owns: impl Fn(&str) -> Option<&'m Mat4>) {
+    for f in finishes {
+        let Some(mat) = f["target"].get(1).and_then(Value::as_str).and_then(&owns) else { continue };
+        pose_finish_region(&mut f["target"], mat);
     }
 }
 
@@ -3598,7 +3720,7 @@ fn compile_anchor<'a>(
             Val::Axis { origin, dir } => (AnchorGeom::Axis { origin, dir }, None),
             Val::Vec(t) if t.len() == 3 => (AnchorGeom::Point([t[0], t[1], t[2]]), None),
             Val::Num(n) => (AnchorGeom::Point([n.f(), n.f(), n.f()]), None),
-            other => return Err(format!("anchor value is not a point or frame: {other:?}")),
+            other => return Err(format!("an anchor is a point, a Frame, an Axis or a Path, and this is {}", other.noun())),
         },
     };
     // the exact record of an `axis` / `frame` anchor (ruling Q16); the node's
@@ -3724,6 +3846,7 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
         let (axis, at) = env.follow(expr);
         return env.in_scope(at, |env| eval_anchor_both(&axis, env));
     }
+    crate::eval::check_signature(expr, 0)?;
     match call_head_name(expr) {
         Some("point") => {
             let ExprKind::Call { pos, .. } = &expr.kind else {
@@ -3878,7 +4001,7 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                 Val::Axis { origin, dir } => Ok((AnchorGeom::Axis { origin, dir }, None)),
                 Val::Vec(t) if t.len() == 3 => Ok((AnchorGeom::Point([t[0], t[1], t[2]]), None)),
                 Val::Num(n) => Ok((AnchorGeom::Point([n.f(), n.f(), n.f()]), None)),
-                other => Err(format!("anchor value is not a point or frame: {other:?}")),
+                other => Err(format!("an anchor is a point, a Frame, an Axis or a Path, and this is {}", other.noun())),
             }
         }
     }
@@ -3889,7 +4012,7 @@ fn eval_v3(expr: &Expr, env: &mut Env) -> Result<[f64; 3], String> {
     match env.eval(expr)? {
         Val::Vec(t) if t.len() == 3 => Ok([t[0], t[1], t[2]]),
         Val::Num(n) => Ok([n.f(), n.f(), n.f()]),
-        other => Err(format!("expected a 3-vector, got {other:?}")),
+        other => Err(format!("expected a 3-vector, got {}", other.noun())),
     }
 }
 
@@ -3898,7 +4021,7 @@ fn eval_v3x(expr: &Expr, env: &mut Env) -> Result<[Num; 3], String> {
     match env.eval(expr)? {
         Val::Vec(t) if t.len() == 3 => Ok([t.num(0), t.num(1), t.num(2)]),
         Val::Num(n) => Ok([n.clone(), n.clone(), n]),
-        other => Err(format!("expected a 3-vector, got {other:?}")),
+        other => Err(format!("expected a 3-vector, got {}", other.noun())),
     }
 }
 
@@ -4016,7 +4139,7 @@ fn eval_v3_both(expr: &Expr, env: &mut Env) -> Result<([f64; 3], Option<X3>), St
             let x = n.ex().map(|e| [e.clone(), e.clone(), e.clone()]);
             Ok(([n.f(), n.f(), n.f()], x))
         }
-        other => Err(format!("expected a 3-vector, got {other:?}")),
+        other => Err(format!("expected a 3-vector, got {}", other.noun())),
     }
 }
 
@@ -4123,7 +4246,7 @@ fn set_joint_node_x(j: &mut JointNode, jx: &JointX) {
 fn eval_num(expr: &Expr, env: &mut Env) -> Result<f64, String> {
     match env.eval(expr)? {
         Val::Num(n) => Ok(n.f()),
-        other => Err(format!("expected a scalar, got {other:?}")),
+        other => Err(format!("expected a number, got {}", other.noun())),
     }
 }
 
@@ -4414,7 +4537,7 @@ fn eval_path_pts(expr: &Expr, env: &mut Env) -> Result<(Vec<[f64; 3]>, Option<(V
             };
             Ok((vec![eval_v3(&pos[0], env)?, eval_v3(&pos[1], env)?], None))
         }
-        _ => Err(format!("path spine unsupported for {:?}", call_head_name(expr))),
+        _ => Err(format!("`{}` gives no path here", crate::sem::render_expr(expr))),
     }
 }
 
@@ -4483,6 +4606,25 @@ fn eval_joint_target_both(
 
 /// [`eval_joint_target_both`] of a target that is not a port, behind its names.
 fn eval_target_expr(e: &Expr, env: &mut Env) -> Result<(JointTarget, Option<XTarget>), String> {
+    // A part of a path is a path and never an anchor. As an anchor it gave the z axis,
+    // with no message.
+    let mut base = e;
+    while let ExprKind::Pipe(l, _) = &base.kind {
+        base = l;
+    }
+    if let ExprKind::At(_, coord) = &base.kind {
+        if matches!(env.follow(coord).0.kind, ExprKind::Range(..)) {
+            return match env.eval(e)? {
+                Val::Geo(g) => match chart::geo_path_pts(&g) {
+                    Some(pts) if !pts.is_empty() => {
+                        Ok((JointTarget::Path { pts, exact: chart::geo_path_pieces(&g) }, None))
+                    }
+                    _ => Err(JOINT_TARGET_MSG.into()),
+                },
+                _ => Err(JOINT_TARGET_MSG.into()),
+            };
+        }
+    }
     // A frame-basis selector used as a joint axis — `pf.normal`/`.axis`/`.up`/
     // `.right` on a `let`-bound Frame (`_ev_FieldAcc`, `evaluator.py:264–275`):
     // the member yields `("axis", origin, <basis vector>)` (`.origin`/`.pos`
@@ -4626,6 +4768,7 @@ fn ease_label(node: &Expr) -> Option<String> {
             Some(b) => format!("{b}.{name}"),
             None => name.clone(),
         }),
+        ExprKind::Pipe(_, r) => ease_label(r),
         _ => call_head_name(node).map(str::to_string),
     }
 }
@@ -4641,7 +4784,7 @@ fn shape_channels(
     program: &[Stmt],
     imports: &Imports,
     rel: &relations::RelationAnalysis,
-) -> Vec<ChannelRec> {
+) -> Result<Vec<ChannelRec>, String> {
     // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
     let mut env = imports.env(body, HashMap::new(), program);
     // joint DOF domains, keyed by BOTH joint name and its DOF name.
@@ -4693,6 +4836,9 @@ fn shape_channels(
         } else {
             None
         };
+        if let Some(e) = ease {
+            env.check_calls(e)?;
+        }
         // ease LABEL (`elabel.get(name) or None`): a falsy/empty label → None.
         let ease_v = ease
             .as_ref()
@@ -4706,7 +4852,7 @@ fn shape_channels(
             ease: ease_v,
         });
     }
-    out
+    Ok(out)
 }
 
 /// The `cyclic` predicate (`evaluator.py:4679–4684`).
@@ -4763,6 +4909,7 @@ fn eval_direct_joints<'a>(
     let fns = sem::fnmap(body);
     let mut out = Vec::new();
     for (idx, st) in body.iter().enumerate() {
+        at_statement(st);
         let StmtKind::Joint {
             name,
             kind: jkind,
@@ -4961,7 +5108,16 @@ fn eval_direct_joints<'a>(
                     },
                     t => t,
                 });
-            if let Ok(JointTarget::Path { pts, exact }) = rail {
+            let rail = match rail {
+                Ok(JointTarget::Path { pts, exact }) if !pts.is_empty() => Some((pts, exact)),
+                // LOUD, as for a hinge and a slide: with no path the joint moves nothing
+                other => {
+                    let e = other.err().unwrap_or_else(|| JOINT_TARGET_MSG.into());
+                    skips.push(format!("{shape}:joint {name}: {e}"));
+                    None
+                }
+            };
+            if let Some((pts, exact)) = rail {
                 if dof_units == Some("absolute") {
                     // units → arc-length fraction, over the EXACT curve (spec
                     // §3.7.1); the polyline underestimates every curved rail.
@@ -5702,7 +5858,8 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
 /// `_ENUM_ARG_KEYS` (`evaluator.py:4769`): named args whose value is an enum WORD
 /// (`facing:inward`, `dist:poisson`, …), not a part reference — `_first_name` skips
 /// them so a selector's enum word can never be mistaken for the owning part.
-const ENUM_ARG_KEYS: [&str; 7] = ["facing", "corner", "cap", "ends", "dist", "yaw", "pattern"];
+const ENUM_ARG_KEYS: [&str; 8] =
+    ["facing", "corner", "cap", "ends", "dist", "yaw", "pattern", "made"];
 
 /// The first `Name` referenced anywhere under an expr (`_first_name`,
 /// `evaluator.py:4772`) — the region-owner fallback: the part a selector or surface
@@ -5740,6 +5897,34 @@ fn first_name(e: &Expr) -> Option<&str> {
         _ => None,
     }
 }
+
+/// `_first_ref`: is `name` of [`first_name`] read as `name.member`? The member.
+fn first_member(e: &Expr) -> Option<&str> {
+    let first = |a: &'_ Expr| first_name(a).is_some();
+    match &e.kind {
+        ExprKind::Field(b, member) if matches!(b.kind, ExprKind::Name(_)) => Some(member),
+        ExprKind::Call { pos, named, .. } => {
+            let args = named.iter().filter(|(k, _)| !ENUM_ARG_KEYS.contains(&k.as_str()));
+            pos.iter().chain(args.map(|(_, v)| v)).find(|a| first(a)).and_then(first_member)
+        }
+        ExprKind::Clause { head: a, arg: b, .. }
+        | ExprKind::Bin(_, a, b)
+        | ExprKind::Range(a, b)
+        | ExprKind::At(a, b)
+        | ExprKind::Pipe(a, b)
+        | ExprKind::Subscript(a, b) => first_member(if first(a) { a } else { b }),
+        ExprKind::Unary(_, b) | ExprKind::Field(b, _) => first_member(b),
+        ExprKind::Vec(items) | ExprKind::List(items) => {
+            items.iter().find(|a| first(a)).and_then(first_member)
+        }
+        ExprKind::Closure { body, .. } => first_member(&body.result),
+        _ => None,
+    }
+}
+
+/// A member of a value that is not a part of it (`_NOT_A_SUBPART`).
+const NOT_A_SUBPART: &[&str] =
+    &["front", "back", "origin", "pos", "normal", "axis", "up", "right", "x", "y", "z"];
 
 /// What a `finish` target can name: the parts of the shape, and the expression of
 /// each `surface` and `let` (`finish_bindings`, `evaluator.py`).
@@ -5781,6 +5966,58 @@ impl<'a> FinishNames<'a> {
             name = next;
         }
         Some(first)
+    }
+
+    /// `_finish_subpart`: `body` for a selector on `bank.body`, the member of the array or
+    /// the instance that [`FinishNames::owner`] names (AF-108).
+    fn subpart<'e>(&self, mut node: &'e Expr) -> Option<&'e str>
+    where
+        'a: 'e,
+    {
+        for _ in 0..16 {
+            let name = first_name(node)?;
+            if self.parts.contains(name) {
+                return first_member(node).filter(|m| !NOT_A_SUBPART.contains(m));
+            }
+            node = self.bindings.get(name)?;
+        }
+        None
+    }
+
+    /// `_region_per_copy`: the owners of `finish (<selector> on bank.body)`, `bank::0__body` and
+    /// so on, one region finish for each copy (AF-108). None for another target, and for a
+    /// member that names no part (a port of the instance): that region stays on `bank`.
+    fn copies_of(&self, subject: &Expr, target: &Value, part_ids: &[String]) -> Vec<String> {
+        let (Some("region"), Some(array)) = (target[0].as_str(), target[1].as_str()) else {
+            return Vec::new();
+        };
+        let Some(sub) = self.subpart(self.host(subject)) else { return Vec::new() };
+        let of = |id: &&String| {
+            id.strip_prefix(array)
+                .and_then(|rest| rest.strip_prefix("::"))
+                .is_some_and(|rest| rest == sub || rest.ends_with(&format!("__{sub}")))
+        };
+        part_ids.iter().filter(of).cloned().collect()
+    }
+
+    /// `_finish_host`: the `on` of the selector, also through the name of a `surface` and
+    /// through a mark.
+    fn host<'e>(&self, mut node: &'e Expr) -> &'e Expr
+    where
+        'a: 'e,
+    {
+        for _ in 0..16 {
+            node = match &node.kind {
+                ExprKind::Name(n) if self.bindings.contains_key(n.as_str()) => {
+                    self.bindings[n.as_str()]
+                }
+                ExprKind::Clause { word, arg, .. } if word == "on" => arg,
+                // `disc(r) on S @ (u, v)`: the coordinate is outside of the clause
+                ExprKind::At(base, _) if matches!(base.kind, ExprKind::Clause { .. }) => base,
+                _ => break,
+            };
+        }
+        node
     }
 }
 
@@ -5876,6 +6113,13 @@ fn finish_target(
         // part"). `_finish_target`'s `faces … from` branch.
         ExprKind::Clause { word, head, arg } if word == "from" && is_faces_head(head) => {
             faces_from_region(arg, env)
+        }
+        // `s |> faces(…)`
+        ExprKind::Pipe(l, r) if matches!(r.kind, ExprKind::Call { .. } | ExprKind::Clause { .. }) => {
+            match crate::eval::piped_call(l, r) {
+                Some(call) => finish_target(&call, names, env, reliefs, src),
+                None => whole(subject),
+            }
         }
         ExprKind::Call { .. } => match selector_region(subject, None, subject, names, env) {
             Some(t) => t,
@@ -6016,21 +6260,41 @@ fn is_faces_head(head: &Expr) -> bool {
 /// NARROWS to X's faces facing N — the grammar binds `normal:`/`axis:` to the
 /// operand call, so peel it off (bare operand = geo, arg = narrow family). Owner
 /// is None ("search every part").
+///
+/// `faces from X(made: bevel)` keeps the faces that a bevel made on X, and the two
+/// filters combine.
 fn faces_from_region(from_expr: &Expr, env: &mut Env) -> (Value, i64) {
     let mut narrow: Option<[f64; 3]> = None;
+    let mut made: Option<&str> = None;
     let operand: &Expr = match &from_expr.kind {
         ExprKind::Call { head, named, .. } => {
             let get = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+            made = made_word(get("made"));
             match get("normal").or_else(|| get("axis")) {
                 Some(e) => {
                     narrow = Some(sel_vec(e, env));
                     head.as_ref()
                 }
+                None if made.is_some() => head.as_ref(),
                 None => from_expr,
             }
         }
         _ => from_expr,
     };
+    (json!(["region", Value::Null, provenance(operand, made, narrow, env)]), 3)
+}
+
+/// The word of `made:`. The checker refuses a word that is not in `select::MADE_BY`.
+fn made_word(e: Option<&Expr>) -> Option<&str> {
+    match &e?.kind {
+        ExprKind::Name(w) => Some(w),
+        _ => None,
+    }
+}
+
+/// The selector for the faces that `operand` contributed. The key `made` is on the
+/// wire only when the source has the filter.
+fn provenance(operand: &Expr, made: Option<&str>, narrow: Option<[f64; 3]>, env: &mut Env) -> Value {
     let geo = match env.eval(operand).ok().and_then(|v| v.geo().ok()) {
         Some(g) => serde_json::to_value(&g).unwrap_or(Value::Null),
         None => Value::Null,
@@ -6039,7 +6303,10 @@ fn faces_from_region(from_expr: &Expr, env: &mut Env) -> (Value, i64) {
     if let Some(nn) = narrow {
         sel["normal"] = json!([nn[0], nn[1], nn[2]]);
     }
-    (json!(["region", Value::Null, sel]), 3)
+    if let Some(by) = made {
+        sel["made"] = json!(by);
+    }
+    sel
 }
 
 /// Classify a surface-selector `Call` (`call`) with an optional `on` host
@@ -6072,8 +6339,17 @@ fn selector_region(
     // `vocab.SURFACE_SELECTORS` table (`evaluator.py:5018`), and `faces` is NOT in
     // that table — so without the branch the selector fell through to the whole-part
     // fallback and repainted the entire solid.
+    // `faces(s, made: bevel)` is `faces from s(made: bevel)` on the part that holds `s`.
     if h == "faces" {
-        let normal_e = named_get("normal")?;
+        if let Some(by) = made_word(named_get("made")) {
+            let ExprKind::Call { pos, .. } = &call.kind else { return None };
+            let narrow = named_get("normal").map(|e| sel_vec(e, env));
+            let sel = provenance(pos.first()?, Some(by), narrow, env);
+            // the operand of a boolean is no part, and any part can hold its faces
+            let part = owner().filter(|o| names.parts.contains(o));
+            return Some((json!(["region", part, sel]), 3));
+        }
+        let normal_e = named_get("normal").or_else(|| named_get("axis"))?;
         let n = sel_vec(normal_e, env);
         let sel = json!({ "kind": "normal", "normal": [n[0], n[1], n[2]], "family": true });
         return Some((json!(["region", owner(), sel]), 3));
@@ -6347,6 +6623,8 @@ fn shape_finishes(
     body: &[Stmt],
     env: &mut Env,
     seat_mats: &HashMap<String, Mat4>,
+    // The parts of the assembly, for a region on `bank.body`.
+    part_ids: &[String],
     src: &str,
 ) -> Result<Vec<Geo>, String> {
     let names = FinishNames::of(body);
@@ -6413,6 +6691,7 @@ fn shape_finishes(
                 None => continue,
             },
         };
+        env.check_calls(subject)?;
         let (mut target, specificity) = crate::instance_records::suspended(|| {
             finish_target(subject, &names, env, &reliefs, src)
         });
@@ -6420,14 +6699,23 @@ fn shape_finishes(
         // attach seat into a charted plane. Gated on the shape carrying an
         // `attach` at all — `seat_mats` is empty otherwise, exactly like the
         // reference's `if any(isinstance(s, A.AttachStmt) …)` guard.
-        seat_finish_region(&mut target, seat_mats);
-        out.push(Geo::Finish {
+        if let Some(mat) = target.get(1).and_then(Value::as_str).and_then(|o| seat_mats.get(o)) {
+            pose_finish_region(&mut target, mat);
+        }
+        let owners = names.copies_of(subject, &target, part_ids);
+        let finish = |target: Value| Geo::Finish {
             target,
-            material: Some(Box::new(mat)),
+            material: Some(Box::new(mat.clone())),
             uv: uv.clone().unwrap_or_default(),
             specificity,
-            cycle,
-        });
+            cycle: cycle.clone(),
+        };
+        for own in &owners {
+            out.push(finish(json!(["region", own, target[2]])));
+        }
+        if owners.is_empty() {
+            out.push(finish(target));
+        }
     }
     Ok(out)
 }
@@ -6621,6 +6909,13 @@ impl<'a> StampScope<'a> {
         })
     }
 
+    /// Does a closure binder own `name` at `at`? A binder hides a shape of the same name:
+    /// `peg` is the element in `map(…) of { peg -> peg |> move(d) }`.
+    fn is_binder(&self, name: &str, at: Scope) -> bool {
+        let Scope::Locals(n) = at else { return false };
+        self.levels[..n / 2].iter().any(|(binders, _)| binders.iter().any(|(b, _)| b == name))
+    }
+
     /// The value of the PART `name` of this shape, unless a name of a block hides it.
     fn part_of(&self, name: &str, at: Scope) -> Option<&'a Expr> {
         let Scope::Locals(n) = at else { return None };
@@ -6783,7 +7078,8 @@ fn instance_of<'a>(
     transforms.reverse(); // eval order: innermost (nearest the base) first
     if let ExprKind::Call { head, pos, named } = &cur.kind {
         if let ExprKind::Name(n) = &head.kind {
-            if let Some(sub_body) = sibling_shape(home.program, n) {
+            let shape = sibling_shape(home.program, n).filter(|_| !scope.is_binder(n, at));
+            if let Some(sub_body) = shape {
                 return Some(InstanceRef {
                     sub_name: n,
                     sub_body,
@@ -6817,7 +7113,8 @@ fn instance_of<'a>(
     // widget`) — the reference value-instances a plain shape reference to its
     // Group{rig}. No args → empty named/pos (params fall to their defaults).
     if let ExprKind::Name(n) = &cur.kind {
-        if let Some(sub_body) = sibling_shape(home.program, n) {
+        let shape = sibling_shape(home.program, n).filter(|_| !scope.is_binder(n, at));
+        if let Some(sub_body) = shape {
             return Some(InstanceRef {
                 sub_name: n,
                 sub_body,
@@ -6848,36 +7145,45 @@ fn instance_of<'a>(
     None
 }
 
-/// The `Mat4`s of an instance's pose, one per `_apply_mat` step of the reference:
-/// an `about:` rotation is three. `Env::apply_transform` poses a stand-in value,
-/// so an instance reads each argument as any other subject does, and the steps
-/// are the `Xf` layers it wrote. The stand-in holds the parts of `sub` only when
-/// a rotation measures the subject (`about: center`). A pipe that is not a pose (a
-/// fold like `bevel` drops the rig) gives no step — out of the unseated subset.
-fn pose_mats(
-    transforms: &[(&Expr, Scope)],
-    sub: &AssetIR,
-    env: &mut Env,
-) -> Result<Vec<Mat4>, String> {
-    let measured = |(t, _): &(&Expr, Scope)| match &t.kind {
+/// Is this pipe a pose, which keeps the members of its subject?
+fn is_pose(t: &Expr) -> bool {
+    let head = match &t.kind {
+        ExprKind::Name(id) => Some(id.as_str()),
+        _ => call_head_name(t),
+    };
+    matches!(head, Some("move" | "rotx" | "roty" | "rotz" | "rotate" | "scale" | "align"))
+}
+
+/// Does one of the pipes measure its subject (`rotate(…, about: center)`)?
+fn measures_subject(transforms: &[(&Expr, Scope)]) -> bool {
+    transforms.iter().any(|(t, _)| match &t.kind {
         ExprKind::Call { named, .. } => named.iter().any(|(k, e)| {
             k == "about" && matches!(&e.kind, ExprKind::Name(n) if n == "center" || n == "centre")
         }),
         _ => false,
-    };
+    })
+}
+
+/// The `Mat4`s of an instance's pose, one per `_apply_mat` step of the reference:
+/// an `about:` rotation is three. `Env::apply_transform` poses a stand-in value,
+/// so an instance reads each argument as any other subject does, and the steps
+/// are the `Xf` layers it wrote. The stand-in holds `parts` only when
+/// a rotation measures the subject (`about: center`). A pipe that is not a pose (a
+/// fold like `bevel` drops the rig) gives no step — out of the unseated subset.
+fn pose_mats(
+    transforms: &[(&Expr, Scope)],
+    parts: &[PartNode],
+    env: &mut Env,
+) -> Result<Vec<Mat4>, String> {
     let mut items: Vec<Geo> = Vec::new();
-    if transforms.iter().any(measured) {
-        for p in &sub.parts {
+    if measures_subject(transforms) {
+        for p in parts {
             items.push(serde_json::from_value(p.geo.clone()).map_err(|e| e.to_string())?);
         }
     }
     let mut v = Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: Vec::new() }));
     for (t, at) in transforms {
-        let head = match &t.kind {
-            ExprKind::Name(id) => Some(id.as_str()),
-            _ => call_head_name(t),
-        };
-        if let Some("move" | "rotx" | "roty" | "rotz" | "rotate" | "scale" | "align") = head {
+        if is_pose(t) {
             v = env.in_scope(*at, |env| env.apply_transform(v, t))?;
         }
     }
@@ -6897,16 +7203,6 @@ fn pose_mats(
     Ok(mats)
 }
 
-/// Push a point through the pose transforms in order (`_pose_rig` pivot law:
-/// full transform, applied per pipe so the numerics match the reference exactly).
-fn pose_point(mats: &[Mat4], p: [f64; 3]) -> [f64; 3] {
-    mats.iter().fold(p, |acc, m| m.xform_point(acc))
-}
-/// Push a direction through the pose transforms by its law (hinge axis =
-/// pseudovector `det·M·axis`, slide/travel direction = plain vector).
-fn pose_dir(mats: &[Mat4], v: [f64; 3], law: DirLaw) -> [f64; 3] {
-    mats.iter().fold(v, |acc, m| m.xform_dir(acc, law))
-}
 /// Wrap a geo value in one `Xf` per pose transform, innermost first (so the
 /// outermost transform is the outer `Xf` — matching the reference's per-pipe
 /// `_apply_mat` nesting exactly, NOT a single composed matrix). Every `Xf` is a
@@ -7240,6 +7536,22 @@ fn harvest_copy(
             _ => None,
         })
         .collect();
+    let params = sem::param_names(sub_body);
+    let given: Vec<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
+    let dofs = if given.iter().all(|k| params.contains(k)) {
+        HashSet::new()
+    } else {
+        sem::shape_drivable(sub_body)
+    };
+    let dofs: Vec<&str> =
+        given.iter().copied().filter(|k| dofs.contains(*k) && !params.contains(k)).collect();
+    let call = crate::signatures::UserCall {
+        kind: "shape", name: sub_name, params: &params, by_name: &dofs, npos: pos.len(),
+        named: &given, words: &[],
+    };
+    if let Some(msg) = crate::signatures::fn_args_error(&call) {
+        return Err(format!("E-ARG: {msg}"));
+    }
     let mut bind: Params = BTreeMap::new();
     let mut parent_refs: HashMap<String, BTreeSet<String>> = HashMap::new();
     let sub_params: Vec<(&str, Option<&str>, Option<&Expr>)> = sub_body
@@ -7330,7 +7642,7 @@ fn harvest_copy(
     let imports = Imports::load(program, home.base_dir, home.resolver);
 
     // 3. the pose = the pipe transforms (with the index bound) then `extra_mats`.
-    let mut mats = pose_mats(&inst.transforms, &sub, parent_env)?;
+    let mut mats = pose_mats(&inst.transforms, &sub.parts, parent_env)?;
     // The BODY transforms alone — the frame `_stamp_frames` reads the copy's port
     // in (`val = body_at(idx, f)` is posed by its own pipe and by nothing else).
     let body_mats = mats.clone();
@@ -7445,30 +7757,42 @@ fn harvest_copy(
         } else {
             DirLaw::Vector
         };
-        let a0 = [sj.axis[0], sj.axis[1], sj.axis[2]];
-        let pivot = pose_point(&mats, [sj.pivot[0], sj.pivot[1], sj.pivot[2]]);
-        let axis = pose_dir(&mats, a0, law);
+        // One pose at a time, as `_pose_rig` does. The f64 values are lowered from the
+        // exact record after EACH pose, so a later inexact one starts from them.
+        let mut pivot = [sj.pivot[0], sj.pivot[1], sj.pivot[2]];
+        let mut axis = [sj.axis[0], sj.axis[1], sj.axis[2]];
         let mut rest = sj.rest;
         let mut domain = sj.domain.clone();
-        let mut stretched: Option<f64> = None;
-        if sj.kind == "slide" {
-            let (ol, nl) = (norm(&sj.axis), norm(&axis));
-            if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
-                let k = nl / ol;
-                rest = sj.rest * k;
-                stretched = Some(k);
-                if let Some(d) = &domain {
-                    domain = Some(vec![d[0] * k, d[1] * k]);
+        let mut lanes = sj.lanes.clone();
+        let mut jx = JointX::from_wire(sj.x.as_ref());
+        for m in &mats {
+            let turned = m.xform_dir(axis, law);
+            let mut stretched = None;
+            if sj.kind == "slide" {
+                let (ol, nl) = (norm(&axis), norm(&turned));
+                if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
+                    let k = nl / ol;
+                    rest *= k;
+                    stretched = Some(k);
+                    domain = domain.map(|d| vec![d[0] * k, d[1] * k]);
                 }
             }
-        }
-        // the exact record rides the instance pose (`_pose_rig`, per pipe)
-        let sx = JointX::from_wire(sj.x.as_ref());
-        let jx = sx.as_ref().map(|jx| pose_joint_x(&mats, law, jx, stretched.is_some()));
-        let mut lanes = sj.lanes.clone();
-        if let Some(k) = stretched.filter(|_| !lanes.is_empty()) {
-            let exact = sx.as_ref().zip(jx.as_ref()).and_then(|(o, n)| exact_stretch(&o.axis, &n.axis));
-            stretch_lanes(&mut lanes, k, exact.as_ref());
+            pivot = m.xform_point(pivot);
+            let new = jx.as_ref().map(|x| {
+                pose_joint_x(std::slice::from_ref(m), law, x, stretched.is_some())
+            });
+            if let Some(k) = stretched.filter(|_| !lanes.is_empty()) {
+                let exact =
+                    jx.as_ref().zip(new.as_ref()).and_then(|(o, n)| exact_stretch(&o.axis, &n.axis));
+                stretch_lanes(&mut lanes, k, exact.as_ref());
+            }
+            axis = turned;
+            if let Some(x) = &new {
+                pivot = x.pivot.as_ref().map_or(pivot, XN::lower3);
+                axis = x.axis.as_ref().map_or(axis, XN::lower3);
+                rest = x.rest.as_ref().map_or(rest, |r| r.lower());
+            }
+            jx = new;
         }
         // a travel curve rides the instance pose too: the pieces bake through
         // it exactly as the polyline used to ride it point by point. A pose that
@@ -7550,7 +7874,8 @@ fn harvest_copy(
     // No seat map for a harvested sub-shape: seating an INSTANCE's own parts is
     // C4b, and `harvest_*` never runs the attach pass, so its finish planes are
     // un-seated here exactly as they are today.
-    let sub_fin = shape_finishes(sub_body, &mut sub_env, &HashMap::new(), src)?;
+    let sub_ids: Vec<String> = sub.parts.iter().map(|p| p.id.clone()).collect();
+    let sub_fin = shape_finishes(sub_body, &mut sub_env, &HashMap::new(), &sub_ids, src)?;
     let mut finishes = propagated_finishes(&sub_fin, sub_body)
         .iter()
         .map(|f| serde_json::to_value(ns_finish(f, &ns)).map_err(|e| e.to_string()))
@@ -7584,6 +7909,19 @@ fn harvest_copy(
     for gf in &sub.finishes[..grandchild] {
         let f: Geo = serde_json::from_value(gf.clone()).map_err(|e| e.to_string())?;
         finishes.push(serde_json::to_value(ns_finish(&f, &ns_keep)).map_err(|e| e.to_string())?);
+    }
+    // The regions are in the frame of the sub-shape, and `mats` moves its parts (AF-234).
+    let copy = prefix.strip_suffix("__").or_else(|| prefix.strip_suffix("::"));
+    for f in &mut finishes {
+        let target = &mut f["target"];
+        if let (Some(copy), true) = (copy, target[1].is_null() && target[2]["normal"].is_array()) {
+            // the normal of a narrowed `faces from X` is that of ONE copy or instance, so the
+            // search for the faces stays in it (`_ns_finish`)
+            target[1] = json!(copy);
+        }
+        for m in &mats {
+            pose_finish_region(target, m);
+        }
     }
 
     // `local_owner` (`evaluator.py:4426`): the sub-rig's `part_owner` dict, re-keyed
@@ -7804,6 +8142,7 @@ fn harvest_instance(
 /// A closure's declared binders — `(name, author-declared sort)` in order.
 type Binders<'a> = &'a [(String, Option<String>)];
 
+#[derive(Clone)]
 struct CombinatorRef<'a> {
     head: &'a Expr,
     /// The scope that the combinator is written in.
@@ -7823,6 +8162,9 @@ struct CombinatorRef<'a> {
     elems: Vec<&'a Expr>,
     /// The part whose value this is — see [`InstanceRef::reuses`].
     reuses: Option<&'a str>,
+    /// The pipes that move the whole layout, `(ring(…) of { m() }) |> move(d)`, in
+    /// the order of evaluation, each with its scope.
+    pose: Vec<(&'a Expr, Scope)>,
 }
 
 impl<'a> CombinatorRef<'a> {
@@ -7858,7 +8200,19 @@ fn combinator_of<'a>(
     home: ShapeHome<'a>,
     imports: &'a Imports<'a>,
 ) -> Option<CombinatorRef<'a>> {
-    let (value, at, reuses) = scope.follow_parts(value, at);
+    let (mut value, mut at, mut reuses) = scope.follow_parts(value, at);
+    let mut pose = Vec::new();
+    while let ExprKind::Pipe(l, r) = &value.kind {
+        // a pipe that is not a pose folds the copies, so the value is no layout
+        if !is_pose(r) {
+            return None;
+        }
+        pose.push((r.as_ref(), at));
+        let deeper;
+        (value, at, deeper) = scope.follow_parts(l, at);
+        reuses = deeper.or(reuses);
+    }
+    pose.reverse();
     let ExprKind::Clause { word, head, arg } = &value.kind else {
         return None;
     };
@@ -7892,12 +8246,10 @@ fn combinator_of<'a>(
                 while let ExprKind::Pipe(l, _) = &frame.kind {
                     (frame, fat) = scope.follow(l, fat);
                 }
-                if !matches!(call_head_name(frame), Some("radial") | Some("ring")) {
-                    return None;
-                }
-                // an `on S` host makes it a chart layout — radial/ring on-chart is
-                // Slice 3, so still out of scope.
-                if let ExprKind::Clause { .. } = &frame.kind {
+                // `<layout>`, or `<layout> … on S`; another clause lays no frames
+                let bare = !matches!(&frame.kind, ExprKind::Clause { .. })
+                    && matches!(call_head_name(frame), Some("radial" | "ring" | "linear" | "grid"));
+                if !bare && chart_mount_of(frame).is_none() {
                     return None;
                 }
             }
@@ -7935,7 +8287,7 @@ fn combinator_of<'a>(
     }) {
         return None;
     }
-    Some(CombinatorRef { head, at, scope: inner, index_name, params: binders, elems, reuses })
+    Some(CombinatorRef { head, at, scope: inner, index_name, params: binders, elems, reuses, pose })
 }
 
 /// The frame-generating call inside a `place (<frames>)`.
@@ -7974,6 +8326,7 @@ pub(crate) fn combinator_stamps_ctx(
     skips: &mut Vec<String>,
     ctx: &mut Option<StampSeatCtx>,
 ) -> Result<Vec<Mat4>, String> {
+    crate::eval::check_signature(head, 0)?;
     if let Some((name, surf, comb_call)) = chart_mount_of(head) {
         return chart_stamps(name, surf, comb_call, env, skips, ctx);
     }
@@ -7991,7 +8344,7 @@ pub(crate) fn combinator_stamps_ctx(
             let frame = place_frame_call(head).ok_or("place needs a frame set")?;
             match env.eval(frame)? {
                 Val::FrameSet(mats) => Ok(mats),
-                other => Err(format!("place expects a FrameSet, got {other:?}")),
+                other => Err(format!("`place` needs a layout (`ring`, `grid`, `linear`), and this is {}", other.noun())),
             }
         }
         // bare `grid` (centered Cartesian, identity roll) and bare `ring`/`radial`
@@ -7999,7 +8352,7 @@ pub(crate) fn combinator_stamps_ctx(
         // and radial produce IDENTICAL frames (both → `_frames_ring`, face_out).
         Some("grid") => grid_stamps(head, env),
         Some("ring") | Some("radial") => radial_stamps(head, env),
-        other => Err(format!("unsupported combinator {other:?}")),
+        _ => Err(format!("`{}` lays no copies", crate::sem::render_expr(head))),
     }
 }
 
@@ -8218,12 +8571,12 @@ fn grid_gapx(head: &Expr, env: &mut Env) -> Result<[Num; 3], String> {
             if t.len() < 2 { Num::int(0) } else { t.num(1) },
             Num::int(0),
         ],
-        Some(other) => return Err(format!("grid gap must be a scalar or tuple, got {other:?}")),
+        Some(other) => return Err(format!("the `gap:` of `grid` is a number or (gx, gy), and this is {}", other.noun())),
     })
 }
 
 /// A primitive arg by position OR colon-name (`_parg`) as a scalar, else default.
-fn call_arg(call: &Expr, i: usize, name: &str, default: f64, env: &mut Env) -> Result<f64, String> {
+pub(crate) fn call_arg(call: &Expr, i: usize, name: &str, default: f64, env: &mut Env) -> Result<f64, String> {
     let ExprKind::Call { pos, named, .. } = &call.kind else {
         return Ok(default);
     };
@@ -8728,7 +9081,7 @@ pub(crate) fn chart_mark_coords(
         "grid" => chart_layout_grid(comb_call, ch, env)?,
         "linear" => chart_layout_linear(comb_call, ch, env)?,
         "ring" | "radial" => chart_layout_ring_radial(head_name, comb_call, ch, env)?,
-        other => return Err(format!("`{other} on S` chart layout is not ported")),
+        other => return Err(format!("`{other} … on S` lays no copies on a surface")),
     };
     for &(u, v, _th) in &coords {
         crate::eval::require_finite_uv(u, v)?;
@@ -9031,8 +9384,36 @@ fn harvest_comb_level(
     // is reported ahead of any layout fault.
     let by_port = stamp_by_port(comb.head)?;
     let mut seat_ctx: Option<StampSeatCtx> = None;
-    let stamps = combinator_stamps_ctx(comb.head, parent_env, skips, &mut seat_ctx)?;
     let head = call_head_name(comb.head).unwrap_or("place");
+    // `chain` is a fold (`_call_chain`): the base of copy `i` is at the top of copy
+    // `i − 1`, so its stamps come one at a time, from the measured extent of each body.
+    let is_chain = head == "chain";
+    let (mut stamps, count, gap) = if is_chain {
+        crate::eval::check_signature(comb.head, 0)?;
+        let count = call_arg(comb.head, 0, "count", 0.0, parent_env)?.round_ties_even() as i64;
+        vocab::check_copies("chain", &[count])?;
+        let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, parent_env)?;
+        (Vec::new(), count.max(0) as usize, gap)
+    } else {
+        let stamps = combinator_stamps_ctx(comb.head, parent_env, skips, &mut seat_ctx)?;
+        let count = stamps.len();
+        (stamps, count, 0.0)
+    };
+    let mut acc_z = 0.0f64; // the top of the chain so far, a naive sum as in the reference
+    let mut prev_leaf: Option<String> = None; // the leaf joint of the previous link
+    // The pipes on the layout come after its stamps and before the outer level.
+    let mut posed: Vec<Mat4> = Vec::new();
+    if !comb.pose.is_empty() {
+        let mut subject = Vec::new();
+        if measures_subject(&comb.pose) {
+            let bare = CombinatorRef { pose: Vec::new(), ..comb.clone() };
+            subject = measured_parts(&bare, st_name, home, imports, parent_env, parent_body)?;
+        }
+        posed = pose_mats(&comb.pose, &subject, parent_env)?;
+    }
+    let pose = posed.clone();
+    posed.extend_from_slice(enclosing);
+    let enclosing = posed.as_slice();
     let (mut total, mut seen) = (0, out.len());
     // count what the last copy added, before the next one starts
     let mut count_new = |out: &[HarvestCopy]| {
@@ -9040,10 +9421,38 @@ fn harvest_comb_level(
         seen = out.len();
         vocab::check_nested_copies(head, total)
     };
-    for (idx, stamp) in stamps.iter().enumerate() {
+    for idx in 0..count {
         count_new(out)?;
+        let first = out.len();
+        if is_chain {
+            comb.scope.open(idx as i64, home, imports, parent_env)?;
+            let body = comb.body_at(idx);
+            let bb = if let Some(inner) = combinator_of(body, &comb.scope, here, home, imports) {
+                let parts = parent_env.in_scope(inner.at, |env| {
+                    measured_parts(&inner, st_name, home, imports, env, parent_body)
+                })?;
+                parts_aabb(&parts, &[])?
+            } else {
+                let inst = instance_of(body, &comb.scope, here, home, imports)
+                    .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
+                measure_copy_aabb(&inst, parent_env)?
+            };
+            StampScope::close(parent_env);
+            let (zmin, zmax) = bb.map(|(lo, hi)| (lo[2], hi[2])).unwrap_or((0.0, 0.0));
+            stamps.push(Mat4::translate([0.0, 0.0, acc_z - zmin]));
+            acc_z += (zmax - zmin) + gap;
+        }
+        let stamp = &stamps[idx];
         let level_prefix = format!("{prefix}{idx}__");
-        let level_mid = format!("{mid_prefix}{idx}__");
+        // A BINDER-FREE `mirror` evaluates its body ONCE and gives both sides the one
+        // material (`_call_mirror`), a nested layout included; every other stamper, and
+        // a `mirror` WITH a binder, evaluates per copy (`_stamp_frames`).
+        let is_mirror = call_head_name(comb.head) == Some("mirror");
+        let level_mid = if is_mirror && comb.index_name.is_none() {
+            mid_prefix.to_string()
+        } else {
+            format!("{mid_prefix}{idx}__")
+        };
         let mut mats = vec![stamp.clone()];
         mats.extend_from_slice(enclosing);
         // The instance record for this copy. Two `mirror` rules ride here:
@@ -9053,30 +9462,25 @@ fn harvest_comb_level(
         //    per-copy context to explain.
         //  * a `mirror` REFLECTS rather than laying frames down, so its record
         //    carries no generated frame — as `chain`'s does not.
-        let is_mirror = call_head_name(comb.head) == Some("mirror");
         let records = !(is_mirror && comb.index_name.is_none());
         let _rec_copy = records.then(|| {
             let mut prov = record_provider(
                 comb.head,
-                comb.params,
+                // a chain binds its first binder only
+                if is_chain { comb.params.get(..1).unwrap_or(&[]) } else { comb.params },
                 idx as i64,
                 &crate::instance_records::AuthoringFile {
                     src: home.src.into(),
                     path: None,
                 },
-                stamps.len(),
+                count,
                 false,
             );
-            prov.frame = (!is_mirror).then(|| crate::instance_records::frame_axes(stamp));
+            prov.frame = (!is_mirror && !is_chain).then(|| crate::instance_records::frame_axes(stamp));
             crate::instance_records::copy_scope(idx as i64, prov)
         });
         comb.scope.open(idx as i64, home, imports, parent_env)?;
         if let Some(inner) = combinator_of(comb.body_at(idx), &comb.scope, here, home, imports) {
-            // `chain` is a sequential fold with its own harvest (cross-copy leaf
-            // wiring + measured extents); nesting one is not ported.
-            if call_head_name(inner.head) == Some("chain") {
-                return Err("a nested `chain` combinator is not ported".into());
-            }
             if let Some(port) = by_port {
                 // A nested combinator body namespaces its ports per inner copy
                 // (`0__foot`), so the outer `by:` names nothing. The reference
@@ -9105,6 +9509,9 @@ fn harvest_comb_level(
             crate::instance_records::set_placement(
                 crate::instance_records::frame_axes(stamp),
             );
+            if is_chain {
+                ride_previous(&mut out[first..], &mut prev_leaf);
+            }
             continue;
         }
         let inst = instance_of(comb.body_at(idx), &comb.scope, here, home, imports)
@@ -9126,28 +9533,75 @@ fn harvest_comb_level(
             parent_body,
             None,
             seat.as_ref(),
-            // A BINDER-FREE `mirror` evaluates its body ONCE and gives both sides
-            // the one material (`_call_mirror`, evaluator.py:3857); every other
-            // stamper — and a `mirror` WITH a binder — evaluates per copy
-            // (`_stamp_frames`). So the shared case scopes to the BLOCK and the
-            // per-copy case to the copy.
             // A copy of a PART has the materials of that part.
             &match inst.reuses {
                 Some(p) => format!("{p}::"),
-                None if is_mirror && comb.index_name.is_none() => mid_prefix.to_string(),
                 None => level_mid,
             },
             ask,
         )?;
         StampScope::close(parent_env);
-        copy.stamp = Some(stamp.clone());
+        // A pose of the layout rebases the stamp, `Mi → A·Mi·A⁻¹` (`_apply_mat`).
+        copy.stamp = Some(
+            pose.iter().fold(stamp.clone(), |mi, a| a.matmul(&mi).matmul(&a.inverse())),
+        );
         // `harvest_copy` already wrote the pose it applied (the `by:` seat when
         // the site carries one); this is the plain-stamp fallback and is a no-op
         // after it.
         crate::instance_records::set_placement(crate::instance_records::frame_axes(stamp));
         out.push(copy);
+        if is_chain {
+            ride_previous(&mut out[first..], &mut prev_leaf);
+        }
     }
     count_new(out)
+}
+
+/// The root joints of this link ride the leaf joint of the previous link
+/// (`_call_chain`). The leaf is read first, so that it is the leaf of its own tree.
+fn ride_previous(link: &mut [HarvestCopy], prev_leaf: &mut Option<String>) {
+    let joints: Vec<JointNode> = link.iter().flat_map(|c| c.joints.iter().cloned()).collect();
+    let leaf = leaf_joint(&joints);
+    if let Some(prev) = prev_leaf {
+        for j in link.iter_mut().flat_map(|c| c.joints.iter_mut()) {
+            if j.parent.is_none() {
+                j.parent = Some(prev.clone());
+            }
+        }
+    }
+    *prev_leaf = leaf;
+}
+
+/// The parts of a layout in its own frame, for a reader that measures it before the
+/// harvest. The pass makes no instance record, and it writes no skip row.
+fn measured_parts(
+    comb: &CombinatorRef,
+    st_name: &str,
+    home: ShapeHome<'_>,
+    imports: &Imports<'_>,
+    env: &mut Env,
+    parent_body: &[Stmt],
+) -> Result<Vec<PartNode>, String> {
+    let mut out = Vec::new();
+    let prefix = format!("{st_name}::");
+    crate::instance_records::suspended(|| {
+        harvest_comb_level(
+            st_name, &prefix, &prefix, comb, &[], home, imports, env, parent_body, &mut out,
+            &mut Vec::new(), None,
+        )
+    })?;
+    Ok(out.into_iter().flat_map(|c| c.parts).collect())
+}
+
+/// The bounds of `parts`, posed by `mats`.
+fn parts_aabb(parts: &[PartNode], mats: &[Mat4]) -> Result<Option<Aabb>, String> {
+    let mut bb: Option<Aabb> = None;
+    for p in parts {
+        let geo: Geo =
+            serde_json::from_value(pose_geo(mats, p.geo.clone())).map_err(|e| e.to_string())?;
+        bb = crate::geom::aabb_union(bb, crate::geom::geo_aabb(&geo));
+    }
+    Ok(bb)
 }
 
 /// A chart-free combinator part `st_name = mirror(axis:…) of { i -> sub(...) |> … }`:
@@ -9324,141 +9778,8 @@ fn measure_copy_aabb(
         inst.home.resolver,
     )?;
     // the body's OWN pipe transforms (index still bound), NOT the chain stamp.
-    let mats = pose_mats(&inst.transforms, &sub, parent_env)?;
-    let mut bb: Option<Aabb> = None;
-    for sp in &sub.parts {
-        let posed = pose_geo(&mats, sp.geo.clone());
-        let geo: Geo = serde_json::from_value(posed).map_err(|e| e.to_string())?;
-        bb = crate::geom::aabb_union(bb, crate::geom::geo_aabb(&geo));
-    }
-    Ok(bb)
-}
-
-/// A chart-free SEQUENTIAL chain `st_name = chain(count:n, gap:g) of { i -> sub(…) }`
-/// — the accumulating tip-to-tail left-fold (`_call_chain`, `evaluator.py:3193`),
-/// distinct from the parallel stampers (`grid`/`mirror`/…). Each copy is laid along
-/// +Z with its base seated at the running top of the stack (stamp = `translate(0, 0,
-/// acc_z − zmin)`, `zmin`/`zmax` from the copy's MEASURED extent), then `acc_z +=
-/// (zmax − zmin) + gap` — a NAIVE `+=` accumulator (no Neumaier). Copy i's ROOT
-/// joints are re-parented onto copy i−1's LEAF joint (`leaf_joint`), yielding the
-/// cross-copy `instance-joint-parent` edges. Otherwise the harvest (per-copy
-/// namespacing, pose, provenance, edge kinds) is exactly `harvest_combinator`.
-#[allow(clippy::too_many_arguments)]
-fn harvest_chain(
-    st_name: &str,
-    value: &Expr,
-    comb: &CombinatorRef,
-    home: ShapeHome<'_>,
-    imports: &Imports<'_>,
-    parent_env: &mut Env,
-    parent_body: &[Stmt],
-    cls: &Classifier,
-    ask: Option<&LaneAsk<'_>>,
-) -> Result<Harvest, String> {
-    // `chain` takes ONE body (the sequential fold has no cycling form).
-    let inst = instance_of(comb.body_at(0), &comb.scope, comb.scope.here(), home, imports)
-        .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
-    let count = call_arg(comb.head, 0, "count", 0.0, parent_env)?.round_ties_even() as i64;
-    vocab::check_copies("chain", &[count])?;
-    let mut total = 0;
-    let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, parent_env)?;
-    let mut parts = Vec::new();
-    let mut joints = Vec::new();
-    let mut finishes = Vec::new();
-    let mut owners: Vec<(String, String)> = Vec::new();
-    let mut seats: Vec<(String, String)> = Vec::new();
-    let mut skips: Vec<String> = Vec::new();
-    let mut acc_z = 0.0f64; // the running top of the laid-down chain (segment bases)
-    let mut prev_leaf: Option<String> = None; // previous copy's leaf joint (namespaced)
-    for idx in 0..count.max(0) {
-        comb.scope.open(idx, home, imports, parent_env)?;
-        // 1. measure this copy's extent, then seat its base at acc_z.
-        let bb = measure_copy_aabb(&inst, parent_env)?;
-        let (zmin, zmax) = bb.map(|(lo, hi)| (lo[2], hi[2])).unwrap_or((0.0, 0.0));
-        let stamp = Mat4::translate([0.0, 0.0, acc_z - zmin]);
-        // 2. harvest the copy posed by that stamp.
-        let prefix = format!("{st_name}::{idx}__");
-        // The instance record for this copy. A chain FOLDS — the pose follows the
-        // measured body rather than a laid frame — so it carries NO generated
-        // frame, and only the FIRST binder, which is the one the fold binds.
-        let mut prov = record_provider(
-            comb.head,
-            comb.params.get(..1).unwrap_or(&[]),
-            idx,
-            &crate::instance_records::AuthoringFile { src: home.src.into(), path: None },
-            count.max(0) as usize,
-            false,
-        );
-        prov.frame = None;
-        let _rec_copy = crate::instance_records::copy_scope(idx, prov);
-        let mut c = harvest_copy(
-            st_name,
-            &prefix,
-            &inst,
-            &comb.scope,
-            home.src,
-            std::slice::from_ref(&stamp),
-            parent_env,
-            parent_body,
-            None,
-            None,
-            // `chain` is a sequential fold: the reference evaluates the body per
-            // copy (`_stamp_frames`), so each copy takes its own scope.
-            &match (inst.reuses, comb.reuses) {
-                (Some(p), _) => format!("{p}::"),
-                (None, p) => format!("{}::{idx}__", p.unwrap_or(st_name)),
-            },
-            ask,
-        )?;
-        StampScope::close(parent_env);
-        // 3. cross-copy leaf-joint wire: THIS copy's leaf (computed BEFORE the
-        //    re-parent, so it reflects the copy's own tree), then re-seat this
-        //    copy's ROOT joints onto the previous copy's leaf. Copy 0 keeps roots.
-        let leaf = leaf_joint(&c.joints);
-        if let Some(pl) = &prev_leaf {
-            for j in c.joints.iter_mut() {
-                if j.parent.is_none() {
-                    j.parent = Some(pl.clone());
-                }
-            }
-        }
-        prev_leaf = leaf;
-        crate::instance_records::set_placement(crate::instance_records::frame_axes(&stamp));
-        total += c.copies();
-        vocab::check_nested_copies("chain", total)?;
-        parts.extend(c.parts);
-        joints.extend(c.joints);
-        finishes.extend(c.finishes);
-        owners.extend(c.owners);
-        seats.extend(c.seats);
-        skips.extend(c.skips);
-        // anchors are DROPPED for a combinator (not a resolvable sub-shape call).
-        acc_z += (zmax - zmin) + gap;
-    }
-    // combinator provenance: members inherit the instancing part decl.
-    let part_extra = cls.part_extra(value, st_name, parent_env);
-    let jextra = combinator_joint_extra(cls.part_src.get(st_name).cloned().unwrap_or(Value::Null));
-    for p in &mut parts {
-        p.extra = part_extra.clone();
-    }
-    for j in &mut joints {
-        j.extra = jextra.clone();
-        j.mount = None;
-    }
-    let block = make_block(st_name, &parts, &joints, owners, seats);
-    Ok(Harvest {
-        parts,
-        joints,
-        anchors: Vec::new(),
-        block,
-        finishes,
-        instance: instance_node(st_name, cls),
-        skips,
-        // a stamping combinator's rig namespaces one port record per copy
-        // (`0__hip`) — reading a bare `by:<port>` off it is C4b.
-        ports: None,
-        dist: None,
-    })
+    let mats = pose_mats(&inst.transforms, &sub.parts, parent_env)?;
+    parts_aabb(&sub.parts, &mats)
 }
 
 fn stmt_kind(s: &Stmt) -> &'static str {
@@ -10149,7 +10470,7 @@ mod tests {
              part bolt = disc(0.03) |> extrude(0.06)\n  \
              part platter = disc(0.28) |> extrude(0.04)\n  \
              attach bolt to:(planar(normal: (0,0,1)) on base) at:(0.5, 0.5)\n  \
-             anchor spindle = axis((0,0,0.05), (0,0,0.09))\n  \
+             anchor spindle = axis(segment((0,0,0.05), (0,0,0.09)))\n  \
              joint turn = hinge platter to:spindle -> angle = drive\n}\n";
         let prog = crate::parse(src).unwrap();
         let body = prog
@@ -10506,26 +10827,25 @@ mod tests {
     /// the matrix law directly under an x-mirror (`scale(-1,1,1)`, det = -1).
     #[test]
     fn pose_hinge_axis_is_pseudovector_under_mirror() {
-        use super::{pose_dir, pose_point};
         use crate::mat4::{DirLaw, Mat4};
         let mirror = Mat4::scale([-1.0, 1.0, 1.0]);
         assert_eq!(mirror.linear_det(), -1.0);
         // x-aligned rotation axis stays +x (mirrored wheel still rolls forward),
         // where a plain vector would flip to -x (the anti-mirror bug).
         assert_eq!(
-            pose_dir(std::slice::from_ref(&mirror), [1.0, 0.0, 0.0], DirLaw::Pseudovector),
+            mirror.xform_dir([1.0, 0.0, 0.0], DirLaw::Pseudovector),
             [1.0, 0.0, 0.0]
         );
         assert_eq!(
-            pose_dir(std::slice::from_ref(&mirror), [1.0, 0.0, 0.0], DirLaw::Vector),
+            mirror.xform_dir([1.0, 0.0, 0.0], DirLaw::Vector),
             [-1.0, 0.0, 0.0]
         );
         // a transverse axis DOES flip under the pseudovector law (det·M).
         assert_eq!(
-            pose_dir(std::slice::from_ref(&mirror), [0.0, 1.0, 0.0], DirLaw::Pseudovector),
+            mirror.xform_dir([0.0, 1.0, 0.0], DirLaw::Pseudovector),
             [0.0, -1.0, 0.0]
         );
         // pivots are points — full transform, no det factor.
-        assert_eq!(pose_point(&[mirror], [2.0, 3.0, 0.0]), [-2.0, 3.0, 0.0]);
+        assert_eq!(mirror.xform_point([2.0, 3.0, 0.0]), [-2.0, 3.0, 0.0]);
     }
 }

@@ -1,0 +1,223 @@
+{
+ "_": "The travel samples that the closed `catmull` law (AF-173, RATIFIED 2026-12-29) moves off the pre-D4 wire polyline: the first and the last span of the loop. Each entry has the frozen bits and the bits of the canonical sampling under the law. Written ONCE; it does not regenerate. Read by aitna/test_ir_wire_postfreeze.py::check_path_migration.",
+ "aitna/golden/ir_wire_postfreeze/catmull_elbow_probe.ir.json": {
+  "circulate": {
+   "1": {
+    "closed": [
+     "0x1.fabb44e50c5ebp-2",
+     "0x1.7e32a0663c750p-5",
+     "0x1.c5ac471b47842p-7"
+    ],
+    "premigration": [
+     "0x1.ed0bb6ed67770p-2",
+     "0x1.d86ec17ebaf11p-6",
+     "0x1.192641b328b6ep-7"
+    ]
+   },
+   "2": {
+    "closed": [
+     "0x1.ebc408d8ec95bp-2",
+     "0x1.8f1d3ed527e53p-4",
+     "0x1.e7967caea747ep-6"
+    ],
+    "premigration": [
+     "0x1.d6238da3c2119p-2",
+     "0x1.1bc5586445240p-4",
+     "0x1.5f45e0b4e11dcp-6"
+    ]
+   },
+   "3": {
+    "closed": [
+     "0x1.d45cbbc2b94d9p-2",
+     "0x1.3465e89225312p-3",
+     "0x1.7f822bbecaab8p-5"
+    ],
+    "premigration": [
+     "0x1.bb866e43aa79cp-2",
+     "0x1.e454de7ea5f84p-4",
+     "0x1.313be22e5de15p-5"
+    ]
+   },
+   "4": {
+    "closed": [
+     "0x1.b5c7cd898b2eap-2",
+     "0x1.a272862f5989fp-3",
+     "0x1.0678c0053e2d7p-4"
+    ],
+    "premigration": [
+     "0x1.9d7342edbb59ep-2",
+     "0x1.6191148fd9fd4p-3",
+     "0x1.c044284dfce31p-5"
+    ]
+   },
+   "41": {
+    "closed": [
+     "0x1.ba9003eea209bp-3",
+     "-0x1.adf8f47304039p-2",
+     "-0x1.0a10e02214270p-3"
+    ],
+    "premigration": [
+     "0x1.b785729b280f2p-3",
+     "-0x1.abf1e8e608073p-2",
+     "-0x1.08f5c28f5c290p-3"
+    ]
+   },
+   "42": {
+    "closed": [
+     "0x1.0cdc8754f3776p-2",
+     "-0x1.8f1d3ed527e52p-2",
+     "-0x1.fd36f7e3d1cc2p-4"
+    ],
+    "premigration": [
+     "0x1.07746887a8d65p-2",
+     "-0x1.87e7c06e19b92p-2",
+     "-0x1.f559b3d07c84cp-4"
+    ]
+   },
+   "43": {
+    "closed": [
+     "0x1.3b8f9b13165d3p-2",
+     "-0x1.67cc39ffd60eap-2",
+     "-0x1.d3c89f40a2879p-4"
+    ],
+    "premigration": [
+     "0x1.30ea9e6eeb702p-2",
+     "-0x1.599ae924f227dp-2",
+     "-0x1.c44d013a92a31p-4"
+    ]
+   },
+   "44": {
+    "closed": [
+     "0x1.681ecd4aa10e0p-2",
+     "-0x1.39d5e4a383276p-2",
+     "-0x1.9be4cd7492791p-4"
+    ],
+    "premigration": [
+     "0x1.57e670e2c12adp-2",
+     "-0x1.2435696e58a32p-2",
+     "-0x1.844d013a92a30p-4"
+    ]
+   },
+   "45": {
+    "closed": [
+     "0x1.9147ae147ae14p-2",
+     "-0x1.070a3d70a3d70p-2",
+     "-0x1.599999999999bp-4"
+    ],
+    "premigration": [
+     "0x1.7c28f5c28f5c2p-2",
+     "-0x1.d5c28f5c28f5cp-3",
+     "-0x1.3ae147ae147afp-4"
+    ]
+   },
+   "46": {
+    "closed": [
+     "0x1.b5c7cd898b2e9p-2",
+     "-0x1.a272862f5989cp-3",
+     "-0x1.10f51ac9afe1ep-4"
+    ],
+    "premigration": [
+     "0x1.9d7342edbb59ep-2",
+     "-0x1.6191148fd9fd2p-3",
+     "-0x1.db22d0e560417p-5"
+    ]
+   },
+   "47": {
+    "closed": [
+     "0x1.d45cbbc2b94d8p-2",
+     "-0x1.3465e89225310p-3",
+     "-0x1.8c0ad03d9a955p-5"
+    ],
+    "premigration": [
+     "0x1.bb866e43aa79bp-2",
+     "-0x1.e454de7ea5f86p-4",
+     "-0x1.43c9eecbfb15ap-5"
+    ]
+   },
+   "48": {
+    "closed": [
+     "0x1.ebc408d8ec95cp-2",
+     "-0x1.8f1d3ed527e50p-4",
+     "-0x1.f36262cba7328p-6"
+    ],
+    "premigration": [
+     "0x1.d6238da3c2119p-2",
+     "-0x1.1bc5586445240p-4",
+     "-0x1.758e219652bc8p-6"
+    ]
+   },
+   "49": {
+    "closed": [
+     "0x1.fabb44e50c5ecp-2",
+     "-0x1.7e32a0663c748p-5",
+     "-0x1.cbe61cffeb068p-7"
+    ],
+    "premigration": [
+     "0x1.ed0bb6ed67771p-2",
+     "-0x1.d86ec17ebaf00p-6",
+     "-0x1.2ca57a786c230p-7"
+    ]
+   },
+   "5": {
+    "closed": [
+     "0x1.9147ae147ae14p-2",
+     "0x1.070a3d70a3d71p-2",
+     "0x1.4a3d70a3d70a4p-4"
+    ],
+    "premigration": [
+     "0x1.7c28f5c28f5c2p-2",
+     "0x1.d5c28f5c28f5cp-3",
+     "0x1.28f5c28f5c28fp-4"
+    ]
+   },
+   "6": {
+    "closed": [
+     "0x1.681ecd4aa10e0p-2",
+     "0x1.39d5e4a383277p-2",
+     "0x1.873ffac1d29dcp-4"
+    ],
+    "premigration": [
+     "0x1.57e670e2c12aep-2",
+     "0x1.2435696e58a33p-2",
+     "0x1.6db0dd82fd75cp-4"
+    ]
+   },
+   "7": {
+    "closed": [
+     "0x1.3b8f9b13165d4p-2",
+     "0x1.67cc39ffd60eap-2",
+     "0x1.b9b13165d3996p-4"
+    ],
+    "premigration": [
+     "0x1.30ea9e6eeb703p-2",
+     "0x1.599ae924f227ep-2",
+     "0x1.a8eb463497b73p-4"
+    ]
+   },
+   "8": {
+    "closed": [
+     "0x1.0cdc8754f3775p-2",
+     "0x1.8f1d3ed527e52p-2",
+     "0x1.ddc1e7967caeap-4"
+    ],
+    "premigration": [
+     "0x1.07746887a8d65p-2",
+     "0x1.87e7c06e19b91p-2",
+     "0x1.d53cddd6e04bfp-4"
+    ]
+   },
+   "9": {
+    "closed": [
+     "0x1.ba9003eea209ap-3",
+     "0x1.adf8f4730403bp-2",
+     "0x1.efa2f05a708ecp-4"
+    ],
+    "premigration": [
+     "0x1.b785729b280f3p-3",
+     "0x1.abf1e8e608072p-2",
+     "0x1.ed3d859c8c930p-4"
+    ]
+   }
+  }
+ }
+}

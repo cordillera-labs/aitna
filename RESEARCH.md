@@ -1105,9 +1105,17 @@ order-independent (hoist into `let x: String = …`). Raster only.
 ### A failed image import renders MAGENTA/black missing-texture, not a silent flat colour
 
 EEVEE-only (Workbench flat still shows the base colour). Intentional — a broken
-texture path is loud. The GLB export also reports `W-TEX-IMAGE` with the path (AF-142).
+texture path is loud. `aitna export glb` stops at such an image, and `--force` writes the
+marker (DECISIONS, "An export stops at an image that does not load").
 `bpy.data.images.load` does NOT refuse a file that is not an image: it returns a
 datablock of size (0, 0), so `_load_image` reads the size.
+
+Two decoders read an image in the Rust export. The `image` crate judges a plain image, and
+`png.rs` reads the texels for a composed texture. `png.rs` refused a depth under 8, an
+interlaced file and a side over 4096. The marker that stands for a refused image is a
+PATTERN, so the slot became a SOLID bake (`solid_trees`), and that path dropped the message
+(AF-222). `png.rs` now reads each form of PNG, and a channel with a message never takes the
+solid path. Test a new image form against both decoders (`tests/png_forms.rs`).
 
 ### `scale:` vs `pitch:` and the noise-scale silent no-op
 
@@ -6855,8 +6863,7 @@ A larger tolerance is not the fix. `manifold-rust` 0.9.2 imports an f32 mesh wit
 f64 epsilon (`from_mesh_gl` passes `use_single = false`). With the float32 tolerance set by hand, the crossings and the genus stay the same.
 
 The fix is the frame: `realize.rs::authored_frame` runs the boolean without the turn and
-poses the result. The uniform scale stays inside, because `extrude`, `offset`, `bevel`
-and `shell` hold a length that the matrix does not scale.
+poses the result. The uniform scale stays inside, so that the pose is a rigid motion.
 
 ## One compile for all the keys of a coupled channel: where a param hides (2026-12-28)
 
@@ -7061,6 +7068,39 @@ the table that poses the coupled joints (`tracks`). Four things follow.
 - **A build that stops also stops the motion of the build before it**, because the worker
   drops the older generation. `recompile` clears the badge in its `finally`.
 
+## Three ways that a comparison of the kernels stays green over a defect (2026-12-29)
+
+Each of these hid a real defect until `grammar_freeze/generative*.py` looked for it.
+
+- **Both kernels have it.** `place` of a moved ring moved it twice in both (AF-61). A law
+  finds it: `C(X |> M) = M · C(X)`, with `M` computed outside the language. A pipe on the
+  right side can have the same defect, and then the two sides agree.
+- **The value falls through.** Rust's `apply_mat` returned a sort that it did not know
+  (`other => other`), so a moved Frame stayed where it was (AF-220). Python's `_ev_At` ended
+  in `return base`, so a part of a path was the whole path (AF-225). A last arm that
+  returns its input is a silent no-op: make it an error.
+- **The coverage list is written by hand.** It said 76 of 76, and 45 words of the
+  vocabulary had no program. Two of them (`superfrustum`, `∅`) had no realizer in either
+  kernel, and one (`square`) had none in Rust.
+
+**A pinned count hides one repair and one new defect that cancel.** The generative baseline
+pins SEEDS. A program can hold two defects and show the first one only, so the repair of
+the first MOVES the seed to another key; that is not a new failure.
+
+## `match parg(…) { Ok(v) => …, Err(_) => default }` hides an error in the argument (2026-12-28)
+
+`Env::parg` in `eval.rs` returns `Err` for an argument that is missing AND for one that does not
+evaluate. So the optional tip of `cone(0.5, 1, 1 / 0)` became 0, and the height of `quad(1, 1 / 0)`
+became its width, without a word. `Env::opt_arg` tells the two apart. Use it for every optional
+operand.
+
+## A word that a checker accepts and no kernel reads looks correct in every test (2026-12-28)
+
+`bevel(…, corner: mitre)` was in the spec, the cheatsheet, the checker and two assets, and nothing
+read it. The two kernels agreed, the goldens agreed, and the review was clean, because all of them
+compare one build with another build of the SAME source. Only a pair of sources that differ in
+one argument can show it. `gen_signatures.py` makes that pair for each listed name.
+
 ## Two worktrees that share one cargo target directory can give the wrong binary (2026-12-28)
 
 A build of worktree B with the `CARGO_TARGET_DIR` of worktree A finished at once and gave
@@ -7101,3 +7141,64 @@ cache on the path of a DOF expression must do the same.
 The first value of `joint_rests_begin` goes through the whole compile, with the notes of the
 geometry in it. `PhaseMemo::step` passes that value a second time, so that its record comes
 from a lane like the others.
+
+## One fixed pair of clip planes cannot serve a screw and a racetrack (2026-12-29)
+
+The IDE camera had `near` 0.01 and `far` 100, and it stands 1.6 diagonals from a new model.
+So the full model was behind the far plane when its diagonal was more than about 65 m. The
+IDE said "model ready" and drew an empty view, with no error. The staged preview scaled
+`far` but not `near`, and the depth buffer then drew jagged edges at 1.3 km. The planes now
+follow the camera on each frame (`followClipPlanes` in `ide/src/main.js`).
+
+## A length in a node belongs to the frame of that node (2026-12-28)
+
+Both realizers push the matrix `M` of a transform down to the leaves. The arm of `extrude`,
+`thicken`, `shell`, `offset`, `bevel`, `round`, `smoothmin`, `weld(fillet:)` or `fracture` then
+applies its length to vertices that `M` already moved. That is right only when `M` keeps every
+length. Under a scale, `disc(1) |> extrude(1) |> scale(2)` gave a solid 4 wide and 1 high, while its
+ports, its charts and its box in the value layer were 2 high.
+
+No differential gate saw it, because both kernels had the defect. A METAMORPHIC test sees it: the
+volume of `x |> scale(s)` is `|det S|` times the volume of `x`. Such a law needs no reference.
+
+The fix is at the top of `realize_dispatch`: under a scale, a node that holds a length is built in
+its own frame, and `M` moves the result. A new node that holds a length must go into `holds_length`
+(Rust) and `_holds_length` (Blender). `compose_same_slab_group` has the same test, because it makes
+its extrusion outside the dispatcher.
+
+Do not test for `MᵀM = I`. A frame of a swept tube has unit axes that lean by up to `π/48` (AF-252).
+Such a frame is no scale, and four corpus assets have one.
+
+## Blender clamps a bevel by the inner edges of a flat face (2026-12-28)
+
+`plan |> extrude(0.16) |> bevel(0.004)` had almost no bevel in the reference when `plan` was a 2-D
+boolean (AF-133). The width was 2e-4 for each width that the source asked for, from 0.001 to 0.008.
+Rust cut the correct one.
+
+A 2-D boolean returns its region as triangles, so the caps of the solid are triangles too. Blender's
+`use_clamp_overlap` limits ALL the bevels of an object by the edges near each vertex, and it reads the
+inner edges of the thin triangles. An outline of two crossing circles gives very thin ones.
+
+To join the triangles before the bevel is not enough. A face with a hole cannot be one polygon, so one
+inner edge stays, and `disc ∖ disc` then came out worse than before.
+
+The reference now has the rule of the port. `realize.py::_bevel_limit` finds the width at which an
+edge of an OUTLINE vanishes, and Blender's clamp is off. The two kernels agree above the limit too:
+`bevel(0.008)` of that part has the volume 0.126139 in both.
+
+The clamp of Blender was also behind differences that `mesh_equiv` had pinned as "vertex patch" and
+"boolean seam": the volume of `iris_hatch`, `nautilus_ornament` and `wall_hook` was 5 to 90 times
+nearer to Rust after the change. It hid a defect of the port too. A solid boolean can put two points
+1e-9 apart, and the clamp of `bevel.rs` then took the bevel of the whole solid away. All eight legs of
+`octopod_strider` had no bevel, and Blender's leg had almost none, so they agreed.
+`bevel.rs::drop_noise_edges` joins such points before the bevel. It is the 3-D twin of
+`csg::drop_noise_vertices` (see "A noise edge in a 2-D boolean clamps the bevel of the whole part").
+
+## The default `up` of a frame with the normal +Z is +X (2026-12-28)
+
+`_make_frame` takes +X as the reference when the normal is near ±Z. The basis is then right = -Y and
+up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` by -90° about +Z
+(AF-138). `pan_tilt_camera` shows the same surprise: its comment says that `mount_pivot.up` is +Y.
+
+The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
+where a joint makes a seat.

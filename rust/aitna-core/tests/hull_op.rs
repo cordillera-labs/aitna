@@ -182,6 +182,8 @@ fn the_text_decides_the_sort() {
         "map(4) of { i: index -> disc(0.1) |> move((i, 0, 0)) }",
         "linear(4, (h, 0, 0)) of { disc(0.1) }",
         "[disc(1), arc((0, 0, 0), 2, 0, 1)]",
+        "mirror(x) of { disc(0.1) |> move((1, 0, 0)) }",
+        "[plane(size: 1), arc(center: (0, 0, 0), radius: 2, a0: 0, a1: 1)]",
     ] {
         assert!(flat(e), "{e} is flat");
     }

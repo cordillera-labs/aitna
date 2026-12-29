@@ -1383,6 +1383,84 @@ function showPreviewExportWarning(format, proceed) {
   showModal(bg, commit);
 }
 
+// An image that does not load must not reach a file by accident: `aitna export glb` stops,
+// and the IDE asks. "Export anyway" is the `--force` of the command.
+let imageExportModal = null;
+function showImageExportWarning(failed, proceed) {
+  if (!imageExportModal) {
+    const bg = document.createElement("div");
+    bg.id = "image-export-modal-bg";
+    bg.className = "pp-modal-bg";
+    bg.hidden = true;
+    bg.innerHTML = `
+      <div class="pp-modal preview-export-modal" aria-labelledby="image-export-title">
+        <div class="pp-modal-title" id="image-export-title"></div>
+        <pre class="image-export-list"></pre>
+        <p class="preview-export-description">The file would show the missing-texture marker
+          in place of these images.</p>
+        <div class="pp-modal-actions">
+          <button type="button" class="image-export-cancel">Cancel</button>
+          <button type="button" class="image-export-anyway">Export anyway</button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    imageExportModal = bg;
+    installModalBehavior(bg, () => hideModal(bg));
+    bg.addEventListener("click", (event) => {
+      if (event.target === bg) hideModal(bg);
+    });
+  }
+  const bg = imageExportModal;
+  bg.querySelector(".pp-modal-title").textContent =
+    `${failed.length} image${failed.length === 1 ? "" : "s"} did not load`;
+  bg.querySelector(".image-export-list").textContent = failed.map((f) => [f.message,
+    ...f.used_by.map((u) => `    ${u.channel} of part ${u.part}`)].join("\n")).join("\n");
+  const cancel = bg.querySelector(".image-export-cancel");
+  cancel.onclick = () => hideModal(bg);
+  bg.querySelector(".image-export-anyway").onclick = () => { hideModal(bg); proceed(); };
+  showModal(bg, cancel);
+}
+
+// The parts that the build could not write. `aitna export glb` fails for them and names
+// each one; here the file is refused in the same way, and the button is the explicit
+// `--allow-partial`.
+const lostParts = (review) => (review?.advisories || []).filter((a) => a.code === "E-DROP");
+let lostPartsModal = null;
+function showLostParts(lost, rest, proceed) {
+  if (!lostPartsModal) {
+    const bg = document.createElement("div");
+    bg.id = "lost-parts-modal-bg";
+    bg.className = "pp-modal-bg";
+    bg.hidden = true;
+    bg.innerHTML = `
+      <div class="pp-modal preview-export-modal" aria-labelledby="lost-parts-title">
+        <div class="pp-modal-title" id="lost-parts-title">The export would lose a part</div>
+        <ul class="lost-parts-list"></ul>
+        <div class="pp-modal-actions">
+          <button type="button" class="lost-parts-cancel">Cancel</button>
+          <button type="button" class="lost-parts-anyway"></button>
+        </div>
+      </div>`;
+    document.body.appendChild(bg);
+    lostPartsModal = bg;
+    installModalBehavior(bg, () => hideModal(bg));
+    bg.addEventListener("click", (event) => { if (event.target === bg) hideModal(bg); });
+  }
+  const bg = lostPartsModal;
+  bg.querySelector(".lost-parts-list").replaceChildren(...lost.map((a) => {
+    const row = document.createElement("li");
+    row.textContent = `${a.parts[0]}${a.line ? ` (line ${a.line})` : ""}: ${a.msg}`;
+    return row;
+  }));
+  const cancel = bg.querySelector(".lost-parts-cancel");
+  const anyway = bg.querySelector(".lost-parts-anyway");
+  anyway.hidden = rest <= 0;
+  anyway.textContent = `Export the other ${rest} part${rest === 1 ? "" : "s"}`;
+  cancel.onclick = () => hideModal(bg);
+  anyway.onclick = () => { hideModal(bg); proceed(); };
+  showModal(bg, cancel);
+}
+
 // Ctrl-S / the save button: export the buffer as a `.aitna` file. Autosave
 // already persisted it, so this is the DURABLE copy — the only one that
 // survives the user clearing site data.
@@ -1401,16 +1479,32 @@ function exportSource({ skipPreviewWarning = false } = {}) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// Why the checker forbids an export, or null. `aitna export glb` refuses a program with an
+// error, and so does the IDE. The code pane can hold an imported file while the scene stays
+// on the design that imports it, so the design itself is checked too.
+async function exportCheckError(source, path, overlays) {
+  if (!lastCheck || !lastCheck.parsed
+      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
+    return "fix the checker errors first";
+  }
+  if ((scenePath || curPath) === curPath) return null;
+  const r = await coreCheck(source, path, overlays);
+  if (!r.ok) return `checker: ${r.error}`;
+  const bad = r.value.diagnostics.find((d) => d.severity === "error");
+  if (!bad && r.value.parsed) return null;
+  return `${displayName(scenePath)}: ${bad ? `${bad.code} ${bad.msg}` : "it does not parse"}`;
+}
+
 // The "export glb" button: build the current design in the browser realizer
 // at the TARGET CONSUMER PROFILE the visitor picked (`exportTarget`,
 // `#target-select`) and download the bytes. Refuses PLAINLY rather than
 // writing a stale or partial file — no fallback exists once this refuses,
 // because a static page has no server to retry against (plan Part 6).
 let exporting = false;
-async function exportGlb({ skipPreviewWarning = false } = {}) {
+async function exportGlb({ skipPreviewWarning = false, allowPartial = false } = {}) {
   if (!curPath) return;
   if (!skipPreviewWarning && Object.keys(pendingVariants()).length) {
-    showPreviewExportWarning("glb", () => exportGlb({ skipPreviewWarning: true }));
+    showPreviewExportWarning("glb", () => exportGlb({ skipPreviewWarning: true, allowPartial }));
     return;
   }
   if (wasmDisabled) {
@@ -1422,18 +1516,19 @@ async function exportGlb({ skipPreviewWarning = false } = {}) {
     pill("pill-build", "glb export refused: a build is already running — wait for it to finish", "err");
     return;
   }
-  if (!lastCheck || !lastCheck.parsed
-      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
-    pill("pill-build", "glb export refused: fix the checker errors first", "err");
+  const source = getSourceForPath(scenePath || curPath);
+  const overlays = getOverlays();
+  const path = corePath(scenePath || curPath);
+  exporting = true;
+  const refused = await exportCheckError(source, path, overlays).finally(() => { exporting = false; });
+  if (refused) {
+    pill("pill-build", `glb export refused: ${refused}`.slice(0, 160), "err");
     return;
   }
   if (!asset) {
     pill("pill-build", "glb export refused: no compiled model yet", "err");
     return;
   }
-  const source = getSourceForPath(scenePath || curPath);
-  const overlays = getOverlays();
-  const path = corePath(scenePath || curPath);
   pill("pill-build", "exporting glb…", "busy");
   exporting = true;
   const r = await exportRealize(source, path, overlays).finally(() => { exporting = false; });
@@ -1442,6 +1537,24 @@ async function exportGlb({ skipPreviewWarning = false } = {}) {
       `glb export refused: ${r?.reason || "the realizer refused this build"}`.slice(0, 90), "err");
     return;
   }
+  const lost = lostParts(r.review);
+  if (lost.length && !allowPartial) {
+    pill("pill-build", `glb export refused: ${lost.length} part${lost.length > 1 ? "s" : ""} lost`, "err");
+    showLostParts(lost, r.review.parts,
+      () => exportGlb({ skipPreviewWarning: true, allowPartial: true }));
+    return;
+  }
+  const failed = r.review?.failedImages || [];
+  if (failed.length) {
+    pill("pill-build", `glb not exported: ${failed.length} image(s) did not load`, "err");
+    showImageExportWarning(failed, () => downloadGlb(r));
+    return;
+  }
+  downloadGlb(r);
+}
+
+// Write the bytes of one export build to a file.
+function downloadGlb(r) {
   // State the PROFILE THE BYTES ACTUALLY ARE, read from the realizer's own
   // review — not just echoed from the dropdown — so a race between the
   // dropdown and an in-flight build can never mislabel the file.
@@ -1455,7 +1568,9 @@ async function exportGlb({ skipPreviewWarning = false } = {}) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   // the file holds one key more, which closes the loop
   const keys = r.review?.animation ? `, ${r.review.animation.keys - 1} keys` : "";
-  pill("pill-build", `exported ${stem}.glb (${profile}${keys})`, "ok");
+  const lost = r.review?.failedImages?.length;
+  pill("pill-build", `exported ${stem}.glb (${profile}${keys})`
+    + (lost ? ` WITHOUT ${lost} image(s)` : ""), lost ? "warn" : "ok");
 }
 
 // ------------------------------------------------------- image capture -----
@@ -2188,10 +2303,12 @@ async function recompileTimed(pipe, { background = false } = {}) {
       if (!background) setRenderState({});
       if (session) {
         await loadMotion();
-        sessionCall({ op: "session_close", gen: session });
       }
     }
     await beside;
+    // Not awaited: the build is complete, and only a jump of a joint gets better.
+    if (session && driven && !background) refineTracks(session, stillCurrent);
+    else if (session && pipe.stop === "geometry-unchanged") sessionCall({ op: "session_close", gen: session });
   }
 }
 
@@ -2252,6 +2369,21 @@ async function refreshTracks(source, overlays, rootPath = scenePath || curPath, 
   if (r.ok && pipe && motion.pending) motionFrame = pipe;
   setMotionPending(false);
   return true;
+}
+
+// Give the table two samples where a joint jumps (a `mod` that starts again). Without
+// them the joint slides back across one sample. The search can need many compiles, so it
+// is the last work of a build: it waits until the author is idle, and it stops between two
+// compiles when a newer build starts.
+async function refineTracks(session, isCurrent) {
+  if (!(await waitForIdle(isCurrent))) return;
+  for (let more = true; more;) {
+    const step = await sessionCall({ op: "session_jump_step", gen: session });
+    if (!step.ok || !isCurrent()) return;
+    ({ more } = step.value);
+  }
+  const r = await sessionCall({ op: "session_tracks", gen: session, samples: 24 });
+  if (r.ok && isCurrent()) tracks = r.value;
 }
 
 const flat = (id) => id.replaceAll("::", "__");
@@ -2643,9 +2775,11 @@ function updateHoverAnnotation() {
   } else if (p.named === "radius") {
     p0 = c.clone();
     p1 = c.clone().addScaledVector(AXES[0], Math.abs(v));
-  } else if (p.named === "height") {
-    p0 = c.clone().addScaledVector(AXES[2], -Math.abs(v) / 2);
-    p1 = c.clone().addScaledVector(AXES[2], Math.abs(v) / 2);
+  } else if (p.named === "width" || p.named === "height") {
+    // the height of a flat `quad` or `rect` is along Y
+    const a = AXES[p.named === "width" ? 0 : ["quad", "rect"].includes(p.head) ? 1 : 2];
+    p0 = c.clone().addScaledVector(a, -Math.abs(v) / 2);
+    p1 = c.clone().addScaledVector(a, Math.abs(v) / 2);
   }
   const color = annotColor(p);
   dimLine.material.color.setHex(color);
@@ -4420,6 +4554,7 @@ async function showModel(buf, review, { pipe, background, hash, final, stage }) 
   pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
   takeBuildReview(review, { background });
   if (!fitted) { fitCamera(); fitted = true; }
+  modelSphere = sphereOf(modelRoot);
 }
 
 function disposeGroup(g) {
@@ -4430,6 +4565,33 @@ function disposeGroup(g) {
         .forEach((m) => m?.dispose());
     }
   });
+}
+
+// The sphere round the model, for the clip planes. A swap of the scene sets it;
+// `null` is an empty model.
+let modelSphere = null;
+
+function sphereOf(root) {
+  const box = new THREE.Box3().setFromObject(root);
+  return box.isEmpty() ? null : box.getBoundingSphere(new THREE.Sphere());
+}
+
+// The clip planes follow the camera on each frame, because one fixed pair cannot
+// serve a 5 mm screw and a racetrack of 1.3 km. With `far` at 100 the IDE showed a
+// black view of every model of more than about 65 m.
+// - `far` is behind the model from every camera position.
+// - `near` is a fixed part of the orbit distance, so the depth buffer keeps its
+//   precision on a large model and a zoom still reaches a small detail.
+// A model that a camera sees from 0.1 m to 2 m keeps the planes 0.01 and 100.
+function followClipPlanes(cam, target, sphere) {
+  const orbit = cam.position.distanceTo(target);
+  const near = Math.max(Math.min(0.01, orbit / 10), orbit / 200);
+  const reach = sphere ? cam.position.distanceTo(sphere.center) + sphere.radius : 0;
+  const far = Math.max(100, reach * 1.05);
+  if (near === cam.near && far === cam.far) return;
+  cam.near = near;
+  cam.far = far;
+  cam.updateProjectionMatrix();
 }
 
 function fitCamera() {
@@ -4586,8 +4748,10 @@ function fitStagedCamera() {
   const s = box.getSize(new THREE.Vector3()).length();
   staged.controls.target.copy(c);
   staged.camera.position.copy(c).add(new THREE.Vector3(0.95, -1.15, 0.55).multiplyScalar(s));
-  staged.camera.updateProjectionMatrix();
   staged.controls.update();
+  staged.sphere = box.getBoundingSphere(new THREE.Sphere());
+  // A capture can render before the next tick.
+  followClipPlanes(staged.camera, staged.controls.target, staged.sphere);
 }
 
 // A `GLTFLoader.parse` of the export bytes allocates fresh GPU resources every
@@ -5572,11 +5736,13 @@ function tick(now) {
   // scene stays resident and untouched, so leaving the mode costs no rebuild.
   if (stagedOn && staged) {
     staged.controls.update();
+    followClipPlanes(staged.camera, staged.controls.target, staged.sphere);
     staged.mixer?.update(dt);
     renderer.render(staged.scene, staged.camera);
     return;
   }
   controls3d.update();
+  followClipPlanes(camera, controls3d.target, modelSphere);
 
   if (asset) {
     const dofs = {};
@@ -6219,6 +6385,12 @@ sizeViewport();
 window.__ideEditor = editor;          // test hook (headless smoke drives edits)
 window.__ideTest = {
   openFile,
+  // Show another file in the code pane and keep the scene, as a click on a part of an
+  // imported file does.
+  showInCodePane: (path, source) => {
+    stashCurrentBuffer();
+    return loadEditorBuffer(path, source);
+  },
   recompile,
   // The pipeline timing records, newest last (see `beginPipelineRecord`).
   pipelineTimings: () => pipelineHistory.slice(),
@@ -6281,19 +6453,20 @@ window.__ideTest = {
   // headless smoke can assert against them directly.
   // `{ bytes: true }` adds the bytes themselves, as an array of numbers.
   // `{ keys }` replaces the key option of the visitor.
-  async exportGlbBytesTest({ bytes = false, keys = exportKeys } = {}) {
+  async exportGlbBytesTest({ bytes = false, allowPartial = false, keys = exportKeys } = {}) {
     if (!curPath) return { ok: false, reason: "no design open" };
     if (building) return { ok: false, reason: "a build is already running — wait for it to finish" };
-    if (!lastCheck || !lastCheck.parsed
-        || lastCheck.diagnostics.some((d) => d.severity === "error")) {
-      return { ok: false, reason: "fix the checker errors first" };
-    }
-    if (!asset) return { ok: false, reason: "no compiled model yet" };
     const source = getSourceForPath(scenePath || curPath);
     const overlays = getOverlays();
     const path = corePath(scenePath || curPath);
+    const refused = await exportCheckError(source, path, overlays);
+    if (refused) return { ok: false, reason: refused };
+    if (!asset) return { ok: false, reason: "no compiled model yet" };
     const r = await exportRealize(source, path, overlays, exportTarget, keys);
     if (!r || r.failed) return { ok: false, reason: r?.reason || "the realizer refused this build" };
+    const lost = lostParts(r.review);
+    if (lost.length && !allowPartial)
+      return { ok: false, reason: "a part is lost", lost: lost.map((a) => ({ part: a.parts[0], line: a.line, msg: a.msg })) };
     return {
       ok: true,
       byteLength: r.buf.byteLength,

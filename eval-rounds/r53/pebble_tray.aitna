@@ -1,0 +1,32 @@
+# Serving tray with a freeform, pebble-like outline. Units are metres.
+pebble_tray = shape {
+  param board_thickness: distance in 0.012..0.04 = 0.018
+  param bead_radius: distance in 0.006..0.016 = 0.009
+
+  # One closed smooth curve through seven points. The first point is repeated to close it.
+  let start_point = (0.235, 0.005, 0)
+  let outline: Path = catmull([
+    start_point,
+    (0.155, 0.125, 0),
+    (-0.020, 0.145, 0),
+    (-0.180, 0.115, 0),
+    (-0.235, -0.020, 0),
+    (-0.115, -0.135, 0),
+    (0.100, -0.140, 0),
+    start_point
+  ])
+
+  # The flat base fills the outline exactly.
+  part base = fill(outline) |> extrude(board_thickness)
+
+  # The round bead follows the same curve, half sunk into the top face.
+  part rim = (sweep(disc(bead_radius)) along (outline)) |> move((0, 0, board_thickness))
+
+  let wood: Material = material(
+    base_colour: mix((0.23, 0.11, 0.04), (0.36, 0.19, 0.08), mask: pattern(noise, pitch:0.025)),
+    roughness: 0.55)
+  let brass: Material = material(base_colour:(0.78, 0.57, 0.22), metallic:1.0, roughness:0.28)
+
+  finish base with:wood
+  finish rim with:brass
+}

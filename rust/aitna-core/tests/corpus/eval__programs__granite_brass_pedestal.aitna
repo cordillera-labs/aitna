@@ -1,0 +1,34 @@
+# A display pedestal in one solid piece: a square granite base and a round
+# brass column that grows out of its top. All edges are chamfered.
+granite_brass_pedestal = shape {
+  param base_width: distance in 0.4..0.9 = 0.6
+  param base_height: distance in 0.08..0.25 = 0.14
+  param column_radius: distance in 0.07..0.16 = 0.11
+  param column_height: distance in 0.3..1.1 = 0.7
+  param chamfer: distance in 0.005..0.025 = 0.014
+
+  where column_radius + chamfer < base_width / 2
+
+  # The column starts below the top of the base, so the union is one solid.
+  let column_sink: Distance = base_height / 2
+
+  let base_block: Solid = cube((base_width, base_width, base_height))
+    |> move((0, 0, base_height / 2))
+  let column: Solid = cyl(column_radius, column_height + column_sink)
+    |> move((0, 0, base_height + (column_height - column_sink) / 2))
+
+  # The pipe bevels the whole union. The base is written first, so it owns the
+  # chamfer at the foot of the column.
+  part body = (base_block ∪ column) |> bevel(chamfer)
+
+  let granite_grain: Texture = texture(pattern:noise, pitch:0.012,
+    colours:[(0.045, 0.043, 0.042), (0.24, 0.23, 0.22)])
+  let granite: Material = material(base_colour:granite_grain, metallic:0.0, roughness:0.65)
+  let polished_granite: Material = material(base_colour:(0.55, 0.56, 0.57),
+    metallic:0.0, roughness:0.08)
+  let brass: Material = material(base_colour:(0.78, 0.55, 0.2), metallic:1.0, roughness:0.28)
+
+  finish body with:granite
+  finish (faces from base_block(made: bevel)) with:polished_granite
+  finish (faces from column) with:brass
+}

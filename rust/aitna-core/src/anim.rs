@@ -413,10 +413,10 @@ pub fn sample_channel(ch: &Channel, cycles: i64, n: usize) -> Vec<f64> {
 /// The open form ([`sample_channel`]) is what the differential dump publishes —
 /// it must not double-key the seam. The closed form is what a glTF sampler
 /// needs — it must key the seam exactly once, at the end.
-pub fn sample_channel_closed(ch: &Channel, cycles: i64, n: usize) -> Vec<f64> {
+pub fn sample_channel_closed(ch: &Channel, cycles: f64, n: usize) -> Vec<f64> {
     (0..=n)
         .map(|i| {
-            let phase = (i as f64 / n as f64) * cycles as f64;
+            let phase = (i as f64 / n as f64) * cycles;
             rigmath::sweep_value(
                 &ch.meta,
                 phase,
@@ -976,14 +976,16 @@ impl PhaseMemo {
         let values: Vec<f64> = std::iter::once(new[0]).chain(new[..lanes].iter().copied()).collect();
         let (rests, branches) = crate::branch::record(lanes, || compile(&values));
         let mut rests = rests?;
-        let took = if rests.len() > 1 {
+        if lanes > 0 {
             rests.remove(0);
-            0
-        } else {
-            self.alone.insert(channel.to_string());
-            lanes
-        };
-        for ((v, r), b) in new.iter().zip(rests).zip(&branches[took..]) {
+            if rests.is_empty() {
+                // The signature outside the lanes is not complete, so the next step
+                // compiles this value again, with no lanes.
+                self.alone.insert(channel.to_string());
+                return Ok(true);
+            }
+        }
+        for ((v, r), b) in new.iter().zip(rests).zip(&branches) {
             let key = (channel.to_string(), v.to_bits());
             self.branches.insert(key.clone(), *b);
             self.rests.insert(key, r);
@@ -1010,6 +1012,20 @@ pub struct Motion {
     /// Each coupled channel, with the values of its track and then of its clip.
     todo: Vec<(String, Vec<f64>)>,
     pub memo: PhaseMemo,
+    jumps: Vec<TrackJumps>,
+}
+
+/// The search for the jumps in the table of one channel ([`Motion::jump_step`]).
+struct TrackJumps {
+    channel: String,
+    targets: Vec<String>,
+    /// The values that the search looks at next, in rows. Each pair of neighbours in a
+    /// row is a stretch that can hold a jump.
+    rows: Vec<Vec<f64>>,
+    /// A stretch of this length is short enough.
+    least: f64,
+    /// The two ends of each stretch that jumps.
+    found: Vec<(f64, f64)>,
 }
 
 impl Motion {
@@ -1017,21 +1033,35 @@ impl Motion {
     /// `keys` the size of the clip.
     pub fn new(a: &PhaseArgs<'_>, ir: &AssetIR, samples: usize, keys: KeyRate) -> Motion {
         let channels = resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir);
-        let timed = timed_channels(&channels, None);
-        let t = loop_secs(&timed);
-        let n = ClipSpan::of(&timed).keys(keys);
+        let clips = clip_sets(&channels);
         let mut todo = Vec::new();
+        let mut jumps = Vec::new();
         for c in &channels {
             // A coupled channel that feeds a material stands in the list twice.
             if c.bucket == Bucket::Material {
                 continue;
             }
             let mut values = Vec::new();
-            if ir.drivers.contains_key(&c.name) {
-                values.extend(track_values(c, samples).1);
+            if let Some(targets) = ir.drivers.get(&c.name) {
+                let ([lo, hi], row) = track_values(c, samples);
+                values.extend(&row);
+                jumps.push(TrackJumps {
+                    channel: c.name.clone(),
+                    targets: targets.clone(),
+                    rows: vec![row],
+                    least: (hi - lo).abs() * TRACK_JUMP,
+                    found: Vec::new(),
+                });
             }
             if c.bucket == Bucket::Coupled {
-                let cycles = channel_cycles(c.period, t);
+                let (t, once, n) = clips
+                    .iter()
+                    .find(|(_, chans)| chans.iter().any(|m| m.name == c.name))
+                    .map_or((None, false, 1), |(_, chans)| {
+                        let (t, once) = clip_time(chans);
+                        (t, once, ClipSpan::of(chans).keys(keys))
+                    });
+                let cycles = clip_cycles(c, t, once);
                 values.extend(sample_channel_closed(c, cycles, n));
                 values.push(channel_at(c, cycles, Moment::end(1.0)).0);
             }
@@ -1039,7 +1069,7 @@ impl Motion {
                 todo.push((c.name.clone(), values));
             }
         }
-        Motion { todo, memo: PhaseMemo::default() }
+        Motion { todo, memo: PhaseMemo::default(), jumps }
     }
 
     /// Run at most one compile. `false` when nothing is left to do.
@@ -1052,6 +1082,76 @@ impl Motion {
             self.todo.pop();
         }
         Ok(false)
+    }
+
+    /// Search the tables for the values where a joint JUMPS: at most one compile.
+    /// `false` when the search is done, and [`Motion::add_jumps`] then has all of them.
+    ///
+    /// A client draws a line between two samples of a table, so a jump slides across
+    /// one of them. The search cuts each stretch whose ends took different branches
+    /// ([`crate::branch`]) down to [`TRACK_JUMP`]. The clip needs the exact moment
+    /// ([`find_jumps`]). A table does not, because each sample that it gets is a true one.
+    pub fn jump_step(&mut self, a: &PhaseArgs<'_>) -> Result<bool, String> {
+        let _t = crate::timings::span(crate::timings::Stage::Animate);
+        for j in &mut self.jumps {
+            while !j.rows.is_empty() {
+                if self.memo.step(a, &j.channel, &j.rows.concat(), true)? {
+                    return Ok(true);
+                }
+                j.cut(&self.memo);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Put the jumps that [`Motion::jump_step`] found into the tables of `t`: the two
+    /// ends of a jump are two more samples.
+    pub fn add_jumps(&self, t: &mut ChannelTracks) {
+        for j in &self.jumps {
+            let Some(track) = t.channels.get_mut(&j.channel) else { continue };
+            for v in j.found.iter().flat_map(|(a, b)| [*a, *b]) {
+                let i = track.values.partition_point(|x| *x < v);
+                if track.values.get(i) == Some(&v) {
+                    continue;
+                }
+                let rests = self.memo.rests(&j.channel, v);
+                // a joint that no rest names holds its place, as in the table
+                for (joint, dofs) in &mut track.joints {
+                    dofs.insert(i, rests.get(joint).map_or(dofs[0], |x| round9(*x)));
+                }
+                track.values.insert(i, v);
+            }
+        }
+    }
+}
+
+/// The length of a jump in a table, as a part of the domain of its channel: one frame in
+/// a million can fall inside it.
+const TRACK_JUMP: f64 = 1.0 / (1u64 << 20) as f64;
+
+impl TrackJumps {
+    /// Keep the stretches of the rows that can hold a jump, and cut each of them again.
+    fn cut(&mut self, memo: &PhaseMemo) {
+        let at = |v: f64| memo.rests(&self.channel, v);
+        let jumps = |a: f64, b: f64| {
+            memo.branch(&self.channel, a) != memo.branch(&self.channel, b)
+                && self.targets.iter().any(|j| match (at(a).get(j), at(b).get(j)) {
+                    (Some(a), Some(b)) => (a - b).abs() > 1e-7,
+                    _ => false,
+                })
+        };
+        let pairs = self.rows.iter().flat_map(|r| r.windows(2)).map(|w| (w[0], w[1]));
+        let open: Vec<(f64, f64)> = pairs.filter(|w| jumps(w.0, w.1)).collect();
+        let (short, long): (Vec<_>, Vec<_>) =
+            open.into_iter().partition(|(a, b)| b - a <= self.least);
+        // As in `find_jumps`, with fewer lanes: a newer edit waits for one round.
+        let cuts = if memo.alone.contains(&self.channel) { 1 } else { (256 / long.len().max(1)).clamp(1, 63) };
+        let row = |a: f64, b: f64| -> Vec<f64> {
+            let cut = |i: usize| a + (b - a) * (i as f64 / (cuts + 1) as f64);
+            (0..=cuts).map(cut).chain([b]).collect()
+        };
+        self.rows = long.into_iter().map(|(a, b)| row(a, b)).collect();
+        self.found.extend(short);
     }
 }
 
@@ -1461,12 +1561,15 @@ pub struct ClipSpan {
 }
 
 impl ClipSpan {
-    /// The clip of `channels` on their shared loop.
+    /// The clip of `channels` on their shared loop, or to the end of the longest one
+    /// when all of them play one time.
     fn of(channels: &[&Channel]) -> ClipSpan {
-        let t = loop_secs(channels);
-        let cycles = channels
-            .iter()
-            .map(|c| (channel_cycles(c.period, t), c.meta.mode.as_deref() == Some("pingpong")));
+        let (t, once) = clip_time(channels);
+        // a channel that plays one time has no turning point that needs a key
+        let cycles = channels.iter().map(|c| {
+            let cycles = if once { 1 } else { channel_cycles(c.period, t) };
+            (cycles, c.meta.mode.as_deref() == Some("pingpong"))
+        });
         ClipSpan { duration: clip_duration(t), grid: rigmath::key_grid(cycles) }
     }
 
@@ -1491,11 +1594,26 @@ impl ClipSpan {
     }
 }
 
-/// The span of the whole-asset loop, or `None` when no channel moves a joint: what
-/// an editor needs to state a key count before the export.
+/// The span of the first clip of [`clip_sets`], or `None` when no channel moves a
+/// joint: what an editor needs to state a key count before the export.
 fn loop_span(channels: &[Channel]) -> Option<ClipSpan> {
-    let rig = timed_channels(channels, None);
-    (!rig.is_empty()).then(|| ClipSpan::of(&rig))
+    clip_sets(channels).first().map(|(_, chans)| ClipSpan::of(chans))
+}
+
+/// The clips of an asset with no `--clip` list, and the channels of each.
+fn clip_sets(channels: &[Channel]) -> Vec<(&'static str, Vec<&Channel>)> {
+    let (once, rest) = timed_channels(channels, None).into_iter().partition(|c| plays_once(c));
+    [("loop", rest), ("once", once)].into_iter().filter(|(_, c): &(_, Vec<_>)| !c.is_empty()).collect()
+}
+
+/// The loop of a clip of `channels`, and `true` when the clip plays one time. That
+/// clip ends with its longest channel, and the others hold.
+fn clip_time(channels: &[&Channel]) -> (Option<f64>, bool) {
+    if !channels.is_empty() && channels.iter().all(|c| plays_once(c)) {
+        (channels.iter().filter_map(|c| c.period).reduce(f64::max), true)
+    } else {
+        (loop_secs(channels), false)
+    }
 }
 
 /// One joint's animated node properties. A property this joint never moves is
@@ -1527,6 +1645,9 @@ pub struct GltfClip {
     /// [`bake_clip`]'s whole-asset loop leaves it empty — a single clip has no
     /// other clip to fade from.
     pub rest_hold: Vec<JointTrack>,
+    /// Every channel of the clip is `animate … once`: the clip plays one time and holds
+    /// its last pose. glTF has no field for this, so the writer states it in `extras`.
+    pub once: bool,
     /// `W-ANIM-DEAD` per channel that never moves (R2: the channel is still
     /// emitted in full; this only reports it).
     ///
@@ -1666,6 +1787,49 @@ pub fn bake_clip_shared(
     bake_from_ctx(a, &ctx, "loop", None, keys, memo)
 }
 
+/// The clips of an asset with no `--clip` list: the `loop` of [`bake_clip_shared`], and a
+/// second clip `once` for the channels that play one time. A player repeats a clip or it
+/// does not, so the two kinds cannot share one. The clips move different joints, and a
+/// player starts them together. An asset with no `once` channel has the one clip `loop`.
+pub fn bake_clips_shared(
+    a: &PhaseArgs<'_>,
+    ir: &AssetIR,
+    keys: KeyRate,
+    memo: &mut PhaseMemo,
+) -> Result<Vec<GltfClip>, String> {
+    let _t = crate::timings::span(crate::timings::Stage::Animate);
+    let ctx = clip_ctx(a.body, a.program, a.base_dir, a.resolver, ir);
+    let sets = clip_sets(&ctx.channels);
+    if !sets.iter().any(|(name, _)| *name == "once") {
+        return Ok(vec![bake_from_ctx(a, &ctx, "loop", None, keys, memo)?]);
+    }
+    let mut clips = Vec::new();
+    for (name, chans) in sets {
+        let members = chans.iter().map(|c| c.name.clone()).collect();
+        let mut clip = bake_from_ctx(a, &ctx, name, Some(&members), keys, memo)?;
+        // the other clip runs at the same time, so this one leaves its joints alone
+        clip.rest_hold.clear();
+        clips.push(clip);
+    }
+    Ok(clips)
+}
+
+/// The cycles of `c` in a clip of `t` seconds. A clip that repeats has a whole number of them.
+fn clip_cycles(c: &Channel, t: Option<f64>, once: bool) -> f64 {
+    match (once, t, c.period) {
+        (true, Some(t), Some(p)) if p > 0.0 => t / p,
+        _ => channel_cycles(c.period, t) as f64,
+    }
+}
+
+/// Does the channel play one time? The default mode is that of [`rigmath::sweep_value`].
+fn plays_once(c: &Channel) -> bool {
+    match c.meta.mode.as_deref() {
+        Some(m) if !m.is_empty() => m == "once",
+        _ => c.meta.kind.as_deref() != Some("angle") && c.meta.domain.is_none(),
+    }
+}
+
 /// Bake one NAMED clip per `specs` entry — the `--clip NAME=chan,chan` mode of
 /// `aitna/bpy/export.py`, which the reroute engine consumes as glTF animation
 /// names it selects by state (`idle` / `walk` / …).
@@ -1767,7 +1931,22 @@ pub fn bake_named_clips(
             notes.push(format!("note: clip '{name}' has no rig channels — skipped"));
             continue;
         }
-        clips.push(bake_from_ctx(&args, &ctx, name, Some(&members), keys, &mut memo)?);
+        let clip = bake_from_ctx(&args, &ctx, name, Some(&members), keys, &mut memo)?;
+        let one_time: Vec<String> = ctx
+            .channels
+            .iter()
+            .filter(|c| members.contains(&c.name) && plays_once(c))
+            .map(|c| c.name.clone())
+            .collect();
+        if !clip.once && !one_time.is_empty() {
+            notes.push(format!(
+                "note: clip '{name}' mixes channels that repeat with channel(s) {} that play \
+                 once — a player that repeats the clip plays them again. Put them in their own \
+                 --clip",
+                py_list(&one_time)
+            ));
+        }
+        clips.push(clip);
     }
     Ok((clips, notes))
 }
@@ -1875,13 +2054,13 @@ impl Moment {
 
 /// The value of `c` at a moment, and the signature of its `ease:`
 /// ([`crate::branch`]).
-fn channel_at(c: &Channel, cycles: i64, m: Moment) -> (f64, u64) {
+fn channel_at(c: &Channel, cycles: f64, m: Moment) -> (f64, u64) {
     let (v, notes) = crate::branch::record(0, || {
         let ease = c.ease.as_ref().map(|e| {
             let f: &dyn Fn(f64) -> f64 = &**e;
             f
         });
-        let phase = m.u * cycles as f64;
+        let phase = m.u * cycles;
         let whole = (phase - phase.round()).abs() < 1e-9;
         if m.before && whole && rigmath::restarts(&c.meta) {
             return rigmath::sweep_end(&c.meta, ease);
@@ -1986,7 +2165,7 @@ struct Jumps {
 /// motion has one pose there, whatever its speed, so it is never taken for a jump.
 fn find_jumps(
     c: &Channel,
-    cycles: i64,
+    cycles: f64,
     n: usize,
     poses: &Poses<'_>,
     args: &PhaseArgs<'_>,
@@ -2008,7 +2187,7 @@ fn find_jumps(
     let mut line: Vec<Moment> = (0..n).map(|i| Moment::at(i as f64 / n as f64)).collect();
     line.push(Moment::end(1.0));
     if rigmath::restarts(&c.meta) {
-        for u in (1..cycles).map(|j| j as f64 / cycles as f64) {
+        for u in (1..cycles as i64).map(|j| j as f64 / cycles) {
             line.retain(|m| (m.u - u).abs() > 1e-12);
             let i = line.partition_point(|m| m.u < u);
             line.splice(i..i, [Moment::end(u), Moment::at(u)]);
@@ -2139,7 +2318,7 @@ fn bake_from_ctx(
     let is_member = |c: &Channel| members.is_none_or(|m| m.contains(&c.name));
 
     let timed = timed_channels(channels, members);
-    let t = loop_secs(&timed);
+    let (t, once) = clip_time(&timed);
     let span = ClipSpan::of(&timed);
     let duration = span.duration;
     let poses = Poses::of(joints);
@@ -2155,7 +2334,7 @@ fn bake_from_ctx(
         }
         let mut turn: f64 = 0.0;
         for c in &timed {
-            let seen = find_jumps(c, channel_cycles(c.period, t), n, &poses, args, memo)?;
+            let seen = find_jumps(c, clip_cycles(c, t, once), n, &poses, args, memo)?;
             turn = turn.max(seen.turn);
             for j in seen.at {
                 if !jumps.contains(&j) {
@@ -2182,7 +2361,7 @@ fn bake_from_ctx(
         if c.bucket == Bucket::Geom || !is_member(c) {
             continue;
         }
-        let cyc = channel_cycles(c.period, t);
+        let cyc = clip_cycles(c, t, once);
         let mut curve: Vec<f64> = line.iter().map(|m| channel_at(c, cyc, *m).0).collect();
         // Where the end of the loop is the pose of its start (a full turn), the closing
         // key IS the start.
@@ -2294,6 +2473,7 @@ fn bake_from_ctx(
         times,
         tracks,
         rest_hold,
+        once,
         advisories: dead_channels(
             &channels
                 .iter()
@@ -2340,6 +2520,8 @@ pub struct MaterialSample {
 /// the same `material(…)` call keeps its token across every re-compile, and a
 /// slot the finish pass already built matches its own curve by equality.
 pub struct MaterialClip {
+    /// The clip plays one time ([`GltfClip::once`] is the same mark for the joints).
+    pub once: bool,
     /// The appearance channels this clip samples, sorted.
     pub channels: Vec<String>,
     /// Seconds for one full loop — the lcm of the APPEARANCE channels' periods,
@@ -2395,19 +2577,19 @@ fn materials_by_mid(ir: &AssetIR) -> BTreeMap<String, MaterialSample> {
     out
 }
 
-/// Bake the APPEARANCE clip: every material of `ir`, at every key of the
-/// appearance channels' own loop.
+/// Bake the APPEARANCE clips: every material of `ir`, at every key. The channels
+/// that repeat share one clip, and the `once` channels share a second one. In each
+/// clip, the channels of the other clip stay at their rest.
 ///
-/// `Ok(None)` means the asset declares no material channel, which is the case
+/// An empty list means the asset declares no material channel, which is the case
 /// for all but a handful of corpus assets — the caller then does no extra work
 /// at all.
 ///
-/// One re-compile per key covers EVERY material channel at once: the channels
-/// share the loop, so the asset has one appearance state per key, not one per
-/// channel. That is `keys + 1` compiles for an asset that animates a material,
-/// the same price the coupled-DOF branch of [`bake_from_ctx`] already pays.
+/// One re-compile per key covers every channel of a clip at once, so the asset has
+/// one appearance state per key, not one per channel. That is `keys + 1` compiles
+/// for a clip, the same price the coupled-DOF branch of [`bake_from_ctx`] pays.
 #[allow(clippy::too_many_arguments)]
-pub fn bake_material_clip(
+pub fn bake_material_clips(
     shape: &str,
     body: &[Stmt],
     src: &str,
@@ -2418,50 +2600,55 @@ pub fn bake_material_clip(
     resolver: &crate::modules::Resolver,
     ir: &AssetIR,
     keys: KeyRate,
-) -> Result<Option<MaterialClip>, String> {
+) -> Result<Vec<MaterialClip>, String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
     let ctx = clip_ctx(body, program, base_dir, resolver, ir);
-    let chans: Vec<&Channel> =
-        ctx.channels.iter().filter(|c| c.bucket == Bucket::Material).collect();
-    if chans.is_empty() {
-        return Ok(None);
-    }
-    let t = loop_secs(&chans);
-    let span = ClipSpan::of(&chans);
-    let duration = span.duration;
-    let n = span.keys(keys);
-    let samples = n + 1;
-    let curves: Vec<(String, Vec<f64>)> = chans
-        .iter()
-        .map(|c| (c.name.clone(), sample_channel_closed(c, channel_cycles(c.period, t), n)))
-        .collect();
-
-    let mut mats: BTreeMap<String, Vec<MaterialSample>> = BTreeMap::new();
-    for i in 0..samples {
-        let mut binding = params.clone();
-        for (name, curve) in &curves {
-            binding.insert(name.clone(), crate::exactnum::Num::from(curve[i]));
+    let (one_time, rest): (Vec<&Channel>, Vec<&Channel>) =
+        ctx.channels.iter().filter(|c| c.bucket == Bucket::Material).partition(|c| plays_once(c));
+    let mut clips = Vec::new();
+    for (once, chans) in [(false, rest), (true, one_time)] {
+        if chans.is_empty() {
+            continue;
         }
-        let phased = crate::compile::compile_static_with_params(
-            shape, body, src, source, &binding, program, base_dir, resolver,
-        )?;
-        for (mid, s) in materials_by_mid(&phased) {
-            mats.entry(mid).or_insert_with(|| Vec::with_capacity(samples)).push(s);
-        }
-    }
-    // A material only SOME keys produced cannot be animated coherently — a
-    // conditional finish is a structure change, not a curve — so it is dropped
-    // rather than emitted with a short sampler.
-    mats.retain(|_, v| v.len() == samples);
+        let t = clip_time(&chans).0;
+        let span = ClipSpan::of(&chans);
+        let duration = span.duration;
+        let n = span.keys(keys);
+        let samples = n + 1;
+        let curves: Vec<(String, Vec<f64>)> = chans
+            .iter()
+            .map(|c| (c.name.clone(), sample_channel_closed(c, clip_cycles(c, t, once), n)))
+            .collect();
 
-    let mut channels: Vec<String> = curves.into_iter().map(|(n, _)| n).collect();
-    channels.sort();
-    Ok(Some(MaterialClip {
-        channels,
-        duration,
-        times: (0..samples).map(|i| (i as f64 / n as f64) * duration).collect(),
-        mats,
-    }))
+        let mut mats: BTreeMap<String, Vec<MaterialSample>> = BTreeMap::new();
+        for i in 0..samples {
+            let mut binding = params.clone();
+            for (name, curve) in &curves {
+                binding.insert(name.clone(), crate::exactnum::Num::from(curve[i]));
+            }
+            let phased = crate::compile::compile_static_with_params(
+                shape, body, src, source, &binding, program, base_dir, resolver,
+            )?;
+            for (mid, s) in materials_by_mid(&phased) {
+                mats.entry(mid).or_insert_with(|| Vec::with_capacity(samples)).push(s);
+            }
+        }
+        // A material only SOME keys produced cannot be animated coherently — a
+        // conditional finish is a structure change, not a curve — so it is dropped
+        // rather than emitted with a short sampler.
+        mats.retain(|_, v| v.len() == samples);
+
+        let mut channels: Vec<String> = curves.into_iter().map(|(n, _)| n).collect();
+        channels.sort();
+        clips.push(MaterialClip {
+            once,
+            channels,
+            duration,
+            times: (0..samples).map(|i| (i as f64 / n as f64) * duration).collect(),
+            mats,
+        });
+    }
+    Ok(clips)
 }
 
 #[cfg(test)]
@@ -2602,12 +2789,14 @@ mod tests {
     #[test]
     fn an_easing_word_is_the_curve_only_at_an_ease_position() {
         let src = "h = shape {\n  param a: ratio in 0..1 = 0\n  param b: ratio in 0..1 = 0\n  \
-                   param c: ratio in 0..1 = 0\n  let quad: Ease = bezier(0.1, 0, 0.2, 1)\n  \
+                   param c: ratio in 0..1 = 0\n  param d: ratio in 0..1 = 0\n  \
+                   let quad: Ease = bezier(0.1, 0, 0.2, 1)\n  \
                    let tame: Ease = quad\n  \
                    part body = box((0, 0, 0), (1, 1, 1)) |> move((a, b, c))\n  \
                    animate a once period: 2 ease: quad\n  \
                    animate b once period: 2 ease: (quad.in |> clamp(0, 0.4))\n  \
-                   animate c once period: 2 ease: tame\n}\n";
+                   animate c once period: 2 ease: tame\n  \
+                   animate d once period: 2 ease: (stops(0, 1, 0.5))\n}\n";
         let prog = crate::parse(src).expect("fixture parses");
         let body = prog
             .into_iter()
@@ -2624,6 +2813,7 @@ mod tests {
         let quad = crate::easing::family("quad", "inOut").unwrap();
         let quad_in = crate::easing::family("quad", "in").unwrap();
         let bez = crate::easing::bezier(0.1, 0.0, 0.2, 1.0);
+        assert_eq!((ease("d")(0.5), ease("d")(1.0)), (1.0, 0.5), "`stops` reads each value");
         for i in 0..=10 {
             let t = i as f64 / 10.0;
             assert_eq!(ease("a")(t), quad(t), "`ease: quad` is the family at {t}");

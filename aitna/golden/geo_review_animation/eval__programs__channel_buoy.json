@@ -1,0 +1,83 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "body",
+        "float_drum"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "fender",
+        "float_drum"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "float_drum",
+          "fender",
+          0.04989297492311566
+        ]
+      ],
+      "parts": [
+        "fender",
+        "float_drum"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 42,
+  "ok": true,
+  "parts": [
+    "body",
+    "fender",
+    "float_drum",
+    "lantern__deck",
+    "lantern__glass",
+    "lantern__posts",
+    "lantern__roof",
+    "lower_lamps__0__housing",
+    "lower_lamps__0__lens",
+    "lower_lamps__1__housing",
+    "lower_lamps__1__lens",
+    "lower_lamps__2__housing",
+    "lower_lamps__2__lens",
+    "lower_lamps__3__housing",
+    "lower_lamps__3__lens",
+    "lower_lamps__4__housing",
+    "lower_lamps__4__lens",
+    "lower_lamps__5__housing",
+    "lower_lamps__5__lens",
+    "lower_lamps__6__housing",
+    "lower_lamps__6__lens",
+    "lower_lamps__7__housing",
+    "lower_lamps__7__lens",
+    "upper_lamps__0__housing",
+    "upper_lamps__0__lens",
+    "upper_lamps__1__housing",
+    "upper_lamps__1__lens",
+    "upper_lamps__2__housing",
+    "upper_lamps__2__lens",
+    "upper_lamps__3__housing",
+    "upper_lamps__3__lens",
+    "upper_lamps__4__housing",
+    "upper_lamps__4__lens",
+    "upper_lamps__5__housing",
+    "upper_lamps__5__lens",
+    "upper_lamps__6__housing",
+    "upper_lamps__6__lens",
+    "upper_lamps__7__housing",
+    "upper_lamps__7__lens"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/channel_buoy.aitna",
+  "shape": "channel_buoy",
+  "tier": "animation"
+}

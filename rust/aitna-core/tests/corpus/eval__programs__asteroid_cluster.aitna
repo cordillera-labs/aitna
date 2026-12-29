@@ -1,0 +1,55 @@
+# A cluster of twenty faceted asteroids. All variation comes from hash(i, stream),
+# so every build gives the same cluster.
+asteroid_cluster = shape {
+  param cluster_radius: distance in 2.6..5.0 = 3.0
+
+  let rock_material: Material = material(base_colour:(0.16, 0.14, 0.12), roughness:0.92, metallic:0.05)
+
+  # The distance from the rock centre to one hull vertex, for a rock of nominal radius 1.
+  fn vertex_reach(i: index, stream: index): Distance = 0.75 + 0.45 * hash(i, stream)
+
+  # One asteroid: the convex hull of 6 axis points and 8 corner points,
+  # then stretched, turned about its own centre, and moved to its place.
+  fn asteroid(i: index): Solid = {
+    let corner: Ratio = 0.58
+    let boulder: Solid = hull([
+      (vertex_reach(i, 0), 0, 0),
+      (-1 * vertex_reach(i, 1), 0, 0),
+      (0, vertex_reach(i, 2), 0),
+      (0, -1 * vertex_reach(i, 3), 0),
+      (0, 0, vertex_reach(i, 4)),
+      (0, 0, -1 * vertex_reach(i, 5)),
+      (corner * vertex_reach(i, 6), corner * vertex_reach(i, 6), corner * vertex_reach(i, 6)),
+      (-1 * corner * vertex_reach(i, 7), corner * vertex_reach(i, 7), corner * vertex_reach(i, 7)),
+      (corner * vertex_reach(i, 8), -1 * corner * vertex_reach(i, 8), corner * vertex_reach(i, 8)),
+      (-1 * corner * vertex_reach(i, 9), -1 * corner * vertex_reach(i, 9), corner * vertex_reach(i, 9)),
+      (corner * vertex_reach(i, 10), corner * vertex_reach(i, 10), -1 * corner * vertex_reach(i, 10)),
+      (-1 * corner * vertex_reach(i, 11), corner * vertex_reach(i, 11), -1 * corner * vertex_reach(i, 11)),
+      (corner * vertex_reach(i, 12), -1 * corner * vertex_reach(i, 12), -1 * corner * vertex_reach(i, 12)),
+      (-1 * corner * vertex_reach(i, 13), -1 * corner * vertex_reach(i, 13), -1 * corner * vertex_reach(i, 13))
+    ])
+
+    # Size: most rocks are small and a few are large.
+    let rock_size: Distance = 0.22 + 0.38 * hash(i, 14) * hash(i, 15)
+
+    # Position: a golden-angle spiral spreads the rocks over all directions.
+    # The hashed depth puts them at different distances from the centre.
+    let height_fraction: Ratio = 1 - (2 * i + 1) / 20
+    let ring_fraction: Ratio = sqrt(1 - height_fraction * height_fraction)
+    let azimuth: angle = i * tau / (phi * phi) + 0.5 * (hash(i, 16) - 0.5)
+    let depth: Distance = cluster_radius * (0.7 + 0.5 * hash(i, 17))
+
+    result boulder
+      |> scale((rock_size * (1.0 + 0.45 * hash(i, 18)), rock_size, rock_size * (0.7 + 0.3 * hash(i, 19))))
+      |> rotx(tau * hash(i, 20))
+      |> roty(tau * hash(i, 21))
+      |> rotz(tau * hash(i, 22))
+      |> move((depth * ring_fraction * cos(azimuth),
+               depth * ring_fraction * sin(azimuth),
+               depth * height_fraction * 0.7))
+  }
+
+  part rocks = map(count:20) of { i: index -> asteroid(i) }
+
+  finish rocks with:rock_material
+}

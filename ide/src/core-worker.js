@@ -46,6 +46,9 @@
 //   op "session_motion_step" { gen } — make some of the joint rests that the
 //                        tracks and the clip read, at most one compile;
 //                        answers `{ more }`
+//   op "session_jump_step" { gen } — search the tracks for the jumps of the
+//                        joints, at most one compile; `value.more` as above.
+//                        `session_tracks` then has two samples at each jump
 //   op "session_tracks"  { gen, samples } — the `tracks` envelope
 //   op "session_realize" { gen, stage: "rest" | "mesh" | "preview" | "full",
 //                        target, size }
@@ -126,7 +129,7 @@ function realizeReply(out) {
     return { ok: false, error: review.error || "the realizer produced no mesh" };
   }
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
-    code: "E-DROP", stage: "build", msg: p.error, parts: [p.name],
+    code: "E-DROP", stage: "build", msg: p.error, parts: [p.name], line: p.line || 0,
   }));
   // The realizer's OWN advisories — the `W-ANIM-*` set (`aitna-wasm/src/realize.rs`)
   // that says which declared channels the exported clip does not carry. This
@@ -159,12 +162,14 @@ function realizeReply(out) {
     // channels has NO node clip, so this field is absent — that absence is the
     // fact the staged preview reports.
     review: {
-      parts: review.parts.length,
+      parts: review.parts.filter((p) => !p.error).length,      // the parts in the file
       advisories,
       target: review.target || null,
       animation: review.animation || null,
       // What a first frame leaves out (`BuildSession::realize_rest`).
       omits: review.omits || [],
+      // Each image that does not load, with the parts and channels that use it.
+      failedImages: review.failed_images || [],
     },
     transfer: [glb.buffer],
   };
@@ -257,6 +262,7 @@ function sessionOp(mod, msg) {
     if (t) (session.motionTimings ||= []).push(JSON.parse(t));
     return { ok: true, value: { more: !!t } };
   }
+  if (op === "session_jump_step") return { ok: true, value: { more: !!s.jump_step?.() } };
   if (op === "session_tracks") {
     const value = JSON.parse(s.channel_tracks(msg.samples || 0));
     if (value.error) return { ok: false, error: value.error };
@@ -295,7 +301,7 @@ function sessionOp(mod, msg) {
   return { ok: false, error: `unknown op ${op}` };
 }
 
-const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_tracks",
+const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "session_motion_step", "session_jump_step", "session_tracks",
   "session_realize", "session_bake_begin", "session_bake_step", "session_bake_finish"]);
 
 self.onmessage = async (ev) => {

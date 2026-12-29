@@ -1576,7 +1576,7 @@ pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
         let (span, token) = locate_applied_bracket(src, from);
         return Err(ParseError::AppliedValue { span, token });
     }
-    if src.contains("hull") {
+    if src.contains("hull") || src.contains("fill") {
         crate::level::mark(&stmts);
     }
     Ok(stmts)

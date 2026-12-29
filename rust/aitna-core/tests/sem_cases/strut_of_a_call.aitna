@@ -1,0 +1,4 @@
+d = shape {
+  let a = ring(count: 3, radius: 1)
+  part p = connect(a, a) with strut(cyl(0.02, 0.06))
+}

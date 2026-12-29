@@ -64,7 +64,7 @@ python3 -m aitna.tests --no-geo   # THE standard Python gate — runs run_tests,
                                   # test_ir_wire_postfreeze, import_guard,
                                   # test_arrange, fmath, rigmath, coplanar,
                                   # exact, exactnum, mechanisms,
-                                  # naming_law, library_compat in one
+                                  # signatures, naming_law, library_compat in one
                                   # exit code (~2 min).
                                   # Do not substitute a subset: a suite left
                                   # out of a session's habit is how test_ir
@@ -88,6 +88,11 @@ python3 -m aitna.test_naming_law  # "a name does not change the result", a seede
                                   # after a change to how a kernel reads arguments:
 python3 -m aitna.test_naming_law --full          # every site, ~4 min
 python3 -m aitna.test_naming_law --rust --full   # ~35 s, release AITNA_RUST_BIN
+
+python3 grammar_freeze/gen_signatures.py   # after a change to `vocab.SIGNATURES`, the
+                                  # one table of the arguments of the built-in heads:
+                                  # it writes the Rust twin and the cases of
+                                  # `aitna.test_signatures`
 
 # Shared-state audit — periodic, NOT part of a gate. Each mode below must be
 # green. A suite that passes in the default order and fails in one of these
@@ -121,6 +126,11 @@ cd rust && cargo test -p aitna-cli --release --test mesh_equiv_gate
                                   # it grades the binary built for its own
                                   # profile, and the SDF-heavy corpus sweep is
                                   # ~4 min release vs ~22 min debug.
+cd rust && cargo test -p aitna-cli --release --test generative_gate
+                                  # 2,000 random programs: the CLI builds what the
+                                  # checkers accept, and the IR of the kernels is the
+                                  # same. RELEASE only, ~1 min. CONTRIBUTING, "The
+                                  # `generative` baseline".
 cargo nextest run -p aitna-core   # the periodic Rust isolation check, NOT a
                                   # gate. `cargo test` runs the tests in threads
                                   # in ONE process, so they share the statics,

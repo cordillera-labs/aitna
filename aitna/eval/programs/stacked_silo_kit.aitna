@@ -21,7 +21,7 @@ middle_drum = shape {
 roof_cap = shape {
   param roof_r: distance in 0.5..1.2 = 0.9
   param roof_h: distance in 0.3..0.8 = 0.5
-  part body = cone(r_base: roof_r, height: roof_h) |> move((0, 0, roof_h / 2))  # base-at-origin
+  part body = cone(radius_base: roof_r, height: roof_h) |> move((0, 0, roof_h / 2))  # base-at-origin
   anchor underside = (cap(at: start) on body) @ center  # the cone's own natural resting base
 }
 
