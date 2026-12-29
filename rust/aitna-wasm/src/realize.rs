@@ -191,7 +191,15 @@ pub fn realize_glb(
         };
         let resolver = aitna_core::modules::Resolver::default();
         realize_envelope(
-            src, path, &params, &clips, None, &resolver, prof, aitna_core::texbake::TexRes::Auto, keys,
+            src,
+            path,
+            &params,
+            &clips,
+            None,
+            &resolver,
+            prof,
+            aitna_core::texbake::TexRes::Auto,
+            keys,
         )
     })
 }
@@ -277,7 +285,10 @@ pub fn realize_glb_native(
 ) -> RealizeOut {
     timed(|| {
         let texture_size = texture_size.into();
-        if texture_size.px().is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048 | 4096)) {
+        if texture_size
+            .px()
+            .is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048 | 4096))
+        {
             return fail("texture-size: expected auto, 256, 512, 1024, 2048, or 4096".into());
         }
         let params = match parse_params(params_json) {
@@ -2191,7 +2202,11 @@ fn solid_bakes(
 }
 
 /// Collect the inputs of every SOLID slot (see [`SolidPlan`]).
-fn solid_plan(parts: &[PartOut], base_dir: Option<&Path>, texture_size: aitna_core::texbake::TexRes) -> SolidPlan {
+fn solid_plan(
+    parts: &[PartOut],
+    base_dir: Option<&Path>,
+    texture_size: aitna_core::texbake::TexRes,
+) -> SolidPlan {
     use aitna_core::{atlas, texbake};
     let mut accs: BTreeMap<String, SolidAcc> = BTreeMap::new();
     let mut not_solid: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -2445,7 +2460,8 @@ impl SolidPlan {
                     )
                 }
                 size => {
-                    let lay = atlas::Atlas::layout(&acc.tris, &density, size.px(), texbake::AUTO_MAX_PX);
+                    let lay =
+                        atlas::Atlas::layout(&acc.tris, &density, size.px(), texbake::AUTO_MAX_PX);
                     let mut axes = vec![[0.0f64; 2]; self.n_parts];
                     for &p in &parts_of_slot {
                         for (_, n) in &rest {
@@ -3042,8 +3058,17 @@ fn gltf_material(
             let px = tree_px(&tree.node, texture_size).filter(|_| tree.node.constant().is_none());
             px.map(|px| {
                 let (png, _, _) = bank.baked(
-                    format!("normaltree|{normal_def}|{px}|{chart}|{:x}", (uv_unit as f32).to_bits()),
-                    || (texbake::bake_normal_tile(&tree.node, px, uv_unit).png(), None, false),
+                    format!(
+                        "normaltree|{normal_def}|{px}|{chart}|{:x}",
+                        (uv_unit as f32).to_bits()
+                    ),
+                    || {
+                        (
+                            texbake::bake_normal_tile(&tree.node, px, uv_unit).png(),
+                            None,
+                            false,
+                        )
+                    },
                 );
                 (bank.add(png, "image/png", false, bin, views), None)
             })
