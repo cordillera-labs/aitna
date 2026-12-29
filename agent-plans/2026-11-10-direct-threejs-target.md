@@ -1,7 +1,7 @@
 # Direct Three.js realization target — live browser scenes without the GLB round-trip
 
 **Date:** 2026-11-10  
-**Status:** UNRATIFIED. Phases 0 to 2 are BUILT on the draft PR, behind a setting that is off (§9 says what differs from the plan). Phases 3 and 4 are not built.  
+**Status:** Phases 0 to 2 are BUILT, and the direct viewport is the default (RULED 2026-12-29; §9 says what differs from the plan). Phases 3 and 4 are not built and UNRATIFIED.  
 **Scope:** Add a first-class `three` realization target alongside `bpy` and configurable `glb` export, initially for the static browser IDE. Preserve the Typed IR contract, existing GLB exporter, and Blender backend.  
 **Retirement:** Ratify actual choices in `DECISIONS.md`; park deliberate omissions in `DEFERRED.md`; move this plan to `agent-plans/completed/` after the accepted phases ship.
 
@@ -259,9 +259,17 @@ for `pattern_coupons`, full quality after 7 to 9 s), and the direct viewport wai
 0.8 s, and that is the full quality).
 Not measured: a phone, a real GPU, the shader compile time of a Windows driver (ANGLE on Direct3D).
 
-**Open, for a ruling:**
+**Ruled by the user, 2026-12-29** (DECISIONS, "The direct viewport is the default, and an export is as
+sharp"):
 
-1. Is the direct viewport the default? It is sharper than the file, because an atlas has at most
-   1024 texels on a side. On `night_runner` the dots of the livery have a clean edge in the viewport and a
-   soft one in the file. The staged preview shows the file.
-2. If not, does the export get the same sharpness (a larger atlas for a fine pattern)?
+1. The direct viewport is the default of the IDE, and the cells of the variation sheet follow it. The GLB
+   viewport stays as the choice "As exported". It also shows a build that the direct one cannot: a scene with
+   more than four UV sets, or a bundle with no build session.
+2. An export gets larger textures for finer patterns. That is work of its own, not of this plan.
+
+The staged preview stays on GLB bytes. It is the test of the exported file, so a direct picture there would
+answer another question.
+
+The sheet needs one thing that the viewport does not: it has no pose engine, so a snapshot holds the matrix
+of the rest pose for each part (`rest_matrices`). It is not faster for that (four cells of `octopod_strider`: 7.9
+and 8.4 s), because a cell bakes at 256 texels.

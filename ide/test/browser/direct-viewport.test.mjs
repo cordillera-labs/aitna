@@ -75,7 +75,6 @@ test("both viewports show one picture, patterns and glass included", async (t) =
 
 test("an edit of one part sends that part, and an edit of a pattern sends nothing", async (t) => {
   const page = await harness.newPage(t);
-  await useRenderer(page, "three");
   await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
   await settled(page, "three");
   const parts = await page.evaluate(() => window.__ideTest.getMeshParts().length);
@@ -108,7 +107,6 @@ test("a driver that refuses a pattern shader gets the bake", async (t) => {
       real.call(this, shader, text.includes("aitnaSurface(") ? `${text}\nrefused` : text);
     };
   });
-  await useRenderer(page, "three");
   await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
   await settled(page, "three");
   const state = await page.evaluate(() => window.__ideTest.getState());
@@ -116,4 +114,50 @@ test("a driver that refuses a pattern shader gets the bake", async (t) => {
   // the raster of a pattern travels as a texture: far more bytes than with a shader
   const rec = await lastBuild(page);
   assert.ok(rec.calls.realize_three_full > 0, "the bake has its preview and full stages");
+});
+
+test("the last of two fast edits is on screen", async (t) => {
+  const page = await harness.newPage(t);
+  await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
+  await settled(page, "three");
+  const height = () => page.evaluate(() => Math.max(...window.__ideTest.meshGeometrySignature()
+    .filter(([id]) => /sun/.test(id)).map(([, z]) => z)));
+  const type = (from, to) => page.evaluate(([a, b]) => {
+    const t = window.__ideTest;
+    t.setSource(t.getState().source.replace(a, b));
+  }, [from, to]);
+  const first = await height();
+  await type("sun_teeth * m / 4, 0.2)", "sun_teeth * m / 4, 0.5)");
+  // the build of the first edit runs when the second one comes
+  await page.waitForFunction(() => window.__ideTest.isBuilding(), null, { polling: 5 });
+  await type("sun_teeth * m / 4, 0.5)", "sun_teeth * m / 4, 0.2)");
+  await page.waitForTimeout(700);
+  await settled(page, "three");
+  assert.equal(await height(), first);
+});
+
+test("a scene that the direct viewport refuses shows as exported", async (t) => {
+  const page = await harness.newPage(t);
+  await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
+  await settled(page, "three");
+  // An image with a `pitch:` needs a UV set of its own. Four of them and the first set of
+  // each mesh make five, and a Three.js material reads four.
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAA"
+    + "D91JpzAAAAFklEQVR4nGM8EaDBwMDAxMDAwMDAAAAPygFEiUmOcwAAAABJRU5ErkJggg==";
+  const k = [1, 2, 3, 4];
+  const src = k.map((n) => `let t${n}: Texture = texture(image: "${png}", pitch: 0.0${n})\n`).join("")
+    + `many = shape {\n${k.map((n) => `  part p${n} = cube(0.${n}) |> move((${n}, 0, 0))\n`
+      + `  finish p${n} with: material(base_colour: t${n})\n`).join("")}}\n`;
+  await page.evaluate((s) => window.__ideTest.setSource(s), src);
+  const ok = await page.waitForFunction(() => {
+    const s = window.__ideTest.getState();
+    return s.asset?.shape === "many" && !window.__ideTest.isBuilding()
+      && window.__ideTest.renderState().renderedFinal && s.pillBuild;
+  }, null, { timeout: 60_000 });
+  assert.match(await ok.jsonValue(), /as exported/);
+  assert.equal(await page.evaluate(() => window.__ideTest.getState().activeViewportRenderer), "glb");
+  assert.match((await lastBuild(page)).fell_back, /UV sets/);
+  // the choice of the visitor stays, so the next design uses the direct viewport again
+  await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
+  await settled(page, "three");
 });

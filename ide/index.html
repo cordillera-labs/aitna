@@ -57,11 +57,11 @@
       <div class="settings-popover">
         <label for="renderer-select">Viewport renderer</label>
         <select id="renderer-select" aria-label="viewport renderer">
-          <option value="glb">GLB → Three.js (stable)</option>
-          <option value="three">Direct Three.js (experimental)</option>
+          <option value="three">Direct</option>
+          <option value="glb">As exported (GLB)</option>
         </select>
         <p class="settings-note">Changes the live view only, never an export.
-          The direct view draws patterns on the graphics card, sharper than the file holds them.</p>
+          Direct draws patterns on the graphics card. The other view shows the model from the exported file.</p>
       </div>
     </details>
     <div id="build-health" aria-label="design status">
@@ -103,8 +103,8 @@
     <button id="mobile-delete-btn" type="button">delete design</button>
     <label class="mobile-target-label">Viewport renderer
       <select id="mobile-renderer-select" aria-label="viewport renderer">
-        <option value="glb">GLB (stable)</option>
-        <option value="three">Direct Three.js (experimental)</option>
+        <option value="three">Direct</option>
+        <option value="glb">As exported (GLB)</option>
       </select>
     </label>
     <button id="mobile-export-source-btn" type="button">export .aitna</button>

@@ -330,11 +330,11 @@ check-examples` fails when a copy has drifted from the corpus.
 The set is PROVISIONAL — plan Q4 in
 `agent-plans/2026-08-08-static-serverless-ide.md` is unruled.
 
-## The direct viewport (experimental)
+## The direct viewport
 
-The viewport reads a GLB by default. **settings → Viewport renderer → Direct Three.js**
-selects the direct one, and the browser keeps the choice. On a phone the setting is in the
-menu. `?direct-three` in the URL is the default of a browser with no saved choice.
+The viewport and the cells of the variation sheet are DIRECT by default. **settings → Viewport
+renderer → As exported (GLB)** shows the model from the bytes of the file, and the browser keeps
+the choice. On a phone the setting is in the menu.
 
 The direct viewport shows the same model without a GLB between:
 
@@ -345,6 +345,10 @@ The direct viewport shows the same model without a GLB between:
   bake of the GLB writer. If the driver refuses a shader, each pattern bakes.
 - Each geometry, image and material has a key. The core sends only what the viewport does not
   have, so an edit of one part uploads one part.
+
+The GLB viewport shows a build that the direct one cannot, and the status then says "as exported".
+There are two cases: a scene that needs more than four UV sets, and a bundle with no build session.
+With no WebGL 2 neither viewport works, because Three.js needs it.
 
 It is a VIEW. An export, the staged preview and the CLI use real GLB bytes, with baked rasters.
 A bake has a limited resolution, so a fine pattern is sharper in the direct viewport than in the

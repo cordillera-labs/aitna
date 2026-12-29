@@ -381,6 +381,7 @@ pub(super) fn build_three_scene(
     }
 
     // ---- the parts
+    let rest = rest_matrices(&real.joints);
     let mut parts = Vec::new();
     let mut triplanar = Vec::new();
     for (pi, p) in real.parts.iter().enumerate() {
@@ -443,6 +444,8 @@ pub(super) fn build_three_scene(
             "name": p.name,
             "geometry": geometry,
             "materials": names,
+            // the place of the part in the rest pose, column by column
+            "rest": p.owner.as_ref().and_then(|o| rest.get(o)),
         }));
     }
 
@@ -467,6 +470,48 @@ pub(super) fn build_three_scene(
         data: out.data,
         timings: String::new(),
     })
+}
+
+/// For each joint, the matrix that takes the vertices of its parts to the rest pose, in
+/// the order of a `THREE.Matrix4`. It is the product of the joint nodes of the GLB
+/// (`build_glb`) with the translation of the part node.
+fn rest_matrices(joints: &[Joint]) -> HashMap<String, [f64; 16]> {
+    use aitna_core::rigmath::{quat_mul, quat_to_mat4, Quat};
+    let local = aitna_core::anim::rest_node_transforms(joints);
+    let by: HashMap<&str, &Joint> = joints.iter().map(|j| (j.id.as_str(), j)).collect();
+    // `t + R(q)·v`
+    let place = |(t, q): ([f64; 3], Quat), v: [f64; 3]| {
+        let m = quat_to_mat4(q);
+        [0, 1, 2].map(|r| t[r] + (0..3).map(|c| m.m[4 * r + c] * v[c]).sum::<f64>())
+    };
+    joints
+        .iter()
+        .map(|j| {
+            let own = match j.kind {
+                JointKind::Travel => [0.0; 3],
+                _ => j.pivot.map(|c| -c),
+            };
+            let mut world = (own, [1.0, 0.0, 0.0, 0.0]);
+            let mut at = Some(j);
+            // a chain is no longer than the rig, so a cycle ends too
+            for _ in 0..joints.len() {
+                let Some(joint) = at else { break };
+                let (t, q) = local[&joint.id];
+                world = (place((t, q), world.0), quat_mul(q, world.1));
+                at = joint.parent.as_deref().and_then(|p| by.get(p).copied());
+            }
+            let m = quat_to_mat4(world.1);
+            let mut out = [0.0; 16];
+            for r in 0..3 {
+                for c in 0..3 {
+                    out[4 * c + r] = m.m[4 * r + c];
+                }
+                out[12 + r] = world.0[r];
+            }
+            out[15] = 1.0;
+            (j.id.clone(), out)
+        })
+        .collect()
 }
 
 /// The buffers of one part: the key of their content, the layout, and the offsets

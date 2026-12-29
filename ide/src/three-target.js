@@ -281,6 +281,8 @@ export class DirectScene {
           materials.length === 1 ? any : materials.map((m) => m ?? any));
         mesh.name = part.name;
         mesh.matrixAutoUpdate = false;     // the pose engine owns the matrices
+        // the rest pose, for a view with no pose engine (the variation sheet)
+        if (part.rest) mesh.matrix.fromArray(part.rest);
         mesh.userData.partId = part.id;
         mesh.userData.partName = part.id.replaceAll("::", "__");
         built.root.add(mesh);
