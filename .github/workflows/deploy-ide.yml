@@ -33,27 +33,30 @@ jobs:
         env:
           RUSTUP_VERSION: '1.29.1'
         with:
-          toolchain: stable
+          # The version of rust/aitna-wasm/wasm-size-baseline.json, as in ide-ci.yml.
+          toolchain: 1.98.0
           targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       # wasm-bindgen CLI must match the crate version in rust/Cargo.lock
-      # (build-wasm.sh refuses a mismatch). binaryen supplies wasm-opt.
+      # (build-wasm.sh refuses a mismatch). binaryen supplies wasm-opt, in the version of
+      # the size baseline: the Ubuntu package is version 108, which build-wasm.sh refuses.
       - name: Install wasm tools
         run: |
           BINDGEN_VER=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | grep version | head -1 | cut -d'"' -f2)
           cargo install wasm-bindgen-cli --version "$BINDGEN_VER" --locked
-          sudo apt-get update && sudo apt-get install -y binaryen brotli
+          sudo apt-get update && sudo apt-get install -y brotli
+          npm install --global --ignore-scripts binaryen@134.0.0
 
       - name: Build wasm bundle
         run: rust/aitna-wasm/build-wasm.sh
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
 
       - name: Build IDE
         working-directory: ide
