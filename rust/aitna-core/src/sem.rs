@@ -9636,7 +9636,7 @@ impl Sem {
                 } else {
                     &[]
                 };
-                self.infer_call_args(pos, named, clauses, skip);
+                let mut elem = self.infer_stamper(h, pos, named, clauses, skip);
                 // `radial`/`grid`/`linear … on S` mount on a chartable Surface
                 // (checker.py 5583); `place`/`chain`/`connect` do not gate, and
                 // `map` no longer does either — its `on` is refused above instead
@@ -9675,7 +9675,6 @@ impl Sem {
                         }
                     }
                 }
-                let mut elem = self.block_elem(h, pos, clauses);
                 if h == "connect" && elem.sort == ANY {
                     // `connect` bridges two ports with a generated solid, so an
                     // un-inferrable body still yields a Solid (checker.py 6357).
@@ -9684,21 +9683,20 @@ impl Sem {
                 group_of(elem, &[UNIFORM])
             }
             "ring" => {
-                self.infer_call_args(pos, named, clauses, &["by"]); // `by:` is a per-copy port name (§C)
+                // `by:` is a per-copy port name (§C)
+                let elem = self.infer_stamper(h, pos, named, clauses, &["by"]);
                 // Ported diagnostics from `_distributed_mark_type` (checker.py
                 // 521) — see the identical call in the `radial|grid|linear` arm.
                 self.check_distributed_mark_diagnostics(clauses);
                 self.check_mount_host(named, clauses); // `ring … on S` mounts (checker.py 5604)
                 if Self::clause(clauses, "of").is_some() {
-                    let elem = self.block_elem(h, pos, clauses);
                     group_of(elem, &[UNIFORM])
                 } else {
                     Type::new(FRAMESET)
                 }
             }
             "mirror" => {
-                self.infer_call_args(pos, named, clauses, &[]);
-                let elem = self.block_elem(h, pos, clauses);
+                let elem = self.infer_stamper(h, pos, named, clauses, &[]);
                 group_of(elem, &[])
             }
             "panel" | "inset" => {
@@ -9932,8 +9930,8 @@ impl Sem {
     /// The stampers returned `Group(Any)` until this fix. `Any` is filtered out
     /// of `weld`'s operand sorts, so `weld(place(ring(…)) of { <Surface> })`
     /// fell through to the Solid default and the port reported three E-SORTs on
-    /// a program the reference accepts. The `of` clause is inferred a second
-    /// time here; `emit`'s `(code, span.start, msg)` dedup absorbs the repeat.
+    /// a program the reference accepts. [`Sem::infer_stamper`] is the one caller, so
+    /// the checker infers a body once. Twice at each level is 2ⁿ at depth `n`.
     fn block_elem(&mut self, h: &str, pos: &[Expr], clauses: &[(String, Expr)]) -> Type {
         match Self::clause(clauses, "of") {
             Some(Expr { kind: ExprKind::List(items), .. }) => {
@@ -10643,6 +10641,29 @@ impl Sem {
             self.infer(a);
         }
         self.infer_named_and_clauses(named, clauses, skip_named);
+    }
+
+    /// [`Sem::infer_call_args`] for a head that stamps its `of` body: the `of` clause
+    /// goes through [`Sem::block_elem`], which knows what a binder names. Returns the
+    /// element type, `Any` with no `of`.
+    fn infer_stamper(
+        &mut self,
+        h: &str,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+        clauses: &[(String, Expr)],
+        skip_named: &[&str],
+    ) -> Type {
+        self.infer_call_args(pos, named, &[], skip_named);
+        let mut elem = Type::new(ANY);
+        for (word, a) in clauses {
+            if word == "of" {
+                elem = self.block_elem(h, pos, clauses);
+            } else {
+                self.infer(a);
+            }
+        }
+        elem
     }
 
     /// Recurse into named-arg values and clause args, skipping any **enum-keyword
@@ -14413,6 +14434,27 @@ mod tests {
     fn diags(src: &str) -> Vec<(&'static str, String)> {
         let prog = parse(src).expect("fixture parses");
         check(&prog).into_iter().map(|d| (d.code, d.msg)).collect()
+    }
+
+    /// The checker infers a stamped body once. Twice at each level is 2ⁿ, and at
+    /// depth 40 this test would not end (AF-144). The findings of the innermost body
+    /// still arrive, and arrive once.
+    #[test]
+    fn a_nested_stamp_body_is_inferred_once() {
+        for head in [
+            "linear(count: 2, offset: (1, 0, 0)) of { i: index -> %s }",
+            "mirror(axis: x) of { %s }",
+            "ring(count: 2, radius: 1) of { %s }",
+            "place(ring(count: 2, radius: 1)) of { %s }",
+            "linear(count: 2, offset: (1, 0, 0)) of [%s]",
+        ] {
+            let mut e = "cube(wibble)".to_string();
+            for _ in 0..40 {
+                e = head.replace("%s", &e);
+            }
+            let got = codes(&format!("x = shape {{\n  part p = {e}\n}}\n"));
+            assert_eq!(got.iter().filter(|c| **c == "E-NAME").count(), 1, "{head}: {got:?}");
+        }
     }
 
     #[test]
