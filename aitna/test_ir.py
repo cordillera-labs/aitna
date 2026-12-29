@@ -1609,6 +1609,14 @@ def test_material_identity_tokens():
                "  finish b with:material(base_colour: (1, 0, 0))\n}\n")
     _check("mid: identical arguments, two tokens", got[0][1] != got[1][1], got)
 
+    # (5) A part has ONE value, so a part that reuses it shares its material, and the
+    #     order of the two statements does not count (AF-201).
+    unit = ("unit = shape {\n  part a = cube(1)\n"
+            "  finish a with:material(base_colour: (1, 0, 0))\n}\n")
+    for body in ("  part p = unit()\n  part q = p\n", "  part q = p\n  part p = unit()\n"):
+        got = mids(unit + "probe = shape {\n" + body + "}\n")
+        _check("mid: a reused part, one token", len(got) == 2 and got[0][1] == got[1][1], got)
+
     # (3) A BINDER-FREE `mirror` evaluates its body ONCE, so both sides carry the
     #     one material; (4) an INDEXED stamper evaluates per copy and does not.
     sub = ("unit = shape {\n"

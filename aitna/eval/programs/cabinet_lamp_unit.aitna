@@ -30,7 +30,7 @@ inspection_lamp = shape {
   let lamp_lens_material: Material = material(base_colour: (1, 0.95, 0.75), emission: (1, 0.9, 0.6), emission_strength: 3)
   part base_plate = cube((plate_width, plate_depth, plate_thickness))
   part stalk = cyl(stalk_radius, stalk_length) |> move((0, 0, plate_thickness / 2 + stalk_length / 2))
-  part lamp_head = cone(r_base: lamp_head_near_radius, height: lamp_head_length, r_top: lamp_head_far_radius) |> move((0, 0, plate_thickness / 2 + stalk_length + lamp_head_length / 2))
+  part lamp_head = cone(radius_base: lamp_head_near_radius, height: lamp_head_length, radius_top: lamp_head_far_radius) |> move((0, 0, plate_thickness / 2 + stalk_length + lamp_head_length / 2))
   # The mounting face: the plate's underside, pointing away from the body
   # (which grows up along +Z from here) -- an outward-facing port.
   anchor foot = (planar(normal: (0, 0, -1)) on base_plate) @ center

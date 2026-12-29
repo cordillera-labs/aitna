@@ -2322,6 +2322,8 @@ value.
 
 ## AF-48 — `strut(v)` takes the default member
 
+**Superseded by AF-153 (2026-12-28):** the profile of a `strut` is a word, so `strut(v)` is `E-ARG`.
+
 **STATUS — FIXED (2026-12-28), both kernels.** The names of the member and of the `strut(…)` are
 followed. A member that a `fn` receives as a parameter is refused. One spelling
 stays loud and unsupported: a `strut(…)` in a `let` of a BLOCK, because a block
@@ -3246,19 +3248,15 @@ No program in the corpus, the library or the IDE examples changed its verdict. F
 
 ---
 
-## AF-98 — an unknown named argument of a geometry head is dropped in silence
+## AF-98 — an unknown named argument of a geometry head was dropped in silence
 
-**Kind:** silent wrong output, both checkers accept it · found while AF-97 was fixed (2026-12-28)
+**Kind:** silent wrong output, both checkers accepted it · found while AF-97 was fixed (2026-12-28)
 
-**STATUS — OPEN, untriaged.**
-
-`disc(1, foo: 2)`, `quad(1, height: 2)`, `cube(1) |> round(0.1, foo: 2)`, `quad(1) |> extrude(1, foo: 2)`,
-`smoothmin(a, b, foo: 2)` and `segment(a, b, foo: 2)` give no diagnostic. So `quad(1, height: 2)` is a
-square of side 1: the parameter is `h`. The solid primitives, `elbow`, `loft` and the frame
-combinators give `E-ARG`.
-
-**Proposed fix.** Add the legal names to the table of AF-96, and refuse every other name. Measure the
-corpus first.
+**STATUS — FIXED (2026-12-28).** `vocab.SIGNATURES` lists the arguments of every built-in head, and both
+checkers and both builds refuse the rest (DECISIONS, "Nothing is ignored"). `quad(1, zzz: 2)` was a
+square of side 1. The same change covers a user `fn` and a `shape` (AF-114), a piped `weld`, `min` and
+`max` of three numbers, and a wrong name in a `finish … with:` or an `ease:`, which dropped the whole
+finish or curve in the Python build.
 
 ---
 
@@ -3632,7 +3630,10 @@ links with 8 MB (RESEARCH, "A wasm instance has a 1 MB stack").
 
 **Kind:** slow · RUST · found with AF-146 (2026-12-28)
 
-**STATUS — OPEN, untriaged.** Not new: main at `6ccf1786` gives the same times.
+**STATUS — FIXED (2026-12-28).** `Sem::infer_stamper` infers the body once, with the sort of
+the binder. Seven forms took 82 to 214 ms at depth 16 and take 2 ms; depth 28 takes 3 ms. Over
+2371 programs no finding is new or lost. In 8 of them the order of two findings changed, and it
+is the order of the Python checker now. Before the fix: main at `6ccf1786` gives the same times.
 `linear(count: 1, offset: (1, 0, 0)) of { … }` in itself, checked with `aitna check`:
 18 levels take 0.6 s, 20 levels 2.5 s, 22 levels 9.4 s. Python takes 0.1 s for 28 levels.
 The corpus nests two or three levels.
@@ -3783,7 +3784,9 @@ right one, and `geo_review_equiv` failed.
 **Kind:** wrong value, silent · found while `solar_concentrator` was rebuilt
 (2026-12-28) · BOTH kernels, both checkers
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-29).** `max` and `min` take two or more numbers and read them all, in both
+checkers and both builds. One argument is `E-ARG`, and so are three for `atan2`. The table test of
+`vocab.SIGNATURES` holds it for every head. The text below describes the state before the fix.
 
 ```
 t = shape {
@@ -3911,7 +3914,7 @@ strap, a cable duct, a pipe shoe. The boxes then overlap and the rule does not f
 
 **Kind:** false negative · found with AF-100 (2026-12-28) · measured in the Rust review
 
-**STATUS — OPEN, untriaged.**
+**STATUS — MEASURED (2026-12-29), not for 0.2.0.** The measurement is at the end.
 
 ```
 sib = shape {
@@ -3933,6 +3936,35 @@ seat between them. A scene must attach everything to its ground to pass `W-FLOAT
 wheels inside a chassis (0.008). An independent check of the exported mesh found them.
 
 **Proposed fix.** Exempt the pair of a guest and its host, and not the pair of two guests.
+
+**Measured on 2026-12-29** with a prototype in both kernels, at the `animation` tier. The
+prototype exempts a pair only when one part is a guest of the other. It covered 334 corpus
+files and 13 IDE examples, without `scatter_dist*` and `coral_heat*`.
+
+- 18 assets get 137 new pairs, and the two kernels give the same pairs. An exact boolean in
+  Blender finds a shared volume in each pair. No `W-CLASH` row changes.
+- 116 pairs are joins that the author made: a brace in a boom, a hose in a clamp, a lens in
+  its case. That number comes from a reading of the sources. Five showcases (the harbor
+  crane, the hexapod, the solar plant, the sensor tower, the iris hatch) would get a
+  `W-OVERLAP` and have no real collision in these rows.
+- 2 pairs are small and unclear: the truck wheels of `solar_concentrator` in a painted line,
+  and the cables of `sensor_tower` through a flange.
+- 19 pairs are collisions or wrong placement, and the assets need a correction:
+  - `carousel_lamp`: each shade cuts the next one (4), and each bulb is inside a solid shade (4)
+  - `port_carry_probe`: `ground` with `third__base`, `head__base` and `sign`, and
+    `third__base` with `head__base`
+  - `studded_plate`: `studs` with `fitting_a` and `fitting_b`
+  - `desk_fan`: `head__housing` with `head__hub` and `head__blades`
+  - `hull_detail_panel`: `vents` with `boxes`
+  - `vent_collar_v3`: `bolt_ring` with `fin_ring`
+  - `raw_stamp_probe`: `b_linear_on` with `b_ring_on`
+- No smaller rule was found. With the parts of one attached instance exempt too, 52 pairs
+  stay and 39 of them are joins. The depth and the share of the volume do not separate them.
+- The cost: the overlap step in Rust goes from 6.0 s to 8.1 s over all files. In Blender it
+  goes from 0.05 s to 6.8 s on `solar_concentrator`.
+
+**The option that stays open** is a suggestion, `I-OVERLAP`, for a pair of two guests. A correct
+model receives the finding, so the severity law asks for `I-`. It needs a ruling.
 
 ---
 
@@ -4177,7 +4209,7 @@ points of both flanks (1 line).
 `planetary_gearbox` (2026-12-28) · Rust against the reference
 
 **STATUS — FIXED (2026-12-28).** The faces belong to the operand, the first one wins between two, and
-`made: bevel` selects them alone (DECISIONS, "A bevel belongs to its operand"). AF-211 is the open part.
+`made: bevel` selects them alone (DECISIONS, "A bevel belongs to its operand"). AF-253 is the open part.
 
 ```
 let red: Material = material(base_colour: (0.8, 0.02, 0.02))
@@ -4355,7 +4387,8 @@ value reads the name.
 
 **Kind:** Python evaluator, material slots only · (2026-12-28)
 
-**STATUS — OPEN.** Found with AF-200. Write `part q = p` ABOVE `part p = m()`. Python evaluates
+**STATUS — FIXED (2026-12-28).** `_eval_assembly_graph` uses the value that a statement above
+read already. Found with AF-200. Write `part q = p` ABOVE `part p = m()`. Python evaluates
 `p` for `q`, and `_eval_assembly_graph` evaluates it again for its own statement. So `p::a`
 and `q::a` get two `mid`s, and one when `p` is above. Rust shares in both orders. The colours
 are the same.
@@ -4369,9 +4402,72 @@ are the same.
 
 **Kind:** kernel divergence · (2026-12-28)
 
-**STATUS — OPEN.** Found with AF-200. `m` has `anchor foot`, `n` has `part inner = m()`, and `x`
+**STATUS — FIXED (2026-12-28).** Rust writes `::` at each level, as Python does and as a joint
+id does. Found with AF-200. `m` has `anchor foot`, `n` has `part inner = m()`, and `x`
 has `part p = n()`. Python writes the anchor node `p::inner::foot`, and Rust writes
 `p::inner__foot`. No corpus asset has the form.
+
+---
+
+## AF-153 — `strut(box, 0.1)` ignored the thickness
+
+**Kind:** silent wrong output, both kernels · found by the generated test of AF-98 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28), ruled by Alex: "strut uses the thickness".** `strut(box, t)` and
+`strut(cyl, t)` are a profile and a thickness, and `thickness: t` is legal too. Another profile is
+`E-ARG`. A `connect(…) with` something that is no `strut` is `E-ARG` too; it built the default member.
+The leg struts of `cargo_crane` go from 0.08 to 0.10.
+
+A call as the profile, `strut(cyl(r, t))`, is `E-ARG` too (ruled the same day): it used `t` and dropped
+`r`. The same holds for a name of such a call.
+
+---
+
+## AF-210 — `linear(…) along path` built a straight row, and an unknown `dist:` built the default
+
+**Kind:** silent wrong model · found while the symmetry plan was measured again (2026-12-29) ·
+both checkers, both kernels
+
+**STATUS — FIXED** on `fix/silent-layout-words`, on top of the signature table of AF-98.
+
+| Spelling | What it did | Now |
+|---|---|---|
+| `linear(count: 5) of { cube(0.02) } along seam`, and `along (seam @ 0..1) of { … }` | Python: a straight row on X, and the path had no effect. Rust: the export stopped | `E-ARG`, and the message shows `map` with `align((path @ t))` |
+| `linear(count: 5) along seam of { cube(0.02) }` | Python: a part with no geometry | the same `E-ARG` |
+| `panel(dist: hex)`, `scatter(dist: banana)`, `fracture(dist: 3)` | the default distribution | `E-ARG`, with the legal words |
+| `scatter(yaw: banana)`, `linear(facing: banana)` | the default | `E-ARG`, with the legal words |
+
+`vocab.WORD_ARGS` holds the words, and `gen_signatures.py` writes the Rust twin. A "word" case
+tries an undefined word on every named argument of every head, in both languages.
+
+**The parser defect** behind the third spelling is fixed too. The operand of a clause has no
+clause and no `@` of its own (GRAMMAR_SPEC, `operand`). The reference parser read the operand of
+`along`, `from`, `with` and `of` with `parse_app`, so it gave the `of { … }` to `seam`. It now
+uses `parse_postfix`, as for `on`. No corpus file changes its tree. Three probes in
+`same_source_equiv` hold it.
+
+---
+
+## AF-211 — twelve named arguments accept a name that nothing defines
+
+**Kind:** silent argument · found with AF-210 (2026-12-29) · both checkers
+
+**STATUS — OPEN.** The "word" cases of AF-210 found them, and `UNSEEN` in
+`grammar_freeze/gen_signatures.py` lists them. None takes a word from a fixed set.
+
+- **`by: zzword`** on `grid`, `linear`, `ring`, `radial`, `map`, `place`, `scatter`. With a body,
+  the build says that the copy has no such port. A bare `ring(…, by: zzword)` has no body, and the
+  argument does nothing.
+- **`fuse(a, b, fillet: zzword)`**: the checker is silent, and the build stops. With `k: zzword`
+  the Python build is silent too. `weld` refuses both.
+- **`texture(…, colours: zzword)`**: the checker is silent, and the build stops.
+- **`double_sided(front: zzword)`**: both are silent. The names are the author's, so this one may
+  be correct.
+
+**Proposed fix.** Resolve each value as an expression. For `by:`, look for the port in the ports
+of the stamped shape, and refuse `by:` on a layout with no body.
+
+---
 
 ## AF-120 — the GLB holds one mesh for each copy of a stamped unit
 
@@ -4740,7 +4836,7 @@ of solid slots that `texture_equiv` leaves out, so that a loss of coverage is vi
 
 ---
 
-## AF-210 — a `Frame` of a swept tube is not orthogonal, so it shears the part it poses
+## AF-252 — a `Frame` of a swept tube is not orthogonal, so it shears the part it poses
 
 **Kind:** wrong geometry, small and silent · the value layer, both kernels · found with AF-137
 (2026-12-28)
@@ -4772,7 +4868,7 @@ frame. The matrices of the wire and the goldens of these four assets then move. 
 
 ---
 
-## AF-211 — "the chamfers around this face" has no short spelling
+## AF-253 — "the chamfers around this face" has no short spelling
 
 **Kind:** gap in the language · found by a cold author in eval round r51 (2026-12-28)
 
@@ -4803,9 +4899,8 @@ A range on another path (`sweep(…) along (rail @ 0.2..0.7)`) is now an error i
 
 **Kind:** a silent ignore · found with the CLI (2026-12-28)
 
-**STATUS — FIXED (2026-12-28).** `taper:` is `E-ARG`. `corner: mitre` stays on `bevel`, because it names what both
-kernels do (`faceted_gem` and `chamfered_hex_nut` write it), and each other word is `E-ARG`. `round` takes
-no `corner:`, because its arcs meet in a ball.
+**STATUS — FIXED (2026-12-28).** `corner:` and `taper:` are `E-ARG` on `bevel` and `round` (DECISIONS, "Nothing is
+ignored").
 
 ---
 

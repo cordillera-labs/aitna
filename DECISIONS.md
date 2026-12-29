@@ -5151,6 +5151,8 @@ applies the same rule to the geometry heads of `vocab.OPERANDS` (AF-96) and to t
 paths (AF-97). Alex has not ruled on those one
 by one.
 
+The table `vocab.SIGNATURES` replaces `OPERANDS` ("Nothing is ignored", below).
+
 - **One table** gives the fewest operands, the most, and the legal form that the message shows. The
   checker and the build raise one text, in both kernels.
 - **The subject of a pipe is an operand**, because `x |> f(a)` is `f(x, a)`.
@@ -5558,8 +5560,8 @@ rough arc in one reading and flat faces in the other. This keeps the rider of 20
 that an authored count is denotation. No program in `aitna/` writes a count.
 
 BUILT 2026-12-28 for `bevel` and `round`; the detail options of the export are not built. On the wire a
-`Bevel` with more than one flat cut has `faces: "flat"` (IR 7.0). `corner: mitre` stays on `bevel`,
-because it names what both kernels do. `round` takes no `corner:`, because its arcs meet in a ball.
+`Bevel` with more than one flat cut has `faces: "flat"` (IR 7.0). The flat faces of a `bevel` meet
+in a mitre, and the arcs of a `round` meet in a ball. No argument chooses the corner.
 
 **An export with no option keeps today's detail.** A lower detail and a higher detail are
 both options. The merge of meshes is a separate option, off by default, and it combines
@@ -5610,3 +5612,53 @@ changed with the pose of the part and with the order of the operands (AF-136).
   drops the operands. `made:` has no word for them.
 
 No corpus asset changed: the finishes of all 334 files have the same areas as before.
+
+## Nothing is ignored: one table of arguments, and full words for sizes (RATIFIED by Alex 2026-12-28)
+
+Alex: "Silent ignore is awful [...] should be rejecting bad unknown keywords." This replaces the
+table of AF-96, which counted operands only.
+
+- **One table, `vocab.SIGNATURES`.** A row gives the operands, the options, the clauses and the legal
+  form of one built-in head. `gen_signatures.py` writes the Rust twin. A head with no row is an error
+  in a test, so a new head cannot start as silent.
+- **One gate, before the branch of the head**, in both checkers and both builds. An unknown name, a
+  surplus operand, an unknown clause, or one value given twice is `E-ARG`. The message gives the
+  legal names and the nearest one.
+- **The same rule for a user `fn` and a `shape`**, by name and by position (AF-114). A `let` or a
+  `part` that gets arguments is `E-CALL`, also when all of them have names.
+- **The rule has a test.** For each row, a generated test makes the wrong calls, as a call and
+  through a pipe. For each listed name it makes two calls that differ in that name alone, and the
+  results must differ. So the table cannot list a name that no kernel reads.
+- **`x |> f(a)` IS `f(x, a)`, for every head.** The builds had a second list of heads for the pipe. In
+  it `a |> weld(b)` lost `b`, and `p |> sweep() along r` lost the sweep.
+- **`corner:` and `taper:` of `bevel` and `round` are gone.** The spec listed them since the first
+  version, and no kernel ever read them. A bevel has one corner form, the one that the realizers
+  build. To accept a word and build the same shape is the defect that this ruling forbids. If a
+  second corner form comes, the name comes back with it.
+- **`min` and `max` read every argument** (AF-100). Alex: "The max issue is severe and should be fixed
+  before 0.2." They take two or more numbers. The constant folds of the checkers read them all too,
+  so a lint and the build decide on one value.
+- **A list is the only operand of `stops` and `skin`.** `stops([0, 1], 0.5)` lost the `0.5`.
+- **One value has one name in a call.** `edges(direction:, normal:)`, `mirror(axis:, normal:)` and
+  `pivot(about:, normal:)` used one of the two and dropped the other. `planar` takes `normal:` only.
+
+**The names of sizes are full words.** Alex: "The size name changes are approved. And both forms of
+hull syntax should work."
+
+- `quad` and `rect` take `width:` and `height:`, not `w:` and `h:`. `cone` takes `radius_base:` and
+  `radius_top:`, not `r_base:` and `r_top:`. An old name is `E-ARG`, and the message gives the new one.
+- New names: `extrude(height:)`, `thicken(thickness:)`, `shell(thickness:)`, `offset(distance:)`,
+  `revolve(angle:)`. The position stays legal. Both at once is `E-ARG`.
+- The wire keeps its own parameter names (`w`, `r0`), so the IR does not change.
+- `hull(a, b, …)` is legal beside `hull([a, b])`, as `weld` has both forms.
+- `size_rename.py` renames a source file and keeps its lines.
+
+**A `strut` is a profile and a thickness.** Ruled by Alex on AF-153: "yes to both, [...] strut uses
+the thickness".
+
+- `strut(box, t)` and `strut(cyl, t)` build a member of the thickness `t`. The cheatsheet had this form,
+  and both kernels ignored `t`.
+- A profile other than `box` or `cyl` is `E-ARG`. It was a box, without a message.
+- A call as the profile is `E-ARG`, and the message names `strut(cyl, <thickness>)`. Alex: "yes, make
+  the strut form an error". `strut(cyl(r, t))` used `t` and dropped `r`.
+- The profile is a word, as it is written. So `let v = cyl(r, t)` and `strut(v)` is `E-ARG` too.

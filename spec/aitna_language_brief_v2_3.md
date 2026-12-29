@@ -709,8 +709,8 @@ sphere radius
 cube size                 -- scalar => uniform cube
 cube (x, y, z)              -- vector => non-uniform, lowered to APPLIED geometry (no live scale)
 cyl radius height
-cone r_base height            -- apex cone
-cone r_base height r_top       -- truncated cone == a frustum (r_top optional & trailing, default 0)
+cone radius_base height            -- apex cone
+cone radius_base height radius_top  -- truncated cone == a frustum (radius_top optional & trailing, default 0)
 box min_vec max_vec
 prism sides radius height     -- a real faceted solid (use this; do NOT facet a cyl)
 superfrustum a b eps1 eps2 r_top height [taper]   -- SuperFit superquadric frustum
@@ -742,7 +742,7 @@ fan-shapes) and the natural **loft profiles** and **attachment handles**:
 
 ```aitna
 disc radius                   -- filled circle
-quad w h                      -- rectangle   (square s == quad s s)
+quad width height             -- rectangle   (square s == quad s s)
 ngon sides radius             -- regular polygon
 polygon [p0, p1, p2, …]          -- arbitrary planar polygon (give normal: if non-coplanar)
 plane w h                     -- semantic alias of quad (ground / billboard)
@@ -758,7 +758,7 @@ Curves used as sweep profiles and loft rails:
 
 ```aitna
 circle radius:-- closed ring (sweep profile)
-rect w h
+rect width height
 polyline [p0, p1, …]
 catmull [p0, p1, …]   arc center radius a0 a1   elbow a c b fillet:r
 ```
@@ -1234,7 +1234,7 @@ defined on `Path`s — only `∩`.)
 
 **Applying.** `bevel` (chamfer) and `round` (fillet) take either a radius (all
 edges, the global form) or an **edge selector** (a `Path` or `Group(Path)`) plus a
-`radius:`, and an optional corner policy:
+`radius:`:
 ```aitna
 part rail = body |> bevel leading radius:0.06              -- one edge, chamfered
 part nut  = blank |> round (∂ top_face) radius:0.04        -- the whole top rim, filleted
@@ -1242,7 +1242,8 @@ part box  = body |> bevel 0.02                             -- global (all edges)
 part post = body |> bevel verticals radius:0.03 segments:3   -- three flat faces per edge
 ```
 `bevel` makes flat faces, and `round` makes an exact arc. Bevels meet at a corner in a
-mitre, and `corner: mitre` is the one value of `corner:`.
+mitre, and rounds meet in a ball. `corner:` and `taper:` are E-ARG: nothing ever read them
+(DECISIONS 2026-12-28).
 
 The selector must be a **solid edge** — a `Path` carrying `Incident` (it lies on
 the solid's boundary). Edges from `edges`/`∂`/`∩` of a solid or its faces qualify;
@@ -1275,7 +1276,7 @@ let lhs: Path = strip.left_rail     -- also: right_rail · start_cap · end_cap
 
 **Derived anchors.** `solid @ center` (also `@ axis`) yields a parameter-robust
 `Frame` from a solid — a point that tracks the geometry, the *only* allowed way to
-feed a disambiguating point to a selector: `spherical on s center:(ball @ center)`.
+give a point of a solid to another call: `x |> move(ball @ center)`.
 
 ### Attaching to anchors
 

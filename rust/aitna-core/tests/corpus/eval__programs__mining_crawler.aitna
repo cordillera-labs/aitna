@@ -26,7 +26,7 @@ wheel_bogie = shape {
 drill_head = shape {
   param bit_l: distance in 0.3..0.9 = 0.55
   part boss = cyl(0.16, 0.1) |> move((0, 0, 0.05))
-  part shaft = cone(r_base: 0.13, height: bit_l, r_top: 0.02) |> move((0, 0, 0.1))
+  part shaft = cone(radius_base: 0.13, height: bit_l, radius_top: 0.02) |> move((0, 0, 0.1))
   part vanes = ring(count: 4, radius: 0.1) of { box((-0.015, -0.05, 0.1), (0.015, 0.05, 0.34)) }
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
   finish shaft with:material(base_colour: (0.75, 0.72, 0.65), metallic: 0.9, roughness: 0.3)

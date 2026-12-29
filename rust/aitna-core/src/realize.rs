@@ -2965,7 +2965,7 @@ const UNIT_EPS: f64 = 1e-6;
 
 /// How far two unit axes can lean. A frame of a sampled chart takes `v` along a chord of a
 /// facet and the normal from the surface, so they lean by half a step: `π/48 = 0.0654`
-/// (AF-210). That is no scale.
+/// (AF-252). That is no scale.
 const LEAN: f64 = 0.1;
 
 /// Does `mat` keep a length? A scale changes the length of an axis of its linear part `M`,

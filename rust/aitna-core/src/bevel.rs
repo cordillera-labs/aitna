@@ -11,7 +11,7 @@
 //! `realize.py::_bevel` sets width (floored at 1e-4), segments, and
 //! `limit_method = "ANGLE"` at 40°. `_bevel_selective` sets `offset_type =
 //! "OFFSET"`, `profile = 0.5`, `clamp_overlap`, and resolves its edges by a
-//! 5-decimal position key. `corner:`/`taper:` are evaluator-dropped. So the
+//! 5-decimal position key. So the
 //! whole surface is: pick edges, offset by `width`, cut `segments` steps across.
 //!
 //! # The construction

@@ -92,10 +92,16 @@
         [
           "leg_truss",
           "leg_columns",
-          0.06485994772338204
+          0.054880821534521944
+        ],
+        [
+          "leg_truss",
+          "base_pad",
+          0.0010414406286291097
         ]
       ],
       "parts": [
+        "base_pad",
         "leg_columns",
         "leg_truss"
       ],

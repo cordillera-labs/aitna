@@ -33,7 +33,7 @@ boundary_two_args.aitna E-ARG
 bridge_one_arg.aitna E-ARG
 cap_at_enum.aitna E-ARG
 cap_binding_without_host.aitna CLEAN
-cap_call_without_host_beside_let_cap.aitna E-SORT
+cap_call_without_host_beside_let_cap.aitna E-ARG
 cap_selector_beside_part_named_cap.aitna CLEAN
 cap_selector_on_part_named_cap.aitna CLEAN
 carry_part_depends_on_moving_target.aitna I-CARRY
@@ -44,6 +44,7 @@ charted_linear_3tuple_offset.aitna E-ARG
 clamp_shadow_head.aitna E-SHADOW-HEAD
 closure_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD
 combinator_bad_key.aitna E-ARG
+connect_with_no_strut.aitna E-ARG
 const_one_element_choice.aitna W-CONST
 const_single_value_range.aitna W-CONST
 disc_two_args.aitna E-ARG
@@ -213,6 +214,9 @@ shell_surface.aitna E-SORT
 smoothstep_shadow_head.aitna E-SHADOW-HEAD
 stamp_by_takes_bare_port_name.aitna E-ARG
 stmt_keyword_as_expr.aitna E-NAME
+strut_of_a_call.aitna E-ARG
+strut_of_a_named_call.aitna E-ARG
+strut_profile.aitna E-ARG
 tex_add_on_normal.aitna E-TEX-CHANNEL
 tex_add_scalar_and_colour.aitna E-SORT
 tex_anim_factor.aitna W-ANIM-MATERIAL

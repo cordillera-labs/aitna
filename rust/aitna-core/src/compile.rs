@@ -1586,6 +1586,7 @@ fn compile_shape<'a>(
                     // i−1's measured extent), so its stamps can't be pre-computed
                     // like the parallel stampers — it owns a dedicated harvest.
                     if call_head_name(comb.head) == Some("chain") {
+                        crate::eval::check_signature(comb.head, 0)?;
                         Some(env.in_scope(comb.at, |env| {
                             harvest_chain(name, value, &comb, home, &imports, env, body, &cls, ask)
                         })?)
@@ -2054,7 +2055,7 @@ fn compile_shape<'a>(
         }
     }
     // ---- animation channels (S8) ----
-    let channels = shape_channels(body, program, &imports, &rel);
+    let channels = shape_channels(body, program, &imports, &rel)?;
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
     // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
@@ -3724,6 +3725,7 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
         let (axis, at) = env.follow(expr);
         return env.in_scope(at, |env| eval_anchor_both(&axis, env));
     }
+    crate::eval::check_signature(expr, 0)?;
     match call_head_name(expr) {
         Some("point") => {
             let ExprKind::Call { pos, .. } = &expr.kind else {
@@ -4626,6 +4628,7 @@ fn ease_label(node: &Expr) -> Option<String> {
             Some(b) => format!("{b}.{name}"),
             None => name.clone(),
         }),
+        ExprKind::Pipe(_, r) => ease_label(r),
         _ => call_head_name(node).map(str::to_string),
     }
 }
@@ -4641,7 +4644,7 @@ fn shape_channels(
     program: &[Stmt],
     imports: &Imports,
     rel: &relations::RelationAnalysis,
-) -> Vec<ChannelRec> {
+) -> Result<Vec<ChannelRec>, String> {
     // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
     let mut env = imports.env(body, HashMap::new(), program);
     // joint DOF domains, keyed by BOTH joint name and its DOF name.
@@ -4693,6 +4696,9 @@ fn shape_channels(
         } else {
             None
         };
+        if let Some(e) = ease {
+            env.check_calls(e)?;
+        }
         // ease LABEL (`elabel.get(name) or None`): a falsy/empty label → None.
         let ease_v = ease
             .as_ref()
@@ -4706,7 +4712,7 @@ fn shape_channels(
             ease: ease_v,
         });
     }
-    out
+    Ok(out)
 }
 
 /// The `cyclic` predicate (`evaluator.py:4679–4684`).
@@ -5878,6 +5884,13 @@ fn finish_target(
         ExprKind::Clause { word, head, arg } if word == "from" && is_faces_head(head) => {
             faces_from_region(arg, env)
         }
+        // `s |> faces(…)`
+        ExprKind::Pipe(l, r) if matches!(r.kind, ExprKind::Call { .. } | ExprKind::Clause { .. }) => {
+            match crate::eval::piped_call(l, r) {
+                Some(call) => finish_target(&call, names, env, reliefs, src),
+                None => whole(subject),
+            }
+        }
         ExprKind::Call { .. } => match selector_region(subject, None, subject, names, env) {
             Some(t) => t,
             None => whole(subject),
@@ -6106,7 +6119,7 @@ fn selector_region(
             let part = owner().filter(|o| names.parts.contains(o));
             return Some((json!(["region", part, sel]), 3));
         }
-        let normal_e = named_get("normal")?;
+        let normal_e = named_get("normal").or_else(|| named_get("axis"))?;
         let n = sel_vec(normal_e, env);
         let sel = json!({ "kind": "normal", "normal": [n[0], n[1], n[2]], "family": true });
         return Some((json!(["region", owner(), sel]), 3));
@@ -6446,6 +6459,7 @@ fn shape_finishes(
                 None => continue,
             },
         };
+        env.check_calls(subject)?;
         let (mut target, specificity) = crate::instance_records::suspended(|| {
             finish_target(subject, &names, env, &reliefs, src)
         });
@@ -7273,6 +7287,22 @@ fn harvest_copy(
             _ => None,
         })
         .collect();
+    let params = sem::param_names(sub_body);
+    let given: Vec<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
+    let dofs = if given.iter().all(|k| params.contains(k)) {
+        HashSet::new()
+    } else {
+        sem::shape_drivable(sub_body)
+    };
+    let dofs: Vec<&str> =
+        given.iter().copied().filter(|k| dofs.contains(*k) && !params.contains(k)).collect();
+    let call = crate::signatures::UserCall {
+        kind: "shape", name: sub_name, params: &params, by_name: &dofs, npos: pos.len(),
+        named: &given, words: &[],
+    };
+    if let Some(msg) = crate::signatures::fn_args_error(&call) {
+        return Err(format!("E-ARG: {msg}"));
+    }
     let mut bind: Params = BTreeMap::new();
     let mut parent_refs: HashMap<String, BTreeSet<String>> = HashMap::new();
     let sub_params: Vec<(&str, Option<&str>, Option<&Expr>)> = sub_body
@@ -7571,7 +7601,8 @@ fn harvest_copy(
     //    from the sub asset; only the id is namespaced — `ir.py:843–864`).
     for sa in &sub.anchors {
         let mut a = sa.clone();
-        a.id = ns(&sa.id);
+        // An anchor id keeps `::` at each level, as a joint id does (`_ns_inner`).
+        a.id = ns_joint(&sa.id);
         anchors.push(a);
     }
 
@@ -8006,6 +8037,7 @@ pub(crate) fn combinator_stamps_ctx(
     skips: &mut Vec<String>,
     ctx: &mut Option<StampSeatCtx>,
 ) -> Result<Vec<Mat4>, String> {
+    crate::eval::check_signature(head, 0)?;
     if let Some((name, surf, comb_call)) = chart_mount_of(head) {
         return chart_stamps(name, surf, comb_call, env, skips, ctx);
     }
@@ -9609,10 +9641,22 @@ mod tests {
             let want = row("p::a p::b q::0__a q::0__b q::1__a q::1__b", mids);
             assert_eq!(rows(&format!("{P}  part q = {head}")), want, "{head}");
         }
+        // the order of the statements does not count (AF-201)
+        assert_eq!(rows("  part q = p\n  part p = m()"), row("q::a q::b p::a p::b", "m0 m0"));
         // the stamped part keeps one material for each copy, and its reuse has the same
         let (_, mids, _) =
             rows("  part p = linear(count: 2, offset: (1, 0, 0)) of { m() }\n  part q = p");
         assert_eq!(mids, "m0 m1 m0 m1");
+        // a port two instances deep keeps `::` at each level (AF-202)
+        let deep = "m = shape {\n  part a = cube(0.1)\n  \
+            anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, 1))\n}\n\
+            n = shape {\n  part inner = m()\n}\nx = shape {\n  part p = n()\n}\n";
+        let prog = crate::parser::parse(deep).expect("parses");
+        let super::StmtKind::Shape { body, .. } = &prog[2].kind else { panic!("a shape") };
+        let none = std::collections::BTreeMap::new();
+        let two = super::compile_static_in("x", body, deep, None, &none, &prog, None).expect("compiles");
+        let ids = (two.parts[0].id.as_str(), two.anchors[0].id.as_str());
+        assert_eq!(ids, ("p::inner__a", "p::inner::foot"));
         // a name of the block hides the part
         let (parts, _, _) = rows(&format!("{P}  part q = mirror(axis: x) of {{ p: index -> cube(p + 1) }}"));
         assert_eq!(parts, "p::a p::b q");
@@ -10169,7 +10213,7 @@ mod tests {
              part bolt = disc(0.03) |> extrude(0.06)\n  \
              part platter = disc(0.28) |> extrude(0.04)\n  \
              attach bolt to:(planar(normal: (0,0,1)) on base) at:(0.5, 0.5)\n  \
-             anchor spindle = axis((0,0,0.05), (0,0,0.09))\n  \
+             anchor spindle = axis(segment((0,0,0.05), (0,0,0.09)))\n  \
              joint turn = hinge platter to:spindle -> angle = drive\n}\n";
         let prog = crate::parse(src).unwrap();
         let body = prog

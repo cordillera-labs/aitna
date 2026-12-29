@@ -1,4 +1,4 @@
-//! A part that a frame of a swept tube poses keeps its shape (AF-210). The two tangents of
+//! A part that a frame of a swept tube poses keeps its shape (AF-252). The two tangents of
 //! the chart were chords of its samples, and leaned from the normal by up to 3.7 degrees.
 use std::collections::BTreeMap;
 

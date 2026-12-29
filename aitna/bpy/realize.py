@@ -3017,7 +3017,7 @@ def _rounded_region(g, mat):
 _UNIT_EPS = 1e-6
 
 # How far two unit axes can lean. A frame of a sampled chart takes `v` along a chord of a facet
-# and the normal from the surface, so they lean by half a step: `π/48 = 0.0654` (AF-210). That
+# and the normal from the surface, so they lean by half a step: `π/48 = 0.0654` (AF-252). That
 # is no scale.
 _LEAN = 0.1
 
