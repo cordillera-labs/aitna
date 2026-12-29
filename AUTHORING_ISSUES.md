@@ -5389,6 +5389,34 @@ and from this pattern. A finer voxel is not measured yet. **Proposed fix.** A `s
 
 ---
 
+## AF-193 — a moved `segment` in a `loft` has another wire form in Rust
+
+**Kind:** wire parity · found with the wing of `night_runner` (2026-12-29) · both kernels
+
+**STATUS — OPEN, untriaged.** The geometry is the same, and only the form in the IR differs. For
+a transformed `segment` as a section of `loft([…])`, Python writes the moved `Path`, and Rust
+writes an `Xf` round the segment. `ir_equiv` reports it as a structural FAIL.
+
+```
+m = shape {
+  part a = loft([segment((0, 0, 0), (0, 0, 1)), segment((0, 0, 0), (0, 0, 1)) |> move((1, 0, 0)),
+    segment((0, 0, 0), (0, 0, 1)) |> move((2, 1, 0))])
+}
+```
+
+`$.parts[0].geo.sections[1].$` is `Path` in Python and `Xf` in Rust.
+
+**What the asset does instead.** `polyline([a, b])` in place of `segment(a, b)`. Both kernels
+then write the same bytes, and the GLB does not change.
+
+**Proposed fix.** Rust folds the transform into a `segment`, as it does for a `polyline`.
+
+---
+
+
+
+---
+
 ## AF-252 — a `Frame` of a swept tube is not orthogonal, so it shears the part it poses
 
 **Kind:** wrong geometry, small and silent · the value layer, both kernels · found with AF-137
