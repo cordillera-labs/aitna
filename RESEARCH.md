@@ -7223,8 +7223,10 @@ fine, and a later cut of it failed: "a directed edge is used twice". An eval rou
 1. Each sheet in a cell has its own vertex (`cell_sheets`). On a face with four cuts, the sign at the CENTRE of the
    face decides the pairs. Both cells at the face read the same fact.
 2. Two cells can still meet in two places of one face. Each place gets a vertex of its own.
-3. The vertex that keeps a sharp edge can fold a triangle. A folded triangle sends its vertices back to the means of
-   their cuts. With all vertices at the means, no form of the test crosses itself.
+3. The vertex that keeps a sharp edge can fold a triangle. A quad first takes the diagonal that keeps to the surface.
+   A triangle that still turns 18° from EACH normal of its three cells sends its vertices back to the means of their
+   cuts. Do not test against the normal of one cut: at a sharp edge that normal can be the one of the other face, and
+   the rim then gets chips. With all vertices at the means, no form of the test crosses itself.
 
 ### MESH_IS_NOT_BUILT: `mesh(f)` and `bounds(g)` check, and no kernel builds them
 

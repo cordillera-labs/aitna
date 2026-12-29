@@ -485,14 +485,25 @@ def _sheets(inside, centre):
     return s
 
 
-def _split(out, q):
-    """The two triangles of each quad, split along the shorter diagonal."""
+_FIT = 0.95                     # a triangle fits if it turns less than 18° from the surface
+
+
+def _split(out, q, fit):
+    """The two triangles of each quad, split along the shorter diagonal, or along the other
+    one if only that keeps to the surface (`sdf.rs::extract_at`, step 4)."""
     def diag(s, t):
         w = out[q[:, s]] - out[q[:, t]]
         return _dot(w, w)
-    even = (diag(0, 2) <= diag(1, 3))[:, None]
-    return np.stack([np.where(even, q[:, (0, 1, 2)], q[:, (1, 2, 3)]),
-                     np.where(even, q[:, (0, 2, 3)], q[:, (1, 3, 0)])], 1)
+    even = diag(0, 2) <= diag(1, 3)
+    two = [np.stack([q[:, a], q[:, b]], 1) for a, b in
+           (((0, 1, 2), (0, 2, 3)), ((1, 2, 3), (1, 3, 0)))]
+    t = np.where(even[:, None, None], two[0], two[1])
+    a = fit(out, t.reshape(-1, 3)).reshape(-1, 2).min(1)
+    ask = np.flatnonzero(a < _FIT)
+    other = np.where(even[ask, None, None], two[1][ask], two[0][ask])
+    better = fit(out, other.reshape(-1, 3)).reshape(-1, 2).min(1) > a[ask]
+    t[ask[better]] = other[better]
+    return t
 
 
 def _contour(f, h, iso, todo, v, n, at, ix):
@@ -565,16 +576,31 @@ def _contour(f, h, iso, todo, v, n, at, ix):
         # stay in the cell, or two sheets of a thin part can cross
         out[live] = np.clip(out[live] - g * (d / gg)[:, None], lo[live], lo[live] + h)
 
-    # 4. a quad around each cut edge. A triangle that turns 53° away from the surface is a
-    # fold, or the start of one: its vertices go back to the means of their cuts
+    # 4. a quad around each cut edge. A triangle that does not fit is a fold, or cuts a
+    # corner: its vertices go back to the means of their cuts
     turned = np.where(inside[:, None], q, q[:, ::-1])
+    by = np.argsort(who, kind="stable")
+    start = np.searchsorted(who[by], np.arange(nc + 1))
+
+    def fit(pos, t):
+        """The cosine of the angle of each triangle to the best normal of its three cells."""
+        u = np.cross(pos[t[:, 1]] - pos[t[:, 0]], pos[t[:, 2]] - pos[t[:, 0]])
+        size = np.sqrt(_dot(u, u))
+        best = np.full(len(t), -np.inf)
+        for c in range(3):
+            cnt = start[t[:, c] + 1] - start[t[:, c]]
+            me = np.repeat(np.arange(len(t)), cnt)
+            at_ = np.cumsum(cnt) - cnt
+            j = by[np.arange(cnt.sum()) + np.repeat(start[t[:, c]] - at_, cnt)]
+            if len(t):
+                best = np.maximum(best, np.maximum.reduceat(_dot(u[me], N[j]), at_))
+        return np.where(size > 0, best / np.where(size > 0, size, 1.0), 1.0)
     back = np.zeros(nc, bool)
     for _ in range(3):
-        t = _split(out, turned)
-        u = np.cross(out[t[:, :, 1]] - out[t[:, :, 0]], out[t[:, :, 2]] - out[t[:, :, 0]])
-        back[t[_dot(u, nn[:, None]) < 0.6 * np.sqrt(_dot(u, u))]] = True
+        t = _split(out, turned, fit).reshape(-1, 3)
+        back[t[fit(out, t) < _FIT]] = True
         out[back] = plain[back]
-    tri = _split(out, turned)
+    tri = _split(out, turned, fit)
     return _places(f, h, iso, at, i, k, inside, edge, q, out, tri)
 
 

@@ -920,7 +920,21 @@ fn extract_at(f: &Soft, iso: f64, h: f64) -> Mesh {
         m.vert(p);
     }
 
-    // 4. a quad around each cut edge, split along the shorter diagonal
+    // 4. a quad around each cut edge, split along the shorter diagonal, or along the other
+    // one if only that keeps to the surface: the short diagonal can cut across a sharp edge.
+    //
+    // How well a triangle keeps to the surface: the cosine of its angle to the best normal of
+    // its three cells. On a sharp edge it may lie on either face.
+    let fit = |pos: &[Vec3], t: [u32; 3]| {
+        let [a, b, d] = t.map(|i| pos[i as usize]);
+        let u = cross(sub(b, a), sub(d, a));
+        let l = len(u);
+        if l <= 0.0 {
+            return 1.0;
+        }
+        let own = t.iter().flat_map(|i| &planes[*i as usize].2);
+        own.map(|p| dot(u, p.1)).fold(f64::NEG_INFINITY, f64::max) / l
+    };
     let split = |pos: &[Vec3], c: &Cut, mut q: [u32; 4]| {
         if !c.inside {
             q.reverse();
@@ -929,21 +943,19 @@ fn extract_at(f: &Soft, iso: f64, h: f64) -> Mesh {
             let e = sub(pos[a as usize], pos[b as usize]);
             dot(e, e)
         };
-        if d(q[0], q[2]) <= d(q[1], q[3]) {
-            [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]
-        } else {
-            [[q[1], q[2], q[3]], [q[1], q[3], q[0]]]
-        }
+        let s = [[[q[0], q[1], q[2]], [q[0], q[2], q[3]]], [[q[1], q[2], q[3]], [q[1], q[3], q[0]]]];
+        let short = if d(q[0], q[2]) <= d(q[1], q[3]) { 0 } else { 1 };
+        let least = |k: usize| fit(pos, s[k][0]).min(fit(pos, s[k][1]));
+        let a = least(short);
+        s[if a < FIT && least(1 - short) > a { 1 - short } else { short }]
     };
-    // A triangle that turns 53° away from the surface is a fold, or the start of one. Its
-    // vertices go back to the means of their cuts, where no triangle crosses another.
+    // A triangle that does not fit is a fold, or cuts a corner. Its vertices go back to the
+    // means of their cuts, where no triangle crosses another.
     let mut back = vec![false; planes.len()];
     for _ in 0..3 {
         for (c, q) in cuts.iter().zip(&quads) {
             for t in split(&m.pos, c, *q) {
-                let [a, b, d] = t.map(|i| m.pos[i as usize]);
-                let u = cross(sub(b, a), sub(d, a));
-                if dot(u, c.n) < 0.6 * len(u) {
+                if fit(&m.pos, t) < FIT {
                     t.iter().for_each(|i| back[*i as usize] = true);
                 }
             }
@@ -1025,6 +1037,8 @@ type Sheet = (Vec3, bool, Vec<(Vec3, Vec3)>, Vec<Vec3>);
 
 /// The four cells around an edge, in turn.
 const AROUND: [(usize, usize); 4] = [(1, 1), (0, 1), (0, 0), (1, 0)];
+/// A triangle fits the surface if it turns less than 18° away from it.
+const FIT: f64 = 0.95;
 /// The sheet of an edge that the surface does not cut.
 const NONE: usize = 12;
 

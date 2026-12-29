@@ -85,7 +85,7 @@ part of the "before" error is the gate, which the new definition does not have (
    A chain with one `k` looks tighter than before, because the old chain added a bulge at each
    step. The saw grip of r53 shows it.
 
-   **A continuous rule exists (rule C, not built).** Let `G(u) = ½(1 − Σ u_i²)` for weights with
+   **A continuous rule exists (rule C, a prototype in Rust).** Let `G(u) = ½(1 − Σ u_i²)` for weights with
    the sum 1; a blend is then `min over w of Σ w_i·d_i − k·G(w)`. For the tree
    `smoothmin(smoothmin(a, b, k: k₁), c, k: k₂)` let `v = w_a + w_b` and `m = min(k₁, k₂)`:
 
@@ -97,11 +97,21 @@ part of the "before" error is the gate, which the new definition does not have (
    The reach that both calls share blends all the pieces as one. Only the rest of the larger
    reach belongs to its own call. For `k₁ = k₂` it is rule A. Each term is convex in `w`, so
    the minimum has one value, the form is continuous in `k`, and the slope stays 1 at most.
-   A check of 4,000 random cases confirmed five properties to 1e-15: it equals rule A at
-   equal `k`, `B ≤ min`, it keeps the order `≤`, the slope is 1 at most, and a common shift
-   of the distances shifts `B`. For more levels, take one term for each step between two
-   sorted `k`. That form is not checked. **The cost:** with two different `k` there is no closed formula. The kernel needs a
-   root search at each point, and a shader needs one too. A tree with one `k` keeps the fast path.
+   For more levels, take one term for each step between two sorted `k`; the blends that are
+   on at a level and touch are one group.
+
+   *Measured on the local branch `local/rule-c`.* 3,000 random trees of depth 2 to 6: `B ≤ min`, the
+   order, the slope, a common shift, rule A for one `k`, and no jump where two `k` meet, each to
+   1e-7. With three spheres and an outer `k` of 0.30, the volume under rule A is 1.1 % larger
+   at an inner `k` of 0.299 and 0.301 than at 0.300. Rule C has no such step. **The cost:** two
+   different `k` have no closed formula, so the kernel runs Newton at those points, and a shader
+   needs one too. The kernel only pays it where two reaches meet:
+
+   | Asset | A | B, by value | C |
+   |---|---|---|---|
+   | `coral_heatsink` | 1.29 s | 1.24 s | 1.30 s |
+   | saw grip of r53 | 0.19 s | 0.22 s | 0.21 s |
+   | `smoothmin_probe` | 0.63 s | 0.64 s | 0.79 s |
 
    The code is ready for each answer: `Soft::smooth` and `soft.py::smooth` are the only
    places that decide what a nested call means.
@@ -118,9 +128,14 @@ part of the "before" error is the gate, which the new definition does not have (
    lifts it by `k/4`: 20 mm for `k` = 80 mm. The experiment on posed forms measured 23.5 mm with
    its own blend, and the bands across the knuckles in round r55 look like the same effect. A
    reach that follows the angle, `k·(1 − |Σ w_i n_i|²)`, took it to 0.2 mm there. Our `blend` gets the
-   unit normals `n_i` with the distances, so it has a place for that. The price: the slope was then
-   measured at up to 1.3, so the bound that lets the extraction skip empty space must grow
-   with it, and the laws on order need a new check. Not built.
+   unit normals `n_i` with the distances, so it has a place for that. 
+
+   *Measured on `local/rule-c`.* Two collinear cylinders of radius 0.1 that overlap, `k` 0.15: the
+   radius at the join is 0.1375 with the constant reach and 0.1065 with the other. The band
+   across the knuckles of a hand of r55 goes away. Two costs: the inside of an elbow is less soft,
+   and **the slope of the function was measured at up to 10.7** (200,000 points near random sets
+   of 2 to 4 cylinders). So the extraction can skip a part of the form, and a ray marcher can
+   step through it. This formula is not safe as it is.
 
 `S-SMOOTH` is retired, as the TODO orders.
 
