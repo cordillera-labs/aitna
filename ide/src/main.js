@@ -49,6 +49,7 @@ import { partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
+import { slideTrack } from "./slide.js";
 import { callWorker, makeWorkerClient, respawnClient, spawnClient } from "./worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
@@ -4650,7 +4651,7 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
     val.textContent = fmt(Number(input.value));
     oninput(Number(input.value));
   });
-  row.append(label, input, val);
+  row.append(label, slideTrack(input), val);
   return { row, input, val };
 }
 

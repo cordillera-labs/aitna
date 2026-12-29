@@ -6,6 +6,8 @@
  * them to a UI. In particular, a two-element choice set is NOT a range.
  */
 
+import { slideTrack } from "./slide.js";
+
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
 const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const displayNumber = (n) => Number.isInteger(n) ? String(n)
@@ -186,7 +188,7 @@ function controlFor(variant, onChange) {
       paint(Number(range.value));
       onChange(name, Number(range.value));
     });
-    row.append(range);
+    row.append(slideTrack(range));
     if (type === "integer-range") {
       // Native tick marks: show all for small domains, a bounded subset for
       // large domains. Snapping still uses step=1 regardless of tick density.

@@ -792,6 +792,48 @@ test("mobile Variants controls remain usable when parameters are declared",
     assert.match(pending.value, /preview change/);
   });
 
+test("a finger scrolls past the sliders of the IDE, and a sideways drag moves one",
+  { timeout: 240_000 }, async (t) => {
+    const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
+    await openExample(page, "night_runner.aitna", "night_runner");
+    await page.click("#mode-variants");
+    const cdp = await page.context().newCDPSession(page);
+    const range = page.locator('#variants-view input[type="range"]');
+    const touch = (type, points) => cdp.send("Input.dispatchTouchEvent",
+      { type, touchPoints: points.map(([x, y]) => ({ x, y, id: 0 })) });
+    const swipe = async (x0, y0, x1, y1) => {
+      await touch("touchStart", [[x0, y0]]);
+      for (let k = 1; k <= 12; k++) {
+        await touch("touchMove", [[x0 + (x1 - x0) * k / 12, y0 + (y1 - y0) * k / 12]]);
+        await page.waitForTimeout(16);
+      }
+      await touch("touchEnd", []);
+      await page.waitForTimeout(300);
+    };
+    const values = () => range.evaluateAll((all) => all.map((el) => el.value).join());
+    const top = () => page.evaluate(() => {
+      const first = document.querySelector("#variants-view input[type=range]");
+      return Math.round(first.getBoundingClientRect().top);
+    });
+    const before = await values();
+    for (const i of [1, 3]) {
+      await range.nth(i).scrollIntoViewIfNeeded();
+      const box = await range.nth(i).boundingBox();
+      const y = box.y + box.height / 2;
+      const from = await top();
+      await swipe(box.x + box.width * 0.1, y, box.x + box.width * 0.1 + 6, y - 90);
+      assert.notEqual(await top(), from, "the vertical swipe did not scroll the drawer");
+    }
+    assert.equal(await values(), before, "a scroll changed a slider");
+
+    await range.nth(1).scrollIntoViewIfNeeded();
+    const box = await range.nth(1).boundingBox();
+    const y = box.y + box.height / 2;
+    const was = Number(await range.nth(1).inputValue());
+    await swipe(box.x + box.width * 0.6, y, box.x + box.width * 0.3, y + 4);
+    assert.ok(Number(await range.nth(1).inputValue()) < was, "a sideways drag did not move the slider");
+  });
+
 test("phone touch tools and Structure tree suppress native selection without blocking code editing",
   { timeout: 240_000 }, async (t) => {
     const page = await harness.newPage(t, {

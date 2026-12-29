@@ -33,7 +33,7 @@
  * element loads the 3D code when it comes near the viewport and the compiler when
  * the reader goes to a slider.
  */
-import { slideTrack } from "./slide.js";
+import { slideTrack } from "../slide.js";
 import { CSS } from "./style.js";
 
 const NEAR = "60% 0px";                    // load this far outside the viewport

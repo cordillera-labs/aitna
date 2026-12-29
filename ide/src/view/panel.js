@@ -4,7 +4,7 @@
  * of the source.
  */
 import { canRandomizeVariant, describeVariant, hueColour, hueStrip, isHue, sampleVariant } from "../variants.js";
-import { slideTrack } from "./slide.js";
+import { slideTrack } from "../slide.js";
 
 const SEGMENTS = 5;                        // a longer choice becomes a menu
 const LINE = 34;                           // letters that fit in one row of segments

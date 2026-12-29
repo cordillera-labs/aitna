@@ -274,6 +274,9 @@ body.resizing #gl { pointer-events: none; }
   font: 10px/1.2 var(--mono); letter-spacing: .08em; color: var(--dim);
 }
 .variant-value-row { display: flex; gap: 10px; align-items: center; }
+/* A finger scrolls past a slider; a sideways drag moves it (`slide.js`). */
+.slide { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; touch-action: pan-y; }
+@media (pointer: coarse) { .slide { min-height: 34px; } .slide input { pointer-events: none; } }
 .variant-slider { flex: 1 1 auto; width: 0; accent-color: var(--accent); cursor: pointer; }
 .variant-hue { appearance: none; height: 20px; margin: 0; background: none; }
 .variant-hue::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: var(--strip); }
@@ -594,6 +597,7 @@ body.staged #viewport-context { display: none; }
   flex: 0 0 92px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; color: var(--text); font-size: 12px;
 }
+.ctl-row .slide { min-width: auto; }
 .ctl-row input[type="range"] { flex: 1; accent-color: var(--accent); height: 14px; }
 .ctl-row .val { flex: 0 0 44px; text-align: right; color: var(--dim); font-size: 11px; }
 .ctl-row button.play {
