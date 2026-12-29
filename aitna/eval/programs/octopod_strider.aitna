@@ -155,8 +155,10 @@ mast_leg = shape {
   let bay: Scalar = (tibia_length - 0.46) / bays
   fn wide(i: Scalar): Scalar = 0.034 + 0.082 * sin(pi * (0.16 + 0.72 * i / bays))
   fn node(i: Scalar, c: Scalar): Vec = (wide(i) * cos(tau / 8 + tau * c / 4) * 1.414, knee_x + wide(i) * sin(tau / 8 + tau * c / 4) * 1.414, head_y - i * bay)
+  # a brace ends inside the chords, so that no two braces share a point
+  fn brace(a: Vec, b: Vec, r: Scalar, t: Scalar): Solid = strut(a + (b - a) * t, b - (b - a) * t, r)
   fn mast_bay(i: Scalar): Shape = group([map(count: 4) of { c: index -> group([
-    strut(node(i, c), node(i + 1, c), 0.014), strut(node(i, c), node(i, c + 1), 0.008), strut(node(i, c), node(i + 1, c + 1), 0.007)]) }])
+    strut(node(i, c), node(i + 1, c), 0.014), brace(node(i, c), node(i, c + 1), 0.008, 0.02), brace(node(i, c), node(i + 1, c + 1), 0.007, 0.012)]) }])
   let mast_seat: Vec = (0, knee_x, crank + 0.04)
   part red_bays = group([map(count: 5) of { k: index -> mast_bay(2 * k) }]) |> move(-1 * mast_seat)
   part white_bays = group([map(count: 4) of { k: index -> mast_bay(2 * k + 1) }]) |> move(-1 * mast_seat)
@@ -341,7 +343,7 @@ receiver_room = shape {
 
   # the sensor at the top goes up and down on the spindle
   let top_z: Scalar = head_z + 0.565
-  part sensor = group([annulus(0.036, 0.10) |> extrude(0.018) |> move((0, 0, top_z)), annulus(0.036, 0.055) |> extrude(0.065) |> move((0, 0, top_z - 0.065)), post(0.07, top_z + 0.094, top_z + 0.110), radial(count: 6, radius: 0.076) of { post(0.005, top_z + 0.01, top_z + 0.10) }])
+  part sensor = group([annulus(0.036, 0.10) |> extrude(0.018) |> move((0, 0, top_z)), annulus(0.037, 0.055) |> extrude(0.069) |> move((0, 0, top_z - 0.065)), post(0.07, top_z + 0.094, top_z + 0.110), radial(count: 6, radius: 0.076) of { post(0.005, top_z + 0.01, top_z + 0.10) }])
   part sensor_lamp = post(0.060, top_z + 0.018, top_z + 0.094)
   let bob: distance = 0.022 * cos(4 * look)
   joint sensor_bob = slide sensor to:(segment((0, 0, 0), (0, 0, 1))) -> s = bob

@@ -39,6 +39,8 @@ const EXAMPLES = [
     "One page: choose a planet count and a tooth count, and involute gears, bearings and bolts follow."],
   ["aitna/eval/programs/hexapod.aitna", "hexapod.aitna",
     "One drive clock, a coupled hip/knee chain, a per-copy phase offset — it walks."],
+  ["aitna/eval/programs/octopod_strider.aitna", "octopod_strider.aitna",
+    "A walking listening station: one stature goes from a low spider to a stilt walker, and two scanners turn under glass."],
   ["aitna/eval/programs/solar_concentrator.aitna", "solar_concentrator.aitna",
     "One sun-angle drive optically aims a nested, indexed field of live heliostat rigs."],
   ["aitna/gallery/spectrum_ring.aitna", "spectrum_ring.aitna",
