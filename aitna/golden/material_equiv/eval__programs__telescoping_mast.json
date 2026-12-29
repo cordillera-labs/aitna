@@ -71,7 +71,7 @@
           }
         },
         {
-          "area": 5.20765083,
+          "area": 5.20765058,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -91,7 +91,7 @@
           }
         }
       ],
-      "total_area": 5.20765083
+      "total_area": 5.20765058
     },
     "segment_1": {
       "slots": [
@@ -116,7 +116,7 @@
           }
         },
         {
-          "area": 3.33289676,
+          "area": 3.3328964,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -136,7 +136,7 @@
           }
         }
       ],
-      "total_area": 3.33289676
+      "total_area": 3.3328964
     },
     "segment_2": {
       "slots": [
@@ -161,7 +161,7 @@
           }
         },
         {
-          "area": 2.13305381,
+          "area": 2.13305363,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -181,7 +181,7 @@
           }
         }
       ],
-      "total_area": 2.13305381
+      "total_area": 2.13305363
     },
     "segment_3": {
       "slots": [
@@ -206,7 +206,7 @@
           }
         },
         {
-          "area": 1.36515474,
+          "area": 1.3651544,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -226,7 +226,7 @@
           }
         }
       ],
-      "total_area": 1.36515474
+      "total_area": 1.3651544
     },
     "segment_4": {
       "slots": [
@@ -251,7 +251,7 @@
           }
         },
         {
-          "area": 0.873698768,
+          "area": 0.873698906,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -271,7 +271,7 @@
           }
         }
       ],
-      "total_area": 0.873698768
+      "total_area": 0.873698906
     }
   },
   "shape": "telescoping_mast"

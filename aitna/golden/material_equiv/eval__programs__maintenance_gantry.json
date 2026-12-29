@@ -154,7 +154,7 @@
     "upper__arm__service__floor": {
       "slots": [
         {
-          "area": 1.85108603,
+          "area": 1.85108616,
           "area_fraction": 1.0,
           "name": "CageTread",
           "pbr": {
@@ -174,7 +174,7 @@
           }
         }
       ],
-      "total_area": 1.85108603
+      "total_area": 1.85108616
     },
     "upper__arm__service__frame": {
       "slots": [
