@@ -1,5 +1,14 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "I-OVERLAP",
+      "parts": [
+        "beacon",
+        "masthead"
+      ],
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 1741,
   "ok": true,

@@ -1,6 +1,16 @@
 {
   "advisories": [
     {
+      "code": "I-OVERLAP",
+      "parts": [
+        "poisson_dense",
+        "poisson_thin",
+        "voronoi_even",
+        "voronoi_sized"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "W-ZFIGHT",
       "parts": [
         "poisson_dense",

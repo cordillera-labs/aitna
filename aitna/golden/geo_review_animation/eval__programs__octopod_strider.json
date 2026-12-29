@@ -8,6 +8,22 @@
       "suppressed": false
     },
     {
+      "code": "I-OVERLAP",
+      "parts": [
+        "belly",
+        "belly_ribs",
+        "crown",
+        "curb",
+        "eye",
+        "eye_ring",
+        "flood_rims",
+        "floods",
+        "glass_dome",
+        "ribs"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "I-SEAM",
       "parts": [
         "beams",

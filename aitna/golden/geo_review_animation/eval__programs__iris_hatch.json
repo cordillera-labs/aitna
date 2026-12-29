@@ -1,5 +1,14 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "I-OVERLAP",
+      "parts": [
+        "cover_set",
+        "floor_plate"
+      ],
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 141,
   "ok": true,

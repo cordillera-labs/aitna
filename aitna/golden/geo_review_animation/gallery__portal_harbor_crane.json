@@ -1,5 +1,42 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "I-OVERLAP",
+      "parts": [
+        "ballast_way__rail",
+        "cab__shell",
+        "cab_arms",
+        "house__roof",
+        "mast_kit",
+        "red_lamps",
+        "tower",
+        "tower_kit",
+        "tower_trim"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-OVERLAP",
+      "parts": [
+        "boom_head",
+        "nose_red",
+        "nose_white"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-OVERLAP",
+      "parts": [
+        "leg_trim",
+        "legs",
+        "portal_kit",
+        "reel_frame",
+        "sill_back",
+        "sill_front"
+      ],
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 950,
   "ok": true,

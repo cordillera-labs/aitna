@@ -1,5 +1,25 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "I-OVERLAP",
+      "parts": [
+        "armour",
+        "bumper",
+        "headlamps",
+        "legs__1__bracket",
+        "legs__2__bracket",
+        "legs__3__bracket",
+        "legs__4__bracket",
+        "neck",
+        "rack",
+        "rack_kit",
+        "strips",
+        "tail_lamps",
+        "vents"
+      ],
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 500,
   "ok": true,

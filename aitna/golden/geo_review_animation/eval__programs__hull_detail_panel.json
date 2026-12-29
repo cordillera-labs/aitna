@@ -1,5 +1,14 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "I-OVERLAP",
+      "parts": [
+        "boxes",
+        "vents"
+      ],
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 13,
   "ok": true,

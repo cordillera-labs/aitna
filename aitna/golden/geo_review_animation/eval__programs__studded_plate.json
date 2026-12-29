@@ -1,5 +1,15 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "I-OVERLAP",
+      "parts": [
+        "fitting_a",
+        "fitting_b",
+        "studs"
+      ],
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 22,
   "ok": true,
