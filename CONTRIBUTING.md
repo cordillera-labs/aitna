@@ -297,6 +297,9 @@ A comparison of the kernels cannot find a defect that both have, so
   that a transform accepts.
 - **Pieces.** `x @ 0..1` gives the result of `x`, `(p @ a..b) @ t` is a frame of `p`, and a
   piece of `x` goes where `x` goes.
+- **Built model** (`generative_mesh_laws.py`, Rust only). After each operator that has a
+  selector, a direction or a side, a motion, a mirror and a scale of the result move the
+  geometry and the paint, and the operator did something.
 
 `KNOWN` in that file lists the laws that do not hold yet, each with its issue. An entry
 that holds again is red.

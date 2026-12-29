@@ -1310,7 +1310,7 @@ class Env:
         return G.Xf(G.Mat4.translate(point) @ rot, slab)
 
     def _call_square(self, n: A.Call):
-        s = self._sx(self.eval(n.pos[0]))
+        s = self._sx(self._pargs(n, "square")["size"])
         if "on" in n.clause_expr:
             s = float(s)
             return self._charted_mark(n, "quad", {"w": s, "h": s})
@@ -1544,7 +1544,8 @@ class Env:
         return G.Path(ring, pieces=_line_pieces(ring))
 
     def _call_plane(self, n: A.Call):
-        s = self._sx(self.eval(n.pos[0])) if n.pos else self._sx(1)
+        size = self._pargs(n, "plane")["size"]
+        s = self._sx(1 if size is None else size)
         return self._prim("quad", {"w": s, "h": s})
 
     # --- surface selectors (faces of a solid) as MOUNTABLE values (§3.8) -------
@@ -4821,7 +4822,7 @@ class Env:
         gap = float(self.named(n, "gap", 0.0) or 0.0)
         closure = self._closure_arg(n)
         items = []
-        rig_parts, rig_joints, rig_owner = [], [], {}
+        rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
         rig_attach: dict = {}
         rig_anchors: dict = {}
         stamp_mats: list = []
@@ -4871,6 +4872,7 @@ class Env:
                 rig_parts += posed.rig.parts
                 rig_joints += posed.rig.joints
                 rig_owner.update(posed.rig.part_owner)
+                rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
             else:
@@ -4878,7 +4880,7 @@ class Env:
             acc_z += (zmax - zmin) + gap
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
-                           rig=G.Rig(rig_parts, rig_joints, rig_owner,
+                           rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
                                      attach_parent=rig_attach, anchors=rig_anchors),
                            stamps=stamp_mats)
         return G.Group(items)

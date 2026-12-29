@@ -3872,7 +3872,8 @@ the gate takes more than 10 minutes.
 
 **Kind:** Rust compiler, silent · (2026-12-28)
 
-**STATUS — OPEN.**
+**STATUS — FIXED (2026-12-28).** `StampScope::follow_parts` follows the name of a part. The
+members of `q` take the `mid` scope of `p`, so they share its materials.
 
 ```
 m = shape {
@@ -3886,18 +3887,39 @@ x = shape {
 }
 ```
 
-Python gives `q::a` and `q::b`, and `q::a` has the finish of `p::a`. Rust gives one plain
-part `q` with no finish. The checker accepts the program, and neither kernel writes a skip
-row. The same occurs for `part q = p`, for a `let` of the part, and for `mirror` and
-`linear` over `p`. With `let v = m()` in place of `part p`, both kernels agree.
+Python gives `q::a` and `q::b`, and `q::a` has the finish of `p::a`. Rust gave one part `q`
+with NO geometry, so the copy was not in the model. The checker accepts the program, and
+neither kernel wrote a skip row. The same occurred for `part q = p`, for a `let` of the part,
+and for `mirror` and `linear` over `p`. `weld(p)` and `group([p, …])` lost the geometry of
+`p` too.
 
-**Cause.** `compile.rs::instance_of` finds the call to the shape through
-`StampScope::follow`, which follows the name of a `let` and not the name of a `part`.
+**Cause.** `compile.rs::instance_of` followed the name of a `let` and not the name of a
+`part`. The environment then held an empty `Group` for `p`; it now holds the geometry when a
+value reads the name.
 
-**Proposed fix.** Follow the name of a part in `instance_of` and in `combinator_of`. Two
-points need care. Python evaluates a part once, so `p::a` and `q::a` share one `mid`, and
-Rust mints a `mid` for each harvest. A part that has a seat can also move before `q` reads
-it (`evaluator.py::_invalidate_moved_memos`). No corpus asset has this form.
+---
+
+## AF-201 — Python: a part that is read above its statement is evaluated twice
+
+**Kind:** Python evaluator, material slots only · (2026-12-28)
+
+**STATUS — OPEN.** Found with AF-200. Write `part q = p` ABOVE `part p = m()`. Python evaluates
+`p` for `q`, and `_eval_assembly_graph` evaluates it again for its own statement. So `p::a`
+and `q::a` get two `mid`s, and one when `p` is above. Rust shares in both orders. The colours
+are the same.
+
+**Proposed fix.** `_eval_assembly_graph` uses the cached value of a part. It changes
+`evaluator.py`, so each golden index needs `--seed-cache`.
+
+---
+
+## AF-202 — a port two instances deep has two names on the wire
+
+**Kind:** kernel divergence · (2026-12-28)
+
+**STATUS — OPEN.** Found with AF-200. `m` has `anchor foot`, `n` has `part inner = m()`, and `x`
+has `part p = n()`. Python writes the anchor node `p::inner::foot`, and Rust writes
+`p::inner__foot`. No corpus asset has the form.
 
 ---
 
@@ -4035,8 +4057,9 @@ now unknown (`None`), as in Rust.
 **Kind:** the checkers accept what no kernel builds · found when the coverage list of the
 generator was derived from `vocab.py` (2026-12-28)
 
-**STATUS — FIXED (2026-12-28).** Both checkers refuse it (`E-CAP`) and name `cone`, `loft`
-and `hull`. The cheatsheet does not list it. No committed asset uses it.
+**STATUS — FIXED (2026-12-29).** A use is `E-UNBUILT` in both checkers, and the message names
+`cone`, `loft` and `hull`. A binding of the name is `E-BIND`. The cheatsheet does not list it.
+DEFERRED holds what it is. No committed asset uses it.
 
 ---
 
@@ -4072,3 +4095,92 @@ TUPLE, and the message is "extrude needs a Surface or a Path, got Vec".
 `travel p to:(segment((0, 0, 0), (0.87 * 1, 0, 0.44)) |> move((-0.07, -0.15, -0.16)))`
 Python gives the tangent 0.8923663639513962 and Rust gives 0.8923663639513963.
 
+---
+
+## AF-230 — an instance as a value in a list is built by Python only
+
+**Kind:** kernel divergence, an error in Rust · found with the jointed `chain` (2026-12-29)
+
+**STATUS — OPEN, Rust.** Both checkers accept each line, and Python builds it. Rust refuses it
+with a message that names the way that works.
+
+```
+link = shape { part bar = cube(0.1) }
+x = shape {
+  part a = group([link(), cube(0.1)])
+  part b = weld(link())
+  part c = hull([link(), cube(0.2)])
+  part d = map([link(), link()]) of { l -> l |> move((1, 0, 0)) }
+}
+```
+
+`part l = link()` and then `weld(l)` or `group([l, …])` builds in both kernels. For `group`
+and `map` Python also writes its own `Rig` record into the geometry of the wire, which no
+reader uses.
+
+**Proposed fix.** `Env::eval_call` compiles the shape and gives the `Group` of its parts.
+Remove the `Rig` record from the wire in the same change.
+
+---
+
+## AF-231 — Python: a layout over a list of an instance and plain geometry loses the geometry
+
+**Kind:** a lost part in the reference, silent · found with AF-230 (2026-12-29)
+
+**STATUS — OPEN.** For `ring(count: 4, radius: 1) of [link(), cube(0.1)]`, where `link` is a
+shape, Python builds the two copies of `link` and drops the two cubes: `_stamp_frames` takes
+the items of its result from the rigs only. Rust refuses the part. Give a plain copy a name in
+the rig, or refuse the mixed list in both checkers.
+
+---
+
+## AF-232 — a pipe on a layout of a shape was refused by Rust, and `chain` lost its finishes in Python
+
+**Kind:** the checkers accept what a kernel does not build; and a silent loss · (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).**
+
+- `(ring(…) of { m() }) |> move(d)` gave "unsupported head 'm'" in Rust, for each layout and
+  for `chain`. The layout now carries its pipes ([`compile.rs::CombinatorRef`], `pose`).
+- A `chain` could not be the body of a layout, and a layout could not be the body of a
+  `chain`. `chain` is now one more head of `harvest_comb_level`.
+- `_call_chain` in Python dropped each `finish` of the links, so a chain rendered as clay.
+- A `mirror` without a binder over a nested layout gave the two sides different materials in
+  Rust.
+
+---
+
+## AF-233 — `plane(size: 2)` was a plane of size 1, with no message
+
+**Kind:** an ignored argument, both kernels · found with `square(size:)` (2026-12-29)
+
+**STATUS — FIXED (2026-12-29).** `square` and `plane` had no parameter name. Now both take
+`size`, as `cube` does. `square(size: 1)` was refused, and has the IR of `quad(1)`.
+
+---
+
+## AF-234 — a painted face of an instance loses its paint when the instance moves
+
+**Kind:** wrong appearance, both kernels; only the review speaks · found by
+`generative_mesh_laws` (2026-12-29)
+
+**STATUS — OPEN, pinned in `generative_laws.KNOWN`.**
+
+```
+unit = shape {
+  part p = box((-0.3, -0.4, -0.5), (0.6, 0.4, 0.5))
+  finish (planar(normal: (1, 0, 0)) on p) with: material(base_colour: (1, 0, 0))
+}
+x = shape { part q = unit() |> move((1, 0, 0)) }
+```
+
+`unit` alone has a red face. `x` has none: the export returns 0, and `aitna review` says
+`W-FINISH-EMPTY`. The same occurs for a turn, a scale, `mirror` and `ring`. The plane of the
+region (`planarplane`) goes to the wire in the frame of the sub-shape, and the geometry goes in
+the frame of the assembly. The face keeps its paint only when the pose keeps its plane, as
+`normal: (0, 0, 1)` does under `rotz`. A cylinder wall has the reverse: after a turn the caps
+get the paint too. A direct part does not have the defect, because its region is evaluated on
+the posed solid.
+
+**Proposed fix.** Pose the region with the copy in `ns_finish` (`compile.rs::harvest_copy`) and
+in `_pose_rig`, as `seat_pair` does for an attached host. Goldens of `material_equiv` can move.

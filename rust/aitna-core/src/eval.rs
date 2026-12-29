@@ -3276,7 +3276,7 @@ impl<'a> Env<'a> {
 
     /// `_call_chain`, the NON-RIGGED branch: each copy stands on the measured top of the
     /// one before it, along +Z. The result is a plain `Group`. The rigged branch is
-    /// `compile::harvest_chain`.
+    /// `compile::harvest_comb_level`.
     fn eval_raw_chain(&mut self, head: &Expr, arg: &Expr) -> Result<Val, String> {
         let ExprKind::Closure { params, body } = &arg.kind else {
             return Err("'chain' needs an `of {...}` block".into());
@@ -4758,7 +4758,7 @@ impl<'a> Env<'a> {
             }
             // `square(s)` is `quad(s, s)` (`_call_square`)
             "square" => {
-                let s = self.eval(arg(pos, 0, "square")?)?.as_num()?;
+                let s = self.parg(pos, named, 0, "size")?.as_num()?;
                 prim("quad", vec![("w", P::S(s.clone())), ("h", P::S(s))])
             }
             // `rect w h?` — a closed rectangular OUTLINE (a Path); `quad` is the
@@ -4976,9 +4976,12 @@ impl<'a> Env<'a> {
             }
             // `plane s` — a `s×s` filled quad (`_call_plane`).
             "plane" => {
-                let s = match pos.first() {
-                    Some(e) => self.eval(e)?.as_num()?,
-                    None => Num::int(1),
+                let s = match self.parg(pos, named, 0, "size") {
+                    Ok(v) => v.as_num()?,
+                    Err(_) if pos.is_empty() && !named.iter().any(|(k, _)| k == "size") => {
+                        Num::int(1)
+                    }
+                    Err(e) => return Err(e),
                 };
                 prim("quad", vec![("w", P::S(s.clone())), ("h", P::S(s))])
             }
@@ -5441,8 +5444,20 @@ impl<'a> Env<'a> {
             // a part whose expression raises this degrades to an `AssetIR.skips`
             // row carrying the message verbatim (see `compile::ref_eval_skip`), so
             // it must match the reference byte for byte.
+            // AF-230: the reference reads an instance as a value here.
+            other if self.is_file_shape(other) => Err(format!(
+                "`{other}` is a shape, and this position needs geometry: write \
+                 `part a = {other}(…)` and use `a` here"
+            )),
             other => Err(format!("unsupported head '{other}'")),
         }
+    }
+
+    /// Does the file of this environment declare a shape `name`?
+    fn is_file_shape(&self, name: &str) -> bool {
+        self.file_program.unwrap_or(self.body).iter().any(
+            |s| matches!(&s.kind, StmtKind::Shape { name: n, .. } if n == name),
+        )
     }
 
     /// A material COLOUR channel (`_call_material::col`): a `Texture` rides as its

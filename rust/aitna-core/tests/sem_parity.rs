@@ -111,7 +111,7 @@ fn sem_codes(name: &str, src: &str) -> Vec<String> {
         parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
     let mut codes: Vec<String> = sem::check(&prog)
         .into_iter()
-        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG" | "E-DECODE"))
+        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG" | "E-DECODE" | "E-UNBUILT"))
         .map(|d| d.code.to_string())
         .collect();
     codes.sort();
@@ -847,6 +847,7 @@ fn boundary_positives() {
                     | "E-CAP"
                     | "E-ARG"
                     | "E-DECODE"
+                    | "E-UNBUILT"
                     | "E-TEX-CHANNEL"
                     | "E-TEX-METRIC"
                     | "W-ANIM-MATERIAL"
@@ -938,7 +939,7 @@ fn boundary_positives() {
 fn module_positives() {
     // The rows `sem::check` implements — mirror `gen_sem.MODULE_CODES`.
     const MODULE_CODES: &[&str] =
-        &["E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE"];
+        &["E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE", "E-UNBUILT"];
     let dir = manifest_dir().join("tests/sem_modules");
     let manifest = fs::read_to_string(dir.join("MANIFEST"))
         .expect("sem_modules/MANIFEST missing — run grammar_freeze/gen_sem.py");

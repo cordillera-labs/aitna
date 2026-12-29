@@ -127,7 +127,13 @@ pub const SKIN_RETIRED: &str = "`skin` is retired: `loft([a, b, c])` makes one s
                                 through its sections, and `ruled: true` joins them with \
                                 straight walls";
 
-/// The message for `superfrustum` (`vocab.py::SUPERFRUSTUM_NOT_BUILT`).
-pub const SUPERFRUSTUM_NOT_BUILT: &str = "no kernel builds `superfrustum`: use `cone(…)`, \
-                                          `loft([a, b])` or `hull([…])`, with `round(r)` for \
-                                          soft edges";
+/// The words of the language that NO kernel builds, each with the spelling to use now
+/// (`vocab.py::UNBUILT`). A use is E-UNBUILT, and a binding of the name is E-BIND.
+pub const UNBUILT: &[(&str, &str)] = &[("superfrustum", "`cone`, `loft([...])` or `hull`")];
+
+/// The E-UNBUILT text of `head`, or `None` for a word that is not in [`UNBUILT`]
+/// (`vocab.py::unbuilt_error`).
+pub fn unbuilt_error(head: &str) -> Option<String> {
+    let (_, instead) = UNBUILT.iter().find(|(w, _)| *w == head)?;
+    Some(format!("`{head}` is reserved and is not built yet; use {instead}"))
+}

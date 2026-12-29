@@ -112,3 +112,39 @@ fn a_named_side_and_a_component_are_values() {
     let m = mesh(at).unwrap();
     near(m.pos.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min), 2.0, "f.origin.x");
 }
+
+/// A layout of a jointed shape keeps its joints under a pipe on the whole layout, and a
+/// chain can be the body of a layout (AF-232). Each link rides the leaf of the one below.
+#[test]
+fn a_moved_layout_of_a_jointed_shape_keeps_its_joints() {
+    let src = "link = shape {\n  param bend: angle in -1..1 = 0\n  \
+               part bar = cube((0.1, 0.1, 0.3)) |> move((0, 0, 0.15))\n  \
+               joint flex = hinge bar to:(axis(segment((-1, 0, 0), (1, 0, 0)))) -> b = bend\n}\n\
+               s = shape {\n  part p = (mirror(axis: x) of {\n    \
+               (chain(count: 2) of { link() }) |> move((1, 0, 0))\n  }) |> move((0, 5, 0))\n}\n";
+    let prog = aitna_core::parse(src).expect("parses");
+    let aitna_core::ast::StmtKind::Shape { name, body } = &prog[1].kind else { unreachable!() };
+    let ir = aitna_core::compile::compile_static_in(
+        name, body, src, None, &Default::default(), &prog, None,
+    )
+    .expect("compiles");
+    let rows: Vec<_> =
+        ir.joints.iter().map(|j| (j.id.as_str(), j.pivot.clone(), j.parent.as_deref())).collect();
+    assert_eq!(
+        rows,
+        [
+            ("p::0__0__flex", vec![1.0, 5.0, 0.0], None),
+            ("p::0__1__flex", vec![1.0, 5.0, 0.3], Some("p::0__0__flex")),
+            ("p::1__0__flex", vec![-1.0, 5.0, 0.0], None),
+            ("p::1__1__flex", vec![-1.0, 5.0, 0.3], Some("p::1__0__flex")),
+        ]
+    );
+}
+
+/// `square` and `plane` are a `quad` with equal sides, by position and by name.
+#[test]
+fn a_square_is_a_quad_with_equal_sides() {
+    for e in ["square(2)", "square(size: 2)", "plane(2)", "plane(size: 2)", "quad(2)"] {
+        near(measure(e).0, 4.0, e);
+    }
+}

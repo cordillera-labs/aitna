@@ -244,7 +244,7 @@ pub fn severity(code: &str) -> &'static str {
         "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
         "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
         "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-UNIT-DIV", "E-POLYGON-FLAT", "E-DECODE",
-        "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD",
+        "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT",
     ];
     if HARD_SEV.contains(&code) {
         "error"
@@ -553,7 +553,7 @@ const HARD: &[&str] = &[
     "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
     "E-PORT-VARIANT", "E-PORT-PLACED",
     "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-POLYGON-FLAT", "E-DECODE",
-    "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD",
+    "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT",
 ];
 
 struct Sem {
@@ -8695,8 +8695,8 @@ impl Sem {
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "sphere" | "superfrustum" => {
-                if h == "superfrustum" {
-                    self.err("E-CAP", crate::vocab::SUPERFRUSTUM_NOT_BUILT.into());
+                if let Some(msg) = crate::vocab::unbuilt_error(h) {
+                    self.err("E-UNBUILT", msg);
                 }
                 if h == "sphere" {
                     self.check_prim_args(h, pos, named, clauses);
@@ -13439,6 +13439,7 @@ pub(crate) fn operand_count(h: &str, npos: usize, named: &[(String, Expr)]) -> u
     let names: &[&str] = match h {
         "sweep" => &["profile"],
         "disc" | "circle" => &["radius"],
+        "square" | "plane" => &["size"],
         "quad" | "rect" => &["w", "h"],
         "ngon" => &["sides", "radius"],
         "annulus" => &["inner", "outer"],

@@ -10,6 +10,25 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-29 — the generative tester builds in Rust (branch `feat/generative-rust-lane`)
+
+BUILT. CONTRIBUTING, "The `generative` baseline", says how to use it.
+
+- `grammar_freeze/generative.py` exports 2,000 programs with fixed seeds with the CLI and
+  compares the IR of the two kernels. The workflow `generative.yml` runs it on each pull
+  request, and `generative-nightly.yml` runs new seeds. When it started, 734 programs had a
+  gap. The pins can only get fewer.
+- `grammar_freeze/generative_laws.py` holds the laws that need no second kernel: a motion of
+  the operand is a motion of the result, the full range changes nothing, and pieces compose.
+- `aitna/fuzz_sorts.py` writes the current spelling, and the coverage list comes from
+  `vocab.py`, so a new word that no program uses is red.
+- A correction of the first measurement: `chain` of jointed links did build in Rust. The gaps
+  were a chain of a plain solid, and a pipe after a layout of a shape (AF-232).
+
+OPEN: `path @ a..b` (AF-225, the session of the partial edge), a patch or a selected face as
+geometry (AF-228, the smooth-loft plan), an instance as a value (AF-230), a moved Point, plane
+or edge selection (AF-221). The language has no `if`, so no program has one.
+
 ## 2026-12-28 — `hull` over any set of points (`feat/hull`)
 
 `hull` is in the Rust kernel, and it takes solids, flat regions, paths and points (AF-170,

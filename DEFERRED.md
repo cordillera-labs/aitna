@@ -1190,3 +1190,14 @@ missing step, so it waits.
   that depends on a frame sampled by `@ (u, v)`. The Part 2 build met one
   such case on a chart coordinate (`orbital_ring`, plan §J.6), and the first
   scope lowers it.
+
+---
+
+## `superfrustum`, a smooth primitive with few parameters — RESERVED, not built
+
+RULED 2026-12-28. `superfrustum` is a reserved word: a use is `E-UNBUILT` in both checkers,
+and a binding of the name is `E-BIND`. It names a superquadric frustum with the parameters
+size, roundness, taper, bulge, bend and hollow, from the SuperFrusta paper (Ganeshan et al.,
+2025). No kernel builds it. Until then, `cone`, `loft([...])` and `hull` make the shape.
+
+**Trigger:** an asset or a tool that needs one smooth primitive with few parameters.

@@ -45,6 +45,7 @@ also run in the test suite (test_eval).
 """
 from __future__ import annotations
 import random
+import os
 import re
 from math import cos as _cos, sin as _sin
 from .checker import check_text, DISTRIBUTIVE_UNARY
@@ -1157,7 +1158,7 @@ def soundness(n: int = 400):
 # animation mode or named argument that no generator writes makes the coverage audit red.
 # The hand-written list before this one said 76 of 76 while 45 words had no program.
 COVERAGE_EXCLUDED = {
-    "superfrustum": "no kernel builds it, and both checkers refuse it",
+    "superfrustum": "no kernel builds it (E-UNBUILT)",
     "skin": "retired, and both checkers refuse it",
 }
 
@@ -1283,6 +1284,16 @@ def coverage(n: int = 400):
             if re.search(_coverage_pattern(op), src):
                 seen.add(op)
     return seen, COVERAGE_OPS - seen
+
+
+def unused_words() -> list[str]:
+    """The words of `vocab.py` that no committed `.aitna` file uses. A word in this list has
+    no real model that shows if it makes sense."""
+    import glob
+    root = os.path.dirname(os.path.abspath(__file__))
+    text = "\n".join(re.sub(r"#.*", "", open(f, encoding="utf-8").read())
+                     for f in glob.glob(os.path.join(root, "**", "*.aitna"), recursive=True))
+    return sorted(w for w in _vocabulary() if not re.search(_coverage_pattern(w), text))
 
 
 # --------------------------------------------------------------------------- #
@@ -1504,6 +1515,8 @@ def main(argv=None):
             print(f"  MISSING (checker-known but never generated): {sorted(missing)}")
             return 1
         print("  all covered — no checker↔generator drift")
+        words = unused_words()
+        print(f"  words that no committed asset uses ({len(words)}): {', '.join(words)}")
         return 0
     if args and args[0] == "--soundness":
         n = int(args[1]) if len(args) > 1 else 400

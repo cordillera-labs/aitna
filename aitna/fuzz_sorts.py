@@ -139,7 +139,7 @@ def region(r, d=1) -> str:
         lambda: f"quad({num(r, 0.4, 1)}, {num(r, 0.4, 1)})",
         lambda: f"disc({num(r, 0.2, 0.5)})",
         lambda: f"ngon({r.randint(3, 8)}, {num(r, 0.25, 0.5)})",
-        lambda: f"square({num(r, 0.4, 0.9)})",
+        lambda: f"{r.choice(['square', 'plane'])}({r.choice(['', 'size: '])}{num(r, 0.4, 0.9)})",
         lambda: f"fill({closed_path(r)})",
         lambda: f"annulus({lit(r, 0.1, 0.2)}, {lit(r, 0.3, 0.5)})",
         lambda: f"sector({num(r, 0.3, 0.5)}, 0°, {angle(r, 60, 270)})",
@@ -150,7 +150,7 @@ def region(r, d=1) -> str:
         return f"hull([{region(r, 0)}, {region(r, 0)} |> move(({lit(r, 0.3, 0.8)}, 0, 0))], flat: true)"
     if d and k < 0.24:
         return f"({region(r, 0)} {r.choice(['∪', '∖', 'union', 'difference'])} {region(r, 0)})"
-    if k < 0.36 and base.startswith(("quad", "square", "polygon")):
+    if k < 0.36 and base.startswith(("quad", "square", "plane", "polygon")):
         return f"({base} |> round({lit(r, 0.03, 0.08)}))"
     return base
 
@@ -292,6 +292,35 @@ def part(r) -> str:
     ])()
 
 
+LINK = """\
+link = shape {
+  param bend: angle in -1..1 = 0
+  part bar = cube((0.1, 0.08, 0.3)) |> move((0, 0, 0.15))
+  anchor pin = axis(segment((0, 0, 0), (1, 0, 0)))
+  joint flex = hinge bar to:pin -> b = bend
+  finish bar with: material(base_colour: (0.7, 0.2, 0.1))
+}"""
+
+
+def linked(r, depth: int) -> str:
+    """A layout of `link`, or of a layout, with or without a pipe on the whole. An instance
+    as one item of a LIST is absent: Rust refuses it (AF-230)."""
+    if depth == 0:
+        body = r.choice(["link()", f"link(bend: {lit(r, -0.5, 0.5)}) |> move((0.3, 0, 0))"])
+    else:
+        body = linked(r, depth - 1)
+    shape = r.choice([
+        f"chain(count: 2, gap: {lit(r, 0, 0.1)})", "chain(count: n)", f"mirror(axis: {r.choice('xyz')})",
+        layout(r).replace(": n", ": 2") if depth else layout(r), "map(2)"])
+    if shape.startswith(("chain", "map")) and depth == 0:
+        body = body.replace("link()", "link(bend: i * 0.2)")
+        text = f"{shape} of {{ i: index -> {body} }}"
+    else:
+        text = f"{shape} of {{ {body} }}"
+    pipes = pose(r).replace(", about: center", "")
+    return f"({text}){pipes}" if pipes else f"({text})" if depth else text
+
+
 # ---------------------------------------------------------------------------- appearance
 def field(r) -> str:
     """A scalar texture."""
@@ -332,6 +361,9 @@ def generate(seed: int) -> tuple[str, str]:
             f"part pegs = {seat_layout(r)} on {patch(r)} of {{ peg(h: 0.1) }}",
             f"part peg_a = peg(h: {lit(r, 0.1, 0.4)})\nattach p0 to:(peg_a.foot)",
         ]))
+    if r.random() < 0.25:                                   # layouts of a jointed shape
+        head.append(LINK)
+        out.append(f"part links = {linked(r, r.randint(0, 2))}")
     if r.random() < 0.25:                                   # an import
         head.insert(0, f'import "{LIBRARY_NAME}" as lib')
         out.append(r.choice([

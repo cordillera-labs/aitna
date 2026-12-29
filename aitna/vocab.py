@@ -260,6 +260,8 @@ PRIM_PARAMS = {
     "disc": ["radius"], "quad": ["w", "h?"], "ngon": ["sides", "radius"],
     "annulus": ["inner", "outer"], "sector": ["radius", "a0?", "a1?"],
     "circle": ["radius"], "rect": ["w", "h?"],
+    # sugar for a `quad` with equal sides; the size is named as in `cube`
+    "square": ["size"], "plane": ["size?"],
 }
 
 
@@ -343,9 +345,15 @@ def is_chartable_flat_kind(kind):
     return bool(t and t["dim"] == 2 and t["planar"] and t["simply_connected"])
 
 
-# `superfrustum` has a name and no realizer in either kernel.
-SUPERFRUSTUM_NOT_BUILT = ("no kernel builds `superfrustum`: use `cone(…)`, `loft([a, b])` or "
-                          "`hull([…])`, with `round(r)` for soft edges")
+# The words of the language that NO kernel builds, each with the spelling to use now. A
+# use is E-UNBUILT, and a binding of the name is E-BIND. A construct that one kernel
+# builds and the other does not is a defect, and does not go here (DEFERRED).
+UNBUILT = {"superfrustum": "`cone`, `loft([...])` or `hull`"}
+
+
+def unbuilt_error(head):
+    """The E-UNBUILT text of `head` (Rust twin: `vocab.rs::unbuilt_error`)."""
+    return f"`{head}` is reserved and is not built yet; use {UNBUILT[head]}"
 
 # `skin` stays a reserved head, so a program that has it gets this message and not
 # "unknown name" (smooth-loft plan, L2).

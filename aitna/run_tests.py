@@ -1892,6 +1892,19 @@ thing = shape {
 }
 """)
 
+NEG["E-BIND a word that is not built yet as binding name"] = ("E-BIND", """
+thing = shape {
+  let superfrustum = 0.5
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+}
+""")
+
+NEG["E-UNBUILT a word that no kernel builds"] = ("E-UNBUILT", """
+thing = shape {
+  part body = superfrustum(1)
+}
+""")
+
 NEG["E-BIND word-operator alias as binding name"] = ("E-BIND", """
 let union = 3
 

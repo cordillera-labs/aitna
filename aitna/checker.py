@@ -42,7 +42,7 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
         "E-PORT-VARIANT", "E-PORT-PLACED",
         "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-UNIT-DIV", "E-POLYGON-FLAT",
-        "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD"}
+        "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
 # continue a statement across a newline (clause words) or are word-operator
@@ -1114,6 +1114,10 @@ class Checker:
         # E-BIND (F17): a cond-3 continuation word bound as a name. HARD, and it
         # fires even in libraries — a reserved word is unbindable everywhere, not
         # a stylistic shadow.
+        if name in vocab.UNBUILT:
+            self.err("E-BIND",
+                     f"{kind} '{name}' is a reserved word of the language, for a "
+                     f"construct that is not built yet. Rename it (name what it is).", node)
         if name in _RESERVED_BIND:
             self.err("E-BIND",
                      f"{kind} '{name}' is a reserved clause word — it continues a "
@@ -6826,8 +6830,8 @@ class Checker:
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(SOLID, FIELD, FACES, EDGES)
-        if h == "superfrustum":
-            self.err("E-CAP", vocab.SUPERFRUSTUM_NOT_BUILT, e)
+        if h in vocab.UNBUILT:
+            self.err("E-UNBUILT", vocab.unbuilt_error(h), e)
         if h in ("sphere", "superfrustum"):
             if h == "sphere":
                 self._check_prim_args(e, h)

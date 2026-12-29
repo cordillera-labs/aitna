@@ -1626,6 +1626,14 @@ fn compile_body<'a>(
         ));
     }
 
+    // The names that a value of this shape reads.
+    let mut value_reads: HashSet<String> = HashSet::new();
+    for st in body {
+        if let StmtKind::Let { value, .. } | StmtKind::Named { value, .. } = &st.kind {
+            sem::refd_names(value, &mut value_reads);
+        }
+    }
+
     for (st_idx, st) in body.iter().enumerate() {
         at_statement(st);
         match &st.kind {
@@ -1655,18 +1663,9 @@ fn compile_body<'a>(
                 let harvest = if let Some(comb) =
                     combinator_of(value, &names, names.here(), home, &imports)
                 {
-                    // `chain` is a SEQUENTIAL fold (placement i depends on copy
-                    // i−1's measured extent), so its stamps can't be pre-computed
-                    // like the parallel stampers — it owns a dedicated harvest.
-                    if call_head_name(comb.head) == Some("chain") {
-                        Some(env.in_scope(comb.at, |env| {
-                            harvest_chain(name, value, &comb, home, &imports, env, body, &cls, ask)
-                        })?)
-                    } else {
-                        Some(harvest_combinator(
-                            name, value, &comb, home, &imports, &mut env, body, &cls, ask,
-                        )?)
-                    }
+                    Some(harvest_combinator(
+                        name, value, &comb, home, &imports, &mut env, body, &cls, ask,
+                    )?)
                 } else if let Some(inst) = instance_of(value, &names, names.here(), home, &imports) {
                     Some(harvest_instance(name, value, &inst, &names, &mut env, body, src, &cls, ask)?)
                 } else {
@@ -1674,6 +1673,17 @@ fn compile_body<'a>(
                 };
                 if let Some(h) = harvest {
                     carriers.retain(|c| *c != st_idx);
+                    // The value that `weld(p)` and `group([p, …])` read: the posed
+                    // geometry of the members. Only a name that is read pays for it.
+                    let items = if value_reads.contains(name) {
+                        h.parts
+                            .iter()
+                            .map(|p| serde_json::from_value(p.geo.clone()))
+                            .collect::<Result<Vec<Geo>, _>>()
+                            .map_err(|e| e.to_string())?
+                    } else {
+                        Vec::new()
+                    };
                     parts.extend(h.parts);
                     h_joints.extend(h.joints);
                     h_anchors.extend(h.anchors);
@@ -1692,13 +1702,13 @@ fn compile_body<'a>(
                     // (`env.cache[st.name] = val`, `evaluator.py:4090`), so a later
                     // expression that names the part reads a `G.Group`. This port
                     // carries a harvested instance structurally, not as a value —
-                    // bind the empty `Group` that stands for it, so a selector on the
+                    // bind the `Group` that stands for it, so a selector on the
                     // name reaches the reference's INSTANCE diagnostic
                     // (`chart.py:993`) rather than failing to evaluate the name.
                     env.seat(
                         name,
                         Val::Geo(Box::new(Geo::Group {
-                            items: Vec::new(),
+                            items,
                             rig: None,
                             stamps: Vec::new(),
                         })),
@@ -6721,6 +6731,40 @@ impl<'a> StampScope<'a> {
         self.levels[..n / 2].iter().any(|(binders, _)| binders.iter().any(|(b, _)| b == name))
     }
 
+    /// The value of the PART `name` of this shape, unless a name of a block hides it.
+    fn part_of(&self, name: &str, at: Scope) -> Option<&'a Expr> {
+        let Scope::Locals(n) = at else { return None };
+        let hidden = self.levels[..n / 2].iter().any(|(binders, locals)| {
+            binders.iter().any(|(b, _)| b == name)
+                || locals.iter().any(|s| match &s.kind {
+                    StmtKind::Let { name: n, .. } | StmtKind::Fn { name: n, .. } => n == name,
+                    _ => false,
+                })
+        });
+        if hidden {
+            return None;
+        }
+        self.body.iter().find_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name: n, value } if n == name => Some(value),
+            _ => None,
+        })
+    }
+
+    /// [`StampScope::follow`], through the name of a part too. The last return is the
+    /// part whose value the expression reuses. A part has ONE value, so every use of
+    /// its name has the materials of that part ([`InstanceRef::reuses`]).
+    fn follow_parts(&self, e: &'a Expr, at: Scope) -> (&'a Expr, Scope, Option<&'a str>) {
+        let (mut e, mut at) = self.follow(e, at);
+        let mut reuses = None;
+        for _ in 0..64 {
+            let ExprKind::Name(id) = &e.kind else { break };
+            let Some(value) = self.part_of(id, at) else { break };
+            reuses = Some(id.as_str());
+            (e, at) = self.follow(value, Scope::Locals(0));
+        }
+        (e, at, reuses)
+    }
+
     /// [`Env::follow`] over the `let`s alone, before the environment has them.
     fn follow(&self, e: &'a Expr, at: Scope) -> (&'a Expr, Scope) {
         let (mut e, mut at) = (e, at);
@@ -6784,6 +6828,9 @@ struct InstanceRef<'a> {
     transforms: Vec<(&'a Expr, Scope)>,
     /// The file the sub-shape is authored in — see [`ShapeHome`].
     home: ShapeHome<'a>,
+    /// The part whose value this is (`part q = p`). Its `mid` scope is that of the
+    /// part, so `p` and `q` share their materials, as one value does.
+    reuses: Option<&'a str>,
 }
 
 /// The shape body of a top-level sibling `ShapeDef` named `name`.
@@ -6836,10 +6883,12 @@ fn instance_of<'a>(
     imports: &'a Imports<'a>,
 ) -> Option<InstanceRef<'a>> {
     let mut transforms = Vec::new();
-    let (mut cur, mut at) = scope.follow(value, at);
+    let (mut cur, mut at, mut reuses) = scope.follow_parts(value, at);
     while let ExprKind::Pipe(l, r) = &cur.kind {
         transforms.push((r.as_ref(), at));
-        (cur, at) = scope.follow(l, at);
+        let deeper;
+        (cur, at, deeper) = scope.follow_parts(l, at);
+        reuses = deeper.or(reuses);
     }
     transforms.reverse(); // eval order: innermost (nearest the base) first
     if let ExprKind::Call { head, pos, named } = &cur.kind {
@@ -6855,6 +6904,7 @@ fn instance_of<'a>(
                     at,
                 transforms,
                     home,
+                    reuses,
                 });
             }
         }
@@ -6870,6 +6920,7 @@ fn instance_of<'a>(
                 at,
                 transforms,
                 home: sub_home,
+                reuses,
             });
         }
     }
@@ -6888,6 +6939,7 @@ fn instance_of<'a>(
                 at,
                 transforms,
                 home,
+                reuses,
             });
         }
     }
@@ -6902,41 +6954,51 @@ fn instance_of<'a>(
             at,
                 transforms,
             home: sub_home,
+            reuses,
         });
     }
     None
 }
 
-/// The `Mat4`s of an instance's pose, one per `_apply_mat` step of the reference:
-/// an `about:` rotation is three. `Env::apply_transform` poses a stand-in value,
-/// so an instance reads each argument as any other subject does, and the steps
-/// are the `Xf` layers it wrote. The stand-in holds the parts of `sub` only when
-/// a rotation measures the subject (`about: center`). A pipe that is not a pose (a
-/// fold like `bevel` drops the rig) gives no step — out of the unseated subset.
-fn pose_mats(
-    transforms: &[(&Expr, Scope)],
-    sub: &AssetIR,
-    env: &mut Env,
-) -> Result<Vec<Mat4>, String> {
-    let measured = |(t, _): &(&Expr, Scope)| match &t.kind {
+/// Is this pipe a pose, which keeps the members of its subject?
+fn is_pose(t: &Expr) -> bool {
+    let head = match &t.kind {
+        ExprKind::Name(id) => Some(id.as_str()),
+        _ => call_head_name(t),
+    };
+    matches!(head, Some("move" | "rotx" | "roty" | "rotz" | "rotate" | "scale" | "align"))
+}
+
+/// Does one of the pipes measure its subject (`rotate(…, about: center)`)?
+fn measures_subject(transforms: &[(&Expr, Scope)]) -> bool {
+    transforms.iter().any(|(t, _)| match &t.kind {
         ExprKind::Call { named, .. } => named.iter().any(|(k, e)| {
             k == "about" && matches!(&e.kind, ExprKind::Name(n) if n == "center" || n == "centre")
         }),
         _ => false,
-    };
+    })
+}
+
+/// The `Mat4`s of an instance's pose, one per `_apply_mat` step of the reference:
+/// an `about:` rotation is three. `Env::apply_transform` poses a stand-in value,
+/// so an instance reads each argument as any other subject does, and the steps
+/// are the `Xf` layers it wrote. The stand-in holds `parts` only when
+/// a rotation measures the subject (`about: center`). A pipe that is not a pose (a
+/// fold like `bevel` drops the rig) gives no step — out of the unseated subset.
+fn pose_mats(
+    transforms: &[(&Expr, Scope)],
+    parts: &[PartNode],
+    env: &mut Env,
+) -> Result<Vec<Mat4>, String> {
     let mut items: Vec<Geo> = Vec::new();
-    if transforms.iter().any(measured) {
-        for p in &sub.parts {
+    if measures_subject(transforms) {
+        for p in parts {
             items.push(serde_json::from_value(p.geo.clone()).map_err(|e| e.to_string())?);
         }
     }
     let mut v = Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: Vec::new() }));
     for (t, at) in transforms {
-        let head = match &t.kind {
-            ExprKind::Name(id) => Some(id.as_str()),
-            _ => call_head_name(t),
-        };
-        if let Some("move" | "rotx" | "roty" | "rotz" | "rotate" | "scale" | "align") = head {
+        if is_pose(t) {
             v = env.in_scope(*at, |env| env.apply_transform(v, t))?;
         }
     }
@@ -6956,16 +7018,6 @@ fn pose_mats(
     Ok(mats)
 }
 
-/// Push a point through the pose transforms in order (`_pose_rig` pivot law:
-/// full transform, applied per pipe so the numerics match the reference exactly).
-fn pose_point(mats: &[Mat4], p: [f64; 3]) -> [f64; 3] {
-    mats.iter().fold(p, |acc, m| m.xform_point(acc))
-}
-/// Push a direction through the pose transforms by its law (hinge axis =
-/// pseudovector `det·M·axis`, slide/travel direction = plain vector).
-fn pose_dir(mats: &[Mat4], v: [f64; 3], law: DirLaw) -> [f64; 3] {
-    mats.iter().fold(v, |acc, m| m.xform_dir(acc, law))
-}
 /// Wrap a geo value in one `Xf` per pose transform, innermost first (so the
 /// outermost transform is the outer `Xf` — matching the reference's per-pipe
 /// `_apply_mat` nesting exactly, NOT a single composed matrix). Every `Xf` is a
@@ -7388,7 +7440,7 @@ fn harvest_copy(
     let imports = Imports::load(program, home.base_dir, home.resolver);
 
     // 3. the pose = the pipe transforms (with the index bound) then `extra_mats`.
-    let mut mats = pose_mats(&inst.transforms, &sub, parent_env)?;
+    let mut mats = pose_mats(&inst.transforms, &sub.parts, parent_env)?;
     // The BODY transforms alone — the frame `_stamp_frames` reads the copy's port
     // in (`val = body_at(idx, f)` is posed by its own pipe and by nothing else).
     let body_mats = mats.clone();
@@ -7503,30 +7555,42 @@ fn harvest_copy(
         } else {
             DirLaw::Vector
         };
-        let a0 = [sj.axis[0], sj.axis[1], sj.axis[2]];
-        let pivot = pose_point(&mats, [sj.pivot[0], sj.pivot[1], sj.pivot[2]]);
-        let axis = pose_dir(&mats, a0, law);
+        // One pose at a time, as `_pose_rig` does. The f64 values are lowered from the
+        // exact record after EACH pose, so a later inexact one starts from them.
+        let mut pivot = [sj.pivot[0], sj.pivot[1], sj.pivot[2]];
+        let mut axis = [sj.axis[0], sj.axis[1], sj.axis[2]];
         let mut rest = sj.rest;
         let mut domain = sj.domain.clone();
-        let mut stretched: Option<f64> = None;
-        if sj.kind == "slide" {
-            let (ol, nl) = (norm(&sj.axis), norm(&axis));
-            if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
-                let k = nl / ol;
-                rest = sj.rest * k;
-                stretched = Some(k);
-                if let Some(d) = &domain {
-                    domain = Some(vec![d[0] * k, d[1] * k]);
+        let mut lanes = sj.lanes.clone();
+        let mut jx = JointX::from_wire(sj.x.as_ref());
+        for m in &mats {
+            let turned = m.xform_dir(axis, law);
+            let mut stretched = None;
+            if sj.kind == "slide" {
+                let (ol, nl) = (norm(&axis), norm(&turned));
+                if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
+                    let k = nl / ol;
+                    rest *= k;
+                    stretched = Some(k);
+                    domain = domain.map(|d| vec![d[0] * k, d[1] * k]);
                 }
             }
-        }
-        // the exact record rides the instance pose (`_pose_rig`, per pipe)
-        let sx = JointX::from_wire(sj.x.as_ref());
-        let jx = sx.as_ref().map(|jx| pose_joint_x(&mats, law, jx, stretched.is_some()));
-        let mut lanes = sj.lanes.clone();
-        if let Some(k) = stretched.filter(|_| !lanes.is_empty()) {
-            let exact = sx.as_ref().zip(jx.as_ref()).and_then(|(o, n)| exact_stretch(&o.axis, &n.axis));
-            stretch_lanes(&mut lanes, k, exact.as_ref());
+            pivot = m.xform_point(pivot);
+            let new = jx.as_ref().map(|x| {
+                pose_joint_x(std::slice::from_ref(m), law, x, stretched.is_some())
+            });
+            if let Some(k) = stretched.filter(|_| !lanes.is_empty()) {
+                let exact =
+                    jx.as_ref().zip(new.as_ref()).and_then(|(o, n)| exact_stretch(&o.axis, &n.axis));
+                stretch_lanes(&mut lanes, k, exact.as_ref());
+            }
+            axis = turned;
+            if let Some(x) = &new {
+                pivot = x.pivot.as_ref().map_or(pivot, XN::lower3);
+                axis = x.axis.as_ref().map_or(axis, XN::lower3);
+                rest = x.rest.as_ref().map_or(rest, |r| r.lower());
+            }
+            jx = new;
         }
         // a travel curve rides the instance pose too: the pieces bake through
         // it exactly as the polyline used to ride it point by point. A pose that
@@ -7801,7 +7865,7 @@ fn harvest_instance(
         parent_body,
         Some(&outer_extra),
         None,
-        &prefix,
+        &format!("{}::", inst.reuses.unwrap_or(st_name)),
         ask,
     )?;
     // An ANONYMOUS mount subject (`spin searchlight_head to:… by:foot`, `slide
@@ -7820,6 +7884,22 @@ fn harvest_instance(
             j.mount = None;
             j.extra = combinator_joint_extra(Value::Null);
         }
+    }
+    // `part q = p` names no call, so `_instance_asset` finds none either: the members
+    // take the metadata of the part statement and its ports are no anchor nodes, as
+    // the members of a stamp do ([`harvest_combinator`]). `by:` and `to:` read the
+    // ports from `Harvest::ports`.
+    if inst.reuses.is_some() {
+        let jextra =
+            combinator_joint_extra(cls.part_src.get(st_name).cloned().unwrap_or(Value::Null));
+        for p in &mut c.parts {
+            p.extra = outer_extra.clone();
+        }
+        for j in &mut c.joints {
+            j.extra = jextra.clone();
+            j.mount = None;
+        }
+        c.anchors.clear();
     }
     let block = make_block(st_name, &c.parts, &c.joints, c.owners.clone(), c.seats.clone());
     Ok(Harvest {
@@ -7843,6 +7923,7 @@ fn harvest_instance(
 /// A closure's declared binders — `(name, author-declared sort)` in order.
 type Binders<'a> = &'a [(String, Option<String>)];
 
+#[derive(Clone)]
 struct CombinatorRef<'a> {
     head: &'a Expr,
     /// The scope that the combinator is written in.
@@ -7860,6 +7941,11 @@ struct CombinatorRef<'a> {
     /// takes `elems[i % len]` — `_stamp_cycle` (`evaluator.py:2826`), the same
     /// cycling law as a material cycle.
     elems: Vec<&'a Expr>,
+    /// The part whose value this is — see [`InstanceRef::reuses`].
+    reuses: Option<&'a str>,
+    /// The pipes that move the whole layout, `(ring(…) of { m() }) |> move(d)`, in
+    /// the order of evaluation, each with its scope.
+    pose: Vec<(&'a Expr, Scope)>,
 }
 
 impl<'a> CombinatorRef<'a> {
@@ -7895,7 +7981,19 @@ fn combinator_of<'a>(
     home: ShapeHome<'a>,
     imports: &'a Imports<'a>,
 ) -> Option<CombinatorRef<'a>> {
-    let (value, at) = scope.follow(value, at);
+    let (mut value, mut at, mut reuses) = scope.follow_parts(value, at);
+    let mut pose = Vec::new();
+    while let ExprKind::Pipe(l, r) = &value.kind {
+        // a pipe that is not a pose folds the copies, so the value is no layout
+        if !is_pose(r) {
+            return None;
+        }
+        pose.push((r.as_ref(), at));
+        let deeper;
+        (value, at, deeper) = scope.follow_parts(l, at);
+        reuses = deeper.or(reuses);
+    }
+    pose.reverse();
     let ExprKind::Clause { word, head, arg } = &value.kind else {
         return None;
     };
@@ -7970,7 +8068,7 @@ fn combinator_of<'a>(
     }) {
         return None;
     }
-    Some(CombinatorRef { head, at, scope: inner, index_name, params: binders, elems })
+    Some(CombinatorRef { head, at, scope: inner, index_name, params: binders, elems, reuses, pose })
 }
 
 /// The frame-generating call inside a `place (<frames>)`.
@@ -9046,6 +9144,8 @@ pub(crate) fn record_provider(
 fn harvest_comb_level(
     st_name: &str,
     prefix: &str,
+    // The `mid` scope of this level: `prefix`, or that of the part it reuses.
+    mid_prefix: &str,
     comb: &CombinatorRef,
     enclosing: &[Mat4],
     home: ShapeHome<'_>,
@@ -9064,8 +9164,35 @@ fn harvest_comb_level(
     // is reported ahead of any layout fault.
     let by_port = stamp_by_port(comb.head)?;
     let mut seat_ctx: Option<StampSeatCtx> = None;
-    let stamps = combinator_stamps_ctx(comb.head, parent_env, skips, &mut seat_ctx)?;
     let head = call_head_name(comb.head).unwrap_or("place");
+    // `chain` is a fold (`_call_chain`): the base of copy `i` is at the top of copy
+    // `i − 1`, so its stamps come one at a time, from the measured extent of each body.
+    let is_chain = head == "chain";
+    let (mut stamps, count, gap) = if is_chain {
+        let count = call_arg(comb.head, 0, "count", 0.0, parent_env)?.round_ties_even() as i64;
+        vocab::check_copies("chain", &[count])?;
+        let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, parent_env)?;
+        (Vec::new(), count.max(0) as usize, gap)
+    } else {
+        let stamps = combinator_stamps_ctx(comb.head, parent_env, skips, &mut seat_ctx)?;
+        let count = stamps.len();
+        (stamps, count, 0.0)
+    };
+    let mut acc_z = 0.0f64; // the top of the chain so far, a naive sum as in the reference
+    let mut prev_leaf: Option<String> = None; // the leaf joint of the previous link
+    // The pipes on the layout come after its stamps and before the outer level.
+    let mut posed: Vec<Mat4> = Vec::new();
+    if !comb.pose.is_empty() {
+        let mut subject = Vec::new();
+        if measures_subject(&comb.pose) {
+            let bare = CombinatorRef { pose: Vec::new(), ..comb.clone() };
+            subject = measured_parts(&bare, st_name, home, imports, parent_env, parent_body)?;
+        }
+        posed = pose_mats(&comb.pose, &subject, parent_env)?;
+    }
+    let pose = posed.clone();
+    posed.extend_from_slice(enclosing);
+    let enclosing = posed.as_slice();
     let (mut total, mut seen) = (0, out.len());
     // count what the last copy added, before the next one starts
     let mut count_new = |out: &[HarvestCopy]| {
@@ -9073,9 +9200,38 @@ fn harvest_comb_level(
         seen = out.len();
         vocab::check_nested_copies(head, total)
     };
-    for (idx, stamp) in stamps.iter().enumerate() {
+    for idx in 0..count {
         count_new(out)?;
+        let first = out.len();
+        if is_chain {
+            comb.scope.open(idx as i64, home, imports, parent_env)?;
+            let body = comb.body_at(idx);
+            let bb = if let Some(inner) = combinator_of(body, &comb.scope, here, home, imports) {
+                let parts = parent_env.in_scope(inner.at, |env| {
+                    measured_parts(&inner, st_name, home, imports, env, parent_body)
+                })?;
+                parts_aabb(&parts, &[])?
+            } else {
+                let inst = instance_of(body, &comb.scope, here, home, imports)
+                    .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
+                measure_copy_aabb(&inst, parent_env)?
+            };
+            StampScope::close(parent_env);
+            let (zmin, zmax) = bb.map(|(lo, hi)| (lo[2], hi[2])).unwrap_or((0.0, 0.0));
+            stamps.push(Mat4::translate([0.0, 0.0, acc_z - zmin]));
+            acc_z += (zmax - zmin) + gap;
+        }
+        let stamp = &stamps[idx];
         let level_prefix = format!("{prefix}{idx}__");
+        // A BINDER-FREE `mirror` evaluates its body ONCE and gives both sides the one
+        // material (`_call_mirror`), a nested layout included; every other stamper, and
+        // a `mirror` WITH a binder, evaluates per copy (`_stamp_frames`).
+        let is_mirror = call_head_name(comb.head) == Some("mirror");
+        let level_mid = if is_mirror && comb.index_name.is_none() {
+            mid_prefix.to_string()
+        } else {
+            format!("{mid_prefix}{idx}__")
+        };
         let mut mats = vec![stamp.clone()];
         mats.extend_from_slice(enclosing);
         // The instance record for this copy. Two `mirror` rules ride here:
@@ -9085,32 +9241,25 @@ fn harvest_comb_level(
         //    per-copy context to explain.
         //  * a `mirror` REFLECTS rather than laying frames down, so its record
         //    carries no generated frame — as `chain`'s does not.
-        let is_mirror = call_head_name(comb.head) == Some("mirror");
         let records = !(is_mirror && comb.index_name.is_none());
         let _rec_copy = records.then(|| {
             let mut prov = record_provider(
                 comb.head,
-                comb.params,
+                // a chain binds its first binder only
+                if is_chain { comb.params.get(..1).unwrap_or(&[]) } else { comb.params },
                 idx as i64,
                 &crate::instance_records::AuthoringFile {
                     src: home.src.into(),
                     path: None,
                 },
-                stamps.len(),
+                count,
                 false,
             );
-            prov.frame = (!is_mirror).then(|| crate::instance_records::frame_axes(stamp));
+            prov.frame = (!is_mirror && !is_chain).then(|| crate::instance_records::frame_axes(stamp));
             crate::instance_records::copy_scope(idx as i64, prov)
         });
         comb.scope.open(idx as i64, home, imports, parent_env)?;
         if let Some(inner) = combinator_of(comb.body_at(idx), &comb.scope, here, home, imports) {
-            // `chain` is a sequential fold with its own harvest (cross-copy leaf
-            // wiring + measured extents); nesting one is not ported.
-            if call_head_name(inner.head) == Some("chain") {
-                return Err("a `chain` of a jointed shape cannot be the body of an array: make \
-                            the chain a shape, and array that shape"
-                    .into());
-            }
             if let Some(port) = by_port {
                 // A nested combinator body namespaces its ports per inner copy
                 // (`0__foot`), so the outer `by:` names nothing. The reference
@@ -9121,6 +9270,7 @@ fn harvest_comb_level(
                 harvest_comb_level(
                     st_name,
                     &level_prefix,
+                    &inner.reuses.map_or_else(|| level_mid.clone(), |p| format!("{p}::")),
                     &inner,
                     &mats,
                     home,
@@ -9138,6 +9288,9 @@ fn harvest_comb_level(
             crate::instance_records::set_placement(
                 crate::instance_records::frame_axes(stamp),
             );
+            if is_chain {
+                ride_previous(&mut out[first..], &mut prev_leaf);
+            }
             continue;
         }
         let inst = instance_of(comb.body_at(idx), &comb.scope, here, home, imports)
@@ -9159,27 +9312,75 @@ fn harvest_comb_level(
             parent_body,
             None,
             seat.as_ref(),
-            // A BINDER-FREE `mirror` evaluates its body ONCE and gives both sides
-            // the one material (`_call_mirror`, evaluator.py:3857); every other
-            // stamper — and a `mirror` WITH a binder — evaluates per copy
-            // (`_stamp_frames`). So the shared case scopes to the BLOCK and the
-            // per-copy case to the copy.
-            if call_head_name(comb.head) == Some("mirror") && comb.index_name.is_none() {
-                prefix
-            } else {
-                &level_prefix
+            // A copy of a PART has the materials of that part.
+            &match inst.reuses {
+                Some(p) => format!("{p}::"),
+                None => level_mid,
             },
             ask,
         )?;
         StampScope::close(parent_env);
-        copy.stamp = Some(stamp.clone());
+        // A pose of the layout rebases the stamp, `Mi → A·Mi·A⁻¹` (`_apply_mat`).
+        copy.stamp = Some(
+            pose.iter().fold(stamp.clone(), |mi, a| a.matmul(&mi).matmul(&a.inverse())),
+        );
         // `harvest_copy` already wrote the pose it applied (the `by:` seat when
         // the site carries one); this is the plain-stamp fallback and is a no-op
         // after it.
         crate::instance_records::set_placement(crate::instance_records::frame_axes(stamp));
         out.push(copy);
+        if is_chain {
+            ride_previous(&mut out[first..], &mut prev_leaf);
+        }
     }
     count_new(out)
+}
+
+/// The root joints of this link ride the leaf joint of the previous link
+/// (`_call_chain`). The leaf is read first, so that it is the leaf of its own tree.
+fn ride_previous(link: &mut [HarvestCopy], prev_leaf: &mut Option<String>) {
+    let joints: Vec<JointNode> = link.iter().flat_map(|c| c.joints.iter().cloned()).collect();
+    let leaf = leaf_joint(&joints);
+    if let Some(prev) = prev_leaf {
+        for j in link.iter_mut().flat_map(|c| c.joints.iter_mut()) {
+            if j.parent.is_none() {
+                j.parent = Some(prev.clone());
+            }
+        }
+    }
+    *prev_leaf = leaf;
+}
+
+/// The parts of a layout in its own frame, for a reader that measures it before the
+/// harvest. The pass makes no instance record, and it writes no skip row.
+fn measured_parts(
+    comb: &CombinatorRef,
+    st_name: &str,
+    home: ShapeHome<'_>,
+    imports: &Imports<'_>,
+    env: &mut Env,
+    parent_body: &[Stmt],
+) -> Result<Vec<PartNode>, String> {
+    let mut out = Vec::new();
+    let prefix = format!("{st_name}::");
+    crate::instance_records::suspended(|| {
+        harvest_comb_level(
+            st_name, &prefix, &prefix, comb, &[], home, imports, env, parent_body, &mut out,
+            &mut Vec::new(), None,
+        )
+    })?;
+    Ok(out.into_iter().flat_map(|c| c.parts).collect())
+}
+
+/// The bounds of `parts`, posed by `mats`.
+fn parts_aabb(parts: &[PartNode], mats: &[Mat4]) -> Result<Option<Aabb>, String> {
+    let mut bb: Option<Aabb> = None;
+    for p in parts {
+        let geo: Geo =
+            serde_json::from_value(pose_geo(mats, p.geo.clone())).map_err(|e| e.to_string())?;
+        bb = crate::geom::aabb_union(bb, crate::geom::geo_aabb(&geo));
+    }
+    Ok(bb)
 }
 
 /// A chart-free combinator part `st_name = mirror(axis:…) of { i -> sub(...) |> … }`:
@@ -9208,6 +9409,7 @@ fn harvest_combinator(
         harvest_comb_level(
             st_name,
             &format!("{st_name}::"),
+            &format!("{}::", comb.reuses.unwrap_or(st_name)),
             comb,
             &[],
             home,
@@ -9355,138 +9557,8 @@ fn measure_copy_aabb(
         inst.home.resolver,
     )?;
     // the body's OWN pipe transforms (index still bound), NOT the chain stamp.
-    let mats = pose_mats(&inst.transforms, &sub, parent_env)?;
-    let mut bb: Option<Aabb> = None;
-    for sp in &sub.parts {
-        let posed = pose_geo(&mats, sp.geo.clone());
-        let geo: Geo = serde_json::from_value(posed).map_err(|e| e.to_string())?;
-        bb = crate::geom::aabb_union(bb, crate::geom::geo_aabb(&geo));
-    }
-    Ok(bb)
-}
-
-/// A chart-free SEQUENTIAL chain `st_name = chain(count:n, gap:g) of { i -> sub(…) }`
-/// — the accumulating tip-to-tail left-fold (`_call_chain`, `evaluator.py:3193`),
-/// distinct from the parallel stampers (`grid`/`mirror`/…). Each copy is laid along
-/// +Z with its base seated at the running top of the stack (stamp = `translate(0, 0,
-/// acc_z − zmin)`, `zmin`/`zmax` from the copy's MEASURED extent), then `acc_z +=
-/// (zmax − zmin) + gap` — a NAIVE `+=` accumulator (no Neumaier). Copy i's ROOT
-/// joints are re-parented onto copy i−1's LEAF joint (`leaf_joint`), yielding the
-/// cross-copy `instance-joint-parent` edges. Otherwise the harvest (per-copy
-/// namespacing, pose, provenance, edge kinds) is exactly `harvest_combinator`.
-#[allow(clippy::too_many_arguments)]
-fn harvest_chain(
-    st_name: &str,
-    value: &Expr,
-    comb: &CombinatorRef,
-    home: ShapeHome<'_>,
-    imports: &Imports<'_>,
-    parent_env: &mut Env,
-    parent_body: &[Stmt],
-    cls: &Classifier,
-    ask: Option<&LaneAsk<'_>>,
-) -> Result<Harvest, String> {
-    // `chain` takes ONE body (the sequential fold has no cycling form).
-    let inst = instance_of(comb.body_at(0), &comb.scope, comb.scope.here(), home, imports)
-        .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
-    let count = call_arg(comb.head, 0, "count", 0.0, parent_env)?.round_ties_even() as i64;
-    vocab::check_copies("chain", &[count])?;
-    let mut total = 0;
-    let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, parent_env)?;
-    let mut parts = Vec::new();
-    let mut joints = Vec::new();
-    let mut finishes = Vec::new();
-    let mut owners: Vec<(String, String)> = Vec::new();
-    let mut seats: Vec<(String, String)> = Vec::new();
-    let mut skips: Vec<String> = Vec::new();
-    let mut acc_z = 0.0f64; // the running top of the laid-down chain (segment bases)
-    let mut prev_leaf: Option<String> = None; // previous copy's leaf joint (namespaced)
-    for idx in 0..count.max(0) {
-        comb.scope.open(idx, home, imports, parent_env)?;
-        // 1. measure this copy's extent, then seat its base at acc_z.
-        let bb = measure_copy_aabb(&inst, parent_env)?;
-        let (zmin, zmax) = bb.map(|(lo, hi)| (lo[2], hi[2])).unwrap_or((0.0, 0.0));
-        let stamp = Mat4::translate([0.0, 0.0, acc_z - zmin]);
-        // 2. harvest the copy posed by that stamp.
-        let prefix = format!("{st_name}::{idx}__");
-        // The instance record for this copy. A chain FOLDS — the pose follows the
-        // measured body rather than a laid frame — so it carries NO generated
-        // frame, and only the FIRST binder, which is the one the fold binds.
-        let mut prov = record_provider(
-            comb.head,
-            comb.params.get(..1).unwrap_or(&[]),
-            idx,
-            &crate::instance_records::AuthoringFile { src: home.src.into(), path: None },
-            count.max(0) as usize,
-            false,
-        );
-        prov.frame = None;
-        let _rec_copy = crate::instance_records::copy_scope(idx, prov);
-        let mut c = harvest_copy(
-            st_name,
-            &prefix,
-            &inst,
-            &comb.scope,
-            home.src,
-            std::slice::from_ref(&stamp),
-            parent_env,
-            parent_body,
-            None,
-            None,
-            // `chain` is a sequential fold: the reference evaluates the body per
-            // copy (`_stamp_frames`), so each copy takes its own scope.
-            &prefix,
-            ask,
-        )?;
-        StampScope::close(parent_env);
-        // 3. cross-copy leaf-joint wire: THIS copy's leaf (computed BEFORE the
-        //    re-parent, so it reflects the copy's own tree), then re-seat this
-        //    copy's ROOT joints onto the previous copy's leaf. Copy 0 keeps roots.
-        let leaf = leaf_joint(&c.joints);
-        if let Some(pl) = &prev_leaf {
-            for j in c.joints.iter_mut() {
-                if j.parent.is_none() {
-                    j.parent = Some(pl.clone());
-                }
-            }
-        }
-        prev_leaf = leaf;
-        crate::instance_records::set_placement(crate::instance_records::frame_axes(&stamp));
-        total += c.copies();
-        vocab::check_nested_copies("chain", total)?;
-        parts.extend(c.parts);
-        joints.extend(c.joints);
-        finishes.extend(c.finishes);
-        owners.extend(c.owners);
-        seats.extend(c.seats);
-        skips.extend(c.skips);
-        // anchors are DROPPED for a combinator (not a resolvable sub-shape call).
-        acc_z += (zmax - zmin) + gap;
-    }
-    // combinator provenance: members inherit the instancing part decl.
-    let part_extra = cls.part_extra(value, st_name, parent_env);
-    let jextra = combinator_joint_extra(cls.part_src.get(st_name).cloned().unwrap_or(Value::Null));
-    for p in &mut parts {
-        p.extra = part_extra.clone();
-    }
-    for j in &mut joints {
-        j.extra = jextra.clone();
-        j.mount = None;
-    }
-    let block = make_block(st_name, &parts, &joints, owners, seats);
-    Ok(Harvest {
-        parts,
-        joints,
-        anchors: Vec::new(),
-        block,
-        finishes,
-        instance: instance_node(st_name, cls),
-        skips,
-        // a stamping combinator's rig namespaces one port record per copy
-        // (`0__hip`) — reading a bare `by:<port>` off it is C4b.
-        ports: None,
-        dist: None,
-    })
+    let mats = pose_mats(&inst.transforms, &sub.parts, parent_env)?;
+    parts_aabb(&sub.parts, &mats)
 }
 
 fn stmt_kind(s: &Stmt) -> &'static str {
@@ -9543,6 +9615,81 @@ mod tests {
         )
         .expect("an overlay-resolved import compiles");
         assert_eq!(ir.parts.len(), 1, "the imported `tank` instance yields one part");
+    }
+
+    /// AF-200: a part has one value, so `part q = p` over an instanced `p` has the
+    /// members of `p`, the pose of its own pipes and the materials of `p`. The rows
+    /// are those of the Python reference.
+    #[test]
+    fn a_part_that_reuses_an_instanced_part_has_its_members() {
+        const UNIT: &str = "m = shape {\n  part a = cube(0.1)\n  \
+            part b = cube(0.1) |> move((0, 0, 1))\n  \
+            finish a with: material(base_colour: (1, 0, 0))\n  \
+            anchor foot = frame(origin: (0, 0, -0.05), normal: (0, 0, -1))\n}\n";
+        let ir = |body: &str| {
+            let src = format!("{UNIT}x = shape {{\n{body}\n}}\n");
+            let prog = crate::parser::parse(&src).expect("parses");
+            let super::StmtKind::Shape { body, .. } = &prog[1].kind else { panic!("a shape") };
+            super::compile_static_in(
+                "x",
+                body,
+                &src,
+                None,
+                &std::collections::BTreeMap::new(),
+                &prog,
+                None,
+            )
+            .expect("compiles")
+        };
+        let rows = |body: &str| {
+            let ir = ir(body);
+            let parts: Vec<String> = ir.parts.iter().map(|p| p.id.clone()).collect();
+            let mids: Vec<String> = ir
+                .finishes
+                .iter()
+                .map(|f| f["material"]["mid"].as_str().expect("a mid").to_string())
+                .collect();
+            (parts.join(" "), mids.join(" "), ir.anchors.len())
+        };
+        let row = |parts: &str, mids: &str| (parts.to_string(), mids.to_string(), 1);
+        const P: &str = "  part p = m()\n";
+        for q in [
+            "part q = p",
+            "part q = p |> move((1, 0, 0))",
+            "let v = p\n  part q = v |> move((1, 0, 0))",
+            "part r = p\n  part q = r",
+        ] {
+            let got = rows(&format!("{P}  {q}"));
+            let three = q.contains("part r");
+            let want = if three {
+                row("p::a p::b r::a r::b q::a q::b", "m0 m0 m0")
+            } else {
+                row("p::a p::b q::a q::b", "m0 m0")
+            };
+            assert_eq!(got, want, "{q}");
+        }
+        for (head, mids) in [
+            ("mirror(axis: x) of { p }", "m0 m0 m0"),
+            ("linear(count: 2, offset: (1, 0, 0)) of { p }", "m0 m0 m0"),
+            // a call beside the name is a unit of its own
+            ("linear(count: 2, offset: (1, 0, 0)) of [p, m()]", "m0 m0 m1"),
+        ] {
+            let want = row("p::a p::b q::0__a q::0__b q::1__a q::1__b", mids);
+            assert_eq!(rows(&format!("{P}  part q = {head}")), want, "{head}");
+        }
+        // the stamped part keeps one material for each copy, and its reuse has the same
+        let (_, mids, _) =
+            rows("  part p = linear(count: 2, offset: (1, 0, 0)) of { m() }\n  part q = p");
+        assert_eq!(mids, "m0 m1 m0 m1");
+        // a name of the block hides the part
+        let (parts, _, _) = rows(&format!("{P}  part q = mirror(axis: x) of {{ p: index -> cube(p + 1) }}"));
+        assert_eq!(parts, "p::a p::b q");
+        // a fold reads the geometry of the part
+        for q in ["weld(p)", "group([p, cube(0.2)])"] {
+            let ir = ir(&format!("{P}  part q = {q}"));
+            let n = ir.parts[2].geo.to_string().matches("\"kind\":\"box\"").count();
+            assert_eq!(n, if q.starts_with("weld") { 2 } else { 3 }, "{q}");
+        }
     }
 
     /// The degenerate-float errors (÷0, √neg, mod 0) must DEGRADE a part into a

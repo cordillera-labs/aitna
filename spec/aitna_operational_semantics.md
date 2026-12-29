@@ -132,7 +132,7 @@ table is brief §3.3; this section states the ones the checker decides):
 
 ```
 ──────────────────────────  cube/box/cyl/cone/prism : Solid{Field,Faces,Edges}
-──────────────────────────  sphere/superfrustum     : Solid{Field}
+──────────────────────────  sphere                  : Solid{Field}
 ──────────────────────────  halfspace                : Solid{Field,Faces}
 ──────────────────────────  disc/quad/square/ngon/polygon/plane/annulus/sector : Surface{Planar,OneSided,Edges}
 ──────────────────────────  circle/rect              : Path{Closed,Planar,Framed}
@@ -1011,7 +1011,7 @@ surface's own construction, so two backends agree. There are **two chart sources
 | holed / annular flat | `annulus`, `sector`, `quad ∖ disc`, `ngon ∖ …` | bbox-center in a hole | **`E-CAP`** → world-space `ring`, or a hole-free sub-range |
 | closed shell | `∂ solid`, a whole `box`/`sphere` surface | none (manifold w/o boundary) | **`E-CAP`** → select one face |
 | group of surfaces | `group [s₁, s₂, …]` | none (many charts) | **`E-SORT`** → map the mount over `faces` |
-| field / smoothed face | a face of `smoothmin`/`superfrustum` | none (no `Faces` facet) | **`E-CAP`** (no selectable face) |
+| field / smoothed face | a face of `smoothmin` | none (no `Faces` facet) | **`E-CAP`** (no selectable face) |
 
 `sweep`/`loft`/`revolve` open-profile surfaces are `Charted` **by the construction rule,
 not a hand-list** — the language gains a chart on any future ruled constructor for free.
@@ -2678,7 +2678,11 @@ and carrying a one-line repair hint (brief §3.5):
 E-PARSE      malformed syntax / wrong delimiter for the role
 E-DELIM      right bracket, wrong meaning (vector vs list vs choice vs range)
 E-NAME       unresolved name / use-before-decl across the dep graph
-E-BIND       bare assignment, or wrong binding form for the value
+E-BIND       bare assignment, or wrong binding form for the value, or a
+             reserved word as the name (GRAMMAR_SPEC §1.4)
+E-UNBUILT    a word of the language that no kernel builds yet. The message names
+             the spelling to use now. Today the only one is `superfrustum`
+             (DEFERRED).
 E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
              receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)

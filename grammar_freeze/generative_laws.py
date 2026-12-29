@@ -21,6 +21,9 @@ second kernel. It compares two programs of ONE kernel:
 that sort. The numbers and the motions come from a seed. Each program must also be
 ACCEPTED and BUILT, so a case that a kernel skips is red.
 
+`generative_mesh_laws` holds the laws that need the built model: a dropped cut, a paint that
+stays behind. They run here too, for the Rust kernel.
+
 The comparison reads the compiled IR: each leaf of the geometry in world coordinates,
 and the pivot and the axis of each joint.
 
@@ -359,6 +362,27 @@ for _p in PIECES:
         if ") @ t" in _p.name:
             KNOWN[_p.name, "python"] = _PART_OF_A_PATH
 
+# `generative_mesh_laws`, "operator: law"
+_TURN = "AF-217, a selector is read on the turned solid (fixed on fix/edge-selectors)"
+_LENGTH = "a scale does not scale the lengths of the operator (fixed on fix/scale-lengths)"
+_PAINT = "AF-234, the finish region of an instance does not ride its pose"
+for _law in ("POSE, a motion", "INSIDE, a motion"):
+    for _op in ("bevel, one direction of edges", "round, one direction of edges",
+                "bevel, the edges around a normal", "bevel, the rim of a face",
+                "bore, then a bevel", "faces, thickened", "sweep along the edges"):
+        KNOWN[f"{_op}: {_law}", "rust"] = _TURN
+    KNOWN[f"front and back of a slab: {_law}", "rust"] = "AF-171, the side is read off the world normal"
+for _op in ("bevel, one direction of edges", "round, one direction of edges",
+            "bevel, the edges around a normal", "bevel, the rim of a face", "bevel, all edges",
+            "round, all edges", "bore, then a bevel", "bevel of a turned solid", "shell", "offset",
+            "faces, thickened", "map over faces", "section", "sweep along the edges",
+            "front and back of a slab"):
+    KNOWN[f"{_op}: POSE, a scale", "rust"] = _LENGTH
+for _op, _laws in (("a flat face", ("a motion", "a scale")), ("a cylinder wall", ("a motion",)),
+                   ("a side face", ("a motion", "a scale", "a mirror"))):
+    for _law in _laws:
+        KNOWN[f"finish, {_op}: POSE, {_law}", "rust"] = _PAINT
+
 
 def _shape(body: str, nums: dict, m: str = "") -> str:
     lines = body.format(M=m, **nums).split("\n")
@@ -471,7 +495,9 @@ def main() -> int:
         print(f"generative_laws REFUSES to run — {ex}", file=sys.stderr)
         return 2
     seeds = [a.seed] if a.seed is not None else list(range(8))
+    from grammar_freeze import generative_mesh_laws as MESH
     bad = run(os.path.abspath(binary), seeds, a.verbose)
+    bad.update(MESH.run(os.path.abspath(binary), seeds[:3], a.verbose))
     red = 0
     for key, why in bad.items():
         if key not in KNOWN:
@@ -481,7 +507,7 @@ def main() -> int:
         if key not in bad:
             red += 1
             print(f"HOLDS NOW, delete it from KNOWN: {key[1]} {key[0]}")
-    print(f"{len(CASES) + len(PIECES)} laws, {len(seeds)} seed(s), two kernels: "
+    print(f"{len(CASES) + len(PIECES) + MESH.laws()} laws, {len(seeds)} seed(s), two kernels: "
           f"{red} red, {len(bad.keys() & KNOWN.keys())} known")
     return 1 if red else 0
 
