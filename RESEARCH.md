@@ -1105,9 +1105,17 @@ order-independent (hoist into `let x: String = …`). Raster only.
 ### A failed image import renders MAGENTA/black missing-texture, not a silent flat colour
 
 EEVEE-only (Workbench flat still shows the base colour). Intentional — a broken
-texture path is loud. The GLB export also reports `W-TEX-IMAGE` with the path (AF-142).
+texture path is loud. `aitna export glb` stops at such an image, and `--force` writes the
+marker (DECISIONS, "An export stops at an image that does not load").
 `bpy.data.images.load` does NOT refuse a file that is not an image: it returns a
 datablock of size (0, 0), so `_load_image` reads the size.
+
+Two decoders read an image in the Rust export. The `image` crate judges a plain image, and
+`png.rs` reads the texels for a composed texture. `png.rs` refused a depth under 8, an
+interlaced file and a side over 4096. The marker that stands for a refused image is a
+PATTERN, so the slot became a SOLID bake (`solid_trees`), and that path dropped the message
+(AF-222). `png.rs` now reads each form of PNG, and a channel with a message never takes the
+solid path. Test a new image form against both decoders (`tests/png_forms.rs`).
 
 ### `scale:` vs `pitch:` and the noise-scale silent no-op
 
@@ -6540,6 +6548,42 @@ PR #41 found the defect. It existed before #41.
   takes `params`. Its `TRACK_CACHE` compares `params` beside the rig key,
   because a slider can change a coupled table and leave the rig record as it
   was. The `rig_key` formula does not change, so the Rust key stays equal.
+
+## `wasm-opt -Oz` makes the first frame slower (2026-12-29)
+
+`build-wasm.sh` ran `wasm-opt -Oz`. The module without `wasm-opt` is faster, and `-O1` is
+as fast as that one and smaller than both.
+
+Chromium (Playwright, headless, a 4-core container), a new browser and worker for each run,
+random order, median of 7 runs. The first frame is `BuildSession` plus `realize_rest`, in
+milliseconds. A second copy of the `-Oz` and the `-O1` build is the control: two copies
+differ by at most 3.5 %. Tree `6dbadc68`, rustc 1.98.0, binaryen 134.
+
+| Model | `-Oz` | `-O1` | no `wasm-opt` |
+|---|---|---|---|
+| `planetary_gearbox` | 1017 | 743 | 739 |
+| `hexapod` | 1422 | 1171 | 1202 |
+| `solar_concentrator` | 815 | 619 | 586 |
+| `sensor_tower` | 2071 | 1831 | 1771 |
+| `faceted_gem` | 76 | 49 | 47 |
+| brotli, bytes | 1,577,873 | 1,538,766 | 1,606,106 |
+
+- **One pass is the cause: `inlining-optimizing`.** `-Oz --skip-pass=inlining-optimizing`
+  has the times of `-O1`, and its brotli size is 1.7 % below `-Oz` (binaryen 133, tree
+  `9336a486`). `-O2` runs the pass too, and it is as slow as `-Oz`.
+- **Only the cold run is slower.** A later edit on the same worker takes the same time in
+  each build. The likely cause is that V8 needs longer to optimize the larger functions.
+  This is NOT VERIFIED: nobody profiled the tiers of V8.
+- **The output does not change.** The GLB and the review of the first frame and of the full
+  build are equal byte for byte in both builds, on the 14 IDE examples.
+- **Firefox and Safari are not measured.**
+- **CI and the deployment did not run `wasm-opt` before this entry.** `ide-ci.yml` did not
+  install binaryen, and `deploy-ide.yml` installed the Ubuntu 24.04 package, version 108,
+  which the script refuses. So the deployed IDE had the module without `wasm-opt`: it had
+  the fast first frame, and 67 KB more to download than `-O1`. The slow `-Oz` module was on
+  local machines only. Both workflows now install binaryen 134, and with `CI=true` the
+  script and the size check fail when they cannot run.
+- **Without `coalesce-locals`, `wasm-opt -Oz` did not end in 60 seconds** on this module.
 
 ## The `opt-level` of the wasm profile (2026-10-24)
 

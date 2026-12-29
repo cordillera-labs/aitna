@@ -341,10 +341,14 @@ def _paeth(a: int, b: int, c: int) -> int:
     return b if pb <= pc else c
 
 
+ADAM7 = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4),
+         (1, 0, 2, 2), (0, 1, 1, 2)]
+
+
 def decode_png_rgb8(data: bytes) -> tuple[int, int, bytes]:
-    """`png::decode_rgb8`: (w, h, RGB8) of a PNG of colour type 0, 2, 3, 4 or 6
-    at depth 8 or 16 (the high byte). Stdlib `zlib` and the five scanline
-    filters. Alpha is dropped. Raises ValueError on anything else."""
+    """`png::decode_rgb8`: (w, h, RGB8) of a PNG of any colour type and depth (the high
+    byte of 16 bits), with or without the Adam7 interlace. Stdlib `zlib` and the five
+    scanline filters. Alpha is dropped. Raises ValueError on anything else."""
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("not a PNG file (bad signature)")
     off, ihdr, palette, idat, ended = 8, None, [], bytearray(), False
@@ -370,15 +374,13 @@ def decode_png_rgb8(data: bytes) -> tuple[int, int, bytes]:
                 raise ValueError(f"the image is {w}x{h} pixels, over the limit")
             if comp or filt:
                 raise ValueError("the PNG compression or filter method is not 0")
-            if interlace:
-                raise ValueError("an interlaced (Adam7) PNG is not supported")
+            if interlace > 1:
+                raise ValueError("the PNG interlace method is not valid")
             ok = {0: (1, 2, 4, 8, 16), 3: (1, 2, 4, 8), 2: (8, 16), 4: (8, 16),
                   6: (8, 16)}.get(ctype)
             if ok is None or depth not in ok:
                 raise ValueError("the PNG colour type or bit depth is not valid")
-            if depth < 8:
-                raise ValueError(f"a PNG of bit depth {depth} is not supported (use 8)")
-            ihdr = (w, h, depth, ctype)
+            ihdr = (w, h, depth, ctype, interlace)
         elif kind == b"PLTE":
             palette = [tuple(body[i:i + 3]) for i in range(0, len(body), 3)]
         elif kind == b"IDAT":
@@ -391,48 +393,59 @@ def decode_png_rgb8(data: bytes) -> tuple[int, int, bytes]:
         off = end
     if ihdr is None or not ended:
         raise ValueError("the PNG has no IHDR or no IEND chunk")
-    w, h, depth, ctype = ihdr
+    w, h, depth, ctype, interlace = ihdr
     if ctype == 3 and not palette:
         raise ValueError("a palette PNG has no PLTE chunk")
     channels = {0: 1, 3: 1, 4: 2, 2: 3, 6: 4}[ctype]
-    step = depth // 8
-    bpp = channels * step
-    stride = w * bpp
-    want = h * (stride + 1)
+    bpp = max(1, channels * depth // 8)
+    # the pixels of each pass, as the columns and the rows that it holds
+    passes = [(range(x0, w, dx), range(y0, h, dy))
+              for x0, y0, dx, dy in (ADAM7 if interlace else [(0, 0, 1, 1)])]
+    passes = [(xs, ys) for xs, ys in passes if xs and ys]
+    want = sum(len(ys) * ((len(xs) * channels * depth + 7) // 8 + 1) for xs, ys in passes)
     d = zlib.decompressobj()
     raw = d.decompress(bytes(idat), want + 1)
     if len(raw) != want:
         raise ValueError("the image data is not the length its header says")
-    out = bytearray()
-    prev = bytearray(stride)
-    for y in range(h):
-        k = raw[y * (stride + 1)]
-        row = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
-        for i in range(stride):
-            a = row[i - bpp] if i >= bpp else 0
-            b = prev[i]
-            c = prev[i - bpp] if i >= bpp else 0
-            if k == 1:
-                row[i] = (row[i] + a) & 255
-            elif k == 2:
-                row[i] = (row[i] + b) & 255
-            elif k == 3:
-                row[i] = (row[i] + (a + b) // 2) & 255
-            elif k == 4:
-                row[i] = (row[i] + _paeth(a, b, c)) & 255
-            elif k != 0:
-                raise ValueError(f"a scanline has the unknown filter type {k}")
-        for px in range(w):
-            s = [row[px * bpp + j * step] for j in range(channels)]
-            if ctype in (0, 4):
-                out += bytes((s[0], s[0], s[0]))
-            elif ctype in (2, 6):
-                out += bytes(s[:3])
-            else:
-                if s[0] >= len(palette):
-                    raise ValueError("a palette index is outside the PLTE chunk")
-                out += bytes(palette[s[0]])
-        prev = row
+    out = bytearray(w * h * 3)
+    at = 0
+    for xs, ys in passes:
+        stride = (len(xs) * channels * depth + 7) // 8
+        prev = bytearray(stride)
+        for y in ys:
+            k = raw[at]
+            row = bytearray(raw[at + 1:at + 1 + stride])
+            at += 1 + stride
+            for i in range(stride):
+                a = row[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                if k == 1:
+                    row[i] = (row[i] + a) & 255
+                elif k == 2:
+                    row[i] = (row[i] + b) & 255
+                elif k == 3:
+                    row[i] = (row[i] + (a + b) // 2) & 255
+                elif k == 4:
+                    row[i] = (row[i] + _paeth(a, b, c)) & 255
+                elif k != 0:
+                    raise ValueError(f"a scanline has the unknown filter type {k}")
+            bits = int.from_bytes(row, "big")
+            for n, x in enumerate(xs):
+                s = []
+                for j in range(channels):
+                    v = bits >> (stride * 8 - (n * channels + j + 1) * depth) & ((1 << depth) - 1)
+                    s.append(v >> 8 if depth == 16 else v)
+                if ctype == 3:
+                    if s[0] >= len(palette):
+                        raise ValueError("a palette index is outside the PLTE chunk")
+                    texel = palette[s[0]]
+                elif ctype in (0, 4):
+                    texel = (s[0] * 255 // ((1 << depth) - 1) if depth < 8 else s[0],) * 3
+                else:
+                    texel = s[:3]
+                out[(y * w + x) * 3:(y * w + x) * 3 + 3] = bytes(texel)
+            prev = row
     return w, h, bytes(out)
 
 
@@ -724,7 +737,8 @@ def tree_cases() -> list[dict]:
         {"name": "image_as_colour", "tree": _mix(_img(tiny, "srgb", "linear"), cb, 0.5)},
     ]
     for fx in ("dynamic.png", "filter_mixed.png", "filter_paeth.png", "gray8.png",
-               "graya8.png", "rgba8.png", "rgb16.png", "palette8.png"):
+               "graya8.png", "rgba8.png", "rgb16.png", "palette8.png", "palette4.png",
+               "palette1.png", "gray1.png", "interlaced.png"):
         for dec, filt in (("srgb", "linear"), ("linear", "nearest")):
             cases.append({"name": f"image_{fx[:-4]}_{dec}_{filt}", "tree": _img(fx, dec, filt)})
     cases += [
@@ -732,8 +746,7 @@ def tree_cases() -> list[dict]:
             _img("dynamic.png", "srgb", "linear"), _leaf("checker", 4, [ca, cb]),
             _img("filter_sub.png", "linear", "linear"))},
         {"name": "image_missing_marker", "tree": _img("no/such/file.png"), "notes": 1},
-        {"name": "image_corrupt_marker", "tree": _img("interlaced.png"), "notes": 1},
-        {"name": "image_depth4_marker", "tree": _img("palette4.png"), "notes": 1},
+        {"name": "image_corrupt_marker", "tree": _img("corrupt.png"), "notes": 1},
         {"name": "error_unknown_op",
          "tree": {"$": "TexOp", "op": "hadamard", "args": [[1, 0, 0], [0, 1, 0]]},
          "expect_error": "unknown texture operation `hadamard`"},

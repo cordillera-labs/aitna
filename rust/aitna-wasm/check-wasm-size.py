@@ -16,6 +16,8 @@ Rules:
   * A toolchain that differs from the baseline's prints a warning and does not
     fail: the sizes are then not comparable. Same for a missing `brotli`, and
     for a module that `wasm-opt` did not process (wasm-opt below 116).
+  * With CI=true a check that cannot run FAILS: a skip in silence hid that CI had
+    no `wasm-opt`.
   * AITNA_WASM_SIZE_UPDATE=1 rewrites the baseline from this build.
 
 Environment (the tests of the check use the last two):
@@ -70,16 +72,21 @@ def brotli_size(path):
     return len(p.stdout)
 
 
+def not_run():
+    """The exit code of a check that did not run: an error in CI, and none elsewhere."""
+    return 1 if os.environ.get("CI") == "true" else 0
+
+
 def main():
     wasm = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_WASM
     update = os.environ.get("AITNA_WASM_SIZE_UPDATE") == "1"
     if not os.path.isfile(wasm):
         print(f"wasm size check: NOT RUN. No module at {wasm}. "
               "Run rust/aitna-wasm/build-wasm.sh first.")
-        return 0
+        return not_run()
     if shutil.which("brotli") is None:
         print("wasm size check: NOT RUN. The brotli program is not installed.")
-        return 0
+        return not_run()
     tc = toolchain()
     opt_ok = (tc["wasm_opt"] is not None
               and int(tc["wasm_opt"]) >= MIN_WASM_OPT
@@ -88,7 +95,7 @@ def main():
         print(f"wasm size check: NOT RUN. wasm-opt did not process the module "
               f"(wasm-opt {tc['wasm_opt'] or 'absent'}, need >= {MIN_WASM_OPT}). "
               "The size is not comparable with the baseline.")
-        return 0
+        return not_run()
 
     raw = os.path.getsize(wasm)
     br = brotli_size(wasm)
@@ -110,7 +117,7 @@ def main():
     if not os.path.isfile(BASELINE):
         print(f"wasm size check: NOT RUN. No baseline at {BASELINE}. "
               "Write one with AITNA_WASM_SIZE_UPDATE=1.")
-        return 0
+        return not_run()
     with open(BASELINE) as f:
         base = json.load(f)
     want = base["brotli_bytes"]
@@ -126,7 +133,7 @@ def main():
               f"  baseline: {base['toolchain']}\n  this run: {tc}\n  {line}\n"
               "  Re-measure with AITNA_WASM_SIZE_UPDATE=1 if the new toolchain "
               "is the intended one.")
-        return 0
+        return not_run()
     if delta > margin:
         print(f"wasm size check: FAIL. The bundle grew by {delta} B "
               f"({pct:+.2f} %); the margin is {margin} B.\n  {line}\n"

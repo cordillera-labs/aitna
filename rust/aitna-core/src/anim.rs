@@ -976,14 +976,16 @@ impl PhaseMemo {
         let values: Vec<f64> = std::iter::once(new[0]).chain(new[..lanes].iter().copied()).collect();
         let (rests, branches) = crate::branch::record(lanes, || compile(&values));
         let mut rests = rests?;
-        let took = if rests.len() > 1 {
+        if lanes > 0 {
             rests.remove(0);
-            0
-        } else {
-            self.alone.insert(channel.to_string());
-            lanes
-        };
-        for ((v, r), b) in new.iter().zip(rests).zip(&branches[took..]) {
+            if rests.is_empty() {
+                // The signature outside the lanes is not complete, so the next step
+                // compiles this value again, with no lanes.
+                self.alone.insert(channel.to_string());
+                return Ok(true);
+            }
+        }
+        for ((v, r), b) in new.iter().zip(rests).zip(&branches) {
             let key = (channel.to_string(), v.to_bits());
             self.branches.insert(key.clone(), *b);
             self.rests.insert(key, r);
@@ -1010,6 +1012,20 @@ pub struct Motion {
     /// Each coupled channel, with the values of its track and then of its clip.
     todo: Vec<(String, Vec<f64>)>,
     pub memo: PhaseMemo,
+    jumps: Vec<TrackJumps>,
+}
+
+/// The search for the jumps in the table of one channel ([`Motion::jump_step`]).
+struct TrackJumps {
+    channel: String,
+    targets: Vec<String>,
+    /// The values that the search looks at next, in rows. Each pair of neighbours in a
+    /// row is a stretch that can hold a jump.
+    rows: Vec<Vec<f64>>,
+    /// A stretch of this length is short enough.
+    least: f64,
+    /// The two ends of each stretch that jumps.
+    found: Vec<(f64, f64)>,
 }
 
 impl Motion {
@@ -1019,14 +1035,23 @@ impl Motion {
         let channels = resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir);
         let clips = clip_sets(&channels);
         let mut todo = Vec::new();
+        let mut jumps = Vec::new();
         for c in &channels {
             // A coupled channel that feeds a material stands in the list twice.
             if c.bucket == Bucket::Material {
                 continue;
             }
             let mut values = Vec::new();
-            if ir.drivers.contains_key(&c.name) {
-                values.extend(track_values(c, samples).1);
+            if let Some(targets) = ir.drivers.get(&c.name) {
+                let ([lo, hi], row) = track_values(c, samples);
+                values.extend(&row);
+                jumps.push(TrackJumps {
+                    channel: c.name.clone(),
+                    targets: targets.clone(),
+                    rows: vec![row],
+                    least: (hi - lo).abs() * TRACK_JUMP,
+                    found: Vec::new(),
+                });
             }
             if c.bucket == Bucket::Coupled {
                 let (t, once, n) = clips
@@ -1044,7 +1069,7 @@ impl Motion {
                 todo.push((c.name.clone(), values));
             }
         }
-        Motion { todo, memo: PhaseMemo::default() }
+        Motion { todo, memo: PhaseMemo::default(), jumps }
     }
 
     /// Run at most one compile. `false` when nothing is left to do.
@@ -1057,6 +1082,76 @@ impl Motion {
             self.todo.pop();
         }
         Ok(false)
+    }
+
+    /// Search the tables for the values where a joint JUMPS: at most one compile.
+    /// `false` when the search is done, and [`Motion::add_jumps`] then has all of them.
+    ///
+    /// A client draws a line between two samples of a table, so a jump slides across
+    /// one of them. The search cuts each stretch whose ends took different branches
+    /// ([`crate::branch`]) down to [`TRACK_JUMP`]. The clip needs the exact moment
+    /// ([`find_jumps`]). A table does not, because each sample that it gets is a true one.
+    pub fn jump_step(&mut self, a: &PhaseArgs<'_>) -> Result<bool, String> {
+        let _t = crate::timings::span(crate::timings::Stage::Animate);
+        for j in &mut self.jumps {
+            while !j.rows.is_empty() {
+                if self.memo.step(a, &j.channel, &j.rows.concat(), true)? {
+                    return Ok(true);
+                }
+                j.cut(&self.memo);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Put the jumps that [`Motion::jump_step`] found into the tables of `t`: the two
+    /// ends of a jump are two more samples.
+    pub fn add_jumps(&self, t: &mut ChannelTracks) {
+        for j in &self.jumps {
+            let Some(track) = t.channels.get_mut(&j.channel) else { continue };
+            for v in j.found.iter().flat_map(|(a, b)| [*a, *b]) {
+                let i = track.values.partition_point(|x| *x < v);
+                if track.values.get(i) == Some(&v) {
+                    continue;
+                }
+                let rests = self.memo.rests(&j.channel, v);
+                // a joint that no rest names holds its place, as in the table
+                for (joint, dofs) in &mut track.joints {
+                    dofs.insert(i, rests.get(joint).map_or(dofs[0], |x| round9(*x)));
+                }
+                track.values.insert(i, v);
+            }
+        }
+    }
+}
+
+/// The length of a jump in a table, as a part of the domain of its channel: one frame in
+/// a million can fall inside it.
+const TRACK_JUMP: f64 = 1.0 / (1u64 << 20) as f64;
+
+impl TrackJumps {
+    /// Keep the stretches of the rows that can hold a jump, and cut each of them again.
+    fn cut(&mut self, memo: &PhaseMemo) {
+        let at = |v: f64| memo.rests(&self.channel, v);
+        let jumps = |a: f64, b: f64| {
+            memo.branch(&self.channel, a) != memo.branch(&self.channel, b)
+                && self.targets.iter().any(|j| match (at(a).get(j), at(b).get(j)) {
+                    (Some(a), Some(b)) => (a - b).abs() > 1e-7,
+                    _ => false,
+                })
+        };
+        let pairs = self.rows.iter().flat_map(|r| r.windows(2)).map(|w| (w[0], w[1]));
+        let open: Vec<(f64, f64)> = pairs.filter(|w| jumps(w.0, w.1)).collect();
+        let (short, long): (Vec<_>, Vec<_>) =
+            open.into_iter().partition(|(a, b)| b - a <= self.least);
+        // As in `find_jumps`, with fewer lanes: a newer edit waits for one round.
+        let cuts = if memo.alone.contains(&self.channel) { 1 } else { (256 / long.len().max(1)).clamp(1, 63) };
+        let row = |a: f64, b: f64| -> Vec<f64> {
+            let cut = |i: usize| a + (b - a) * (i as f64 / (cuts + 1) as f64);
+            (0..=cuts).map(cut).chain([b]).collect()
+        };
+        self.rows = long.into_iter().map(|(a, b)| row(a, b)).collect();
+        self.found.extend(short);
     }
 }
 
