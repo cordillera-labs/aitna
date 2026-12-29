@@ -669,8 +669,8 @@ def load_index() -> dict | None:
         return None
 
 
-def write_golden(rel: str, rec: dict) -> None:
-    _write_json(golden_path(rel), {
+def golden_doc(rel: str, rec: dict) -> dict:
+    return {
         "_": ("Pure-Python animation golden — NO Blender involved. Regenerate "
               "with: PYTHONPATH=. python3 grammar_freeze/anim_equiv.py "
               "--bake-goldens. A moved number is a reviewed claim about the "
@@ -678,7 +678,11 @@ def write_golden(rel: str, rec: dict) -> None:
               "sweep curves, or pose math."),
         "asset": rel,
         **rec,
-    })
+    }
+
+
+def write_golden(rel: str, rec: dict) -> None:
+    _write_json(golden_path(rel), golden_doc(rel, rec))
 
 
 # =========================================================== the (pure) bake ==
@@ -764,7 +768,8 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
             if len(drift) > 60:
                 print(f"  [+{len(drift) - 60} more]")
             return 1
-        print("  bake-check: every committed golden reproduces exactly")
+        from grammar_freeze import bake_report as BR
+        BR.print_verdict((r, load_golden(r), golden_doc(r, animated[r])) for r in animated)
         return 0
 
     if only is not None:

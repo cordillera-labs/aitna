@@ -6,7 +6,7 @@
     "deck": {
       "slots": [
         {
-          "area": 0.658053669,
+          "area": 0.658053673,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.658053669
+      "total_area": 0.658053673
     },
     "pin": {
       "slots": [

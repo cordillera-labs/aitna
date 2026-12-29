@@ -1,0 +1,42 @@
+# A closed ridge tent: a rectangular footprint that rises to a shorter,
+# horizontal ridge, with a thin pole at each end of the ridge.
+# The ground is the XY plane. The ridge runs along X.
+
+ridge_tent = shape {
+  param footprint_length: distance in 1.8..3.2 = 2.4
+  param footprint_width:  distance in 1.2..2.2 = 1.6
+  param ridge_height:     distance in 0.8..1.6 = 1.2
+  param ridge_length:     distance in 0.8..1.7 = 1.6
+  param pole_thickness:   distance in 0.01..0.03 = 0.018   # pole radius
+  param pole_rise:        distance in 0.05..0.3 = 0.15     # pole length above the ridge
+
+  # All four sides slope inward only if the ridge is shorter than the footprint.
+  where ridge_length < footprint_length
+
+  let half_length: Distance = footprint_length / 2
+  let half_width:  Distance = footprint_width / 2
+  let half_ridge:  Distance = ridge_length / 2
+  let pole_length: Distance = ridge_height + pole_rise
+
+  # Four ground corners and two ridge ends give one closed convex solid.
+  let body: Solid = hull([
+    (-half_length, -half_width, 0),
+    ( half_length, -half_width, 0),
+    ( half_length,  half_width, 0),
+    (-half_length,  half_width, 0),
+    (-half_ridge, 0, ridge_height),
+    ( half_ridge, 0, ridge_height)
+  ])
+
+  # Each pole stands on the ground at one ridge end.
+  let east_pole: Solid = cyl(pole_thickness, pole_length) |> move((half_ridge, 0, pole_length / 2))
+  let poles: Solid = weld(mirror(axis:x) of { east_pole })
+
+  part tent = body ∪ poles
+
+  let canvas: Material = material(base_colour:(0.12, 0.22, 0.08), roughness:0.85)
+  let aluminium: Material = material(base_colour:(0.6, 0.62, 0.65), metallic:1.0, roughness:0.35)
+
+  finish tent with:canvas
+  finish (faces from poles) with:aluminium
+}

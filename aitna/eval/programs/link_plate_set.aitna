@@ -1,0 +1,30 @@
+# Three flat link plates in a row. Units are metres.
+# Each plate is one end shape drawn out along a straight line.
+
+# The rule: the convex outline around two copies of the end shape, then 10 mm thick.
+# The first end is at the origin and the second end is at (span, 0, 0).
+fn link_plate(end_shape: Surface, span: distance): Solid =
+  hull([end_shape, end_shape |> move((span, 0, 0))], flat: true) |> extrude(0.01)
+
+link_plate_set = shape {
+  param link_length: distance in 0.08..0.25 = 0.12    # between the two end centres
+  param end_radius: distance in 0.015..0.04 = 0.025   # centre to corner of each end
+  param row_pitch: distance in 0.09..0.15 = 0.09      # between adjacent plates
+
+  where row_pitch > 2 * end_radius
+
+  let round_end: Surface = disc(end_radius)
+  let hex_end: Surface = ngon(6, end_radius)
+  # A square of this side, turned 45 degrees, has its corners at end_radius.
+  let diamond_end: Surface = quad(end_radius * √2) |> rotz(45°)
+
+  part round_link = link_plate(round_end, link_length)
+    |> move((-link_length / 2, row_pitch, 0))
+  part hex_link = link_plate(hex_end, link_length)
+    |> move((-link_length / 2, 0, 0))
+  part diamond_link = link_plate(diamond_end, link_length)
+    |> move((-link_length / 2, -row_pitch, 0))
+
+  let steel: Material = material(base_colour: (0.45, 0.47, 0.5), metallic: 1.0, roughness: 0.35)
+  finish all with:steel
+}

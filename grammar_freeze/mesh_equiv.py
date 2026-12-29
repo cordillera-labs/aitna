@@ -1088,8 +1088,8 @@ def _write_json(path: str, doc: dict) -> None:
         fh.write("\n")
 
 
-def write_golden(rel: str, rec: dict) -> None:
-    _write_json(golden_path(rel), {
+def golden_doc(rel: str, rec: dict) -> dict:
+    return {
         "_": ("Blender-baked METRIC vector, NOT a mesh. Regenerate with: "
               "PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens "
               "(needs Blender 5.x). A moved number is a reviewed claim about what "
@@ -1098,7 +1098,11 @@ def write_golden(rel: str, rec: dict) -> None:
         "asset": rel, "shape": rec.get("shape"),
         "eval_skips": rec.get("eval_skips", []),
         "parts": rec["parts"],
-    })
+    }
+
+
+def write_golden(rel: str, rec: dict) -> None:
+    _write_json(golden_path(rel), golden_doc(rel, rec))
 
 
 # ============================================================ the Blender bake ==
@@ -1383,7 +1387,8 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
             if len(drift) > 60:
                 print(f"  [+{len(drift) - 60} more]")
             return 1
-        print("  bake-check: every committed golden reproduces exactly")
+        from grammar_freeze import bake_report as BR
+        BR.print_verdict((r, load_golden(r), golden_doc(r, recs[r])) for r in ok)
         return 0
 
     if only is not None:
