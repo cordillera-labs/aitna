@@ -243,6 +243,11 @@ impl Rigid {
     }
 }
 
+/// A point nearer to the surface than this part of the size is on it, and its gradient is
+/// the normal of the face. The side of such a point is rounding, and a wrong side turns the
+/// gradient around. The root search of [`extract`] stops at a half of this distance.
+const ON: f64 = 1e-9;
+
 /// A shape with an exact distance, about the origin of its frame.
 #[derive(Clone, Copy, Debug)]
 pub enum Shape {
@@ -312,7 +317,7 @@ impl Shape {
                 let inside = p[2].abs() < h && rho * 2.0 * h < r0 * (h - p[2]) + r1 * (h + p[2]);
                 let s = if inside { -1.0 } else { 1.0 };
                 let d = best.sqrt();
-                let (gr, gz) = if d > 1e-14 {
+                let (gr, gz) = if d > ON * (r0.max(r1) + h) {
                     (s * (rho - foot[0]) / d, s * (p[2] - foot[1]) / d)
                 } else {
                     // on the surface: the normal of the segment
@@ -464,7 +469,7 @@ impl Tris {
         }
         let s = if self.inside(p) { -1.0 } else { 1.0 };
         let d = best.0.sqrt();
-        let g = if d > 1e-14 {
+        let g = if d > ON * self.bounds().diag() {
             mul(best.1, s / d)
         } else {
             let [a, b, c] = self.tri[best.2];
@@ -1038,9 +1043,9 @@ fn extract_at(f: &Soft, iso: f64, h: f64, safe: bool) -> Mesh {
         return m;
     }
     let b = b.grow(iso.max(0.0));
-    let i0 = b.lo.map(|x| (x / h).floor() as i64 - 2);
-    let n: [usize; 3] = core::array::from_fn(|k| ((b.hi[k] / h).ceil() as i64 + 3 - i0[k]) as usize);
-    let at = |i: [usize; 3]| -> Vec3 { core::array::from_fn(|k| (i0[k] + i[k] as i64) as f64 * h) };
+    let i0: [i64; 3] = core::array::from_fn(|k| (b.lo[k] / h - SHIFT[k]).floor() as i64 - 2);
+    let n: [usize; 3] = core::array::from_fn(|k| ((b.hi[k] / h - SHIFT[k]).ceil() as i64 + 3 - i0[k]) as usize);
+    let at = |i: [usize; 3]| -> Vec3 { core::array::from_fn(|k| ((i0[k] + i[k] as i64) as f64 + SHIFT[k]) * h) };
     let ix = |i: [usize; 3]| (i[2] * n[1] + i[1]) * n[0] + i[0];
 
     // 1. a skipped point keeps ±∞: it has no neighbour of the other sign
@@ -1314,6 +1319,11 @@ type Sheet = (Vec3, bool, Vec<(Vec3, Vec3)>, Vec<Vec3>);
 const AROUND: [(usize, usize); 4] = [(1, 1), (0, 1), (0, 0), (1, 0)];
 /// A triangle fits the surface if it turns less than 18° away from it.
 const FIT: f64 = 0.95;
+/// The place of the lattice, in steps. A symmetric form is usually around an axis of the frame
+/// or on a round number. A lattice there has edges in the plane where two equal pieces meet,
+/// and points on flat faces. Rounding then chooses the normal or the side, and the result of
+/// two kernels differs by 0.04 of a step, and by more after a second extraction.
+const SHIFT: Vec3 = [0.137, 0.291, 0.419];
 /// The sheet of an edge that the surface does not cut.
 const NONE: usize = 12;
 
@@ -1612,6 +1622,30 @@ mod tests {
     }
 
     #[test]
+    fn a_point_on_the_surface_gets_the_normal_that_points_out() {
+        // a root search stops on the surface, where the sign of the distance is rounding
+        let cone = Soft::Shape(FLAT, Shape::Cone(0.3, 0.1, 0.5));
+        let m = surface(&cone);
+        let t = Tris::new(&m);
+        for (i, f) in m.tris.iter().enumerate() {
+            let [a, b, c] = f.map(|v| m.pos[v as usize]);
+            let n = cross(sub(b, a), sub(c, a));
+            let n = mul(n, 1.0 / len(n));
+            let e = [0.0, 1e-16, -1e-15, 1e-14, -1e-13, 1e-12, -1e-11][i % 7];
+            let p = add(mul(add(add(a, b), c), 1.0 / 3.0), mul(n, e));
+            assert!(dot(t.eval(p).1, n) > 0.999, "{i} {e} {:?} {n:?}", t.eval(p));
+        }
+        for i in 0..700 {
+            let (x, z) = (i as f64 * 0.37, -0.49 + 0.0014 * i as f64);
+            let (rho, l) = (0.2 - 0.2 * z, 1.04f64.sqrt());
+            let n = [x.cos() / l, x.sin() / l, 0.2 / l];
+            let e = [0.0, 1e-16, -1e-15, 1e-14, -1e-13, 1e-12, -1e-11][i % 7];
+            let p = add([rho * x.cos(), rho * x.sin(), z], mul(n, e));
+            assert!(dot(Shape::Cone(0.3, 0.1, 0.5).eval(p).1, n) > 0.999, "{i} {e}");
+        }
+    }
+
+    #[test]
     fn triangles_give_the_distance_of_the_box_that_they_bound() {
         let (t, s) = (
             Tris::new(&bm_box([-0.5, -0.3, -0.7], [0.5, 0.3, 0.7])),
@@ -1650,6 +1684,24 @@ mod tests {
             let s: f64 = (0..3).map(|i| (dot(a[i], p) / l[i]).powi(2)).sum();
             assert!((s - 1.0).abs() < 1e-12, "{s}");
         }
+    }
+
+    #[test]
+    fn a_symmetric_form_has_one_mesh() {
+        // four equal cones around z meet in the planes x = ±y
+        let mesh = |r: f64| {
+            let cone = |x: f64, y: f64| {
+                let at = Rigid { origin: [x, y, 0.0], ..FLAT };
+                Soft::Shape(at, Shape::Cone(r, 0.12, 0.3))
+            };
+            let four = vec![cone(0.15, 0.0), cone(0.0, 0.15), cone(-0.15, 0.0), cone(0.0, -0.15)];
+            surface(&Soft::union(four).close(0.05))
+        };
+        let (a, b) = (mesh(0.2), mesh(0.2 + 1e-10));
+        assert_eq!(a.tris.len(), b.tris.len());
+        let far = |(p, q): &(&Vec3, &Vec3)| len(sub(**p, **q)) > 1e-7;
+        let n = a.pos.iter().zip(&b.pos).filter(far).count();
+        assert!(n * 200 < a.pos.len(), "{n} of {} vertices moved", a.pos.len());
     }
 
     #[test]

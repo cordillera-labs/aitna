@@ -7293,6 +7293,23 @@ fine, and a later cut of it failed: "a directed edge is used twice". An eval rou
 
 With these steps none of 400 random blends of parts as thin as half a cell crosses itself. With a limit of 60° in step 4, 39 of them do.
 
+### A root search ends on the surface, and the sign there is rounding (2026-12-29)
+
+A change of 1e-9 in one size of `coral_heatsink` moved its top by 1e-4, and the two kernels differed by as much.
+Two defects had this one symptom, and each hid the other:
+
+- **The normal turned around.** The gradient of a triangle mesh is `±(p − q)/|p − q|`, with `q` the nearest point and
+  the sign from the inside test. The root search gives a `p` with `|p − q|` near 1e-13, where the inside test is only
+  rounding. The face normal then replaced the quotient only below 1e-14. Some cuts had a normal that points INTO the
+  solid, and step 4 above flattened the tip around them. The limit is now `sdf.rs::ON`, 1e-9 of the size, for a mesh
+  and for a cone. The root search stops nearer than that.
+- **The lattice was as symmetric as the form.** Lattice points at whole multiples of the step lie in the planes
+  `x = ±y` of a form around `z`, and on flat faces at round numbers. In such a plane two equal pieces are equally
+  near, and rounding chooses the normal. `sdf.rs::SHIFT` moves the lattice by a fixed part of a step.
+
+With both, `coral` moves by 1e-7 at the top for a change of 1e-7. A mesh that is measured from another extracted mesh (a
+`weld(…, fillet:)`, an operand of a blend) amplifies each such choice, so look at its FIRST stage.
+
 ## The stack of the evaluator (2026-12-29)
 
 `Env::eval` recurses through each `let`, `fn` and expression, and a stack overflow ends the
