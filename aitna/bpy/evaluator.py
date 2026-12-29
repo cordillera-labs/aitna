@@ -5626,8 +5626,8 @@ def _placed_marks(ch, mark, name, relief):
         far = max(math.hypot(*p) for p in pts)
         if far > 0.999 * st.reach:
             raise EvalError(
-                f"E-CAP: the mark '{name}' reaches {far:.3g} m from its anchor and would meet "
-                f"itself on this face, where at most {st.reach:.3g} m fits. Make it smaller, or "
+                f"E-CAP: the mark '{name}' reaches {far:.3f} m from its anchor and would meet "
+                f"itself on this face, where at most {st.reach:.3f} m fits. Make it smaller, or "
                 f"lay a row of marks around the body (§3.9)")
         if relief and not all(st.holds(*p) for p in pts):
             raise EvalError(

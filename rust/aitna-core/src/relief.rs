@@ -22,7 +22,7 @@ use std::f64::consts::TAU;
 pub use crate::outline2::Loops;
 use crate::outline2::Region;
 use std::sync::Arc;
-use crate::chart::{surface_chart, Chart};
+use crate::chart::{surface_chart, Chart, Sticker};
 use crate::geo::Geo;
 use crate::vecnorm::hypot2;
 use serde_json::{json, Value};
@@ -283,6 +283,8 @@ pub struct Footprint {
     /// `(x, y, θ, turn)`: where the mark lies in the plane of its chart. A chart that does not
     /// close has no `turn`.
     plane: [f64; 4],
+    /// The chart of the mark on a cone or a sphere. Its plane belongs to its anchor.
+    pub sticker: Option<Sticker>,
 }
 
 pub fn relief_footprint(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str) -> Footprint {
@@ -336,6 +338,7 @@ pub fn relief_footprint(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str) -> 
             th,
             if ch.domain_u == crate::chart::Domain::Periodic { e_u } else { 0.0 },
         ],
+        sticker: None,
     }
 }
 
@@ -718,6 +721,17 @@ pub enum Relation {
 
 /// `same_host` says that both marks are on one host surface value.
 pub fn fp_relation(a: &Footprint, b: &Footprint, same_host: bool) -> Relation {
+    if let (true, Some(_), Some(st)) = (same_host, &a.sticker, &b.sticker) {
+        // two marks that are far apart: the outline of one can go round the far point of the
+        // other
+        let (x, y) = st.locate(a.o);
+        let [x0, y0, ..] = b.plane;
+        if hypot2(x - x0, y - y0) > hypot2(a.hw, a.hh) + hypot2(b.hw, b.hh) {
+            return Relation::Disjoint;
+        }
+        let m = COINCIDENCE_EPS_FRAC * a.hw.max(a.hh).max(b.hw).max(b.hh);
+        return region_relation(&loops_on_sticker(a, st), &loops_on_sticker(b, st), m);
+    }
     if a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2] < a.ndot.min(b.ndot) {
         return Relation::Disjoint;
     }
@@ -792,6 +806,70 @@ fn loops_in(a: &Footprint, b: &Footprint) -> Loops {
     fp_loops(a).into_iter().map(|c| c.into_iter().map(to).collect()).collect()
 }
 
+/// `_loops_on_sticker`: the loops of footprint `fp` in the chart `st` of a sticker on the same
+/// face. A straight edge of one chart is a curve in the other, so a long edge gives more points.
+pub fn loops_on_sticker(fp: &Footprint, st: &Sticker) -> Loops {
+    let [x0, y0, th, _] = fp.plane;
+    let (cs, sn) = (libm::cos(th), libm::sin(th));
+    let to = |(x, y): P2| (x0 + x * cs - y * sn, y0 + x * sn + y * cs);
+    let loops: Loops =
+        fp_loops(fp).into_iter().map(|c| c.into_iter().map(to).collect()).collect();
+    let Some(own) = fp.sticker.as_ref().filter(|o| o.anchor != st.anchor) else { return loops };
+    let step = fp.hw.max(fp.hh) / 8.0;
+    let moved = |c: &Vec<P2>| -> Vec<P2> {
+        let mut out = Vec::new();
+        for i in 0..c.len() {
+            let (p, q) = (c[i], c[(i + 1) % c.len()]);
+            let n = (hypot2(q.0 - p.0, q.1 - p.1) / step).ceil().max(1.0);
+            for k in 0..n as usize {
+                let k = k as f64;
+                let at = (p.0 + (q.0 - p.0) * k / n, p.1 + (q.1 - p.1) * k / n);
+                out.push(st.locate(own.sample(at.0, at.1).0));
+            }
+        }
+        out
+    };
+    loops.iter().map(moved).collect()
+}
+
+/// `_placed_marks`: `(chart, mark, sticker)` for each anchor of `mark` on the face `ch`. A face
+/// with a flat development holds all of them in one chart. On a cone or a sphere each anchor has
+/// its own, and the place of the shape about its anchor is in metres there.
+pub fn placed_marks(
+    ch: &Chart,
+    mark: &crate::eval::Mark,
+    name: &str,
+    relief: bool,
+) -> Result<Vec<(Option<Sticker>, MarkGeom)>, String> {
+    if ch.metric {
+        return Ok(mark.instances(ch).iter().map(|m| (None, m.geom())).collect());
+    }
+    let mut out = Vec::new();
+    for (i, (u, v)) in mark.positions().into_iter().enumerate() {
+        let st = Sticker::new(ch, u, v).ok_or_else(|| no_mark_here(ch))?;
+        let m = mark.at_anchor(i).instances(&st.chart()).swap_remove(0).geom();
+        let fp = relief_footprint(&st.chart(), &m, 0.0, "emboss");
+        let pts: Vec<P2> = loops_on_sticker(&fp, &st).into_iter().flatten().collect();
+        let far = pts.iter().map(|p| hypot2(p.0, p.1)).fold(0.0, f64::max);
+        if far > 0.999 * st.reach {
+            return Err(format!(
+                "E-CAP: the mark '{name}' reaches {far:.3} m from its anchor and would meet itself on \
+                 this face, where at most {:.3} m fits. Make it smaller, or lay a row of marks \
+                 around the body (§3.9)",
+                st.reach
+            ));
+        }
+        if relief && !pts.iter().all(|p| st.holds(p.0, p.1)) {
+            return Err(format!(
+                "E-CAP: the mark '{name}' goes past the edge of its face, and a relief has no \
+                 surface there. Move its anchor, or make it smaller (§3.9)"
+            ));
+        }
+        out.push((Some(st), m));
+    }
+    Ok(out)
+}
+
 /// `_loops_on_chart`: the loops of footprint `a` in the frame of `b`, in the plane of the one
 /// chart that holds both. The wall of a cylinder unrolls to that plane, so two marks on it
 /// compare exactly as two marks on a flat face do.
@@ -862,7 +940,8 @@ pub fn no_mark_here(ch: &Chart) -> String {
     let why = why.strip_suffix(" — use `spread`").unwrap_or(why);
     let why = why.strip_suffix("; use `spread`").unwrap_or(why);
     format!(
-        "E-CAP: a mark lies on a flat face, a flat cap or the wall of a cylinder, and {why} (§3.9)"
+        "E-CAP: a mark lies on a flat face, or on the wall of a cylinder, a cone or a sphere, \
+         and {why} (§3.9)"
     )
 }
 
@@ -1072,7 +1151,9 @@ fn split_segments(fps: &[Fp2d], tol: f64, lines: &[Vec<P2>]) -> Vec<Seg> {
             if xj > xi + tol {
                 break;
             }
-            if raw[i].2 == raw[j].2 || yj.0 > yi.1 + tol || yi.0 > yj.1 + tol {
+            // one footprint does not cross itself, and the lines cross each other
+            let same = raw[i].2 == raw[j].2 && raw[i].2 != usize::MAX;
+            if same || yj.0 > yi.1 + tol || yi.0 > yj.1 + tol {
                 continue;
             }
             let (k, m) = (i.min(j), i.max(j));

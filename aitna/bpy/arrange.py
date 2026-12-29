@@ -162,9 +162,10 @@ def _split_segments(fps, tol, lines=()):
         for j in by_x[n + 1:]:
             if box[j][0] > box[i][1] + tol:
                 break
-            if raw[i][2] == raw[j][2] or box[j][2] > box[i][3] + tol \
+            # one footprint does not cross itself, and the lines cross each other
+            if raw[i][2] == raw[j][2] >= 0 or box[j][2] > box[i][3] + tol \
                     or box[i][2] > box[j][3] + tol:
-                continue                    # one footprint does not cross itself
+                continue
             k, m = min(i, j), max(i, j)
             hit = _isect((raw[k][0], raw[k][1]), (raw[m][0], raw[m][1]), tol)
             if hit is not None:

@@ -4615,19 +4615,17 @@ impl Sem {
         true
     }
 
-    /// A mark lies in a flat development of its host. The word of a selector shows that a
-    /// face has none; the build refuses the other hosts (a loft, a bent sweep)
+    /// A mark lies on a flat face or on the wall of a cylinder, a cone or a sphere. The word of
+    /// the selector shows another face; the build refuses a face that has no selector
     /// (`_check_mark_host`, checker.py).
     fn check_mark_host(&mut self, host: &Expr) {
         let head = self.mount_curved_head(host);
-        if let Some(cd) = head.filter(|h| matches!(h.as_str(), "conical" | "spherical" | "tubular"))
-        {
+        if head.as_deref() == Some("tubular") {
             self.err(
                 "E-CAP",
-                format!(
-                    "a mark lies on a flat face, a flat cap or the wall of a cylinder, and a \
-                     `{cd}` face has no flat development (§3.9)"
-                ),
+                "a mark lies on a flat face, or on the wall of a cylinder, a cone or a sphere, \
+                 and a `tubular` face is none of these (§3.9)"
+                    .into(),
             );
         }
     }

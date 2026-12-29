@@ -159,7 +159,7 @@ impl Mark {
     /// `ChartedMark.positions` (`evaluator.py:58`): `self.anchors if self.anchors
     /// else [(self.u, self.v)]` — note the PYTHON TRUTHINESS, so an empty anchor
     /// list falls back to the scalar anchor rather than yielding no positions.
-    fn positions(&self) -> Vec<(f64, f64)> {
+    pub fn positions(&self) -> Vec<(f64, f64)> {
         match &self.anchors {
             Some(a) if !a.is_empty() => a.clone(),
             _ => vec![(self.u, self.v)],
@@ -203,6 +203,16 @@ impl Mark {
                 m
             })
             .collect()
+    }
+
+    /// The mark of the anchor `i` alone, at the corner `(0, 0)` of a chart of its own.
+    pub fn at_anchor(&self, i: usize) -> Mark {
+        let one = |k: Option<&Vec<f64>>| k.filter(|t| !t.is_empty()).map(|t| vec![t[i]]);
+        let vary = self.variants.as_ref().filter(|t| !t.is_empty()).map(|t| vec![t[i].clone()]);
+        let mut m = self.clone();
+        (m.u, m.v, m.anchors) = (0.0, 0.0, None);
+        (m.variants, m.thetas) = (vary, one(self.thetas.as_ref()));
+        m
     }
 
     /// The mark's `MarkGeom` — the profile fields the relief/decal footprint math
@@ -2337,9 +2347,6 @@ impl<'a> Env<'a> {
             if !ch.charted {
                 return Err(format!("E-CAP: cannot mark this face — {}", ch.reason));
             }
-            if !ch.metric {
-                return Err(relief::no_mark_here(&ch));
-            }
             let depth = self
                 .eval(depth_expr.ok_or_else(|| format!("{kind} needs depth:"))?)?
                 .as_f64()?;
@@ -2354,17 +2361,24 @@ impl<'a> Env<'a> {
             // all sharing the statement span so `finish <mark>` still paints every copy
             // — the §3.9 region law composes them. A single-anchor mark yields exactly
             // one instance, so this is the old path unchanged.
-            for m_i in mark.instances(&ch) {
-                let mg: MarkGeom = m_i.geom();
-                let fp = relief::relief_footprint(&ch, &mg, depth, kind);
+            let name = match &subject.kind {
+                ExprKind::Name(n) => n.as_str(),
+                _ => "?",
+            };
+            for (sticker, mg) in relief::placed_marks(&ch, &mark, name, true)? {
+                // `Chart` boxes its sample/contains closures and so is not `Clone`; it is a
+                // pure function of the host Geo and of the anchor, so each record charts the
+                // SAME host again (the reference shares one object, with equal values)
+                let own = || match &sticker {
+                    Some(st) => st.chart(),
+                    None => relief::chart_host(&mark.host),
+                };
+                let mut fp = relief::relief_footprint(&own(), &mg, depth, kind);
+                fp.sticker = sticker.clone();
                 recs.push(GroupRec {
                     kind: kind.to_string(),
                     owner: owner.clone(),
-                    // `Chart` boxes its sample/contains closures and so is not `Clone`;
-                    // it is a pure function of the host Geo, so each record re-charts
-                    // the SAME host instead (the reference shares one object — the
-                    // values are identical either way).
-                    ch: relief::chart_host(&mark.host),
+                    ch: own(),
                     mg,
                     depth,
                     fp,
@@ -2475,7 +2489,7 @@ impl<'a> Env<'a> {
 
         let mut wraps = Vec::new();
         for g in &groups {
-            if g.len() == 1 && recs[g[0]].mg.region.is_none() {
+            if g.len() == 1 && recs[g[0]].mg.region.is_none() && recs[g[0]].fp.sticker.is_none() {
                 // Solitary mark: the fast conform-grid path (`_apply_single_relief`).
                 let r = &recs[g[0]];
                 // the record's OWN statement span — `_span_of(r["st"])`, which is
@@ -2528,15 +2542,31 @@ impl<'a> Env<'a> {
         // the 2-D frame of a shared chart starts at the first mark when a region is in the
         // group, so the span below is the size of the marks and not how far they are from the
         // corner of the chart
-        let region = g.iter().any(|&i| recs[i].mg.region.is_some());
-        let (ox, oy) = if region {
+        let sticker = m0.fp.sticker.as_ref().filter(|_| same_host);
+        let region = sticker.is_some() || g.iter().any(|&i| recs[i].mg.region.is_some());
+        let (ox, oy) = if sticker.is_some() {
+            (0.0, 0.0)
+        } else if region {
             (m0.mg.u * e_guard(m0.ch.e_u), m0.mg.v * e_guard(m0.ch.e_v))
         } else {
             (0.0, 0.0)
         };
         // lift is chosen per branch; captured data differs, so box it. Borrows the
         // shared chart on the same_host branch, hence the elided lifetime.
-        let lift: Box<dyn Fn(f64, f64, f64) -> [f64; 3] + '_> = if same_host {
+        let lift: Box<dyn Fn(f64, f64, f64) -> [f64; 3] + '_> = if let Some(st) = sticker {
+            for &i in g {
+                fps2d.push(Fp2d {
+                    any: true,
+                    loops: relief::loops_on_sticker(&recs[i].fp, st),
+                    dz: recs[i].fp.dz,
+                    spans: recs[i].spans.clone(),
+                });
+            }
+            Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
+                let (o, nrm, _tu, _tv) = st.sample(x, y);
+                [o[0] + nrm[0] * z, o[1] + nrm[1] * z, o[2] + nrm[2] * z]
+            })
+        } else if same_host {
             let ch = &m0.ch;
             let e_u = e_guard(ch.e_u);
             let e_v = e_guard(ch.e_v);
@@ -2632,8 +2662,22 @@ impl<'a> Env<'a> {
             let cavg_u = crate::compile::neumaier_sum(fps2d.iter().map(|f| f.loops[0][0].0))
                 / (fps2d.len() as f64);
             let e_u = e_guard(ch.e_u);
-            if let Some(r) = relief::curv_radius(ch, (cavg_u + ox) / e_u, 0.5, (0.25 * span2d / e_u, 0.0))
-            {
+            let radius = if sticker.is_some() {
+                let near: Vec<(f64, f64)> =
+                    fps2d.iter().flat_map(|f| f.loops.iter().flatten()).copied().collect();
+                near.iter()
+                    .step_by((near.len() / 16).max(1))
+                    .flat_map(|&(x, y)| {
+                        [(0.1, 0.0), (0.0, 0.1)].map(|(i, j)| {
+                            relief::curv_radius(ch, x, y, (i * span2d, j * span2d))
+                        })
+                    })
+                    .flatten()
+                    .reduce(f64::min)
+            } else {
+                relief::curv_radius(ch, (cavg_u + ox) / e_u, 0.5, (0.25 * span2d / e_u, 0.0))
+            };
+            if let Some(r) = radius {
                 sag = r * (1.0 - libm::cos(std::f64::consts::PI / relief::HOST_SEG));
                 let step = r * (std::f64::consts::TAU / 96.0);
                 let raw = (span2d / 8.0 / step).max(1e-9).log2().ceil() as i64;
@@ -2662,12 +2706,44 @@ impl<'a> Env<'a> {
                 let x = edge(k as f64);
                 cuts.push([(x, y0), (x, y1)]);
             }
+            if sticker.is_some() {
+                // a face with two curvatures, or with one that is not along `ŷ`: triangles
+                let (x0, x1) = (x0 - 0.01 * span2d, x1 + 0.01 * span2d);
+                let (ylo, yhi) = ends(|p| p.1);
+                for k in (ylo / strip).floor() as i64 - 1..=(yhi / strip).ceil() as i64 {
+                    let y = edge(k as f64);
+                    cuts.push([(x0, y), (x1, y)]);
+                }
+                let (first, last) = ((y0 - x1) / strip, (y1 - x0) / strip);
+                for k in first.floor() as i64..=last.ceil() as i64 {
+                    let d = k as f64 * strip;
+                    let (a, b) = ((x0.max(y0 - d), y0.max(x0 + d)), (x1.min(y1 - d), y1.min(x1 + d)));
+                    if a.0 < b.0 {
+                        cuts.push([a, b]);
+                    }
+                }
+                let known = std::cell::RefCell::new(std::collections::HashMap::new());
+                let node = move |i: f64, j: f64, z: f64| -> [f64; 3] {
+                    let key = (i as i64, j as i64, z.to_bits());
+                    *known.borrow_mut().entry(key).or_insert_with(|| lift(edge(i), edge(j), z))
+                };
+                Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
+                    let (fx, fy) = (x / strip - relief::STRIP_PHASE, y / strip - relief::STRIP_PHASE);
+                    let (i, j) = (fx.floor(), fy.floor());
+                    let (t, s) = (fx - i, fy - j);
+                    let (a, c) = (node(i, j, z), node(i + 1.0, j + 1.0, z));
+                    let b = if t >= s { node(i + 1.0, j, z) } else { node(i, j + 1.0, z) };
+                    let (hi, lo) = (t.max(s), t.min(s));
+                    std::array::from_fn(|q| a[q] * (1.0 - hi) + b[q] * (hi - lo) + c[q] * lo)
+                })
+            } else {
             Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
                 let k = (x / strip - relief::STRIP_PHASE).floor();
                 let t = x / strip - relief::STRIP_PHASE - k;
                 let (a, b) = (lift(edge(k), y, z), lift(edge(k + 1.0), y, z));
                 std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
             })
+            }
         } else {
             lift
         };
@@ -3538,7 +3614,7 @@ impl<'a> Env<'a> {
         if !ch.charted {
             return Err(format!("E-CAP: cannot mark this face — {}", ch.reason));
         }
-        if !ch.metric {
+        if !ch.metric && chart::Sticker::new(&ch, 0.5, 0.5).is_none() {
             return Err(relief::no_mark_here(&ch));
         }
         let mut skips = Vec::new();

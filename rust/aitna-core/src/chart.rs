@@ -208,6 +208,138 @@ impl Chart {
     }
 }
 
+/// The chart of a mark on a curved face, with its anchor at `(0, 0)`: the geodesic map
+/// (`sticker_chart`, chart.py; op-sem §3.9). [`Sticker::sample`] of `(x, y)` is the point at the
+/// end of the geodesic that leaves the anchor in the direction `x·x̂ + y·ŷ` with the length
+/// `√(x² + y²)`, all in metres. `x̂` is `t̂_u` of the face and `ŷ = n̂ × x̂`, so a shape is never
+/// mirrored.
+#[derive(Clone, Debug)]
+pub struct Sticker {
+    /// `(u, v)` on the face.
+    pub anchor: (f64, f64),
+    /// The radius of the largest disc about the anchor that does not meet itself.
+    pub reach: f64,
+    o: V3,
+    n: V3,
+    x: V3,
+    y: V3,
+    on: StickerOn,
+}
+
+#[derive(Clone, Debug)]
+enum StickerOn {
+    Sphere { r: f64, c: V3 },
+    /// `k` is the sine of the half angle and `s` the side of `ŷ` that the apex is on. `a` is the
+    /// axis, and `e` the direction from the axis to the anchor.
+    Cone { r0: f64, dr: f64, h: f64, l: f64, k: f64, s: f64, rho0: f64, apex: V3, a: V3, e: V3 },
+}
+
+impl Sticker {
+    /// The sticker of the face `ch` at `(u, v)`. `None` for a face that has no such map yet.
+    pub fn new(ch: &Chart, u: f64, v: f64) -> Option<Sticker> {
+        use crate::seat::SeatHost;
+        use std::f64::consts::PI;
+        let seat = ch.seat.as_ref()?;
+        if !matches!(seat, SeatHost::Sphere { .. } | SeatHost::Cone { .. }) {
+            return None;
+        }
+        let (o, n, x, _tv) = ch.sample(u, v);
+        let y = cross(n, x);
+        let (on, reach) = match *seat {
+            SeatHost::Sphere { r, .. } => {
+                (StickerOn::Sphere { r, c: sub(o, mul(n, r)) }, PI * r)
+            }
+            SeatHost::Cone { r0, dr, h, .. } => {
+                let l = crate::vecnorm::hypot2(h, dr);
+                let k = dr.abs() / l;
+                let r = r0 + dr * v;
+                if k < 1e-9 || r < 1e-9 {
+                    return None;
+                }
+                let s = if dr < 0.0 { 1.0 } else { -1.0 };
+                let rho0 = r / k;
+                let a = norm(sub(mul(y, h), mul(n, dr)));
+                let e = norm(add(mul(y, dr), mul(n, h)));
+                let apex = add(o, mul(y, s * rho0));
+                let reach = rho0 * libm::sin((PI * k).min(PI / 2.0));
+                (StickerOn::Cone { r0, dr, h, l, k, s, rho0, apex, a, e }, reach)
+            }
+            _ => return None,
+        };
+        Some(Sticker { anchor: (u, v), reach, o, n, x, y, on })
+    }
+
+    /// The point, the normal and the two tangents at `(x, y)`.
+    pub fn sample(&self, x: f64, y: f64) -> Frame4 {
+        match self.on {
+            StickerOn::Sphere { r, c } => {
+                let d = (x * x + y * y).sqrt();
+                if d < 1e-15 {
+                    return (self.o, self.n, self.x, self.y);
+                }
+                let t = add(mul(self.x, x / d), mul(self.y, y / d));
+                let (cs, sn) = (libm::cos(d / r), libm::sin(d / r));
+                let n2 = add(mul(self.n, cs), mul(t, sn));
+                let t2 = sub(mul(t, cs), mul(self.n, sn));
+                let s2 = cross(n2, t2); // square to the geodesic
+                let tu = sub(mul(t2, x / d), mul(s2, y / d));
+                (add(c, mul(n2, r)), n2, tu, cross(n2, tu))
+            }
+            StickerOn::Cone { dr, h, l, k, s, rho0, apex, a, e, .. } => {
+                let down = rho0 - s * y;
+                let rho = (x * x + down * down).sqrt();
+                let th = libm::atan2(x, down) / k;
+                let (cs, sn) = (libm::cos(th), libm::sin(th));
+                let e2 = add(mul(e, cs), mul(self.x, sn));
+                let g = mul(add(mul(e2, dr), mul(a, h)), 1.0 / l); // along the wall, to v = 1
+                let n2 = mul(sub(mul(e2, h), mul(a, dr)), 1.0 / l);
+                let t = sub(mul(self.x, cs), mul(e, sn));
+                // the line to the apex turned by `ψ = atan2(x, down)` in the development
+                let (c1, s1) = if rho > 1e-15 { (down / rho, x / rho) } else { (1.0, 0.0) };
+                let tu = add(mul(t, c1), mul(g, -s * s1));
+                (add(apex, mul(g, -s * rho)), n2, tu, cross(n2, tu))
+            }
+        }
+    }
+
+    /// The `(x, y)` of a point of the face: the inverse of [`Sticker::sample`].
+    pub fn locate(&self, p: V3) -> (f64, f64) {
+        match self.on {
+            StickerOn::Sphere { r, c } => {
+                let q = norm(sub(p, c));
+                let (a, b, h) = (dot(q, self.x), dot(q, self.y), dot(q, self.n));
+                let s = (a * a + b * b).sqrt();
+                let k = if s > 1e-15 { r * libm::atan2(s, h) / s } else { 0.0 };
+                (a * k, b * k)
+            }
+            StickerOn::Cone { k, s, rho0, apex, a, e, .. } => {
+                let w = sub(p, apex);
+                let z = dot(w, a);
+                let q = sub(w, mul(a, z));
+                let th = libm::atan2(dot(q, self.x), dot(q, e));
+                let rho = dot(w, w).sqrt();
+                (rho * libm::sin(th * k), s * (rho0 - rho * libm::cos(th * k)))
+            }
+        }
+    }
+
+    /// Is `(x, y)` on the face?
+    pub fn holds(&self, x: f64, y: f64) -> bool {
+        let StickerOn::Cone { r0, dr, k, s, rho0, .. } = self.on else { return true };
+        let down = rho0 - s * y;
+        let t = ((x * x + down * down).sqrt() * k - r0) / dr;
+        (-1e-9..=1.0 + 1e-9).contains(&t)
+    }
+
+    /// The same as a metric [`Chart`], so a relief and a decal take it as they take a wall.
+    pub fn chart(&self) -> Chart {
+        let st = self.clone();
+        let mut ch = Chart::new(Box::new(move |x, y| st.sample(x, y)), 1.0, 1.0);
+        ch.contains_fn = Some(Box::new(|_x, _y| true));
+        ch
+    }
+}
+
 /// An un-chartable surface (`_uncharted`): a degenerate identity chart carrying the
 /// E-CAP reason. Reaching `sample`/`@` on one raises the reference's E-CAP.
 fn uncharted(reason: impl Into<String>) -> Chart {
