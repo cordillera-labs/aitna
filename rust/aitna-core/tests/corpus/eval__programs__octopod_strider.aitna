@@ -148,11 +148,19 @@ mast_leg = shape {
   let head_y: Scalar = -0.30 * soft
   let bay: Scalar = (tibia_length - 0.54) / bays
   fn wide(i: Scalar): Scalar = 0.034 + 0.082 * sin(pi * (0.16 + 0.72 * i / bays))
-  fn node(i: Scalar, c: Scalar): Vec = (wide(i) * cos(tau / 8 + tau * c / 4) * 1.414, knee_x + wide(i) * sin(tau / 8 + tau * c / 4) * 1.414, head_y - i * bay)
   # a brace ends inside the chords, so that no two braces share a point
-  fn brace(a: Vec, b: Vec, r: Scalar, t: Scalar): Solid = strut(a + (b - a) * t, b - (b - a) * t, r)
-  fn mast_bay(i: Scalar): Shape = group([map(count: 4) of { c: index -> group([
-    strut(node(i, c), node(i + 1, c), 0.014), brace(node(i, c), node(i, c + 1), 0.008, 0.02), brace(node(i, c), node(i + 1, c + 1), 0.007, 0.012)]) }])
+  fn brace(a: Vec, b: Vec, r: Scalar, t: Scalar): Solid = {
+    let p: Vec = a
+    let step: Vec = (b - p) * t
+    result strut(p + step, b - step, r)
+  }
+  # one side of a bay is a chord, a rung and a diagonal, and four sides make the bay
+  fn mast_bay(i: Scalar): Shape = {
+    let w: Scalar = wide(i)
+    let v: Scalar = wide(i + 1)
+    let side: Shape = group([strut((w, w, 0), (v, v, -bay), 0.014), brace((w, w, 0), (-w, w, 0), 0.008, 0.02), brace((w, w, 0), (-v, v, -bay), 0.007, 0.012)])
+    result radial(count: 4, radius: 0) of { side } |> move((0, knee_x, head_y - i * bay))
+  }
   let mast_seat: Vec = (0, knee_x, crank + 0.04)
   part red_bays = group([map(count: 5) of { k: index -> mast_bay(2 * k) }]) |> move(-1 * mast_seat)
   part white_bays = group([map(count: 4) of { k: index -> mast_bay(2 * k + 1) }]) |> move(-1 * mast_seat)

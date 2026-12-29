@@ -692,8 +692,8 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   background: color-mix(in srgb, var(--bg) 70%, transparent);
   display: flex; align-items: center; justify-content: center;
 }
-#pp-modal-bg[hidden], #share-modal-bg[hidden], #preview-export-modal-bg[hidden] { display: none; }
-#preview-export-modal-bg {
+#pp-modal-bg[hidden], #share-modal-bg[hidden], #preview-export-modal-bg[hidden], #lost-parts-modal-bg[hidden] { display: none; }
+#preview-export-modal-bg, #lost-parts-modal-bg {
   position: fixed; inset: 0; z-index: 70;
   background: color-mix(in srgb, var(--bg) 77%, transparent);
   display: flex; justify-content: center; align-items: center;
@@ -702,7 +702,8 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 .preview-export-description { color: var(--text); line-height: 1.55; margin: 9px 0; }
 .preview-export-modal .pp-modal-actions { flex-wrap: wrap; }
 .preview-export-commit { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); border-color: var(--accent); font-weight: 700; }
-.preview-export-anyway { color: var(--warn); }
+.preview-export-anyway, .lost-parts-anyway { color: var(--warn); }
+.lost-parts-list { color: var(--text); line-height: 1.55; margin: 9px 0; padding-left: 18px; overflow-wrap: anywhere; }
 
 .pp-modal {
   width: 320px; background: var(--panel); border: 1px solid var(--accent);
@@ -1107,7 +1108,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   .pp-cand { min-height: 42px; padding: 6px; }
   .pp-actions button { min-height: 34px; }
   .pp-modal { width: min(320px, calc(100vw - 28px)); }
-  #pp-modal-bg, #share-modal-bg, #preview-export-modal-bg {
+  #pp-modal-bg, #share-modal-bg, #preview-export-modal-bg, #lost-parts-modal-bg {
     align-items: flex-start; overflow-y: auto; padding: 60px 14px 14px;
   }
   .pp-modal, .share-modal, .preview-export-modal {

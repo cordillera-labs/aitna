@@ -95,8 +95,8 @@ by whether the element types differ. It is decided by **role**:
 - **List** `[…]` : sort `Group(τ)` — one element role, variable length, ordered,
   iterated. Every element is interchangeable-in-kind: it is fed to the *same*
   operation (`finish with:[m0,m1]` cycles a material per copy; `<layout> of
-  [disc, quad]` cycles a profile per anchor; `skin [p0,p1,p2]` lofts a section
-  per rung; `group […]`). Element sorts MAY differ — the join is the element type
+  [disc, quad]` cycles a profile per anchor; `loft [p0,p1,p2]` puts one surface
+  through its sections; `group […]`). Element sorts MAY differ — the join is the element type
   — and that heterogeneity is incidental, not a signal.
 - **Product** `(…)` : a fixed-arity tuple; position *i* carries a distinct sort
   and a distinct job. You cannot add, drop, or reorder a position without
@@ -132,7 +132,7 @@ table is brief §3.3; this section states the ones the checker decides):
 
 ```
 ──────────────────────────  cube/box/cyl/cone/prism : Solid{Field,Faces,Edges}
-──────────────────────────  sphere/superfrustum     : Solid{Field}
+──────────────────────────  sphere                  : Solid{Field}
 ──────────────────────────  halfspace                : Solid{Field,Faces}
 ──────────────────────────  disc/quad/square/ngon/polygon/plane/annulus/sector : Surface{Planar,OneSided,Edges}
 ──────────────────────────  circle/rect              : Path{Closed,Planar,Framed}
@@ -151,6 +151,10 @@ table is brief §3.3; this section states the ones the checker decides):
 ──────────────────────────────────────  scale (x,y,z), x,y,z not all equal
 Γ ⊢ a |> scale … : S{Φ \ {Field}}       (keep Faces/Edges/Planar/Closed; DROP Field)
 ```
+
+The subject is geometry, a Frame, an Axis or a FrameSet. A transform of a point, a vector or
+a number is `E-SORT`: a bare vector does not say if it is a position or a direction, so the
+transform has no one meaning. Move a point with arithmetic, `v + d`.
 
 **A transform moves the whole denotation.** `⟦a |> scale(s)⟧ = S·⟦a⟧`, where `S` is the linear map of
 `s`. So a scale also scales each length that `a` holds: the height of an `extrude`, the thickness of a
@@ -235,7 +239,11 @@ laws are an IR/backend obligation:
    tip-minus-origin. Current table: hinge/spin axis = pseudovector; slide
    axis = true vector; travel = its path's points transform as points and the
    follower re-derives orientation from the posed tangent; frame origin =
-   point, frame normal = covector, frame up = true vector.
+   point, frame normal = covector, frame up = true vector. Each frame of a
+   `FrameSet` is a pose, a position and an orientation: the position transforms
+   as a point, and the orientation takes the linear part `M` alone. So a layout
+   that is moved lands where the move puts it, for each reader (`place`,
+   `connect`, a frame binder).
 2. **Re-derive over transport** wherever possible: a quantity recomputed from
    transformed geometry is immune to the law question by construction. This is
    why mesh face normals are recalculated after realize (reflected winding
@@ -350,7 +358,7 @@ sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
                   p Path (open)            → Surface{OneSided,Edges}  (ruled ribbon)
                   a TUBE whose skin folds through itself is REFUSED at realize
                   (the self-crossing side-condition below this block)
-fill     : Path{Closed,Planar} → Surface{Planar,OneSided,Edges}
+fill     : Path (closed, in one plane) → Surface{Planar,OneSided,Edges}
          | Surface{Closed}     → Solid{Field,Faces,Edges}
 
 ∂ / boundary : Solid → Surface{Closed} | Surface → Path{Closed}
@@ -641,6 +649,13 @@ boolean, the bounds, the chart, `∂` and the shading normal. `loft.section` and
 - The canonical mesh of the region gives an arc its part of the 48 steps of a whole circle,
   and at least 2. A loft keeps its own count (above).
 
+**`fill` of a path.** The region that a closed path in one plane bounds. A path is CLOSED when its
+last point is its first point, by 1e-9 of its size, and it is in one plane by 1e-6 of its size
+(§3.6). The checker refuses a path that the text shows open: a `segment`, an `elbow`, an `arc` with
+two number angles that do not make a turn, one edge of a solid, and a `polyline` or `catmull` whose first and last
+points have different numbers. The build refuses every other open path, and a path that is not in
+one plane. Both are `E-CAP`.
+
 **A sheet op grows along the front.** `thicken(t)`, `extrude(t)` on a sheet, `offset(d)` of
 a curved sheet and `shell(t)` of a sheet move the surface along its front normal `∂p₁ × ∂p₂`
 by the signed value: a POSITIVE value grows to the front, a NEGATIVE value grows to the back.
@@ -648,6 +663,14 @@ A backend that winds a sheet against its front breaks this rule. The revolve rea
 open lathe `θ̂ × ∂meridian`, whatever the sign of the sweep angle, because `p₁` is the
 right-hand angle about +Z. A CLOSED surface of revolution winds OUTWARD instead (the front of a
 closed solid is its outside). Ruled by Alex, 2026-10-21: inward is a negative value.
+
+**`.front` and `.back` of a slab.** A slab is a sheet that `thicken`, `extrude` or `shell` gave
+a thickness. `X.front` is the part of the boundary of `X` whose outward normal agrees with the
+front normal of the SHEET at the nearest point of the sheet, and `X.back` is the part whose
+normal is opposite. The limit is 60°, and the rim has no side. Every transform moves the sheet
+and the slab together, so a turn or a move never changes a side, and a reflection carries each
+side to its image. A `bevel`, an `offset` and a cut keep the sides of what is left. The world
+axes have no part in this rule. A bare sheet is one face, and `.front` and `.back` both name it.
 
 `OneSided` asserts orientation + this chosen side, NOT pointwise normal regularity:
 the normal *vector* degenerates at isolated singular points (a `revolve` generatrix
@@ -666,6 +689,10 @@ comment at the sweep typing rule in the checker).
 `FrameSet`. `place fs of {e}` → `Group(τ_e){Uniform}`. `connect ra rb with strut`
 → `Group(Solid){Uniform}`. Detail ops (`panelize`/`greeble`/`inset`) require a
 `Surface{Planar}` host and return `Group(Solid)`; the host row is unchanged.
+
+A list `of [a, b, …]` gives copy *i* the element `i mod len`. The elements are all shapes or
+all plain geometry: a list with both is `E-SORT`, because each member of a shape is a part with a
+name and a plain copy has none.
 
 `chain count:n of {e}` (or `of {i -> e(…i…)}`) → `Group(τ_e){Uniform[,Rigged]}` —
 the **sequential accumulating fold**, the cross-copy sibling of the parallel
@@ -950,6 +977,29 @@ These counts are today's minting constants. MEASURED 2026-08-02 over the corpus
 constructor's own `pts` in every case, and bit-equal to the polyline wire 2.2
 carried in `JointNode.path`.
 
+**The control points of a `catmull`.** The span from `P_i` to `P_{i+1}` is one `Cubic`
+over the four points `P_{i−1}, P_i, P_{i+1}, P_{i+2}`. Its tangent at `P_i` is
+`(P_{i+1} − P_{i−1})/2`. The list gives all four, except at its two ends:
+
+- An OPEN list doubles the end point: `P_{−1} = P_0` and `P_{n+1} = P_n`.
+- A list is CLOSED when `|P_n − P_0| ≤ 1e-9 · max |P_i − P_0|` and `n ≥ 3`. It takes the
+  neighbours across the seam: `P_{−1} = P_{n−1}` and `P_{n+1} = P_1`.
+
+So a closed `catmull` is C¹ at every point, and **the curve does not depend on the point
+of the loop where the list starts**: each span reads only its own four points. An author
+who wants a corner writes a `polyline`. A `[a, b, a]` list has two different points, so it
+is not a loop. The sections of a `loft([…])` stay an open list, because that body has two
+end caps (§3.4). Implementations: `pathmath._catmull_net`, `pathmath::catmull_ends`.
+
+**The frames of a sweep.** A `sweep` carries its section along the rail in one list of
+frames: the first frame has its X on `ẑ × t` (`x̂ × t` on a steep rail), and each next frame
+is the last one after the smallest turn that brings its tangent to the next tangent. On a
+CLOSED rail the tangent at the seam reads both neighbours, and the turn that is left after
+one round is spread along the rail by arc length. So the last frame is the first one.
+**A mount on the wall reads the same frames as the wall**: its point and its normal are on
+the surface that the sweep makes, at the seam too. Implementations: `_section_frames` in
+`realize.py` and `chart.py`, `section_frames` in `realize.rs` and `chart.rs`.
+
 **Baking a transform into the pieces.** A curve reaches the WIRE in world space
 (`JointNode.path_pieces`), so the carried transform is applied to the pieces at
 emission rather than at read time. Every kind is closed under a SIMILARITY: a
@@ -1044,7 +1094,7 @@ surface's own construction, so two backends agree. There are **two chart sources
 | planar cut face | `faces from <halfspace>` (§10) — the single flat face `A ∩\|∖ halfspace` produced | plane clipped to the host AABB's 12 edges: crossing-polygon centroid + extent in the `axis_basis` tangent frame; outward `n̂` sign-corrected for `∩` (−N) vs `∖` (+N) | **metric `gap`** |
 | cylinder wall | `cylindrical on solid` | angle × axis; `E_u=2πr` const | **metric `gap`** |
 | ribbon (generalized cyl.) | `sweep (open profile) along rail`, `loft (open)(open)`, `loft [open, …]` | rail arc-len × profile param; `n̂=∂p₁×∂p₂` | **metric `gap`** if rail arc-len + rigid profile (else `spread`; `gap`⇒`E-CAP` at realize) |
-| swept tube / torus wall | `sweep (closed section) along rail` (mount directly), `tubular on <sweep>` | rail arc-len (`u`) × section-loop perimeter (`v`, **periodic**); radial-outward `n̂`; `v`-seam at 0 = the INNER equator (toward the rail's centre of curvature), `v=0.5` = OUTER | **`spread` only** (doubly-curved); `gap`⇒`E-CAP`. `facing:inward` picks a HOLLOW (`annulus`) section's inner wall |
+| swept tube / torus wall | `sweep (closed section) along rail` (mount directly), `tubular on <sweep>` | rail arc-len (`u`) × section-loop perimeter (`v`, **periodic**); radial-outward `n̂`; the section turns along the rail as the wall does, also round the seam of a closed rail; `v`-seam at 0 = the INNER equator (toward the rail's centre of curvature), `v=0.5` = OUTER | **`spread` only** (doubly-curved); `gap`⇒`E-CAP`. `facing:inward` picks a HOLLOW (`annulus`) section's inner wall |
 | non-convex flat | non-convex `polygon`, `fill` of a wavy loop | bbox chart, bbox-center anchor | metric `gap` + region-aware `W-LAYOUT` |
 | cone wall | `conical on solid` | angle × slant; `E_u=2πr(v)` varies | **`spread` only** (static); `gap`⇒`E-CAP` |
 | surface of revolution | `revolve (open profile) θ` (barrel / ogive shell) | angle × meridian arc-len | metric iff straight meridian (else `spread`; `gap`⇒`E-CAP` at realize) |
@@ -1054,7 +1104,7 @@ surface's own construction, so two backends agree. There are **two chart sources
 | holed / annular flat | `annulus`, `sector`, `quad ∖ disc`, `ngon ∖ …` | bbox-center in a hole | **`E-CAP`** → world-space `ring`, or a hole-free sub-range |
 | closed shell | `∂ solid`, a whole `box`/`sphere` surface | none (manifold w/o boundary) | **`E-CAP`** → select one face |
 | group of surfaces | `group [s₁, s₂, …]` | none (many charts) | **`E-SORT`** → map the mount over `faces` |
-| field / smoothed face | a face of `smoothmin`/`superfrustum` | none (no `Faces` facet) | **`E-CAP`** (no selectable face) |
+| field / smoothed face | a face of `smoothmin` | none (no `Faces` facet) | **`E-CAP`** (no selectable face) |
 
 `sweep`/`loft`/`revolve` open-profile surfaces are `Charted` **by the construction rule,
 not a hand-list** — the language gains a chart on any future ruled constructor for free.
@@ -2726,7 +2776,11 @@ and carrying a one-line repair hint (brief §3.5):
 E-PARSE      malformed syntax / wrong delimiter for the role
 E-DELIM      right bracket, wrong meaning (vector vs list vs choice vs range)
 E-NAME       unresolved name / use-before-decl across the dep graph
-E-BIND       bare assignment, or wrong binding form for the value
+E-BIND       bare assignment, or wrong binding form for the value, or a
+             reserved word as the name (GRAMMAR_SPEC §1.4)
+E-UNBUILT    a word of the language that no kernel builds yet. The message names
+             the spelling to use now. Today the only one is `superfrustum`
+             (DEFERRED).
 E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
              receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)

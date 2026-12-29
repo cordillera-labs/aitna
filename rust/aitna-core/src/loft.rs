@@ -613,9 +613,15 @@ pub(crate) fn section(geo: &Geo) -> Result<Section, &'static str> {
     use crate::chart::{as_mat4, path_pts_to_v3, prim_rim_pieces};
     let mut mat = Mat4::IDENT;
     let mut cur = geo;
-    while let Geo::Xf { mat: m, child: Some(c), .. } = cur {
-        mat = mat.matmul(&as_mat4(m));
-        cur = c;
+    loop {
+        match cur {
+            Geo::Xf { mat: m, child: Some(c), .. } => {
+                mat = mat.matmul(&as_mat4(m));
+                cur = c;
+            }
+            Geo::Fill { child: Some(c) } => cur = c, // a region has the outline of its rim
+            _ => break,
+        }
     }
     let pieces = match cur {
         Geo::Bevel { width, child: Some(c), .. } if is_rounded(cur) => {
@@ -643,6 +649,7 @@ pub(crate) fn is_region(geo: &Geo) -> bool {
         Geo::Xf { child: Some(c), .. }
         | Geo::Bevel { child: Some(c), .. }
         | Geo::Offset { child: Some(c), .. } => is_region(c),
+        Geo::Fill { .. } => true,
         Geo::Prim { kind, .. } => {
             matches!(kind.as_str(), "disc" | "quad" | "ngon" | "polygon" | "annulus" | "sector")
         }

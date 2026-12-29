@@ -1,0 +1,4 @@
+s = shape {
+  let v = 3 |> scale(2)
+  part a = cube(v)
+}

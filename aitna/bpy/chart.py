@@ -1480,7 +1480,7 @@ def _profile_width(prof):
 
 
 def _sweep_ribbon(ev, sweep, facing="outward"):
-    pts = sweep.rail.pts if sweep.rail else []
+    pts = getattr(sweep.rail, "pts", None) or []
     if len(pts) < 2:
         return _uncharted("sweep ribbon has a degenerate rail")
     # a CLOSED section (circle/rect) sweeps to a TUBE — chart v around the section loop
@@ -1547,7 +1547,7 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
     inward-facing side of a SOLID torus, sub-range `v` around 0 (`@ (0..1, 0.9..1.0)` or a
     row `at:(_, 0)`); the outward side is around v=0.5. (`facing:` picks a distinct WALL of a
     HOLLOW section; this v-seam is how you reach a region of one skin.)"""
-    rail = list(sweep.rail.pts) if sweep.rail else []
+    rail = list(getattr(sweep.rail, "pts", None) or [])
     if len(rail) < 2:
         return None
     prof_base, prof_mat = _peel_xf(sweep.profile)
@@ -1663,12 +1663,22 @@ def _tubular_on_sweep(ev, host, facing="outward"):
 
 def _section_frames(pts):
     """Parallel-transport section frames (origin, chord +X, up +Y) — a pure-Python
-    twin of realize._section_frames so a ribbon chart sits on the realized mesh."""
+    twin of realize._section_frames so a ribbon chart sits on the realized mesh.
+
+    On a CLOSED rail (the last point repeats the first) the tangents wrap, and the
+    twist that a loop out of one plane collects is spread along the rail by arc
+    length, as the realizer does. The last frame is then the first frame."""
+    closed = _closed_loop(pts)
+    if closed:
+        pts = pts[:-1]
+
     def tangents(ps):
         out = []
         n = len(ps)
         for i in range(n):
-            if i == 0:
+            if closed:
+                d = _sub(ps[(i + 1) % n], ps[(i - 1) % n])
+            elif i == 0:
                 d = _sub(ps[1], ps[0])
             elif i == n - 1:
                 d = _sub(ps[-1], ps[-2])
@@ -1690,7 +1700,23 @@ def _section_frames(pts):
             u = _rotate(u, _norm(axis), ang)
             v = _rotate(v, _norm(axis), ang)
         out.append((pts[i], u, v))
-    return out
+    if not closed:
+        return out
+    n = len(pts)
+    u_end = out[-1][1]
+    axis = _cross(tg[-1], t0)
+    if _len(axis) > 1e-9:
+        u_end = _rotate(u_end, _norm(axis), fmath.atan2(_len(axis), _dot(tg[-1], t0)))
+    drift = fmath.atan2(_dot(_cross(u_end, out[0][1]), t0), _dot(u_end, out[0][1]))
+    if abs(drift) >= 1e-9:
+        seg = [math.dist(pts[(i + 1) % n], pts[i]) for i in range(n)]
+        total = sum(seg) or 1.0
+        acc = 0.0
+        for i, (P, ui, vi) in enumerate(out):
+            roll = drift * (acc / total)
+            out[i] = (P, _rotate(ui, tg[i], roll), _rotate(vi, tg[i], roll))
+            acc += seg[i]
+    return out + [out[0]]
 
 
 def _rotate(vec, axis, ang):

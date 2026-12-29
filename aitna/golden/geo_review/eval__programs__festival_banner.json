@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "cloth",
+    "finials",
+    "pole",
+    "uprights"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/festival_banner.aitna",
+  "shape": "festival_banner",
+  "tier": "standard"
+}

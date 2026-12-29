@@ -220,6 +220,21 @@ def check_pieces(name, src, expected):
         PASS.append(name)
 
 
+def check_finish_rows(name, src, want):
+    """The parts of each W-FINISH-EMPTY row of the LAST shape of `src`."""
+    keep, Rnd.MAIN_SHAPE = Rnd.MAIN_SHAPE, "t"
+    try:
+        Rnd.clear_scene()
+        nodes = parse(src)
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        objs, _ = Rnd.build(nodes, {})
+        advs = Rnd.geo_review(nodes[-1], src, objs, "standard")
+    finally:
+        Rnd.MAIN_SHAPE = keep
+    got = [a["parts"] for a in advs if a["code"] == "W-FINISH-EMPTY"]
+    (PASS if got == want else FAIL).append(name if got == want else f"{name}: {got}")
+
+
 def check(name, src, mode, present=(), absent=(), anim_target=None):
     try:
         codes = codes_for(src, mode, anim_target)
@@ -410,6 +425,18 @@ t = shape {
   finish (planar(normal: (0, 0, 1)) on box) with:m
 }
 """
+# one authored finish is one region for each copy, and copies 1 and 2 have no such face
+FINISH_COPIES_SOME = """
+unit = shape {
+  part body = cube(0.4)
+  part cap = cyl(0.1, 0.2) |> move((0, 0, 0.4))
+}
+t = shape {
+  part bank = map(count: 3) of { i: index -> unit() |> rotz(i * 0.35) |> move((i, 0, 0)) }
+  finish (planar(normal: (1, 0, 0)) on bank.body) with: material(base_colour: (0, 1, 0))
+}
+"""
+FINISH_COPIES_NONE = FINISH_COPIES_SOME.replace("normal: (1, 0, 0)", "normal: (1, 0, 1)")
 FINISH_PROV_CARVED = """
 t = shape {
   let m: Material = material(base_colour: (0.2, 0.3, 0.9))
@@ -1748,6 +1775,57 @@ def test_instanced_idle_channel():
         FAIL.append(f"instanced idle: raised {type(exc).__name__}: {exc}")
 
 
+ONCE_CLIPS = """
+two_slides = shape {
+  part a = cube(0.2)
+  part b = cube(0.2) |> move((1, 0, 0))
+  joint j = slide a to:segment((0, 0, 0), (0, 0, 1)) -> t: distance in 0..1 rest: 0
+  joint k = slide b to:segment((0, 0, 0), (0, 0, 1)) -> u: distance in 0..1 rest: 0
+  animate j once period: 2
+  animate k pingpong period: 5
+}
+"""
+
+
+def test_export_once_clip():
+    """`export.py` puts a `once` channel in its own clip, with the mark that a player
+    reads and with the end pose as its last key (AF-174)."""
+    import bpy
+    import json
+    import struct
+    import subprocess
+    import tempfile
+    here = os.path.dirname(os.path.abspath(__file__))
+    with tempfile.TemporaryDirectory() as d:
+        src, out = os.path.join(d, "two_slides.aitna"), os.path.join(d, "o.glb")
+        with open(src, "w") as f:
+            f.write(ONCE_CLIPS)
+        run = subprocess.run([bpy.app.binary_path or "blender", "-b", "-P",
+                              os.path.join(here, "export.py"), "--", src, out, "--anim"],
+                             capture_output=True, text=True)
+        if not os.path.exists(out):
+            FAIL.append(f"export once: no GLB — {run.stdout[-300:]} {run.stderr[-300:]}")
+            return
+        with open(out, "rb") as f:
+            glb = f.read()
+    size = struct.unpack_from("<I", glb, 12)[0]
+    doc, data = json.loads(glb[20:20 + size]), glb[28 + size:]
+    marks = {a["name"]: a.get("extras") for a in doc["animations"]}
+    end = None
+    for a in doc["animations"]:
+        if a["name"] == "once":
+            acc = doc["accessors"][a["samplers"][a["channels"][0]["sampler"]]["output"]]
+            view = doc["bufferViews"][acc["bufferView"]]
+            at = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+            keys = struct.unpack_from(f"<{3 * acc['count']}f", data, at)
+            end = max(abs(p - q) for p, q in zip(keys[:3], keys[-3:]))
+    good = (marks == {"once": {"aitna_playback": "once"}, "loop": None}
+            and end is not None and abs(end - 1.0) < 1e-5
+            and struct.unpack_from("<I", glb, 8)[0] == len(glb))
+    (PASS if good else FAIL).append(f"export once: its own clip, marked, to the end pose "
+                                    f"({marks}, travel {end})")
+
+
 # --- chain: the sequential accumulating fold. Segments stack tip-to-tail (the
 # bind pose) and each rides the previous via an auto-wired `on`-link, so a single
 # `phase` curls the whole tentacle and the deflection COMPOUNDS toward the tip.
@@ -2343,6 +2421,24 @@ def test_loft_sheet_and_chart():
         n = tuple(o.data.polygons[0].normal)
         (PASS if max(abs(a - b) for a, b in zip(n, want)) < 1e-6 else FAIL).append(
             f"hull: the front of a vertical flat hull is {want} — {n}")
+    # `.front` and `.back` belong to the sheet of a slab, and turn with it (op-sem §3.4).
+    # The same table is in `tests/slab_sides.rs`.
+    slab = "quad(1, 0.6) |> double_sided(front: a, back: b) |> thicken(0.05)"
+    for nm, e, want in (
+            ("flat", slab, (0, 0, 1)), ("rotx(pi/2)", slab + " |> rotx(pi/2)", (0, -1, 0)),
+            ("rotx(-pi/2)", slab + " |> rotx(-pi/2)", (0, 1, 0)),
+            ("rotx(3)", slab + " |> rotx(3)", (0, -math.sin(3), math.cos(3))),
+            ("a negative thickness", slab.replace("0.05", "-0.05"), (0, 0, 1)),
+            ("a reflection", slab + " |> scale((1, 1, -1))", (0, 0, -1)),
+            ("a cut", f"(({slab}) ∖ cyl(0.1, 1)) |> rotx(pi)", (0, 0, -1))):
+        for side, sign in (("front", 1), ("back", -1)):
+            o = build(f"t = shape {{\n  part p = {e}\n  finish p.{side} with: "
+                      f"material(base_colour: (1, 0, 0))\n}}")["p"]
+            got = [p for p in o.data.polygons
+                   if o.data.materials[p.material_index].name.startswith("aitna_finish")]
+            (PASS if got and all(p.normal.dot(want) * sign > 0.999 for p in got)
+             and sum(p.area for p in got) > 0.55 else FAIL).append(
+                f"slab side: .{side}, {nm} — {[tuple(p.normal) for p in got][:2]}")
     # AF-93: collinear points in the outline of a 2-D boolean gave a triangle with no normal,
     # and `extrude` then moved a corner the wrong way. The volume is the area times the depth.
     for nm, e in (("a union", "disc(0.5) ∪ quad(1.3, 0.3)"),
@@ -4349,6 +4445,25 @@ board = shape {
         FAIL.append(f"cycle survives transform: raised {type(exc).__name__}: {exc}")
 
 
+def test_tube_chart_frames():
+    """The chart of a tube uses the frames of its wall, also round the seam of a
+    closed rail that is not in one plane (AF-177)."""
+    from mathutils import Vector
+    from aitna import pathmath
+    from aitna.bpy import chart as C
+    from aitna.bpy import realize as R
+    net = [(0.6, 0, 0.1), (0.35, 0.5, -0.1), (-0.4, 0.42, 0.2), (-0.55, -0.1, 0),
+           (0.05, -0.5, -0.15)]
+    for name, rail, closed in (("closed", pathmath.catmull_rom(net + net[:1]), True),
+                               ("open", pathmath.catmull_rom(net), False)):
+        wall = R._section_frames([Vector(p) for p in (rail[:-1] if closed else rail)], closed)
+        wall += wall[:1] if closed else []
+        off = max((Vector(c[k]) - w[k]).length for c, w in zip(C._section_frames(rail), wall)
+                  for k in (1, 2))
+        (PASS if off < 1e-5 else FAIL).append(
+            f"tube chart: the frames of the wall on a {name} rail (off by {off:.2g})")
+
+
 def test_periodic_mount_wraps():
     # A `linear` array centered on its anchor runs u∈[-x,+x]; on a PERIODIC tube chart
     # (a torus wall) the negative-u frames must WRAP around the seam, not pile up at
@@ -5788,16 +5903,13 @@ def test_fill_and_faces():
         # cube above, and a cylinder whose +Z face is its cap.
         sel_ok = (n0('t = shape {\n  part p = faces(cube(1), normal: (0, 0, 1))\n}') == (0.0, 0.0, 1.0)
                   and n0('t = shape {\n  part p = faces(cyl(0.4, 0.8), normal: (0, 0, 1))\n}') == (0.0, 0.0, 1.0))
-        # skin THROUGH ≥2 profiles → an uncapped surface bridging consecutive loops
-        sk = build('t = shape {\n  part p = skin([circle(0.4), circle(0.2) |> move((0, 0, 0.5)), circle(0.4) |> move((0, 0, 1))])\n}')
-        skin_ok = sk is not None and len(sk.data.polygons) > 0 and len(sk.data.vertices) > 0
-        if fill_ok and slab_ok and face_ok and all_ok and canon_ok and sel_ok and skin_ok:
-            PASS.append("fill/faces/skin: fill loop; faces by normal: selector; skin bridges profiles")
+        if fill_ok and slab_ok and face_ok and all_ok and canon_ok and sel_ok:
+            PASS.append("fill/faces: fill loop; faces by normal: selector")
         else:
-            FAIL.append(f"fill/faces/skin: fill={fill_ok} slab={slab_ok} face={face_ok} "
-                        f"all={all_ok} canon={canon_ok} sel={sel_ok} skin={skin_ok}")
+            FAIL.append(f"fill/faces: fill={fill_ok} slab={slab_ok} face={face_ok} "
+                        f"all={all_ok} canon={canon_ok} sel={sel_ok}")
     except Exception as exc:
-        FAIL.append(f"fill/faces/skin: raised {type(exc).__name__}: {exc}")
+        FAIL.append(f"fill/faces: raised {type(exc).__name__}: {exc}")
 
 
 def test_detail_ops():
@@ -6789,6 +6901,7 @@ def main():
     test_material_channel_anim()
     test_material_cycle_anim()
     test_cycle_survives_transform()
+    test_tube_chart_frames()
     test_periodic_mount_wraps()
     test_surf_at_mount()
     test_mount_on_extruded_band()
@@ -6814,6 +6927,7 @@ def main():
     test_mechanism_tier()
     test_seat_zero_dof()
     test_instanced_idle_channel()
+    test_export_once_clip()
     test_polygon_realizes()
     test_non_planar_quad_split()
     test_shading_normals()
@@ -6879,6 +6993,9 @@ def main():
           "standard", present=["W-FINISH-EMPTY"])
     check("finish-empty silenced in the off tier", FINISH_OFFAXIS, "off",
           absent=["W-FINISH-EMPTY"])
+    check_finish_rows("finish-empty silent when one copy has the face", FINISH_COPIES_SOME, [])
+    check_finish_rows("finish-empty speaks once for the authored finish", FINISH_COPIES_NONE,
+                      [["bank__0__body", "bank__1__body", "bank__2__body"]])
     check("finish-ambiguous fires when planar catches two disjoint faces", FINISH_AMBIG,
           "standard", present=["W-FINISH-AMBIGUOUS"])
     check("finish-empty silent on an attached part's seated face", FINISH_ATTACHED,
