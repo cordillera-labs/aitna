@@ -5397,19 +5397,22 @@ impl Sem {
         }
     }
 
-    /// `_check_frame_mapping`: a leaf with `frame:` is a field in space, and
-    /// `uv:chart` reads a pattern in 2-D, where a frame has no meaning.
+    /// `_check_frame_mapping`: a leaf with `frame:` or `stretch:` is a field in space, and
+    /// `uv:chart` reads a pattern in 2-D, where neither has a meaning.
     fn check_frame_mapping(&mut self, material: Option<&Expr>, uv: Option<&str>) {
         let (Some(m), Some("chart")) = (material, uv) else { return };
-        if let Some(start) = self.pitch_leaf(m, 0, "frame") {
-            let at = crate::texdecode::position(self.root_src.as_deref(), start);
-            self.err(
-                "E-ARG",
-                format!(
-                    "the `frame:` texture at {at} is a field in space, but `uv:chart` reads a \
-                     pattern along the surface. Remove `frame:`, or use `uv:box`"
-                ),
-            );
+        for key in ["frame", "stretch"] {
+            if let Some(start) = self.pitch_leaf(m, 0, key) {
+                let at = crate::texdecode::position(self.root_src.as_deref(), start);
+                self.err(
+                    "E-ARG",
+                    format!(
+                        "the `{key}:` texture at {at} is a field in space, but `uv:chart` reads a \
+                         pattern along the surface. Remove `{key}:`, or use `uv:box`"
+                    ),
+                );
+                return;
+            }
         }
     }
 
@@ -5428,7 +5431,9 @@ impl Sem {
                 };
                 match h {
                     "texture" | "pattern" => {
-                        named.iter().any(|(k, _)| k == key).then_some(e.span.start)
+                        named.iter().any(|(k, _)| k == key).then_some(e.span.start).or_else(|| {
+                            self.pitch_leaf(named_get(named, "phase")?, depth + 1, key)
+                        })
                     }
                     "material" | "mix" | "smoothstep" | "clamp" | "remap" => pos
                         .iter()
@@ -10312,7 +10317,7 @@ impl Sem {
                     if !TEXTURE_PATTERNS.contains(&id.as_str()) {
                         self.err(
                             "E-ARG",
-                            format!("unknown texture pattern '{id}' (one of checker, dots, gradient, grid, noise, voronoi, wave)"),
+                            format!("unknown texture pattern '{id}' (one of checker, dots, gradient, grid, noise, rings, voronoi, wave)"),
                         );
                     }
                 }
@@ -10321,7 +10326,7 @@ impl Sem {
                 }
             }
         }
-        self.check_tex_scale_pitch("texture", named);
+        self.check_tex_scale_pitch("texture", pat, named);
         self.check_tex_image_keys(named, img.is_some() && pat.is_none());
         if let Some(rv) = get("range") {
             if !matches!(&rv.kind, ExprKind::Vec(items) if items.len() == 2) {
@@ -10363,10 +10368,55 @@ impl Sem {
         }
     }
 
-    /// `_check_tex_scale_pitch`: the `scale:`, `pitch:` and `frame:` rules of
-    /// `texture(...)` and `pattern(...)`.
-    fn check_tex_scale_pitch(&mut self, head: &str, named: &[(String, Expr)]) {
+    /// `_check_tex_scale_pitch`: the rules of the numbers, the `frame:` and the `phase:`
+    /// of `texture(...)` and `pattern(...)`.
+    fn check_tex_scale_pitch(&mut self, head: &str, kind: Option<&Expr>, named: &[(String, Expr)]) {
         let get = |key: &str| named.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        let image = get("image").is_some() && get("pattern").is_none();
+        if let Some(sv) = get("stretch") {
+            if !matches!(self.infer(sv).sort.as_str(), s if is_numeric(s) || s == ANY) {
+                self.err_at(
+                    sv.span,
+                    "E-SORT",
+                    format!(
+                        "{head} stretch: must be a number, how many times longer the pattern is \
+                         along the normal of its frame"
+                    ),
+                );
+            } else if matches!(&sv.kind, ExprKind::Num(s) if s.parse::<f64>().map(|x| x <= 0.0).unwrap_or(false)) {
+                self.err_at(
+                    sv.span,
+                    "E-ARG",
+                    format!("{head} stretch: must be more than 0 (25 = 25 times longer along the normal of the frame)"),
+                );
+            }
+            if image {
+                self.err_at(sv.span, "E-ARG", "`stretch:` applies to a pattern, not to an image".into());
+            }
+        }
+        if let Some(fv) = get("phase") {
+            let (ok, pay) = self.tex_arg_payload(fv);
+            if !ok || pay == Some(TEX_COLOUR) || matches!(&fv.kind, ExprKind::Vec(_)) {
+                self.err_at(
+                    fv.span,
+                    "E-SORT",
+                    format!("{head} phase: must be a scalar field or a number — it moves the bands, 1 for one whole band"),
+                );
+            }
+            let other = kind.and_then(|k| match &k.kind {
+                ExprKind::Name(id) if TEXTURE_PATTERNS.contains(&id.as_str()) && !PHASED.contains(&id.as_str()) => {
+                    Some(format!("`{id}`"))
+                }
+                _ => None,
+            });
+            if let Some(what) = image.then(|| "an image".to_string()).or(other) {
+                self.err_at(
+                    fv.span,
+                    "E-ARG",
+                    format!("`phase:` moves the bands of a `wave` or of `rings`; {what} has none"),
+                );
+            }
+        }
         if let Some(fv) = get("frame") {
             if !matches!(self.infer(fv).sort.as_str(), "Frame" | ANY) {
                 self.err_at(
@@ -10378,7 +10428,7 @@ impl Sem {
                     ),
                 );
             }
-            if get("image").is_some() && get("pattern").is_none() {
+            if image {
                 self.err_at(
                     fv.span,
                     "E-ARG",
@@ -10421,19 +10471,19 @@ impl Sem {
                     if !TEXTURE_PATTERNS.contains(&id.as_str()) {
                         self.err(
                             "E-ARG",
-                            format!("unknown pattern '{id}' (one of checker, dots, gradient, grid, noise, voronoi, wave)"),
+                            format!("unknown pattern '{id}' (one of checker, dots, gradient, grid, noise, rings, voronoi, wave)"),
                         );
                     }
                 }
                 _ => {
                     self.err(
                         "E-SORT",
-                        "pattern kind must be a bare name (checker, dots, gradient, grid, noise, voronoi, wave)".into(),
+                        "pattern kind must be a bare name (checker, dots, gradient, grid, noise, rings, voronoi, wave)".into(),
                     );
                 }
             }
         }
-        self.check_tex_scale_pitch("pattern", named);
+        self.check_tex_scale_pitch("pattern", pos.first(), named);
         Type::new(TEXTURE).with_facets([TEX_SCALAR])
     }
 
@@ -14317,7 +14367,9 @@ const TEX_COLOUR: &str = "TexColour";
 const TEX_TREE: &str = "TexTree";
 /// `checker.TEX_OPEN`: a Texture that only its annotation gives (AF-292).
 const TEX_OPEN: &str = "TexOpen";
-const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"];
+const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings"];
+/// The patterns with bands that `phase:` can move.
+const PHASED: &[&str] = &["wave", "rings"];
 
 // ===================== small helpers =====================
 

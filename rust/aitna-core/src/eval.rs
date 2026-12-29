@@ -5446,7 +5446,7 @@ impl<'a> Env<'a> {
                     };
                     (json!(d), f.to_string())
                 };
-                Ok(Val::Geo(Box::new(Geo::TextureDef {
+                let leaf = Geo::TextureDef {
                     image,
                     pattern,
                     scale,
@@ -5456,7 +5456,9 @@ impl<'a> Env<'a> {
                     decode,
                     filter,
                     frame: self.leaf_frame(head, g("frame"))?,
-                })))
+                    stretch: self.leaf_stretch(head, g("stretch"))?,
+                };
+                self.phased(head, leaf, named)
             }
             // `pattern(kind, scale:|pitch:)` (`_call_pattern`): the RAW `[0,1]` value of
             // a procedural pattern — the colourless texture leaf with an explicit
@@ -5474,7 +5476,8 @@ impl<'a> Env<'a> {
                     Some((_, e)) => json!(self.eval(e)?.as_f64()?),
                     None => Value::Null,
                 };
-                Ok(Val::Geo(Box::new(Geo::TextureDef {
+                let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+                let leaf = Geo::TextureDef {
                     image: Value::Null,
                     pattern,
                     scale,
@@ -5483,8 +5486,10 @@ impl<'a> Env<'a> {
                     pitch,
                     decode: Value::Null,
                     filter: "linear".to_string(),
-                    frame: self.leaf_frame(head, named.iter().find(|(n, _)| n == "frame").map(|(_, e)| e))?,
-                })))
+                    frame: self.leaf_frame(head, g("frame"))?,
+                    stretch: self.leaf_stretch(head, g("stretch"))?,
+                };
+                self.phased(head, leaf, named)
             }
             // `mix(a, b, mask: m)` (`_call_mix`): `TexOp { op: "mix", args: [a, b, m] }`.
             // A texture rides as its geo Value, a number as a float and a tuple as a
@@ -5529,6 +5534,29 @@ impl<'a> Env<'a> {
                  `part a = {other}(…)` and use `a` here"
             )),
             other => Err(format!("unsupported head '{other}'")),
+        }
+    }
+
+    /// `_phased`: `phase: f` of a leaf is the operation `TexOp { op: "phase", args: [leaf, f] }`.
+    fn phased(&mut self, head: &str, leaf: Geo, named: &[(String, Expr)]) -> Result<Val, String> {
+        let Some((_, e)) = named.iter().find(|(n, _)| n == "phase") else {
+            return Ok(Val::Geo(Box::new(leaf)));
+        };
+        let f = tex_arg(self.eval(e)?)?;
+        if f.is_array() {
+            return Err(format!("E-SORT: `{head} phase:` is a scalar field or a number"));
+        }
+        tex_op("phase", vec![serde_json::to_value(&leaf).map_err(|x| x.to_string())?, f])
+    }
+
+    /// `_leaf_stretch`: `stretch:` of a pattern leaf, 1 when the author states none.
+    fn leaf_stretch(&mut self, head: &str, e: Option<&Expr>) -> Result<f64, String> {
+        let Some(e) = e else { return Ok(1.0) };
+        let s = self.eval(e)?.as_f64()?;
+        if s > 0.0 && s.is_finite() {
+            Ok(s)
+        } else {
+            Err(format!("`{head} stretch:` must be more than 0"))
         }
     }
 

@@ -282,7 +282,8 @@ MATERIAL_UNIT_CHANS = {"transmission", "alpha", "flow"} | MATERIAL_SCALAR_TEX_CH
 MATERIAL_SCALAR_CHANS = {"emission_strength", "ior", "flow_width"}
 MATERIAL_TEX_CHANS = {"normal"}           # texture-only channels (normal map)
 # `texture` patterns (procedural) — bare enum words, like animate's mode words
-TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"}
+TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings"}
+PHASED = {"wave", "rings"}  # the patterns with bands that `phase:` can move
 # the enum words of an image leaf's `decode:` and `filter:` keys (texture-sort
 # plan §2.6, R6 / R15) — read literally, like `pattern:`'s value
 # Payload facets of the `Texture` sort (texture-sort plan §2.0, §2.5). A facet is
@@ -6068,13 +6069,35 @@ class Checker:
                          f"`{words[1]}`", v)
 
     def _check_tex_scale_pitch(self, e: A.Call, head: str) -> None:
-        """The `scale:`, `pitch:` and `frame:` rules of `texture(...)` and `pattern(...)`."""
+        """The rules of the numbers, the `frame:` and the `phase:` of `texture(...)` and
+        `pattern(...)`."""
+        image = "image" in e.named and "pattern" not in e.named
+        if "stretch" in e.named:
+            sv = e.named["stretch"]
+            if self.infer(sv).sort not in NUMERIC | {"Any"}:
+                self.err("E-SORT", f"{head} stretch: must be a number, how many times longer "
+                         "the pattern is along the normal of its frame", sv)
+            elif isinstance(sv, A.Num) and sv.val <= 0:
+                self.err("E-ARG", f"{head} stretch: must be more than 0 (25 = 25 times longer "
+                         "along the normal of the frame)", sv)
+            if image:
+                self.err("E-ARG", "`stretch:` applies to a pattern, not to an image", sv)
+        if "phase" in e.named:
+            fv = e.named["phase"]
+            ok, pay = self._tex_arg_payload(fv)
+            if not ok or pay == TEX_COLOUR or isinstance(fv, A.VecLit):
+                self.err("E-SORT", f"{head} phase: must be a scalar field or a number — it "
+                         "moves the bands, 1 for one whole band", fv)
+            kind = e.named.get("pattern") if head == "texture" else e.pos[0] if e.pos else None
+            if image or isinstance(kind, A.Name) and kind.id in TEXTURE_PATTERNS - PHASED:
+                self.err("E-ARG", "`phase:` moves the bands of a `wave` or of `rings`; "
+                         f"{'an image' if image else f'`{kind.id}`'} has none", fv)
         if "frame" in e.named:
             fv = e.named["frame"]
             if self.infer(fv).sort not in ("Frame", "Any"):
                 self.err("E-SORT", f"{head} frame: must be a Frame — the pattern changes along "
                          "its normal, e.g. `frame(normal: (0, 0, 1))`", fv)
-            if "image" in e.named and "pattern" not in e.named:
+            if image:
                 self.err("E-ARG", "`frame:` applies to a pattern: an image is flat, and `uv:` "
                          "on the finish projects it", fv)
         if "scale" in e.named and self.infer(e.named["scale"]).sort not in NUMERIC | {"Any"}:
@@ -6296,17 +6319,19 @@ class Checker:
                      f"mapping such as `uv:box`", st)
 
     def _check_frame_mapping(self, st: A.FinishStmt):
-        """A leaf with `frame:` is a field in space, and `uv:chart` reads a pattern
-        in 2-D, where a frame has no meaning. The walk is that of
+        """A leaf with `frame:` or `stretch:` is a field in space, and `uv:chart` reads a
+        pattern in 2-D, where neither has a meaning. The walk is that of
         `_check_pitch_mapping`."""
         if st.material is None or st.uv != "chart":
             return
-        leaf = self._pitch_leaf(st.material, 0, "frame")
-        if leaf is not None:
-            self.err("E-ARG",
-                     f"the `frame:` texture at line {leaf.line} is a field in space, but "
-                     f"`uv:chart` reads a pattern along the surface. Remove `frame:`, or "
-                     f"use `uv:box`", st)
+        for key in ("frame", "stretch"):
+            leaf = self._pitch_leaf(st.material, 0, key)
+            if leaf is not None:
+                self.err("E-ARG",
+                         f"the `{key}:` texture at line {leaf.line} is a field in space, but "
+                         f"`uv:chart` reads a pattern along the surface. Remove `{key}:`, or "
+                         f"use `uv:box`", st)
+                return
 
     def _chart_head(self, e, depth: int):
         if depth > 16:
@@ -6332,7 +6357,8 @@ class Checker:
             return None
         if isinstance(e, A.Call):
             if e.head in ("texture", "pattern"):
-                return e if key in e.named else None
+                return e if key in e.named else self._pitch_leaf(
+                    e.named.get("phase"), depth + 1, key)
             if e.head in ("material",) + TEX_OP_HEADS:
                 for a in list(e.pos) + list(e.named.values()):
                     hit = self._pitch_leaf(a, depth + 1, key)

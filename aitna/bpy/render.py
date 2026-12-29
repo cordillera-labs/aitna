@@ -526,8 +526,8 @@ def _tex_record(t, bdir=None):
         out = {"kind": pat, "scale": s, "colors": two}
     elif pat == "wave":
         out = {"kind": "wave", "scale": s / math.pi, "colors": two}
-    elif pat == "noise":
-        out = {"kind": "noise", "scale": s, "colors": two if len(cols) >= 2 else None}
+    elif pat in ("noise", "rings"):
+        out = {"kind": pat, "scale": s, "colors": two if len(cols) >= 2 else None}
     else:
         out = {"kind": "gradient", "scale": None, "colors": two if len(cols) >= 2 else None}
     rng = getattr(t, "range", None)
@@ -539,6 +539,8 @@ def _tex_record(t, bdir=None):
             out["range"] = [lo, hi]
     if t.frame is not None:
         out["frame"] = [list(v) for v in t.frame]
+    if t.stretch != 1.0:
+        out["stretch"] = t.stretch
     return out
 
 

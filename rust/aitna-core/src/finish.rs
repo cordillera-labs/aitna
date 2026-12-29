@@ -204,6 +204,9 @@ fn tex_info(t: &Value, base_dir: Option<&Path>) -> Value {
     if let Some(f) = t.get("frame").filter(|f| !f.is_null()) {
         out["frame"] = f.clone();
     }
+    if let Some(s) = t.get("stretch").and_then(Value::as_f64).filter(|s| *s != 1.0) {
+        out["stretch"] = json!(s);
+    }
     out
 }
 
@@ -256,7 +259,7 @@ fn leaf_info(t: &Value, base_dir: Option<&Path>) -> Value {
             // `scale:` means bands-across-the-region like every other pattern.
             "wave" => json!({"kind": "wave", "scale": s / std::f64::consts::PI,
                              "colors": two_tone}),
-            "noise" => json!({"kind": "noise", "scale": s,
+            "noise" | "rings" => json!({"kind": pat, "scale": s,
                               "colors": if colors.len() >= 2 { two_tone } else { Value::Null }}),
             // gradient rides the mapping node, so it has no Scale of its own;
             // an unrecognised pattern name lands here too, as it does in the

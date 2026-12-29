@@ -105,7 +105,7 @@ def _leaf_dict(t):
     return {"pattern": t.pattern, "scale": t.scale, "pitch": t.pitch,
             "colours": [list(c) for c in (t.colours or [])],
             "range": list(t.range) if t.range is not None else None,
-            "image": t.image, "frame": t.frame}
+            "image": t.image, "frame": t.frame, "stretch": t.stretch}
 
 
 def tree_of(t, bdir, load_image, decode="srgb"):
@@ -128,8 +128,8 @@ def tree_of(t, bdir, load_image, decode="srgb"):
     if isinstance(t, (tuple, list)) and len(t) == 3:
         return ("const", [float(c) for c in t])
     if isinstance(t, G.TexOp):
-        if t.op in ("mix", "mul", "add", "sub"):
-            dec = ["linear" if (t.op == "mix" and i == 2) else decode
+        if t.op in ("mix", "mul", "add", "sub", "phase"):
+            dec = ["linear" if (t.op, i) in (("mix", 2), ("phase", 1)) else decode
                    for i in range(len(t.args))]
             return (t.op,) + tuple(tree_of(a, bdir, load_image, d)
                                    for a, d in zip(t.args, dec))
@@ -158,7 +158,7 @@ def _walk(node):
 def auto_resolution(spec) -> int:
     """`texbake::auto_resolution`."""
     per = {"noise": 48.0, "wave": 48.0, "grid": 40.0, "dots": 40.0,
-           "voronoi": 40.0}.get(spec["kind"], 28.0)
+           "voronoi": 40.0, "rings": 48.0}.get(spec["kind"], 28.0)
     need = max(math.ceil(spec["scale"] * per), TILE_PX)
     n = int(min(need, AUTO_MAX_PX))
     p = 1
@@ -189,9 +189,10 @@ def density(node, span) -> float:
         if n[0] == "leaf":
             spec = n[1]
             per = {"noise": 48.0, "wave": 48.0, "grid": 40.0, "dots": 40.0,
-                   "voronoi": 40.0}.get(spec["kind"], 28.0)
+                   "voronoi": 40.0, "rings": 48.0}.get(spec["kind"], 28.0)
             rep = (1.0 / max(spec["scale"], 1e-12) if spec.get("metric")
                    else shortest / max(spec["scale"], 1e-12))
+            rep *= min(1.0, spec.get("stretch", 1.0))
             d = max(d, per / max(rep, 1e-9))
         elif n[0] == "image":
             d = max(d, max(n[1].w, n[1].h) / max(shortest, 1e-9))
