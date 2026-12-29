@@ -2073,25 +2073,33 @@ impl TexNode {
     /// operations of the tree act point by point, so the tree is then a
     /// function of `t` alone.
     pub fn strip_scale(&self) -> Option<f64> {
-        self.strip_layout().map(|(scale, _)| scale)
+        self.strip_layout().map(|(scale, _, _)| scale)
     }
 
-    /// PROTOTYPE. The repeat count of the common period of every wave, and the
-    /// texels that hold the finest wave over that period.
-    pub fn strip_layout(&self) -> Option<(f64, u32)> {
-        fn walk(n: &TexNode, scales: &mut Vec<f64>) -> bool {
+    /// PROTOTYPE. The repeat count of the common period of every leaf, the texels
+    /// that hold the finest wave over that period, and the rows. A `noise` leaf
+    /// makes the store a 2-D TILE: its value is then the 2-D reading, and not the
+    /// solid one.
+    pub fn strip_layout(&self) -> Option<(f64, u32, u32)> {
+        fn walk(n: &TexNode, scales: &mut Vec<f64>, cells: &mut Vec<f64>) -> bool {
             match n {
                 TexNode::Const(_) => true,
                 TexNode::Image(..) => false,
                 TexNode::Leaf(s) => {
-                    scales.push(s.scale);
-                    s.kind == Kind::Wave && s.metric
+                    match s.kind {
+                        Kind::Wave => scales.push(s.scale * WAVE_CYCLES),
+                        _ => cells.push(s.scale),
+                    }
+                    matches!(s.kind, Kind::Wave | Kind::Noise) && s.metric
                 }
-                _ => n.children().into_iter().all(|c| walk(c, scales)),
+                _ => n.children().into_iter().all(|c| walk(c, scales, cells)),
             }
         }
-        let mut scales = Vec::new();
-        if !walk(self, &mut scales) || scales.is_empty() {
+        let (mut scales, mut cells) = (Vec::new(), Vec::new());
+        if !walk(self, &mut scales, &mut cells) || scales.is_empty() {
+            return None;
+        }
+        if !cells.is_empty() && std::env::var_os("AITNA_TILE").is_none() {
             return None;
         }
         let low = scales.iter().copied().fold(f64::INFINITY, f64::min);
@@ -2102,12 +2110,41 @@ impl TexNode {
             if most * 4.0 > 4096.0 {
                 return None;
             }
-            if scales.iter().all(|s| (s / base - (s / base).round()).abs() < 1e-6) {
+            if scales.iter().all(|s| (s / base - (s / base).round()).abs() < 1e-6)
+                && cells.iter().all(|s| (s / base - (s / base).round()).abs() < 0.02 * s / base) {
                 let px = if most < 1.5 { STRIP_PX } else { (most as u32 * 8).next_power_of_two().clamp(STRIP_PX, 4096) };
-                return Some((base, px));
+                let rows = if !cells.is_empty() {
+                    let c = cells.iter().copied().fold(0.0, f64::max) / base;
+                    ((c * 32.0) as u32).next_power_of_two().clamp(128, 1024)
+                } else if px == STRIP_PX { px } else { 4 };
+                return Some((base / WAVE_CYCLES, px, rows));
             }
         }
         None
+    }
+
+    /// The tree on the unit square of its strip or tile.
+    fn on_tile(&self, scale: f64) -> TexNode {
+        let b = |n: &TexNode| Box::new(n.on_tile(scale));
+        match self {
+            TexNode::Leaf(s) => {
+                let mut s = s.clone();
+                s.scale *= strip_period_m(scale);
+                if s.kind != Kind::Wave {
+                    s.scale = s.scale.round();
+                    s.period = s.scale as i32;
+                }
+                TexNode::Leaf(s)
+            }
+            TexNode::Const(_) | TexNode::Image(..) => self.clone(),
+            TexNode::Mix(x, y, m) => TexNode::Mix(b(x), b(y), b(m)),
+            TexNode::Mul(x, y) => TexNode::Mul(b(x), b(y)),
+            TexNode::Add(x, y) => TexNode::Add(b(x), b(y)),
+            TexNode::Sub(x, y) => TexNode::Sub(b(x), b(y)),
+            TexNode::Smoothstep(t, lo, hi) => TexNode::Smoothstep(b(t), *lo, *hi),
+            TexNode::Clamp(t, lo, hi) => TexNode::Clamp(b(t), *lo, *hi),
+            TexNode::Remap(t, lo, hi) => TexNode::Remap(b(t), *lo, *hi),
+        }
     }
 }
 
@@ -2116,92 +2153,62 @@ pub fn strip_period_m(scale: f64) -> f64 {
     1.0 / (scale * WAVE_CYCLES)
 }
 
-/// The tree of a strip at the strip coordinate `t`: the point of `X`-position
-/// `t / (scale · WAVE_CYCLES)` metres.
-fn strip_eval(node: &TexNode, scale: f64, t: f64) -> [f64; 3] {
-    sample_node_at(
-        node,
-        &Sample {
-            uv: [0.0, 0.0],
-            puv: [0.0, 0.0],
-            solid: Some(SolidAt {
-                p: [strip_period_m(scale) * t, 0.0, 0.0],
-                lo: [0.0; 3],
-                span: [1.0; 3],
-            }),
-        },
-    )
+fn tile_px(nodes: &[Option<&TexNode>]) -> (u32, u32) {
+    nodes.iter().flatten().filter_map(|n| n.strip_layout()).fold((STRIP_PX, 4), |a, l| (a.0.max(l.1), a.1.max(l.2)))
 }
 
-/// A strip raster: `STRIP_PX` texels along `t`, all rows equal, from `f(t)`
-/// averaged over [`STRIP_SUBSAMPLES`] sub-samples. A colour slot writes sRGB.
-fn bake_strip_with(px: u32, color: bool, f: impl Fn(f64) -> [f64; 3]) -> Image {
-    let n = px as usize;
-    let rows = if px == STRIP_PX { n } else { 4 };
-    let mut row = Vec::with_capacity(n * 3);
-    for i in 0..n {
-        let mut acc = [0.0f64; 3];
-        for s in 0..STRIP_SUBSAMPLES {
-            let t = (i as f64 + (f64::from(s) + 0.5) / f64::from(STRIP_SUBSAMPLES)) / n as f64;
-            let c = f(t);
-            for k in 0..3 {
-                acc[k] += c[k];
+fn bake_tile_with(px: (u32, u32), color: bool, f: impl Fn(f64, f64) -> [f64; 3]) -> Image {
+    let mut rgb = Vec::with_capacity((px.0 * px.1 * 3) as usize);
+    for j in 0..px.1 {
+        for i in 0..px.0 {
+            let mut acc = [0.0f64; 3];
+            for s in 0..STRIP_SUBSAMPLES {
+                let t = (f64::from(i) + (f64::from(s) + 0.5) / f64::from(STRIP_SUBSAMPLES)) / f64::from(px.0);
+                let c = f(t, (f64::from(j) + 0.5) / f64::from(px.1));
+                for k in 0..3 {
+                    acc[k] += c[k];
+                }
+            }
+            for c in acc {
+                let v = c / f64::from(STRIP_SUBSAMPLES);
+                rgb.push(if color { srgb(v) } else { linear8(v) });
             }
         }
-        for c in acc {
-            let v = c / f64::from(STRIP_SUBSAMPLES);
-            row.push(if color { srgb(v) } else { linear8(v) });
-        }
     }
-    let mut rgb = Vec::with_capacity(n * rows * 3);
-    for _ in 0..rows {
-        rgb.extend_from_slice(&row);
-    }
-    Image {
-        w: px,
-        h: rows as u32,
-        rgb,
-    }
+    Image { w: px.0, h: px.1, rgb }
 }
 
 /// The strip of a colour or scalar tree (see [`TexNode::strip_scale`]).
 pub fn bake_strip(node: &TexNode, scale: f64, color: bool) -> Image {
-    bake_strip_with(node.strip_layout().map_or(STRIP_PX, |l| l.1), color, |t| strip_eval(node, scale, t))
+    let n = node.on_tile(scale);
+    bake_tile_with(tile_px(&[Some(node)]), color, |x, y| sample_node(&n, x, y))
 }
 
 /// The strip of the packed metallic-roughness texture: G is the luminance of
 /// `rough`, B the luminance of `metal`, and a channel with no tree writes 1.0.
 pub fn bake_strip_mr(rough: Option<&TexNode>, metal: Option<&TexNode>, scale: f64) -> Image {
-    let l = |n: Option<&TexNode>, t: f64| n.map_or(1.0, |n| luminance(strip_eval(n, scale, t)));
-    bake_strip_with([rough, metal].into_iter().flatten().filter_map(|n| n.strip_layout()).map(|l| l.1).max().unwrap_or(STRIP_PX), false, |t| [0.0, l(rough, t), l(metal, t)])
+    let (r, m) = (rough.map(|n| n.on_tile(scale)), metal.map(|n| n.on_tile(scale)));
+    let l = |n: &Option<TexNode>, x, y| n.as_ref().map_or(1.0, |n| luminance(sample_node(n, x, y)));
+    bake_tile_with(tile_px(&[rough, metal]), false, |x, y| [0.0, l(&r, x, y), l(&m, x, y)])
 }
 
-/// The normal-map strip of a height tree. The tangent is `+u`, which is `+X`
-/// along the strip; the slope across the strip is zero. The slope along `u` is
-/// per metre of `X`: the central difference of the height over ½ texel each
-/// way, divided by the length of that span in metres ([`BUMP_RELIEF_M`]).
+/// The normal map of a height tree on its strip or tile.
 pub fn bake_strip_normal(node: &TexNode, scale: f64) -> Image {
-    let px = node.strip_layout().map_or(STRIP_PX, |l| l.1);
-    let n = px as usize;
-    let rows = if px == STRIP_PX { n } else { 4 };
-    let e = 0.5 / n as f64;
+    let px = tile_px(&[Some(node)]);
     let m = strip_period_m(scale);
-    let h = |t: f64| luminance(strip_eval(node, scale, t));
-    let mut row = Vec::with_capacity(n * 3);
-    for i in 0..n {
-        let t = (i as f64 + 0.5) / n as f64;
-        let dh = (h(t + e) - h(t - e)) / (2.0 * e);
-        row.extend_from_slice(&normal_rgb(slope_of(dh, m), 0.0));
+    let n = node.on_tile(scale);
+    let h = |x: f64, y: f64| luminance(sample_node(&n, x, y));
+    let (ex, ey) = (0.5 / f64::from(px.0), 0.5 / f64::from(px.1));
+    let mut rgb = Vec::new();
+    for j in 0..px.1 {
+        for i in 0..px.0 {
+            let (x, y) = ((f64::from(i) + 0.5) / f64::from(px.0), (f64::from(j) + 0.5) / f64::from(px.1));
+            let dx = (h(x + ex, y) - h(x - ex, y)) / (2.0 * ex);
+            let dy = (h(x, y + ey) - h(x, y - ey)) / (2.0 * ey);
+            rgb.extend_from_slice(&normal_rgb(slope_of(dx, m), slope_of(dy, m)));
+        }
     }
-    let mut rgb = Vec::with_capacity(n * rows * 3);
-    for _ in 0..rows {
-        rgb.extend_from_slice(&row);
-    }
-    Image {
-        w: px,
-        h: rows as u32,
-        rgb,
-    }
+    Image { w: px.0, h: px.1, rgb }
 }
 
 /// The direction in a face, perpendicular to `X`, that the strip's `v` runs
