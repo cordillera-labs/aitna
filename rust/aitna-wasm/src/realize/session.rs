@@ -560,11 +560,11 @@ impl BuildSession {
                 .get_or_insert_with(|| Motion::new(&a, ir, n, PREVIEW_KEYS));
             let tracks =
                 aitna_core::anim::channel_tracks_shared(&a, &self.path, n, ir, &mut motion.memo);
-            Ok(match tracks.map(|mut t| {
-                motion.add_jumps(&mut t);
-                t
-            }) {
-                Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
+            Ok(match tracks {
+                Ok(mut t) => {
+                    motion.add_jumps(&mut t);
+                    t.browser_json().map_err(|e| JsError::new(&e.to_string()))?
+                }
                 Err(msg) => serde_json::json!({ "error": msg }),
             })
         })
