@@ -1665,7 +1665,9 @@ def test_instance_records_solar_field():
     a = ir.compile_ir(sd, {}, program=nodes, base_dir=PROGRAMS,
                       source="solar_concentrator.aitna", instance_records=True)
     by_path = {r.path: r for r in a.instance_records}
-    field = [r for r in a.instance_records if r.path.startswith("heliostat_field")]
+    # a copy of the facet grid inside a reflector has its own record; it is not a mirror
+    field = [r for r in a.instance_records if r.path.startswith("heliostat_field")
+             and (r.provider == "map" or r.callee == "heliostat")]
     _check("solar: one record per realized copy (3 rows + 36 mirrors)",
            len(field) == 39, len(field))
 
@@ -1700,22 +1702,22 @@ def test_instance_records_solar_field():
            args.get("row_index") == 1.0 and args.get("sector_index") == 5.0,
            args)
     _check("solar: the argument bindings carry the shared driver and geometry",
-           args.get("mirror_count") == 12.0 and args.get("inner_radius") == 2.45
-           and args.get("row_pitch") == 1.05, args)
+           args.get("mirror_count") == 12.0 and args.get("solar_drive") == -0.82
+           and args.get("inner_radius", 0) > 2 and args.get("row_pitch", 0) > 1, args)
 
     # the ring-generated frame: row 1 sits at inner_radius + 1 * row_pitch, and
-    # sector 5 of 12 is 150° around it.
-    radius = 2.45 + 1 * 1.05
-    ang = 5 * 2 * math.pi / 12
+    # sector 5 of 12 is 165° around it (the ring starts at half a sector).
+    radius = args.get("inner_radius", 0) + 1 * args.get("row_pitch", 0)
+    ang = (5 + 0.5) * 2 * math.pi / 12
     _check("solar: the generated frame is the ring's own placement",
            sel is not None and _vec_close(
                sel.frame_origin, (radius * math.cos(ang), radius * math.sin(ang), 0.0)),
            sel.frame_origin if sel else None)
 
     # …and that frame IS the pose the realized part carries.
-    pedestal = a.part("heliostat_field::1__5__pedestal")
-    _check("solar: the selected copy's part exists", pedestal is not None)
-    frames = _xf_frames(pedestal.geo) if pedestal is not None else []
+    drive_head = a.part("heliostat_field::1__5__drive_head")
+    _check("solar: the selected copy's part exists", drive_head is not None)
+    frames = _xf_frames(drive_head.geo) if drive_head is not None else []
     _check("solar: the record's placement matches the realized placement",
            sel is not None and any(
                _vec_close(o, sel.placement_origin) and _vec_close(r, sel.placement_right)

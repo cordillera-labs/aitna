@@ -10,6 +10,24 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-12-28 — `solar_concentrator` as a showcase (branch `feat/solar-concentrator-showcase`)
+
+The mirror field keeps its idea and its `drive`, and it is now a solar plant at 1:10 with 12
+params. `rust/aitna-cli/tests/solar_concentrator.rs` reflects the sun on each facet of the exported
+GLB and asks that the ray enters the receiver. AF-100 to AF-109 and AF-190 file what the asset exposed.
+With #83 the first frame in the browser takes 0.7 s, and the asset moves after 0.9 s (AF-101 and
+AF-190, both fixed). Open, for a ruling: AF-106 and AF-108. **AF-100** is the cheap one to fix
+first: `max(a, b, c)` drops `c` with no message.
+
+## 2026-12-28 — `iris_hatch` as a showcase asset (branch `feat/iris-hatch-showcase`)
+
+A powered iris on the mechanism library. `rust/aitna-cli/tests/iris_hatch.rs` measures the
+seal, the free hole, the pins in their slots and the blade clearance, and reviews random
+settings (`AITNA_IRIS_SETTINGS=200` for the long run). Open: AF-120, AF-122 to AF-129 and AF-180 to AF-183. **AF-123**
+decides the first frame of each asset that stamps a rigged unit: 1.0 s without the
+animation compiles, several seconds with them. Next: make the glass cover (`cover: 2`)
+the default. AF-121 kept it out, and that defect is fixed.
+
 ## 2026-12-28 — the hexapod as a showcase (branch `feat/hexapod-showcase`)
 
 `aitna/eval/programs/hexapod.aitna` is rebuilt: solved leg kinematics, two library rams per

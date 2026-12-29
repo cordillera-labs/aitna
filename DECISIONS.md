@@ -5476,11 +5476,13 @@ no threshold on the sampled motion (AF-112).
   line through it is nearer to the curve.
 - `hash` and `rand` are noise, so they note nothing.
 
-The largest error of eleven assets, in % of their size, against a clip with 240 keys per
+The largest error of the twelve assets that change, in % of their size, against a clip with 240 keys per
 second: `belt_curve` 91 to 2.3, `cleat_belt` 51 to 0, `orbital_dock` 41 to 0.04,
 `conveyor_straight` 41 to 0, `gantry_dolly` 40 to 0.005, `block_and_tackle` 79 to 0.8,
 `planetary_gearbox` 15 to 0, `conveyor_tee` 15 to 0, `hexapod` 10 to 0.008, `conveyor_curved`
-7.7 to 0.9, `radar_sentry` 0.004 to 0. The other 97 animated assets export the same bytes.
+7.7 to 0.9, `solar_concentrator` 0.39 to 0.06 (from the 30° rule), `radar_sentry` 0.004 to 0.
+The other 97 of 109 animated assets export the same bytes. The search costs under 1.5 s for
+each asset but `block_and_tackle`, which goes from 0.1 s to 3 s: 13 links on one rail.
 
 ## The kernel's own output skips the crossing test, and a review rule reports it (RATIFIED by Alex 2026-12-28)
 
