@@ -662,9 +662,19 @@ pub fn bevel(
         let ne = run((g0 + 1) % n, g1);
         let i_s = at!(corners[cyc[g0]].region, v);
         let i_e = at!(corners[cyc[(g0 + 1) % n]].region, v);
+        // each edge from `v`: its direction, and the normals of its two faces from a0 to b0
+        let edge = |g: usize| {
+            let normal = |k: usize| r.regions[corners[cyc[k % n]].region as usize].normal;
+            let next = r.pos[corners[cyc[g]].next as usize];
+            (unit(sub(next, r.pos[v as usize])), normal(g), normal(g + 1))
+        };
+        let ((d0, n00, n01), (d1, n11, n10)) = (edge(g0), edge(g1));
+        let sides = [(d0, n00, n01), (d1, n10, n11)];
         let mut ring = vec![i_s];
         for k in 1..segs {
-            let p = arc_point(a0, b0, ns, ne, k as f64 / segs as f64);
+            let t = k as f64 / segs as f64;
+            let p = mitre_point(a0, b0, r.pos[v as usize], &sides, t)
+                .unwrap_or_else(|| arc_point(a0, b0, ns, ne, t));
             out.pos.push(p);
             ring.push((out.pos.len() - 1) as u32);
         }
@@ -1426,6 +1436,30 @@ fn emit_poly(out: &mut Mesh, loop_: &[u32]) {
     if lp.len() >= 3 {
         out.face(&lp);
     }
+}
+
+/// The profile at a corner `v` where TWO cut edges meet and each other edge stays sharp. It
+/// goes from `p0` to `p1`, and it is on the arc of each edge: the point of that arc, moved
+/// along the edge to the plane of `p0`, `p1` and `v`, where the two cuts meet. The two edges
+/// give one point when their angles are equal, and the profile is the mean of the two else.
+/// `None` when an edge lies in that plane.
+fn mitre_point(p0: Vec3, p1: Vec3, v: Vec3, edges: &[(Vec3, Vec3, Vec3); 2], t: f64) -> Option<Vec3> {
+    let plane = cross(sub(p1, p0), sub(v, p0));
+    let area = norm(plane);
+    if area <= 1e-9 * norm(sub(p1, p0)) * norm(sub(v, p0)) {
+        return None;
+    }
+    let plane = muls(plane, 1.0 / area);
+    let mut sum = [0.0; 3];
+    for &(dir, n0, n1) in edges {
+        let slope = dot(dir, plane);
+        if slope.abs() < 1e-3 {
+            return None;
+        }
+        let p = arc_point(p0, p1, n0, n1, t);
+        sum = add(sum, sub(p, muls(dir, dot(sub(p, p0), plane) / slope)));
+    }
+    Some(muls(sum, 0.5))
 }
 
 /// A point on the profile, at parameter `t` from `p0` to `p1`.

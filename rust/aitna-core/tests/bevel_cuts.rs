@@ -138,3 +138,42 @@ fn a_group_of_edges_is_one_selector() {
     let err = build("post |> bevel(group([post]), radius: 0.05)").unwrap_err();
     assert!(err.contains("cuts the edges of a solid"), "{err}");
 }
+
+/// Two rounded edges that meet at a corner whose third edge stays sharp meet in a mitre, so
+/// each height of a rounded rim has the plan of the solid, moved in by one distance (AF-250).
+/// The control is a box with ALL its edges rounded, whose corners are balls.
+#[test]
+fn a_rounded_rim_meets_in_a_mitre_at_a_sharp_corner() {
+    let box_plan = [[0.0, 0.0], [0.9, 0.0], [0.9, 0.2], [0.0, 0.2]];
+    let wedge = [[0.0, 0.0], [1.0, 0.0], [0.2, 0.5]];
+    let penta: Vec<[f64; 2]> = (0..5).map(|k| (k as f64 * std::f64::consts::TAU / 5.0).sin_cos()).map(|(s, c)| [0.3 * c, 0.3 * s]).collect();
+    let rim = "∂ (planar(normal: (0, 0, 1)) on s)";
+    for (solid, plan, cut, r, n) in [
+        ("post", &box_plan[..], format!("round({rim}, radius: 0.05)"), 0.05, 4),
+        ("extrude(polygon([(0, 0), (1, 0), (0.2, 0.5)]), 0.2)", &wedge[..], format!("round({rim}, radius: 0.05)"), 0.05, 4),
+        ("prism(5, 0.3, 0.2)", &penta[..], format!("round({rim}, radius: 0.03)"), 0.03, 4),
+        ("post", &box_plan[..], format!("bevel({rim}, radius: 0.05, segments: 3)"), 0.05, 3),
+    ] {
+        // the plan moved in by d: A − P d + d² Σ cot(θ/2)
+        let (mut a, mut p, mut c) = (0.0, 0.0, 0.0);
+        for k in 0..plan.len() {
+            let [u, v, w] = [k, k + 1, k + 2].map(|i| plan[i % plan.len()]);
+            let (e, f) = ([v[0] - u[0], v[1] - u[1]], [w[0] - v[0], w[1] - v[1]]);
+            a += (u[0] * v[1] - u[1] * v[0]) / 2.0;
+            p += e[0].hypot(e[1]);
+            c += ((e[0] * f[1] - e[1] * f[0]).atan2(e[0] * f[0] + e[1] * f[1]) / 2.0).tan();
+        }
+        let plan_at = |d: f64| a - p * d + c * d * d;
+        let mut want = a * (0.2 - r);
+        for k in 0..n {
+            let at = |k: i32| (f64::from(k) * std::f64::consts::FRAC_PI_2 / f64::from(n)).sin_cos();
+            let ((s0, c0), (s1, c1)) = (at(k), at(k + 1));
+            let (d0, d1) = (r * (1.0 - c0), r * (1.0 - c1));
+            want += r * (s1 - s0) * (plan_at(d0) + 4.0 * plan_at((d0 + d1) / 2.0) + plan_at(d1)) / 6.0;
+        }
+        let got = build(&format!("{solid} |> {}", cut.replace("on s)", &format!("on ({solid}))")))).unwrap().signed_volume();
+        assert!((got - want).abs() < 1e-7, "{solid} |> {cut}: volume {got}, want {want}");
+    }
+    let all = build("post |> round(0.05)").unwrap().signed_volume();
+    assert!((all - 0.0331484).abs() < 1e-7, "all the edges: {all}");
+}

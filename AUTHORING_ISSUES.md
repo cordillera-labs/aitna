@@ -4091,3 +4091,31 @@ it. Both kernels found the selected edge on the TURNED solid, and compared its f
 author wrote for the solid before the turn. The same occurred for `edges(s, direction: …)`. The filter now
 goes through the pose with the solid. No corpus asset changed: each one only moves after such a bevel.
 `edge_selectors.rs` and `test_geo.py::test_edge_selectors` hold the volume that each cut removes.
+
+---
+
+## AF-250 — a rounded rim bulged at each corner whose third edge stays sharp (Rust only)
+
+**Kind:** wrong geometry, small and silent · found with AF-218 (2026-12-28)
+
+**STATUS — FIXED (2026-12-28).** In `s |> round(∂ top, radius: r)` two rounded edges meet at a corner, and the
+vertical edge stays sharp. The two arcs must meet in a mitre, so the profile at the corner is an arc stretched by
+`1 / sin(θ/2)`. The port put a circular arc there. A box of 1 × 0.2 × 0.2 with r 0.05 had a volume of 0.0387648, and
+the exact value is 0.0386475, which Blender has. The port now takes the arc of each edge and moves each point along
+the edge to the plane of the corner (`bevel.rs::mitre_point`). `bevel_cuts.rs` holds the exact volume of a box, a
+wedge and a prism. 14 corpus assets move, 12 of them by less than 2e-5 of their size.
+
+---
+
+## AF-251 — Blender rounds an edge that is not at 90° with a curve that is not an arc
+
+**Kind:** wrong geometry in the reference, small and silent · found with AF-250 (2026-12-28)
+
+**STATUS — OPEN, untriaged.** `extrude(polygon([(0, 0), (1, 0), (0.2, 0.5)]), 0.3)` with its three vertical edges
+rounded by 0.04 has angles of 68°, 32° and 80°. The arc that is tangent to both faces 0.04 from the edge, in 4 steps,
+gives a volume of 0.0746740. The port has that value. Blender has 0.0747249. `bmesh.ops.bevel` stretches a quarter
+circle into the angle, so its curve is a piece of an ellipse. The spec says "an exact arc", so the port is right.
+
+**Proposed fix.** Give `bmesh.ops.bevel` a custom profile for each angle, or move the new vertices of each strip onto
+the arc after the cut. Say in the cheatsheet that `radius:` is the distance along each face: it is the radius of
+the arc at 90° only.
