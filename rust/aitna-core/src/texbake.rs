@@ -1864,8 +1864,8 @@ pub fn bake_node(node: &TexNode, px: u32, color: bool) -> Image {
     bake_with(px, color, |x, y| sample_node(node, x, y))
 }
 
-/// The packed metallic-roughness cell of two textures: G is the roughness and B the metallic, each the
-/// luminance `L` of its tree's triple. A channel with no tree writes 1.0.
+/// The packed metallic-roughness cell of two textures: G is the roughness and
+/// B the metallic, each the luminance `L` of its tree's triple. A channel with no tree writes 1.0.
 pub fn bake_mr_nodes(rough: Option<&TexNode>, metal: Option<&TexNode>, px: u32) -> Image {
     let r = rough.map(|n| move |x: f64, y: f64| sample_node(n, x, y));
     let m = metal.map(|n| move |x: f64, y: f64| sample_node(n, x, y));
@@ -1908,8 +1908,8 @@ pub fn bake_mr_nodes_tile(rough: Option<&TexNode>, metal: Option<&TexNode>, px: 
     bake_mr_with(r, m, px)
 }
 
-/// The normal-map tile of a height texture. The height `h(u, v)` is read at `v = 1 − (j + ½)/px`, and the bitangent is `+v`, up the image, as a
-/// glTF importer builds it. `unit_m` is the length in metres of one unit of
+/// The normal-map tile of a height texture. The height `h(u, v)` is read at
+/// `v = 1 − (j + ½)/px`, and the bitangent is `+v`, up the image, as a glTF importer builds it. `unit_m` is the length in metres of one unit of
 /// the tile coordinate, so the slope is per metre ([`BUMP_RELIEF_M`]).
 pub fn bake_normal_tile(node: &TexNode, px: u32, unit_m: f64) -> Image {
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
