@@ -1,8 +1,11 @@
 # Plan — symmetry as language machinery: path domains, lattices, bonds, phase
 
 **Date:** 2026-07-26 · **Revised:** 2026-12-29, measured again at `4c549167`
-**Status:** READY FOR A RULING, target release 0.3. Nothing here is ratified. "Rulings" below
-lists the seven decisions that the user makes. Each other question has an answer in its Part.
+**Status:** READY FOR A RULING, target release 0.3. Nothing here is ratified. On 2026-12-29 the
+user found the first recommendations fine "if we don't actually need the keywords", and asked that
+the plan cover "all the useful glide wallpaper and frieze groups". So R3, R4 and Part F are
+revised, and Part H is new. "Rulings" below
+lists the decisions that the user makes. Each other question has an answer in its Part.
 
 **The thesis.** The *surface* vocabulary is the artistic name people actually ask
 for — `bond:running`, `dist:hex`, `herringbone`, `scales`, `glide`, `phase:wave`.
@@ -26,7 +29,7 @@ other documents cite them.
 lands, or to `DEFERRED.md` with a trigger.
 
 **Files beside this plan** are in [attachments/2026-07-26-symmetry/](attachments/2026-07-26-symmetry/): six example assets that build today, and the
-scripts behind each number here. `round/` holds the twelve programs of §0.2, as written.
+scripts behind each number here. `round/` holds the twelve programs of §0.2, as written, and `groups24.png` is the picture of the 24 groups.
 
 ---
 
@@ -36,11 +39,14 @@ scripts behind each number here. `round/` holds the twelve programs of §0.2, as
 |---|---|---|---|
 | R1 | Four pieces of code frame a path, and they disagree. Unify them? | Yes: the law of `sweep` for all. `travel` and `path @ t` change their roll, and the rig goldens change | G.1 |
 | R2 | How does a layout follow a path? | `linear(count: 12) along seam of { … }`. A copy has +X along the path, +Y to the left, +Z up | A |
-| R3 | How does a layout stagger its rows? | `grid(…, bond: running)`, and `hex`, `herringbone`, `basket`. An odd row has one copy fewer | C |
-| R4 | Do `glide:` and `turn:` become words? | No. The cycle `of [right, left]` says it today. This changes the ruling of 2026-07-26 that `turn:half` is in | B |
+| R3, revised | How does an author write a pattern by its group? | ONE argument on the layouts that exist: `grid(rows: 6, cols: 8, gap: 0.1, symmetry: p4g) of { leaf }` and `linear(count: 20, symmetry: p2mg) along rim of { leaf }`. The 17 and the 7 standard names | H |
+| R4, revised | Which plain words remain? | `bond: running`, `herringbone` and `basket`, because each one also fits a tile. `hex` becomes a lattice of `gap:`. No `glide:`, no `turn:`: this changes the ruling of 2026-07-26 that `turn:half` is in | B, C, H.4 |
 | R5 | Does `phase:` become an argument? | Yes, as an angle per copy, but LAST: authors write phases correctly by hand | D |
 | R6 | How does an author write a coil spring? | A path constructor: `helix(radius: 0.1, pitch: 0.03, turns: 5)` | G.3 |
-| R7 | The order, and what leaves this plan | Frame law and `along`, then `bond:`, `helix`, woven bonds, `phase:`. Heights go to the field plan, `layers:` is parked | Slices |
+| R7, revised | The order, and what leaves this plan | Frame law and `along`; `symmetry:`; marks; `helix`; bonds; `phase:`. Heights and patterns as textures go to the field plan | Slices |
+| R8, new | What may a mark be? | Any flat region, turned, mirrored and laid out in any way. Today it is a `disc` or a `quad` | F |
+| R9, new | How does a row fit a given length? | `linear(offset: 0.05) along edge` with NO `count:` takes the nearest whole number of steps and stretches them. Today both checkers accept it and no kernel builds it | H.5 |
+| R10, new | Colours that swap, and strands that cross | Not in 0.3 as syntax. Both are one sign for each map of the group, so the core holds them now | H.5 |
 
 ---
 
@@ -227,6 +233,8 @@ also wrong for its own example: `hanging_chain` turns by a QUARTER.
   sign or a fixed angle, and it writes the list. It fires on `hanging_chain` today.
 - **The cheatsheet gets one line:** "`scale((-1, 1, 1))` makes ONE mirrored copy".
 - **`shift: half`** is not a separate argument. `bond: running` is that shift.
+- A list says a glide. For the other groups the list grows to 12 entries with a hand-made shift in
+  each, and Part H replaces it with a name.
 
 | Question | Answer |
 |---|---|
@@ -239,7 +247,6 @@ also wrong for its own example: `hanging_chain` turns by a QUARTER.
 
 ```aitna
 part bricks = grid(rows: 9, cols: 6, gap: (0.225, 0.075), bond: running) of { brick }
-part cells  = grid(rows: 7, cols: 9, gap: 0.1, bond: hex) of { cell }
 part floor  = grid(rows: 8, cols: 8, gap: (0.20, 0.05), bond: herringbone) of { plank }
 ```
 
@@ -248,7 +255,8 @@ So `bond:` saves lines and gives the compiler the lattice. It does not remove an
 authors make. The hexagonal case is harder by hand (`√3 / 2`, and a turn of each cell), and no
 brief of the round tested it.
 
-- **C.1, `dist: hex`**, on `scatter`, `panel` and `fracture` lands with `bond: hex`.
+- **`bond: hex` is withdrawn.** It is a lattice, not a bond (Part H.3): `lattice: hex` gives it.
+- **C.1, `dist: hex`**, on `scatter`, `panel` and `fracture` lands with that lattice.
 - **C.3, `layers:` and `pack:`**: PARKED. Trigger: an asset that needs a space frame. `connect`
   already draws the struts. When it lands, the refusal of a 3-tuple `gap:` becomes conditional: a
   2-tuple without `layers:`, a 3-tuple with it. Do not delete the refusal.
@@ -256,7 +264,7 @@ brief of the round tested it.
 
 | Question | Answer |
 |---|---|
-| C-a `bond:` or `lattice:` | `bond:` only. Two words for one argument would need a rule to choose |
+| C-a `bond:` or `lattice:` | Both, revised. `lattice:` gives the two steps. `bond:` gives a cell of tiles that fills the plane, and it exists for the three bonds only |
 | C-b does a bond change the count? | Yes: an odd row has one copy fewer, so each row stays inside the extent. All four walls of this plan do that. The author adds the half bricks as a second layout |
 | C-c `bond:` on `linear` | `E-ARG`, with the cycle as the steer |
 | C-d hex on a closed chart | A row closes by itself at any `cols`, and it keeps its full count there. Only a chart that is closed in `v` (a torus) needs an even number of rows: `W-RAIL-SEAM` |
@@ -294,6 +302,163 @@ TODAY, without the argument. Build the check first.
 
 ---
 
+## Part H — ornament: the 24 groups, in place, as a mark and as a texture
+
+### H.1 The matrix
+
+One comma, all 7 frieze and all 17 wallpaper groups. `attachments/2026-07-26-symmetry/gen_groups.py` writes each program in
+the language of today, runs both the check and the export, and tests the mesh.
+
+| What is decorated | Result for the 24 groups | Statements for the pattern | Test |
+|---|---|---|---|
+| (a) parts on a flat face | **24 work** | one for the cell and one for the layout, over 4 to 15 lines | each map of the group takes each corner of the mesh to a corner: 0 missing |
+| (b) parts on a curved face | **24 work, by hand arithmetic** | ONE layout for each map: 1 to 12, with a shift in chart fractions in each | unrolled cylinder: each copy within 7 µm of its place |
+| (c) marks: inlay, engrave, emboss | **0 work** with an asymmetric motif | — | `E-SORT` or `E-CAP` (Part F) |
+| (c′) an inlay by a flat boolean | **24 work on a flat plate** | 6 to 17 lines | each one builds; a mirrored layout must be written as one `map`, because `weld` refuses a group of groups |
+| (d) a texture or a mask | **0 work** inside the language | — | the stock kernels have no motif. An `image:` tile drawn elsewhere repeats, but `scale:` is one number, so its cell has the proportions of the face |
+
+Lines for each group, columns (a) and (b), without the leaf and the host:
+
+| maps | groups | (a) flat | (b) curved | with `symmetry:` |
+|---|---|---|---|---|
+| 1 | `p1`, frieze `p1` | 4 | 1 | 1 |
+| 2 | `p2`, `pm`, `pg`; frieze `p11g`, `p1m1`, `p2`, `p11m` | 5 | 2 | 1 |
+| 3 | `p3` | 6 | 3 | 1 |
+| 4 | `cm`, `pmm`, `pmg`, `pgg`, `p4`; frieze `p2mg`, `p2mm` | 7 | 4 | 1 |
+| 6 | `p3m1`, `p31m`, `p6` | 9 | 6 | 1 |
+| 8 | `cmm`, `p4m`, `p4g` | 11 | 8 | 1 |
+| 12 | `p6m` | 15 | 12 | 1 |
+
+So the language can already PLACE every group. The cost is a table of shifts and reflections that
+the author must know by heart, and nothing checks it.
+
+### H.2 The core: a lattice and at most 12 maps
+
+**The proposal holds.** A group `G` is a lattice `B = (b_u, b_v)` and a list of coset maps
+`g_1 … g_n`, `n ≤ 12`. Each map has whole numbers as its linear part and halves as its shift, both
+in lattice coordinates. A frieze group has one step and `n ≤ 4`. `attachments/2026-07-26-symmetry/groups.py` holds the 24
+tables in fractions. It proves that each list closes, that each map keeps the lengths of its cell,
+and that no two groups are alike. (`cm` and `cmm` have 2 and 4 maps on a rhombic cell. The table
+writes them on a rectangle with a second point at its centre: 4 and 8.)
+
+**PLACE** is `⋃ g·S` over `g` in `G`. It is the layout of "The core", with `n` maps for each cell.
+
+**FOLD is a map, not a new operation.** Let `rep(x)` be the point of the orbit of `x` in one chosen
+region. Then `f = m ∘ rep`, and the field plan already has `f ∘ φ`: it calls it pullback, and
+`frame:` and `uv:` are its other maps. So `symmetry:` on a pattern is sugar for a pullback.
+
+**Three corrections to the proposal**, measured in `attachments/2026-07-26-symmetry/fold.py`:
+
+1. **A fold is not free of seams in general.** `rep` is continuous only for groups that
+   reflections generate: `pmm`, `p4m`, `p3m1`, `p6m`, and the friezes `p1m1` and `p2mm`. For the
+   other 18 it jumps at the border of the region. The jump does not show if the motif stays inside.
+2. **PLACE and FOLD agree exactly when the motif stays inside one region.** With such a spot they
+   agree on all 24 groups. With a spot across the border they differ on up to 11 % of the plane.
+   So the DENOTATION of an ornament field is the union over the maps, as for parts. The fold is the
+   fast way to compute it when the checker can prove "inside".
+3. **One baked tile needs the lattice and not the fold.** Each pattern with a lattice repeats after
+   `b_u` and `b_v`. Bake one cell, and write `UV = B⁻¹·(u, v)` on the vertices: a square image with
+   repeat then serves every lattice, the oblique and the hexagonal one too. A plain procedural
+   pattern with a period can have this today, without any group.
+
+**A motif has a region, and that is a check.** In the first version of
+[inlaid_table](attachments/2026-07-26-symmetry/inlaid_table.aitna) each leaf sat on a mirror line of `p4g` and covered its own
+image. Two woods filled one place, and the checker and the export said nothing. With `symmetry:`
+the compiler knows the centres and the mirrors: `W-MOTIF-OVERLAP`, with the distance to move.
+
+### H.3 The spelling
+
+| Option | `p4g` on a face | For | Against |
+|---|---|---|---|
+| composition only | 11 lines flat, 8 layouts curved | nothing to learn or build | the shifts; no check; no texture |
+| names of generators, `[mirror(x), glide(y, 1/2)]` | 1 line | no names to know | most lists close to no group or to another one, and each one needs a proof |
+| plain words | — | easy to read | 24 invented words that no reference book has |
+| **one argument with the standard names** | `grid(rows: 6, cols: 8, gap: 0.1, symmetry: p4g) of { leaf }` | 1 line; each name can be looked up; one table | an author must know or look up the name |
+
+**R3 recommends the last one.** Its rules:
+
+- **One `gap:` cell holds the whole list of maps.** `rows × cols` counts cells, so the number of
+  copies is `rows · cols · n`. The ordinal runs through the maps of a cell first.
+- **The body is one motif, at its place in the cell.** `(0, 0)` of the cell is a centre of the
+  highest order that the group has. The cheatsheet shows the picture of the 24 with that point marked.
+- **The lattice follows from the group** where the group fixes it. `p4`, `p4m`, `p4g` need equal
+  steps, and `p3` to `p6m` need the hexagonal one: `gap:` is one number there, and two different
+  steps are `E-ARG`. `pm` to `cmm` take `gap: (u, v)`.
+- **The two free lattices:** `p1` and `p2` also take two step vectors,
+  `gap: ((0.1, 0), (0.03, 0.09))`. A rhombic cell is the centred rectangle of `cm` and `cmm`.
+- **`lattice: hex`** without `symmetry:` lays single copies on the hexagonal lattice, for a vent.
+- **Mirrors stand across u**, as in the International Tables: `pm` maps `u` to `−u`. Turn the
+  surface or exchange the steps for the other setting.
+
+**The names do not collide.** The short wallpaper names share `p1` and `p2` with the friezes. They
+mean the same there, one lattice step or two, and the head decides: `linear` takes the 7, `grid` the
+17. The long wallpaper names would share `p2mg` and `p2mm` too, so `grid` takes `pmg` and `pmm`, and
+its error names the short form for each long one. A frieze name on `grid` is refused with the 17 names.
+
+**An author who does not know "p4g"** has three ways: the picture in the cheatsheet; an error that
+lists the legal names; and composition, which stays legal. A cold round must show whether an author
+finds the right name for "leaves that turn around each corner and alternate in hand". If not, a
+second list of plain names for the 7 friezes is the fallback.
+
+### H.4 Which plain words remain
+
+`running`, `herringbone` and `basket` stay as `bond:`. They are not names of groups:
+
+- **Herringbone has the group `pgg`, and `symmetry: pgg` of one brick is wrong.** Each brick sits on
+  a half-turn centre, so the four maps give each brick twice (`attachments/2026-07-26-symmetry/herringbone_is_pgg.py`).
+- A bond says how a tile of `k : 1` fills the plane, with its condition on `k`. A group does not know
+  the size of the tile.
+
+**The rule for a motif that is symmetric by itself.** If a map takes the motif to itself, PLACE must
+give it once. The compiler can prove that for a motif whose centre lies on a centre of the group and
+whose symmetry it can read. In 0.3 it refuses the rest with `W-MOTIF-OVERLAP`, and the author uses
+a smaller group.
+
+### H.5 What ornament needs past the 24
+
+| Need | Answer | When |
+|---|---|---|
+| **Counterchange** (two woods, chessboard) | One sign for each map: `σ(gh) = σ(g)·σ(h)`, the same law as a phase. `attachments/2026-07-26-symmetry/colours.py` counts the sign maps: 3 for `p4g`, 7 for `p4m`, none for `p3`, so `p3` has no two-colour version. By hand today: one layout for each colour, as the table does | core in 0.3; the word later. Proposed: `finish leaves with: [maple, padauk]` cycles over the maps of a cell |
+| **Over and under** (braid, knotwork) | The same sign, read as "exchange top and bottom". A map with sign −1 also reflects the normal | not now. Trigger: the first knotwork asset. A braid needs no sign: three strands are ONE strand and a step of a third of its period ([braided_valance](attachments/2026-07-26-symmetry/braided_valance.aitna)) |
+| **A braid that bends** | Each copy is rigid, so a bend opens it. The right form is a curve in the chart of the ribbon, `tape @ (…)`: Part E | not now. A short period hides it: 0.066 m on this edge is closed, 0.10 m was open |
+| **Fit a whole number** | R9. A closed rail then closes by construction | 0.3, with `along` |
+| **A border that turns a corner** | A quarter turn takes one side to the next, for ANY frieze. A mitre that joins without a break needs a frieze with an upright mirror: `p1m1`, `p2mg`, `p2mm`. Both forms leave room for a corner motif, and the author writes it | composition. No word |
+| **A closed frame** | Four rows and a list of four corners, 3 statements | composition |
+| **Fringe, tassels, dentils, gadroons** | `up: (0, 0, 1)` hangs from gravity, and no `up:` follows the normal of the edge (Part A). Today: `move((edge @ t))` for gravity, a ribbon for the normal | 0.3, with `along` |
+| **Rosettes** | `Cn` is `radial(count: n, radius: 0)`, `Dn` is the same of a `mirror`. Nested rings are one line each | works today |
+| **Clipping**, as in marquetry | `cells ∩ region`, one line, flat. It refuses a nested group | works today; `symmetry:` gives a single group, so it clips |
+| **The motif as a tile of a texture** | PLACE as a field on the surface, one baked cell | the field plan |
+
+**Which groups close on which surface.** The question is which map identifies the two sides of the seam.
+
+| Surface | Rule | What the checker says |
+|---|---|---|
+| cylinder | It unrolls without stretch. A pattern closes if and only if the way round is a lattice vector. `cols` is a whole number, so all 17 close, and all 7 close in a ring | nothing. A free `gap:` that does not divide the way round: `W-RAIL-SEAM` |
+| torus | the same in both directions | the same |
+| cone | It unrolls to a sector of angle `α`. A wallpaper closes only if `α` is a turn of the group about the apex: a half, a third, a quarter, a sixth, and their multiples. Rings of friezes always close | `W-SYMMETRY-CHART` for a wallpaper: it closes in the chart, and its cells shrink toward the apex |
+| surface of revolution | Each ring closes. The step round shrinks with the radius, so a turn of a third, a quarter or a sixth is not a symmetry of the surface | the same warning for `p3` to `p6m`, silence for the rest |
+| sphere | no wallpaper closes. Rings do | the same warning |
+| loft | open in the chart. The steps are fractions, not lengths | the same warning |
+
+### H.6 Three pieces, and where they hurt
+
+All three check and export with the language of today.
+
+| Piece | What hurt |
+|---|---|
+| [inlaid_table](attachments/2026-07-26-symmetry/inlaid_table.aitna): `p4g` in two woods, cut by an oval; a `p2mg` border with corner stars | The leaf on the mirror line, in silence. `weld` refuses a mirrored row, so each border is one `map` with `mod` and `floor`. Cutting solids failed: each PAIR of cuts builds and the whole set does not (AF-214). The flat form works, in 12 s |
+| [frieze_vase](attachments/2026-07-26-symmetry/frieze_vase.aitna): `p11g`, `p1m1`, `p2` and gadroons | A band is `wall @ (0..1, 0.74..0.741)`, a trick for "at this height". The motifs are rigid, so wide ones stand off the wall. The counts are whole by hand |
+| [braided_valance](attachments/2026-07-26-symmetry/braided_valance.aitna): a braid and tassels on a curved edge | 13 typed points for one strand. The count comes from the length of the edge, which the author cannot read. 1.26 M triangles and 31 MB, because 102 equal strands do not share a mesh (AF-113). `edge @ t` with `move` hangs a tassel in one line, and that is good |
+
+### H.7 Proposed cold round, not started
+
+After the ruling: 4 briefs (a leaf wallpaper with quarter turns, a border on a vase, a two-wood
+chessboard of an asymmetric motif, a hexagonal tile), each with 2 authors and with two versions of
+the cheatsheet: names with the picture, and names without it. 16 authors of about 150 000 tokens,
+2.4 M in total. A smaller form of 8 authors, with the picture only, is 1.2 M.
+
+---
+
 ## Part E — `S @ path`: a curve in a chart
 
 Not in 0.3. `linear … along` needs a path in space, and the smooth-loft plan
@@ -309,9 +474,22 @@ Not in 0.3. `linear … along` needs a path in space, and the smooth-loft plan
 
 ## Part F — marks
 
-**F.1, a scatter of marks, stays here.** `scatter(…) on top of { disc(0.02) }` is `E-SORT`, but the
-evaluator already computes the place, the turn and the scale of each element. It is one more head
-in a gate. It lands with `dist: hex`.
+**R8: a mark is any flat region on a chart.** Measured on 2026-12-29: a mark accepts `disc` and
+`quad`. A `polygon` is `E-SORT`, an `ngon` is `E-CAP`, and `quad(…) |> rotz(pi / 4)` is not a mark
+at all. Both shapes are symmetric by themselves, so NO group with an asymmetric motif exists as a
+mark. Three steps, each useful alone:
+
+1. **Footprints:** `polygon`, `ngon`, a boolean of flat regions, and the rigid pipes and reflections
+   of all of them. The exact arrangement of regions (`exact2d.rs`, `arrange.py`) already takes any
+   polygon; a flat inlay goes through it today.
+2. **Layouts:** `scatter`, a list of marks, and `symmetry:`. The evaluator already computes the
+   place, the turn and the scale for `scatter`.
+3. **A group of marks as a target** of `finish`, `emboss` and `engrave`. This was F-e, "not now".
+   Ornament needs it: a border of two motifs is a group.
+
+An INLAY is then one line, `finish leaves with: maple`: a mark with no height. It follows a curved
+wall, which a rigid part does not. The palmettes of [frieze_vase](attachments/2026-07-26-symmetry/frieze_vase.aitna) stand off
+the wall at their tips for that reason.
 
 **F.3, a height that varies over a mark, moves to the field plan**
 (`2026-12-29-field-sort.md`, on the branch `ccr-b066933e-ni95f4`). That plan has the operation:
@@ -375,8 +553,8 @@ and the algebra above is what says they compose.
 | F-a, F-b, F-g the source of the height | `depth:` takes a field of distances: `emboss m depth: 0.004 * pattern(noise, scale: 8)`. It is separate from the paint, and it needs no new argument and no second language |
 | F-c resolution | No knob on the mark. One tolerance, as for curves (the engine-ready export plan) |
 | F-d a varying mark over a constant one | Add them, and promote the group to the tessellated path |
-| F-e a group of marks as a target | Not now. `map` over faces needs the value-returning `map` first |
-| F-f other footprints | Any flat region, once `depth:` takes a field |
+| F-e a group of marks as a target | Yes, step 3 of R8. `map` over faces still waits for the value-returning `map` |
+| F-f other footprints | Any flat region, step 1 of R8. It does not wait for heights |
 
 ---
 
@@ -572,10 +750,10 @@ principle. None of Parts A–G needs it.
 
 | Plan or entry | Who owns what |
 |---|---|
-| Field sort and core enumeration, 2026-12-29 (branch `ccr-b066933e-ni95f4`, not merged) | They own heights (F.3). **Their core has no layout.** §2 lists set operations, images, sweeps and fields, and the copies of a stamper appear nowhere. Add one row: *orbit*, generators × shape → shape, "exists as `linear`, `ring`, `grid`, `mirror`". A phase is their pullback along `Time` |
+| Field sort and core enumeration, 2026-12-29 (branch `ccr-b066933e-ni95f4`, not merged) | They own heights (F.3). **Their core has no layout.** §2 lists set operations, images, sweeps and fields, and the copies of a stamper appear nowhere. Add one row: *orbit*, group × shape → shape, "exists as `linear`, `ring`, `grid`, `mirror`". Its twin for a field is the pullback along `rep` (H.2), which their §3.3 already has. A phase is a pullback along `Time` |
 | Value-returning `map`, 2026-08-16 | It owns computed lists (G-a) |
 | Resolution-invariant denotation, 2026-08-01 | A helix joins its table of curves. A frame by transport is an integral, so a copy on a curve is a float on the wire, as `align` is now. `W-ZFIGHT` reports such a pair as INEXACT |
-| Exact value layer (IR 6.0) | Bonds stay exact: halves and `√3` are in the number field |
+| Exact value layer (IR 6.0) | Bonds and all 24 groups stay exact: halves and `√3` are in the number field |
 | Engine-ready export, 2026-12-28 | It owns shared meshes. This plan supplies the orbit |
 | Ordinal law (DECISIONS 2026-08-13) | Unchanged. `phase:` adds no binder. A bond numbers its copies row by row, and a shorter row leaves no gap |
 | `fix/unknown-named-args`, then `fix/silent-layout-words` | Each new argument is a row of `vocab.SIGNATURES`, and each bond word a row of `vocab.WORD_ARGS` |
@@ -591,10 +769,12 @@ proposed for this revision (phase and running bond, `along`, glide, woven bonds,
 |---|---|---|---|
 | **0, no syntax** | `I-CYCLE`; `W-PHASE-SEAM` on hand arithmetic; `I-INERT` for a bare call and through nested stampers (DEFERRED); the cheatsheet line on one mirrored copy; the composition set; repair `millipede_drone` | [dihedral_impeller](attachments/2026-07-26-symmetry/dihedral_impeller.aitna), [millipede_declared](attachments/2026-07-26-symmetry/millipede_declared.aitna) | the two codes |
 | **1** | One frame law, then `along` with `up:` and `roll:` | [footprint_trail](attachments/2026-07-26-symmetry/footprint_trail.aitna) with `along`; a rivet arch | `W-RAIL-SEAM`; no step of 180° on the arch |
-| **2** | `bond: running` and `hex`; `dist: hex`; a scatter of marks | [brick_wall](attachments/2026-07-26-symmetry/brick_wall.aitna), [hex_grille](attachments/2026-07-26-symmetry/hex_grille.aitna), a rusted hatch | `I-BOND` on a row shift with `mod(r, 2)` |
-| **3** | `helix` | a coil spring with `turns` as a `param` | the fold test of `sweep` |
-| **4** | `bond: herringbone` and `basket` | a deck and a floor | `E-ARG` when the brick is not `k : 1` |
-| **5** | `phase:` | [strider_walks](attachments/2026-07-26-symmetry/strider_walks.aitna) | `E-PHASE`; `W-PHASE-SEAM` reads the argument |
+| **2** | `symmetry:` on `grid` and `linear`, `lattice: hex`, step vectors in `gap:`, `dist: hex`; fit without `count:` (R9) | the 24 panels of `gen_groups.py`, each from one line; [hex_grille](attachments/2026-07-26-symmetry/hex_grille.aitna) | `W-MOTIF-OVERLAP`, `W-SYMMETRY-CHART` |
+| **3** | Marks of any flat region, in any layout, and groups of marks (R8) | [inlaid_table](attachments/2026-07-26-symmetry/inlaid_table.aitna) and [frieze_vase](attachments/2026-07-26-symmetry/frieze_vase.aitna) with marks | the old `E-SORT` and `E-CAP` go |
+| **4** | `helix` | a coil spring with `turns` as a `param` | the fold test of `sweep` |
+| **5** | `bond: running`, `herringbone`, `basket` | [brick_wall](attachments/2026-07-26-symmetry/brick_wall.aitna), a deck, a floor | `I-BOND`; `E-ARG` when the brick is not `k : 1` |
+| **6** | `phase:` | [strider_walks](attachments/2026-07-26-symmetry/strider_walks.aitna) | `E-PHASE`; `W-PHASE-SEAM` reads the argument |
+| with the field sort | `symmetry:` on a pattern (the pullback); one baked cell with `UV = B⁻¹·(u, v)`; heights | the vase, painted | the proof that a motif is inside its region |
 | parked | `layers:`, `pack:`, `S @ path`, `screw`, a reduced review | — | — |
 
 What each slice changes:
@@ -603,15 +783,17 @@ What each slice changes:
 |---|---|---|---|---|---|
 | 0 | cheatsheet | 2 codes in both, `I-INERT` wider | none | none | comments of `millipede_drone` move its line numbers |
 | 1 | op-sem §3.5, §3.7, `travel`; cheatsheet "Laying out along a path" | the `along` row, `up:`, `roll:` | both; one `section_frames` in place of four laws; `pose.mjs` | the meaning of `travel` changes: major | rig math and steep paths, reviewed one by one |
-| 2 | op-sem §3.5, §3.9; cheatsheet | `bond:` in the two tables; the mark gate | both: `grid_stamps` and the chart layout | none | new assets only |
-| 3 | op-sem §3.7.1; cheatsheet | one signature row, `Framed` | both | one path kind: minor | new assets only |
-| 4 | the bond table | two words, one condition | both: a turn per copy, which the chart layout already carries | none | new assets only |
-| 5 | op-sem §9; cheatsheet | `E-PHASE` | both: one substitution in the scope of a copy | none | new assets only |
+| 2 | op-sem §3.5: the table of 24 groups, normative; the picture in the cheatsheet | one table of maps, generated for both languages like `signatures.rs`; two codes | both: one loop over the maps, in `grid_stamps`, `linear_stamps` and the chart layout | none: copies are baked. The orbit is a debug record | new assets only |
+| 3 | op-sem §3.9 | the mark gate | both: the footprint is a region, not two shapes | the mark record holds a region: minor | marks of the corpus must not move |
+| 4 | op-sem §3.7.1; cheatsheet | one signature row, `Framed` | both | one path kind: minor | new assets only |
+| 5 | the bond table | three words, one condition | both: a turn for each copy, which the chart layout already carries | none | new assets only |
+| 6 | op-sem §9; cheatsheet | `E-PHASE` | both: one substitution in the scope of a copy | none | new assets only |
 
 Each slice ends with a normal `aitna-eval` round.
 
-**The words of slice 2 and 5 are proposals.** No cold author wrote `bond:`, and `phase:` was a
-second choice. The round of the slice decides them.
+**For 0.3: slices 0 to 3.** They cover the 24 groups on parts and on marks. Slices 4 to 6 follow if
+there is time. **The words are proposals.** No cold author wrote `bond:`, `phase:` was a second
+choice, and no round has tried `symmetry:`.
 
 ---
 
@@ -640,6 +822,8 @@ Run from the repo root, with a release build of the CLI.
 | The push of each foot | `python3 agent-plans/attachments/2026-07-26-symmetry/gaits.py` (3 minutes; it uses `feet.py`) |
 | The phases that a group allows | `character.py` in the same folder |
 | Each bond tiles | `bonds.py` in the same folder |
+| The 24 groups: tables, programs, tests | `groups.py`, and `gen_groups.py OUT flat`, `curved` or `inlay` |
+| Where a fold tears; the sign maps | `fold.py`, `colours.py` |
 | The pairs of the review | `pairs.py` in the same folder. It reads a dump of the jobs of `review/clash.rs`; the file says which line to print |
 
 The probes of 2026-07-26, in the syntax of today:

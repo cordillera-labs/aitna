@@ -4773,3 +4773,33 @@ legs rest in another pose: 6 golden files name this asset, and each needs a revi
 **Better.** Write one leg and let `mirror(axis: x)` make the other side, as in
 [millipede_declared](agent-plans/attachments/2026-07-26-symmetry/millipede_declared.aitna). Then no
 sign exists to forget. That is slice 0 of the symmetry plan.
+
+---
+
+## AF-214 — a solid with many separate cuts fails, although each pair of cuts builds
+
+**Kind:** build failure · found while an inlaid table was authored (2026-12-29) · Rust kernel
+
+**STATUS — OPEN.** `aitna export glb` on
+[af214_solid_cuts.aitna](agent-plans/attachments/2026-07-26-symmetry/af214_solid_cuts.aitna) stops:
+`part failed: top: "boolean operand a is not a closed oriented surface (a directed edge is used
+twice)"`. The checkers accept the file.
+
+The top is a plate minus six cutters. Each cutter alone builds, and each of the 30 ordered pairs
+builds. The six together fail as a chain of `∖`, as one welded cutter, and with no `bevel`. The
+cutters do not touch each other by design, so a likely cause is the weld of vertices after a
+boolean with many coplanar faces. That is a guess and not a measurement.
+
+**Until then:** cut the flat regions and extrude the result once. `inlaid_table.aitna` in the
+same folder does that and builds.
+
+---
+
+## AF-215 — `linear(offset: 0.13) on face` with no `count:` checks clean and does not build
+
+**Kind:** the checkers accept what no kernel builds · found with AF-214 (2026-12-29)
+
+**STATUS — OPEN.** Both checkers print no diagnostic. The Python build says `'linear' needs a
+count`, and the Rust export stops with the same text. R9 of the symmetry plan
+([2026-07-26](agent-plans/2026-07-26-path-layout-and-frieze.md)) proposes a meaning: the nearest
+whole number of steps that fills the face or the path. Until a ruling, the checkers must refuse it.

@@ -1,0 +1,63 @@
+# An inlaid table. The field is p4g in two woods: the right-hand leaves in maple and their mirror
+# images in padauk. An oval cuts it. The border is a frieze (p2mg) with a rosette on each corner.
+let walnut: Material = material(base_colour: (0.075, 0.032, 0.014), roughness: 0.32)
+let maple: Material = material(base_colour: (0.62, 0.40, 0.18), roughness: 0.3)
+let padauk: Material = material(base_colour: (0.34, 0.05, 0.018), roughness: 0.3)
+let deep: distance = 0.004
+let thick: distance = 0.03
+fn leaf(long: distance, bow: distance): Surface = {
+  let r: distance = (long * long / 4 + bow * bow) / (2 * bow)     # the circle through both tips
+  result (disc(r) |> move((0, r - bow, 0))) ∩ (disc(r) |> move((0, bow - r, 0)))
+}
+fn inlay(flat: Shape): Shape = flat |> extrude(deep) |> move((0, 0, thick - deep))
+fn four(flat: Surface): Surface = flat ∪ (flat |> rotz(pi / 2)) ∪ (flat |> rotz(pi)) ∪ (flat |> rotz(3 * pi / 2))
+
+inlaid_table = shape {
+  let pitch: distance = 0.09
+  # ---- the field: 8 maps of p4g, written as four turns and their mirror image ----
+  let motif: Surface = leaf(0.036, 0.0068) |> rotz(-0.30) |> move((0.0225, 0.0065, 0))
+  let right: Surface = four(motif)
+  let left: Surface = four(motif) |> scale((-1, 1, 1)) |> move((pitch / 2, pitch / 2, 0))
+  let oval: Surface = disc(1) |> scale((0.40, 0.20, 1))
+  let right_field: Group = grid(rows: 7, cols: 11, gap: (pitch, pitch)) of { right }
+  let left_field: Group = grid(rows: 7, cols: 11, gap: (pitch, pitch)) of { left }
+  let maple_flat: Group = right_field ∩ oval
+  let padauk_flat: Group = left_field ∩ oval
+  let oval_line: Surface = (disc(1) |> scale((0.414, 0.214, 1))) ∖ (disc(1) |> scale((0.408, 0.208, 1)))
+  # ---- the border: a whole number of steps on each side, and the corner is its own motif ----
+  let step: distance = 0.05
+  let long_n: count = 20
+  let short_n: count = 12
+  let half_x: distance = long_n * step / 2 + 0.04
+  let half_y: distance = short_n * step / 2 + 0.04
+  let sprig: Surface = (leaf(0.034, 0.007) |> rotz(0.75) |> move((0, 0.008, 0))) ∪ (leaf(0.034, 0.007) |> rotz(-0.75) |> move((step / 2, -0.008, 0)))
+  # `mirror` of a row would be shorter, but `weld` refuses a group of groups, so one index makes both sides
+  let border_long: Group = map(count: 2 * long_n) of { i: index -> sprig |> move(((mod(i, long_n) - (long_n - 0.5) / 2) * step, half_y, 0)) |> rotz(pi * floor(i / long_n), about: origin) }
+  let border_short: Group = map(count: 2 * short_n) of { i: index -> sprig |> move(((mod(i, short_n) - (short_n - 0.5) / 2) * step, half_x, 0)) |> rotz(pi / 2 + pi * floor(i / short_n), about: origin) }
+  let star: Surface = four(leaf(0.022, 0.0055) |> move((0.0135, 0, 0))) ∪ (four(leaf(0.017, 0.004) |> move((0.0115, 0, 0))) |> rotz(pi / 4))
+  let corners: Group = map(count: 4) of { i: index -> star |> move(((1 - 2 * mod(i, 2)) * half_x, (1 - 2 * floor(i / 2)) * half_y, 0)) }
+  fn line(inset: distance): Surface = quad(2 * (half_x + inset), 2 * (half_y + inset)) ∖ quad(2 * (half_x + inset) - 0.006, 2 * (half_y + inset) - 0.006)
+  let lines: Surface = line(-0.03) ∪ line(0.034) ∪ oval_line
+  part maple_field = inlay(maple_flat)
+  part maple_border = inlay(border_long)
+  part maple_ends = inlay(border_short)
+  part maple_lines = inlay(lines)
+  part padauk_field = inlay(padauk_flat)
+  part padauk_stars = inlay(corners)
+  # ---- each wood is a flat region, the walnut is what is left, and one depth makes them all flush ----
+  let outline: Surface = quad(2 * half_x + 0.13, 2 * half_y + 0.13) |> round(0.03)
+  part top = inlay(outline ∖ lines ∖ weld(maple_flat) ∖ weld(padauk_flat) ∖ weld(border_long) ∖ weld(border_short) ∖ weld(corners))
+  part core = outline |> extrude(thick - deep)
+  part legs = mirror(axis: x) of { mirror(axis: y) of { cone(0.017, 0.5, 0.028) |> move((half_x - 0.03, half_y - 0.03, -0.25)) } }
+  part apron = (quad(2 * half_x - 0.04, 2 * half_y - 0.04) ∖ quad(2 * half_x - 0.08, 2 * half_y - 0.08)) |> extrude(0.07) |> move((0, 0, -0.07))
+  finish top with: walnut
+  finish legs with: walnut
+  finish apron with: walnut
+  finish core with: walnut
+  finish maple_field with: maple
+  finish maple_border with: maple
+  finish maple_ends with: maple
+  finish maple_lines with: maple
+  finish padauk_field with: padauk
+  finish padauk_stars with: padauk
+}
