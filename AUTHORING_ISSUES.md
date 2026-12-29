@@ -5598,3 +5598,16 @@ of discs, has no diagnostic. The export gives `E-CAP: cannot mount on this surfa
 works, so the loft has the chart that a row of teeth or warts needs.
 
 **Proposal.** Let a layout lie on the wall of a loft. Until then, give the refusal in the checker.
+
+---
+
+## AF-302 — a size that reads a joint value passes the checker, and the export has no such name
+
+**Kind:** a check that is not made · found with the moving-piece experiment (2026-12-29)
+
+**STATUS — OPEN, untriaged.** With `joint elbow = hinge fore to:… -> q: angle in 0..2 rest: 0`, the line
+`part muscle = sphere(1) |> scale((0.03, 0.03 * (1 + q), 0.1))` has no diagnostic. `aitna export glb` then says
+`unbound name 'q'`. The cheatsheet says that the name of a DOF is not a value.
+
+**Proposal.** Refuse the name in the checker, and give the way that works: one `param` that drives the joint and the
+size. A size that follows the pose is a feature of its own (`tools/research/moving_piece/REPORT.md`, on its branch).
