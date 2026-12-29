@@ -219,3 +219,25 @@ one mapping at the finish, the decode of an image, and `*` that lifts.
 - Are `distance` and `inside` words of the language, or only of the spec?
 - `smoothmin(a, b)` of solids: keep it as sugar for the exact form with `distance`, or make
   it an error that names the blend of `n` pieces?
+
+## Open question: carved ornament is a solid in a space around a surface (2026-12-29, UNRATIFIED)
+
+A scalar field `h(u, v)` on a chart gives ONE height for each point of the surface. A scroll
+that curls over itself, or a leaf with a hollow below its tip, has two or more heights over one
+point. Alex raised this for the carved furniture leg. No algebra on `h` can state such a form,
+and a vector displacement `d(u, v)` can state an overhang but no new hole or handle.
+
+The candidate is the pullback of this plan with a domain of three coordinates. The map
+`Φ(u, v, w) = S(u, v) + w · n(u, v)` takes a point of the chart and a height `w` along the unit
+normal `n` to a point of space. An ornament is a SOLID, a field `f(u, v, w)`, so it can overhang.
+Its form on the leg is `f ∘ Φ⁻¹`, and a smooth union joins it to the leg. The same solid can sit
+flat on a panel or follow a scroll.
+
+Limits to state in the checker or the realizer:
+- `Φ` has an inverse only while `w` is less than the smallest radius of curvature on that side,
+  and while the surface does not come near itself. Over that height the ornament folds.
+- `f ∘ Φ⁻¹` is not a true distance where `S` curves, so the blend radius changes there.
+- The export needs an iso-surface, and its triangle count follows the finest detail.
+
+No code has this map. The first probe is one acanthus leaf with a curled tip, flat and then on a
+curved leg.
