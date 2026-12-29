@@ -1402,7 +1402,7 @@ so that is a refusal. One analysis and one code; the severity follows the cost.
 and one comment in `rust/aitna-core/src/compile.rs`. `W-FINISH-AMBIGUOUS` is a
 different condition and is unaffected.
 
-`FINISH_MISS` also carries `W-DECAL-DIST-CYL`, which is an unsupported-feature
+`FINISH_MISS` also carried `W-DECAL-DIST-CYL` (retired 2026-12-29), which is an unsupported-feature
 notice and not a selector miss. The channel wants a name that is not `FINISH_MISS`
 once it carries a general code.
 
@@ -5735,8 +5735,21 @@ attachment points of a cable. The engine then does the simulation.
 An inlay and an engraving accept any flat shape: a curved outline, a shape with holes, and a
 group of shapes, and not only a polygon. The question comes from Part F of the
 [symmetry plan](agent-plans/2026-07-26-path-layout-and-frieze.md), which owns the design and the
-error for a mark that does not fit its host. Target: 0.3. Today such a mark gives `E-SORT` or
-`E-CAP`. The marquetry of the furniture showcase needs this.
+error for a mark that does not fit its host. The marquetry of the furniture showcase needs this.
+
+**BUILT 2026-12-29** (op-sem §3.9): any flat region stands before `on`, alone and in a layout, for
+`finish`, `emboss` and `engrave`, on a flat face, a cap and a cylinder wall. Three choices of the
+build, each with its reason:
+
+- *One footprint function.* The mask is the sign of `d(x, y)`, the signed distance to the outline
+  in the development of the face (`outline2.distance`). The Blender shader, the GLB raster and the
+  direct viewport read that one number, so an edge is sharp at each texture size and the triangles
+  of the host have no effect. The first build tested the corners of triangles instead.
+- *The shape carries its own turn.* An outer `move` or `rotz` places the shape, so a picture or a
+  pattern in it turns with it.
+- *A host without a flat development is an error of the build,* `E-CAP`, for a decal as for a
+  relief. It was a row of the review, and the export painted nothing. The curved hosts wait for a
+  ruling. `W-DECAL-DIST-CYL` retired with this, because its case builds.
 
 ## The direct viewport is the default, and an export is as sharp (RATIFIED by the user, 2026-12-29)
 

@@ -6075,10 +6075,10 @@ fn finish_target(
     env: &mut Env,
     reliefs: &[&Stmt],
     src: &str,
-) -> (Value, i64) {
+) -> Result<(Value, i64), String> {
     let whole = |node: &Expr| (json!(["region", names.owner(node), { "kind": "whole" }]), 3);
     let dm = &names.bindings;
-    match &subject.kind {
+    Ok(match &subject.kind {
         ExprKind::Name(id) if id == "all" => (json!(["all", Value::Null]), -1),
         // a `surface` or `let` name → the target that its expression gives. A
         // binding that is a CHARTED MARK (`disc/quad on <face> [@ …]`) is not a bare
@@ -6091,10 +6091,10 @@ fn finish_target(
                 Some(sel) if !matches!(sel.kind, ExprKind::Name(_)) => match mark_host_of(sel, dm, env) {
                     Some(host_on) => match mark_relief_region(id, reliefs, dm, src) {
                         Some(t) => t,
-                        None => mark_decal_region(sel, host_on, names, env, reliefs, src),
+                        None => mark_decal_region(sel, host_on, names, env, reliefs, src)?,
                     },
                     None => {
-                        let got = finish_target(sel, names, env, reliefs, src);
+                        let got = finish_target(sel, names, env, reliefs, src)?;
                         // the name of a solid that reads no part: the build reports it
                         // as "not a part", and a whole region with no owner would
                         // paint every part
@@ -6118,7 +6118,7 @@ fn finish_target(
         // an inline mark: no `emboss` can name it
         _ if mark_host_of(subject, dm, env).is_some() => {
             let host = mark_host_of(subject, dm, env).expect("a mark");
-            mark_decal_region(subject, host, names, env, reliefs, src)
+            mark_decal_region(subject, host, names, env, reliefs, src)?
         }
         // A surface-selector call, optionally with an `on <host>` clause. The
         // clause carries the selector `Call` on `head` and the host on `arg`.
@@ -6138,7 +6138,7 @@ fn finish_target(
         // `s |> faces(…)`
         ExprKind::Pipe(l, r) if matches!(r.kind, ExprKind::Call { .. } | ExprKind::Clause { .. }) => {
             match crate::eval::piped_call(l, r) {
-                Some(call) => finish_target(&call, names, env, reliefs, src),
+                Some(call) => finish_target(&call, names, env, reliefs, src)?,
                 None => whole(subject),
             }
         }
@@ -6147,7 +6147,7 @@ fn finish_target(
             None => whole(subject),
         },
         _ => whole(subject),
-    }
+    })
 }
 
 /// The empty `MeshData` stub a relief-sugar finish target rides on. It carries
@@ -6198,12 +6198,16 @@ fn mark_relief_region(
     Some((json!(["region", Value::Null, { "kind": "provenance", "geo": geo }]), 3))
 }
 
+const NO_DECAL_FACE: &str = "E-CAP: a decal needs a flat face or the round wall of a part, \
+    named by a selector: `planar(…) on p`, `cap(…) on p` or `cylindrical on p` (§3.9)";
+
 /// `_mark_decal_region`: an UN-raised charted mark finished with a material = a
 /// flush painted DECAL. The region descriptor is the HOST face's own selector
 /// (so the realizer picks the same faces a whole-face finish would) PLUS a
 /// `decal` record carrying each instance's analytic footprint (frame + extents),
 /// computed EXACTLY as the relief pass does (`relief_footprint`, depth 0). A
-/// non-metric / uncharted host paints nothing (an empty provenance), never whole.
+/// host that no mark can lie on is E-CAP, as it is for a relief: a finish that paints nothing
+/// is an error of the build.
 fn mark_decal_region(
     sel: &Expr,
     host_on: &Expr,
@@ -6211,35 +6215,41 @@ fn mark_decal_region(
     env: &mut Env,
     reliefs: &[&Stmt],
     src: &str,
-) -> (Value, i64) {
-    let empty = || (json!(["region", Value::Null, { "kind": "provenance", "geo": Value::Null }]), 3);
+) -> Result<(Value, i64), String> {
     // the host face's own finish region (`planar` → planarplane, `cylindrical` →
     // lateral, …); its owner becomes the decal region's host part.
-    let (host_tgt, _spec) = finish_target(host_on, names, env, reliefs, src);
-    let Value::Array(ht) = &host_tgt else {
-        return empty();
-    };
-    if ht.len() != 3 || ht[0] != json!("region") || !ht[2].is_object() {
-        return empty();
-    }
-    let host_owner = ht[1].clone();
-    let mut host_sel = ht[2].as_object().unwrap().clone();
+    let (host_tgt, _spec) = finish_target(host_on, names, env, reliefs, src)?;
     // evaluate the mark + chart its host EXACTLY as the relief pass does.
-    let mark = match env.eval(sel) {
-        Ok(Val::Mark(m)) => *m,
-        _ => return empty(),
+    let Val::Mark(mark) = env.eval(sel)? else {
+        return Err("a `finish` of a mark needs a flat shape before `on <face>` (§3.9)".into());
     };
     let ch = crate::relief::chart_host(&mark.host);
-    if !ch.charted || !ch.metric {
-        return empty();
+    if !ch.charted {
+        return Err(format!("E-CAP: cannot mark this face — {}", ch.reason));
     }
+    if !ch.metric {
+        return Err(crate::relief::no_mark_here(&ch));
+    }
+    let (Some("region"), Some(host_sel)) =
+        (host_tgt[0].as_str(), host_tgt.get(2).and_then(Value::as_object))
+    else {
+        return Err(NO_DECAL_FACE.into());
+    };
+    let (host_owner, mut host_sel) = (host_tgt[1].clone(), host_sel.clone());
+    // a cylinder-wall host develops to ARC-LENGTH coords, so the decal carries the
+    // wall axis (`sel["axis"]` on a lateral host); a flat host has no axis.
+    let axis = match host_sel.get("axis") {
+        Some(a) if host_sel.get("kind") == Some(&json!("lateral")) => a.clone(),
+        _ => Value::Null,
+    };
+    let radius = match ch.seat {
+        _ if axis.is_null() => None,
+        Some(crate::seat::SeatHost::Cylinder { r, sigma }) => Some(r * sigma),
+        _ => return Err(NO_DECAL_FACE.into()),
+    };
     // ONE footprint per ANCHOR — a distributed mark (`<layout> on S of {…}`) paints a
     // decal at each position, stacked on the host face (the render composites them).
     // Per-anchor size (`of { i -> disc … }`) + layout θ ride each instance's footprint.
-    let radius = match ch.seat {
-        Some(crate::seat::SeatHost::Cylinder { r, sigma }) => Some(r * sigma),
-        _ => None,
-    };
     let mark_recs: Vec<Value> = mark
         .instances(&ch)
         .iter()
@@ -6264,18 +6274,11 @@ fn mark_decal_region(
             rec
         })
         .collect();
-    // a cylinder-wall host develops to ARC-LENGTH coords, so the decal carries the
-    // wall axis (`sel["axis"]` on a lateral host); a flat host has no axis.
-    let axis = if host_sel.get("kind") == Some(&json!("lateral")) {
-        host_sel.get("axis").cloned().unwrap_or(Value::Null)
-    } else {
-        Value::Null
-    };
     host_sel.insert(
         "decal".to_string(),
         json!({ "marks": mark_recs, "axis": axis }),
     );
-    (json!(["region", host_owner, Value::Object(host_sel)]), 3)
+    Ok((json!(["region", host_owner, Value::Object(host_sel)]), 3))
 }
 
 /// True if `head` is the `faces` selector word (bare `Name` or a `Call` head).
@@ -6726,7 +6729,7 @@ fn shape_finishes(
         env.check_calls(subject)?;
         let (mut target, specificity) = crate::instance_records::suspended(|| {
             finish_target(subject, &names, env, &reliefs, src)
-        });
+        })?;
         // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
         // attach seat into a charted plane. Gated on the shape carrying an
         // `attach` at all — `seat_mats` is empty otherwise, exactly like the

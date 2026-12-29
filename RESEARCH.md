@@ -886,19 +886,38 @@ endpoint-INCLUSIVE step `1/(n-1)` lands item n on top of item 0 — a silent dou
 copy. Full `0..1` on a periodic axis must step `1/n`. A bounded axis or a proper
 sub-arc keeps posts at both ends (`1/(n-1)`).
 
-### Image-decal handedness is per-host; a decal on a rotated part tracks the part
+### A chart is right-handed, so a decal needs no flip
 
-The flat-vs-cylinder-wall host charts have OPPOSITE handedness viewed from
-outside, so a single global u-flip mirrors one — the flip must be PER-HOST
-(`u_sign = +1 if axis else -1`). Also: a finish/decal on a rotated part paints the
-OWN-FRAME face (it tracks rotation), so a valid asset can look "unpainted" from one
-camera angle — not a bug.
+`t_u × t_v = n̂` holds on each host, so a shape with x along `t_u` and y along `t_v` reads the
+right way round from outside. An older note here asked for a flip on a flat face. The flip was the
+defect: it mirrored each picture on a flat face in both kernels (AF-333). No test saw it, because
+the corpus pictures are symmetric. Test a picture with the letter F.
 
-### Distributed decals are FLAT-ONLY
+A finish or a decal on a rotated part paints the face of the part's OWN frame, so it turns with the
+part. An asset can look unpainted from one camera and be correct.
 
-Per-pixel object-space multimask needs per-vertex UVs a coarse cylinder face can't
-carry for N footprints (cyl → `W-DECAL-DIST-CYL`; the nearest-centre per-vertex UV
-smears on coarse faces). Relief is immune — it builds its own fine mesh.
+### A decal is a function of the face, not of its triangles
+
+A flat face can be two triangles, and a wall facet can be wider than a mark. So a mask or a UV that
+a corner decides is wrong as soon as a face holds more than one mark, or a mark smaller than a
+triangle: the layouts of AF-330 smeared, and a lone wall mark drew a stripe on the far side
+(AF-332). The UV of a corner is its place in the DEVELOPMENT of the host, and the mask is a
+function of that place for each pixel (`decal.rs`, `render.py::_decal_pixel`). Three traps came with it:
+
+- **A mip level tints the face around a decal.** Each level averages the mark with its border, and
+  the clamped border then paints the rest of the face. The composite uses a sampler with no mips.
+- **Blender divides the colour of an image by its alpha.** An outline image with the distance in the
+  colour and alpha 0 outside read as 1 everywhere. Give a data image alpha 1.
+- **`bpy` image names outlive a scene clear, the datablocks do not.** A cache must hold the name and
+  look it up again.
+
+### A relief across a wall needs strips of its own
+
+A flat triangle between two points of an outline cuts through a wall. The group path cuts the
+regions on strips of constant angle (`R·τ/96`), then lifts them. Strips that start at a round angle
+run through the corners of common shapes, and the arrangement then holds slivers of zero width: 1.6 %
+of random programs failed. A start at the irrational-looking phase 0.381966 of a strip, with events
+that merge within `6.4e-6` of the size, builds 1,000 of 1,000.
 
 ### A fuzzer only finds holes in what it EMITS
 
@@ -3305,6 +3324,9 @@ changing the comparison to dereference through `indices`, which grades the
 triangle CORNERS and is a strictly stronger assertion.
 
 ## A stacked decal's composite image must frame the UNION of every layer, not the last one
+
+(The names below are of the first build. `decal::Stack::new` frames the union now, and
+`Stack::corner_uv` gives the UV. The lesson holds.)
 
 Measured 2026-08-06 fixing the "keeps only the top layer's raster" gap (was
 `TECH_DEBT.md`, now closed). `finish::Slot::decal` becoming a `Vec<Decal>` and

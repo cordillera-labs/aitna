@@ -1730,8 +1730,8 @@ Two mappings still read the PLACED mesh:
   (Blender) fit the chart to the placed positions, and the chart span `E`
   comes from the placed mesh. So a stamped or scaled copy of a charted part
   shows the chart grain of its placed size, not of its object space.
-- Decals. The footprint UVs (`finish::Decal::footprint_uv`,
-  `render.py::_decal_flat_multimask`) are measured in the placed mesh.
+- Decals. The footprint UVs (`decal::Stack::corner_uv`,
+  `render.py::_decal_pixel`) are measured in the placed mesh.
 
 Exit: the chart fit reads `Mesh::texture_space` positions (one corner array
 per triangle, as the box path does), and `E` comes from `Chart.E_u`/`E_v` on
@@ -1742,17 +1742,6 @@ output triangle the map of the operand triangle under its centroid. And an
 SDF op (`weld` with a fillet, `smoothmin`, a solid `offset`) gives every
 triangle the identity at its own level in both realizers, so stamped copies
 inside a filleted weld lose their own maps.
-
-## A DISTRIBUTED decal on a cylinder wall paints nothing
-
-The reference refuses it (`W-DECAL-DIST-CYL`) and the port reproduces the
-refusal, because reproducing the refusal is what keeps `material_equiv` honest
-about `dist_mark_probe::swatch`. The flat host has a per-pixel object-space
-union for the same case; the wall does not.
-
-Exit: the reference's own exit — either the per-pixel union generalized to
-developed wall coordinates, or `emboss` on the distributed mark, which already
-works on a curved wall.
 
 ## Nested material-channel animation is DISCOVERED but not DRIVEN
 
@@ -2544,17 +2533,6 @@ constant tilt, not a bump. The corpus case (`brushed_steel_panel`) is exact on t
 and wrong on its 20 mm edge faces. **Exit:** none in core glTF; a profile with
 `KHR_texture_transform` or a vertex-tangent attribute can carry the factor.
 
-## A DISTRIBUTED decal's own procedural pattern reads the SOLID field in Blender (2026-10-21)
-
-A decal with several marks writes its BSDF with `uv_mode="box"`
-(`render.py::build_decal_material`, the per-pixel object-space union), so a
-procedural leaf on the decal material takes the SOLID bake. The GLB's composite
-(`texbake::bake_decal_stack`) reads the leaf in the 2-D footprint coordinate of
-each mark. No corpus asset puts a procedural pattern on a distributed decal.
-
-**The exit:** bake the distributed decal's pattern over each footprint, as
-`bake.py::footprint_socket` does for one mark.
-
 ## A textured `emission:` reaches the GLB and not the Blender render (2026-10-21)
 
 `render.py::_write_bsdf_channels` wires an emission COLOUR only; a texture on
@@ -2731,7 +2709,7 @@ by rows).
 A stage runs `gltf_material` on a scratch document, and `bake_finish` runs it
 again on the real one. `TexBank::baked` memoises the tile, SOLID,
 metallic-roughness and normal bakes, so those run once. The decal stack
-(`texbake::bake_decal_stack`), the flow trace (`texbake::bake_flow`) and the
+(`decal::Stack::bake`), the flow trace (`texbake::bake_flow`) and the
 decode of an author image have no memo, so they run in the stage and again in
 the finish. The corpus report cannot tell this cost from its noise (the bake
 after the first frame: 97.7 s before, 104.3 s and 74.5 s after). **Exit:**
@@ -2936,7 +2914,7 @@ place of the union has no tangent, and no error.
 
 ## A decal in the GLB keeps the metal and the roughness of its host (2026-12-29)
 
-`texbake::bake_decal_stack` bakes the colour of a decal. The reference mixes two complete
+`decal::Stack::bake` bakes the colour of a decal. The reference mixes two complete
 materials, so a decal has its own `metallic`, `roughness` and `normal` there. On a metal host
 the decal is darker in the GLB: `warning_placard` differs by ΔE00 3.2 in the mean.
 

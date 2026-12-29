@@ -603,6 +603,14 @@ BOUNDARY = [
     # a charted mark whose `on` host is a CLOSED shell (`∂ solid`) → E-CAP
     # (`_inf_charted_embed`, checker.py 503); no single chart. Distinct site from
     # the mount closed-shell E-CAP.
+    ("mark_on_a_curved_selector",
+     "s = shape {\n  part b = cone(0.4, 0.8)\n"
+     "  surface m = disc(0.1) on (conical(axis: (0,0,1)) on b) @ center\n}\n",
+     "E-CAP"),
+    ("layout_of_marks_on_a_curved_selector",
+     "s = shape {\n  part b = sphere(0.4)\n  surface f = spherical on b\n"
+     "  surface m = grid(rows: 1, cols: 2, spread: (0.3..0.7, 0.5..0.5)) on f of { disc(0.05) }\n}\n",
+     "E-CAP"),
     ("mark_on_closed_shell",
      "s = shape {\n  part b = cube((1, 1, 1))\n"
      "  surface sh = ∂ b\n"

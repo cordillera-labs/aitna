@@ -135,6 +135,7 @@ hull_stated_solid.aitna E-SORT
 hull_two_args.aitna CLEAN
 inset_size_3tuple.aitna E-ARG
 joint_to_region_port.aitna E-SORT
+layout_of_marks_on_a_curved_selector.aitna E-CAP
 let_ann_material_texture.aitna E-SORT
 let_ann_texture_solid.aitna E-SORT
 let_holding_a_fn_named_after_head.aitna E-SHADOW-HEAD
@@ -150,6 +151,7 @@ loft_topology_mismatch.aitna E-CAP
 loft_unknown_named.aitna E-ARG
 map_on_s.aitna E-ARG
 map_over_frameset.aitna E-SORT
+mark_on_a_curved_selector.aitna E-CAP
 mark_on_closed_shell.aitna E-CAP
 mark_on_nonsurface_host.aitna E-SORT
 mark_on_whole_solid.aitna E-SORT

@@ -855,6 +855,17 @@ fn region_relation(la: &Loops, lb: &Loops, m: f64) -> Relation {
     }
 }
 
+/// The error for a mark on a face that has no flat development. The reason of the chart can
+/// end in advice for a mounting (`spread`), which does not help a mark.
+pub fn no_mark_here(ch: &Chart) -> String {
+    let why = ch.metric_reason.as_str();
+    let why = why.strip_suffix(" — use `spread`").unwrap_or(why);
+    let why = why.strip_suffix("; use `spread`").unwrap_or(why);
+    format!(
+        "E-CAP: a mark lies on a flat face, a flat cap or the wall of a cylinder, and {why} (§3.9)"
+    )
+}
+
 /// Chart the host surface value of a mark (`_chart.surface_chart(env, mark.host)`).
 pub fn chart_host(host: &Geo) -> Chart {
     surface_chart(host)

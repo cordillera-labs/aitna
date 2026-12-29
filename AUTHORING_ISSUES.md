@@ -6442,3 +6442,134 @@ The name of the edge comes first when a selector gives one. A later step is a li
 limit from a piece that continues a longer edge.
 
 **Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.
+
+## AF-330 — a layout of round decals shows smears in the GLB
+
+**Kind:** silent wrong output · Rust exporter · found with a table of shapes, hosts and consumers (2026-12-29)
+
+**STATUS — DONE 2026-12-29.** Held by `dist_mark_probe`, and `each_mark_of_a_layout_shows_on_a_face_of_two_triangles` (`decal.rs`).
+
+```aitna
+probe = shape {
+  let red: Material = material(base_colour: (0.8, 0.05, 0.05), roughness: 0.4)
+  part h = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1))
+  surface f = planar(normal: (0, 0, 1)) on h
+  surface m = grid(rows: 1, cols: 2, spread: (0.3..0.7, 0.5..0.5)) on f of { disc(0.1) }
+  finish m with: red
+}
+```
+
+**Why.** The GLB held one raster of one mark, and each corner of the face took the UV of the mark that was
+nearest to it. A flat face is two triangles, so the picture ran across the face between the marks.
+
+## AF-331 — a layout of any other flat shape paints the whole part, or nothing
+
+**Kind:** silent wrong output · both kernels · found with a table of shapes, hosts and consumers (2026-12-29)
+
+**STATUS — DONE 2026-12-29.** Held by `mark_shapes` (`fan`, `band`).
+
+```aitna
+probe = shape {
+  let red: Material = material(base_colour: (0.8, 0.05, 0.05), roughness: 0.4)
+  part h = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1))
+  surface f = planar(normal: (0, 0, 1)) on h
+  surface m = grid(rows: 1, cols: 2, spread: (0.3..0.7, 0.5..0.5)) on f of { ngon(6, 0.1) }
+  finish m with: red
+}
+```
+
+**Why.** A mark was a `disc` or a `quad` in three places that did not agree. The type of the body decided the
+layout, so another shape was a bank of seats, and the finish then named the host. `aitna check` gave no row.
+
+## AF-332 — one decal on a wall draws a stripe on the far side
+
+**Kind:** silent wrong output · Rust exporter · found with a table of shapes, hosts and consumers (2026-12-29)
+
+**STATUS — DONE 2026-12-29.** Held by `a_wall_shows_its_marks_and_nothing_between_them` (`decal.rs`).
+
+```aitna
+probe = shape {
+  let red: Material = material(base_colour: (0.8, 0.05, 0.05), roughness: 0.4)
+  part h = cyl(0.3, 0.8)
+  surface f = cylindrical(axis: (0, 0, 1)) on h
+  surface m = quad(0.2, 0.12) on f @ center
+  finish m with: red
+}
+```
+
+**Why.** The UV of a corner was its distance along the tangent of the mark, and that distance is 0 again on the
+opposite side of the wall. `reactor_drum_label` had the stripe.
+
+## AF-333 — a picture on a flat face is mirrored
+
+**Kind:** silent wrong output · both kernels · found with a table of shapes, hosts and consumers (2026-12-29)
+
+**STATUS — DONE 2026-12-29.** Held by `a_decal_shows_its_picture` (`export_glb_cmd.rs`), whose old numbers held the mirrored picture.
+
+```aitna
+probe = shape {
+  let red: Material = material(base_colour: (0.8, 0.05, 0.05), roughness: 0.4)
+  part h = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1))
+  surface f = planar(normal: (0, 0, 1)) on h
+  surface m = quad(0.4, 0.3) on f @ center
+  finish m with: material(base_colour: texture(image: "letter.png"))
+}
+```
+
+**Why.** A note asked for a flip on a flat face, and the chart is right-handed there. No picture of the corpus
+shows it: each one is symmetric, or its file is absent.
+
+## AF-334 — the marks of a `ring` do not turn when they overlap
+
+**Kind:** silent wrong output · both kernels · found with a table of shapes, hosts and consumers (2026-12-29)
+
+**STATUS — DONE 2026-12-29.** Held by `mark_shapes` (`bars`).
+
+```aitna
+probe = shape {
+  let red: Material = material(base_colour: (0.8, 0.05, 0.05), roughness: 0.4)
+  part h = cyl(0.3, 0.8)
+  surface f = cylindrical(axis: (0, 0, 1)) on h
+  surface m = ring(count: 3, radius: 0.05) on f of { quad(0.2, 0.06) }
+  emboss m depth: 0.01 with: red
+}
+```
+
+**Why.** Marks that overlap go through one arrangement, and that path did not read the turn of the layout. The
+same marks turned correctly as soon as they did not touch.
+
+## AF-335 — `(a ∖ b) on f` parses in Rust and is refused in Python
+
+**Kind:** two parsers disagree · Python reference
+
+**STATUS — DONE 2026-12-29.** Held by `clause_after_paren` in `same_source_equiv.py`.
+
+GRAMMAR_SPEC §3.6 lets a value in parentheses take the clauses of a call. The Python parser took them
+after a name in parentheses only, and not after an operator form or a pipe. The error was `E-PARSE` at `on`.
+
+## AF-336 — a `finish` of a mark on a curved host paints nothing
+
+**Kind:** silent in `check` and `export`, a row in the review only · both kernels
+
+**STATUS — DONE 2026-12-29.** Held by four cases of `run_tests.py` ("has no flat development") and by
+`a_decal_that_has_no_flat_host_fails_the_export`.
+
+```aitna
+probe = shape {
+  part h = cone(0.4, 0.8)
+  surface f = conical(axis: (0, 0, 1)) on h
+  surface m = disc(0.1) on f @ center
+  finish m with: material(base_colour: (0.8, 0.05, 0.05))
+}
+```
+
+It is `E-CAP` now, as it is for `emboss`. The checker refuses `conical`, `spherical` and `tubular`, and
+the build refuses the other hosts (a part that is a sheet). How a mark lies on such a host is an open question.
+
+## AF-337 — the metal and the normal of a decal are those of its host in the GLB
+
+**Kind:** wrong output · Rust exporter
+
+**STATUS — OPEN.** TECH_DEBT, "A decal in the GLB keeps the metal and the roughness of its host". A
+pattern on the HOST has a like limit: the raster of the decal holds the flat colour of the host, so the
+pattern stops at the border of the face that holds the decal.

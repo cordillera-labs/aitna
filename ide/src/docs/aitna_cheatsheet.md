@@ -930,8 +930,8 @@ group([a,b]) : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into
 
 ### Marks on a face — emboss / engrave a charted profile (§3.9)
 
-A **mark** is a `disc` or `quad` embedded **in a host face's chart**: name it
-with `surface`, then raise or recess it. The profile *conforms* to the face (a
+A **mark** is any flat shape laid **in a host face's chart**: name it
+with `surface`, then paint, raise or recess it. The profile *conforms* to the face (a
 badge bends around a cylinder wall) and the relief fuses into the host part —
 one piece, and the relief's own faces are a `finish` target:
 
@@ -979,9 +979,8 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   too: `gap:` is `grid`'s METRIC pitch (a length), so a `Ratio`-sorted value there —
   a `%` literal or a declared ratio — is E-SORT, both bare and charted (it belongs
   in `spread:` instead).
-  Emboss/engrave distribute on flat AND cylinder-wall hosts; a distributed
-  **decal** is flat-host only for now (emboss a curved wall, or place the marks
-  with individual `@ (u%,v%)` anchors).
+  A layout of marks works on a flat face and on a cylinder wall, for `finish`, `emboss` and
+  `engrave`.
 - Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
   (`cylindrical on …`). The host part must be a **Solid**. On a cylinder wall a
   `quad(width, height)` runs `width` **around** the wall (chart-u, the angle) and `height` **along**
@@ -1003,14 +1002,16 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   ```
   The decal composites OVER whatever the face already carries (its finish, or
   bare clay), and stacked decals layer in source order. Metric hosts only (flat
-  face / cap / cylinder wall), same as relief. If the SAME mark is also
+  face / cap / cylinder wall), same as relief: a decal on a cone, a sphere, a loft or a
+  bent sweep is `E-CAP`. If the SAME mark is also
   `emboss`/`engrave`d, `finish` paints the RELIEF faces instead (raised wins) —
   a decal is the un-raised path.
   An **`image:` decal auto-fits the picture to the mark** (fills it once, no
   tiling) and honours the image's OWN transparency — a PNG with an alpha channel
   keys to its shape (a logo on a transparent background shows the surface
-  through). A `disc` mark fits the image square (corners clipped to the circle);
-  a `quad(width, height)` fits it to the rectangle. (Only RASTER images — there is no vector
+  through). The image fills the BOX of the shape and the outline cuts it: a `disc` fits
+  it square (corners clipped to the circle), a `quad(width, height)` fits it to the rectangle.
+  The picture reads the right way round from outside the part, and it turns with the shape. (Only RASTER images — there is no vector
   / SVG import; a procedural `pattern:` decal tiles by `scale:` as usual.)
 - **Overlapping marks COMPOSE — heights add, in any statement order.** Marks
   on a face are an additive height field: the surface height at a point is the

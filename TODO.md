@@ -1112,7 +1112,7 @@ Landed this run, newest first (each with its gates):
    `gun::traverse`, which turns on an f32 TIE the two realizers do not
    share (RESEARCH, "`I-CARRY`'s host exemption turns on an f32 TIE") —
    a precision class, not a rule class. Remaining unported:
-   `W-DECAL-DIST-CYL` (waits on the Rust decal bake), `W-CLASH`,
+   `W-CLASH`,
    `W-DETACH`.
 
 8. **The four ruled reference fixes LANDED 2026-08-15** (Alex ruled the
@@ -1227,8 +1227,7 @@ both candidates share).
 `W-OVERLAP`'s depth over posed transforms (as of 2026-08-18 that is
 `overlap_depth`, the exact order-free measure, NOT a probe depth — the state of
 play at the top of this file has the ruling), then `W-DETACH`;
-`W-DECAL-DIST-CYL` waits on the Rust
-decal bake; the REVISED ruling B that gates
+the REVISED ruling B that gates
 the animation baseline (the evidence is measured and filed);
 the joint-seat spelling design revision against the r48 datum;
 the Codex OAuth spike; Part F staged preview; the r48 re-run probes
@@ -2722,7 +2721,7 @@ Four separate gaps hide behind those columns:
    Expect this to FIND port gaps; each one is the point of the exercise, not a
    setback. Port what it finds to `sem.rs` as it comes up.
 4. **Complete the inline suite.** Add the three codes with no fixture anywhere
-   (`W-DECAL-DIST-CYL`, `W-DETACH`, `W-SEAT` — Blender suites, not `run_tests`), then
+   (`W-DETACH`, `W-SEAT` — Blender suites, not `run_tests`), then
    pair every code with a must-not-fire case, closing the 59 fires-only gap.
 5. **Make it a gate, or it decays.** A small script that enumerates emitted codes and
    fails when one lacks an inline case, or lacks a `regressions/` fixture and is not
@@ -2876,7 +2875,7 @@ Route all three through the miss channel. The mechanism already exists.
 Do this as part of the `W-SELECT-EMPTY` work (ratified 2026-07-31, see
 `DECISIONS.md`), not before it. All three sites are selector misses, so they emit
 the general code rather than a renamed `W-FINISH-EMPTY`. The channel itself wants a
-new name at the same time: `FINISH_MISS` already carries `W-DECAL-DIST-CYL`, which
+new name at the same time: `FINISH_MISS` already carried `W-DECAL-DIST-CYL`, which
 is not a selector miss.
 
 From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
@@ -2938,15 +2937,6 @@ was never run. `ide/test/interactive-smoke.mjs` contains no paint content. The
 feature therefore has no end-to-end coverage through the path an author uses.
 
 From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
-
-## render: distributed image decals stay blocked on a cylinder (`W-DECAL-DIST-CYL`)
-
-The restriction is still gated at `aitna/bpy/render.py:1281-1287`. It blocks the
-sponsor-ring-on-a-barrier case from shipping as an image decal, which was the
-showcase the mounting-uniformity plan wanted. Lifting it needs the developable-chart
-path to carry a distributed decal, not a new selector.
-
-From `agent-plans/completed/2026-07-10-mounting-uniformity.md`.
 
 ## perf: no cap or log on a pathological distributed-mark decal
 

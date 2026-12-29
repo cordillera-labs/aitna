@@ -12,8 +12,7 @@
     "E-DROP",
     "W-FINISH-EMPTY",
     "W-FINISH-AMBIGUOUS",
-    "I-CARRY",
-    "W-DECAL-DIST-CYL"
+    "I-CARRY"
   ],
   "counts": {
     "component_diff": 0,

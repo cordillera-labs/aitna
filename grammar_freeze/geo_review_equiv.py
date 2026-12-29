@@ -178,8 +178,7 @@ TIERS = ("standard", "animation", "mechanism")
 # ports the code — never to make a red run green.
 STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CROSS", "W-SEAT",
                   "W-CUT-WIDE", "W-CUT-MISS",
-                  "E-DROP", "W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS", "I-CARRY",
-                  "W-DECAL-DIST-CYL")
+                  "E-DROP", "W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS", "I-CARRY")
 
 # What the animation rung ADDS. The reference runs these six from `animation`
 # up, so only the animation tree can grade them.

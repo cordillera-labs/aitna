@@ -4824,8 +4824,7 @@ class Env:
         if not ch.charted:
             raise EvalError(f"E-CAP: cannot mark this face — {ch.reason}")
         if not ch.metric:
-            raise EvalError("E-CAP: distributing marks needs a METRIC chart (a flat "
-                            f"face/cap or a cylinder wall) — {ch.metric_reason}")
+            raise EvalError(_no_mark_here(ch))
         coords = self._chart_layout(n, ch)
         self._layout_overflow(n, ch, coords)
         variants = []
@@ -5599,6 +5598,14 @@ def _relief_mesh(ch, mark, depth, kind, base_h=0.0) -> G.MeshData:
     return G.MeshData(verts=verts, faces=faces)
 
 
+def _no_mark_here(ch):
+    """The error for a mark on a face that has no flat development. The reason of the chart can
+    end in advice for a mounting (`spread`), which does not help a mark."""
+    why = ch.metric_reason.removesuffix(" — use `spread`").removesuffix("; use `spread`")
+    return ("E-CAP: a mark lies on a flat face, a flat cap or the wall of a cylinder, and "
+            f"{why} (§3.9)")
+
+
 def _relief_footprint(ch, mark, depth, kind):
     """The mark's FOOTPRINT record: anchor frame + extents + signed height. It
     serves two consumers — Env._relieved (frames sampled after the relief pass
@@ -6063,7 +6070,7 @@ def _resolve_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
     mark = env.eval(st.target)
     if not isinstance(mark, ChartedMark):
         raise EvalError(f"{st.kind} target must be a charted mark "
-                        f"(`surface {name} = disc r on <face> @ (u%,v%)`)")
+                        f"(`surface {name} = disc(r) on <face> @ (u%,v%)`)")
     owner = _relief_owner(sd, mark.host_ast, part_ix)
     if owner is None:
         raise EvalError(f"{st.kind} '{name}': the mark's `on <face>` selector "
@@ -6072,8 +6079,7 @@ def _resolve_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
     if not ch.charted:
         raise EvalError(f"E-CAP: cannot mark this face — {ch.reason}")
     if not ch.metric:
-        raise EvalError(f"E-CAP: a mark needs a METRIC chart (a flat face/cap "
-                        f"or a cylinder wall) — {ch.metric_reason}")
+        raise EvalError(_no_mark_here(ch))
     depth = float(env.eval(st.depth))
     if depth <= 0:
         raise EvalError(f"{st.kind} depth must be positive")
@@ -7739,52 +7745,57 @@ def _mark_relief_region(name: str, reliefs, bindings) -> Optional[tuple]:
     return ("region", None, {"kind": "provenance", "geo": geo})
 
 
+NO_DECAL_FACE = ("E-CAP: a decal needs a flat face or the round wall of a part, named by a "
+                 "selector: `planar(…) on p`, `cap(…) on p` or `cylindrical on p` (§3.9)")
+
+
 def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):
     """An UN-raised charted mark finished with a material = a flush painted DECAL
     (§3.9, design A): the mark's ANALYTIC footprint alpha-masked onto the host
     face, no geometry. The region descriptor is the HOST face's own selector
     (so the realizer picks the same faces a whole-face finish would) PLUS a
-    `decal` record carrying the footprint frame + extents — the realizer bakes
-    those into a per-mark UV and a procedural mask, and MixShaders the decal
-    over the host's base material. The footprint is computed EXACTLY as the
-    relief pass computes it (`_relief_footprint`), so a decal lands on the same
-    area an `emboss` of the same mark would. A non-metric / uncharted host has
-    no analytic footprint → paints nothing (a build-time W-FINISH-EMPTY, mirroring
-    relief's E-DROP), never the whole part."""
-    empty = ("region", None, {"kind": "provenance", "geo": None})
+    `decal` record carrying the footprint frame, extents and outline — the renderer
+    makes the mask from those, and MixShaders the decal over the host's base
+    material. The footprint is computed EXACTLY as the relief pass computes it
+    (`_relief_footprint`), so a decal lands on the same area an `emboss` of the
+    same mark would. A host that no mark can lie on is E-CAP, as it is for a
+    relief: a finish that paints nothing is an error of the build."""
     if env is None:
-        return empty
+        return ("region", None, {"kind": "provenance", "geo": None})
     host_tgt = _finish_target(mexpr.clause_expr["on"], parts, bindings, env, reliefs)
+    mark = env.eval(node)
+    if not isinstance(mark, ChartedMark):
+        raise EvalError("a `finish` of a mark needs a flat shape before `on <face>` (§3.9)")
+    ch = _chart.surface_chart(env, mark.host)
+    if not ch.charted:
+        raise EvalError(f"E-CAP: cannot mark this face — {ch.reason}")
+    if not ch.metric:
+        raise EvalError(_no_mark_here(ch))
     if host_tgt[0] != "region" or not isinstance(host_tgt[2], dict):
-        return empty                              # host isn't a charted face region
-    try:
-        mark = env.eval(node)
-        if not isinstance(mark, ChartedMark):
-            return empty
-        ch = _chart.surface_chart(env, mark.host)
-        if not (ch.charted and ch.metric):
-            return empty
-        # ONE footprint per anchor — a distributed mark (`<layout> on S of {…}`) paints a
-        # decal at each position, stacked on the host face (the render composites them).
-        # Per-anchor size (`of { i -> disc … }`) + layout θ ride each instance's footprint.
-        marks = []
-        for m_i in mark.instances(ch):
-            fp = _relief_footprint(ch, m_i, 0.0, "emboss")
-            rec = {"kind": fp["kind"], "o": fp["o"], "n": fp["n"],
-                   "tu": fp["tu"], "tv": fp["tv"],
-                   "hw": fp["hw"], "hh": fp["hh"], "ztol": fp["ztol"]}
-            if fp["kind"] == "region":
-                rec["loops"] = fp["loops"]
-            if ch.seat is not None and ch.seat[0] == "cylinder":
-                rec["radius"] = ch.seat[1] * ch.seat[2]
-            marks.append(rec)
-    except Exception:
-        return empty
-    sel = dict(host_tgt[2]) if isinstance(host_tgt[2], dict) else {}
-    # a cylinder-wall host develops to ARC-LENGTH coords so the mask stays a true disc/quad
+        raise EvalError(NO_DECAL_FACE)
+    sel = dict(host_tgt[2])
+    # a cylinder-wall host develops to ARC-LENGTH coords so the mask keeps its shape
     # (matches the conformed relief footprint); a flat host uses the tangent projection.
-    sel["decal"] = {"marks": marks,
-                    "axis": sel.get("axis") if sel.get("kind") == "lateral" else None}
+    axis = sel.get("axis") if sel.get("kind") == "lateral" else None
+    radius = ch.seat[1] * ch.seat[2] if ch.seat is not None and ch.seat[0] == "cylinder" \
+        else None
+    if axis is not None and radius is None:
+        raise EvalError(NO_DECAL_FACE)
+    # ONE footprint per anchor — a distributed mark (`<layout> on S of {…}`) paints a
+    # decal at each position, stacked on the host face (the render composites them).
+    # Per-anchor size (`of { i -> disc … }`) + layout θ ride each instance's footprint.
+    marks = []
+    for m_i in mark.instances(ch):
+        fp = _relief_footprint(ch, m_i, 0.0, "emboss")
+        rec = {"kind": fp["kind"], "o": fp["o"], "n": fp["n"],
+               "tu": fp["tu"], "tv": fp["tv"],
+               "hw": fp["hw"], "hh": fp["hh"], "ztol": fp["ztol"]}
+        if fp["kind"] == "region":
+            rec["loops"] = fp["loops"]
+        if axis is not None:
+            rec["radius"] = radius
+        marks.append(rec)
+    sel["decal"] = {"marks": marks, "axis": axis}
     return ("region", host_tgt[1], sel)
 
 

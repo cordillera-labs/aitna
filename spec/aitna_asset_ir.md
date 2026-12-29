@@ -152,7 +152,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   one major before it ships. The major closed with the CLI release 0.2.0. **8.0** a
   pattern leaf can hold `frame` and `stretch`, `pattern` has the word `rings`, and `TexOp`
   has the operation `phase` ("Texture and material values" below). MAJOR because a 7.x
-  reader draws them wrong and reports nothing. A 7.0 wire is an 8.0 wire under a new header.
+  reader draws them wrong and reports nothing. A mark of a decal can be a `region`
+  ("The marks of a decal" below), which a 7.x reader draws as a rectangle. A 7.0 wire is an
+  8.0 wire under a new header.
   No release holds 8.0 yet, so a later incompatible change joins it. The next CLI release
   closes it.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
@@ -252,6 +254,24 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   than 2.2 ignores the `region_*` fields and sees exactly that frame. On every
   non-region kind the six fields are `null`. An UNCHARTED surface anchor emits
   no node (the pre-2.2 behavior).
+- **The marks of a decal.** The target of a flush decal is
+  `["region", part, selector]`, where `selector` names the host face and holds the key
+  `decal: {"axis", "marks"}`. `axis` is the direction of the axis of a cylinder wall, and `null`
+  on a flat face. A layout writes one entry of `marks` for each copy,
+  in source order. The fields of a mark:
+
+  | field | meaning |
+  |---|---|
+  | `kind` | `"disc"`, `"quad"`, or `"region"` for each other flat shape (wire 8.0) |
+  | `o`, `n`, `tu`, `tv` | the frame of the footprint: the centre of its box on the face, the outward normal, and its x and y. The frame holds the turn of the shape and of the layout |
+  | `hw`, `hh` | half the width and half the height of the box, in metres. A `disc` has its radius in both |
+  | `loops` | on a `region` only (wire 8.0): the outline, a list of closed loops of `[x, y]` in the frame of the footprint. A point is in the mark when a ray from it crosses the loops an ODD number of times, so a hole is one more loop and the direction of a loop has no meaning |
+  | `radius` | on a cylinder wall only: the signed radius, so that the axis goes through `o − n·radius`. It is negative on the wall of a bore |
+  | `ztol` | the largest distance of the face from the plane of `o`, for a reader that selects the triangles under a mark |
+
+  A reader paints the mark where the signed distance to the outline is above 0, in the plane of
+  the development (op-sem §3.9). It must not read a mark at the corners of a triangle: one
+  triangle can hold the whole mark.
 - **Travel curves** (wire 3.0). A `travel` joint rides a rail. The wire carries
   that rail as its EXACT curve — `path_pieces`, an ordered list of tagged geo
   pieces (`Line`, `Arc`, `QuadBez`, `Cubic`) in WORLD space — never a sampled
@@ -395,7 +415,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      `pattern`, and **`phase`** a new `op` of a `TexOp`, `args: [leaf, field]`, whose leaf is a
      `wave` or a `rings` pattern. A reader that does not know them refuses `phase`, but it
      draws the first three WRONG and says nothing: it ignores the two keys, and it reads an
-     unknown pattern as `gradient`. That is why 8.0 is a major.
+     unknown pattern as `gradient`. That is one reason why 8.0 is a major.
   4. **Nullable material channels.** A `MaterialDef` channel the author did not
      state is `null` (the value `∅`, plan §6). `material()` and
      `material(metallic: 0)` are two different values on the wire. A consumer
@@ -418,7 +438,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   a 3.x to 7.x wire to the current wire on an explicit call. A 4.x to 7.x
   wire takes the new header and nothing else: 5.0 only added operations, a 5.x
   wire is valid 6.0 content, 7.0 only added the node `LoftN`, and 8.0 only added
-  to the patterns.
+  to the patterns and to the marks of a decal.
   For a 3.x wire it writes the current header,
   renames the two keys, and gives each `TextureDef` `filter: "linear"` and a
   `decode`: the decode its channel implies for an image leaf (`base_colour`

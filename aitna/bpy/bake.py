@@ -13,7 +13,7 @@ holds a procedural leaf is baked to an image and read through an Image node:
     repeated through the `aitna_chart` UV map, as the GLB's tile
     (`texbake::bake_node_tile`).
   * a single flush decal (the 2-D reading). The footprint rectangle is baked
-    once, as the GLB's decal composite reads it (`texbake::bake_decal_stack`).
+    once, as the GLB's decal composite reads it (`decal.rs::Stack::bake`).
 
 A tree that holds image leaves only keeps the native image nodes
 (`render.py::_tex_tree_color_socket`): an image is not a field this module owns.
@@ -48,7 +48,7 @@ AUTO_HOLD = 0.25                # `texbake::AUTO_HOLD`
 EDGE_HOLD = 0.5                 # `texbake::EDGE_HOLD`
 FINE_MAX_PX = 4096              # `texbake::FINE_MAX_PX`
 TILE_PX = 256                   # `texbake::PX`
-DECAL_MARGIN = 1.25             # `finish::DECAL_MARGIN`
+DECAL_MARGIN = 1.25             # `decal.rs::MARGIN`
 CHUNK = 1 << 18                 # points per numpy evaluation
 
 O = TF.numpy_ops(np)

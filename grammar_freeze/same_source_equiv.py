@@ -123,6 +123,11 @@ PROBES = {
     'clause_after_clause': 's = shape {\n  part a = linear(count: 2) along rail of { cube(1) }\n}\n',
     'clause_after_from': 's = shape {\n  part a = faces from cutter on plate\n}\n',
     'at_after_clause': 's = shape {\n  part a = sweep(p) along rail @ 0.5\n}\n',
+    # A value in parentheses takes the clauses of a call (GRAMMAR_SPEC §3.6). The RD reference
+    # refused an operator form there, so a mark could not be a difference or a pipe (AF-335).
+    'clause_after_paren': 's = shape {\n  part b = cube(1)\n  surface t = planar(normal: (0,0,1)) on b\n'
+                          '  surface m = (disc(0.2) ∖ disc(0.1)) on t @ (30%, 50%)\n'
+                          '  surface n = (quad(0.2, 0.1) |> round(0.02)) on t @ center\n}\n',
     'lead_continuation_setops': 's = shape {\n  let a: Solid = cube(1)\n'
                                  '    ∪ sphere(0.4)\n'
                                  '  let b: Solid = a\n'

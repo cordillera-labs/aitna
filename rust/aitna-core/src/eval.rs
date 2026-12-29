@@ -2326,7 +2326,7 @@ impl<'a> Env<'a> {
                 Val::Mark(m) => *m,
                 _ => {
                     return Err(format!(
-                        "{kind} target must be a charted mark (`surface m = disc r on <face> @ (u%,v%)`)"
+                        "{kind} target must be a charted mark (`surface m = disc(r) on <face> @ (u%,v%)`)"
                     ))
                 }
             };
@@ -2338,10 +2338,7 @@ impl<'a> Env<'a> {
                 return Err(format!("E-CAP: cannot mark this face — {}", ch.reason));
             }
             if !ch.metric {
-                return Err(format!(
-                    "E-CAP: a mark needs a METRIC chart (a flat face/cap or a cylinder wall) — {}",
-                    ch.metric_reason
-                ));
+                return Err(relief::no_mark_here(&ch));
             }
             let depth = self
                 .eval(depth_expr.ok_or_else(|| format!("{kind} needs depth:"))?)?
@@ -3542,11 +3539,7 @@ impl<'a> Env<'a> {
             return Err(format!("E-CAP: cannot mark this face — {}", ch.reason));
         }
         if !ch.metric {
-            return Err(format!(
-                "E-CAP: distributing marks needs a METRIC chart (a flat face/cap or a \
-                 cylinder wall) — {}",
-                ch.metric_reason
-            ));
+            return Err(relief::no_mark_here(&ch));
         }
         let mut skips = Vec::new();
         let coords = crate::compile::chart_mark_coords(layout, comb_call, &ch, self, &mut skips)?;

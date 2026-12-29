@@ -29,7 +29,6 @@
 //! | `W-CLASH` | animation | `render.py::clash_advisories` (`review/clash.rs`) |
 //! | `W-LEAN` | animation | `render.py::lean_advisories` (`review/lean.rs`) |
 //! | `W-DETACH` | animation | `render.py::detach_advisories` (`review/detach.rs`) |
-//! | `W-DECAL-DIST-CYL` | all | `render.py::apply_finishes` |
 //! | `W-FINISH-EMPTY` | all | `render.py::apply_finishes` (the miss list) |
 //! | `W-FINISH-AMBIGUOUS` | all | `render.py::apply_finishes` + `_face_components` |
 //!

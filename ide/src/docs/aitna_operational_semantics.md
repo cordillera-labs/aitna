@@ -1579,16 +1579,44 @@ part/attach/mark statement is dropped exactly like any other evaluator-raised
 error (a non-strict build skips it and records the note; `--strict` re-raises),
 rather than inventing a new failure mode.
 
-### 3.9 Charted marks (`disc`/`quad on face @ (u,v)` → `emboss`/`engrave`)
+### 3.9 Charted marks (`<shape> on face @ (u,v)` → `finish`/`emboss`/`engrave`)
 
-A **charted mark** embeds a 2-D profile IN a host face's chart — the sub-element
+A **charted mark** embeds a flat SHAPE in a host face's chart — the sub-element
 generalization of §3.8's point placement: where `surf @ (u,v)` lands one Frame,
-`disc r on surf @ (u,v)` lays a whole profile into the chart, and it **conforms**
+`disc(r) on surf @ (u,v)` lays a whole shape into the chart, and it **conforms**
 (each tessellated vertex is lifted through `χ_S` and offset along the LOCAL
 normal, so a quad bends around a cylinder wall — an embed is a realize-layer
 conforming operation, not a rigid seat). The value carries the `Charted` facet:
 it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
-`part`-binding refuse it (`E-CAP`); its consumers are:
+`part`-binding refuse it (`E-CAP`).
+
+**The shape** is the value that stands before `on`: any flat region (§9.5), in any spelling.
+
+```aitna
+annulus(0.1, 0.2) on f @ center                     # a call
+(disc(0.2) ∖ quad(0.1)) on f @ (30%, 50%)           # an expression, in parentheses
+(quad(0.4, 0.2) |> round(0.05) |> rotz(30°)) on f   # a pipe, in parentheses
+gasket on f @ center                                # a name from `let`
+ring(count: 6, radius: 0.3) on f of { badge(0.05) }    # a `fn`, in a layout
+```
+
+- *The plane.* `on` puts the plane `z = 0` of the shape on the face, `x` along `t̂_u` and `y`
+  along `t̂_v`. The chart is right-handed, so the shape is not mirrored when you look at the
+  face from outside. A shape that leaves that plane is `E-CAP`. The origin of the shape goes
+  to the anchor: `disc(r) |> move((d, 0, 0))` lies `d` metres beside it.
+- *The region* `R ⊂ ℝ²` has an exact outline (§3.4): each `disc`, `quad`, `ngon`, `polygon`,
+  `annulus`, `sector` and `fill`, moved, turned, scaled, mirrored or rounded, a flat `hull`,
+  and `∪`, `∩`, `∖`, `weld` and a group of these. `offset`, and `weld` with a `fillet:`, have
+  none and are `E-CAP`. An empty `R` is `E-CAP`. The boundary of `R` is the set of points with
+  `R` on ONE side, so two shapes that share an edge have no line between them.
+- *The footprint coordinate* of a point of the face is its place in the frame of the shape:
+  metres from the centre of the box of the shape, before an outer `move` and `rotz`. A picture
+  or a pattern in the mark reads this coordinate, so it turns with the shape. A layout turns the
+  whole shape about the anchor.
+- *A name that is no shape.* A Path is `E-SORT` (it has no inside: `fill(…)`), and so is a
+  Solid. `q |> rotz(a) on f` is `E-ARG`, because there the `on` belongs to `rotz(a)` alone.
+
+Its consumers are:
 
 - **`emboss <mark> depth:d [with:m]`** — raise: conform-lift → offset `+d` along
   `n̂` → boolean `∪` into the host part. **`engrave`** — recess, via `∖`.
@@ -1600,12 +1628,14 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
     function of the relief statement's source span, so the material pass and the
     realize pass agree without sharing objects; seat-independent — a mark on an
     `attach`ed host paints correctly).
-  - *un-raised*: a **flush painted DECAL** — the mark's analytic footprint is
-    alpha-masked onto the host face, *no geometry*. The footprint is computed
-    exactly as the relief pass computes it (`_relief_footprint`: a model-space
-    disc/quad in the tangent frame at `χ_S(u,v)`), baked as a per-mark UV (flat
-    host → tangent offset; cylinder wall → developed arc-length/height so the
-    disc stays a disc — the far wall is culled by normal), and MixShader-ed OVER
+  - *un-raised*: a **flush painted DECAL** — the material shows on the points of the
+    host face that the shape covers, *no geometry*. The mask is a function of ONE 2-D
+    coordinate, the DEVELOPMENT of the face: a flat face is its own development, and
+    the wall of a cylinder of radius `r` unrolls to `(r·θ, height)`. A point is in the
+    mark when `d(x, y) > 0`, with `d` the signed distance from its footprint coordinate
+    to the outline (`outline2.distance`). So the edge is as sharp as a pixel or a texel,
+    the triangles of the face do not matter, and a mark can lie across the back of a
+    wall. The decal mixes OVER
     the host face's CURRENT material (a prior finish, bare clay, or an earlier
     decal — stacked decals layer in source order). Where the mask is 0 the base
     shows through unchanged. Metric host only (flat/cap/cylinder wall); a
@@ -1625,11 +1655,10 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
   so no new syntax. The mark then carries N anchors; each consumer instantiates
   per anchor — `emboss`/`engrave` emit one relief per anchor (all sharing the
   statement span, so `finish <mark>` paints every copy and the REGION law
-  composes them), and a flush `finish` paints one decal per anchor. Relief
-  distributes on any metric host (flat + cylinder wall); a distributed DECAL is
-  flat-only for now — it paints per-pixel in object space (a coarse face can't
-  carry a per-vertex UV for many footprints), and the developed cylinder wall
-  isn't covered by that path yet (emboss it, or place the marks individually).
+  composes them), and a flush `finish` paints one decal per anchor. Each consumer
+  distributes on any metric host: a flat face, a cap and the wall of a cylinder.
+  Where two marks of one layout overlap, the later one gives the footprint
+  coordinate.
 - *ADDITIVE HEIGHT — the REGION law (fully declarative, order-independent)*:
   marks on a face form a HEIGHT FIELD — the surface height at a point is the
   SUM of the signed depths of every mark whose footprint contains it, for
