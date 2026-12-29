@@ -171,10 +171,10 @@ fn weld_probe_parts_match_cli() {
         ("loose", 104, 200),
         ("grouped", 586, 1160),
         ("ring_fold", 384, 752),
-        ("filleted", 5128, 10252),
+        ("filleted", 5096, 10188),
         ("fillet_zero", 104, 200),
         ("fused", 490, 972),
-        ("piped", 34374, 68740),
+        ("piped", 38140, 76272),
         ("mixed", 682, 1348),
         ("cut", 200, 396),
     ];
@@ -201,11 +201,11 @@ fn weld_probe_parts_match_cli() {
 fn smoothmin_probe_parts_match_cli() {
     let (glb, _) = realize("eval__programs__smoothmin_probe.aitna");
     let want: &[(&str, usize, usize)] = &[
-        ("blended", 5000, 9996),
-        ("default_k", 12208, 24412),
-        ("zero_k", 12200, 24396),
-        ("piped", 24812, 49620),
-        ("chained", 47245, 94488),
+        ("blended", 5008, 10012),
+        ("default_k", 12204, 24404),
+        ("zero_k", 12204, 24404),
+        ("piped", 24896, 49788),
+        ("chained", 41142, 82280),
     ];
     let got = glb_parts(&glb);
     let got_ref: Vec<(&str, usize, usize)> =
@@ -910,11 +910,20 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// the cut. The JSON chunk, the byte length and the set of positions are unchanged; ten
 /// vertices of `cut` stand in another order, with its index list. The other parts and the
 /// two textured assets keep their bytes.
+///
+/// Re-pinned a sixth time, deliberately, for the one field of the soft operators
+/// (DECISIONS, "A tree of soft operators is one function"): the two parts of
+/// `weld_probe` with a fillet have another mesh. The other two assets do not move.
+///
+/// Re-pinned a seventh time, deliberately, for the copies (DECISIONS, "Copies of a part share
+/// their vertices in the GLB"): two parts of `weld_probe` are one shape, so the file has 8
+/// meshes for 9, and 24 accessors for 27. Through the nodes, each corner of each part has
+/// its previous position within 3e-8 of the size, and its normal.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 2_087_104, 0x0126_c25b_c866_20ad),
+        ("eval__programs__weld_probe.aitna", 2_249_800, 0x392c_1f1a_a054_64c1),
         ("eval__programs__hologram_conduit_cube.aitna", 168_044, 0x9059_44ca_0ee3_4fa5),
         ("eval__programs__tex_flow_probe.aitna", 5_808, 0xa5c5_c0a3_5824_8b29),
     ];
@@ -2194,6 +2203,134 @@ fn timings_ride_beside_the_output_and_change_none_of_it() {
     let bad = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None, keys());
     let t: Value = serde_json::from_str(&bad.timings()).unwrap();
     assert_eq!(t["aitna_timings"], 1);
+}
+
+/// Copies of one shape: turned, moved, on a joint, with another material, with a texture.
+const COPIES: &str = "x = shape {
+  let s: Solid = cube((0.4, 0.2, 0.1)) ∖ (cyl(0.05, 1) |> move((0.1, 0, 0)))
+  let red = material(base_colour: (1, 0, 0))
+  let blue = material(base_colour: (0, 0, 1))
+  part a = s
+  part b = s |> move((1, 0, 0.3))
+  part c = s |> rotz(0.7) |> move((0, 1, 0))
+  part d = s |> scale((1, 2, 1))
+  part e = s |> move((3, 0, 0))
+  joint spin = hinge c to:pivot((0, 1, 0), about: (0, 0, 1)) -> turn: angle in 0..tau
+  finish a with:red
+  finish b with:red
+  finish c with:blue
+  finish d with:red
+  finish e with:red
+}
+";
+
+/// Copies point to the vertices of the first copy, and only a node holds the place. An
+/// uneven scale is another shape. Each part keeps its node, and the material of a copy is
+/// its own.
+#[test]
+fn copies_of_a_part_share_their_vertices() {
+    let out = aitna_wasm::realize_glb(COPIES, "x.aitna", "", None, None, None);
+    let g = parse_glb(&out.glb());
+    let nodes = g.doc["nodes"].as_array().unwrap();
+    let node = |name: &str| nodes.iter().find(|n| n["name"] == name).unwrap();
+    let prim = |name: &str| {
+        let m = node(name)["mesh"].as_u64().unwrap() as usize;
+        g.doc["meshes"][m]["primitives"][0].clone()
+    };
+    for copy in ["b", "c", "e"] {
+        assert_eq!(prim(copy)["attributes"], prim("a")["attributes"], "{copy}");
+        assert_eq!(prim(copy)["indices"], prim("a")["indices"], "{copy}");
+    }
+    assert_eq!(node("b")["mesh"], node("e")["mesh"], "equal materials: one mesh entry");
+    assert_ne!(node("c")["mesh"], node("a")["mesh"], "another material");
+    assert_ne!(prim("d")["attributes"], prim("a")["attributes"], "an uneven scale");
+    let xyz = |v: &Value| serde_json::from_value::<Vec<f64>>(v.clone()).unwrap();
+    assert_eq!(xyz(&node("a")["translation"]), [0.0; 3]);
+    assert_eq!(xyz(&node("b")["translation"]), [1.0, 0.3, 0.0]);
+    assert!(node("b")["rotation"].is_null() && node("c")["rotation"].is_array());
+    // A mirrored copy is another shape: no node has a scale.
+    assert!(nodes.iter().all(|n| n["scale"].is_null() && n["matrix"].is_null()));
+
+    // Through the nodes, the part on the joint is where a file with that part alone has it.
+    // Alone it has no equal, so its vertices are in place.
+    let alone: String = COPIES
+        .lines()
+        .filter(|l| !["  part a", "  part b", "  part d", "  part e", "  finish a", "  finish b",
+            "  finish d", "  finish e"].iter().any(|p| l.starts_with(p)))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let one = parse_glb(&aitna_wasm::realize_glb(&alone, "x.aitna", "", None, None, None).glb());
+    let (shared, placed) = (world_corners(&g, "c"), world_corners(&one, "c"));
+    assert_eq!(shared.len(), placed.len());
+    for (p, q) in shared.iter().zip(&placed) {
+        assert!((0..3).all(|k| (p[k] - q[k]).abs() < 1e-6), "{p:?} {q:?}");
+    }
+}
+
+/// A copy shares a UV set only when its own set is equal, so the `uv:` of its finish counts.
+#[test]
+fn a_copy_with_another_projection_has_its_own_uvs() {
+    let src = "unit = shape { part p = box((0, 0, 0), (1, 0.5, 0.3)) ∖ cyl(0.1, 2) }
+x = shape {
+  let skin: Material = material(base_colour: texture(image: \"IMG\"))
+  part a = unit()
+  part b = unit() |> move((3, 0, 0))
+  part c = unit() |> move((6, 0, 0))
+  finish a with:skin uv:generated
+  finish b with:skin uv:box
+  finish c with:skin uv:generated
+}
+"
+    .replace("IMG", PX);
+    let out = aitna_wasm::realize_glb(&src, "x.aitna", "", None, None, None);
+    let g = parse_glb(&out.glb());
+    let attr = |name: &str, key: &str| {
+        let nodes = g.doc["nodes"].as_array().unwrap();
+        let of = |n: &&Value| n["name"].as_str().is_some_and(|s| s.starts_with(name));
+        let m = nodes.iter().find(of).unwrap()["mesh"].as_u64().unwrap() as usize;
+        g.doc["meshes"][m]["primitives"][0]["attributes"][key].as_u64().unwrap() as usize
+    };
+    for copy in ["b", "c"] {
+        assert_eq!(attr(copy, "POSITION"), attr("a", "POSITION"), "{copy}");
+    }
+    assert_eq!(attr("c", "TEXCOORD_0"), attr("a", "TEXCOORD_0"));
+    let (own, first) = (attr("b", "TEXCOORD_0"), attr("a", "TEXCOORD_0"));
+    assert_ne!(own, first);
+    assert_ne!(read_f32(&g, own), read_f32(&g, first));
+}
+
+/// The corner positions of a part, through its node and the nodes above it.
+fn world_corners(g: &Glb, name: &str) -> Vec<[f64; 3]> {
+    let nodes = g.doc["nodes"].as_array().unwrap();
+    let mut at = nodes.iter().position(|n| n["name"] == name);
+    let prim = &g.doc["meshes"][nodes[at.unwrap()]["mesh"].as_u64().unwrap() as usize]
+        ["primitives"][0];
+    let pos = read_f32(g, prim["attributes"]["POSITION"].as_u64().unwrap() as usize);
+    let acc = &g.doc["accessors"][prim["indices"].as_u64().unwrap() as usize];
+    let off = g.doc["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize]["byteOffset"]
+        .as_u64()
+        .unwrap() as usize;
+    let mut out: Vec<[f64; 3]> = (0..acc["count"].as_u64().unwrap() as usize)
+        .map(|i| {
+            let b = &g.bin[off + 4 * i..off + 4 * i + 4];
+            let v = u32::from_le_bytes(b.try_into().unwrap()) as usize;
+            [0, 1, 2].map(|k| f64::from(pos[3 * v + k]))
+        })
+        .collect();
+    while let Some(i) = at {
+        let arr = |k: &str| serde_json::from_value::<Vec<f64>>(nodes[i][k].clone()).ok();
+        let t = arr("translation").unwrap_or(vec![0.0; 3]);
+        let q = arr("rotation").unwrap_or(vec![0.0, 0.0, 0.0, 1.0]);
+        let m = aitna_core::rigmath::quat_to_mat4([q[3], q[0], q[1], q[2]]);
+        for p in &mut out {
+            let r = m.xform_point(*p);
+            *p = [0, 1, 2].map(|k| r[k] + t[k]);
+        }
+        at = nodes.iter().position(|n| {
+            n["children"].as_array().is_some_and(|c| c.iter().any(|x| x.as_u64() == Some(i as u64)))
+        });
+    }
+    out
 }
 
 /// A part that the COMPILE drops never becomes a part of the IR, and the review names it as

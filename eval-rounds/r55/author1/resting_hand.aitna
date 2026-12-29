@@ -1,0 +1,98 @@
+# A relaxed right hand, life size (metres), standing on the cut at the wrist.
+# The palm faces +Y. The thumb rests out toward -X. The cut is the plane z = 0.
+
+let clay: Material = material(base_colour:(0.45, 0.22, 0.13), metallic:0.0, roughness:0.85)
+
+resting_hand = shape {
+  let skin_blend: Distance = 0.006
+
+  # One finger is one smooth loft with a round tip. Each bend is the lean of one
+  # bone from +Z toward the palm side (+Y). The first section is inside the palm.
+  fn finger(knuckle_x: Distance, knuckle_z: Distance, splay: angle,
+            base_radius: Distance, proximal_length: Distance,
+            middle_length: Distance, distal_length: Distance,
+            proximal_bend: angle, middle_bend: angle, distal_bend: angle): Solid = {
+    let knuckle_y: Distance = -0.001
+    let lean: Distance = sin(splay)
+
+    let half_x: Distance = knuckle_x + lean * proximal_length * 0.5
+    let half_y: Distance = knuckle_y + sin(proximal_bend) * proximal_length * 0.5
+    let half_z: Distance = knuckle_z + cos(proximal_bend) * proximal_length * 0.5
+
+    let second_x: Distance = knuckle_x + lean * proximal_length
+    let second_y: Distance = knuckle_y + sin(proximal_bend) * proximal_length
+    let second_z: Distance = knuckle_z + cos(proximal_bend) * proximal_length
+
+    let third_x: Distance = second_x + lean * middle_length
+    let third_y: Distance = second_y + sin(middle_bend) * middle_length
+    let third_z: Distance = second_z + cos(middle_bend) * middle_length
+
+    let tip_x: Distance = third_x + lean * distal_length
+    let tip_y: Distance = third_y + sin(distal_bend) * distal_length
+    let tip_z: Distance = third_z + cos(distal_bend) * distal_length
+
+    let tip_radius: Distance = base_radius * 0.74
+
+    result field(
+      loft([
+        disc(base_radius * 1.02) |> move((knuckle_x, knuckle_y - 0.001, knuckle_z - 0.019)),
+        disc(base_radius) |> rotx(-0.5 * proximal_bend) |> move((knuckle_x, knuckle_y, knuckle_z)),
+        disc(base_radius * 0.87) |> rotx(-1 * proximal_bend) |> move((half_x, half_y, half_z)),
+        disc(base_radius * 0.91) |> rotx(-0.5 * (proximal_bend + middle_bend)) |> move((second_x, second_y, second_z)),
+        disc(base_radius * 0.82) |> rotx(-0.5 * (middle_bend + distal_bend)) |> move((third_x, third_y, third_z)),
+        disc(tip_radius) |> rotx(-1 * distal_bend) |> move((tip_x, tip_y, tip_z))
+      ])
+      ∪ (sphere(tip_radius) |> move((tip_x, tip_y, tip_z)))
+    )
+  }
+
+  # Lengths differ, and each finger curls a little more than the one before it.
+  let index_finger: Solid = finger(-0.031, 0.097, deg(-4), 0.0103, 0.040, 0.024, 0.019,
+                                   deg(6), deg(20), deg(31))
+  let middle_finger: Solid = finger(-0.0093, 0.101, deg(-0.5), 0.0106, 0.044, 0.028, 0.020,
+                                    deg(11), deg(29), deg(44))
+  let ring_finger: Solid = finger(0.0122, 0.097, deg(3), 0.0100, 0.041, 0.026, 0.020,
+                                  deg(16), deg(39), deg(58))
+  let little_finger: Solid = finger(0.0320, 0.088, deg(8), 0.0088, 0.033, 0.020, 0.018,
+                                    deg(21), deg(49), deg(73))
+
+  # Wrist and palm are one smooth loft. It starts below the cut plane.
+  let palm: Solid = field(loft([
+    quad(0.060, 0.043) |> round(0.020) |> move((0.000, 0.000, -0.006)),
+    quad(0.057, 0.038) |> round(0.017) |> move((0.000, 0.000, 0.019)),
+    quad(0.071, 0.030) |> round(0.013) |> move((0.000, 0.000, 0.044)),
+    quad(0.083, 0.025) |> round(0.011) |> move((0.000, -0.001, 0.068)),
+    quad(0.083, 0.021) |> round(0.010) |> move((0.000, -0.002, 0.090))
+  ]))
+
+  # The thumb leaves the side of the wrist and rests out from the palm.
+  let thumb: Solid = field(
+    loft([
+      disc(0.0165) |> roty(deg(-45)) |> move((-0.017, 0.001, 0.025)),
+      disc(0.0145) |> roty(deg(-43)) |> move((-0.035, 0.006, 0.043)),
+      disc(0.0122) |> roty(deg(-34)) |> move((-0.051, 0.012, 0.061)),
+      disc(0.0108) |> roty(deg(-22)) |> move((-0.061, 0.018, 0.080)),
+      disc(0.0090) |> roty(deg(-14)) |> move((-0.067, 0.025, 0.098))
+    ])
+    ∪ (sphere(0.0090) |> move((-0.067, 0.025, 0.098)))
+  )
+
+  # Soft masses of the palm side. They surround the hollow.
+  let thumb_pad: Solid = sphere(0.0150) |> scale((1.05, 0.85, 1.95)) |> roty(deg(-33)) |> move((-0.022, 0.009, 0.039))
+  let thumb_web: Solid = sphere(0.0100) |> scale((1.15, 0.65, 2.10)) |> roty(deg(-25)) |> move((-0.036, 0.001, 0.060))
+  let outer_pad: Solid = sphere(0.0115) |> scale((1.00, 0.85, 2.55)) |> roty(deg(6)) |> move((0.025, 0.008, 0.039))
+  let knuckle_pad: Solid = sphere(0.0080) |> scale((4.60, 0.85, 1.05)) |> move((0.000, 0.005, 0.084))
+
+  let heel: Solid = smoothmin(smoothmin(palm, thumb_pad, k: skin_blend), outer_pad, k: skin_blend)
+  let broad: Solid = smoothmin(smoothmin(heel, thumb_web, k: skin_blend), knuckle_pad, k: skin_blend)
+  let with_thumb: Solid = smoothmin(broad, thumb, k: skin_blend)
+  let with_two: Solid = smoothmin(smoothmin(with_thumb, index_finger, k: skin_blend), middle_finger, k: skin_blend)
+  let whole: Solid = smoothmin(smoothmin(with_two, ring_finger, k: skin_blend), little_finger, k: skin_blend)
+
+  # A shallow, wide scoop deepens the middle of the palm.
+  let hollow: Solid = sphere(0.022) |> scale((0.95, 0.30, 1.30)) |> move((0.001, 0.0177, 0.058))
+
+  part hand = (whole ∖ hollow) ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0))
+
+  finish hand with: clay
+}

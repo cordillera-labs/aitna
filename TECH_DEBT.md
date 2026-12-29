@@ -3041,3 +3041,19 @@ gone. With the three lints allowed, the whole workspace and its tests are clean.
 **Exit:** `let _ = usage();`, the boolean as one expression, and for the literals either the constant
 of `std` or an `allow` with a reason. `relief.rs` has fewer digits than the constant, so a change there
 can move a baked picture.
+
+## A `weld(…, fillet:)` is too full in a slot that ends narrow (2026-12-29)
+
+The fillet is measured from a hidden surface, which `Soft::close` extracts with a step of a fifth of the
+radius. Where two grown parts meet at a small angle, the slot between them is narrower than the step near
+its end, and the hidden surface stops before that end. MEASURED on the four arms of `coral_heatsink`, whose
+true volume is near 0.0710: 0.0716 (+0.9 %) with the present step and 0.0713 with a half of it, when the lattice is not aligned with the form. The error is
+first order in the step. The asset itself has 0.0708, because a lattice plane lies nearly in each slot. A form
+that is not symmetric about the frame does not have that luck (RESEARCH, "A root search ends on the surface").
+
+A sharp rim has the same limit. The tip of a rim of 56° that lies between two lattice planes loses up to
+0.8 of a step. At a sharp corner of a blended box a triangle can turn exactly 18°, the limit of the fold rule, and
+the corner is then chipped by about one step.
+
+**Exit:** refine the hidden lattice only in the cells near such a slot, or compute the line where the grown
+surfaces meet and measure the distance to it. A half step everywhere costs four times the triangles.

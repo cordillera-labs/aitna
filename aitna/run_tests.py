@@ -26,6 +26,14 @@ inlined = shape {
 }
 """
 
+POS["smoothmin_takes_each_solid"] = """
+thing = shape {
+  let limb = sphere(0.5) |> scale((1, 2, 1))
+  let plate = cube((1, 1, 0.1)) |> bevel(0.02)
+  part b = smoothmin(limb, plate, k: 0.1)
+}
+"""
+
 POS["string_let_reused_for_image"] = """
 let logo: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC"
 
@@ -2226,10 +2234,9 @@ thing = shape {
 }
 """)
 
-NEG["E-CAP smoothmin needs field"] = ("E-CAP", """
+NEG["E-SORT smoothmin of a flat shape (AF-239)"] = ("E-SORT", """
 thing = shape {
-  let plate = cube((1, 1, 0.1)) |> bevel(0.02)
-  part b = smoothmin(plate, plate, k: 0.1)
+  part b = smoothmin(sphere(1), quad(1, 1), k: 0.2)
 }
 """)
 
@@ -3551,11 +3558,6 @@ STYLE["chamfer hard solids (bevel)"] = ("bevel", "S-BEVEL", """
 thing = shape {
   part deck = cube((3, 3, 0.3))
   part col = box((-0.1, -0.1, 0), (0.1, 0.1, 1))
-}
-""")
-STYLE["flag smooth blends (smooth)"] = ("smooth", "S-SMOOTH", """
-thing = shape {
-  part b = smoothmin(sphere(0.6), sphere(0.5), k: 0.2)
 }
 """)
 STYLE["name positional args (namedargs)"] = ("namedargs", "S-NAMEDARGS", """
