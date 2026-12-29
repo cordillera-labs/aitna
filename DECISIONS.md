@@ -6416,6 +6416,8 @@ flicker".
 - Each other part keeps its exact place. The lift of each flush guest in the Blender backend
   (`realize.apply_seat_lift`) goes.
 - The author gets a row that names the pair. The export does not move a part in silence.
+- **Not built yet.** No corpus program has such a guest and host (DEFERRED, "An export that sinks a solid").
+  The lift of the Blender backend is gone, and `W-ZFIGHT` now finds a plate that is level with its recess.
 
 ## Two symmetry changes go to main: #119 and #135 (RATIFIED by Alex 2026-12-29)
 
