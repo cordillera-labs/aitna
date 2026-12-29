@@ -1062,7 +1062,11 @@ fn assemble(
                         "rest_hold": c.rest_hold.iter().map(|t| t.joint.clone()).collect::<Vec<_>>(),
                     }))
                     .collect::<Vec<_>>());
-                for (i, c) in animated.iter().enumerate().filter(|(_, c)| !c.parts.is_empty()) {
+                for (i, c) in animated
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| !c.parts.is_empty())
+                {
                     review["animation"]["clips"][i]["parts"] = serde_json::json!(moved(c));
                 }
             }
@@ -1168,10 +1172,13 @@ fn assemble(
 fn lost_motion(clips: &[GltfClip]) -> Vec<(String, String)> {
     let mut rows: Vec<(&str, &str, Vec<&str>)> = Vec::new();
     for l in clips.iter().flat_map(|c| &c.lost) {
-        let at = rows.iter().position(|r| r.0 == l.channel && r.1 == l.why).unwrap_or_else(|| {
-            rows.push((&l.channel, l.why, Vec::new()));
-            rows.len() - 1
-        });
+        let at = rows
+            .iter()
+            .position(|r| r.0 == l.channel && r.1 == l.why)
+            .unwrap_or_else(|| {
+                rows.push((&l.channel, l.why, Vec::new()));
+                rows.len() - 1
+            });
         if !l.part.is_empty() && !rows[at].2.contains(&l.part.as_str()) {
             rows[at].2.push(&l.part);
         }
@@ -1203,7 +1210,10 @@ fn lost_motion(clips: &[GltfClip]) -> Vec<(String, String)> {
     // A channel that no compile shows a reason for: it moves no part that has a mesh.
     for g in clips.iter().flat_map(|c| &c.geom) {
         if !out.iter().any(|(c, _)| c == g) {
-            out.push((g.clone(), format!("`{g}` moves no part of the file at a key of the clip")));
+            out.push((
+                g.clone(),
+                format!("`{g}` moves no part of the file at a key of the clip"),
+            ));
         }
     }
     out
@@ -2528,8 +2538,6 @@ impl SolidPlan {
                     )
                 }
                 size => {
-                    let mut lay =
-                        atlas::Atlas::layout(&acc.tris, &density, size.px(), texbake::AUTO_MAX_PX);
                     let mut axes = vec![[0.0f64; 3]; self.n_parts];
                     for &p in &parts_of_slot {
                         for (_, n) in &rest {
@@ -2537,49 +2545,7 @@ impl SolidPlan {
                             axes[p] = [0, 1, 2].map(|i| axes[p][i].max(k[i]));
                         }
                     }
-                    let need =
-                        |p: &usize| axes[*p].iter().copied().fold(0.0, f64::max) / density[*p];
-                    let need = parts_of_slot.iter().map(need).fold(0.0, f64::max);
-                    lay.pattern_held = (lay.scale / need).min(1.0);
-                    if size.px().is_some() || lay.scale >= need {
-                        lay
-                    } else {
-                        // No axis gets coarser than the raster of 1024 has it. At the
-                        // limit the layout scales both axes down, so ask for more on
-                        // the one that is too coarse, and the other one gives way.
-                        let wanted = axes.clone();
-                        let mut scale = 1.0f64;
-                        let mut fine = None;
-                        for _ in 0..6 {
-                            for &p in &parts_of_slot {
-                                let now = lay.scale * density[p] / scale;
-                                axes[p] = wanted[p].map(|k| if k > 0.0 { k.max(now) } else { k });
-                            }
-                            let next = atlas::Atlas::layout_texel(
-                                &acc.tris,
-                                &axes,
-                                texbake::FINE_MAX_PX,
-                                texbake::FINE_MAX_ROWS,
-                            );
-                            let settled = next.scale >= 0.98 * scale;
-                            scale = next.scale.min(1.0);
-                            fine = Some(next);
-                            if settled {
-                                break;
-                            }
-                        }
-                        let mut fine = fine.expect("the loop runs");
-                        // `density_held` is the share of the full density in each case
-                        fine.pattern_held = fine.scale.min(1.0);
-                        fine.scale = fine.pattern_held * need;
-                        // A pattern that the largest raster cannot show gains nothing
-                        // from it, and noise that no texel resolves does not compress.
-                        if fine.pattern_held >= atlas::COARSE {
-                            fine
-                        } else {
-                            lay
-                        }
-                    }
+                    atlas::Atlas::auto_layout(&acc.tris, &density, &axes, size.px())
                 }
             };
             // the texel that the raster holds: the cap can make it longer
@@ -2802,18 +2768,16 @@ fn gltf_material(
     // application order (bottom first) — see `finish::Slot::decal`.
     // Composed textures (`TexOp`, texture-sort plan §8.1). Each tree bakes
     // through the per-sample evaluator over the region coordinate TEXCOORD_0
-    // carries. The checker refuses a tree on `emission:` and `normal:`
+    // carries. The checker refuses a tree on `emission:`
     // (`E-TEX-CHANNEL`), so a tree there is reported, not guessed at.
     let tree_of = |key: &str| has_tex(key).filter(|v| texbake::is_tree(v));
-    for key in ["emission", "normal"] {
-        if tree_of(key).is_some() {
-            sets.tree_notes.push((
-                format!("{}.{key}", slot.name),
-                "a composed texture on this channel has no GLB lowering yet, so the \
-                 channel is not written"
-                    .into(),
-            ));
-        }
+    if tree_of("emission").is_some() {
+        sets.tree_notes.push((
+            format!("{}.emission", slot.name),
+            "a composed texture on this channel has no GLB lowering yet, so the \
+             channel is not written"
+                .into(),
+        ));
     }
     let mut tree_records: Vec<(&str, serde_json::Value)> = Vec::new();
     let base_tree = tree_of("base_colour").map(|v| {
@@ -3143,6 +3107,27 @@ fn gltf_material(
         } else if let Some(img) = solid.and_then(|b| b.normal.as_ref()) {
             let png = bank.solid_png(solid.expect("an atlas implies a bake"), "normal", img);
             Some((bank.add(png, "image/png", true, bin, views), None))
+        } else if texbake::is_tree(normal_def) {
+            let at = format!("{}.normal", slot.name);
+            let tree = tree_channel(normal_def, &at, base_dir, sets, solid.is_some(), chart);
+            // a height with no pattern and no image has no slope
+            let px = tree_px(&tree.node, texture_size).filter(|_| tree.node.constant().is_none());
+            px.map(|px| {
+                let (png, _, _) = bank.baked(
+                    format!(
+                        "normaltree|{normal_def}|{px}|{chart}|{:x}",
+                        (uv_unit as f32).to_bits()
+                    ),
+                    || {
+                        (
+                            texbake::bake_normal_tile(&tree.node, px, uv_unit).png(),
+                            None,
+                            false,
+                        )
+                    },
+                );
+                (bank.add(png, "image/png", false, bin, views), None)
+            })
         } else if let Some(image_spec) = normal_def
             .get("image")
             .and_then(|v| v.as_str())
@@ -3999,7 +3984,7 @@ fn build_glb(
                     "channels": group,
                     "pitch_m": 1.0 / st.scale,
                     "period_m": aitna_core::texbake::strip_period_m(st.scale),
-                    "size": aitna_core::texbake::STRIP_PX,
+                    "size": st.img.w,
                 })
             })
         })
@@ -4236,16 +4221,28 @@ fn write_animation(
                 let at = |p: &aitna_core::part_motion::Trs| {
                     yup(std::array::from_fn(|i| p.t[i] + off[i]))
                 };
-                put("translation", "VEC3", poses.iter().flat_map(at).map(|x| x as f32).collect());
+                put(
+                    "translation",
+                    "VEC3",
+                    poses.iter().flat_map(at).map(|x| x as f32).collect(),
+                );
             }
             if r {
                 let at = |p: &aitna_core::part_motion::Trs| gltf_quat(yup_quat(p.q));
-                put("rotation", "VEC4", poses.iter().flat_map(at).map(|x| x as f32).collect());
+                put(
+                    "rotation",
+                    "VEC4",
+                    poses.iter().flat_map(at).map(|x| x as f32).collect(),
+                );
             }
             if s {
                 // The axes change places, and no factor changes its sign.
                 let at = |p: &aitna_core::part_motion::Trs| [p.s[0], p.s[2], p.s[1]];
-                put("scale", "VEC3", poses.iter().flat_map(at).map(|x| x as f32).collect());
+                put(
+                    "scale",
+                    "VEC3",
+                    poses.iter().flat_map(at).map(|x| x as f32).collect(),
+                );
             }
         };
 
@@ -4254,7 +4251,15 @@ fn write_animation(
                 emit(&mut buf, bin, &mut samplers, &mut channels, input, tr);
             }
             for tr in &clip.parts {
-                emit_part(&mut buf, bin, &mut samplers, &mut channels, input, false, tr);
+                emit_part(
+                    &mut buf,
+                    bin,
+                    &mut samplers,
+                    &mut channels,
+                    input,
+                    false,
+                    tr,
+                );
             }
         }
         if !(clip.rest_hold.is_empty() && clip.parts_hold.is_empty()) && clip.animates() {

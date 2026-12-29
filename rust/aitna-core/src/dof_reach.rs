@@ -217,6 +217,20 @@ pub fn part_reach(body: &[Stmt], program: &[Stmt], modules: &Modules, param: &st
     Follow { open: Vec::new() }.shape(body, program, modules, param)
 }
 
+/// Does `e` read one of `names`, or call a `fn` that is one of them? The body of such a `fn`
+/// reads the param, and its call does not name it: `move(at(0.4))` with
+/// `fn at(x: length): Vec3 = (x, 0, q)`. A builtin with the name of a param counts too, and
+/// that costs time only.
+fn reads(e: &Expr, names: &HashSet<String>) -> bool {
+    let mut calls = expr_mentions(e, names);
+    each_expr(e, &mut |x| {
+        if let ExprKind::Call { head, .. } = &x.kind {
+            calls |= matches!(&head.kind, ExprKind::Name(h) if names.contains(h));
+        }
+    });
+    calls
+}
+
 struct Follow {
     /// The shapes and params on the way here: a shape cannot hold itself.
     open: Vec<(usize, String)>,
@@ -254,7 +268,7 @@ impl Follow {
                     StmtKind::Let { name, value, .. } if !names.contains(name) => {
                         out = out.max(self.bind(name, value, &mut names, home));
                     }
-                    StmtKind::Fn { name, body, .. } if expr_mentions(body, &names) => {
+                    StmtKind::Fn { name, body, .. } if reads(body, &names) => {
                         names.insert(name.clone());
                     }
                     _ => {}
@@ -273,7 +287,7 @@ impl Follow {
 
     /// The `let` `name = value`: it holds an instance, or a value that reads `names`.
     fn bind(&mut self, name: &str, value: &Expr, names: &mut HashSet<String>, home: Home<'_>) -> PartReach {
-        if !expr_mentions(value, names) {
+        if !reads(value, names) {
             return PartReach::None;
         }
         let through = self.value(value, names, home);
@@ -285,37 +299,51 @@ impl Follow {
     }
 
     fn stmt(&mut self, st: &Stmt, names: &HashSet<String>, home: Home<'_>) -> PartReach {
-        let reads = |e: &Option<Expr>| e.as_ref().is_some_and(|e| expr_mentions(e, names));
+        let read = |e: &Option<Expr>| e.as_ref().is_some_and(|e| reads(e, names));
         let parts = |yes: bool| if yes { PartReach::Parts } else { PartReach::None };
         match &st.kind {
             StmtKind::Let { .. } | StmtKind::Fn { .. } | StmtKind::Animate { .. }
             | StmtKind::Where(_) | StmtKind::Import { .. } => PartReach::None,
             StmtKind::Named { value, .. } => self.value(value, names, home),
             StmtKind::Finish { subject, material, .. } => {
-                if expr_mentions(subject, names) {
+                if reads(subject, names) {
                     PartReach::Parts
-                } else if reads(material) {
+                } else if read(material) {
                     PartReach::Paint
                 } else {
                     PartReach::None
                 }
             }
             StmtKind::Joint { of, on, to, by, dof, .. } => {
-                let free = matches!(dof, Some(d @ Dof::Param { .. }) if dof_mentions(d, names));
-                parts(free || reads(on) || reads(to) || reads(by)).max(self.value(of, names, home))
+                let free = match dof {
+                    Some(d @ Dof::Param { domain, rest, .. }) => {
+                        let bounds = match domain {
+                            Some(Domain::Range(e)) => reads(e, names),
+                            Some(Domain::Choice(es)) => es.iter().any(|e| reads(e, names)),
+                            None => false,
+                        };
+                        dof_mentions(d, names) || bounds || read(rest)
+                    }
+                    _ => false,
+                };
+                parts(free || read(on) || read(to) || read(by)).max(self.value(of, names, home))
             }
             StmtKind::Attach { subject, to, by, at, roll, .. } => {
-                parts(reads(to) || reads(by) || reads(at) || reads(roll))
+                parts(read(to) || read(by) || read(at) || read(roll))
                     .max(self.value(subject, names, home))
             }
-            _ => parts(mentions(st, names)),
+            _ => {
+                let mut calls = mentions(st, names);
+                stmt_exprs(st, &mut |e| calls |= reads(e, names));
+                parts(calls)
+            }
         }
     }
 
     /// Does the part value `e` read `names` other than as the argument of an instance whose
     /// shape sends it to a joint?
     fn value(&mut self, e: &Expr, names: &HashSet<String>, home: Home<'_>) -> PartReach {
-        if !expr_mentions(e, names) {
+        if !reads(e, names) {
             return PartReach::None;
         }
         let Ok(_in) = crate::eval::stack_level() else { return PartReach::Parts };
@@ -342,11 +370,11 @@ impl Follow {
                 out.max(self.value(&body.result, &inner, home))
             }
             ExprKind::Call { head, pos, named } => {
-                if pos.iter().any(|x| expr_mentions(x, names)) || expr_mentions(head, names) {
+                if pos.iter().any(|x| reads(x, names)) || reads(head, names) {
                     return PartReach::Parts;
                 }
                 let mut out = PartReach::None;
-                for (arg, _) in named.iter().filter(|(_, x)| expr_mentions(x, names)) {
+                for (arg, _) in named.iter().filter(|(_, x)| reads(x, names)) {
                     out = out.max(self.argument(head, arg, home));
                 }
                 out
@@ -444,6 +472,114 @@ pub fn joints_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Option<V
         }
     }
     let part = |st: &Stmt| matches!(&st.kind, StmtKind::Named { tag: NamedTag::Part, .. });
+    if body.iter().zip(&keep).all(|(st, k)| *k || !part(st)) {
+        return None;
+    }
+    let lazy = |st: &Stmt| matches!(&st.kind, StmtKind::Let { .. } | StmtKind::Fn { .. });
+    Some(body.iter().zip(keep).filter(|(st, k)| *k || lazy(st)).map(|(st, _)| st.clone()).collect())
+}
+
+/// The body of a shape without the parts that `params` cannot reach, for a compile that is
+/// read for what the params do to the parts. `None` when no part goes.
+///
+/// It keeps each statement that reads one of `params`, directly or through another name,
+/// and all that these read. What seats a part that stays (an `attach`, a joint) stays with
+/// it, and so does a relief on it. A part that rides on one that moves reads its name.
+///
+/// This reads names and does not resolve them, so the caller must compare some results
+/// with those of a full compile.
+pub fn parts_only(body: &[Stmt], params: &[&str]) -> Option<Vec<Stmt>> {
+    let name = |st: &Stmt| match &st.kind {
+        StmtKind::Named { name, .. }
+        | StmtKind::Let { name, .. }
+        | StmtKind::Fn { name, .. }
+        | StmtKind::Param { name, .. } => Some(name.clone()),
+        _ => None,
+    };
+    // `mentions`, and the calls of a `fn` that reads one of the names
+    let mentions = |st: &Stmt, names: &HashSet<String>| {
+        let mut yes = mentions(st, names);
+        stmt_exprs(st, &mut |e| yes |= reads(e, names));
+        yes
+    };
+    let seated = |st: &Stmt, out: &mut HashSet<String>| match &st.kind {
+        StmtKind::Attach { subject: e, .. }
+        | StmtKind::Joint { of: e, .. }
+        | StmtKind::Relief { subject: e, .. } => words(e, out),
+        _ => {}
+    };
+    // the names whose value the params can change
+    let mut moves: HashSet<String> = params.iter().map(|p| p.to_string()).collect();
+    loop {
+        let before = moves.len();
+        for st in body {
+            if mentions(st, &moves) {
+                moves.extend(name(st));
+                seated(st, &mut moves);
+            }
+        }
+        if moves.len() == before {
+            break;
+        }
+    }
+    let part = |st: &Stmt| matches!(&st.kind, StmtKind::Named { tag: NamedTag::Part, .. });
+    let optional = |st: &Stmt| {
+        matches!(
+            &st.kind,
+            StmtKind::Named { .. }
+                | StmtKind::Attach { .. }
+                | StmtKind::Joint { .. }
+                | StmtKind::Relief { .. }
+                | StmtKind::Finish { .. }
+                | StmtKind::Let { .. }
+                | StmtKind::Fn { .. }
+        )
+    };
+    // All the names that `st` reads, through other names too: a relief names a mark, and
+    // the mark is a surface on its host.
+    let deep = |st: &Stmt| {
+        let mut out = HashSet::new();
+        stmt_exprs(st, &mut |e| words(e, &mut out));
+        loop {
+            let mut more = out.clone();
+            for st in body.iter().filter(|st| name(st).is_some_and(|n| out.contains(&n))) {
+                stmt_exprs(st, &mut |e| words(e, &mut more));
+            }
+            if more.len() == out.len() {
+                return out;
+            }
+            out = more;
+        }
+    };
+    let reliefs: Vec<(usize, HashSet<String>)> = (body.iter().enumerate())
+        .filter(|(_, st)| matches!(st.kind, StmtKind::Relief { .. }))
+        .map(|(i, st)| (i, deep(st)))
+        .collect();
+    let mut keep: Vec<bool> = body
+        .iter()
+        .map(|st| !optional(st) || mentions(st, &moves) || name(st).is_some_and(|n| moves.contains(&n)))
+        .collect();
+    let mut read: HashSet<String> = moves;
+    let mut done = vec![false; body.len()];
+    while keep != done {
+        for (i, st) in body.iter().enumerate() {
+            if keep[i] && !std::mem::replace(&mut done[i], true) {
+                stmt_exprs(st, &mut |e| words(e, &mut read));
+            }
+        }
+        for (i, st) in body.iter().enumerate() {
+            keep[i] |= match &st.kind {
+                StmtKind::Attach { subject: e, .. } => reads(e, &read),
+                // another joint rides `on` it by its name
+                StmtKind::Joint { name, of: e, .. } => read.contains(name) || reads(e, &read),
+                _ => name(st).is_some_and(|n| read.contains(&n)),
+            };
+        }
+        for (i, names) in &reliefs {
+            let hosts = |(st, k): (&Stmt, &bool)| *k && part(st) && name(st).is_some_and(|n| names.contains(&n));
+            keep[*i] |= body.iter().zip(&keep).any(hosts);
+        }
+    }
     if body.iter().zip(&keep).all(|(st, k)| *k || !part(st)) {
         return None;
     }

@@ -504,3 +504,146 @@ fn one_of_two_equal_parts_grows() {
         assert_eq!(g.doc["meshes"].as_array().unwrap().len(), 1);
     }
 }
+
+/// A `fn` of the shape reads the param, and the part names the `fn` only. A joint next to it
+/// moves with the same param, so nothing else shows that the part stands still.
+#[test]
+fn a_part_that_moves_through_a_fn_moves_in_the_clip() {
+    let joint = "part arm = cube(0.1) |> move((-1, 0, 0))\n  \
+        joint turn = hinge arm to:(axis(segment((-1, 0, 0), (-1, 0, 1)))) -> a = q\n  ";
+    for body in [
+        "let up: length = 0.3 * q\n  fn at(x: length): Vec3 = (x, 0, up)\n  part p = cube(0.1) |> move(at(0.4))",
+        "fn up(x: length): length = x * q\n  fn at(x: length): Vec3 = (x, 0, up(x))\n  \
+         part p = cube(0.1) |> rotz(up(1)) |> move(at(0.4))",
+        "fn up(x: length): length = x * q\n  let to: Vec3 = (0.4, 0, up(0.3))\n  part p = cube(0.1) |> move(to)",
+        "fn at(x: length): Vec3 = (x, 0, q)\n  part host = cube(0.1)\n  part p = cyl(0.02, 0.1)\n  attach p to:(frame(origin: at(0.4), normal: (0, 0, 1), up: (1, 0, 0)))",
+    ] {
+        let g = exact(&shape(&format!("{joint}{body}")), by_q, 1e-6);
+        assert!(g.review["animation"]["parts"].to_string().contains("p"), "{}\n{body}", g.review["animation"]);
+    }
+}
+
+/// Most keys compile only what the channels reach. Each way to reach a part is here, next
+/// to a part that nothing moves.
+#[test]
+fn a_part_that_moves_through_another_one_is_in_the_short_compile() {
+    let still = "part still = cube(0.2) |> round(0.02) |> move((-2, 0, 0))\n  ";
+    for body in [
+        // a rider, and a rider of the rider
+        "part host = cube(0.1) |> move((0, 0, q))\n  part rider = cyl(0.02, 0.1)\n  part top = cube(0.03)\n  \
+         attach rider to:(host @ center)\n  attach top to:(rider @ center)",
+        // an anchor on a part that moves
+        "part host = cube(0.1) |> rotz(q)\n  anchor seat = (planar(normal: (1, 0, 0)) on host) @ center\n  \
+         part rider = cyl(0.02, 0.1)\n  attach rider to:seat",
+        // a `let` and a `fn`
+        "let up: length = 0.3 * q\n  fn at(x: length): Vec3 = (x, 0, up)\n  part p = cube(0.1) |> move(at(0.4))",
+        // a joint that seats a part on one that moves
+        "part host = cube(0.1) |> move((0, 0, q))\n  part arm = cyl(0.02, 0.3)\n  \
+         joint turn = hinge arm to:(axis(segment((0, 0, 0), (0, 1, 0)))) -> a = 0.5 * q",
+    ] {
+        let g = exact(&shape(&format!("{still}{body}")), by_q, 1e-6);
+        let moved = g.review["animation"]["parts"].to_string();
+        assert!(!moved.contains("still") && moved.len() > 4, "{moved}: {body}");
+    }
+    // An engraved part is a boolean whose tool moves too, and that is reported. The short
+    // compile keeps the relief, or the part would seem to move as one body.
+    let host = "part host = cube(0.2) |> move((0, 0, q))\n  surface face = planar(normal: (0, 0, 1)) on host\n  \
+        surface mark = (disc(0.04) on face) @ (50%, 50%)\n  engrave mark depth:0.01";
+    let notes = export(&shape(&format!("{still}{host}")), "", None).notes("W-ANIM-GEOM");
+    assert!(notes.len() == 1 && notes[0].contains("host"), "{notes:?}");
+}
+
+/// A random way from the param `q` to a value: through `let`s, `fn`s that read it or take
+/// it, blocks, closures and the params of sub-shapes, and then to the place of a part.
+struct Way {
+    seed: u64,
+    file: String,
+    names: usize,
+}
+
+impl Way {
+    fn pick(&mut self, n: u64) -> u64 {
+        self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (self.seed >> 33) % n
+    }
+
+    fn name(&mut self) -> String {
+        self.names += 1;
+        format!("n{}", self.names)
+    }
+
+    /// Statements of a shape that carry the length `e` some steps on, and what reads it there.
+    fn carry(&mut self, mut e: String) -> (String, String) {
+        let mut out = String::new();
+        for _ in 0..self.pick(4) {
+            let (n, m) = (self.name(), self.name());
+            let (text, next) = match self.pick(6) {
+                0 => (format!("let {n}: length = 0.9 * {e}"), n),
+                1 => (format!("fn {n}(x: length): length = x + {e}"), format!("{n}(0.05)")),
+                2 => (format!("fn {n}(x: length): length = {{ let {m} = x + {e}  result {m} }}"), format!("{n}(0.02)")),
+                3 => (format!("fn {n}(x: length): length = 0.8 * x"), format!("{n}({e})")),
+                4 => {
+                    self.file += &format!("fn {n}(x: length): length = 1.1 * x\n");
+                    (String::new(), format!("{n}(x: {e})"))
+                }
+                _ => (format!("param {n}: length = 1.05 * {e}"), n),
+            };
+            out += &format!("  {text}\n");
+            e = next;
+        }
+        (out, e)
+    }
+
+    /// A part `p` that the length `e` moves, with the statements before it.
+    fn part(&mut self, e: String, deep: u64) -> String {
+        let (mut out, e) = self.carry(e);
+        let n = self.name();
+        out += &match self.pick(if deep > 1 { 7 } else { 9 }) {
+            0 => format!("  part p = cube(0.1) |> move((0.2, 0, {e}))"),
+            1 => format!("  part p = cube((0.1, 0.2, 0.1)) |> rotz(2 * ({e}))"),
+            2 => format!("  part p = cube(0.1) |> scale(1 + ({e}))"),
+            3 => format!("  fn {n}(x: length): Vec3 = (x, 0, {e})\n  part p = cube(0.1) |> move({n}(0.2))"),
+            4 => format!("  fn {n}(x: length): Solid = cube(0.1) |> move((x, 0, {e}))\n  part p = {n}(0.2)"),
+            5 => format!("  part h = cube(0.1) |> move((0, 0, {e}))\n  part p = cube(0.05)\n  attach p to:(h @ center)"),
+            6 => format!(
+                "  anchor {n} = frame(origin: (0, 0.1, {e}), normal: (0, 0, 1), up: (1, 0, 0))\n  \
+                 part p = cube(0.05)\n  attach p to:{n}"
+            ),
+            k => {
+                let inner = self.part("u".into(), deep + 1);
+                self.file += &format!("w{n} = shape {{\n  param u: length = 0\n{inner}\n}}\n");
+                match k {
+                    7 => format!("  part p = w{n}(u: {e})"),
+                    _ => format!("  part p = map(count: 2) of {{ i: index -> w{n}(u: {e}) |> move((i * 0.4, 0, 0)) }}"),
+                }
+            }
+        };
+        out
+    }
+}
+
+/// The export skips the work that it can prove away, from a static read of the program. So
+/// each clip must be the one of a full build at each moment, whatever way the param takes.
+/// The joint moves with the same param: a part that stands still gives no other sign.
+#[test]
+fn each_way_from_the_param_to_a_part_is_in_the_clip() {
+    let mut moved = 0;
+    // `AITNA_WAYS=600` with `--release` looks at more of them, by hand
+    let count: u64 = std::env::var("AITNA_WAYS").map_or(40, |n| n.parse().expect("a number"));
+    for seed in 0..count {
+        let mut way = Way { seed: seed * 7919 + 1, file: String::new(), names: 0 };
+        way.pick(2);
+        let body = way.part("0.3 * q".into(), 0);
+        let src = format!(
+            "{}s = shape {{\n  param q: ratio in 0..1 = 0\n  part still = cube(0.1) |> move((-2, 0, 0))\n  \
+             part arm = cube(0.1) |> move((-1, 0, 0))\n  \
+             joint turn = hinge arm to:(axis(segment((-1, 0, 0), (-1, 0, 1)))) -> a = q\n{body}\n  \
+             animate q pingpong period: 2\n}}\n",
+            way.file
+        );
+        let g = exact(&src, by_q, 1e-5);
+        assert!(g.notes("W-ANIM-GEOM").is_empty(), "{seed}: {:?}\n{src}", g.notes("W-ANIM-GEOM"));
+        moved += u64::from(g.paths() != ["rotation"] || g.review["animation"]["parts"].is_array());
+    }
+    assert!(moved > count * 3 / 4, "{moved} of {count} programs move a part");
+}
