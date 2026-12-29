@@ -3944,21 +3944,15 @@ edges, build them, or refuse them in both checkers with the spelling that works
 
 ---
 
-## AF-222 — Python: a point of a patch, `S @ (a..b, c..d) @ (u, v)`, does not evaluate
+## AF-222 — Python: `S @ A @ B` was read as `S @ (A @ B)`
 
-**Kind:** the reference skips a part that Rust builds · found by `grammar_freeze/generative.py`
-(seeds 429, 701, 931, 1466; 2026-12-28)
+**Kind:** the two parsers build different trees · found by `generative` (seeds 429, 701,
+931, 1466; 2026-12-28)
 
-**STATUS — OPEN.**
-
-```
-x = shape {
-  part p = sphere(0.05) |> align((tubular on (sweep(annulus(0.11, 0.24)) along circle(0.62))) @ (0.21..0.76, 0.21..0.76) @ (0.63, 0.64))
-}
-```
-
-Both checkers accept the program. Python skips the part (`align needs a Frame`), and Rust
-seats the sphere.
+**STATUS — FIXED (2026-12-29), Python.** The grammar says `at_expr ::= unary ('@' at_coord)*`,
+and Rust follows it. `parse_at_coord` read the next `@` as part of the coordinate, so
+`S @ (a..b, c..d) @ (u, v)` gave no Frame, and `align` skipped the part. With parentheses the
+program was right. No corpus file chains two `@`, so `same_source_equiv` did not see it.
 
 ---
 
