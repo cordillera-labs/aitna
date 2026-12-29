@@ -130,8 +130,14 @@ jobs:
       - name: Install the Debian package into a clean Debian 12 container
         if: ${{ env.PACKAGE == 'true' }}
         run: |
-          docker run --rm --mount "type=bind,src=$PWD,dst=/repo,readonly" debian:bookworm-slim \
+          # This job runs in a container, and the Docker daemon runs on the host. The
+          # host does not know the paths of the container, so a bind mount fails: the
+          # files go through a pipe.
+          tar -c dist aitna/eval/programs/beacon_plinth.aitna \
+            | docker run --rm --interactive debian:bookworm-slim \
             sh -euc '
+              mkdir /repo
+              tar -x -C /repo
               dpkg --install /repo/dist/aitna_*_amd64.deb
               aitna --help
               aitna export glb /repo/aitna/eval/programs/beacon_plinth.aitna -o /tmp/aitna-container.glb
@@ -152,8 +158,10 @@ jobs:
     needs: build-deb
     if: github.event_name == 'push' && github.ref == 'refs/heads/releases/latest'
     runs-on: ubuntu-24.04
+    # `gh` of Ubuntu 22.04 (2.4.0) has no `--latest`. This job builds nothing, so the
+    # image does not change the package.
     container:
-      image: ubuntu:22.04
+      image: ubuntu:24.04
     defaults:
       run:
         shell: bash
