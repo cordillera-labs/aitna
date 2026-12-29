@@ -174,10 +174,10 @@ fn weld_probe_parts_match_cli() {
         ("loose", 104, 200),
         ("grouped", 586, 1160),
         ("ring_fold", 384, 752),
-        ("filleted", 5128, 10252),
+        ("filleted", 5096, 10188),
         ("fillet_zero", 104, 200),
         ("fused", 490, 972),
-        ("piped", 34374, 68740),
+        ("piped", 38140, 76272),
         ("mixed", 682, 1348),
         ("cut", 200, 396),
     ];
@@ -204,11 +204,11 @@ fn weld_probe_parts_match_cli() {
 fn smoothmin_probe_parts_match_cli() {
     let (glb, _) = realize("eval__programs__smoothmin_probe.aitna");
     let want: &[(&str, usize, usize)] = &[
-        ("blended", 5000, 9996),
-        ("default_k", 12208, 24412),
-        ("zero_k", 12200, 24396),
-        ("piped", 24812, 49620),
-        ("chained", 47245, 94488),
+        ("blended", 5008, 10012),
+        ("default_k", 12204, 24404),
+        ("zero_k", 12204, 24404),
+        ("piped", 24896, 49788),
+        ("chained", 41142, 82280),
     ];
     let got = glb_parts(&glb);
     let got_ref: Vec<(&str, usize, usize)> =
@@ -916,12 +916,16 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// vertices of `cut` stand in another order, with its index list. The other parts and the
 /// two textured assets keep their bytes.
 ///
-/// Re-pinned a sixth time, deliberately, for the copies (DECISIONS, "Copies of a part share
+/// Re-pinned a sixth time, deliberately, for the one field of the soft operators
+/// (DECISIONS, "A tree of soft operators is one function"): the two parts of
+/// `weld_probe` with a fillet have another mesh. The other two assets do not move.
+///
+/// Re-pinned a seventh time, deliberately, for the copies (DECISIONS, "Copies of a part share
 /// their vertices in the GLB"): two parts of `weld_probe` are one shape, so the file has 8
 /// meshes for 9, and 24 accessors for 27. Through the nodes, each corner of each part has
 /// its previous position within 3e-8 of the size, and its normal.
 ///
-/// Re-pinned a seventh time, deliberately, for the vertices and the indices (DECISIONS,
+/// Re-pinned an eighth time, deliberately, for the vertices and the indices (DECISIONS,
 /// "Equal corners of a textured part are one vertex"): the two textured assets write fewer
 /// vertices, and all three write 16-bit indices. Read through the indices, each corner has
 /// the same bits in each attribute as before.
@@ -929,7 +933,7 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 1_575_996, 0xb4c9_45a2_e05e_a1ff),
+        ("eval__programs__weld_probe.aitna", 1_702_068, 0x216c_1d51_fce5_3624),
         ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0x5468_56b6_fd76_05a6),
         ("eval__programs__tex_flow_probe.aitna", 5_348, 0xf1a1_498d_c0e8_8350),
     ];

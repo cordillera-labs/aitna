@@ -3073,6 +3073,167 @@ fn holds_length(g: &Geo) -> bool {
     }
 }
 
+/// The mesh of a `smoothmin`, a `weld(…, fillet:)` or a solid `offset`: the one
+/// extraction of the whole tree of them ([`crate::sdf`]). It runs in the frame of the
+/// node, so a placement moves the mesh and does not make a new one.
+fn soft_mesh(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    let Some(f) = soft_of(g, &Mat4::IDENT)? else { return Ok(None) };
+    let mut m = match f {
+        // `smoothmin(…, k: 0)`: the pieces, with no blend to sample
+        crate::sdf::Soft::Union(_) => match g {
+            Geo::Smin { a, b, .. } => {
+                let mut m = Mesh::new();
+                for x in [a, b].into_iter().flatten() {
+                    if let Some(x) = realize_in(x, &Mat4::IDENT)? {
+                        m.extend(&x);
+                    }
+                }
+                m.transform(mat);
+                return Ok((!m.tris.is_empty()).then_some(m));
+            }
+            _ => crate::sdf::surface(&f),
+        },
+        f => crate::sdf::surface(&f),
+    };
+    shade::crease(&mut m, 0);
+    m.transform(mat);
+    Ok((!m.tris.is_empty()).then_some(m))
+}
+
+/// The field of `g` under the affine map `mat`. A node with no exact field gives its
+/// mesh.
+fn soft_of(g: &Geo, mat: &Mat4) -> Result<Option<crate::sdf::Soft>, String> {
+    use crate::sdf::Soft;
+    let all = |items: &mut dyn Iterator<Item = &Geo>| -> Result<Vec<Soft>, String> {
+        let mut out = Vec::new();
+        for x in items {
+            out.extend(soft_of(x, mat)?);
+        }
+        Ok(out)
+    };
+    // the length of one unit of the frame, if the map is a similarity
+    let col = |k: usize| [mat.m[k], mat.m[4 + k], mat.m[8 + k]];
+    let unit = dot(col(0), col(0)).sqrt();
+    let similar = unit > 0.0 && keeps_lengths(&mat.matmul(&Mat4::scale([1.0 / unit; 3])));
+    match g {
+        Geo::Prim { kind, params, .. } => {
+            if let Some(f) = soft_prim(kind, params, mat) {
+                return Ok(Some(f));
+            }
+        }
+        Geo::Xf { mat: xm, child: Some(c), .. } => {
+            if let Geo::Mat4 { m, .. } = xm.as_ref() {
+                let mut a = Mat4::IDENT.m;
+                a[..m.len().min(16)].copy_from_slice(&m[..m.len().min(16)]);
+                return soft_of(c, &mat.matmul(&Mat4::of(a)));
+            }
+        }
+        Geo::Group { items, .. } => {
+            let v = all(&mut items.iter())?;
+            return Ok((!v.is_empty()).then(|| Soft::union(v)));
+        }
+        Geo::Smin { a, b, k } if similar => {
+            let mut v = all(&mut [a, b].into_iter().flatten().map(|x| x.as_ref()))?;
+            return Ok(match v.len() {
+                0 => None,
+                1 => v.pop(),
+                _ if *k <= 0.0 => Some(Soft::union(v)),
+                _ => Some(Soft::smooth(v, k * unit)),
+            });
+        }
+        Geo::Weld { .. } if similar => {
+            let (mut leaves, mut fillets) = (Vec::new(), Vec::new());
+            weld_leaves(g, &mut leaves, &mut fillets);
+            let v = all(&mut leaves.into_iter())?;
+            let r = fillets.into_iter().fold(0.0, f64::max) * unit;
+            if v.is_empty() {
+                return Ok(None);
+            }
+            let f = Soft::union(v);
+            return Ok(Some(if r > 0.0 { f.close(r) } else { f }));
+        }
+        Geo::Offset { child: Some(c), distance } if similar => {
+            // the offset of an open surface moves its vertices, and it has no inside
+            let open = !is_solid(c)
+                && realize_in(c, &Mat4::IDENT)?.is_some_and(|m| crate::solidify::is_open(&m));
+            if !open {
+                let Some(f) = soft_of(c, mat)? else { return Ok(None) };
+                return Ok(Some(if distance.abs() < 1e-9 { f } else { f.offset(distance * unit) }));
+            }
+        }
+        _ => {}
+    }
+    Ok(realize_in(g, mat)?.map(|m| Soft::Tris(crate::sdf::Tris::new(&m))))
+}
+
+/// Is `g` a solid, from its node alone? `false` means that only the mesh can tell.
+fn is_solid(g: &Geo) -> bool {
+    match g {
+        Geo::Smin { .. } => true,
+        Geo::Prim { kind, .. } => {
+            matches!(kind.as_str(), "box" | "cyl" | "cone" | "sphere" | "prism")
+        }
+        Geo::Xf { child: Some(c), .. } | Geo::Offset { child: Some(c), .. } => is_solid(c),
+        Geo::Group { items, .. } | Geo::Weld { items, .. } => items.iter().any(is_solid),
+        _ => false,
+    }
+}
+
+/// The exact field of a primitive under `mat`, if the primitive stays in a class that
+/// has one: a sphere under each affine map, a box with orthogonal axes, and a cylinder or
+/// a cone with a round section.
+fn soft_prim(kind: &str, params: &Value, mat: &Mat4) -> Option<crate::sdf::Soft> {
+    use crate::sdf::{Rigid, Shape, Soft};
+    let col = |k: usize| [mat.m[k], mat.m[4 + k], mat.m[8 + k]];
+    let c = [col(0), col(1), col(2)];
+    let l = c.map(|v| dot(v, v).sqrt());
+    let origin = mat.xform_point([0.0; 3]);
+    if l.iter().any(|x| *x <= 0.0) {
+        return None;
+    }
+    let square = (0..3).all(|i| dot(c[i], c[(i + 1) % 3]).abs() <= UNIT_EPS * l[i] * l[(i + 1) % 3]);
+    let axes: [Vec3; 3] = core::array::from_fn(|i| c[i].map(|x| x / l[i]));
+    let near = |a: f64, b: f64| (a - b).abs() <= UNIT_EPS * a.max(b);
+    match kind {
+        "sphere" => {
+            let r = f(params, "r").ok().filter(|r| *r > 0.0)?;
+            let (axes, e) = if square { (axes, l) } else { crate::sdf::principal(c) };
+            Some(Soft::Shape(
+                Rigid { origin, axes },
+                if near(e[0], e[1]) && near(e[1], e[2]) {
+                    Shape::Sphere(r * e[0])
+                } else {
+                    Shape::Ellipsoid(e.map(|x| r * x))
+                },
+            ))
+        }
+        "box" if square => {
+            let (lo, hi) = (vec3(params, "min").ok()?, vec3(params, "max").ok()?);
+            let h: Vec3 = core::array::from_fn(|k| (hi[k] - lo[k]).abs() * 0.5 * l[k]);
+            let mid = core::array::from_fn(|k| (hi[k] + lo[k]) * 0.5);
+            h.iter()
+                .all(|x| *x > 0.0)
+                .then(|| Soft::Shape(Rigid { origin: mat.xform_point(mid), axes }, Shape::Box(h)))
+        }
+        "cyl" | "cone" if square && near(l[0], l[1]) => {
+            let (r0, r1) = if kind == "cyl" {
+                let r = f(params, "r").ok()?;
+                (r, r)
+            } else {
+                (f(params, "r0").ok()?, f(params, "r1").ok()?)
+            };
+            let h = f(params, "h").ok()?;
+            (r0.min(r1) >= 0.0 && r0.max(r1) > 0.0 && h > 0.0).then(|| {
+                Soft::Shape(
+                    Rigid { origin, axes },
+                    Shape::Cone(r0 * l[0], r1 * l[0], 0.5 * h * l[2]),
+                )
+            })
+        }
+        _ => None,
+    }
+}
+
 fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     // A length is a number of the frame of its node, so a scale above the node scales it.
     // The arms below apply it to vertices that `mat` already moved. That is the same thing
@@ -3350,28 +3511,23 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         }
 
         Geo::Offset { child, distance } => {
-            let c = match child.as_deref() {
-                Some(g) => realize_in(g, mat)?,
-                None => None,
-            };
-            let Some(m) = c else { return Ok(None) };
+            let Some(child) = child.as_deref() else { return Ok(None) };
+            // the closed-solid Minkowski offset, on the field of the operand
+            if distance.abs() >= 1e-9 && is_solid(child) {
+                return soft_mesh(g, mat);
+            }
+            let Some(m) = realize_in(child, mat)? else { return Ok(None) };
             // the reference's first line in BOTH offset legs: an offset of
             // nothing is the object itself.
             if distance.abs() < 1e-9 {
                 return Ok(Some(m));
             }
-            if crate::solidify::is_open(&m) {
-                let mut out = crate::solidify::surface_offset(&m, *distance);
-                shade::offset_field(&m, &mut out);
-                Ok(Some(out))
-            } else {
-                // the closed-solid Minkowski offset (`_sdf_offset`) — the SDF
-                // path in `crate::sdf`. An empty result is a shrink that
-                // consumed the whole solid.
-                let mut out = crate::sdf::offset(&m, *distance);
-                shade::crease(&mut out, 0);
-                Ok(if out.tris.is_empty() { None } else { Some(out) })
+            if !crate::solidify::is_open(&m) {
+                return soft_mesh(g, mat);
             }
+            let mut out = crate::solidify::surface_offset(&m, *distance);
+            shade::offset_field(&m, &mut out);
+            Ok(Some(out))
         }
 
         Geo::Weld { .. } => {
@@ -3381,6 +3537,10 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             let mut leaves: Vec<&Geo> = Vec::new();
             let mut fillets: Vec<f64> = Vec::new();
             weld_leaves(g, &mut leaves, &mut fillets);
+            let r = fillets.iter().copied().filter(|f| *f > 0.0).fold(0.0, f64::max);
+            if r > 0.0 && leaves.iter().any(|l| is_solid(l)) {
+                return soft_mesh(g, mat);
+            }
             let mut objs: Vec<Mesh> = Vec::new();
             for leaf in leaves {
                 if let Some(m) = realize_in(leaf, mat)? {
@@ -3427,50 +3587,18 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             // and the graded metrics (volume, probes) read the concatenation.
             // A kernel union here can never match those goldens: weld_probe::
             // loose measured the gap as EXACTLY the overlap volume. No kernel
-            // call at all: r == 0 returns the concatenation; r > 0 feeds it
-            // to `sdf::close`, whose winding-number sign reads the shells as
-            // their union — the same set Blender's voxel remesh reads.
+            // call at all: r == 0 returns the concatenation; r > 0 is the
+            // field of the leaves, which reads their union.
             let mut base = objs.remove(0);
             for m in &objs {
                 base.extend(m);
             }
-            let r = fillets.iter().copied().filter(|f| *f > 0.0).fold(0.0, f64::max);
-            if r > 0.0 {
-                let mut out = crate::sdf::close(&base, r);
-                shade::crease(&mut out, 0);
-                Ok(if out.tris.is_empty() { None } else { Some(out) })
-            } else {
-                Ok(Some(base))
-            }
+            if r > 0.0 { soft_mesh(g, mat) } else { Ok(Some(base)) }
         }
 
         Geo::Hull { items } => hull(items, mat),
 
-        Geo::Smin { a, b, k } => {
-            // binary smooth-min, recursive so nested smin keeps per-pair k
-            let ma = match a.as_deref() {
-                Some(x) => realize_in(x, mat)?,
-                None => None,
-            };
-            let mb = match b.as_deref() {
-                Some(x) => realize_in(x, mat)?,
-                None => None,
-            };
-            match (ma, mb) {
-                (Some(x), Some(y)) => {
-                    if *k <= 0.0 {
-                        // the reference `_join`s without an SDF pass
-                        let mut j = x;
-                        j.extend(&y);
-                        return Ok(Some(j));
-                    }
-                    let mut out = crate::sdf::smin(&x, &y, *k);
-                    shade::crease(&mut out, 0);
-                    Ok(if out.tris.is_empty() { None } else { Some(out) })
-                }
-                (x, y) => Ok(x.or(y)),
-            }
-        }
+        Geo::Smin { .. } => soft_mesh(g, mat),
 
         Geo::Fracture { child, .. } => {
             let src = match child.as_deref() {

@@ -149,7 +149,8 @@ form — it is authoring/preview + offline only.
   `spec/aitna_operational_semantics.md` §387.
 - `offset`/`round` are NOT Field-gated (single-shape offset is native to B-rep / 2-D
   contour / SDF — gating an op on one representation is a category error for a
-  multi-backend DSL); `smoothmin` IS Field-gated —
+  multi-backend DSL); `smoothmin` takes each solid too (2026-12-29, the last
+  entry of this file) —
   `spec/aitna_operational_semantics.md` §234–241.
 - Selectors name a feature by MEANING, must survive parameterization (no positional
   `[k]`, no literal world coords) — `spec/aitna_operational_semantics.md` §287,
@@ -460,9 +461,8 @@ faithful to `checker.py`'s `STYLE_PROFILES`.
 - **`weld`-`fillet:` and `smoothmin` are two distinct ops.** `weld g fillet:r` is a
   ∪-fold to one Solid with a TRUE-radius rolling-ball morphological closing;
   `smoothmin(a,b,k:…)` is a binary SDF smooth-minimum where the join BULGES (`k` is a
-  smoothness amount, not a radius, and it is Field-gated + prefix-only). Blender has no
-  native smin node — the SDF recipe is the hard-backend implementation; an SDF backend
-  gets it natively.
+  smoothness amount, not a radius, and it is prefix-only). The last entry of this file
+  (2026-12-29) has its definition.
 - **Primitive/combinator args: one uniform rule.** A named arg ALWAYS uses a colon
   (`cyl radius:0.3 height:1`); a bare word is positional (`cyl 0.3 1` ≡). The old
   space-form labels are gone (they made `cyl radius 0.14` drop height).
@@ -2349,7 +2349,8 @@ Part 7. The plan file holds the full evidence; this entry holds the rulings.
   ported from Blender source (GPL). One condition: the spike's sizing pass
   (Part 5, output 4) must not come back "huge"; if it does, the ruling
   reopens.
-- **Q-c — the SDF trio** (`weld fillet:`, `smoothmin`, closed-solid
+- **Q-c — the SDF trio** — SUPERSEDED 2026-12-29 (the last entry of this file): no grid holds a
+  distance, and `fast-surface-nets` is gone. The old ruling: (`weld fillet:`, `smoothmin`, closed-solid
   `offset`) runs on **our own SDF grid + `fast-surface-nets`**
   (MIT OR Apache-2.0), not Manifold `LevelSet`, mirroring the reference's
   own Geometry-Nodes SDF pipelines.
@@ -6055,6 +6056,31 @@ This replaces the part of AF-142 that made the export warn and return 0.
 - `crate_double_label` and `tex_image_probe` name images that are not in the repo, so an export of
   them needs `--force`.
 
+## A tree of soft operators is one function, with rule C for a nested blend (RATIFIED by Alex 2026-12-29)
+
+Alex, on the pictures: "The new shapes on the blending work look good. The blends should use the smooth
+version without the jump, option C."
+
+- **One field, one extraction.** `smoothmin`, `weld(…, fillet:)` and `offset` of a solid evaluate as one
+  function of space (`rust/aitna-core/src/sdf.rs`, `aitna/bpy/soft.py`). A leaf has its true
+  distance, by a formula or by a search of the nearest triangle. The old kernels made a mesh after
+  each operator and sampled it again. A chain of 12 blends took 141 s and lost volume at each step
+  (AF-179); it takes 0.2 s now.
+- **The blend** of `n` pieces is `B = min over w of Σ w_i d_i − (k/2)(1 − Σ w_i²)`. For two pieces it is
+  the polynomial of before. It is symmetric, `B ≤ min`, a piece acts only within `k`, and `|∇B| ≤ 1`.
+- **A nested blend (rule C)** blends all the pieces by the reach that the calls share, and only the rest
+  of the greater `k` belongs to its own call (op-sem §3.2 has the formula). Two other rules lost. To pass
+  the value of the inner blend to the outer one makes the order count. To do so only for
+  different `k` makes the form jump, by 1.1 % of the volume in the test, where two `k` become equal.
+- **The gate near the surface is gone.** It copied a Blender node graph, and it had no reason in the
+  definition. A blend grows a little: 1.7 % of the volume in `smoothmin_probe`, which includes the volume that the
+  old kernels lost.
+- **`smoothmin` takes each solid,** because each solid has a distance: a stretched sphere is a good
+  piece. A flat shape or a path is `E-SORT` (AF-239).
+- **Open:** the ring that a blend makes on a straight limb.
+
+Evidence: `agent-plans/2026-12-29-soft-form-one-field.md`.
+
 ## `uv:chart` on a loft, a sweep or a revolve is a tile in metres (RATIFIED by Alex 2026-12-29)
 
 A procedural pattern on a long surface was one atlas of at most 1024 texels, so a grain of 10 cm on
@@ -6144,3 +6170,51 @@ Alex: "inset only if there's real flicker. Since Blender does it, it might be wo
 it's a best practice." The seating-depth law leaves a flat face on a flat host exactly in contact. The
 Blender backend then lifts the part by 5e-4 of the host (`realize.apply_seat_lift`, which is our code
 and not a feature of Blender), and the Rust exporter does not. The measurement decides which of the two stays.
+
+## Fields: the name, what an author sees, and `k: 0` (RATIFIED by Alex 2026-12-29)
+
+Alex: "yes, accept all four field sort recommendations". The page is
+`agent-plans/2026-12-29-field-sort-rulings.md` on `feat/field-sort-foundation`.
+
+- **What a field reads and gives shows only in a message.** An error or a warning says it in plain
+  words: "this texture changes with the time, and a GLB material cannot". An author never writes a
+  list of inputs.
+- **`Field` is the name of the sort**, in the spec and in the compiler. `Texture` stays the word that
+  an author reads for a field that a material uses. The tag `Field` on solids goes first.
+- **`distance(s)` and `inside(f)` are words of the spec only.** The present words cover each case that
+  has a build, and a free `inside(…)` can give a solid that is empty or has no end. The question opens
+  again after the first experiment with soft bodies, with a blind test of the words.
+- **`smoothmin(a, b, k: 0)` is the plain union.** Both kernels read 0 as the default 0.05, so a join
+  that gets sharper as `k` goes to 0 jumped back to soft at 0.
+
+## A flat shape that lies on a face is a decal (RATIFIED by Alex 2026-12-29)
+
+Alex: "A flat disk on a surface feels like maybe it should just be a decal though?", and then: "Other
+flat shapes on a surface should get the same treatment, not just circles. This is also a general
+problem with decals. I think the decal implementation is like not actually fully done because it
+doesn't support more complex geometry."
+
+- No kernel lifts a flat sheet off its host. `W-ZFIGHT` gives the lines of the decal for that program,
+  for each flat shape. The compiler does not rewrite the sheet, because a part has a name, a joint and
+  selectors that a decal does not have.
+- The decal gets the rest of its build: each flat shape ("A mark accepts any flat shape" above), its
+  own metal and roughness in the GLB, and layouts on a cylinder wall. How a decal lies on a surface with
+  two curvatures is open.
+
+## Only a solid that flickers sinks, and only in the export (RATIFIED by Alex 2026-12-29)
+
+The question was: "is it okay to sink solid parts a tiny amount at export, only where they really
+flicker?" Alex: "yes to both". It completes "A flush seat gets an inset only if a measurement shows
+flicker".
+
+- A solid guest whose face lies in one plane with a visible face of its host sinks by a tiny amount in
+  the exported mesh. Both kernels use one rule. The IR, the review and the measurements keep the exact
+  model.
+- Each other part keeps its exact place. The lift of each flush guest in the Blender backend
+  (`realize.apply_seat_lift`) goes.
+- The author gets a row that names the pair. The export does not move a part in silence.
+
+## Two symmetry changes go to main: #119 and #135 (RATIFIED by Alex 2026-12-29)
+
+Alex: "yes to both, merge #119 and #135 once green". #119 gives warnings for symmetry that an author
+writes by hand and that has an error or a shorter form. #135 gives `linear(…) along path`.

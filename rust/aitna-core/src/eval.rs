@@ -4981,6 +4981,8 @@ impl<'a> Env<'a> {
             // one-sided surface two-sided. Geometrically a PASSTHROUGH: it emits NO
             // node, so the subject's tree reaches the wire unwrapped.
             "double_sided" => self.eval(arg(pos, 0, "double_sided")?),
+            // `field(s)` is the same solid: the kernels give each solid its distance
+            "field" => self.eval(arg(pos, 0, "field")?),
             // `group [g0, g1, …]` (`_call_group`, evaluator.py:3254) — collect raw
             // geo into one `Group` VALUE (`rig` null, `stamps` empty — `geo_to_json`
             // walks every dataclass field, so both ride the wire regardless). A

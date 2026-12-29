@@ -198,7 +198,6 @@ pub fn expand_styles(styles: &[&str]) -> HashSet<String> {
             }
             "art" => {
                 out.insert("bevel".to_string());
-                out.insert("smooth".to_string());
             }
             "house" => {
                 for s in ["namedargs", "consts", "annotate", "naming", "magic", "sqrt"] {
@@ -1222,7 +1221,7 @@ impl Sem {
         self.check_travel_seg(body);
         // W-SEAT-TURN (`check_seat_turn`): the default `up` of a `pivot` turns the part.
         self.check_seat_turn(body);
-        // S-NAMING / S-ANNOTATE / S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS /
+        // S-NAMING / S-ANNOTATE / S-SQRT / S-NAMEDARGS / S-CONSTS /
         // S-MAGIC (`check_style`, checker.py 1182, call site 892): opt-in style
         // conventions. Runs LAST in the driver, mirroring the reference. Every
         // code is `S-*`, so `err()`'s opt-in gate suppresses it under the default
@@ -1235,7 +1234,7 @@ impl Sem {
     }
 
     /// `check_style` (checker.py 1182) — the opt-in style-convention pass
-    /// (S-NAMING / S-ANNOTATE / S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS /
+    /// (S-NAMING / S-ANNOTATE / S-SQRT / S-NAMEDARGS / S-CONSTS /
     /// S-MAGIC). Faithful port: bindings are checked for name length + missing
     /// annotation, then a single AST walk over every statement's defining
     /// expression (plus a coupled joint's `dof_expr`) fires the per-node style
@@ -1320,7 +1319,7 @@ impl Sem {
     }
 
     /// `_style_walk` (checker.py 1219) — the recursive per-node half of the style
-    /// pass: fires S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS and tallies literal
+    /// pass: fires S-SQRT / S-NAMEDARGS / S-CONSTS and tallies literal
     /// frequencies (`lit`) for the deferred S-MAGIC report. Recurses exactly like
     /// the reference's dataclass walk (pos/named values, then every child Expr —
     /// never a `Name` call head, which is a plain string in the reference model).
@@ -1344,15 +1343,6 @@ impl Sem {
                                 "S-SQRT",
                                 "use the √ shorthand for square root: `√x` or `√(…)` \
                                  (must sit directly against a number or `(`)."
-                                    .to_string(),
-                            );
-                        }
-                        if h == "smoothmin" {
-                            self.err(
-                                "S-SMOOTH",
-                                "smoothmin (field blend) conflicts with the flat-shaded \
-                                 low-poly look — prefer a hard boolean or a low-DOF \
-                                 primitive (DESIGN.md)."
                                     .to_string(),
                             );
                         }
@@ -9661,12 +9651,18 @@ impl Sem {
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "smoothmin" => {
-                let a = self.parg(pos, 0);
-                self.parg(pos, 1);
-                self.infer_named_and_clauses(named, clauses, &[]);
-                if a.sort == SOLID && !a.has(FIELD) {
-                    self.err("E-CAP", "smoothmin needs Field operands".into());
+                // each solid has a distance, so no capability is necessary; a flat shape or
+                // a path has no inside
+                let ab = [self.parg(pos, 0), self.parg(pos, 1)];
+                if ab.iter().any(|o| o.sort == SURFACE || o.sort == PATH) {
+                    self.err(
+                        "E-SORT",
+                        "smoothmin blends two solids, and a flat shape or a path has no \
+                         inside: write `extrude(h)` or `thicken(t)` first"
+                            .into(),
+                    );
                 }
+                self.infer_named_and_clauses(named, clauses, &[]);
                 t(SOLID, &[FIELD])
             }
             "fuse" => {

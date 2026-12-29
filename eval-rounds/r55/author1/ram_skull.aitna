@@ -1,0 +1,81 @@
+# The bleached skull of a desert ram, without the lower jaw, on a table.
+# Z is up. The snout points along +Y. The table top is at z = 0.
+
+let bone: Material = material(base_colour: (0.72, 0.68, 0.56), roughness: 0.75,
+  normal: (texture(pattern: noise, pitch: 0.02, range: (0, 0.6))))
+let horn_keratin: Material = material(base_colour: (0.22, 0.15, 0.08), roughness: 0.55,
+  normal: (texture(pattern: noise, pitch: 0.012, range: (0, 1.2))))
+let enamel: Material = material(base_colour: (0.5, 0.4, 0.22), roughness: 0.4)
+let wood: Material = material(base_colour: (0.12, 0.065, 0.03), roughness: 0.6)
+
+ram_skull = shape {
+  # Braincase and the back of the head
+  let braincase: Solid = sphere(0.22) |> scale((0.95, 1.1, 0.9)) |> move((0, -0.24, 0.25))
+  let forehead: Solid = sphere(0.14) |> scale((1.15, 1.2, 0.8)) |> move((0, -0.08, 0.31))
+
+  # Long snout: it starts inside the braincase and tapers forward and down
+  let snout: Solid = superfrustum(0.30, 0.26, 0.70, taper: 0.42, roundness: 0.55)
+    |> rotx(-pi/2 - 0.17)
+    |> move((0, 0.245, 0.16))
+
+  # Features on each side. side = 1 is +X, side = -1 is -X.
+  fn orbit_boss(side: Scalar): Solid = sphere(0.125) |> move((side * 0.13, -0.07, 0.27))
+  fn brow(side: Scalar): Solid = sphere(0.085) |> scale((1.1, 1.4, 0.65)) |> move((side * 0.17, -0.055, 0.365))
+  fn cheek(side: Scalar): Solid =
+    sphere(0.07) |> scale((0.9, 1.8, 0.8)) |> move((side * 0.115, 0.03, 0.165))
+  fn pedicel(side: Scalar): Solid = sphere(0.1) |> move((side * 0.10, -0.175, 0.39))
+  fn condyle(side: Scalar): Solid = sphere(0.07) |> move((side * 0.07, -0.42, 0.07))
+
+  let core: Solid = smoothmin(braincase, smoothmin(forehead, snout, k: 0.06), k: 0.06)
+  let right_side: Solid = smoothmin(orbit_boss(1),
+    smoothmin(brow(1), smoothmin(cheek(1), smoothmin(pedicel(1), condyle(1), k: 0.06), k: 0.06), k: 0.06),
+    k: 0.06)
+  let left_side: Solid = smoothmin(orbit_boss(-1),
+    smoothmin(brow(-1), smoothmin(cheek(-1), smoothmin(pedicel(-1), condyle(-1), k: 0.06), k: 0.06), k: 0.06),
+    k: 0.06)
+  let blank: Solid = smoothmin(core, smoothmin(right_side, left_side, k: 0.06), k: 0.06)
+
+  # Openings
+  let right_socket: Solid = sphere(0.092) |> move((0.235, -0.035, 0.262))
+  let left_socket: Solid = sphere(0.092) |> move((-0.235, -0.035, 0.262))
+  let nose_opening: Solid = sphere(0.06) |> scale((0.75, 1.9, 0.95)) |> move((0, 0.53, 0.175))
+
+  part cranium = blank ∖ right_socket ∖ left_socket ∖ nose_opening
+
+  # Upper cheek teeth: the front of the skull rests on them
+  let tooth: Solid = cube((0.038, 0.058, 0.1)) |> bevel(0.01)
+  part right_teeth = linear(count: 5, offset: (0, 0.064, 0), at: (0.075, 0.02, 0.05)) of { tooth }
+  part left_teeth = linear(count: 5, offset: (0, 0.064, 0), at: (-0.075, 0.02, 0.05)) of { tooth }
+
+  # Horn: one smooth form through circular sections. Each section is turned
+  # square to the path: tilt from +Z, then turn about Z to the heading.
+  # The path goes back, then down, then forward and up again.
+  let horn: Solid = loft([
+    disc(0.095) |> rotx(atan2(0.192, 0.13)) |> rotz(atan2(0.09, 0.17)) |> move((0.10, -0.17, 0.40)),
+    disc(0.090) |> rotx(atan2(0.389, 0.08)) |> rotz(atan2(0.17, 0.35)) |> move((0.19, -0.34, 0.53)),
+    disc(0.078) |> rotx(atan2(0.295, -0.21)) |> rotz(atan2(0.14, 0.26)) |> move((0.27, -0.52, 0.48)),
+    disc(0.066) |> rotx(atan2(0.112, -0.33)) |> rotz(atan2(0.11, 0.02)) |> move((0.33, -0.60, 0.32)),
+    disc(0.053) |> rotx(atan2(0.238, -0.24)) |> rotz(atan2(0.09, -0.22)) |> move((0.38, -0.54, 0.15)),
+    disc(0.040) |> rotx(atan2(0.332, -0.04)) |> rotz(atan2(0.09, -0.32)) |> move((0.42, -0.38, 0.08)),
+    disc(0.027) |> rotx(atan2(0.282, 0.13)) |> rotz(atan2(0.11, -0.26)) |> move((0.47, -0.22, 0.11)),
+    disc(0.010) |> rotx(atan2(0.117, 0.10)) |> rotz(atan2(0.06, -0.10)) |> move((0.53, -0.12, 0.21))
+  ])
+
+  part horns = mirror(axis: x) of { horn }
+
+  # Table
+  let top: Solid = box((-0.9, -1.0, -0.08), (0.9, 0.9, 0.0)) |> bevel(0.012)
+  let leg: Solid = box((-0.05, -0.05, -0.75), (0.05, 0.05, -0.07))
+  part table_top = top
+  part table_legs = group([
+    leg |> move((0.8, 0.8, 0)), leg |> move((-0.8, 0.8, 0)),
+    leg |> move((0.8, -0.9, 0)), leg |> move((-0.8, -0.9, 0))
+  ])
+
+  finish cranium with: bone
+  finish right_teeth with: enamel
+  finish left_teeth with: enamel
+  finish horns with: horn_keratin
+  finish table_top with: wood
+  finish table_legs with: wood
+}
