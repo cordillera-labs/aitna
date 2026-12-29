@@ -6577,10 +6577,12 @@ differ by at most 3.5 %. Tree `6dbadc68`, rustc 1.98.0, binaryen 134.
 - **The output does not change.** The GLB and the review of the first frame and of the full
   build are equal byte for byte in both builds, on the 14 IDE examples.
 - **Firefox and Safari are not measured.**
-- **CI and the deployment do not run `wasm-opt`.** `ide-ci.yml` does not install binaryen,
-  and `deploy-ide.yml` installs the Ubuntu 24.04 package, version 108, which the script
-  refuses. So the deployed IDE has the module without `wasm-opt`: it has the fast first
-  frame, and 67 KB more to download than `-O1`. The size check does not run there either.
+- **CI and the deployment did not run `wasm-opt` before this entry.** `ide-ci.yml` did not
+  install binaryen, and `deploy-ide.yml` installed the Ubuntu 24.04 package, version 108,
+  which the script refuses. So the deployed IDE had the module without `wasm-opt`: it had
+  the fast first frame, and 67 KB more to download than `-O1`. The slow `-Oz` module was on
+  local machines only. Both workflows now install binaryen 134, and with `CI=true` the
+  script and the size check fail when they cannot run.
 - **Without `coalesce-locals`, `wasm-opt -Oz` did not end in 60 seconds** on this module.
 
 ## The `opt-level` of the wasm profile (2026-10-24)
