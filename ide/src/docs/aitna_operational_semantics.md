@@ -784,8 +784,8 @@ Group aggregators (reduce a Group to one value — the fold side of §3.5):
 weld g            : Group(Solid)          → Solid{Faces,Edges, Field iff elem Field}   (∪-fold)
                   | Group(Surface{Planar}) → Surface{Planar,OneSided,Edges}            (planar ∪-fold)
 weld g            : Group(Solid)          → Solid          (∪-fold; exact union of the group)
-weld g fillet:r   : Group(Solid{Field})   → Solid{Field}    (fillet:r rounds seams via a
-                    rolling-ball morphological closing — a true radius; needs Field ⇒ else E-CAP.
+weld g fillet:r   : Group(Solid)          → Solid{Field}    (fillet:r rounds seams via a
+                    rolling-ball morphological closing — a true radius; each solid has a distance, so none is refused.
                     k: is a kept alias for fillet: on weld. DISTINCT from smoothmin's k smoothness.)
 bounds g          : Group | shape         → Solid{Field,Faces,Edges}   (AABB box; fit/extent handle)
 g @ center        : Group → Frame         (centroid pose — an animation pivot / anchor; also Solid @ center/axis)

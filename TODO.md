@@ -242,9 +242,8 @@ the other steps here.
 ### BUILT: step 1, one field for one blend, and step 2, the eval of `superfrustum`
 
 DECISIONS, "A tree of soft operators is one function". `coral_heatsink` exports in 1.7 s, and it took
-34.5 s. `superfrustum` stays reserved (DEFERRED). Open: if `weld(…, fillet:)` takes each solid, which
-waits for a ruling, and the ring that a blend makes on a straight limb. Both are in
-[agent-plans/2026-12-29-soft-form-one-field.md](agent-plans/2026-12-29-soft-form-one-field.md) §4.
+34.5 s. `superfrustum` stays reserved (DEFERRED). Open: the ring that a blend makes on a straight limb, in
+[agent-plans/2026-12-29-soft-form-one-field.md](agent-plans/2026-12-29-soft-form-one-field.md) §4.5.
 
 ### Step 3 — posed form as one exact function
 

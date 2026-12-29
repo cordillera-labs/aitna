@@ -26,6 +26,14 @@ inlined = shape {
 }
 """
 
+POS["rounded_weld_takes_each_solid"] = """
+thing = shape {
+  let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
+  part p = weld(plates, fillet: 0.1)
+  part q = weld(cube((2, 2, 0.1)), sphere(0.5) |> scale((1, 2, 1)), fillet: 0.1)
+}
+"""
+
 POS["smoothmin_takes_each_solid"] = """
 thing = shape {
   let limb = sphere(0.5) |> scale((1, 2, 1))
@@ -848,7 +856,7 @@ machining = shape {
   let holes = radial(count: 4, radius: 1) of { cyl(0.1, 1) }
   part plate = cube((3, 3, 0.2)) ∖ weld(holes)
   part merged = weld(bolts)  # plain ∪-fold → one solid
-  # rounded weld (smooth union) via fillet:, needs Field elements
+  # rounded weld (a rolling-ball fillet) via fillet:
   let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
   part organic = weld(blobs, fillet: 0.2)
   # bounds + group centroid as animation anchors
@@ -2413,13 +2421,6 @@ g = shape {
   part e = polygon([(0, 0), (1, 0), (0, 1)]) |> round(0.1) |> extrude(0.1)
 }
 """
-NEG["E-CAP rounded weld needs Field elements"] = ("E-CAP", """
-thing = shape {
-  let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
-  part p = weld(plates, fillet: 0.1)
-}
-""")
-
 NEG["E-SORT shape op over a heterogeneous group"] = ("E-SORT", """
 thing = shape {
   let mixed = group([cube(1), sphere(1)])

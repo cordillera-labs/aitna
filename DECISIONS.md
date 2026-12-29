@@ -5684,7 +5684,11 @@ without the jump, option C."
   the larger reach belongs to its own call. So the form is continuous in each `k`. The formula, the laws
   and the times are in `agent-plans/2026-12-29-soft-form-one-field.md` §4 on `feat/rust-motion-clash`.
 - The new meshes of the four changed corpus files are approved, so their goldens may be baked again.
-- Open: if `weld(…, fillet:)` takes each solid, as `smoothmin` does now. The user judges from pictures.
+- `weld(…, fillet:)` takes each solid too (RATIFIED 2026-12-29). The user, after the pictures of a
+  stretched sphere, a bevelled box, a loft and a slotted box, each welded to a plate: "The rounded
+  fillet for smooth min is approved. It looks good." Both kernels built these forms already, and the
+  checkers refused three of the four as `E-CAP`. The ball fills a slot that is narrower than twice the
+  radius. It did so before for a plain box, so the refusal did not protect an author.
 - `superfrustum` stays reserved (DEFERRED).
 
 ## The sweep of a point is a path, and `helix` is a library function (RATIFIED by Alex, 2026-12-29)
@@ -5943,8 +5947,8 @@ version without the jump, option C."
   old kernels lost.
 - **`smoothmin` takes each solid,** because each solid has a distance: a stretched sphere is a good
   piece. A flat shape or a path is `E-SORT` (AF-239).
-- **Open:** if `weld(…, fillet:)` takes each solid too (Alex wants pictures), and the ring that a blend
-  makes on a straight limb.
+- **`weld(…, fillet:)` takes each solid too** (the entry "Nested blends share one reach: rule C").
+- **Open:** the ring that a blend makes on a straight limb.
 
 Evidence: `agent-plans/2026-12-29-soft-form-one-field.md`.
 

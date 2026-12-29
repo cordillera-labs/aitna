@@ -7448,10 +7448,7 @@ class Checker:
                          f"weld ∪-folds solids or coplanar planar surfaces, not {s} "
                          f"(∪ is undefined on {s}) (§6)", e)
                 return T(SOLID, FIELD, FACES, EDGES)
-            if rounded:
-                if any(o is not None and not o.has(FIELD) for o in ops):
-                    self.err("E-CAP",
-                             "a rounded weld (`fillet:`) needs Field elements (§5)", e)
+            if rounded:                                       # each solid has a distance
                 return T(SOLID, FIELD)                        # rounded fold drops Faces/Edges
             field = all(o is not None and o.has(FIELD) for o in ops)
             return T(SOLID, *([FACES, EDGES] + ([FIELD] if field else [])))

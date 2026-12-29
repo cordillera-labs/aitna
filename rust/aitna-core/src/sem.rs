@@ -9607,9 +9607,7 @@ impl Sem {
                         self.err("E-SORT", format!("weld ∪-folds solids or coplanar planar surfaces, not {s}"));
                         t(SOLID, &[FIELD, FACES, EDGES])
                     } else if rounded {
-                        if ops.iter().any(|o| o.sort == SOLID && !o.has(FIELD)) {
-                            self.err("E-CAP", "a rounded weld (`fillet:`) needs Field elements".into());
-                        }
+                        // each solid has a distance
                         t(SOLID, &[FIELD])
                     } else {
                         let field = ops.iter().all(|o| o.has(FIELD));
